@@ -493,6 +493,18 @@ export const codexAppServerRequestParamsSchemas = {
     cwds: z.array(z.string()).optional(),
     forceReload: z.boolean().optional(),
   }),
+  /** Without `threadId`, Codex lists only the servers of the user config. */
+  "mcpServerStatus/list": z.strictObject({
+    cursor: nullableString,
+    limit: nullableUint32,
+    detail: z.enum(["full", "toolsAndAuthOnly"]).nullable().optional(),
+    threadId: nullableString,
+  }),
+  "mcpServer/oauth/login": z.strictObject({
+    name: z.string(),
+    threadId: nullableString,
+    timeoutSecs: codexUint64Schema.nullable().optional(),
+  }),
   "turn/start": z.strictObject({
     threadId: z.string(),
     clientUserMessageId: nullableString,
@@ -626,6 +638,14 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
     params: codexAppServerRequestParamsSchemas["skills/list"],
   }),
   z.strictObject({
+    method: z.literal("mcpServerStatus/list"),
+    params: codexAppServerRequestParamsSchemas["mcpServerStatus/list"],
+  }),
+  z.strictObject({
+    method: z.literal("mcpServer/oauth/login"),
+    params: codexAppServerRequestParamsSchemas["mcpServer/oauth/login"],
+  }),
+  z.strictObject({
     method: z.literal("turn/start"),
     params: codexAppServerRequestParamsSchemas["turn/start"],
   }),
@@ -703,6 +723,10 @@ export type CodexAppServerThreadReadParams = CodexAppServerRequestParamsMap["thr
 export type CodexAppServerThreadTurnsListParams =
   CodexAppServerRequestParamsMap["thread/turns/list"];
 export type CodexAppServerSkillsListParams = CodexAppServerRequestParamsMap["skills/list"];
+export type CodexAppServerMcpServerStatusListParams =
+  CodexAppServerRequestParamsMap["mcpServerStatus/list"];
+export type CodexAppServerMcpServerOauthLoginParams =
+  CodexAppServerRequestParamsMap["mcpServer/oauth/login"];
 export type CodexAppServerTurnStartParams = CodexAppServerRequestParamsMap["turn/start"];
 export type CodexAppServerUserInput = z.output<typeof codexAppServerUserInputSchema>;
 export type CodexAppServerTurnSteerParams = CodexAppServerRequestParamsMap["turn/steer"];

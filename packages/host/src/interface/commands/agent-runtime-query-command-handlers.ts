@@ -2,7 +2,7 @@ import {
   AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
   type AgentRuntimeCatalog,
   type AgentRuntimePreviewModelsInput,
-  type AgentRuntimeQueryCommandContract,
+  type SchemaCommandContract,
   type RepoRuntimeRef,
   runtimeKindSchema,
 } from "@openducktor/contracts";
@@ -146,7 +146,7 @@ const identitySchema = z.object({
 
 const createQueryHandler =
   <Input extends RepoRuntimeRef, Result>(
-    contract: AgentRuntimeQueryCommandContract<Input, Result>,
+    contract: SchemaCommandContract<Input, Result>,
     invoke: (input: Input) => Effect.Effect<Result, RuntimeQueryError>,
     validateIdentity?: (input: Input, result: Result) => boolean,
   ): ((args: HostCommandArgs) => Effect.Effect<Result, RuntimeQueryError>) =>

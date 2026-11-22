@@ -1,7 +1,11 @@
 import { z } from "zod";
 import {
+  codexAppServerMcpServerOauthLoginResponseSchema,
+  codexAppServerMcpServerStatusListResponseSchema,
   codexAppServerModelListResponseSchema,
   codexAppServerSkillsListResponseSchema,
+  type CodexAppServerMcpServerOauthLoginResponse,
+  type CodexAppServerMcpServerStatusListResponse,
   type CodexAppServerModelListResponse,
   type CodexAppServerSkillsListResponse,
 } from "./codex-app-server-catalog-schemas";
@@ -232,6 +236,8 @@ export type CodexAppServerRequestResultMap = {
   "thread/turns/list": CodexAppServerThreadTurnsListResponse;
   "account/rateLimits/read": CodexAppServerAccountRateLimitsResponse;
   "skills/list": CodexAppServerSkillsListResponse;
+  "mcpServerStatus/list": CodexAppServerMcpServerStatusListResponse;
+  "mcpServer/oauth/login": CodexAppServerMcpServerOauthLoginResponse;
   "turn/start": CodexAppServerTurnStartResult;
   "turn/steer": CodexAppServerTurnSteerResult;
   "turn/interrupt": CodexAppServerTurnInterruptResult;
@@ -270,6 +276,8 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "thread/turns/list": codexAppServerThreadTurnsListResponseSchema,
   "account/rateLimits/read": codexAppServerAccountRateLimitsResponseSchema,
   "skills/list": codexAppServerSkillsListResponseSchema,
+  "mcpServerStatus/list": codexAppServerMcpServerStatusListResponseSchema,
+  "mcpServer/oauth/login": codexAppServerMcpServerOauthLoginResponseSchema,
   "turn/start": codexAppServerTurnStartResultSchema,
   "turn/steer": codexAppServerTurnSteerResultSchema,
   "turn/interrupt": codexAppServerEmptyResponseSchema,

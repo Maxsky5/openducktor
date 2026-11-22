@@ -221,6 +221,14 @@ describe("Codex app-server 0.149 experimental request schemas", () => {
       params: { cwds: ["/repo", "/shared"], forceReload: true },
     },
     {
+      method: "mcpServerStatus/list",
+      params: { cursor: null, limit: 50, detail: "toolsAndAuthOnly", threadId: "thread-1" },
+    },
+    {
+      method: "mcpServer/oauth/login",
+      params: { name: "docs", threadId: null, timeoutSecs: 300 },
+    },
+    {
       method: "turn/start",
       params: {
         threadId: "thread-1",

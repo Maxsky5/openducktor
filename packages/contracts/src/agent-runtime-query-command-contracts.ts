@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SchemaCommandContract } from "./schema-command-contract";
 import {
   claudeToolCatalogInputSchema,
   claudeToolCatalogSchema,
@@ -152,12 +153,6 @@ export const agentRuntimeSearchFilesInputSchema = runtimeWorkingDirectoryRefSche
   query: z.string(),
 });
 export type AgentRuntimeSearchFilesInput = z.infer<typeof agentRuntimeSearchFilesInputSchema>;
-export type AgentRuntimeQueryCommandContract<Input = unknown, Response = unknown> = {
-  command: string;
-  inputSchema: z.ZodType<Input>;
-  responseSchema: z.ZodType<Response>;
-};
-
 export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
   claudeToolCatalog: {
     command: "agent_runtime_claude_tool_catalog",
@@ -209,7 +204,7 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
     inputSchema: runtimeWorkingDirectoryRefSchema,
     responseSchema: agentFileStatusesSchema,
   },
-} as const satisfies Record<string, AgentRuntimeQueryCommandContract>;
+} as const satisfies Record<string, SchemaCommandContract>;
 
 type Contract =
   (typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS)[keyof typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS];

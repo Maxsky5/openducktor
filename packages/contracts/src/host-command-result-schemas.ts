@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
 import { AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS } from "./agent-runtime-query-command-contracts";
 import type { HostCommandName } from "./host-command-contracts";
 import { agentChatHandoffResultSchema } from "./agent-chat-handoff-command-schemas";
@@ -202,6 +203,13 @@ const okResultSchema = z.object({ ok: z.boolean() });
  * host commands, so a new command cannot skip its result contract.
  */
 export const HOST_COMMAND_RESULT_SCHEMAS = {
+  agent_asset_delete: AGENT_ASSET_COMMAND_CONTRACTS.delete.responseSchema,
+  agent_asset_mcp_sign_in: AGENT_ASSET_COMMAND_CONTRACTS.mcpSignIn.responseSchema,
+  agent_asset_mcp_sign_in_result: AGENT_ASSET_COMMAND_CONTRACTS.mcpSignInResult.responseSchema,
+  agent_asset_save: AGENT_ASSET_COMMAND_CONTRACTS.save.responseSchema,
+  agent_asset_set_enabled: AGENT_ASSET_COMMAND_CONTRACTS.setEnabled.responseSchema,
+  agent_assets_list: AGENT_ASSET_COMMAND_CONTRACTS.list.responseSchema,
+  agent_assets_mcp_connections: AGENT_ASSET_COMMAND_CONTRACTS.mcpConnections.responseSchema,
   agent_chat_handoff_check: agentChatHandoffResultSchema,
   agent_chat_handoff_send: agentChatHandoffResultSchema,
   agent_runtime_claude_tool_catalog:
