@@ -45,6 +45,12 @@ export const createCodexAppServerClient = (
     async skillsList(params: CodexSkillsListParams) {
       return requestCodex(transport, { method: "skills/list", params });
     },
+    async mcpServerStatusList(params) {
+      return requestCodex(transport, { method: "mcpServerStatus/list", params });
+    },
+    async mcpServerOauthLogin(params) {
+      return requestCodex(transport, { method: "mcpServer/oauth/login", params });
+    },
     async threadStart(params: CodexThreadStartParams) {
       return requestCodex(transport, { method: "thread/start", params });
     },

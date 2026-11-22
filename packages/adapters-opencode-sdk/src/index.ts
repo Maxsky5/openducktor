@@ -1,4 +1,12 @@
 export { OpencodeSdkAdapter } from "./opencode-sdk-adapter";
+export type {
+  OpenCodeAgentAssets,
+  OpenCodeAssetAgent,
+  OpenCodeAssetSkill,
+  OpenCodeConfigSource,
+  OpenCodePolicyRule,
+  OpenCodeAssetMcpServer,
+} from "./opencode-agent-assets";
 export { createPrepareOpencodeSessionRuntime } from "./opencode-session-runtime";
 export type {
   OpencodeNativeApprovalReply,

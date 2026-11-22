@@ -69,6 +69,7 @@ import { CodexGoalState } from "./codex-goal-state";
 import { CodexDeniedActions, type CodexDeniedActionsAdapterDeps } from "./codex-denied-actions";
 import { CodexBackgroundTerminals } from "./codex-background-terminals";
 import { CodexTextAnswers } from "./codex-text-answers";
+import { CodexAssetEvents } from "./codex-asset-events";
 import { createActiveCodexTurn, runningTurnOf } from "./codex-turn-lifecycle";
 import type {
   CodexAppServerAdapterOptions,
@@ -229,6 +230,7 @@ export class CodexRuntimeSessionEvents {
   readonly deniedActions: CodexDeniedActions;
   /** The background terminals that this adapter saw start live, per runtime. */
   private readonly backgroundTerminalsByRuntimeId = new Map<string, CodexBackgroundTerminals>();
+  readonly assetEvents = new CodexAssetEvents();
   /** The goal reads of the adapter. Only Codex goal notifications change a goal. */
   readonly goals: Pick<
     CodexGoalState,
@@ -315,6 +317,7 @@ export class CodexRuntimeSessionEvents {
     this.backgroundTerminalsByRuntimeId.delete(runtimeId);
     this.goalState.clearRuntime(runtimeId);
     this.textAnswers.clearRuntime(runtimeId);
+    this.assetEvents.clearRuntime(runtimeId);
     this.turnMessageIdsByRuntimeId.delete(runtimeId);
     this.rateLimitsByRuntimeId.delete(runtimeId);
     this.liveImages.cancel(runtimeId);
@@ -1013,6 +1016,7 @@ export class CodexRuntimeSessionEvents {
     if (notification) {
       this.observeCatalogInvalidation(event.runtimeId, notification);
     }
+    if (this.assetEvents.observe(event)) return;
     if (notification?.method === "account/rateLimits/updated") {
       this.rateLimitsByRuntimeId.set(event.runtimeId, notification.params.rateLimits);
       return;
