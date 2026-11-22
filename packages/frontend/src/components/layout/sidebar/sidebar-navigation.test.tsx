@@ -2,7 +2,25 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
+
+/** The footer links on a host that serves the given optional capabilities. */
+const footerLinks = (capabilities?: readonly string[]) => (
+  <QueryProvider
+    connection={createTestClientConnection({
+      host: createTestHostConnection(
+        capabilities ? { hasCapability: (capability) => capabilities.includes(capability) } : {},
+      ),
+    })}
+  >
+    <SidebarFooterLinks />
+  </QueryProvider>
+);
 
 type RoutePath = "/sessions" | "/kanban";
 
@@ -107,23 +125,32 @@ describe("SidebarNavigation", () => {
     expect(screen.getByRole("link", { name: "Kanban" }).textContent).toBe(text);
   });
 
-  test("shows Usage, then Workflows, as footer icon links", () => {
-    render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <SidebarFooterLinks />
-      </MemoryRouter>,
-    );
+  test("shows Usage, Workflows, then Agent assets, as footer icon links", () => {
+    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
 
     const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(["Usage", "Workflows"]);
-    expect(links.map((link) => link.textContent)).toEqual(["", ""]);
+    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
+      "Usage",
+      "Workflows",
+      "Agent assets",
+    ]);
+    expect(links.map((link) => link.textContent)).toEqual(["", "", ""]);
+  });
+
+  test("leaves out Agent assets on a remote host that does not serve them", () => {
+    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks([])}</MemoryRouter>);
+
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
+      "Usage",
+      "Workflows",
+    ]);
   });
 
   test("selects the Workflows footer link on the editor routes of a workflow", () => {
     render(
       <MemoryRouter initialEntries={["/workflows/review-flow/versions/2"]}>
         <SidebarNavigation />
-        <SidebarFooterLinks />
+        {footerLinks()}
       </MemoryRouter>,
     );
 
@@ -139,7 +166,7 @@ describe("SidebarNavigation", () => {
     render(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation />
-        <SidebarFooterLinks />
+        {footerLinks()}
         <CurrentRouteProbe />
       </MemoryRouter>,
     );

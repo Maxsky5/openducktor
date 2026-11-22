@@ -23,15 +23,11 @@ function OpenCodeBrandIcon({ className }: RuntimeBrandIconProps): ReactElement {
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <rect
-        width={opencode.size}
-        height={opencode.size}
-        className="fill-[#131010] dark:fill-[#F1ECEC]"
-      />
-      <path d={opencode.centerPath} className="fill-[#5A5858] dark:fill-[#B7B1B1]" />
+      <rect width={opencode.size} height={opencode.size} className="fill-foreground" />
+      <path d={opencode.centerPath} className="fill-muted-foreground" />
       <path
         d={opencode.outlinePath}
-        className="fill-white dark:fill-[#211E1E]"
+        className="fill-background"
         fillRule="evenodd"
         clipRule="evenodd"
       />
@@ -48,7 +44,7 @@ function CodexBrandIcon({ className }: RuntimeBrandIconProps): ReactElement {
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <path className="fill-[#0D0D0D] dark:fill-white" d={codex.path} />
+      <path className="fill-foreground" d={codex.path} />
     </svg>
   );
 }

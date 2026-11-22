@@ -57,3 +57,10 @@
   /* Keep the focus ring of a field visible. */
   --presence-clip-margin: 4px;
 }
+
+.css-presence-reveal-padded {
+  --presence-enter-dur: 250ms;
+  --presence-exit-dur: 200ms;
+  --presence-ease: var(--motion-ease-out);
+  --presence-clip-margin: 0px;
+}

@@ -19,6 +19,7 @@ const runtimeCatalogKey = ["runtime-catalog"] as const;
 export const runtimeCatalogQueryKeys = {
   all: runtimeCatalogKey,
   skipped: [...runtimeCatalogKey, SKIPPED_QUERY_KEY_SEGMENT] as const,
+  allCatalogs: [...runtimeCatalogKey, "catalog"] as const,
   // Exact key for one runtime working directory read.
   catalog: ({ repoPath, runtimeKind, workingDirectory }: RuntimeWorkingDirectoryRef) =>
     [
