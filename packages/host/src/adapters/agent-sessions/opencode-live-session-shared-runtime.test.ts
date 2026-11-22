@@ -9,6 +9,7 @@ import {
   createRuntimeHarness,
   runtime,
   runtimeConnection,
+  testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
 
 const repoA = "/repo-a";
@@ -48,6 +49,7 @@ const prepareAdapter = (
 ) =>
   Effect.runPromise(
     createOpenCodeLiveSessionAdapterPreparer({
+      createAgentAssets: testAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       liveSessionLifecycle: createLifecycle(options.changes ?? []),
       prepareRuntime: harness.prepareRuntime,

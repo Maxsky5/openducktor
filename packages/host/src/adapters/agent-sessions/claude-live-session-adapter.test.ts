@@ -1,4 +1,5 @@
 import { claudeDeniedActionConsent } from "../claude/claude-agent-sdk-tool-denials";
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
@@ -342,7 +343,10 @@ const createHarness = async (
     liveSessionLifecycle,
     service,
     sessionStore,
-    textGeneration: unexpectedTextGeneration,
+    runtimeServices: {
+      textGeneration: unexpectedTextGeneration,
+      agentAssets: unexpectedAgentAssets(),
+    },
     workingDirectoryDependencies: workingDirectoryDependenciesOverride,
   };
   const prepare = createClaudeLiveSessionAdapterPreparer(prepareInput);

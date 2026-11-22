@@ -75,7 +75,7 @@ export const createClaudeLiveSessionAdapterPreparer =
     liveSessionLifecycle,
     service,
     sessionStore,
-    textGeneration,
+    runtimeServices,
     workingDirectoryDependencies,
   }: CreateClaudeLiveSessionAdapterPreparerInput): ClaudeRuntimeSessionAdapterPreparer =>
   (runtimeInput) =>
@@ -204,7 +204,7 @@ export const createClaudeLiveSessionAdapterPreparer =
 
       const adapter: AgentSessionRuntimeAdapterPort = {
         claudeToolCatalog: { load: (input) => service.loadToolCatalog(input) },
-        textGeneration,
+        ...runtimeServices,
         sessionImport: createClaudeSessionImportAdapter(
           service,
           runtime.runtimeId,

@@ -242,6 +242,11 @@ export type GitPort = {
     workingDir: string,
     regions: string[],
   ): Effect.Effect<GitFileListEntry[], GitPortError>;
+  /**
+   * Returns the absolute `paths` that Git tracks, or that hold a tracked file, in one Git process.
+   * Paths outside `repoPath` are never tracked.
+   */
+  listTrackedPaths(repoPath: string, paths: string[]): Effect.Effect<string[], GitPortError>;
   getCurrentBranch(
     workingDir: string,
     readContext?: GitReadContext,

@@ -5,6 +5,7 @@ import {
   pushBoundPublication,
 } from "../../infrastructure/git/git-publication";
 import { realpath } from "node:fs/promises";
+import { isAbsolute, relative, sep } from "node:path";
 import { Effect } from "effect";
 import {
   readRebasingBranch,
@@ -208,6 +209,35 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): GitPort =>
           for (const file of batch) files.set(file.path, file);
         }
         return [...files.values()];
+      });
+    },
+    listTrackedPaths(repoPath, paths) {
+      return Effect.gen(function* () {
+        const root = yield* Effect.tryPromise({
+          try: () => realpath(repoPath),
+          catch: (cause) => toHostOperationError(cause, "git.listTrackedPaths"),
+        });
+        const inside = paths.flatMap((path) => {
+          const relation = relative(root, path);
+          return relation === "" || relation.startsWith("..") || isAbsolute(relation)
+            ? []
+            : [{ path, relation: relation.split(sep).join("/") }];
+        });
+        if (inside.length === 0) return [];
+        const output = yield* runGit(runner, repoPath, [
+          "--literal-pathspecs",
+          "ls-files",
+          "-z",
+          "--full-name",
+          "--",
+          ...inside.map(({ relation }) => relation),
+        ]);
+        const files = output.split("\0").filter((file) => file.length > 0);
+        return inside
+          .filter(({ relation }) =>
+            files.some((file) => file === relation || file.startsWith(`${relation}/`)),
+          )
+          .map(({ path }) => path);
       });
     },
     ...checkouts.methods,

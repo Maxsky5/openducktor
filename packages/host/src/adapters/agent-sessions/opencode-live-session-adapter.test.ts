@@ -1,3 +1,4 @@
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
@@ -1625,6 +1626,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       queries: unexpectedRuntimeQueries,
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
+      agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: false,
       beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
       releaseGeneratedImageBatch: () =>

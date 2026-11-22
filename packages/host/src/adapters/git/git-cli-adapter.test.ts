@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Effect } from "effect";
 import {
   createGitCliAdapter as createEffectGitCliAdapter,
@@ -39,6 +42,30 @@ describe("createGitCliAdapter", () => {
       { name: "feature/free", isCurrent: false, isRemote: false },
       { name: "origin/main", isCurrent: false, isRemote: true },
     ]);
+  });
+  test("lists tracked paths of a repository that a link opens", async () => {
+    const base = await mkdtemp(join(tmpdir(), "odt-git-tracked-"));
+    try {
+      await mkdir(join(base, "repo", ".claude"), { recursive: true });
+      await symlink(join(base, "repo"), join(base, "link"));
+      const real = await realpath(join(base, "repo"));
+      const git = createGitCliAdapter({
+        runner: createRunner({
+          "--literal-pathspecs ls-files -z --full-name -- .mcp.json .claude/[x].md":
+            ".claude/[x].md\0",
+        }),
+      });
+      await expect(
+        Effect.runPromise(
+          git.listTrackedPaths(join(base, "link"), [
+            join(real, ".mcp.json"),
+            join(real, ".claude", "[x].md"),
+          ]),
+        ),
+      ).resolves.toEqual([join(real, ".claude", "[x].md")]);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
   test("returns current branch and revision", async () => {
     const git = createGitCliAdapter({

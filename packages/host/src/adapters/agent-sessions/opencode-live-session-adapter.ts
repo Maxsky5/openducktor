@@ -41,6 +41,7 @@ import { createOpenCodeAdapterRelease } from "./opencode-live-session-release";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 import { createOpenCodeSessionControlAdapter } from "./opencode-session-control-adapter";
 import { createSerialLane } from "../../effect/serial-gate";
+import type { OpenCodeAgentAssetFactory } from "../agent-assets/opencode-agent-asset-behavior";
 
 export type PreparedOpenCodeLiveSessionAdapter = Omit<
   PreparedRuntimeLiveSessionAdapter,
@@ -74,6 +75,7 @@ export type CreateOpenCodeLiveSessionAdapterPreparerInput = {
   >;
   readonly prepareRuntime: PrepareOpencodeSessionRuntime;
   readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  readonly createAgentAssets: OpenCodeAgentAssetFactory;
 };
 
 const stateEffect = <Value, Details extends object>(
@@ -93,9 +95,9 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
   liveSessionLifecycle,
   prepareRuntime,
   resolveWorkflowRolePolicy,
+  createAgentAssets,
 }: CreateOpenCodeLiveSessionAdapterPreparerInput): OpenCodeRuntimeSessionAdapterPreparer => {
   let nextOccurrence = 1;
-
   return (runtimeInput, observer, connection) =>
     Effect.gen(function* () {
       const runtime = yield* requireRuntime(runtimeInput);
@@ -126,7 +128,6 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       const contextLoads = new Map<string, Promise<AgentSessionContextUsage | null>>();
       const catalogDirectories = new Map<string, Set<string>>();
       let released = false;
-
       const requireActive = (): void => {
         if (released) {
           throw new HostOperationError({
@@ -331,6 +332,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           catalogDirectories.set(input.repoPath, directories);
         }).pipe(Effect.andThen(queries.loadRuntimeCatalog(input)));
       const adapter: AgentSessionRuntimeAdapterPort = {
+        agentAssets: createAgentAssets(prepared.connection.agentAssets),
         sessionImport: createRuntimeSessionImportAdapter({
           ...prepared.sessionImport,
           inspectSession: async (ref) => {

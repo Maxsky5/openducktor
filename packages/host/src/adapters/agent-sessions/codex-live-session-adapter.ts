@@ -5,6 +5,7 @@ import { createCodexRuntimeTransport } from "./codex-runtime-transport";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import { createCodexImageOperations } from "./codex-image-operations";
 import { createCodexTextGeneration } from "./codex-text-generation";
+import { createCodexAgentAssets } from "../agent-assets/codex-agent-asset-behavior";
 import { createCodexImageSettlement } from "./codex-live-session-images";
 import { createCodexSessionStops } from "./codex-live-session-stops";
 import { toAgentSessionResumeError } from "../../ports/agent-session-resume-error";
@@ -70,6 +71,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
   prepareImageGenerations,
   readRuntimeVersion,
   createController = defaultCreateController,
+  readEnv,
 }: CreateCodexLiveSessionAdapterPreparerInput): CodexLiveSessionAdapterPreparer => {
   const questionHistory = new CodexQuestionHistory();
 
@@ -216,6 +218,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
         ),
         queries: { ...queries, loadRuntimeCatalog },
         textGeneration: createCodexTextGeneration(controller, runtime.runtimeId),
+        agentAssets: createCodexAgentAssets({ controller, runtimeId: runtime.runtimeId, readEnv }),
         ...createCodexImageOperations(controller, sessionError),
         supportsSessionControl: true,
         binding: projection.binding,

@@ -15,6 +15,7 @@ import type {
   createUsageLimitAutoResumeCommandHandlers,
 } from "../commands/agent-session-live-command-handlers";
 import type { createAgentRuntimeQueryCommandHandlers } from "../commands/agent-runtime-query-command-handlers";
+import type { createAgentAssetCommandHandlers } from "../commands/agent-asset-command-handlers";
 import type { createFilesystemCommandHandlers } from "../commands/filesystem-command-handlers";
 import type { createGitCommandHandlers } from "../commands/git-command-handlers";
 import type { createGitProviderCommandHandlers } from "../commands/git-provider-command-handlers";
@@ -58,6 +59,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createWorkflowLaunchCommandHandlers> &
   ReturnType<typeof createUsageLimitAutoResumeCommandHandlers> &
   ReturnType<typeof createAgentRuntimeQueryCommandHandlers> &
+  ReturnType<typeof createAgentAssetCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionImportCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionCommandHandlers> &
   ReturnType<typeof createFilesystemCommandHandlers> &
