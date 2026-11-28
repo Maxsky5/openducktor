@@ -1,28 +1,15 @@
-import { shortcutPreferencesSchema, type ShortcutPreferences } from "@openducktor/contracts";
+import { type ShortcutPreferences } from "@openducktor/contracts";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import {
   type LocalImageReadInput,
   type LocalImageReadResult,
   localImageReadInputSchema,
-  localImageReadResultSchema,
   type WorkspaceProviderSetupRef,
   type WorkspaceProviderSetupSelection,
   type WorkspaceProviderSetupCommit,
-  workspaceProviderSetupSessionSchema,
-  workspaceProviderSetupDetectionSchema,
-  workspaceProviderSetupStatusSchema,
-  workspaceProviderSetupTargetBranchesSchema,
-  workspaceProviderSetupGithubSchema,
-  workspaceProviderSetupProgressSchema,
-  workspaceProviderSetupProgressReadSchema,
   type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveResult,
-  settingsSnapshotRuntimePreviewSchema,
-  settingsSnapshotSaveResultSchema,
   type AgentModelFavorite,
-  agentModelFavoritesSchema,
-  kanbanTaskCardViewSchema,
-  sidebarSessionGroupingSchema,
   type AzureDevOpsConnectionState,
   type GitlabAccount,
   type GitlabAccountAddTokenInput,
@@ -33,386 +20,317 @@ import {
   type GitlabRepository,
   type GitlabSignInPollInput,
   type GitlabSignInPollResult,
-  gitlabAccountSchema,
-  gitlabAccountsListResultSchema,
-  gitlabConnectionStatusSchema,
-  gitlabDeviceCodeSchema,
-  gitlabRepositorySchema,
-  gitlabSignInPollResultSchema,
-  azureDevOpsConnectionStateSchema,
   type AzureDevOpsDeviceCode,
-  azureDevOpsDeviceCodeSchema,
   type AzureDevOpsRepository,
   type CustomAgentRole,
   type CustomAgentRoleInput,
-  customAgentRoleSchema,
   type GitProviderRepository,
   type KanbanTaskCardView,
-  gitProviderRepositorySchema,
   type RepositoryGitProviderContext,
-  repositoryGitProviderContextSchema,
   type RepoConfig,
-  repoConfigSchema,
   type SettingsSnapshot,
   type SettingsSnapshotSaveInput,
   type SidebarSessionGrouping,
-  settingsSnapshotSchema,
   type WorkspaceRecord,
   type WorkspaceAgentStudioState,
   type WorkspaceAgentStudioStateAction,
   type WorkspaceCatalog,
   type WorkspacePathResolution,
   type WorkspaceRemovalCommandResult,
-  workspaceCatalogSchema,
-  workspacePathResolutionSchema,
-  workspaceRemovalCommandResultSchema,
-  workspaceRecordSchema,
 } from "@openducktor/contracts";
-import type { InvokeFn, InvokeOptions } from "./invoke-utils";
-import { arrayResultSchema, voidResultSchema } from "./invoke-utils";
-import { z } from "zod";
+import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
 
-const stagedLocalAttachmentSchema = z.object({
-  path: z.string().refine((path) => path.trim().length > 0),
-});
-export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>;
+import type { StagedLocalAttachment } from "@openducktor/contracts";
+
 export type ResolvedLocalAttachment = StagedLocalAttachment;
 
-const workspaceList = async (invokeFn: InvokeFn): Promise<WorkspaceRecord[]> => {
-  return invokeFn(
-    "workspace_list",
-    undefined,
-    arrayResultSchema(workspaceRecordSchema, "workspace_list"),
-  );
+const workspaceList = async (invokeFn: HostCommandInvoke): Promise<WorkspaceRecord[]> => {
+  return invokeFn("workspace_list", undefined);
 };
 
 const workspaceSelect = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
 ): Promise<WorkspaceRecord> => {
-  return invokeFn("workspace_select", { workspaceId }, workspaceRecordSchema);
+  return invokeFn("workspace_select", { workspaceId });
 };
 
-const workspaceCatalogGet = async (invokeFn: InvokeFn): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_catalog_get", undefined, workspaceCatalogSchema);
+const workspaceCatalogGet = async (invokeFn: HostCommandInvoke): Promise<WorkspaceCatalog> => {
+  return invokeFn("workspace_catalog_get", undefined);
 };
 
 const workspaceResolvePath = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
 ): Promise<WorkspacePathResolution> => {
-  return invokeFn("workspace_resolve_path", { repoPath }, workspacePathResolutionSchema);
+  return invokeFn("workspace_resolve_path", { repoPath });
 };
 
 const workspaceClose = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
   expectedRepoPath: string,
 ): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_close", { workspaceId, expectedRepoPath }, workspaceCatalogSchema);
+  return invokeFn("workspace_close", { workspaceId, expectedRepoPath });
 };
 
 const workspaceReopen = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
   expectedRepoPath: string,
 ): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_reopen", { workspaceId, expectedRepoPath }, workspaceCatalogSchema);
+  return invokeFn("workspace_reopen", { workspaceId, expectedRepoPath });
 };
 
 const workspaceRemove = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: {
     workspaceId: string;
     expectedRepoPath: string;
     removeTaskWorktrees: boolean;
   },
 ): Promise<WorkspaceRemovalCommandResult> => {
-  return invokeFn("workspace_remove", input, workspaceRemovalCommandResultSchema);
+  return invokeFn("workspace_remove", input);
 };
 
 const workspaceReorder = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceOrder: string[],
 ): Promise<WorkspaceRecord[]> => {
-  return invokeFn(
-    "workspace_reorder",
-    { workspaceOrder },
-    arrayResultSchema(workspaceRecordSchema, "workspace_reorder"),
-  );
+  return invokeFn("workspace_reorder", { workspaceOrder });
 };
 
 const workspaceGetRepoConfig = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
 ): Promise<RepoConfig> => {
-  return invokeFn("workspace_get_repo_config", { workspaceId }, repoConfigSchema);
+  return invokeFn("workspace_get_repo_config", { workspaceId });
 };
 
 const workspaceReplaceAgentStudioState = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
   state: WorkspaceAgentStudioState,
 ): Promise<RepoConfig> => {
-  return invokeFn("workspace_replace_agent_studio_state", { workspaceId, state }, repoConfigSchema);
+  return invokeFn("workspace_replace_agent_studio_state", { workspaceId, state });
 };
 
 const workspaceApplyAgentStudioStateAction = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   workspaceId: string,
   action: WorkspaceAgentStudioStateAction,
 ): Promise<RepoConfig> => {
-  return invokeFn(
-    "workspace_apply_agent_studio_state_action",
-    { workspaceId, action },
-    repoConfigSchema,
-  );
+  return invokeFn("workspace_apply_agent_studio_state_action", { workspaceId, action });
 };
 
-const workspaceGetSettingsSnapshot = async (invokeFn: InvokeFn): Promise<SettingsSnapshot> => {
-  return invokeFn("workspace_get_settings_snapshot", undefined, settingsSnapshotSchema);
+const workspaceGetSettingsSnapshot = async (
+  invokeFn: HostCommandInvoke,
+): Promise<SettingsSnapshot> => {
+  return invokeFn("workspace_get_settings_snapshot", undefined);
 };
 
 const workspacePreviewSettingsSnapshotRuntime = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   snapshot: SettingsSnapshotSaveInput,
 ): Promise<SettingsSnapshotRuntimePreview> => {
-  return invokeFn(
-    "workspace_preview_settings_snapshot_runtime",
-    { snapshot },
-    settingsSnapshotRuntimePreviewSchema,
-  );
+  return invokeFn("workspace_preview_settings_snapshot_runtime", { snapshot });
 };
 
 const workspaceSaveSettingsSnapshot = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   snapshot: SettingsSnapshotSaveInput,
   runtimeConfirmation?: string,
 ): Promise<SettingsSnapshotSaveResult> => {
   return invokeFn(
     "workspace_save_settings_snapshot",
     runtimeConfirmation === undefined ? { snapshot } : { snapshot, runtimeConfirmation },
-    settingsSnapshotSaveResultSchema,
   );
 };
 
 const workspaceUpdateAgentModelFavorites = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   favorites: AgentModelFavorite[],
 ): Promise<AgentModelFavorite[]> => {
-  return invokeFn(
-    "workspace_update_agent_model_favorites",
-    { favorites },
-    agentModelFavoritesSchema,
-  );
+  return invokeFn("workspace_update_agent_model_favorites", { favorites });
 };
 
 const workspaceUpdateKanbanTaskCardView = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   taskCardView: KanbanTaskCardView,
 ): Promise<KanbanTaskCardView> => {
-  return invokeFn(
-    "workspace_update_kanban_task_card_view",
-    { taskCardView },
-    kanbanTaskCardViewSchema,
-  );
+  return invokeFn("workspace_update_kanban_task_card_view", { taskCardView });
 };
 
 const workspaceUpdateSidebarSessionGrouping = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   grouping: SidebarSessionGrouping,
 ): Promise<SidebarSessionGrouping> =>
-  invokeFn("workspace_update_sidebar_session_grouping", { grouping }, sidebarSessionGroupingSchema);
+  invokeFn("workspace_update_sidebar_session_grouping", { grouping });
 
 const workspaceDetectGithubRepository = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
 ): Promise<GitProviderRepository | null> => {
-  return invokeFn(
-    "workspace_detect_github_repository",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-    gitProviderRepositorySchema.nullable(),
-  );
+  return invokeFn("workspace_detect_github_repository", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+  });
 };
 
 const workspaceDetectAzureDevOpsRepository = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
 ): Promise<GitProviderRepository> =>
-  invokeFn(
-    "workspace_detect_azure_devops_repository",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-    gitProviderRepositorySchema,
-  );
+  invokeFn("workspace_detect_azure_devops_repository", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+  });
 
 export type AzureDevOpsConnectionInput = WorkspaceRef & {
   repository: AzureDevOpsRepository;
 };
 
 const workspaceGetGitProviderContext = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   options?: InvokeOptions,
 ): Promise<RepositoryGitProviderContext> => {
   return invokeFn(
     "workspace_get_git_provider_context",
     { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-    repositoryGitProviderContextSchema,
     options,
   );
 };
 
-const setTheme = async (invokeFn: InvokeFn, theme: string): Promise<void> => {
-  await invokeFn("set_theme", { theme }, voidResultSchema);
+const setTheme = async (invokeFn: HostCommandInvoke, theme: string): Promise<void> => {
+  await invokeFn("set_theme", { theme });
 };
 
 const workspaceStageLocalAttachment = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: {
     name: string;
     mime?: string;
     base64Data: string;
   },
 ): Promise<StagedLocalAttachment> => {
-  return invokeFn("workspace_stage_local_attachment", input, stagedLocalAttachmentSchema);
+  return invokeFn("workspace_stage_local_attachment", input);
 };
 
 const workspaceResolveLocalAttachmentPath = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: {
     path: string;
   },
 ): Promise<ResolvedLocalAttachment> => {
-  return invokeFn("workspace_resolve_local_attachment_path", input, stagedLocalAttachmentSchema);
+  return invokeFn("workspace_resolve_local_attachment_path", input);
 };
 
 export class HostWorkspaceClient {
   workspaceProviderSetupBegin(input: { repoPath: string }) {
-    return this.invokeFn(
-      "workspace_provider_setup_begin",
-      input,
-      workspaceProviderSetupSessionSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_begin", input);
   }
   workspaceProviderSetupSet(
     input: WorkspaceProviderSetupRef & { selection: WorkspaceProviderSetupSelection },
   ) {
-    return this.invokeFn(
-      "workspace_provider_setup_set",
-      { setupId: input.setupId, revision: input.revision, selection: input.selection },
-      workspaceProviderSetupSessionSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_set", {
+      setupId: input.setupId,
+      revision: input.revision,
+      selection: input.selection,
+    });
   }
   workspaceProviderSetupDetect(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_detect",
-      { setupId: input.setupId, revision: input.revision },
-      workspaceProviderSetupDetectionSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_detect", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupStatus(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_status",
-      { setupId: input.setupId, revision: input.revision },
-      workspaceProviderSetupStatusSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_status", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupTargetBranches(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_target_branches",
-      { setupId: input.setupId, revision: input.revision },
-      workspaceProviderSetupTargetBranchesSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_target_branches", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupGithub(input: WorkspaceProviderSetupRef & { host: string }) {
-    return this.invokeFn(
-      "workspace_provider_setup_github",
-      { setupId: input.setupId, revision: input.revision, host: input.host },
-      workspaceProviderSetupGithubSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_github", {
+      setupId: input.setupId,
+      revision: input.revision,
+      host: input.host,
+    });
   }
   workspaceProviderSetupAreas(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_areas",
-      { setupId: input.setupId, revision: input.revision },
-      z.array(z.string()),
-    );
+    return this.invokeFn("workspace_provider_setup_areas", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupSignIn(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_sign_in",
-      { setupId: input.setupId, revision: input.revision },
-      azureDevOpsDeviceCodeSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_sign_in", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupCancelSignIn(input: WorkspaceProviderSetupRef & { attemptId: string }) {
-    return this.invokeFn(
-      "workspace_provider_setup_cancel_sign_in",
-      { setupId: input.setupId, revision: input.revision, attemptId: input.attemptId },
-      voidResultSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_cancel_sign_in", {
+      setupId: input.setupId,
+      revision: input.revision,
+      attemptId: input.attemptId,
+    });
   }
   workspaceProviderSetupPat(input: WorkspaceProviderSetupRef & { pat: string }) {
-    return this.invokeFn(
-      "workspace_provider_setup_pat",
-      { setupId: input.setupId, revision: input.revision, pat: input.pat },
-      azureDevOpsConnectionStateSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_pat", {
+      setupId: input.setupId,
+      revision: input.revision,
+      pat: input.pat,
+    });
   }
   workspaceProviderSetupDisconnect(input: WorkspaceProviderSetupRef) {
-    return this.invokeFn(
-      "workspace_provider_setup_disconnect",
-      { setupId: input.setupId, revision: input.revision },
-      voidResultSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_disconnect", {
+      setupId: input.setupId,
+      revision: input.revision,
+    });
   }
   workspaceProviderSetupCommit(input: WorkspaceProviderSetupCommit) {
-    return this.invokeFn(
-      "workspace_provider_setup_commit",
-      {
-        setupId: input.setupId,
-        revision: input.revision,
-        workspaceId: input.workspaceId,
-        workspaceName: input.workspaceName,
-        abbreviation: input.abbreviation,
-        tileColor: input.tileColor,
-        defaultTargetBranch: input.defaultTargetBranch,
-        defaultModel: input.defaultModel,
-        agentDefaults: input.agentDefaults,
-      },
-      workspaceProviderSetupProgressSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_commit", {
+      setupId: input.setupId,
+      revision: input.revision,
+      workspaceId: input.workspaceId,
+      workspaceName: input.workspaceName,
+      abbreviation: input.abbreviation,
+      tileColor: input.tileColor,
+      defaultTargetBranch: input.defaultTargetBranch,
+      defaultModel: input.defaultModel,
+      agentDefaults: input.agentDefaults,
+    });
   }
   workspaceProviderSetupProgress(input: { setupId: string }) {
-    return this.invokeFn(
-      "workspace_provider_setup_progress",
-      input,
-      workspaceProviderSetupProgressReadSchema,
-    );
+    return this.invokeFn("workspace_provider_setup_progress", input);
   }
   workspaceProviderSetupDiscard(input: { setupId: string }) {
-    return this.invokeFn("workspace_provider_setup_discard", input, voidResultSchema);
+    return this.invokeFn("workspace_provider_setup_discard", input);
   }
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async customAgentRoleList(): Promise<CustomAgentRole[]> {
-    return this.invokeFn(
-      "custom_agent_role_list",
-      undefined,
-      arrayResultSchema(customAgentRoleSchema, "custom_agent_role_list"),
-    );
+    return this.invokeFn("custom_agent_role_list", undefined);
   }
 
   async customAgentRoleCreate(input: CustomAgentRoleInput): Promise<CustomAgentRole> {
-    return this.invokeFn("custom_agent_role_create", { input }, customAgentRoleSchema);
+    return this.invokeFn("custom_agent_role_create", { input });
   }
 
   async customAgentRoleUpdate(id: string, input: CustomAgentRoleInput): Promise<CustomAgentRole> {
-    return this.invokeFn("custom_agent_role_update", { id, input }, customAgentRoleSchema);
+    return this.invokeFn("custom_agent_role_update", { id, input });
   }
 
   async customAgentRoleDelete(id: string): Promise<void> {
-    return this.invokeFn("custom_agent_role_delete", { id }, voidResultSchema);
+    return this.invokeFn("custom_agent_role_delete", { id });
   }
 
   async workspaceList(): Promise<WorkspaceRecord[]> {
@@ -493,16 +411,12 @@ export class HostWorkspaceClient {
   }
 
   async workspaceGetKeyboardShortcuts(): Promise<ShortcutPreferences> {
-    return this.invokeFn("workspace_get_keyboard_shortcuts", undefined, shortcutPreferencesSchema);
+    return this.invokeFn("workspace_get_keyboard_shortcuts", undefined);
   }
   async workspaceSaveKeyboardShortcuts(
     preferences: ShortcutPreferences,
   ): Promise<ShortcutPreferences> {
-    return this.invokeFn(
-      "workspace_save_keyboard_shortcuts",
-      { preferences },
-      shortcutPreferencesSchema,
-    );
+    return this.invokeFn("workspace_save_keyboard_shortcuts", { preferences });
   }
   async workspaceUpdateKanbanTaskCardView(
     taskCardView: KanbanTaskCardView,
@@ -529,69 +443,56 @@ export class HostWorkspaceClient {
   async workspaceGetAzureDevOpsConnection(
     input: AzureDevOpsConnectionInput,
   ): Promise<AzureDevOpsConnectionState> {
-    return this.invokeFn(
-      "workspace_get_azure_devops_connection",
-      input,
-      azureDevOpsConnectionStateSchema,
-    );
+    return this.invokeFn("workspace_get_azure_devops_connection", input);
   }
 
   async workspaceStartAzureDevOpsSignIn(
     input: AzureDevOpsConnectionInput,
   ): Promise<AzureDevOpsDeviceCode> {
-    return this.invokeFn(
-      "workspace_start_azure_devops_sign_in",
-      input,
-      azureDevOpsDeviceCodeSchema,
-    );
+    return this.invokeFn("workspace_start_azure_devops_sign_in", input);
   }
 
   async workspaceCancelAzureDevOpsSignIn(attemptId: string): Promise<void> {
-    await this.invokeFn("workspace_cancel_azure_devops_sign_in", { attemptId }, voidResultSchema);
+    await this.invokeFn("workspace_cancel_azure_devops_sign_in", { attemptId });
   }
 
   async workspaceReplaceAzureDevOpsPat(
     input: AzureDevOpsConnectionInput & { pat: string },
   ): Promise<AzureDevOpsConnectionState> {
-    return this.invokeFn(
-      "workspace_replace_azure_devops_pat",
-      input,
-      azureDevOpsConnectionStateSchema,
-    );
+    return this.invokeFn("workspace_replace_azure_devops_pat", input);
   }
 
   async workspaceDisconnectAzureDevOps(input: AzureDevOpsConnectionInput): Promise<void> {
-    await this.invokeFn("workspace_disconnect_azure_devops", input, voidResultSchema);
+    await this.invokeFn("workspace_disconnect_azure_devops", input);
   }
 
   async workspaceDetectGitlabRepository(scope: WorkspaceRef): Promise<GitlabRepository> {
-    return this.invokeFn(
-      "workspace_detect_gitlab_repository",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-      gitlabRepositorySchema,
-    );
+    return this.invokeFn("workspace_detect_gitlab_repository", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+    });
   }
 
   async gitlabAccountsList(input: GitlabAccountsListInput): Promise<GitlabAccount[]> {
-    return this.invokeFn("gitlab_accounts_list", input, gitlabAccountsListResultSchema);
+    return this.invokeFn("gitlab_accounts_list", input);
   }
 
   async gitlabConnectionStatus(
     input: GitlabConnectionStatusInput,
   ): Promise<GitlabConnectionStatus> {
-    return this.invokeFn("gitlab_connection_status", input, gitlabConnectionStatusSchema);
+    return this.invokeFn("gitlab_connection_status", input);
   }
 
   async gitlabAccountAddToken(input: GitlabAccountAddTokenInput): Promise<GitlabAccount> {
-    return this.invokeFn("gitlab_account_add_token", input, gitlabAccountSchema);
+    return this.invokeFn("gitlab_account_add_token", input);
   }
 
   async gitlabSignInStart(): Promise<GitlabDeviceCode> {
-    return this.invokeFn("gitlab_sign_in_start", {}, gitlabDeviceCodeSchema);
+    return this.invokeFn("gitlab_sign_in_start", {});
   }
 
   async gitlabSignInPoll(input: GitlabSignInPollInput): Promise<GitlabSignInPollResult> {
-    return this.invokeFn("gitlab_sign_in_poll", input, gitlabSignInPollResultSchema);
+    return this.invokeFn("gitlab_sign_in_poll", input);
   }
 
   async workspaceGetGitProviderContext(
@@ -617,11 +518,7 @@ export class HostWorkspaceClient {
 
   /** Reads an image file of the host, such as an agent screenshot that a reply shows. */
   async localImageRead(input: LocalImageReadInput): Promise<LocalImageReadResult> {
-    return this.invokeFn(
-      "local_image_read",
-      localImageReadInputSchema.parse(input),
-      localImageReadResultSchema,
-    );
+    return this.invokeFn("local_image_read", localImageReadInputSchema.parse(input));
   }
 
   async setTheme(theme: string): Promise<void> {

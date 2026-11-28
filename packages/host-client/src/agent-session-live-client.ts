@@ -1,23 +1,16 @@
-import {
-  type WorkflowLaunchRequest,
-  workflowLaunchRequestSchema,
-  workflowLaunchResultSchema,
-} from "@openducktor/contracts";
+import { type WorkflowLaunchRequest, workflowLaunchRequestSchema } from "@openducktor/contracts";
 import {
   type AgentGeneratedImageBatch,
   type AgentGeneratedImageBatchInput,
   type AgentGeneratedImageDescribeInput,
   agentGeneratedImageBatchSchema,
-  agentGeneratedImageBatchResultSchema,
   agentGeneratedImageBatchInputSchema,
   agentGeneratedImageDescribeInputSchema,
-  agentGeneratedImageDescribeResultSchema,
 } from "@openducktor/contracts";
 import {
   type AgentGeneratedImageReadInput,
   type AgentGeneratedImageReadResult,
   agentGeneratedImageReadInputSchema,
-  agentGeneratedImageReadResultSchema,
 } from "@openducktor/contracts";
 import {
   type AgentMessageQueueManageInput,
@@ -25,11 +18,8 @@ import {
   type AgentMessageSubmitInput,
   type AgentMessageSubmitResult,
   agentMessageQueueManageInputSchema,
-  agentMessageQueueManageResultSchema,
   agentMessageSubmitInputSchema,
-  agentMessageSubmitResultSchema,
   agentChatHandoffCheckSchema,
-  agentChatHandoffResultSchema,
   agentChatHandoffSendSchema,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
@@ -62,7 +52,6 @@ import {
   type AgentWorkflowSessionForkInput,
   type AgentWorkflowSessionForkResult,
   type FileDiff,
-  agentSessionContextUsageSchema,
   agentSessionControlForkInputSchema,
   agentSessionControlReleaseInputSchema,
   agentSessionResumeIntentSchema,
@@ -71,36 +60,28 @@ import {
   agentSessionBackgroundTaskStopInputSchema,
   agentSessionUsageLimitAutoResumeCancelInputSchema,
   agentSessionGoalControlInputSchema,
-  agentSessionStartupResultSchema,
   agentSessionControlUpdateModelInputSchema,
   agentSessionLiveListInputSchema,
   agentSessionLiveLoadContextInputSchema,
   agentSessionLiveLoadDiffInputSchema,
-  agentSessionLiveLoadDiffResultSchema,
   agentSessionLiveReadInputSchema,
-  agentSessionLiveReadResultSchema,
   agentSessionLiveAttachInputSchema,
   agentSessionLiveRefreshInputSchema,
   agentSessionLiveAllowDeniedActionInputSchema,
   agentSessionLiveReplyApprovalInputSchema,
   agentSessionLiveReplyQuestionInputSchema,
-  agentSessionLiveSnapshotEnvelopeSchema,
-  agentSessionLiveSnapshotSchema,
   agentWorkflowSessionStartInputSchema,
   agentWorkflowSessionForkInputSchema,
-  agentWorkflowSessionForkResultSchema,
 } from "@openducktor/contracts";
-import type { InvokeFn, InvokeOptions } from "./invoke-utils";
-import { arrayResultSchema, voidResultSchema } from "./invoke-utils";
+import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
 
 export class HostAgentSessionLiveClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async agentSessionBeginGeneratedImageBatch(input: AgentGeneratedImageBatchInput) {
     return this.invokeFn(
       "agent_session_begin_generated_image_batch",
       agentGeneratedImageBatchInputSchema.parse(input),
-      agentGeneratedImageBatchResultSchema,
     );
   }
 
@@ -108,7 +89,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_release_generated_image_batch",
       agentGeneratedImageBatchSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -116,7 +96,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_describe_generated_images",
       agentGeneratedImageDescribeInputSchema.parse(input),
-      agentGeneratedImageDescribeResultSchema,
     );
   }
 
@@ -126,16 +105,11 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_control_start",
       agentRepositorySessionStartInputSchema.parse(input),
-      agentSessionStartupResultSchema,
     );
   }
 
   async agentSessionWorkflowLaunch(input: WorkflowLaunchRequest) {
-    return this.invokeFn(
-      "agent_session_workflow_launch",
-      workflowLaunchRequestSchema.parse(input),
-      workflowLaunchResultSchema,
-    );
+    return this.invokeFn("agent_session_workflow_launch", workflowLaunchRequestSchema.parse(input));
   }
   async agentSessionWorkflowStart(
     input: AgentWorkflowSessionStartInput,
@@ -143,7 +117,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_workflow_start",
       agentWorkflowSessionStartInputSchema.parse(input),
-      agentSessionStartupResultSchema,
     );
   }
 
@@ -153,7 +126,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_control_resume",
       agentSessionResumeIntentSchema.parse(input),
-      agentSessionStartupResultSchema,
     );
   }
 
@@ -163,7 +135,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_workflow_fork",
       agentWorkflowSessionForkInputSchema.parse(input),
-      agentWorkflowSessionForkResultSchema,
     );
   }
 
@@ -173,7 +144,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_control_fork",
       agentSessionControlForkInputSchema.parse(input),
-      agentSessionStartupResultSchema,
     );
   }
 
@@ -184,7 +154,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_message_submit",
       agentMessageSubmitInputSchema.parse(input),
-      agentMessageSubmitResultSchema,
     );
   }
 
@@ -194,7 +163,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_message_queue_manage",
       agentMessageQueueManageInputSchema.parse(input),
-      agentMessageQueueManageResultSchema,
     );
   }
 
@@ -202,7 +170,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_chat_handoff_send",
       agentChatHandoffSendSchema.parse(input),
-      agentChatHandoffResultSchema,
       options,
     );
   }
@@ -211,7 +178,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_chat_handoff_check",
       agentChatHandoffCheckSchema.parse(input),
-      agentChatHandoffResultSchema,
       options,
     );
   }
@@ -220,7 +186,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_control_update_model",
       agentSessionControlUpdateModelInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -228,7 +193,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_control_stop",
       agentSessionControlStopInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -237,7 +201,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_background_task_stop",
       agentSessionBackgroundTaskStopInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -248,7 +211,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_usage_limit_auto_resume_cancel",
       agentSessionUsageLimitAutoResumeCancelInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -257,7 +219,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_goal_control",
       agentSessionGoalControlInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -265,7 +226,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_control_release",
       agentSessionControlReleaseInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -275,7 +235,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_live_attach",
       agentSessionLiveAttachInputSchema.parse(input),
-      agentSessionLiveSnapshotEnvelopeSchema,
     );
   }
 
@@ -283,28 +242,19 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_live_refresh",
       agentSessionLiveRefreshInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
   async agentSessionLiveList(
     input: AgentSessionLiveListInput,
   ): Promise<AgentSessionLiveSnapshot[]> {
-    return this.invokeFn(
-      "agent_session_live_list",
-      agentSessionLiveListInputSchema.parse(input),
-      arrayResultSchema(agentSessionLiveSnapshotSchema, "agent_session_live_list"),
-    );
+    return this.invokeFn("agent_session_live_list", agentSessionLiveListInputSchema.parse(input));
   }
 
   async agentSessionLiveRead(
     input: AgentSessionLiveReadInput,
   ): Promise<AgentSessionLiveReadResult> {
-    return this.invokeFn(
-      "agent_session_live_read",
-      agentSessionLiveReadInputSchema.parse(input),
-      agentSessionLiveReadResultSchema,
-    );
+    return this.invokeFn("agent_session_live_read", agentSessionLiveReadInputSchema.parse(input));
   }
 
   async agentSessionReadGeneratedImage(
@@ -313,7 +263,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_read_generated_image",
       agentGeneratedImageReadInputSchema.parse(input),
-      agentGeneratedImageReadResultSchema,
     );
   }
 
@@ -323,7 +272,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_live_load_context",
       agentSessionLiveLoadContextInputSchema.parse(input),
-      agentSessionContextUsageSchema.nullable(),
     );
   }
 
@@ -331,7 +279,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_live_load_diff",
       agentSessionLiveLoadDiffInputSchema.parse(input),
-      agentSessionLiveLoadDiffResultSchema,
     );
   }
 
@@ -339,7 +286,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_live_reply_approval",
       agentSessionLiveReplyApprovalInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -349,7 +295,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_live_allow_denied_action",
       agentSessionLiveAllowDeniedActionInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -357,7 +302,6 @@ export class HostAgentSessionLiveClient {
     await this.invokeFn(
       "agent_session_live_reply_question",
       agentSessionLiveReplyQuestionInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 }

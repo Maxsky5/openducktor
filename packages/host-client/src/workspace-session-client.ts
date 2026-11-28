@@ -1,13 +1,9 @@
 import {
   workspaceSessionLaunchRequestSchema,
-  workspaceSessionLaunchResultSchema,
   type WorkspaceSessionLaunchRequest,
-  workspaceSessionExternalListResultSchema,
-  workspaceSessionImportResultSchema,
   type WorkspaceSessionExternalListInput,
   type WorkspaceSessionImportInput,
 } from "@openducktor/contracts";
-import { z } from "zod";
 import {
   type WorkspaceSession,
   type WorkspaceSessionArchiveInput,
@@ -21,112 +17,74 @@ import {
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
   type WorkspaceSessionWorktreesListResult,
-  workspaceSessionWorktreesListResultSchema,
-  workspaceSessionArchivePreviewSchema,
-  workspaceSessionSchema,
-  workspaceSessionStartResultSchema,
   workspaceSessionForkInputSchema,
-  workspaceSessionForkResultSchema,
 } from "@openducktor/contracts";
-import {
-  arrayResultSchema,
-  type BackgroundOperationInvocation,
-  type InvokeFn,
-} from "./invoke-utils";
+import { type BackgroundOperationInvocation, type HostCommandInvoke } from "./invoke-utils";
 
 export class HostWorkspaceSessionClient {
-  constructor(private readonly invoke: InvokeFn) {}
+  constructor(private readonly invoke: HostCommandInvoke) {}
 
   workspaceSessionLaunch(input: WorkspaceSessionLaunchRequest) {
     return this.invoke(
       "workspace_session_launch",
       workspaceSessionLaunchRequestSchema.parse(input),
-      workspaceSessionLaunchResultSchema,
     );
   }
 
   workspaceSessionExternalList(input: WorkspaceSessionExternalListInput) {
-    return this.invoke(
-      "workspace_session_external_list",
-      input,
-      workspaceSessionExternalListResultSchema,
-    );
+    return this.invoke("workspace_session_external_list", input);
   }
   workspaceSessionExternalRelease(input: { workspaceId: string; catalogRequestId: string }) {
-    return this.invoke("workspace_session_external_release", input, z.boolean());
+    return this.invoke("workspace_session_external_release", input);
   }
   workspaceSessionImport(input: WorkspaceSessionImportInput) {
-    return this.invoke("workspace_session_import", input, workspaceSessionImportResultSchema);
+    return this.invoke("workspace_session_import", input);
   }
 
   workspaceSessionIdsList(workspaceId: string): Promise<string[]> {
-    return this.invoke(
-      "workspace_session_ids_list",
-      { workspaceId },
-      arrayResultSchema(z.string(), "workspace_session_ids_list"),
-    );
+    return this.invoke("workspace_session_ids_list", { workspaceId });
   }
 
   workspaceSessionListActive(workspaceId: string): Promise<WorkspaceSession[]> {
-    return this.invoke(
-      "workspace_session_list_active",
-      { workspaceId },
-      arrayResultSchema(workspaceSessionSchema, "workspace_session_list_active"),
-    );
+    return this.invoke("workspace_session_list_active", { workspaceId });
   }
 
   workspaceSessionListArchived(workspaceId: string): Promise<WorkspaceSession[]> {
-    return this.invoke(
-      "workspace_session_list_archived",
-      { workspaceId },
-      arrayResultSchema(workspaceSessionSchema, "workspace_session_list_archived"),
-    );
+    return this.invoke("workspace_session_list_archived", { workspaceId });
   }
 
   workspaceSessionGet(input: WorkspaceSessionRefInput): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_get", input, workspaceSessionSchema);
+    return this.invoke("workspace_session_get", input);
   }
 
   workspaceSessionWorktreesList(workspaceId: string): Promise<WorkspaceSessionWorktreesListResult> {
-    return this.invoke(
-      "workspace_session_worktrees_list",
-      { workspaceId },
-      workspaceSessionWorktreesListResultSchema,
-    );
+    return this.invoke("workspace_session_worktrees_list", { workspaceId });
   }
 
   workspaceSessionStart(input: WorkspaceSessionStartInput): Promise<WorkspaceSessionStartResult> {
-    return this.invoke(
-      "workspace_session_start",
-      workspaceSessionStartInputSchema.parse(input),
-      workspaceSessionStartResultSchema,
-    );
+    return this.invoke("workspace_session_start", workspaceSessionStartInputSchema.parse(input));
   }
 
   workspaceSessionFork(input: WorkspaceSessionForkInput): Promise<WorkspaceSessionForkResult> {
-    return this.invoke(
-      "workspace_session_fork",
-      workspaceSessionForkInputSchema.parse(input),
-      workspaceSessionForkResultSchema,
-    );
+    return this.invoke("workspace_session_fork", workspaceSessionForkInputSchema.parse(input));
   }
 
   workspaceSessionSetDraftModel(
     input: WorkspaceSessionRefInput & { selectedModel: AgentSessionModelSelection },
   ): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_set_draft_model", input, workspaceSessionSchema);
+    return this.invoke("workspace_session_set_draft_model", input);
   }
 
   workspaceSessionSetTargetBranch(
     input: WorkspaceSessionSetTargetBranchInput,
   ): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_set_target_branch", input, workspaceSessionSchema);
+    return this.invoke("workspace_session_set_target_branch", input);
   }
 
   workspaceSessionRename(
     input: WorkspaceSessionRefInput & { manualTitle: string | null },
   ): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_rename", input, workspaceSessionSchema);
+    return this.invoke("workspace_session_rename", input);
   }
 
   workspaceSessionArchive(
@@ -136,7 +94,6 @@ export class HostWorkspaceSessionClient {
     return this.invoke(
       "workspace_session_archive",
       { ...input, ...(tracking && { operationId: tracking.operationId }) },
-      workspaceSessionSchema,
       tracking,
     );
   }
@@ -144,14 +101,10 @@ export class HostWorkspaceSessionClient {
   workspaceSessionArchivePreview(
     input: WorkspaceSessionRefInput,
   ): Promise<WorkspaceSessionArchivePreview> {
-    return this.invoke(
-      "workspace_session_archive_preview",
-      input,
-      workspaceSessionArchivePreviewSchema,
-    );
+    return this.invoke("workspace_session_archive_preview", input);
   }
 
   workspaceSessionRestore(input: WorkspaceSessionRefInput): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_restore", input, workspaceSessionSchema);
+    return this.invoke("workspace_session_restore", input);
   }
 }

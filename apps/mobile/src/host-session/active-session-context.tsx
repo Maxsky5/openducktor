@@ -159,8 +159,36 @@ function RemoteCommandGateProvider({ children }: PropsWithChildren): ReactElemen
   useAnnounceConnectionStatus(phase);
   const open = commandsAllowed(phase);
   const value = useMemo(() => ({ open, phase }), [open, phase]);
-  return <CommandGateContext value={value}>{children}</CommandGateContext>;
+  const notice = useRemoteNewerHostNotice();
+  return (
+    <CommandGateContext value={value}>
+      <NewerHostNoticeContext value={notice}>{children}</NewerHostNoticeContext>
+    </CommandGateContext>
+  );
 }
+
+/**
+ * The notice that the host sent data that this app does not know, so the app shows less than the
+ * host has. The user can hide it until the host process changes.
+ */
+export type NewerHostNotice = { shown: boolean; hide(): void };
+
+const HIDDEN_NOTICE: NewerHostNotice = { shown: false, hide: () => {} };
+const NewerHostNoticeContext = createContext<NewerHostNotice>(HIDDEN_NOTICE);
+
+const useRemoteNewerHostNotice = (): NewerHostNotice => {
+  const state = useRemoteConnectionState();
+  const hostInstanceId = state.host?.hostInstanceId ?? null;
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const shown = state.newerHostData === true && hostInstanceId !== hiddenFor;
+  return useMemo(
+    () => (shown ? { shown, hide: () => setHiddenFor(hostInstanceId) } : HIDDEN_NOTICE),
+    [shown, hostInstanceId],
+  );
+};
+
+/** The newer host notice. The demo never shows it. */
+export const useNewerHostNotice = (): NewerHostNotice => use(NewerHostNoticeContext);
 
 /** Host commands run only while the connection is live. Draft editing stays available. */
 export const useCommandGate = (): CommandGate => {

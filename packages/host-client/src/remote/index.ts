@@ -63,6 +63,11 @@ export type RemoteConnectionState = {
   generation: number;
   host?: RemoteHostDescriptor;
   failure?: RemoteFailure;
+  /**
+   * True after this host instance sent data that this app does not know: an event, a message, or
+   * list items. The app skipped that data, so it shows less than the host has.
+   */
+  newerHostData?: true;
 };
 export type RemoteSynchronizationContext = {
   generation: number;
@@ -170,6 +175,7 @@ export const createRemoteHostClient = (
   const publish = (status: RemoteConnectionState["status"], failure?: RemoteFailure) => {
     const next: RemoteConnectionState = { status, generation };
     if (state.host) next.host = state.host;
+    if (state.newerHostData) next.newerHostData = true;
     if (failure) next.failure = failure;
     else if (
       (status === "connecting" || status === "synchronizing") &&
@@ -178,6 +184,12 @@ export const createRemoteHostClient = (
     )
       next.failure = state.failure;
     state = next;
+    deliver(stateListeners, state);
+  };
+  /** Records once that the host sent data that this app skipped. */
+  const markNewerHostData = () => {
+    if (state.newerHostData) return;
+    state = { ...state, newerHostData: true };
     deliver(stateListeners, state);
   };
   const headers = () => {
@@ -419,14 +431,19 @@ export const createRemoteHostClient = (
                 return;
               }
               const parsed = readWire(hostEventEnvelopeSchema, value);
-              if (parsed.status === "read") deliver(eventListeners, parsed.data);
+              if (parsed.status === "invalid") {
+                lost(current, invalidFrame());
+                return;
+              }
               // A newer host can send an event that this client does not know. The client skips it.
-              else if (parsed.status === "invalid") lost(current, invalidFrame());
+              if (parsed.status === "newer" || parsed.dropped) markNewerHostData();
+              if (parsed.status === "read") deliver(eventListeners, parsed.data);
             },
             notification: (frame) => {
               deliver(notificationListeners, frame);
               if (frame.type === "attached") attached.resolve();
             },
+            newerHostData: markNewerHostData,
           },
           onHandlerError: (cause) => console.error("Remote listener failed", cause),
           onFrame: () => {
@@ -515,6 +532,8 @@ export const createRemoteHostClient = (
           negotiatedProtocol.capabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY);
         state = { ...state, host: accepted.host };
         if (previousHostInstanceId !== accepted.host.hostInstanceId) {
+          // Another host process can know other data.
+          delete state.newerHostData;
           cursors.hostEvents = null;
           cursors.notifications = null;
           if (previousHostInstanceId !== null) pendingHostChanged = true;
@@ -664,7 +683,10 @@ export const createRemoteHostClient = (
       }
       // A result of another shape is a version mismatch, not a lost connection.
       const parsed = readWire(resultSchema, payload);
-      if (parsed.status === "read") return parsed.data;
+      if (parsed.status === "read") {
+        if (parsed.dropped) markNewerHostData();
+        return parsed.data;
+      }
       if (parsed.status === "newer")
         throw remoteError(
           "invalid_protocol",

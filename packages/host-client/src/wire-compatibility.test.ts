@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  HOST_COMMAND_RESULT_SCHEMAS,
   hostChannelMessageSchema,
   hostEventEnvelopeSchema,
   REMOTE_PROTOCOL_VERSION,
@@ -17,6 +18,12 @@ const BASELINE = new URL("./wire-baseline.json", import.meta.url).pathname;
 const WIRE_SCHEMAS = {
   hostChannelMessage: hostChannelMessageSchema,
   hostEventEnvelope: hostEventEnvelopeSchema,
+  ...Object.fromEntries(
+    Object.entries(HOST_COMMAND_RESULT_SCHEMAS).map(([command, schema]) => [
+      `result:${command}`,
+      schema,
+    ]),
+  ),
 };
 
 type JsonSchema = {

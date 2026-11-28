@@ -1,11 +1,8 @@
 import {
   type GitReadContext,
   type CommitsAheadBehind,
-  commitsAheadBehindSchema,
   type FileDiff,
   type FileStatus,
-  fileDiffSchema,
-  fileStatusSchema,
   type GitBranch,
   type GitChangeSelectionRequest,
   type GitChangeSelectionResult,
@@ -18,7 +15,6 @@ import {
   type GitCurrentBranch,
   type GitComparisonTarget,
   type GitTargetBranch,
-  gitComparisonTargetSchema,
   type GitFetchRemoteRequest,
   type GitFetchRemoteResult,
   type GitHistoryPage,
@@ -33,37 +29,18 @@ import {
   type GitRebaseBranchResult,
   type GitWorktreeStatus,
   type GitWorktreeSummary,
-  gitBranchSchema,
   gitChangeSelectionRequestSchema,
-  gitChangeSelectionResultSchema,
-  gitCommitAllResultSchema,
   gitCommitStagedRequestSchema,
-  gitConflictAbortResultSchema,
-  gitCurrentBranchSchema,
   gitDiffScopeSchema,
-  gitFetchRemoteResultSchema,
   gitHistoryPageRequestSchema,
-  gitHistoryPageSchema,
-  gitLocalChangesSchema,
-  gitPullBranchResultSchema,
-  gitPushBranchResultSchema,
-  gitRebaseAbortResultSchema,
-  gitRebaseBranchResultSchema,
-  gitWorktreeStatusSchema,
-  gitWorktreeSummarySchema,
 } from "@openducktor/contracts";
-import type { InvokeFn } from "./invoke-utils";
-import { arrayResultSchema, okResultSchema } from "./invoke-utils";
-import { z } from "zod";
+import type { HostCommandInvoke } from "./invoke-utils";
 
-const canonicalPathSchema = z.string().min(1);
-
-const gitGetBranches = async (invokeFn: InvokeFn, repoPath: string): Promise<GitBranch[]> => {
-  return invokeFn(
-    "git_get_branches",
-    { repoPath },
-    arrayResultSchema(gitBranchSchema, "git_get_branches"),
-  );
+const gitGetBranches = async (
+  invokeFn: HostCommandInvoke,
+  repoPath: string,
+): Promise<GitBranch[]> => {
+  return invokeFn("git_get_branches", { repoPath });
 };
 
 type DirectoryReadArgs = {
@@ -73,58 +50,55 @@ type DirectoryReadArgs = {
 };
 
 const gitGetCurrentBranch = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   workingDir?: string,
   readContext?: GitReadContext,
 ): Promise<GitCurrentBranch> => {
   const args: DirectoryReadArgs = { repoPath, workingDir: workingDir ?? null };
   if (readContext) args.readContext = readContext;
-  return invokeFn("git_get_current_branch", args, gitCurrentBranchSchema);
+  return invokeFn("git_get_current_branch", args);
 };
 
 const gitSwitchBranch = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   branch: string,
   options?: { create?: boolean },
 ): Promise<GitCurrentBranch> => {
-  return invokeFn(
-    "git_switch_branch",
-    { repoPath, branch, create: options?.create ?? false },
-    gitCurrentBranchSchema,
-  );
+  return invokeFn("git_switch_branch", { repoPath, branch, create: options?.create ?? false });
 };
 
 const gitCreateWorktree = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   worktreePath: string,
   branch: string,
   options?: { createBranch?: boolean },
 ): Promise<GitWorktreeSummary> => {
-  return invokeFn(
-    "git_create_worktree",
-    { repoPath, worktreePath, branch, createBranch: options?.createBranch ?? false },
-    gitWorktreeSummarySchema,
-  );
+  return invokeFn("git_create_worktree", {
+    repoPath,
+    worktreePath,
+    branch,
+    createBranch: options?.createBranch ?? false,
+  });
 };
 
 const gitRemoveWorktree = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   worktreePath: string,
   options?: { force?: boolean },
 ): Promise<{ ok: boolean }> => {
-  return invokeFn(
-    "git_remove_worktree",
-    { repoPath, worktreePath, force: options?.force ?? false },
-    okResultSchema("git_remove_worktree"),
-  );
+  return invokeFn("git_remove_worktree", {
+    repoPath,
+    worktreePath,
+    force: options?.force ?? false,
+  });
 };
 
 const gitPushBranch = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   branch: string,
   options?: {
@@ -134,22 +108,18 @@ const gitPushBranch = async (
     workingDir?: string;
   },
 ): Promise<GitPushBranchResult> => {
-  return invokeFn(
-    "git_push_branch",
-    {
-      repoPath,
-      branch,
-      remote: options?.remote,
-      setUpstream: options?.setUpstream ?? false,
-      forceWithLease: options?.forceWithLease ?? false,
-      workingDir: options?.workingDir ?? null,
-    },
-    gitPushBranchResultSchema,
-  );
+  return invokeFn("git_push_branch", {
+    repoPath,
+    branch,
+    remote: options?.remote,
+    setUpstream: options?.setUpstream ?? false,
+    forceWithLease: options?.forceWithLease ?? false,
+    workingDir: options?.workingDir ?? null,
+  });
 };
 
 const gitPullBranch = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   workingDir?: string,
 ): Promise<GitPullBranchResult> => {
@@ -157,15 +127,14 @@ const gitPullBranch = async (
     repoPath,
     workingDir,
   };
-  return invokeFn(
-    "git_pull_branch",
-    { repoPath: request.repoPath, workingDir: request.workingDir ?? null },
-    gitPullBranchResultSchema,
-  );
+  return invokeFn("git_pull_branch", {
+    repoPath: request.repoPath,
+    workingDir: request.workingDir ?? null,
+  });
 };
 
 const gitFetchRemote = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   targetBranch: string,
   options: { force: boolean; workingDir?: string },
@@ -176,54 +145,46 @@ const gitFetchRemote = async (
     workingDir: options.workingDir,
     force: options.force,
   };
-  return invokeFn(
-    "git_fetch_remote",
-    {
-      repoPath: request.repoPath,
-      targetBranch: request.targetBranch,
-      workingDir: request.workingDir ?? null,
-      force: request.force,
-    },
-    gitFetchRemoteResultSchema,
-  );
+  return invokeFn("git_fetch_remote", {
+    repoPath: request.repoPath,
+    targetBranch: request.targetBranch,
+    workingDir: request.workingDir ?? null,
+    force: request.force,
+  });
 };
 
 const gitGetStatus = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   workingDir?: string,
 ): Promise<FileStatus[]> => {
-  return invokeFn(
-    "git_get_status",
-    { repoPath, workingDir: workingDir ?? null },
-    arrayResultSchema(fileStatusSchema, "git_get_status"),
-  );
+  return invokeFn("git_get_status", { repoPath, workingDir: workingDir ?? null });
 };
 
 const gitGetDiff = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   targetBranch?: string,
   workingDir?: string,
 ): Promise<FileDiff[]> => {
-  return invokeFn(
-    "git_get_diff",
-    { repoPath, targetBranch: targetBranch ?? null, workingDir: workingDir ?? null },
-    arrayResultSchema(fileDiffSchema, "git_get_diff"),
-  );
+  return invokeFn("git_get_diff", {
+    repoPath,
+    targetBranch: targetBranch ?? null,
+    workingDir: workingDir ?? null,
+  });
 };
 
 const gitCommitsAheadBehind = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   targetBranch: string,
   workingDir?: string,
 ): Promise<CommitsAheadBehind> => {
-  return invokeFn(
-    "git_commits_ahead_behind",
-    { repoPath, targetBranch, workingDir: workingDir ?? null },
-    commitsAheadBehindSchema,
-  );
+  return invokeFn("git_commits_ahead_behind", {
+    repoPath,
+    targetBranch,
+    workingDir: workingDir ?? null,
+  });
 };
 
 type WorktreeStatusReadArgs = {
@@ -234,7 +195,7 @@ type WorktreeStatusReadArgs = {
   readContext?: GitReadContext;
 };
 const gitGetWorktreeStatus = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   targetBranch: string,
   diffScope?: "target" | "uncommitted",
@@ -248,7 +209,7 @@ const gitGetWorktreeStatus = async (
     workingDir: workingDir ?? null,
   };
   if (readContext) args.readContext = readContext;
-  return invokeFn("git_get_worktree_status", args, gitWorktreeStatusSchema);
+  return invokeFn("git_get_worktree_status", args);
 };
 
 type CommitAllArgs = {
@@ -259,7 +220,7 @@ type CommitAllArgs = {
 };
 
 const gitCommitAll = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   message: string,
   workingDir?: string,
@@ -277,58 +238,46 @@ const gitCommitAll = async (
     message: request.message,
   };
   if (request.expectedBranch) args.expectedBranch = request.expectedBranch;
-  return invokeFn("git_commit_all", args, gitCommitAllResultSchema);
+  return invokeFn("git_commit_all", args);
 };
 
 const gitGetLocalChanges = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   workingDir?: string,
   readContext?: GitReadContext,
 ): Promise<GitLocalChanges> => {
   const args: DirectoryReadArgs = { repoPath, workingDir: workingDir ?? null };
   if (readContext) args.readContext = readContext;
-  return invokeFn("git_get_local_changes", args, gitLocalChangesSchema);
+  return invokeFn("git_get_local_changes", args);
 };
 
 const gitChangeSelection = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   request: GitChangeSelectionRequest,
 ): Promise<GitChangeSelectionResult> => {
   const parsed = gitChangeSelectionRequestSchema.parse(request);
-  return invokeFn(
-    "git_change_selection",
-    { ...parsed, workingDir: parsed.workingDir ?? null },
-    gitChangeSelectionResultSchema,
-  );
+  return invokeFn("git_change_selection", { ...parsed, workingDir: parsed.workingDir ?? null });
 };
 
 const gitCommitStaged = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   request: GitCommitStagedRequest,
 ): Promise<GitCommitAllResult> => {
   const parsed = gitCommitStagedRequestSchema.parse(request);
-  return invokeFn(
-    "git_commit_staged",
-    { ...parsed, workingDir: parsed.workingDir ?? null },
-    gitCommitAllResultSchema,
-  );
+  return invokeFn("git_commit_staged", { ...parsed, workingDir: parsed.workingDir ?? null });
 };
 
 const gitGetHistoryPage = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   request: GitHistoryPageRequest,
 ): Promise<GitHistoryPage> => {
   const parsed = gitHistoryPageRequestSchema.parse(request);
-  return invokeFn(
-    "git_get_history_page",
-    { ...parsed, workingDir: parsed.workingDir ?? null },
-    gitHistoryPageSchema,
-  );
+  return invokeFn("git_get_history_page", { ...parsed, workingDir: parsed.workingDir ?? null });
 };
 
 const gitRebaseBranch = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   targetBranch: string,
   workingDir?: string,
@@ -338,19 +287,15 @@ const gitRebaseBranch = async (
     targetBranch,
     workingDir,
   };
-  return invokeFn(
-    "git_rebase_branch",
-    {
-      repoPath: request.repoPath,
-      targetBranch: request.targetBranch,
-      workingDir: request.workingDir ?? null,
-    },
-    gitRebaseBranchResultSchema,
-  );
+  return invokeFn("git_rebase_branch", {
+    repoPath: request.repoPath,
+    targetBranch: request.targetBranch,
+    workingDir: request.workingDir ?? null,
+  });
 };
 
 const gitRebaseAbort = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   workingDir?: string,
 ): Promise<GitRebaseAbortResult> => {
@@ -358,15 +303,14 @@ const gitRebaseAbort = async (
     repoPath,
     workingDir,
   };
-  return invokeFn(
-    "git_rebase_abort",
-    { repoPath: request.repoPath, workingDir: request.workingDir ?? null },
-    gitRebaseAbortResultSchema,
-  );
+  return invokeFn("git_rebase_abort", {
+    repoPath: request.repoPath,
+    workingDir: request.workingDir ?? null,
+  });
 };
 
 const gitAbortConflict = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   repoPath: string,
   operation: GitConflictOperation,
   workingDir?: string,
@@ -376,19 +320,15 @@ const gitAbortConflict = async (
     operation,
     workingDir,
   };
-  return invokeFn(
-    "git_abort_conflict",
-    {
-      repoPath: request.repoPath,
-      operation: request.operation,
-      workingDir: request.workingDir ?? null,
-    },
-    gitConflictAbortResultSchema,
-  );
+  return invokeFn("git_abort_conflict", {
+    repoPath: request.repoPath,
+    operation: request.operation,
+    workingDir: request.workingDir ?? null,
+  });
 };
 
 export class HostGitClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async gitGetBranches(repoPath: string): Promise<GitBranch[]> {
     return gitGetBranches(this.invokeFn, repoPath);
@@ -411,7 +351,7 @@ export class HostGitClient {
   ): Promise<GitComparisonTarget> {
     const args: DirectoryReadArgs & { target: GitTargetBranch } = { repoPath, workingDir, target };
     if (readContext) args.readContext = readContext;
-    return this.invokeFn("git_comparison_target_get", args, gitComparisonTargetSchema);
+    return this.invokeFn("git_comparison_target_get", args);
   }
 
   async gitSwitchBranch(
@@ -552,6 +492,6 @@ export class HostGitClient {
   }
 
   async gitCanonicalizePath(path: string): Promise<string> {
-    return this.invokeFn("git_canonicalize_path", { repoPath: path }, canonicalPathSchema);
+    return this.invokeFn("git_canonicalize_path", { repoPath: path });
   }
 }

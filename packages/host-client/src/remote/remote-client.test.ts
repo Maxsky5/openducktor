@@ -1234,7 +1234,7 @@ test("a newer host event is skipped, and the connection stays", async () => {
     f.channel.emit(runtimeEvent);
     await until(() => received.length === 1);
     expect(received).toEqual([runtimeEvent]);
-    expect(remote.readState().status).toBe("connected");
+    expect(remote.readState()).toMatchObject({ status: "connected", newerHostData: true });
   } finally {
     await remote.disconnect();
   }
@@ -1253,7 +1253,9 @@ test("a result of a newer host drops its added fields and list items", async () 
   );
   try {
     await remote.connect();
+    expect(remote.readState().newerHostData).toBeUndefined();
     expect(await remote.client.systemListOpenInTools()).toEqual([{ toolId: "vscode" }]);
+    expect(remote.readState().newerHostData).toBe(true);
   } finally {
     await remote.disconnect();
   }

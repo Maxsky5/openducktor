@@ -15,6 +15,8 @@ import { z, type JSONType } from "zod";
 type Schema = z.core.$ZodType;
 
 const readers = new WeakMap<Schema, Schema>();
+/** The list items that the current `readWire` call dropped. A parse runs synchronously. */
+let droppedItems = 0;
 /** Schemas whose reader is under construction. A recursive schema refers back to one of them. */
 const building = new Set<Schema>();
 
@@ -53,7 +55,8 @@ const tolerantList = (list: Schema, element: Schema): Schema =>
       items.forEach((item, index) => {
         const result = parse(element, item);
         if (result.success) kept.push(result.data);
-        else if (!isUnknownValueFailure(result.error.issues))
+        else if (isUnknownValueFailure(result.error.issues)) droppedItems += 1;
+        else
           // The item fails for a reason other than a newer value, so the list fails.
           for (const issue of result.error.issues)
             context.issues.push({
@@ -83,20 +86,27 @@ const fieldsOf = (schema: Schema): ReadonlySet<string> | null => {
 const tolerantUnion = (options: readonly Schema[]): Schema => {
   const fields = options.map(fieldsOf);
   return z.unknown().transform((input, context) => {
-    let best: { data: z.core.output<Schema>; dropped: number } | undefined;
+    // A branch that fails or loses to another branch does not count its dropped items.
+    const start = droppedItems;
+    let best:
+      | { data: z.core.output<Schema>; unknownFields: number; droppedItems: number }
+      | undefined;
     const errors: z.core.$ZodIssue[][] = [];
     const keys = input instanceof Object ? Object.keys(input) : [];
     for (const [index, option] of options.entries()) {
+      droppedItems = start;
       const result = parse(option, input);
       if (!result.success) {
         errors.push(result.error.issues);
         continue;
       }
       const known = fields[index];
-      const dropped = known ? keys.filter((key) => !known.has(key)).length : 0;
-      if (dropped === 0) return result.data;
-      if (!best || dropped < best.dropped) best = { data: result.data, dropped };
+      const unknownFields = known ? keys.filter((key) => !known.has(key)).length : 0;
+      if (unknownFields === 0) return result.data;
+      if (!best || unknownFields < best.unknownFields)
+        best = { data: result.data, unknownFields, droppedItems };
     }
+    droppedItems = best?.droppedItems ?? start;
     if (best) return best.data;
     context.issues.push({ code: "invalid_union", errors, input });
     return z.NEVER;
@@ -199,7 +209,8 @@ const tolerant = (schema: Schema): Schema => {
  * invalid data.
  */
 export type WireRead<Value> =
-  | { status: "read"; data: Value }
+  /** `dropped` is true when the value lost list items with values that this client does not know. */
+  | { status: "read"; data: Value; dropped: boolean }
   | { status: "newer" }
   | { status: "invalid"; error: z.ZodError };
 
@@ -208,11 +219,12 @@ export const readWire = <Contract extends z.ZodType>(
   schema: Contract,
   value: JSONType,
 ): WireRead<z.output<Contract>> => {
+  droppedItems = 0;
   const result = parse(tolerant(schema), value);
   if (result.success) {
     // SAFETY: a reader parses to the output of its schema. It only drops fields and list items.
     const data = result.data as z.output<Contract>;
-    return { status: "read", data };
+    return { status: "read", data, dropped: droppedItems > 0 };
   }
   if (isUnknownValueFailure(result.error.issues)) return { status: "newer" };
   return { status: "invalid", error: result.error };

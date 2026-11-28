@@ -2,9 +2,10 @@ import type {
   FailedBackgroundOperation,
   HostCommandArgs,
   HostCommandName,
+  HostCommandResult,
   HostInvokeFailure,
 } from "@openducktor/contracts";
-import { z } from "zod";
+import type { z } from "zod";
 
 export class HostInvokeError extends Error {
   override readonly cause: unknown;
@@ -39,15 +40,12 @@ export type InvokeFn = <Result>(
   options?: InvokeOptions,
 ) => Promise<Result>;
 
-export const voidResultSchema = z
-  .union([z.undefined(), z.null()])
-  .transform((): undefined => undefined);
-export const booleanResultSchema = z.boolean();
-
-export const arrayResultSchema = <T>(schema: z.ZodType<T>, command: string) =>
-  z.array(schema, `Expected array payload from host command ${command}`);
-
-export const okResultSchema = (command: string) => {
-  const error = `Expected { ok: boolean } payload from host command ${command}`;
-  return z.object({ ok: z.boolean(error) }, error);
-};
+/**
+ * Runs a host command and reads its result with its schema in `HOST_COMMAND_RESULT_SCHEMAS`. The
+ * host client methods use this form, so each command has one result contract.
+ */
+export type HostCommandInvoke = <Command extends HostCommandName>(
+  command: Command,
+  args: HostCommandArgs,
+  options?: InvokeOptions,
+) => Promise<HostCommandResult<Command>>;

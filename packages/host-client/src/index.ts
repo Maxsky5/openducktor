@@ -1,9 +1,10 @@
 import {
+  HOST_COMMAND_RESULT_SCHEMAS,
+  type HostCommandArgs,
+  type HostCommandName,
+  type HostCommandResult,
   autopilotRecoveryClaimInputSchema,
-  autopilotRecoveryClaimResultSchema,
   autopilotStateReadInputSchema,
-  autopilotStateSchema,
-  selectedNotificationSchema,
   type AutopilotRecoveryClaimInput,
   type AutopilotRecoveryClaimResult,
   type AutopilotState,
@@ -13,7 +14,6 @@ import {
   type UsageReport,
   type UsageReportReadInput,
   usageReportReadInputSchema,
-  usageReportSchema,
 } from "@openducktor/contracts";
 
 export {
@@ -32,7 +32,8 @@ import { HostAgentClient } from "./build-runtime-client";
 import { HostAgentRuntimeQueryClient } from "./agent-runtime-query-client";
 import { HostFilesystemClient } from "./filesystem-client";
 import { HostGitClient } from "./git-client";
-import type { InvokeFn } from "./invoke-utils";
+import type { HostCommandInvoke, InvokeFn, InvokeOptions } from "./invoke-utils";
+import type { z } from "zod";
 import { HostPullRequestReviewClient } from "./pull-request-review-client";
 import { HostSystemClient } from "./system-client";
 import { HostTaskClient } from "./task-client";
@@ -80,7 +81,16 @@ type HostClientApi = {
 
 export type HostClient = HostClientApi;
 
-const createHostClientApi = (invokeFn: InvokeFn): HostClientApi => {
+const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
+  const invokeFn: HostCommandInvoke = <Command extends HostCommandName>(
+    command: Command,
+    args: HostCommandArgs,
+    options?: InvokeOptions,
+  ) => {
+    const schema: z.ZodType = HOST_COMMAND_RESULT_SCHEMAS[command];
+    // SAFETY: `schema` is the entry of `command`, so it reads `HostCommandResult<Command>`.
+    return invokeWithSchema(command, args, schema, options) as Promise<HostCommandResult<Command>>;
+  };
   const workspaceClient = new HostWorkspaceClient(invokeFn);
   const workspaceSessionClient = new HostWorkspaceSessionClient(invokeFn);
   const filesystemClient = new HostFilesystemClient(invokeFn);
@@ -98,24 +108,15 @@ const createHostClientApi = (invokeFn: InvokeFn): HostClientApi => {
     workflowCatalogGet: taskClient.workflowCatalogGet.bind(taskClient),
     workspaceWorkflowGet: taskClient.workspaceWorkflowGet.bind(taskClient),
     notificationPublishAction: (occurrence: NotificationOccurrence) =>
-      invokeFn("notification_publish_action", occurrence, selectedNotificationSchema),
+      invokeFn("notification_publish_action", occurrence),
     autopilotStateRead: (input: AutopilotStateReadInput) =>
-      invokeFn(
-        "autopilot_state_read",
-        autopilotStateReadInputSchema.parse(input),
-        autopilotStateSchema,
-      ),
+      invokeFn("autopilot_state_read", autopilotStateReadInputSchema.parse(input)),
     autopilotRecoveryClaim: (input: AutopilotRecoveryClaimInput) =>
-      invokeFn(
-        "autopilot_recovery_claim",
-        autopilotRecoveryClaimInputSchema.parse(input),
-        autopilotRecoveryClaimResultSchema,
-      ),
+      invokeFn("autopilot_recovery_claim", autopilotRecoveryClaimInputSchema.parse(input)),
     usageReportRead: (input: UsageReportReadInput, signal?: AbortSignal) =>
       invokeFn(
         "usage_report_read",
         usageReportReadInputSchema.parse(input),
-        usageReportSchema,
         signal ? { signal } : undefined,
       ),
     workspaceSessionExternalList:

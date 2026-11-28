@@ -27,6 +27,7 @@ describe("readWire", () => {
     ).toEqual({
       status: "read",
       data: [{ id: "m1", parts: [{ type: "text", text: "hi" }], meta: { origin: "user" } }],
+      dropped: false,
     });
   });
 
@@ -42,6 +43,7 @@ describe("readWire", () => {
     expect(read).toEqual({
       status: "read",
       data: { id: "m1", parts: [{ type: "text", text: "kept" }] },
+      dropped: true,
     });
   });
 
@@ -77,6 +79,7 @@ describe("readWire", () => {
     expect(readWire(workflowConditionSchema, condition)).toEqual({
       status: "read",
       data: { all: [true, { not: false }] },
+      dropped: false,
     });
   });
 });
@@ -90,10 +93,24 @@ describe("readWire unions", () => {
     expect(readWire(context, { taskId: "t1", repoPath: "/r" })).toEqual({
       status: "read",
       data: { taskId: "t1", repoPath: "/r" },
+      dropped: false,
     });
     expect(readWire(context, { taskId: "t1", repoPath: "/r", added: 1 })).toEqual({
       status: "read",
       data: { taskId: "t1", repoPath: "/r" },
+      dropped: false,
+    });
+  });
+
+  test("counts dropped items only in the branch that the union takes", () => {
+    const list = z.union([
+      z.strictObject({ items: z.array(z.enum(["a"])), kind: z.literal("x") }),
+      z.strictObject({ items: z.array(z.string()) }),
+    ]);
+    expect(readWire(list, { items: ["a", "b"] })).toEqual({
+      status: "read",
+      data: { items: ["a", "b"] },
+      dropped: false,
     });
   });
 
@@ -105,4 +122,14 @@ describe("readWire unions", () => {
     expect(readWire(event, { kind: "c", z: 1 }).status).toBe("newer");
     expect(readWire(event, { kind: "a" }).status).toBe("invalid");
   });
+});
+
+test("reads every contract schema, so a Zod upgrade cannot break the reader unseen", async () => {
+  const contracts = await import("@openducktor/contracts");
+  const schemas: z.ZodType[] = Object.values(contracts).filter(
+    (value) => value instanceof z.ZodType,
+  );
+  expect(schemas.length).toBeGreaterThan(500);
+  for (const schema of schemas)
+    for (const value of [{}, [], "x", null]) expect(() => readWire(schema, value)).not.toThrow();
 });

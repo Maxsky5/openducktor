@@ -2,23 +2,17 @@ import {
   type WorkspaceFileTreeRefreshInput,
   type WorkspaceFileTreeRefreshResult,
   workspaceFileTreeRefreshInputSchema,
-  workspaceFileTreeRefreshResultSchema,
   type DirectoryListing,
-  directoryListingSchema,
   type FilesystemListDirectoryInput,
   filesystemListDirectoryInputSchema,
-  filesystemResolvedPathSchema,
   filesystemResolvePathInputSchema,
   type WorkspaceFileTree,
   type WorkspaceTextFileReadResult,
   type WorkspaceTextFileReadInput,
   type WorkspaceTextFileWriteInput,
   type WorkspaceTextFileWriteResult,
-  workspaceFileTreeSchema,
-  workspaceTextFileReadResultSchema,
-  workspaceTextFileWriteResultSchema,
 } from "@openducktor/contracts";
-import type { InvokeFn } from "./invoke-utils";
+import type { HostCommandInvoke } from "./invoke-utils";
 import { z } from "zod";
 
 type WorkspaceFileTreeInput = {
@@ -51,15 +45,15 @@ const normalizeWorkspaceFileTreeInput = (
 };
 
 const filesystemListDirectory = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input?: string | FilesystemListDirectoryInput,
 ): Promise<DirectoryListing> => {
   const args = filesystemListDirectoryArgsSchema.parse(input);
-  return invokeFn("filesystem_list_directory", args, directoryListingSchema);
+  return invokeFn("filesystem_list_directory", args);
 };
 
 const filesystemListTree = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: string | WorkspaceFileTreeInput,
 ): Promise<WorkspaceFileTree> => {
   const treeInput = normalizeWorkspaceFileTreeInput(input);
@@ -69,31 +63,30 @@ const filesystemListTree = async (
   if (treeInput.targetBranch) {
     args.targetBranch = treeInput.targetBranch;
   }
-  return invokeFn("filesystem_list_tree", args, workspaceFileTreeSchema);
+  return invokeFn("filesystem_list_tree", args);
 };
 
 const filesystemReadTextFile = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: WorkspaceTextFileReadInput,
 ): Promise<WorkspaceTextFileReadResult> => {
-  return invokeFn("filesystem_read_text_file", input, workspaceTextFileReadResultSchema);
+  return invokeFn("filesystem_read_text_file", input);
 };
 
 const filesystemWriteTextFile = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: WorkspaceTextFileWriteInput,
 ): Promise<WorkspaceTextFileWriteResult> => {
-  return invokeFn("filesystem_write_text_file", input, workspaceTextFileWriteResultSchema);
+  return invokeFn("filesystem_write_text_file", input);
 };
 
 export class HostFilesystemClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async filesystemResolvePath(path: string): Promise<string | null> {
     return this.invokeFn(
       "filesystem_resolve_path",
       filesystemResolvePathInputSchema.parse({ path }),
-      filesystemResolvedPathSchema,
     );
   }
 
@@ -113,7 +106,6 @@ export class HostFilesystemClient {
     return this.invokeFn(
       "filesystem_refresh_tree",
       workspaceFileTreeRefreshInputSchema.parse(input),
-      workspaceFileTreeRefreshResultSchema,
     );
   }
 

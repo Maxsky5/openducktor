@@ -226,8 +226,10 @@ describe("createHostChannelSession", () => {
 
   test("skips a message of a newer host and fails a request on an error of a newer kind", async () => {
     const encoder = new TextEncoder();
-    const { session, receive } = setup();
+    let newer = 0;
+    const { session, receive } = setup({ newerHostData: () => (newer += 1) });
     session.receive(encoder.encode('{"type":"surprise","added":1}'));
+    expect(newer).toBe(1);
     const request = session.request({ method: "remote_access.observe" });
     session.receive(encoder.encode('{"type":"error","id":0,"error":{"kind":"surprise"}}'));
     expect(await settled(request)).toMatchObject({ cause: expect.any(HostChannelProtocolError) });

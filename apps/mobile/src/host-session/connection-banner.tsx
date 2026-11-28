@@ -11,7 +11,7 @@ import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { usePendingAction } from "@/ui/use-pending-action";
 import { useShownAfter } from "@/ui/use-shown-after";
-import { useActiveSession, useCommandGate } from "./active-session-context";
+import { useActiveSession, useCommandGate, useNewerHostNotice } from "./active-session-context";
 import { retryConnection } from "./retry-connection";
 import { connectionCopy } from "./connection-phase";
 
@@ -25,17 +25,22 @@ const BUSY_DELAY_MS = 800;
  * One status line above a screen that shows its last content while the host is not connected,
  * in the colors of a desktop notice. Host command controls stay disabled through the command
  * gate. A screen with nothing to show uses `HostConnectionState` instead, so the status shows once.
+ * While connected, it shows the notice of a newer host until the user hides it.
  */
 export function ConnectionBanner(): ReactElement | null {
   const theme = useAppTheme();
   const { phase } = useCommandGate();
+  const notice = useNewerHostNotice();
   const session = useActiveSession();
   const { host } = session;
   const retry = useCallback(() => retryConnection(session), [session]);
   const attempt = usePendingAction(retry, haptics.error);
   const copy = phase.kind === "connected" ? null : connectionCopy(phase, host.label);
   const shown = useShownAfter(copy !== null, copy?.busy ? BUSY_DELAY_MS : 0);
-  if (!copy || !shown) return null;
+  if (!copy || !shown)
+    return phase.kind === "connected" && notice.shown ? (
+      <NewerHostBanner hide={notice.hide} />
+    ) : null;
   const colors = calloutColors(theme, copy.tone);
   const busy = copy.busy || attempt.pending;
   return (
@@ -73,6 +78,39 @@ export function ConnectionBanner(): ReactElement | null {
           accessibilityLabel="Retry the connection now"
         />
       ) : null}
+    </Animated.View>
+  );
+}
+
+/** The host sent data that this app skipped, such as a new kind of task or approval. */
+function NewerHostBanner({ hide }: { hide: () => void }): ReactElement {
+  const colors = calloutColors(useAppTheme(), "info");
+  const status = "This host is newer than this app";
+  const message = "Some items are hidden. Update OpenDucktor on this device to see them.";
+  return (
+    <Animated.View
+      entering={ENTER}
+      exiting={EXIT}
+      style={[styles.banner, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      accessibilityRole="alert"
+      accessibilityLabel={`${status}. ${message}`}
+    >
+      <Icon name="info" size={16} colorValue={colors.muted} />
+      <View style={styles.text}>
+        <Text variant="subhead" weight="medium" numberOfLines={1} style={{ color: colors.text }}>
+          {status}
+        </Text>
+        <Text variant="footnote" numberOfLines={2} style={{ color: colors.muted }}>
+          {message}
+        </Text>
+      </View>
+      <Button
+        label="Hide"
+        variant="outline"
+        size="sm"
+        onPress={hide}
+        accessibilityLabel="Hide the notice about a newer host"
+      />
     </Animated.View>
   );
 }

@@ -100,6 +100,8 @@ export type HostChannelHandlers = {
   hostEvent(event: HostChannelEvent): void;
   notification(frame: NotificationStreamFrame): void;
   remoteAccessState?(state: RemoteAccessState): void;
+  /** The host sent a message or list items that this client does not know, and the client skipped them. */
+  newerHostData?(): void;
 };
 
 export type HostChannelSessionOptions = {
@@ -289,6 +291,7 @@ export const createHostChannelSession = ({
         });
       // A newer host can send a message that this client does not know. The client skips it, but
       // an error of a newer kind still ends its request.
+      if (parsed.status === "newer" || parsed.dropped) run(() => handlers.newerHostData?.());
       if (parsed.status === "newer") {
         const error = newerErrorSchema.safeParse(raw);
         const entry = error.success ? pending.get(error.data.id) : undefined;

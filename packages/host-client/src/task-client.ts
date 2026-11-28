@@ -1,21 +1,14 @@
 import {
   type WorkspaceRef,
-  workflowCatalogSchema,
-  workspaceWorkflowContextSchema,
   type WorkflowCatalog,
   type WorkspaceWorkflowContext,
   type TaskCard,
-  taskCardSchema,
   artifactScopeSchema,
   artifactReadRequestSchema,
   artifactCreateRequestSchema,
   artifactRenameRequestSchema,
   artifactReplaceRequestSchema,
   artifactDeleteRequestSchema,
-  taskArtifactCollectionSchema,
-  artifactReadResultSchema,
-  artifactSaveResultSchema,
-  artifactDeleteResultSchema,
   type ArtifactScope,
   type ArtifactReadRequest,
   type ArtifactCreateRequest,
@@ -28,7 +21,6 @@ import {
   type ArtifactDeleteResult,
   type AgentSessionIdentity,
   type AgentSessionRecord,
-  agentSessionRecordSchema,
   type TaskAgentSessions,
   type TaskAssetDescriptionMutation,
   type TaskAssetDiscardStagedInput,
@@ -41,19 +33,14 @@ import {
   type TaskRemovalPreview,
   type TaskStopImpactRequest,
   type TaskUpdatePatch,
-  taskAgentSessionsSchema,
   taskAssetDescriptionMutationSchema,
   taskAssetDiscardStagedInputSchema,
   taskAssetStageInputSchema,
-  taskAssetStageResultSchema,
   taskCloseInputSchema,
   type TaskMergeStatusSnapshot,
-  taskMergeStatusSnapshotSchema,
   type TaskWorktreeCleanupImpact,
   type TaskWorktreeOwners,
   type TaskWorktreeOwnersRequest,
-  taskWorktreeOwnersSchema,
-  taskWorktreeCleanupImpactSchema,
   type IssueItemsImportInput,
   type IssueItemsImportResult,
   type IssueItemsListInput,
@@ -64,33 +51,17 @@ import {
   type SourceIssue,
   issueItemGetInputSchema,
   issueImageGetInputSchema,
-  issueImageGetResultSchema,
-  sourceIssueSchema,
   issueItemsImportInputSchema,
-  issueItemsImportResultSchema,
   issueItemsListInputSchema,
-  issueItemsListResultSchema,
-  azureAreaPathsResultSchema,
   taskCreateInputSchema,
   type TaskArtifactSaveResult,
-  taskArtifactSaveResultSchema,
-  taskMetadataArtifactSchema,
-  taskMetadataPayloadSchema,
-  taskStopImpactSchema,
   taskUpdatePatchSchema,
   sessionHtmlPreviewReadRequestSchema,
-  sessionHtmlPreviewReadResultSchema,
   type SessionHtmlPreviewReadRequest,
   type SessionHtmlPreviewReadResult,
 } from "@openducktor/contracts";
 import { z } from "zod";
-import type { BackgroundOperationInvocation, InvokeFn } from "./invoke-utils";
-import {
-  arrayResultSchema,
-  booleanResultSchema,
-  okResultSchema,
-  voidResultSchema,
-} from "./invoke-utils";
+import type { BackgroundOperationInvocation, HostCommandInvoke } from "./invoke-utils";
 
 /** A submit sends the event that the artifact or its verdict declares. */
 export type WorkflowArtifactSaveInput = WorkspaceRef & {
@@ -129,34 +100,25 @@ const artifactReplaceRequest = z.object(artifactReplaceRequestSchema.shape);
 const artifactDeleteRequest = z.object(artifactDeleteRequestSchema.shape);
 
 export class HostTaskClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   workflowCatalogGet(): Promise<WorkflowCatalog> {
-    return this.invokeFn("workflow_catalog_get", {}, workflowCatalogSchema);
+    return this.invokeFn("workflow_catalog_get", {});
   }
 
   workspaceWorkflowGet(scope: WorkspaceRef): Promise<WorkspaceWorkflowContext> {
-    return this.invokeFn(
-      "workspace_workflow_get",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-      workspaceWorkflowContextSchema,
-    );
+    return this.invokeFn("workspace_workflow_get", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+    });
   }
 
   taskArtifactsList(input: ArtifactScope): Promise<TaskArtifactCollection> {
-    return this.invokeFn(
-      "task_artifacts_list",
-      artifactScopeRequest.parse(input),
-      taskArtifactCollectionSchema,
-    );
+    return this.invokeFn("task_artifacts_list", artifactScopeRequest.parse(input));
   }
 
   taskArtifactRead(input: ArtifactReadRequest): Promise<ArtifactReadResult> {
-    return this.invokeFn(
-      "task_artifact_read",
-      artifactReadRequest.parse(input),
-      artifactReadResultSchema,
-    );
+    return this.invokeFn("task_artifact_read", artifactReadRequest.parse(input));
   }
 
   sessionHtmlPreviewRead(
@@ -165,97 +127,63 @@ export class HostTaskClient {
     return this.invokeFn(
       "session_html_preview_read",
       sessionHtmlPreviewReadRequestSchema.parse(input),
-      sessionHtmlPreviewReadResultSchema,
     );
   }
 
   taskArtifactCreate(input: ArtifactCreateRequest): Promise<ArtifactSaveResult> {
-    return this.invokeFn(
-      "task_artifact_create",
-      artifactCreateRequest.parse(input),
-      artifactSaveResultSchema,
-    );
+    return this.invokeFn("task_artifact_create", artifactCreateRequest.parse(input));
   }
 
   taskArtifactRename(input: ArtifactRenameRequest): Promise<ArtifactSaveResult> {
-    return this.invokeFn(
-      "task_artifact_rename",
-      artifactRenameRequest.parse(input),
-      artifactSaveResultSchema,
-    );
+    return this.invokeFn("task_artifact_rename", artifactRenameRequest.parse(input));
   }
 
   taskArtifactReplace(input: ArtifactReplaceRequest): Promise<ArtifactSaveResult> {
-    return this.invokeFn(
-      "task_artifact_replace",
-      artifactReplaceRequest.parse(input),
-      artifactSaveResultSchema,
-    );
+    return this.invokeFn("task_artifact_replace", artifactReplaceRequest.parse(input));
   }
 
   taskArtifactDelete(input: ArtifactDeleteRequest): Promise<ArtifactDeleteResult> {
-    return this.invokeFn(
-      "task_artifact_delete",
-      artifactDeleteRequest.parse(input),
-      artifactDeleteResultSchema,
-    );
+    return this.invokeFn("task_artifact_delete", artifactDeleteRequest.parse(input));
   }
 
   async tasksList(scope: WorkspaceRef): Promise<TaskCard[]> {
     const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
-    return this.invokeFn("tasks_list", args, arrayResultSchema(taskCardSchema, "tasks_list"));
+    return this.invokeFn("tasks_list", args);
   }
 
   /** Read every task card, including closed tasks outside Kanban retention. */
   async tasksListAll(scope: WorkspaceRef): Promise<TaskCard[]> {
     const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
-    return this.invokeFn(
-      "tasks_list_all",
-      args,
-      arrayResultSchema(taskCardSchema, "tasks_list_all"),
-    );
+    return this.invokeFn("tasks_list_all", args);
   }
 
   /** The IDs of all tasks of a repository, also closed tasks that the Kanban board hides. */
   async taskIdsList(scope: WorkspaceRef): Promise<string[]> {
     const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
-    return this.invokeFn("task_ids_list", args, arrayResultSchema(z.string(), "task_ids_list"));
+    return this.invokeFn("task_ids_list", args);
   }
 
   async issueItemsList(input: IssueItemsListInput): Promise<IssueItemsListResult> {
-    return this.invokeFn(
-      "issue_items_list",
-      issueItemsListInputSchema.parse(input),
-      issueItemsListResultSchema,
-    );
+    return this.invokeFn("issue_items_list", issueItemsListInputSchema.parse(input));
   }
 
   async issueItemGet(input: IssueItemGetInput): Promise<SourceIssue> {
-    return this.invokeFn("issue_item_get", issueItemGetInputSchema.parse(input), sourceIssueSchema);
+    return this.invokeFn("issue_item_get", issueItemGetInputSchema.parse(input));
   }
 
   async issueImageGet(input: IssueImageGetInput): Promise<IssueImageGetResult> {
-    return this.invokeFn(
-      "issue_image_get",
-      issueImageGetInputSchema.parse(input),
-      issueImageGetResultSchema,
-    );
+    return this.invokeFn("issue_image_get", issueImageGetInputSchema.parse(input));
   }
 
   async issueItemsImport(input: IssueItemsImportInput): Promise<IssueItemsImportResult> {
-    return this.invokeFn(
-      "issue_items_import",
-      issueItemsImportInputSchema.parse(input),
-      issueItemsImportResultSchema,
-    );
+    return this.invokeFn("issue_items_import", issueItemsImportInputSchema.parse(input));
   }
 
   async azureAreaPathsList(scope: WorkspaceRef): Promise<string[]> {
-    return this.invokeFn(
-      "azure_area_paths_list",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-      azureAreaPathsResultSchema,
-    );
+    return this.invokeFn("azure_area_paths_list", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+    });
   }
 
   async taskCreate(
@@ -275,7 +203,7 @@ export class HostTaskClient {
     if (assetIntent) {
       args.descriptionAssets = assetIntent;
     }
-    return this.invokeFn("task_create", args, taskCardSchema);
+    return this.invokeFn("task_create", args);
   }
 
   async taskUpdate(
@@ -300,22 +228,17 @@ export class HostTaskClient {
     if (assetIntent) {
       args.descriptionAssets = assetIntent;
     }
-    return this.invokeFn("task_update", args, taskCardSchema);
+    return this.invokeFn("task_update", args);
   }
 
   async taskAssetStage(input: TaskAssetStageInput): Promise<TaskAssetStageResult> {
-    return this.invokeFn(
-      "task_asset_stage",
-      taskAssetStageInputSchema.parse(input),
-      taskAssetStageResultSchema,
-    );
+    return this.invokeFn("task_asset_stage", taskAssetStageInputSchema.parse(input));
   }
 
   async taskAssetDiscardStaged(input: TaskAssetDiscardStagedInput): Promise<void> {
     await this.invokeFn(
       "task_asset_discard_staged",
       taskAssetDiscardStagedInputSchema.parse(input),
-      voidResultSchema,
     );
   }
 
@@ -332,7 +255,6 @@ export class HostTaskClient {
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
-      okResultSchema("task_delete"),
       tracking,
     );
   }
@@ -354,7 +276,6 @@ export class HostTaskClient {
         }),
         ...(tracking && { operationId: tracking.operationId }),
       },
-      taskCardSchema,
       tracking,
     );
   }
@@ -363,16 +284,16 @@ export class HostTaskClient {
     scope: WorkspaceRef,
     taskId: string,
   ): Promise<TaskWorktreeCleanupImpact> {
-    return this.invokeFn(
-      "task_worktree_cleanup_impact_get",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-      taskWorktreeCleanupImpactSchema,
-    );
+    return this.invokeFn("task_worktree_cleanup_impact_get", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskId,
+    });
   }
 
   /** The others that need a worktree that a task action removes. Only a confirmation reads them. */
   async taskWorktreeOwnersGet(input: TaskWorktreeOwnersRequest): Promise<TaskWorktreeOwners> {
-    return this.invokeFn("task_worktree_owners_get", input, taskWorktreeOwnersSchema);
+    return this.invokeFn("task_worktree_owners_get", input);
   }
 
   /** Removes the worktree and local branches of a closed task. */
@@ -389,26 +310,23 @@ export class HostTaskClient {
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
-      voidResultSchema,
       tracking,
     );
   }
 
   async taskMergeStatusGet(scope: WorkspaceRef): Promise<TaskMergeStatusSnapshot> {
-    return this.invokeFn(
-      "task_merge_status_get",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-      taskMergeStatusSnapshotSchema,
-    );
+    return this.invokeFn("task_merge_status_get", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+    });
   }
 
   /** Fetches and runs a merge detection pass for the workspace, then returns its snapshot. */
   async taskMergeStatusCheck(scope: WorkspaceRef): Promise<TaskMergeStatusSnapshot> {
-    return this.invokeFn(
-      "task_merge_status_check",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-      taskMergeStatusSnapshotSchema,
-    );
+    return this.invokeFn("task_merge_status_check", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+    });
   }
 
   async taskReset(
@@ -424,7 +342,6 @@ export class HostTaskClient {
         taskId,
         ...(tracking && { operationId: tracking.operationId }),
       },
-      taskCardSchema,
       tracking,
     );
   }
@@ -445,7 +362,6 @@ export class HostTaskClient {
         eventId,
         ...(tracking && { operationId: tracking.operationId }),
       },
-      taskCardSchema,
       tracking,
     );
   }
@@ -455,11 +371,12 @@ export class HostTaskClient {
     taskId: string,
     code: string,
   ): Promise<WorkflowArtifactReadResult> {
-    const artifact = await this.invokeFn(
-      "workflow_artifact_get",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId, code },
-      taskMetadataArtifactSchema,
-    );
+    const artifact = await this.invokeFn("workflow_artifact_get", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskId,
+      code,
+    });
     return {
       markdown: artifact.markdown,
       updatedAt: artifact.updatedAt ?? null,
@@ -468,23 +385,23 @@ export class HostTaskClient {
   }
 
   async workflowArtifactSave(input: WorkflowArtifactSaveInput): Promise<TaskArtifactSaveResult> {
-    return this.invokeFn("workflow_artifact_save", { ...input }, taskArtifactSaveResultSchema);
+    return this.invokeFn("workflow_artifact_save", { ...input });
   }
 
   async taskMetadataGet(scope: WorkspaceRef, taskId: string): Promise<TaskMetadataPayload> {
-    return this.invokeFn(
-      "task_metadata_get",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-      taskMetadataPayloadSchema,
-    );
+    return this.invokeFn("task_metadata_get", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskId,
+    });
   }
 
   async agentSessionsList(scope: WorkspaceRef, taskId: string): Promise<AgentSessionRecord[]> {
-    return this.invokeFn(
-      "agent_sessions_list",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-      arrayResultSchema(agentSessionRecordSchema, "agent_sessions_list"),
-    );
+    return this.invokeFn("agent_sessions_list", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskId,
+    });
   }
 
   /** A Reset Implementation preview names the event whose `worktree.reset` effect it reads. */
@@ -499,18 +416,18 @@ export class HostTaskClient {
       taskIds,
       ...preview,
     };
-    return this.invokeFn("task_stop_impact_get", request, taskStopImpactSchema);
+    return this.invokeFn("task_stop_impact_get", request);
   }
 
   async agentSessionsListForTasks(
     scope: WorkspaceRef,
     taskIds: string[],
   ): Promise<TaskAgentSessions[]> {
-    return this.invokeFn(
-      "agent_sessions_list_for_tasks",
-      { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskIds },
-      arrayResultSchema(taskAgentSessionsSchema, "agent_sessions_list_for_tasks"),
-    );
+    return this.invokeFn("agent_sessions_list_for_tasks", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskIds,
+    });
   }
 
   async agentSessionDelete(
@@ -518,15 +435,11 @@ export class HostTaskClient {
     taskId: string,
     identity: AgentSessionIdentity,
   ): Promise<void> {
-    await this.invokeFn(
-      "agent_session_delete",
-      {
-        workspaceId: scope.workspaceId,
-        repoPath: scope.repoPath,
-        taskId,
-        identity,
-      },
-      booleanResultSchema,
-    );
+    await this.invokeFn("agent_session_delete", {
+      workspaceId: scope.workspaceId,
+      repoPath: scope.repoPath,
+      taskId,
+      identity,
+    });
   }
 }
