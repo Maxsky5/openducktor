@@ -204,8 +204,7 @@ export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>
 
 /**
  * The result of each host command, as a client reads it. Every command has one entry, so a new
- * command cannot skip its result contract. The remote protocol guard compares these schemas with
- * the baseline of the protocol version.
+ * command cannot skip its result contract.
  */
 export const HOST_COMMAND_RESULT_SCHEMAS = {
   agent_chat_handoff_check: agentChatHandoffResultSchema,

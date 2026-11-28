@@ -24,18 +24,11 @@ These changes keep the current protocol version:
 - Add a host event, or a variant of an event. An older client skips that event.
 - Add a command, or an optional field to client input that changes behavior. Add an optional capability for it. The client checks the capability before it uses the command or the field.
 
-## Compatibility check
-
-`HOST_COMMAND_RESULT_SCHEMAS` in `packages/contracts` gives the result schema of each host command. The host client reads each command result with this schema. A new command must add its entry.
-`packages/host-client/src/wire-compatibility.test.ts` compares the command results, host channel messages, and host events with `wire-baseline.json`.
-The check fails on a removed field, a removed enum value, a required field that becomes optional, and a new required field.
-It does not find a new enum value outside a list. Apply the change rules to that change.
-After a compatible change or a new protocol version, run `ODT_WRITE_WIRE_BASELINE=1 bun test src/wire-compatibility.test.ts` in `packages/host-client` to record the current data.
-
 ## Tolerant reads
 
 A remote client reads all host data with `readWire` in `packages/host-client/src/wire-reader.ts`: command results, host events, and host channel messages.
-It drops unknown fields, also when the contract schema is strict.
+The reader takes the result schema of each command from `HOST_COMMAND_RESULT_SCHEMAS` in `packages/contracts`.
+`readWire` drops unknown fields, also when the contract schema is strict.
 It drops a list item that has an unknown enum value or variant.
 It skips a host event or a host channel message of an unknown kind.
 A request fails when its error has an unknown kind. The message tells the user to update the app.
