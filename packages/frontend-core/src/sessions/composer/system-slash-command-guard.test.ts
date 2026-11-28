@@ -53,6 +53,14 @@ describe("new session command rules", () => {
     );
   });
 
+  test("asks for an objective, or gives the runtime reason, for a bare /goal", () => {
+    expect(newSessionDraftBlockedReason(typed("/goal"), GOALS)).toBe(
+      "Add an objective after /goal.",
+    );
+    expect(newSessionDraftBlockedReason(typed("/goal "), NO_GOALS)).toBe(NO_GOALS.reason);
+    expect(newSessionDraftBlockedReason(pickedGoal(""), NO_GOALS)).toBe(NO_GOALS.reason);
+  });
+
   test("refuses goal actions that need an existing goal", () => {
     expect(newSessionDraftBlockedReason(typed("/goal clear"), GOALS)).toBe(
       "A new session has no goal to clear. Start it with /goal <objective>.",

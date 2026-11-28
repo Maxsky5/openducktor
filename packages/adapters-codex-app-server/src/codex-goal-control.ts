@@ -1,4 +1,4 @@
-import type { AgentSessionGoalCommand } from "@openducktor/core";
+import { type AgentSessionGoalCommand, AgentSessionMessageRefusedError } from "@openducktor/core";
 import { z } from "zod";
 import type { CodexAppServerClient } from "./types";
 
@@ -44,10 +44,14 @@ export const runCodexGoalCommand = async (
   try {
     await request;
   } catch (cause) {
-    throw new Error(
+    const error = new Error(
       `Codex could not ${command.kind} the goal${failureNote}: ${codexRefusalReason(cause)}`,
       { cause },
     );
+    // A refusal stays a refusal, so the caller can send the action again.
+    throw cause instanceof AgentSessionMessageRefusedError
+      ? new AgentSessionMessageRefusedError(error)
+      : error;
   }
 };
 

@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { type AgentSessionGoalCommand, GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
 import { HostOperationError } from "../../effect/host-errors";
+import { AgentSessionMessageRejectedError } from "../../ports/agent-session-send-error";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
@@ -149,6 +150,30 @@ test("sets the goal of a /goal first message while the launch holds the new sess
   expect(goals).toEqual([{ kind: "set", objective: "Ship the feature" }]);
   expect(h.inputs.filter((input) => "parts" in input)).toEqual([]);
   expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "accepted" });
+});
+
+test("keeps the /goal first message for a retry when the runtime refuses the goal after sending it", async () => {
+  const h = await createPersistenceHarness(database, "codex", true, () => ({
+    controlGoal: (_input, options) =>
+      Effect.suspend(() => {
+        options?.onSent?.();
+        return Effect.fail(
+          new AgentSessionMessageRejectedError({
+            operation: "native.goal",
+            message: "Goals are not available in this session.",
+          }),
+        );
+      }),
+  }));
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const request = launchRequest(h, { parts: goalParts("Ship the feature") });
+  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+
+  expect(result.status).toBe("failed");
+  expect(result.record?.externalSessionId).toBe("native");
+  expect(result.unsentInstruction).toEqual(request.parts);
+  expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "not_sent" });
 });
 
 test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {

@@ -173,6 +173,17 @@ const turnRequests: Array<[string, CodexJsonRpcRequest]> = [
     "turn/steer",
     { method: "turn/steer", params: { threadId: "thread-1", input: [], expectedTurnId: "turn-1" } },
   ],
+  [
+    "thread/goal/set",
+    {
+      method: "thread/goal/set",
+      params: { threadId: "thread-1", origin: "user", status: "active", objective: "Ship" },
+    },
+  ],
+  [
+    "thread/goal/clear",
+    { method: "thread/goal/clear", params: { threadId: "thread-1", origin: "user" } },
+  ],
 ];
 
 test.each(turnRequests)(

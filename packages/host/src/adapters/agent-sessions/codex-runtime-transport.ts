@@ -33,16 +33,20 @@ export const createCodexRuntimeTransport = (
     if (isTransportLoss(error)) {
       throw new AgentRuntimeQueryError("runtime_unavailable", RUNTIME_UNAVAILABLE_MESSAGE);
     }
-    // A JSON-RPC error answer proves that Codex did not take the message.
-    if (
-      error instanceof CodexAppServerRpcError &&
-      (request.method === "turn/start" || request.method === "turn/steer")
-    ) {
+    // A JSON-RPC error answer proves that Codex did not take the message or the goal action.
+    if (error instanceof CodexAppServerRpcError && REFUSABLE_METHODS.has(request.method)) {
       throw new AgentSessionMessageRefusedError(error);
     }
     throw error;
   },
 });
+
+const REFUSABLE_METHODS = new Set([
+  "turn/start",
+  "turn/steer",
+  "thread/goal/set",
+  "thread/goal/clear",
+]);
 
 const TRANSPORT_LOSS_OPERATIONS = new Set([
   "codexAppServerTransport.ensureOpen",

@@ -21,7 +21,10 @@ import type {
   AgentSessionLiveAdapterMutation,
   AgentSessionSendOptions,
 } from "../../ports/agent-session-live-adapter-port";
-import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
+import {
+  AgentSessionMessageRejectedError,
+  messageAcceptedFailure,
+} from "../../ports/agent-session-send-error";
 import {
   beginClaudeGoalCommand,
   type ClaudeGoalCommand,
@@ -145,9 +148,14 @@ export const createClaudeMessageControls = ({
         yield* sendAndPublish(sendInput, options);
         const failure = yield* Effect.promise(() => outcome);
         if (failure === null) return;
+        // Claude answered that it did not run the command, so the caller can send it again.
         return yield* Effect.fail(
           failure instanceof HostValidationError
-            ? failure
+            ? new AgentSessionMessageRejectedError({
+                operation: "claude-live-session.goal",
+                message: failure.message,
+                cause: failure,
+              })
             : toHostOperationError(failure, "claude-live-session.goal", {
                 externalSessionId: input.externalSessionId,
               }),

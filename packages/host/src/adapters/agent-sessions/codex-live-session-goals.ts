@@ -2,7 +2,10 @@ import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError, HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
-import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
+import {
+  messageAcceptedFailure,
+  toAgentSessionSendError,
+} from "../../ports/agent-session-send-error";
 import { stopCodexSession, type CodexSessionStopInput } from "../codex/codex-session-stop";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
 
@@ -27,7 +30,9 @@ export const createCodexGoalControls = ({
   controlGoal: ((input, options) =>
     Effect.tryPromise({
       try: () => controller.controlGoal(input, options),
-      catch: sessionError("codex-live-session.control-goal", input.externalSessionId),
+      catch: (cause) =>
+        toAgentSessionSendError(cause) ??
+        sessionError("codex-live-session.control-goal", input.externalSessionId)(cause),
     }).pipe(
       // A failed publication keeps the action accepted, so the user does not repeat it.
       Effect.tap((accepted) =>

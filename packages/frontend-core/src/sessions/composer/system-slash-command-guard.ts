@@ -1,10 +1,12 @@
 import {
   GOAL_SLASH_COMMAND,
+  isGoalSlashCommand,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import {
   type AgentDeliveryAvailability,
   classifySystemSlashCommandInvocation,
+  GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE,
   type AgentUserMessagePart,
 } from "@openducktor/core";
 import {
@@ -39,17 +41,24 @@ const newSessionCommandBlockedReason = (
   parts: AgentUserMessagePart[],
   goals: AgentDeliveryAvailability | null,
 ): string | null => {
+  const isGoal = parts.some(
+    (part) => part.kind === "slash_command" && isGoalSlashCommand(part.command),
+  );
+  // A runtime without goals cannot run any form of the command, so its reason comes first.
+  if (isGoal && !goals) return "Select a runtime and model before sending.";
+  if (isGoal && goals?.available === false) return goals.reason;
   let invocation: ReturnType<typeof classifySystemSlashCommandInvocation>;
   try {
     invocation = classifySystemSlashCommandInvocation(parts);
   } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return message === GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE
+      ? `Add an objective after /${GOAL_SLASH_COMMAND.trigger}.`
+      : message;
   }
   if (invocation.kind === "not_system") return null;
   if (invocation.kind === "manual_session_compaction")
     return `/${MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger} requires an existing session. Send a message first to start this session.`;
-  if (!goals) return "Select a runtime and model before sending.";
-  if (!goals.available) return goals.reason;
   if (invocation.command.kind !== "set")
     return `A new session has no goal to ${invocation.command.kind}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`;
   return null;
