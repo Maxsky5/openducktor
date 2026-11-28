@@ -250,6 +250,8 @@ describe("OpenCode goals", () => {
       const result = await runtime.connection
         .controlGoal({ ...sessionInput, command: { kind: "pause" } })
         .catch((cause: unknown) => cause);
+      // OpenCode ran nothing, so the caller can send the command again.
+      expect(result).toBeInstanceOf(AgentSessionMessageRefusedError);
       expect(String(result)).toContain('Remove "-opencode.goal" from "plugins"');
     } finally {
       await runtime.release();
