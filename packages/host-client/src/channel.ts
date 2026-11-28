@@ -17,10 +17,11 @@ import {
   type TaskEventStreamFrame,
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
-import type { JSONType } from "zod";
+import { z, type JSONType } from "zod";
 import { HostUnreachableError } from "./host-unreachable-error";
 import { HostInvokeError } from "./invoke-utils";
 import { RemoteRefusalError, type RemoteSocketConnection } from "./remote/transport";
+import { readWire } from "./wire-reader";
 
 /** The host answered a request without a result. */
 export class HostChannelRequestError extends Error {
@@ -145,6 +146,9 @@ type Pending = {
   /** The `result_part` bodies of a large result, in arrival order. */
   parts: Uint8Array[];
 };
+
+/** The header of an error message, whose error has a kind that this client does not know. */
+const newerErrorSchema = z.object({ type: z.literal("error"), id: z.number().int().nonnegative() });
 
 /** Joins the parts of a large result and its last part. */
 const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
@@ -277,11 +281,27 @@ export const createHostChannelSession = ({
       } catch (cause) {
         throw new HostChannelProtocolError("The host channel sent invalid UTF-8.", { cause });
       }
-      const parsed = hostChannelMessageSchema.safeParse(parseJson(header, "message header"));
-      if (!parsed.success)
+      const raw = parseJson(header, "message header");
+      const parsed = readWire(hostChannelMessageSchema, raw);
+      if (parsed.status === "invalid")
         throw new HostChannelProtocolError("The host channel sent an invalid message.", {
           cause: parsed.error,
         });
+      // A newer host can send a message that this client does not know. The client skips it, but
+      // an error of a newer kind still ends its request.
+      if (parsed.status === "newer") {
+        const error = newerErrorSchema.safeParse(raw);
+        const entry = error.success ? pending.get(error.data.id) : undefined;
+        if (error.success && entry) {
+          pending.delete(error.data.id);
+          entry.reject(
+            new HostChannelProtocolError(
+              "The host sent an error that this app cannot read. Update this app.",
+            ),
+          );
+        }
+        return;
+      }
       const message = parsed.data;
       switch (message.type) {
         case "result": {

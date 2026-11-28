@@ -224,6 +224,18 @@ describe("createHostChannelSession", () => {
     ]);
   });
 
+  test("skips a message of a newer host and fails a request on an error of a newer kind", async () => {
+    const encoder = new TextEncoder();
+    const { session, receive } = setup();
+    session.receive(encoder.encode('{"type":"surprise","added":1}'));
+    const request = session.request({ method: "remote_access.observe" });
+    session.receive(encoder.encode('{"type":"error","id":0,"error":{"kind":"surprise"}}'));
+    expect(await settled(request)).toMatchObject({ cause: expect.any(HostChannelProtocolError) });
+    const next = session.request({ method: "remote_access.observe" });
+    receive({ type: "result", id: 1 });
+    expect(await next).toBeNull();
+  });
+
   test("a host event decodes its body only when a reader asks for it", () => {
     const events: HostChannelEvent[] = [];
     const { session } = setup({ hostEvent: (event) => events.push(event) });
@@ -270,7 +282,6 @@ describe("createHostChannelSession", () => {
 
   test.each([
     ["an invalid header", new TextEncoder().encode("{broken")],
-    ["an unknown message type", new TextEncoder().encode('{"type":"surprise"}')],
     ["invalid UTF-8", new Uint8Array([0xff])],
     [
       "an event without a body",

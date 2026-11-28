@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import { workflowConditionSchema } from "@openducktor/contracts";
+import { z } from "zod";
+import { readWire } from "./wire-reader";
+
+const part = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("text"), text: z.string() }),
+  z.strictObject({ type: z.literal("tool"), state: z.enum(["running", "done"]) }),
+]);
+const message = z.strictObject({
+  id: z.string(),
+  parts: z.array(part).min(1),
+  meta: z.strictObject({ origin: z.enum(["user", "system"]) }).optional(),
+});
+
+describe("readWire", () => {
+  test("drops fields that a newer host adds, at every depth", () => {
+    expect(
+      readWire(z.array(message), [
+        {
+          id: "m1",
+          added: true,
+          parts: [{ type: "text", text: "hi", added: 1 }],
+          meta: { origin: "user", added: "x" },
+        },
+      ]),
+    ).toEqual({
+      status: "read",
+      data: [{ id: "m1", parts: [{ type: "text", text: "hi" }], meta: { origin: "user" } }],
+    });
+  });
+
+  test("drops list items with a variant or an enum value that a newer host adds", () => {
+    const read = readWire(message, {
+      id: "m1",
+      parts: [
+        { type: "text", text: "kept" },
+        { type: "image", url: "x" },
+        { type: "tool", state: "paused" },
+      ],
+    });
+    expect(read).toEqual({
+      status: "read",
+      data: { id: "m1", parts: [{ type: "text", text: "kept" }] },
+    });
+  });
+
+  test("reports a newer value outside a list", () => {
+    expect(readWire(part, { type: "image" }).status).toBe("newer");
+    expect(
+      readWire(message, { id: "m1", parts: [{ type: "text", text: "a" }], meta: { origin: "bot" } })
+        .status,
+    ).toBe("newer");
+  });
+
+  test("keeps other failures", () => {
+    expect(readWire(message, { id: "m1", parts: [{ type: "text", text: 3 }] }).status).toBe(
+      "invalid",
+    );
+    expect(readWire(message, { parts: [] }).status).toBe("invalid");
+    expect(readWire(part, {}).status).toBe("invalid");
+    expect(readWire(part, "text").status).toBe("invalid");
+    expect(readWire(z.strictObject({ name: z.string().min(2) }), { name: "a" }).status).toBe(
+      "invalid",
+    );
+  });
+
+  test("leaves the contract schema strict for host input", () => {
+    readWire(message, { id: "m1", parts: [{ type: "text", text: "a" }] });
+    expect(
+      message.safeParse({ id: "m1", parts: [{ type: "text", text: "a" }], added: 1 }).success,
+    ).toBe(false);
+  });
+
+  test("reads a recursive schema", () => {
+    const condition = { all: [true, { not: false, added: 1 }] };
+    expect(readWire(workflowConditionSchema, condition)).toEqual({
+      status: "read",
+      data: { all: [true, { not: false }] },
+    });
+  });
+});
+
+describe("readWire unions", () => {
+  test("takes the branch that knows the fields, not an earlier branch that drops them", () => {
+    const context = z.union([
+      z.strictObject({}),
+      z.strictObject({ taskId: z.string(), repoPath: z.string() }),
+    ]);
+    expect(readWire(context, { taskId: "t1", repoPath: "/r" })).toEqual({
+      status: "read",
+      data: { taskId: "t1", repoPath: "/r" },
+    });
+    expect(readWire(context, { taskId: "t1", repoPath: "/r", added: 1 })).toEqual({
+      status: "read",
+      data: { taskId: "t1", repoPath: "/r" },
+    });
+  });
+
+  test("reports a newer variant of a union without a discriminator", () => {
+    const event = z.union([
+      z.strictObject({ kind: z.literal("a"), x: z.string() }),
+      z.strictObject({ kind: z.literal("b"), y: z.string() }),
+    ]);
+    expect(readWire(event, { kind: "c", z: 1 }).status).toBe("newer");
+    expect(readWire(event, { kind: "a" }).status).toBe("invalid");
+  });
+});

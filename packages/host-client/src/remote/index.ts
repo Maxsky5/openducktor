@@ -26,6 +26,7 @@ import {
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
 import { createHostClient, HostInvokeError, type HostClient } from "../index";
+import { readWire } from "../wire-reader";
 import {
   hostChannelInvokeError,
   HostChannelProtocolError,
@@ -410,14 +411,17 @@ export const createRemoteHostClient = (
           signal,
           handlers: {
             hostEvent: (event) => {
-              let envelope: HostEventEnvelope;
+              let value: JSONType;
               try {
-                envelope = hostEventEnvelopeSchema.parse(JSON.parse(event.body()));
+                value = JSON.parse(event.body());
               } catch {
                 lost(current, invalidFrame());
                 return;
               }
-              deliver(eventListeners, envelope);
+              const parsed = readWire(hostEventEnvelopeSchema, value);
+              if (parsed.status === "read") deliver(eventListeners, parsed.data);
+              // A newer host can send an event that this client does not know. The client skips it.
+              else if (parsed.status === "invalid") lost(current, invalidFrame());
             },
             notification: (frame) => {
               deliver(notificationListeners, frame);
@@ -659,8 +663,14 @@ export const createRemoteHostClient = (
         throw outcomeUnknown(command, "was lost");
       }
       // A result of another shape is a version mismatch, not a lost connection.
-      const parsed = resultSchema.safeParse(payload);
-      if (parsed.success) return parsed.data;
+      const parsed = readWire(resultSchema, payload);
+      if (parsed.status === "read") return parsed.data;
+      if (parsed.status === "newer")
+        throw remoteError(
+          "invalid_protocol",
+          `The host sent a ${command} result with a newer value that this app cannot read.`,
+          "Update OpenDucktor on this device.",
+        );
       throw remoteError(
         "invalid_protocol",
         `The host sent a ${command} result that this app cannot read.`,
