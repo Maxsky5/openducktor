@@ -37,12 +37,16 @@ import {
   type TaskDescriptionMathEdit,
 } from "./task-description-math-dialog";
 import { TaskDescriptionCodeBlockNode } from "./task-description-code-block-node";
-import { TaskDescriptionCodeHighlight } from "./task-description-code-highlight";
+import { createCodeHighlightPlugin } from "./task-description-code-highlight";
+import { VisualTaskItem } from "./task-description-task-item";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
 
 const VisualCodeBlock = CodeBlock.extend({
   addNodeView() {
     return ReactNodeViewRenderer(TaskDescriptionCodeBlockNode);
+  },
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), createCodeHighlightPlugin()];
   },
 });
 
@@ -98,31 +102,29 @@ export default function TaskDescriptionVisualEditor({
 
   const editor = useEditor({
     editable: canEdit,
-    extensions: [
-      ...createTaskDescriptionMarkdownExtensions({
-        codeBlock: VisualCodeBlock,
-        image: VisualImage,
-        mathematics: Mathematics.configure({
-          inlineOptions: {
-            onClick: (node, position) =>
-              openMathEditor({
-                kind: "inline",
-                latex: String(node.attrs.latex ?? ""),
-                position,
-              }),
-          },
-          blockOptions: {
-            onClick: (node, position) =>
-              openMathEditor({
-                kind: "block",
-                latex: String(node.attrs.latex ?? ""),
-                position,
-              }),
-          },
-        }),
+    extensions: createTaskDescriptionMarkdownExtensions({
+      codeBlock: VisualCodeBlock,
+      image: VisualImage,
+      taskItem: VisualTaskItem,
+      mathematics: Mathematics.configure({
+        inlineOptions: {
+          onClick: (node, position) =>
+            openMathEditor({
+              kind: "inline",
+              latex: String(node.attrs.latex ?? ""),
+              position,
+            }),
+        },
+        blockOptions: {
+          onClick: (node, position) =>
+            openMathEditor({
+              kind: "block",
+              latex: String(node.attrs.latex ?? ""),
+              position,
+            }),
+        },
       }),
-      TaskDescriptionCodeHighlight,
-    ],
+    }),
     content: body,
     contentType: "markdown",
     editorProps: {

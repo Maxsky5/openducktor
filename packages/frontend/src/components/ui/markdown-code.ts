@@ -14,7 +14,8 @@ export type CodeHighlighter = {
   tokenize(code: string, language: string): ThemedToken[][] | null;
 };
 
-const highlighter = createLazyModule(async (): Promise<CodeHighlighter> => {
+/** The code highlighter. Code outside React reads it with `getState` and `subscribe`. */
+export const codeHighlighter = createLazyModule(async (): Promise<CodeHighlighter> => {
   const [
     { codeToTokens, isSupportedLanguage },
     { createHighlightsPlugin },
@@ -39,13 +40,7 @@ const highlighter = createLazyModule(async (): Promise<CodeHighlighter> => {
 
 /** The code highlighter. It starts to load when `needed` is true. */
 export const useCodeHighlighter = (needed: boolean): LazyModuleState<CodeHighlighter> =>
-  highlighter.useModule(needed);
-
-/** The code highlighter, for code outside React. It does not start the load. */
-export const readCodeHighlighter = highlighter.getState;
-
-/** Calls `listener` when the code highlighter loads or fails. Returns the unsubscribe function. */
-export const subscribeCodeHighlighter = highlighter.subscribe;
+  codeHighlighter.useModule(needed);
 
 /** The note below a code block when the highlighter did not load. */
 export const CODE_HIGHLIGHT_FAILURE_CLASS_NAME =

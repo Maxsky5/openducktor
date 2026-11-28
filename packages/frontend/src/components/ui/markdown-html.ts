@@ -140,6 +140,9 @@ const imageLabelHtml = (html: string): string => {
   );
 };
 
+/** The checkbox of a GFM task item, in the view and in the visual editor. */
+export const TASK_CHECKBOX_CLASS_NAME = `${CHECKBOX_CLASS_NAME} border-muted-foreground/60`;
+
 const CHECK_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check size-3.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 
@@ -154,7 +157,7 @@ const taskCheckboxHtml = (html: string): string => {
   return (
     `<span role="checkbox" aria-checked="${checked}" aria-disabled="true" aria-label="${checked ? "Done" : "Not done"}"` +
     ` data-state="${checked ? "checked" : "unchecked"}" data-markdown-task=""` +
-    ` class="${CHECKBOX_CLASS_NAME} mr-2 inline-flex align-middle border-muted-foreground/60">` +
+    ` class="${TASK_CHECKBOX_CLASS_NAME} mr-2 inline-flex align-middle">` +
     (checked
       ? `<span class="flex items-center justify-center text-current">${CHECK_ICON}</span>`
       : "") +

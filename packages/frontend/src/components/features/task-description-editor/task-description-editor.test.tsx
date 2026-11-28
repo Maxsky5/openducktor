@@ -283,6 +283,45 @@ describe("TaskDescriptionEditor", () => {
     }
   });
 
+  test("colors the code that an edit adds to a Visual code block", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"Intro\n\n```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const content = await waitFor(() => requireElement(view.container, ".tiptap"));
+      const code = requireElement(content, "pre code");
+      await waitFor(() => expect(code.querySelector('span[style*="color"]')).not.toBeNull());
+
+      // Typing changes the DOM before ProseMirror reads it into the document model.
+      await act(async () => {
+        const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+        let last: Node | null = null;
+        while (walker.nextNode()) last = walker.currentNode;
+        if (!(last instanceof Text)) throw new Error("Expected the code block to hold text");
+        last.data += " // note";
+        fireEvent.input(content, { inputType: "insertText", data: " // note" });
+      });
+
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      await waitFor(() => {
+        const comment = Array.from(code.querySelectorAll("span")).find(
+          (span) => span.textContent === "// note",
+        );
+        expect(comment?.getAttribute("style")).toContain("color");
+      });
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("keeps Markdown typing stable without rechecking Visual mode", async () => {
     const ControlledEditor = () => {
       const [markdown, setMarkdown] = useState("Body");

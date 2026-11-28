@@ -92,7 +92,8 @@
   border-bottom-color: var(--border);
 }
 
-.markdown-body thead {
+/* The visual editor puts the header row in the table body. */
+.markdown-body :is(thead, tr:has(> th)) {
   border-bottom-color: var(--input);
 }
 
@@ -287,17 +288,17 @@
 /*
  * The visual editor uses the classes of the document view. These rules give the Tiptap markup the
  * look of the Words markup. Tiptap puts a paragraph in each list item and table cell, and it writes
- * a task item as a label with a native checkbox and a content block.
+ * a task item as a checkbox label and a content block.
  */
-.markdown-body.ProseMirror :is(li, th, td, ul[data-type="taskList"] > li > div) > p {
+.markdown-body.ProseMirror :is(li, li > div, th, td) > p {
   margin-block: 0;
 }
 
-.markdown-body.ProseMirror :is(li, ul[data-type="taskList"] > li > div) > p + p {
+.markdown-body.ProseMirror :is(li, li > div) > p + p {
   margin-top: 0.5rem;
 }
 
-/* Tiptap puts the header row in the table body. It gets the padding and rule of a table head. */
+/* The header cells copy the padding of the `thead th` rule of the `prose` class. */
 .markdown-body.ProseMirror tbody th {
   padding: 0 0.5714em 0.5714em;
 }
@@ -310,81 +311,26 @@
   padding-inline-end: 0;
 }
 
-.markdown-body.ProseMirror tbody tr:has(> th) {
-  border-bottom-color: var(--input);
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] {
-  list-style: none;
-}
-
-.markdown-body.ProseMirror > ul[data-type="taskList"] {
-  padding-inline-start: 0;
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] > li {
-  --task-checkbox-size: 1rem;
-  --task-checkbox-gap: 0.5rem;
-  display: flex;
-  gap: var(--task-checkbox-gap);
-  padding-inline-start: 0;
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] > li > label {
+/* The checkbox sits on the first line, as the inline checkbox of the view. Later lines and nested
+   lists start at the left edge of the item. */
+.markdown-body.ProseMirror label[data-markdown-task] {
+  float: inline-start;
   display: flex;
   height: 1lh;
-  flex-shrink: 0;
   align-items: center;
+  margin-inline-end: 0.5rem;
 }
 
-.markdown-body.ProseMirror ul[data-type="taskList"] > li > div {
-  min-width: 0;
-  flex: 1;
-}
-
-/* A nested list starts below the checkbox, as in the view. */
-.markdown-body.ProseMirror ul[data-type="taskList"] > li > div > :is(ul, ol) {
-  margin-inline-start: calc(-1 * (var(--task-checkbox-size) + var(--task-checkbox-gap)));
-}
-
-/* The checkbox copies the app checkbox that the view shows for a task item. */
-.markdown-body.ProseMirror ul[data-type="taskList"] > li input[type="checkbox"] {
-  display: grid;
-  width: var(--task-checkbox-size);
-  height: var(--task-checkbox-size);
-  margin: 0;
-  place-content: center;
-  border: 1px solid oklch(from var(--muted-foreground) l c h / 60%);
-  border-radius: 4px;
-  appearance: none;
-}
-
-.markdown-body.ProseMirror[contenteditable="true"]
-  ul[data-type="taskList"]
-  > li
-  input[type="checkbox"] {
+.markdown-body.ProseMirror[contenteditable="true"] label[data-markdown-task] > input {
   cursor: pointer;
 }
 
-.dark .markdown-body.ProseMirror ul[data-type="taskList"] > li input[type="checkbox"] {
-  background: oklch(from var(--input) l c h / 30%);
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] > li input[type="checkbox"]:checked {
-  border-color: var(--primary);
-  background: var(--primary);
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] > li input[type="checkbox"]:checked::before {
+/* A native checkbox cannot hold the check icon of the view, so a mask draws it. */
+.markdown-body.ProseMirror label[data-markdown-task] > input:checked::before {
   width: 0.875rem;
   height: 0.875rem;
-  background: var(--primary-foreground);
+  background: currentColor;
   content: "";
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
     center / contain no-repeat;
-}
-
-.markdown-body.ProseMirror ul[data-type="taskList"] > li input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
