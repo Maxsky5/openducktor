@@ -76,7 +76,10 @@ export const createPersistenceHarness = async (
   createControls?: (
     ref: AgentSessionLiveRef,
   ) => Partial<
-    Pick<AgentSessionRuntimeAdapterPort, "sendUserMessage" | "updateSessionTitle" | "resumeSession">
+    Pick<
+      AgentSessionRuntimeAdapterPort,
+      "sendUserMessage" | "updateSessionTitle" | "resumeSession" | "controlGoal"
+    >
   >,
 ) => {
   const ref: AgentSessionLiveRef = {

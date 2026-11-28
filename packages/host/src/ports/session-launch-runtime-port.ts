@@ -9,11 +9,20 @@ import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
 import type { AgentSessionSendOptions } from "./agent-session-live-adapter-port";
 
+/** Send options of the first instruction of a launch. */
+export type SessionLaunchSendOptions = AgentSessionSendOptions & {
+  /**
+   * The launch holds its new session as running, so its first `/goal` does not wait for the
+   * running turn to end.
+   */
+  readonly launchHold?: boolean;
+};
+
 /** Controls and observations that a launch needs from the live runtime. */
 export type SessionLaunchRuntimePort = {
   sendUserMessage: (
     input: AgentSessionControlSendInput,
-    options?: AgentSessionSendOptions,
+    options?: SessionLaunchSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   read: (input: AgentSessionLiveReadInput) => Effect.Effect<AgentSessionLiveReadResult, HostError>;
   holdWorkflowLaunch: (ref: AgentSessionLiveRef, held: boolean) => Effect.Effect<void, HostError>;

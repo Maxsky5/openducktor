@@ -17,7 +17,7 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
+import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import type {
   AgentSessionOperationPolicy,
@@ -77,7 +77,7 @@ export const createSessionGoalCommands = ({
     content: AgentSessionSendContent,
     command: AgentSessionGoalCommand,
     steering: boolean,
-    options?: Pick<AgentSessionSendOptions, "onSent">,
+    options?: Pick<SessionLaunchSendOptions, "onSent" | "launchHold">,
   ) =>
     Effect.gen(function* () {
       if (steering)
@@ -89,8 +89,10 @@ export const createSessionGoalCommands = ({
       const current = yield* checkPending(content);
       // A runtime can set a goal inside a running turn, so the queue keeps the message until the
       // turn ends. While the goal itself drives the work, a turn always runs, so the command applies
-      // at once, like the goal row actions.
+      // at once, like the goal row actions. A launch holds its idle new session as running, so the
+      // first `/goal` of the launch skips this check.
       if (
+        !options?.launchHold &&
         current.type === "live" &&
         hasForegroundTurn(current.session) &&
         !isGoalDrivingWork(current.session)

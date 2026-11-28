@@ -242,6 +242,37 @@ describe("useChatComposerSlashCommands", () => {
     },
   );
 
+  test.each([
+    [true, ["system:goal"]],
+    [false, []],
+  ] as const)(
+    "lists /goal in a new session draft only when goals are available (%s)",
+    async (goalsAvailable, ids) => {
+      const harness = createHookHarness(
+        useChatComposerSlashCommands,
+        {
+          promptInputRuntime: { ...sessionRuntime, scope: "repo" },
+          runtimeSupportsSlashCommands: false,
+          reusablePrompts: [],
+          loadRuntimeCatalog: mock(async () => createRuntimeCatalogFixture()),
+          goalsAvailable,
+        },
+        { wrapper },
+      );
+
+      try {
+        await harness.mount();
+        expect(harness.getLatest().slashCommands.map((command) => command.id)).toEqual([...ids]);
+        // A new session has no goal to pause, resume, or clear.
+        expect(harness.getLatest().slashCommands[0]?.hints ?? ["<objective>"]).toEqual([
+          "<objective>",
+        ]);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
+
   test("reads repo slash commands from a supported runtime", async () => {
     const runtimeCommand: AgentSlashCommand = {
       id: "runtime-review",

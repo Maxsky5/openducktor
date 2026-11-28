@@ -11,10 +11,14 @@ import {
   workspaceSessionWorktreeInputSchema,
   type WorkspaceSessionWorktreesListResult,
 } from "@openducktor/contracts";
-import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/core";
+import type {
+  AgentDeliveryAvailability,
+  AgentModelSelection,
+  AgentUserMessagePart,
+} from "@openducktor/core";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type { WorkspaceSessionDraftOptions } from "../../drafts/new-workspace-session-draft-store";
-import { draftSystemSlashCommandBlockedReason } from "../../sessions/composer/system-slash-command-guard";
+import { newSessionDraftBlockedReason } from "../../sessions/composer/system-slash-command-guard";
 import {
   existingBranchError,
   INVALID_BRANCH_NAME,
@@ -59,6 +63,8 @@ export type WorkspaceSessionDraftValidationInput = {
   isModelCatalogLoading?: boolean;
   runtimeSelectionError: string | null;
   hostValidationError: WorkspaceSessionWorktreeFieldError | null;
+  /** The goal availability of the selected runtime, or null without a runtime. */
+  goals: AgentDeliveryAvailability | null;
 };
 
 export type WorkspaceSessionDraftValidation = {
@@ -76,7 +82,7 @@ export type WorkspaceSessionDraftValidation = {
 
 /**
  * Validates all draft creation options, query readiness, stale restored choices, connection
- * availability, and draft-disallowed system slash commands.
+ * availability, and the system slash commands that a new session cannot start with.
  */
 export function validateWorkspaceSessionDraft(
   input: WorkspaceSessionDraftValidationInput,
@@ -97,6 +103,7 @@ export function validateWorkspaceSessionDraft(
     isModelCatalogLoading = false,
     runtimeSelectionError,
     hostValidationError,
+    goals,
   } = input;
 
   const defaultTarget = repoConfig.data?.defaultTargetBranch ?? null;
@@ -209,7 +216,7 @@ export function validateWorkspaceSessionDraft(
     }
   }
 
-  const composerError = draftSystemSlashCommandBlockedReason(composer, false);
+  const composerError = newSessionDraftBlockedReason(composer, goals);
 
   const fieldErrors: WorkspaceSessionDraftFieldErrors = {
     connection: connectionError,

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
-import type {
-  StartupOperationSnapshot,
-  WorkspaceSessionLaunchRequest,
+import {
+  GOAL_SLASH_COMMAND,
+  type StartupOperationSnapshot,
+  type WorkspaceSessionLaunchRequest,
 } from "@openducktor/contracts";
+import { type AgentSessionGoalCommand, GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
 import { HostOperationError } from "../../effect/host-errors";
 import {
   createSqliteTaskStoreHarness,
@@ -117,6 +119,52 @@ test.each(["opencode", "codex", "claude"] as const)(
     });
   },
 );
+
+const goalParts = (argument: string): WorkspaceSessionLaunchRequest["parts"] => [
+  {
+    kind: "slash_command",
+    command: { ...GOAL_SLASH_COMMAND, hints: [...GOAL_SLASH_COMMAND.hints] },
+  },
+  { kind: "text", text: argument },
+];
+
+test("sets the goal of a /goal first message while the launch holds the new session", async () => {
+  const goals: AgentSessionGoalCommand[] = [];
+  const h = await createPersistenceHarness(database, "codex", true, () => ({
+    controlGoal: (input) =>
+      Effect.sync(() => {
+        goals.push(input.command);
+        return GOAL_COMMAND_ACCEPTED;
+      }),
+  }));
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const { result, snapshots } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("completed");
+  expect(result.acceptedMessage).toEqual(GOAL_COMMAND_ACCEPTED);
+  expect(goals).toEqual([{ kind: "set", objective: "Ship the feature" }]);
+  expect(h.inputs.filter((input) => "parts" in input)).toEqual([]);
+  expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "accepted" });
+});
+
+test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const { result } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("clear") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("A new session has no goal to clear.");
+  expect(h.starts).toEqual([]);
+});
 
 test("pre-save failure rolls back worktree resources and omits sessionId and record", async () => {
   const h = await createPersistenceHarness(database, "codex", true);

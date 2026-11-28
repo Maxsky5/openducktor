@@ -38,17 +38,12 @@ export const assertGoalCommandAllowed = (
  */
 export const promoteTypedGoalCommand = (
   draft: AgentChatComposerDraft,
-  runtimeDescriptor: RuntimeDescriptor | null,
-  runtimeVersion: string | null,
+  goalsAvailable: boolean,
 ): AgentChatComposerDraft => {
   const [first, ...rest] = draft.segments;
-  if (first?.kind !== "text" || !runtimeDescriptor) return draft;
+  if (first?.kind !== "text" || !goalsAvailable) return draft;
   const objective = textAfterLeadingGoalCommand(first.text);
-  if (
-    objective === null ||
-    !resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available
-  )
-    return draft;
+  if (objective === null) return draft;
   return {
     ...draft,
     segments: [
@@ -58,3 +53,11 @@ export const promoteTypedGoalCommand = (
     ],
   };
 };
+
+/** Tells if the runtime has native goals, with its read version. */
+export const runtimeHasGoals = (
+  runtimeDescriptor: RuntimeDescriptor | null,
+  runtimeVersion: string | null,
+): boolean =>
+  runtimeDescriptor !== null &&
+  resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available;

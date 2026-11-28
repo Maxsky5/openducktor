@@ -40,6 +40,7 @@ const baseInput = () => ({
   selectedModelAvailable: true,
   runtimeSelectionError: null,
   hostValidationError: null,
+  goals: { available: true } as const,
 });
 
 describe("validateWorkspaceSessionDraft", () => {

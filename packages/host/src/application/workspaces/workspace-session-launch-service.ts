@@ -1,21 +1,24 @@
-import type {
-  AgentSessionControlSendInput,
-  StartupStep,
-  WorkspaceSession,
-  WorkspaceSessionExecutionTarget,
-  WorkspaceSessionLaunchRequest,
-  WorkspaceSessionLaunchResult,
+import {
+  type AgentSessionControlSendInput,
+  type AgentSessionUserMessagePart,
+  GOAL_SLASH_COMMAND,
+  type StartupStep,
+  type WorkspaceSession,
+  type WorkspaceSessionExecutionTarget,
+  type WorkspaceSessionLaunchRequest,
+  type WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
 import { chatNamingWorkText } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
-import { HostResourceError, HostValidationError } from "../../effect/host-errors";
+import { errorMessage, HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
+import { classifySessionMessageSystemCommand } from "../agent-sessions/session-message-system-command";
 import {
   finalizeStartup,
   startupStep,
@@ -144,6 +147,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         );
         yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
+        const goal = yield* firstGoalOf(parts);
         yield* attempt.checkCanceled();
 
         const sessionId = crypto.randomUUID();
@@ -158,7 +162,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           request.location === "local_worktree" &&
           request.worktree.mode === "from_name" &&
           request.worktree.branchName === null;
-        const messageText = visibleMessageText(parts);
+        const messageText = goal ? goal.objective : visibleMessageText(parts);
         const namingConfig = messageText ? config : { ...config, namingModel: undefined };
         const branchNaming: WorkspaceSessionTargetBranchNaming | undefined = needsAutoBranch
           ? {
@@ -307,7 +311,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           delivery: "new_turn",
         };
         yield* attempt.send(request.parts, (options) =>
-          deps.commands.sendUserMessage(input, options),
+          deps.commands.sendUserMessage(input, { ...options, launchHold: true }),
         );
         attempt.setResultFields({
           record: (yield* recordFor({ workspaceId: request.workspaceId, sessionId: saved.id }))
@@ -320,3 +324,22 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
 export type WorkspaceSessionLaunchService = ReturnType<typeof createWorkspaceSessionLaunchService>;
 const invalid = (message: string) =>
   new HostValidationError({ field: "workspaceSessionLaunch", message });
+
+/**
+ * The goal that a `/goal <objective>` first message sets, or `null` for another message. A new
+ * session has no goal to pause, resume, or clear.
+ */
+const firstGoalOf = (parts: AgentSessionUserMessagePart[]) =>
+  Effect.gen(function* () {
+    const invocation = yield* Effect.try({
+      try: () => classifySessionMessageSystemCommand(parts),
+      catch: (cause) =>
+        new HostValidationError({ field: "parts", message: errorMessage(cause), cause }),
+    });
+    if (invocation.kind !== "goal") return null;
+    if (invocation.command.kind !== "set")
+      return yield* invalid(
+        `A new session has no goal to ${invocation.command.kind}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`,
+      );
+    return invocation.command;
+  });

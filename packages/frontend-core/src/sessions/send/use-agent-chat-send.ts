@@ -26,7 +26,11 @@ import {
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { assertGoalCommandAllowed, promoteTypedGoalCommand } from "../goals/goal-send-rules";
+import {
+  assertGoalCommandAllowed,
+  promoteTypedGoalCommand,
+  runtimeHasGoals,
+} from "../goals/goal-send-rules";
 
 export type AgentChatResolvedTarget =
   | {
@@ -146,7 +150,7 @@ export function useAgentChatSend({
         const entry = queue?.entries.find((candidate) => candidate.submissionId === submissionId);
         if (!entry) throw new Error("This message is no longer in the queue.");
         const parts = await resolveAgentChatSendDraftParts({
-          draft: promoteTypedGoalCommand(draft, runtimeDescriptor, runtimeVersion),
+          draft: promoteTypedGoalCommand(draft, runtimeHasGoals(runtimeDescriptor, runtimeVersion)),
           reusablePrompts,
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
@@ -188,7 +192,7 @@ export function useAgentChatSend({
       const activity = target.activity.begin(target.activityKey);
       try {
         const parts = await resolveAgentChatSendDraftParts({
-          draft: promoteTypedGoalCommand(draft, runtimeDescriptor, runtimeVersion),
+          draft: promoteTypedGoalCommand(draft, runtimeHasGoals(runtimeDescriptor, runtimeVersion)),
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:

@@ -34,6 +34,7 @@ import type { SessionGoalRules } from "./session-goal-rules";
 import { createSessionGoalCommands } from "./session-goal-commands";
 import { createSessionCommandReadiness } from "./session-command-readiness";
 import type { RuntimeHandoffFactory } from "./runtime-handoff-command";
+import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 
 type ObservedSessionCommands = Pick<
   AgentSessionLiveStateService,
@@ -397,10 +398,7 @@ export const createAgentSessionCommandService = ({
           input.submissionId,
         );
       }),
-    sendUserMessage: (
-      input: AgentSessionControlSendInput,
-      options?: Parameters<typeof runtime.sendUserMessage>[1],
-    ) =>
+    sendUserMessage: (input: AgentSessionControlSendInput, options?: SessionLaunchSendOptions) =>
       Effect.gen(function* () {
         const repoPath = yield* canonicalizeRepoPath(input.repoPath);
         const ref = { ...input, repoPath };
