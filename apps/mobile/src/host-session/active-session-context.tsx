@@ -1,4 +1,5 @@
 import type { RemoteFailure } from "@openducktor/contracts";
+import { useDismissibleNotice } from "@openducktor/frontend-core/lib/use-dismissible-notice";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
 import {
   createContext,
@@ -168,27 +169,22 @@ function RemoteCommandGateProvider({ children }: PropsWithChildren): ReactElemen
 }
 
 /**
- * The notice that the host sent data that this app does not know, so the app shows less than the
- * host has. The user can hide it until the host process changes.
+ * Hides the notice that the host sent data that this app does not know, so the app shows less than
+ * the host has. Null while the notice does not show. A hidden notice shows again for another host
+ * process.
  */
-export type NewerHostNotice = { shown: boolean; hide(): void };
+const NewerHostNoticeContext = createContext<(() => void) | null>(null);
 
-const HIDDEN_NOTICE: NewerHostNotice = { shown: false, hide: () => {} };
-const NewerHostNoticeContext = createContext<NewerHostNotice>(HIDDEN_NOTICE);
-
-const useRemoteNewerHostNotice = (): NewerHostNotice => {
+const useRemoteNewerHostNotice = (): (() => void) | null => {
   const state = useRemoteConnectionState();
-  const hostInstanceId = state.host?.hostInstanceId ?? null;
-  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
-  const shown = state.newerHostData === true && hostInstanceId !== hiddenFor;
-  return useMemo(
-    () => (shown ? { shown, hide: () => setHiddenFor(hostInstanceId) } : HIDDEN_NOTICE),
-    [shown, hostInstanceId],
+  const notice = useDismissibleNotice(
+    state.newerHostData ? (state.host?.hostInstanceId ?? null) : null,
   );
+  return notice.visible === null ? null : notice.dismiss;
 };
 
-/** The newer host notice. The demo never shows it. */
-export const useNewerHostNotice = (): NewerHostNotice => use(NewerHostNoticeContext);
+/** The hide action of the newer host notice, or null while it does not show. The demo never shows it. */
+export const useNewerHostNotice = (): (() => void) | null => use(NewerHostNoticeContext);
 
 /** Host commands run only while the connection is live. Draft editing stays available. */
 export const useCommandGate = (): CommandGate => {

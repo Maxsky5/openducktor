@@ -246,11 +246,11 @@ export const createRemoteHostClient = (
           "Use the final work endpoint and correct proxy routing.",
         );
       if (response.status < 200 || response.status >= 300) {
-        const payload: unknown = JSON.parse(
+        const payload: JSONType = JSON.parse(
           new TextDecoder().decode(await readBytes(response, combined)),
         );
-        const negotiated = remoteNegotiationResultSchema.safeParse(payload);
-        if (negotiated.success && negotiated.data.status === "rejected") {
+        const negotiated = readWire(remoteNegotiationResultSchema, payload);
+        if (negotiated.status === "read" && negotiated.data.status === "rejected") {
           const refusal = new RemoteRefusalError(negotiated.data.failure);
           // The host no longer knows this admission, so the connection is gone. A reconnect
           // negotiates a new one. The host refused the request, so it ran no work.
@@ -261,8 +261,8 @@ export const createRemoteHostClient = (
             lost(requestGeneration, refusal);
           throw refusal;
         }
-        const hostError = hostErrorResponseSchema.safeParse(payload);
-        if (hostError.success)
+        const hostError = readWire(hostErrorResponseSchema, payload);
+        if (hostError.status === "read")
           throw new HostInvokeError(
             hostError.data.message ?? hostError.data.error ?? "Host command failed.",
             hostError.data.failure ?? null,
@@ -490,10 +490,11 @@ export const createRemoteHostClient = (
     const operation = (async () => {
       let pendingAdmission: RemoteAdmission | null = null;
       try {
-        const discoveredResult = remoteHostDescriptorSchema.safeParse(
+        const discoveredResult = readWire(
+          remoteHostDescriptorSchema,
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
         );
-        if (!discoveredResult.success)
+        if (discoveredResult.status !== "read")
           throw remoteError(
             "invalid_protocol",
             "Host discovery has an invalid shape.",

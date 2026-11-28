@@ -14,6 +14,7 @@ import {
   type SavedRemoteAuthorization,
 } from "./authorization";
 import { RemoteConnectionError, remoteError } from "./transport";
+import { readWire } from "../wire-reader";
 
 type AcceptedNegotiation = Extract<RemoteNegotiationResult, { status: "accepted" }>;
 
@@ -138,8 +139,8 @@ export const createClientAdmission = (options: {
   ): Promise<RemoteNegotiationResult> => {
     const payload: RemoteConnectionRequest = { ...options.hello, clientKind: options.clientKind };
     if (proof === null && pairingCode !== undefined) payload.pairingCode = pairingCode;
-    const result = remoteNegotiationResultSchema.safeParse(await post(payload, proof));
-    if (!result.success)
+    const result = readWire(remoteNegotiationResultSchema, await post(payload, proof));
+    if (result.status !== "read")
       throw remoteError(
         "invalid_protocol",
         "Remote negotiation has an invalid shape.",

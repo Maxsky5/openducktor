@@ -219,6 +219,9 @@ export const readWire = <Contract extends z.ZodType>(
   schema: Contract,
   value: JSONType,
 ): WireRead<z.output<Contract>> => {
+  // Data of a host of this version passes the contract schema, and keeps its compiled fast path.
+  const exact = schema.safeParse(value);
+  if (exact.success) return { status: "read", data: exact.data, dropped: false };
   droppedItems = 0;
   const result = parse(tolerant(schema), value);
   if (result.success) {

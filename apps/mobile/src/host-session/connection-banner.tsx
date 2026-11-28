@@ -4,10 +4,10 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
-import { calloutColors } from "@/ui/callout-colors";
+import { type CalloutTone, calloutColors } from "@/ui/callout-colors";
 import { Button } from "@/ui/button";
 import { haptics } from "@/ui/haptics";
-import { Icon } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { usePendingAction } from "@/ui/use-pending-action";
 import { useShownAfter } from "@/ui/use-shown-after";
@@ -28,89 +28,104 @@ const BUSY_DELAY_MS = 800;
  * While connected, it shows the notice of a newer host until the user hides it.
  */
 export function ConnectionBanner(): ReactElement | null {
-  const theme = useAppTheme();
   const { phase } = useCommandGate();
-  const notice = useNewerHostNotice();
+  const hideNewerHost = useNewerHostNotice();
   const session = useActiveSession();
   const { host } = session;
   const retry = useCallback(() => retryConnection(session), [session]);
   const attempt = usePendingAction(retry, haptics.error);
   const copy = phase.kind === "connected" ? null : connectionCopy(phase, host.label);
   const shown = useShownAfter(copy !== null, copy?.busy ? BUSY_DELAY_MS : 0);
-  if (!copy || !shown)
-    return phase.kind === "connected" && notice.shown ? (
-      <NewerHostBanner hide={notice.hide} />
-    ) : null;
-  const colors = calloutColors(theme, copy.tone);
+  if (!copy) return hideNewerHost ? <NewerHostBanner hide={hideNewerHost} /> : null;
+  if (!shown) return null;
   const busy = copy.busy || attempt.pending;
   return (
-    <Animated.View
-      entering={ENTER}
-      exiting={EXIT}
-      style={[styles.banner, { backgroundColor: colors.surface, borderColor: colors.border }]}
-      accessibilityRole="alert"
+    <BannerFrame
+      tone={copy.tone}
+      icon={busy ? "busy" : phase.kind === "offline" ? "wifi-off" : "cloud-off"}
+      status={attempt.pending ? "Retrying…" : copy.status}
+      detail={busy ? host.label : "Showing saved content. Actions are paused."}
       accessibilityLabel={copy.message ? `${copy.status}. ${copy.message}` : copy.status}
-    >
-      {busy ? (
-        <LoaderSpinner size={16} color={colors.muted} />
-      ) : (
-        <Icon
-          name={phase.kind === "offline" ? "wifi-off" : "cloud-off"}
-          size={16}
-          colorValue={colors.muted}
-        />
-      )}
-      <View style={styles.text}>
-        <Text variant="subhead" weight="medium" numberOfLines={1} style={{ color: colors.text }}>
-          {attempt.pending ? "Retrying…" : copy.status}
-        </Text>
-        <Text variant="footnote" numberOfLines={2} style={{ color: colors.muted }}>
-          {busy ? host.label : "Showing saved content. Actions are paused."}
-        </Text>
-      </View>
-      {copy.canRetry ? (
-        <Button
-          label="Retry"
-          variant="outline"
-          size="sm"
-          disabled={attempt.pending}
-          onPress={attempt.run}
-          accessibilityLabel="Retry the connection now"
-        />
-      ) : null}
-    </Animated.View>
+      action={
+        copy.canRetry ? (
+          <Button
+            label="Retry"
+            variant="outline"
+            size="sm"
+            disabled={attempt.pending}
+            onPress={attempt.run}
+            accessibilityLabel="Retry the connection now"
+          />
+        ) : null
+      }
+    />
   );
 }
 
+const NEWER_HOST_STATUS = "This host is newer than this app";
+const NEWER_HOST_DETAIL = "Some items are hidden. Update OpenDucktor on this device to see them.";
+
 /** The host sent data that this app skipped, such as a new kind of task or approval. */
 function NewerHostBanner({ hide }: { hide: () => void }): ReactElement {
-  const colors = calloutColors(useAppTheme(), "info");
-  const status = "This host is newer than this app";
-  const message = "Some items are hidden. Update OpenDucktor on this device to see them.";
+  return (
+    <BannerFrame
+      tone="info"
+      icon="info"
+      status={NEWER_HOST_STATUS}
+      detail={NEWER_HOST_DETAIL}
+      accessibilityLabel={`${NEWER_HOST_STATUS}. ${NEWER_HOST_DETAIL}`}
+      action={
+        <Button
+          label="Hide"
+          variant="outline"
+          size="sm"
+          onPress={hide}
+          accessibilityLabel="Hide the notice about a newer host"
+        />
+      }
+    />
+  );
+}
+
+/** One banner line: an icon or a spinner, a status, a detail, and an optional action. */
+function BannerFrame({
+  tone,
+  icon,
+  status,
+  detail,
+  accessibilityLabel,
+  action,
+}: {
+  tone: CalloutTone;
+  icon: IconName | "busy";
+  status: string;
+  detail: string;
+  accessibilityLabel: string;
+  action: ReactElement | null;
+}): ReactElement {
+  const colors = calloutColors(useAppTheme(), tone);
   return (
     <Animated.View
       entering={ENTER}
       exiting={EXIT}
       style={[styles.banner, { backgroundColor: colors.surface, borderColor: colors.border }]}
       accessibilityRole="alert"
-      accessibilityLabel={`${status}. ${message}`}
+      accessibilityLabel={accessibilityLabel}
     >
-      <Icon name="info" size={16} colorValue={colors.muted} />
+      {icon === "busy" ? (
+        <LoaderSpinner size={16} color={colors.muted} />
+      ) : (
+        <Icon name={icon} size={16} colorValue={colors.muted} />
+      )}
       <View style={styles.text}>
         <Text variant="subhead" weight="medium" numberOfLines={1} style={{ color: colors.text }}>
           {status}
         </Text>
         <Text variant="footnote" numberOfLines={2} style={{ color: colors.muted }}>
-          {message}
+          {detail}
         </Text>
       </View>
-      <Button
-        label="Hide"
-        variant="outline"
-        size="sm"
-        onPress={hide}
-        accessibilityLabel="Hide the notice about a newer host"
-      />
+      {action}
     </Animated.View>
   );
 }

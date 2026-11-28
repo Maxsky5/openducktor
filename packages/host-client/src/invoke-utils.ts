@@ -33,6 +33,7 @@ export type BackgroundOperationInvocation = Pick<InvokeOptions, "expectedHostEpo
   operationId: string;
 };
 
+/** Runs a host command on a transport and reads its result with `resultSchema`. */
 export type InvokeFn = <Result>(
   command: HostCommandName,
   args: HostCommandArgs,

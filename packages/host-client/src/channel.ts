@@ -2,6 +2,7 @@ import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   encodeHostChannelFrame,
   hostChannelMessageSchema,
+  hostChannelRequestIdSchema,
   hostEventsOpenedSchema,
   remoteFailureText,
   splitHostChannelFrame,
@@ -150,7 +151,7 @@ type Pending = {
 };
 
 /** The header of an error message, whose error has a kind that this client does not know. */
-const newerErrorSchema = z.object({ type: z.literal("error"), id: z.number().int().nonnegative() });
+const newerErrorSchema = z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema });
 
 /** Joins the parts of a large result and its last part. */
 const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
@@ -257,8 +258,8 @@ export const createHostChannelSession = ({
     subscribeTaskEvents: async (input, onFrame) => {
       let lease: TaskEventLease | null = null;
       await sendRequest({ method: "task_events.subscribe", input }, undefined, (value) => {
-        const parsed = taskEventLeaseSchema.safeParse(value);
-        if (!parsed.success)
+        const parsed = readWire(taskEventLeaseSchema, value);
+        if (parsed.status !== "read")
           throw new HostChannelProtocolError("The host sent an invalid task lease.");
         lease = parsed.data;
         taskHandlers.set(lease.subscriptionId, onFrame);
@@ -496,7 +497,8 @@ export const openHostChannel = async ({
     (cause) => onLost({ reason: "closed", cause }),
   );
   watchSilence();
-  const opened = hostEventsOpenedSchema.safeParse(
+  const opened = readWire(
+    hostEventsOpenedSchema,
     await session.request(
       {
         method: "events.open",
@@ -506,10 +508,11 @@ export const openHostChannel = async ({
       signal,
     ),
   );
-  if (!opened.success)
-    throw new HostChannelProtocolError("The host sent an invalid events.open result.", {
-      cause: opened.error,
-    });
+  if (opened.status !== "read")
+    throw new HostChannelProtocolError(
+      "The host sent an invalid events.open result.",
+      opened.status === "invalid" ? { cause: opened.error } : undefined,
+    );
   cursors.hostEvents = { hostEpoch: opened.data.hostEpoch, hostEventId: opened.data.hostEventId };
   return {
     session,

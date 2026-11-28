@@ -25,14 +25,13 @@ import {
   type TaskStoreCheck,
   type TaskWorktreeSummary,
   taskDirectMergeInputSchema,
+  type TaskCard,
 } from "@openducktor/contracts";
 import type {
   BackgroundOperationInvocation,
   HostCommandInvoke,
   InvokeOptions,
 } from "./invoke-utils";
-
-import { type TaskCard } from "@openducktor/contracts";
 
 const taskStoreCheck = async (
   invokeFn: HostCommandInvoke,
