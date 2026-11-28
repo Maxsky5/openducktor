@@ -17,6 +17,7 @@ import {
 import type { EditorFocus } from "@/types/editor-focus";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { MARKDOWN_CLASSES } from "@/components/ui/markdown-variants";
 import type { IssueImageContext } from "@/components/features/issue-source/github-issue-image";
 import { cn } from "@/lib/utils";
 import { TaskDescriptionEditorLoading } from "./task-description-editor-loading";
@@ -122,8 +123,7 @@ export default function TaskDescriptionVisualEditor({
     contentType: "markdown",
     editorProps: {
       attributes: {
-        class:
-          "min-h-64 max-w-none px-4 py-3 text-sm text-foreground outline-none prose prose-sm prose-headings:text-foreground prose-p:my-2 prose-li:my-0.5 prose-pre:bg-muted prose-pre:text-foreground prose-blockquote:border-input prose-blockquote:text-foreground",
+        class: cn(MARKDOWN_CLASSES.document, "min-h-64 px-4 py-3 outline-none"),
       },
     },
     onUpdate: ({ editor: updatedEditor }) => {
@@ -256,7 +256,7 @@ export default function TaskDescriptionVisualEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-input bg-card transition-colors focus-within:border-ring">
+    <div className="overflow-hidden rounded-md border border-input bg-card transition-colors contain-inline-size focus-within:border-ring">
       <fieldset disabled={!canEdit} className="min-w-0 border-0 p-0">
         <div className="flex flex-wrap gap-0.5 border-b border-border bg-muted/30 p-1.5">
           <TaskDescriptionFormattingToolbar
