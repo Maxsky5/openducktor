@@ -8,7 +8,7 @@ import { z } from "zod";
 
 /**
  * Host data that an older client of the same remote protocol version reads. Each change of this data
- * must follow the change rules in docs/remote-host-protocol.md. To record the current data after a
+ * must follow the change rules in docs/remote-protocol-versioning.md. To record the current data after a
  * compatible change or a new protocol version, run:
  * `ODT_WRITE_WIRE_BASELINE=1 bun test src/wire-compatibility.test.ts` in `packages/host-client`.
  */
@@ -157,7 +157,7 @@ test("streamed host data stays compatible inside the remote protocol version", a
     await Bun.$`bunx oxfmt ${BASELINE}`.quiet();
     return;
   }
-  // A breaking change needs a new protocol version. See docs/remote-host-protocol.md#change-rules.
+  // A breaking change needs a new protocol version. See docs/remote-protocol-versioning.md.
   expect(changes).toEqual([]);
   expect(saved.protocolVersion).toBe(REMOTE_PROTOCOL_VERSION);
 });

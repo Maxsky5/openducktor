@@ -70,7 +70,7 @@ Read [docs/architecture-overview.md](docs/architecture-overview.md) before you c
 
 ### Remote protocol
 
-Read the [change rules](docs/remote-host-protocol.md#change-rules) before you change a host command, a host event, or the data that they carry.
+Read [docs/remote-protocol-versioning.md](docs/remote-protocol-versioning.md) before you change a host command, a host event, or the data that they carry.
 
 - Change `REMOTE_PROTOCOL_VERSION` only for a breaking change.
 - Make new fields optional, and gate a new command or input field with an optional capability.
