@@ -6,6 +6,7 @@ import type { Components, IslandData } from "@pierre/words/react";
 import { escapeHtml } from "@pierre/words/html";
 import { z } from "zod";
 import { CHECKBOX_CLASS_NAME } from "./checkbox";
+import { CODE_HIGHLIGHT_FAILURE_CLASS_NAME, codeHighlightFailureText } from "./markdown-code";
 
 /** A link that the app opens itself, such as a file of the worktree in a chat reply. */
 export type MarkdownLocalLinks = {
@@ -186,8 +187,7 @@ const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {
 
 /** The note under each code block when the highlighter did not load, with the reason. */
 const codeFailureHtml = (message: string): string =>
-  '<p class="m-0 border-t border-border px-3.5 py-2 text-[11px] text-muted-foreground">' +
-  `Syntax highlighting unavailable: ${escapeHtml(message)}</p>`;
+  `<p class="${CODE_HIGHLIGHT_FAILURE_CLASS_NAME}">${escapeHtml(codeHighlightFailureText(message))}</p>`;
 
 /** The element hooks of a view. A view passes only the hooks that its text can use. */
 export const createMarkdownHooks = ({

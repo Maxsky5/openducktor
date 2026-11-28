@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { hasMarkdownMath } from "@/test-utils/markdown-math";
+import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
 import TaskDescriptionEditor from "./task-description-editor";
 
@@ -83,7 +84,7 @@ describe("TaskDescriptionEditor", () => {
     await Promise.all([
       import("./task-description-markdown"),
       import("./task-description-visual-editor"),
-      import("pele"),
+      loadMarkdownModules(),
     ]);
   }, 10_000);
 
@@ -251,6 +252,32 @@ describe("TaskDescriptionEditor", () => {
       const diagram = await view.findByRole("group", { name: "Mermaid diagram" });
       expect(view.container.querySelector(".tiptap")).not.toBeNull();
       await waitFor(() => expect(diagram.querySelector("svg.pele")).not.toBeNull());
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("colors the code of a Visual code block in the themes of the Markdown view", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const code = await waitFor(() => requireElement(view.container, ".tiptap pre code"));
+      // The test DOM drops `light-dark()` colors, so the check reads a token with one color.
+      await waitFor(() => expect(code.querySelector('span[style*="color"]')).not.toBeNull());
+      expect(Array.from(code.querySelectorAll("span"), (span) => span.textContent)).toContain(
+        "const ",
+      );
+      expect(code.textContent).toBe("const value = 1;");
+      expect(onChange).not.toHaveBeenCalled();
     } finally {
       view.unmount();
     }

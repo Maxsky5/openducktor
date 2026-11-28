@@ -36,12 +36,13 @@ import {
   TaskDescriptionMathDialog,
   type TaskDescriptionMathEdit,
 } from "./task-description-math-dialog";
-import { TaskDescriptionMermaidNode } from "./task-description-mermaid-node";
+import { TaskDescriptionCodeBlockNode } from "./task-description-code-block-node";
+import { TaskDescriptionCodeHighlight } from "./task-description-code-highlight";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
 
-const MermaidCodeBlock = CodeBlock.extend({
+const VisualCodeBlock = CodeBlock.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(TaskDescriptionMermaidNode);
+    return ReactNodeViewRenderer(TaskDescriptionCodeBlockNode);
   },
 });
 
@@ -97,28 +98,31 @@ export default function TaskDescriptionVisualEditor({
 
   const editor = useEditor({
     editable: canEdit,
-    extensions: createTaskDescriptionMarkdownExtensions({
-      codeBlock: MermaidCodeBlock,
-      image: VisualImage,
-      mathematics: Mathematics.configure({
-        inlineOptions: {
-          onClick: (node, position) =>
-            openMathEditor({
-              kind: "inline",
-              latex: String(node.attrs.latex ?? ""),
-              position,
-            }),
-        },
-        blockOptions: {
-          onClick: (node, position) =>
-            openMathEditor({
-              kind: "block",
-              latex: String(node.attrs.latex ?? ""),
-              position,
-            }),
-        },
+    extensions: [
+      ...createTaskDescriptionMarkdownExtensions({
+        codeBlock: VisualCodeBlock,
+        image: VisualImage,
+        mathematics: Mathematics.configure({
+          inlineOptions: {
+            onClick: (node, position) =>
+              openMathEditor({
+                kind: "inline",
+                latex: String(node.attrs.latex ?? ""),
+                position,
+              }),
+          },
+          blockOptions: {
+            onClick: (node, position) =>
+              openMathEditor({
+                kind: "block",
+                latex: String(node.attrs.latex ?? ""),
+                position,
+              }),
+          },
+        }),
       }),
-    }),
+      TaskDescriptionCodeHighlight,
+    ],
     content: body,
     contentType: "markdown",
     editorProps: {

@@ -38,5 +38,5 @@ export const createLazyModule = <T>(load: () => Promise<T>) => {
     }, [needed]);
     return useSyncExternalStore(subscribe, getState, getState);
   };
-  return { useModule };
+  return { useModule, subscribe, getState };
 };

@@ -205,7 +205,7 @@ export const MarkdownView = memo(function MarkdownView({
   );
   const plugins = useMemo(() => {
     const config: PluginConfig = {};
-    if (showsCode && highlighter.status === "ready") config.code = highlighter.value;
+    if (showsCode && highlighter.status === "ready") config.code = highlighter.value.plugin;
     if (showsDiagrams) config.renderers = [createDiagramRenderer(diagrams)];
     return config.code || config.renderers ? config : undefined;
   }, [diagrams, highlighter, showsCode, showsDiagrams]);
