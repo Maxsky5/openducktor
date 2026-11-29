@@ -20,6 +20,7 @@ import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-cor
 import { invalidateGitlabQueries } from "@openducktor/frontend-core/queries/gitlab";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
 import { getProductionTaskViewSync } from "@openducktor/frontend-core/queries/task-view-sync";
+import { clearUsageReports } from "@openducktor/frontend-core/queries/usage";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import {
   loadRepoConfigFromQuery,
@@ -99,6 +100,9 @@ export function useRepoSettingsOperations({
       if (changes.agentRuntimesChanged) {
         void queryClient.invalidateQueries({ queryKey: checksQueryKeys.all });
         void queryClient.invalidateQueries({ queryKey: runtimeQueryKeys.definitions() });
+      }
+      if (changes.usageRuntimesChanged) {
+        void clearUsageReports(queryClient);
       }
       for (const scope of changes.changedGitProviderWorkspaces) {
         void queryClient.resetQueries({

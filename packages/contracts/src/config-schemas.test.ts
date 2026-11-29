@@ -17,6 +17,7 @@ import {
   CHAT_LINE_OVERFLOW_VALUES,
   chatSettingsSchema,
   codexRuntimeConfigSchema,
+  configuredEnabledRuntimeKinds,
   createDefaultAutopilotSettings,
   DEFAULT_AGENT_RUNTIMES,
   DEFAULT_APPEARANCE_SETTINGS,
@@ -25,6 +26,7 @@ import {
   DEFAULT_KANBAN_SETTINGS,
   globalConfigSchema,
   HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES,
+  isRuntimeConfiguredAndEnabled,
   isSameAgentModelFavorite,
   KANBAN_EMPTY_COLUMN_DISPLAY_VALUES,
   KANBAN_TASK_CARD_VIEW_VALUES,
@@ -1437,5 +1439,21 @@ describe("Antigravity runtime policy", () => {
     expect(resolveAntigravitySessionMode(config, "planner")).toBe("accept-edits");
     // The adapter keeps a read-only role in the native default mode and applies this mode itself.
     expect(resolveAntigravitySessionMode(config, "qa")).toBe("auto");
+  });
+});
+
+describe("configuredEnabledRuntimeKinds", () => {
+  test("includes only runtimes that are enabled with a non-empty executable path", () => {
+    const runtimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
+    runtimes.opencode = { ...runtimes.opencode, enabled: false, executablePath: "/bin/opencode" };
+    runtimes.codex = { ...runtimes.codex, enabled: true, executablePath: "/bin/codex" };
+    runtimes.claude = { ...runtimes.claude, enabled: true, executablePath: "   " };
+    runtimes.antigravity = { ...runtimes.antigravity, enabled: true, executablePath: "/bin/agy" };
+
+    expect(isRuntimeConfiguredAndEnabled(runtimes, "opencode")).toBe(false);
+    expect(isRuntimeConfiguredAndEnabled(runtimes, "codex")).toBe(true);
+    expect(isRuntimeConfiguredAndEnabled(runtimes, "claude")).toBe(false);
+    expect(isRuntimeConfiguredAndEnabled(runtimes, "antigravity")).toBe(true);
+    expect(configuredEnabledRuntimeKinds(runtimes)).toEqual(["codex", "antigravity"]);
   });
 });

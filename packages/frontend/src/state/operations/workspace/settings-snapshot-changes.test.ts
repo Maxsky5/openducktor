@@ -39,6 +39,7 @@ describe("diffSettingsSnapshots", () => {
     expect(changes).toEqual({
       workspacesChanged: true,
       agentRuntimesChanged: true,
+      usageRuntimesChanged: true,
       customAgentRolesChanged: true,
       kanbanDoneVisibleDaysChanged: false,
       changedGitProviderWorkspaces: [
@@ -61,6 +62,7 @@ describe("diffSettingsSnapshots", () => {
     expect(diffSettingsSnapshots(createSnapshot(workspaces), createSnapshot(workspaces))).toEqual({
       workspacesChanged: false,
       agentRuntimesChanged: false,
+      usageRuntimesChanged: false,
       customAgentRolesChanged: false,
       kanbanDoneVisibleDaysChanged: false,
       changedGitProviderWorkspaces: [],
@@ -186,17 +188,19 @@ describe("diffSettingsSnapshots", () => {
   test("reports changed agent runtimes and kanban retention", () => {
     const nextRuntimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
     nextRuntimes.codex.enabled = true;
+    nextRuntimes.codex.executablePath = "/bin/codex";
     const changes = diffSettingsSnapshots(
       createSnapshot({}, { kanban: { doneVisibleDays: 1 } }),
       createSnapshot({}, { agentRuntimes: nextRuntimes, kanban: { doneVisibleDays: 7 } }),
     );
 
     expect(changes.agentRuntimesChanged).toBe(true);
+    expect(changes.usageRuntimesChanged).toBe(true);
     expect(changes.kanbanDoneVisibleDaysChanged).toBe(true);
     expect(changes.changedGitProviderWorkspaces).toEqual([]);
   });
 
-  test("reports a defaults-only agent runtime change", () => {
+  test("reports a defaults-only agent runtime change without invalidating usage runtimes", () => {
     const nextRuntimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
     nextRuntimes.codex.defaults.commandNetworkAccess =
       !nextRuntimes.codex.defaults.commandNetworkAccess;
@@ -206,6 +210,7 @@ describe("diffSettingsSnapshots", () => {
     );
 
     expect(changes.agentRuntimesChanged).toBe(true);
+    expect(changes.usageRuntimesChanged).toBe(false);
     expect(changes.workspacesChanged).toBe(false);
   });
 });

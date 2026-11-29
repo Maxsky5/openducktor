@@ -1,7 +1,13 @@
-import type { RuntimeKind, UsageRangeInput, UsageReport } from "@openducktor/contracts";
+import {
+  isRuntimeConfiguredAndEnabled,
+  type RuntimeKind,
+  type UsageRangeInput,
+  type UsageReport,
+} from "@openducktor/contracts";
+import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
-import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
+import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,7 +22,13 @@ import {
   RefreshButton,
   RuntimeFilter,
 } from "./usage-filters";
-import { formatRange, formatTime, reportRuntimes, type UsageMetric } from "./usage-format";
+import {
+  formatRange,
+  formatTime,
+  reportRuntimes,
+  USAGE_RUNTIMES,
+  type UsageMetric,
+} from "./usage-format";
 import { UsagePageFrame } from "./usage-layout";
 import { UsageHighlights } from "./usage-highlights";
 import { UsageOverview } from "./usage-overview";
@@ -83,7 +95,7 @@ const UsageReportView = memo(function UsageReportView({
         <UsageMessage icon={<ServerOff className="size-5" />} title={title}>
           {text}
         </UsageMessage>
-        <UsageCoverage report={report} />
+        {report.coverage.length > 0 ? <UsageCoverage report={report} /> : null}
       </div>
     );
   }
@@ -132,9 +144,11 @@ function Reveal({ children }: { children: ReactNode }): ReactElement {
 function UsageResult({
   state,
   metric,
+  runtimes,
 }: {
   state: UsageReportState;
   metric: UsageMetric;
+  runtimes: readonly RuntimeKind[];
 }): ReactElement {
   const { report, error, progress } = state;
   // Without data, the skeleton shows at once and stays for at least half a second.
@@ -173,7 +187,7 @@ function UsageResult({
   // A read that parses new history reports its progress.
   return progress ? (
     <Reveal key="progress">
-      <UsageFirstRead state={progress} />
+      <UsageFirstRead state={progress} runtimes={runtimes} />
     </Reveal>
   ) : (
     <UsagePageSkeleton />
@@ -221,13 +235,29 @@ const progressText = (state: UsageProgressState | null): string | null => {
   return `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
-/** Usage of every Claude Code, Codex, and OpenCode session on the selected host. */
+/** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
+  const { agentRuntimes, hasRuntimeSettingsSnapshot } = useRuntimeAvailabilityContext();
+  const configuredRuntimes = useMemo(
+    () =>
+      hasRuntimeSettingsSnapshot
+        ? USAGE_RUNTIMES.filter((candidate) =>
+            isRuntimeConfiguredAndEnabled(agentRuntimes, candidate),
+          )
+        : [],
+    [agentRuntimes, hasRuntimeSettingsSnapshot],
+  );
   const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
   const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
   const [metric, setMetric] = useState<UsageMetric>("tokens");
-  const usage = useUsageReport({ range, runtime });
+  const selectedRuntime = runtime !== null && configuredRuntimes.includes(runtime) ? runtime : null;
+  useEffect(() => {
+    if (hasRuntimeSettingsSnapshot && runtime !== null && !configuredRuntimes.includes(runtime)) {
+      setRuntime(null);
+    }
+  }, [configuredRuntimes, hasRuntimeSettingsSnapshot, runtime]);
+  const usage = useUsageReport({ range, runtime: selectedRuntime });
   const { report, loadingSelection, fetching } = usage;
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
@@ -244,7 +274,11 @@ export function UsagePage(): ReactElement {
             <span className="text-muted-foreground/60" aria-hidden="true">
               /
             </span>
-            <RuntimeFilter runtime={runtime} onRuntime={setRuntime} />
+            <RuntimeFilter
+              runtime={selectedRuntime}
+              runtimes={configuredRuntimes}
+              onRuntime={setRuntime}
+            />
           </div>
           <ResultLine
             report={report}
@@ -281,7 +315,7 @@ export function UsagePage(): ReactElement {
           loadingSelection ? "pointer-events-none opacity-50 delay-150" : "opacity-100",
         )}
       >
-        <UsageResult state={usage} metric={metric} />
+        <UsageResult state={usage} metric={metric} runtimes={configuredRuntimes} />
       </div>
     </UsagePageFrame>
   );

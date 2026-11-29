@@ -7,7 +7,10 @@ import type { HostOperationErrorAggregate } from "../effect/host-errors";
 
 export type UsageReadInput = {
   timeZone: string;
+  /** The runtimes selected for this report, as a subset of `enabledRuntimes`. */
   runtimes: readonly RuntimeKind[];
+  /** The enabled and configured runtimes of the host. First reads and catch-up stay within them. */
+  enabledRuntimes: readonly RuntimeKind[];
   /** A null start reads all history and starts at the earliest activity of the runtimes. */
   range: { start: UsageDate | null; end: UsageDate };
   workspaces: readonly UsageWorkspace[];

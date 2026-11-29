@@ -5,7 +5,7 @@ import {
   type UsageRangeInput,
 } from "@openducktor/contracts";
 import { ChevronDown, Layers, RefreshCw } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useMemo, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -13,13 +13,7 @@ import { Input } from "@/components/ui/input";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import {
-  formatDate,
-  METRIC_TEXT,
-  USAGE_RUNTIME_LABELS,
-  USAGE_RUNTIMES,
-  type UsageMetric,
-} from "./usage-format";
+import { formatDate, METRIC_TEXT, USAGE_RUNTIME_LABELS, type UsageMetric } from "./usage-format";
 
 export type RangeKind = UsageRangeInput["kind"];
 
@@ -34,35 +28,41 @@ const RANGE_OPTIONS: { kind: RangeKind; label: string; short: string }[] = [
 
 const ALL_RUNTIMES = "all";
 
-const RUNTIME_OPTIONS: ComboboxOption[] = [
-  {
-    value: ALL_RUNTIMES,
-    label: "All runtimes",
-    icon: <Layers className="size-4 text-muted-foreground" />,
-  },
-  ...USAGE_RUNTIMES.map((runtime) => ({
-    value: runtime,
-    label: USAGE_RUNTIME_LABELS[runtime],
-    icon: <AgentRuntimeIcon runtimeKind={runtime} className="size-4" />,
-  })),
-];
-
 /** The runtime of the report, as a menu beside the page title. */
 export function RuntimeFilter({
   runtime,
+  runtimes,
   onRuntime,
 }: {
   runtime: RuntimeKind | null;
+  runtimes: readonly RuntimeKind[];
   onRuntime: (runtime: RuntimeKind | null) => void;
 }): ReactElement {
+  const options = useMemo<ComboboxOption[]>(
+    () => [
+      {
+        value: ALL_RUNTIMES,
+        label: "All runtimes",
+        icon: <Layers className="size-4 text-muted-foreground" />,
+      },
+      ...runtimes.map((candidate) => ({
+        value: candidate,
+        label: USAGE_RUNTIME_LABELS[candidate],
+        icon: <AgentRuntimeIcon runtimeKind={candidate} className="size-4" />,
+      })),
+    ],
+    [runtimes],
+  );
+  const disabled = runtimes.length === 0;
   return (
     <Combobox
       value={runtime ?? ALL_RUNTIMES}
-      options={RUNTIME_OPTIONS}
+      options={options}
       searchable={false}
+      disabled={disabled}
       className="min-w-48"
       onValueChange={(value) =>
-        onRuntime(USAGE_RUNTIMES.find((candidate) => candidate === value) ?? null)
+        onRuntime(runtimes.find((candidate) => candidate === value) ?? null)
       }
       trigger={
         <Button
@@ -70,6 +70,7 @@ export function RuntimeFilter({
           variant="ghost"
           size="sm"
           aria-label="Runtime"
+          disabled={disabled}
           className="-ml-2 gap-1.5 px-2 text-base font-semibold"
         >
           {runtime ? (

@@ -1,5 +1,4 @@
-import { knownRuntimeKindValues, type RuntimeKind } from "@openducktor/contracts";
-import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsageCalendar, usageReportPeriods } from "../../domain/usage/usage-calendar";
 import {
@@ -33,9 +32,9 @@ type Synced = {
 /** A read of a new selection uses the check of an earlier read of these last minutes. */
 const CHECK_REUSE_MS = 5 * 60_000;
 
-/** True for a check of all runtimes from the first record. */
-const coversAllHistory = ({ runtimes, sinceMs }: CheckScope): boolean =>
-  sinceMs === null && runtimes.length === knownRuntimeKindValues.length;
+/** True for a check of every target runtime from the first record. */
+const coversTarget = (scope: CheckScope, targetRuntimes: readonly RuntimeKind[]): boolean =>
+  scope.sinceMs === null && targetRuntimes.every((runtime) => scope.runtimes.includes(runtime));
 
 /**
  * The last complete source check. A read of another range or runtime answers from the index
@@ -44,13 +43,15 @@ const coversAllHistory = ({ runtimes, sinceMs }: CheckScope): boolean =>
  */
 export const createUsageCheckMemo = (now: () => number = Date.now) => {
   let last: Synced | null = null;
-  // True once the index holds all history: a check of all runtimes from the first record.
-  let complete = false;
+  // Runtimes whose full history (`sinceMs === null`) was checked without stopping.
+  const completeRuntimes = new Set<RuntimeKind>();
   return {
     record: (synced: Synced) => {
       if (synced.stopped) return;
       last = synced;
-      if (coversAllHistory(synced.scope)) complete = true;
+      if (synced.scope.sinceMs === null) {
+        for (const runtime of synced.scope.runtimes) completeRuntimes.add(runtime);
+      }
     },
     /** The last check when it is recent and covers the runtimes and the range of a read. */
     reusable: ({ runtimes, sinceMs }: CheckScope): Synced | null => {
@@ -58,15 +59,19 @@ export const createUsageCheckMemo = (now: () => number = Date.now) => {
       const { scope } = last;
       if (!runtimes.every((runtime) => scope.runtimes.includes(runtime))) return null;
       const coversRange =
-        complete || scope.sinceMs === null || (sinceMs !== null && sinceMs >= scope.sinceMs);
+        scope.sinceMs === null ||
+        (sinceMs !== null && sinceMs >= scope.sinceMs) ||
+        runtimes.every((runtime) => completeRuntimes.has(runtime));
       return coversRange ? last : null;
     },
     /**
-     * True when a read of `scope` skipped history that the index does not hold yet: sources
-     * before its range, or sources of other runtimes. An older source that changes gets a recent
-     * modification time, so one complete check is enough.
+     * True when a read of `scope` skipped history of `targetRuntimes` that the index does not hold
+     * yet: sources before its range, or sources of other enabled runtimes. An older source that
+     * changes gets a recent modification time, so one complete check per runtime is enough.
      */
-    needsCatchUp: (scope: CheckScope): boolean => !complete && !coversAllHistory(scope),
+    needsCatchUp: (scope: CheckScope, targetRuntimes: readonly RuntimeKind[]): boolean =>
+      !targetRuntimes.every((runtime) => completeRuntimes.has(runtime)) &&
+      !coversTarget(scope, targetRuntimes),
   };
 };
 
@@ -98,10 +103,11 @@ const syncSources = ({
 }) =>
   Effect.gen(function* () {
     const checkedAtMs = Date.now();
-    // The first read of an empty index reads all history, as the page tells the user. A range or
-    // runtime that the user picks during it then finds its history read, and adds no work.
+    // The first read of an empty index reads all history of the enabled runtimes, as the page
+    // tells the user. A range or runtime that the user picks during it then finds its history read,
+    // and adds no work.
     const scope: CheckScope = first
-      ? { runtimes: knownRuntimeKindValues, sinceMs: null }
+      ? { runtimes: input.enabledRuntimes, sinceMs: null }
       : { runtimes: input.runtimes, sinceMs };
     const discovery = discoverUsageSources(input.locations, scope.runtimes);
     const plan = planUsageSync({
@@ -241,9 +247,12 @@ export const createUsageIndexReader = ({
     /** Stops the parse of the active read from claiming more jobs when it is canceled. */
     stopParsing: () => pool.stop(),
 
-    /** True when a read of `input` skipped history that a catch-up must parse. */
+    /** True when a read of `input` skipped history of enabled runtimes that a catch-up must parse. */
     needsCatchUp: (input: UsageIndexReadInput): boolean =>
-      checks.needsCatchUp({ runtimes: input.runtimes, sinceMs: sinceOf(input) }),
+      checks.needsCatchUp(
+        { runtimes: input.runtimes, sinceMs: sinceOf(input) },
+        input.enabledRuntimes,
+      ),
 
     /**
      * Checks the sources of the range and its runtimes, rolls them up, and reads the report
@@ -307,8 +316,8 @@ export const createUsageIndexReader = ({
 
     /**
      * Parses the history that a read skipped: sources before its range and sources of other
-     * runtimes. A later read of another range or runtime then finds its history parsed. It stops
-     * claiming parse jobs as soon as `isStopped` returns true; jobs in progress still commit.
+     * enabled runtimes. A later read of another range or runtime then finds its history parsed. It
+     * stops claiming parse jobs as soon as `isStopped` returns true; jobs in progress still commit.
      */
     catchUp: ({
       input,
@@ -328,7 +337,7 @@ export const createUsageIndexReader = ({
             syncSources({
               writer,
               pool,
-              input: { ...input, runtimes: knownRuntimeKindValues },
+              input: { ...input, runtimes: input.enabledRuntimes },
               sinceMs: null,
               first: false,
               isCancelled: isStopped,

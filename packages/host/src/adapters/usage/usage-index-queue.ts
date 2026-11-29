@@ -96,7 +96,7 @@ export const createUsageIndexQueue = ({
         ? { kind: "cancelled", requestId }
         : { kind: "result", requestId, result: exit.value },
     );
-    if (index.needsCatchUp(input)) catchUp = input;
+    catchUp = index.needsCatchUp(input) ? input : null;
   };
 
   return {

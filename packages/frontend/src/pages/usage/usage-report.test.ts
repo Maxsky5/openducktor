@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageFigure, UsageReport } from "@openducktor/contracts";
-import { usageHighlights } from "./usage-report";
+import { emptyStateOf, usageHighlights } from "./usage-report";
 
 const NO_TOKENS = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, processed: 0 };
 
@@ -100,5 +100,27 @@ describe("usageHighlights", () => {
     expect(highlights.cacheHit.note).toBe(
       "Some history of this range could not be read, so this value can be higher.",
     );
+  });
+});
+
+describe("emptyStateOf", () => {
+  test("names when no runtimes are enabled and lists only covered runtimes when they have no history", () => {
+    expect(emptyStateOf(report({ coverage: [] }))).toEqual({
+      title: "No runtimes enabled",
+      text: "Enable and configure at least one agent runtime in Settings to view usage.",
+    });
+    expect(
+      emptyStateOf(
+        report({
+          coverage: [
+            { runtime: "claude", state: "no_history", issues: [] },
+            { runtime: "codex", state: "no_history", issues: [] },
+          ],
+        }),
+      ),
+    ).toEqual({
+      title: "No runtime history on this host",
+      text: "This host has no recorded Claude Code or Codex sessions.",
+    });
   });
 });

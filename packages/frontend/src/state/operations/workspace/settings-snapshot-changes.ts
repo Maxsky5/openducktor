@@ -2,11 +2,17 @@ import {
   workspaceScopeKey,
   workspaceScopeValue,
 } from "@openducktor/frontend-core/queries/workspace-scope";
-import { jsonValuesEqual, type SettingsSnapshot, type WorkspaceRef } from "@openducktor/contracts";
+import {
+  configuredEnabledRuntimeKinds,
+  jsonValuesEqual,
+  type SettingsSnapshot,
+  type WorkspaceRef,
+} from "@openducktor/contracts";
 
 export type SettingsSnapshotChanges = {
   workspacesChanged: boolean;
   agentRuntimesChanged: boolean;
+  usageRuntimesChanged: boolean;
   customAgentRolesChanged: boolean;
   kanbanDoneVisibleDaysChanged: boolean;
   changedGitProviderWorkspaces: WorkspaceRef[];
@@ -20,6 +26,12 @@ export const diffSettingsSnapshots = (
     previous === undefined || !jsonValuesEqual(previous.workspaces, next.workspaces),
   agentRuntimesChanged:
     previous === undefined || !jsonValuesEqual(previous.agentRuntimes, next.agentRuntimes),
+  usageRuntimesChanged:
+    previous === undefined ||
+    !jsonValuesEqual(
+      configuredEnabledRuntimeKinds(previous.agentRuntimes),
+      configuredEnabledRuntimeKinds(next.agentRuntimes),
+    ),
   customAgentRolesChanged:
     previous === undefined || !jsonValuesEqual(previous.customAgentRoles, next.customAgentRoles),
   kanbanDoneVisibleDaysChanged:

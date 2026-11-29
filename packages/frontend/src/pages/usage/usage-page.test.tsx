@@ -1,11 +1,17 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
+  type AgentRuntimes,
+  DEFAULT_AGENT_RUNTIMES,
+  knownRuntimeKindValues,
+  type RuntimeKind,
   type UsageFigure,
   type UsageReport,
   type UsageReportReadInput,
   usageReportSchema,
 } from "@openducktor/contracts";
+import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { UsageProgressListener } from "@openducktor/frontend-core/connection/host-connection";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -16,6 +22,18 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { UsagePage } from "./usage-page";
 import { SKELETON_MIN_MS } from "./use-skeleton-hold";
+
+const configuredRuntimes = (
+  overrides: Partial<Record<RuntimeKind, { enabled: boolean; executablePath: string }>> = {},
+): AgentRuntimes => {
+  const base = structuredClone(DEFAULT_AGENT_RUNTIMES);
+  for (const kind of knownRuntimeKindValues) {
+    const setting = overrides[kind] ?? { enabled: true, executablePath: `/bin/${kind}` };
+    base[kind].enabled = setting.enabled;
+    base[kind].executablePath = setting.executablePath;
+  }
+  return base;
+};
 
 const figure = (overrides: Partial<UsageFigure> = {}): UsageFigure => ({
   tokens: {
@@ -72,6 +90,7 @@ type ProgressChannel = { listener: UsageProgressListener | null };
 const renderPage = (
   usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>,
   progress: ProgressChannel = { listener: null },
+  agentRuntimes: AgentRuntimes = configuredRuntimes(),
 ) => {
   const read = mock(usageReportRead);
   const host = createTestHostConnection({
@@ -84,14 +103,23 @@ const renderPage = (
     },
   });
   const connection = createTestClientConnection({ host });
-  render(
+  const renderTree = (runtimes: AgentRuntimes) => (
     <QueryProvider connection={connection}>
-      <TooltipProvider>
-        <UsagePage />
-      </TooltipProvider>
-    </QueryProvider>,
+      <RuntimeDefinitionsContext.Provider
+        value={createRuntimeDefinitionsContextValue({ agentRuntimes: runtimes })}
+      >
+        <TooltipProvider>
+          <UsagePage />
+        </TooltipProvider>
+      </RuntimeDefinitionsContext.Provider>
+    </QueryProvider>
   );
-  return read;
+  const rendered = render(renderTree(agentRuntimes));
+  return {
+    read,
+    rerenderWithRuntimes: (nextRuntimes: AgentRuntimes) =>
+      rendered.rerender(renderTree(nextRuntimes)),
+  };
 };
 
 const advanceClock = (ms: number) => act(() => jest.advanceTimersByTime(ms));
@@ -104,13 +132,14 @@ const flushQueryResult = async () => {
 
 const renderAfterInitialRead = async (
   usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>,
+  agentRuntimes: AgentRuntimes = configuredRuntimes(),
 ) => {
   jest.useFakeTimers();
   try {
-    const read = renderPage(usageReportRead);
+    const result = renderPage(usageReportRead, { listener: null }, agentRuntimes);
     await flushQueryResult();
     advanceClock(SKELETON_MIN_MS);
-    return read;
+    return result.read;
   } finally {
     jest.useRealTimers();
   }
@@ -539,5 +568,128 @@ describe("UsagePage", () => {
     expect(rows[1]).toContain("Nov 21");
     expect(rows[2]).toContain("Nov 20");
     expect(rows[1]).toContain("$12.50");
+  });
+
+  test("omits disabled and unconfigured runtimes from progress rows", async () => {
+    const runtimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: true, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const progress: ProgressChannel = { listener: null };
+    jest.useFakeTimers();
+    try {
+      renderPage(() => new Promise<UsageReport>(() => {}), progress, runtimes);
+      await act(() =>
+        progress.listener?.({
+          phase: "preparing",
+          summarized: 0,
+          first: true,
+          startedAt: "2026-11-21T09:59:59.000Z",
+          runtimes: [],
+        }),
+      );
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getAllByText("Finding sessions…")).toHaveLength(1);
+      expect(screen.getByText("Claude Code")).toBeTruthy();
+      expect(screen.queryByText("Codex")).toBeNull();
+      expect(screen.queryByText("OpenCode")).toBeNull();
+      expect(screen.queryByText("Antigravity")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("omits disabled and unconfigured runtimes from the runtime menu", async () => {
+    const runtimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: true, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const read = await renderAfterInitialRead(
+      async ({ runtime }) =>
+        runtime === "claude" ? report({ totals: figure({ sessions: 3 }) }) : report(),
+      runtimes,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+    expect(await screen.findByRole("option", { name: /All runtimes/ })).toBeTruthy();
+    const claudeOption = screen.getByRole("option", { name: /Claude Code/ });
+    expect(claudeOption).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Codex/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /OpenCode/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Antigravity/ })).toBeNull();
+    fireEvent.click(claudeOption);
+    expect(await screen.findByText("3 sessions · $12.50")).toBeTruthy();
+    expect(read.mock.calls.at(-1)?.[0].runtime).toBe("claude");
+  });
+
+  test("shows an empty state without Sources and disables the runtime menu when no runtime is enabled", async () => {
+    const noneEnabled = configuredRuntimes({
+      claude: { enabled: false, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    await renderAfterInitialRead(
+      async () =>
+        report({
+          totals: emptyFigure(),
+          periods: [],
+          byRuntime: [],
+          byModel: [],
+          byProject: [],
+          coverage: [],
+        }),
+      noneEnabled,
+    );
+    expect(screen.getByText("No runtimes enabled")).toBeTruthy();
+    expect(screen.queryByText("Sources")).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Runtime" }).disabled).toBe(true);
+  });
+
+  test("falls back to All runtimes when the selected runtime is disabled", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    jest.useFakeTimers();
+    let rerenderWithRuntimes: (next: AgentRuntimes) => void = () => {};
+    let read: ReturnType<typeof mock<(input: UsageReportReadInput) => Promise<UsageReport>>>;
+    try {
+      const rendered = renderPage(
+        async ({ runtime }) =>
+          runtime === "codex" ? report({ totals: figure({ sessions: 2 }) }) : report(),
+        { listener: null },
+        initialRuntimes,
+      );
+      read = rendered.read;
+      rerenderWithRuntimes = rendered.rerenderWithRuntimes;
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Codex/ }));
+    expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
+    expect(read.mock.calls.at(-1)?.[0].runtime).toBe("codex");
+
+    act(() => {
+      rerenderWithRuntimes(nextRuntimes);
+    });
+    expect(await screen.findByText("4 sessions · $12.50")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
   });
 });

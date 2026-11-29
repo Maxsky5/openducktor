@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import {
+  type AgentRuntimes,
+  knownRuntimeKindValues,
+  type RuntimeKind,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
+import { createDefaultGlobalConfig } from "../../config/global-config";
 import { usagePeriods } from "../../domain/usage/usage-calendar";
 import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
 import { createUsageReportService } from "./usage-report-service";
@@ -17,12 +23,26 @@ const ODT_WORKSPACE: WorkspaceFixture = {
   repoPath: "/code/odt",
 };
 
+const configuredRuntimes = (
+  overrides: Partial<Record<RuntimeKind, { enabled: boolean; executablePath: string }>> = {},
+): AgentRuntimes => {
+  const base = createDefaultGlobalConfig().agentRuntimes;
+  for (const kind of knownRuntimeKindValues) {
+    const setting = overrides[kind] ?? { enabled: true, executablePath: `/bin/${kind}` };
+    base[kind].enabled = setting.enabled;
+    base[kind].executablePath = setting.executablePath;
+  }
+  return base;
+};
+
 /** A fake index that answers each read with the range it got and no figures. */
 const createHarness = (
   workspaces: WorkspaceFixture[] = [ODT_WORKSPACE],
   tasks: { workspaceId: string; taskId: string; sessionDirectories?: string[] }[] = [],
+  agentRuntimes: AgentRuntimes = configuredRuntimes(),
 ) => {
   const reads: UsageReadInput[] = [];
+  let workspaceCatalogReads = 0;
   const index: UsageIndexPort = {
     read: (input) => {
       reads.push(input);
@@ -51,12 +71,19 @@ const createHarness = (
   const service = createUsageReportService({
     index,
     settingsConfig: {
-      readWorkspaceCatalogSnapshot: () =>
+      readGlobalConfig: () =>
         Effect.succeed({
+          ...createDefaultGlobalConfig(),
+          agentRuntimes,
+        }),
+      readWorkspaceCatalogSnapshot: () => {
+        workspaceCatalogReads += 1;
+        return Effect.succeed({
           catalogRevision: 1,
           workspaceOrder: [],
           workspaces,
-        }),
+        });
+      },
       defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
       resolveConfiguredPath: (value) => value,
       join: (...parts) => parts.join("/"),
@@ -79,11 +106,11 @@ const createHarness = (
     timeZone: () => "UTC",
     now: () => Date.parse("2026-11-21T12:00:00Z"),
   });
-  return { service, reads };
+  return { service, reads, workspaceCatalogReads: () => workspaceCatalogReads };
 };
 
 describe("createUsageReportService", () => {
-  test("reads the last 30 days of all runtimes in one index read", async () => {
+  test("reads the last 30 days of enabled and configured runtimes in one index read", async () => {
     const { service, reads } = createHarness();
     const report = await Effect.runPromise(
       service.read({ range: { kind: "last_30_days" }, runtime: null }),
@@ -91,6 +118,7 @@ describe("createUsageReportService", () => {
     expect(reads).toHaveLength(1);
     expect(reads[0]?.range).toEqual({ start: "2026-10-23", end: "2026-11-21" });
     expect(reads[0]?.runtimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
+    expect(reads[0]?.enabledRuntimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
     expect(reads[0]?.workspaces).toEqual([
       {
         workspaceId: "odt",
@@ -102,6 +130,74 @@ describe("createUsageReportService", () => {
     expect(reads[0]?.separateFolders).toEqual([]);
     expect(report.range).toEqual({ start: "2026-10-23", end: "2026-11-21" });
     expect(report.periods).toHaveLength(30);
+  });
+
+  test("excludes disabled and unconfigured runtimes from reads and reports", async () => {
+    const { service, reads } = createHarness(
+      [ODT_WORKSPACE],
+      [],
+      configuredRuntimes({
+        opencode: { enabled: false, executablePath: "/bin/opencode" },
+        codex: { enabled: true, executablePath: "/bin/codex" },
+        claude: { enabled: true, executablePath: "   " },
+        antigravity: { enabled: false, executablePath: "" },
+      }),
+    );
+    const report = await Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.runtimes).toEqual(["codex"]);
+    expect(reads[0]?.enabledRuntimes).toEqual(["codex"]);
+    expect(report.byRuntime.map((entry) => entry.runtime)).toEqual(["codex"]);
+    expect(report.coverage.map((entry) => entry.runtime)).toEqual(["codex"]);
+  });
+
+  test("rejects a direct read for a disabled or unconfigured runtime without touching the index", async () => {
+    const { service, reads } = createHarness(
+      [ODT_WORKSPACE],
+      [],
+      configuredRuntimes({
+        opencode: { enabled: false, executablePath: "/bin/opencode" },
+        codex: { enabled: true, executablePath: "/bin/codex" },
+        claude: { enabled: true, executablePath: "" },
+        antigravity: { enabled: false, executablePath: "" },
+      }),
+    );
+    const disabledError = await Effect.runPromise(
+      Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: "opencode" })),
+    );
+    const unconfiguredError = await Effect.runPromise(
+      Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: "claude" })),
+    );
+    expect(disabledError._tag).toBe("HostValidationError");
+    expect(disabledError.message).toContain("OpenCode is disabled or not configured.");
+    expect(unconfiguredError._tag).toBe("HostValidationError");
+    expect(unconfiguredError.message).toContain("Claude Code is disabled or not configured.");
+    expect(reads).toHaveLength(0);
+  });
+
+  test("returns an empty report without calling the index when no runtime is enabled and configured", async () => {
+    const { service, reads, workspaceCatalogReads } = createHarness(
+      [ODT_WORKSPACE],
+      [],
+      configuredRuntimes({
+        opencode: { enabled: false, executablePath: "/bin/opencode" },
+        codex: { enabled: false, executablePath: "" },
+        claude: { enabled: true, executablePath: "" },
+        antigravity: { enabled: false, executablePath: "" },
+      }),
+    );
+    const report = await Effect.runPromise(
+      service.read({ range: { kind: "last_7_days" }, runtime: null }),
+    );
+    expect(reads).toHaveLength(0);
+    expect(workspaceCatalogReads()).toBe(0);
+    expect(report.byRuntime).toEqual([]);
+    expect(report.coverage).toEqual([]);
+    expect(report.totals.sessions).toBe(0);
+    expect(report.range).toEqual({ start: "2026-11-15", end: "2026-11-21" });
+    expect(report.periods).toHaveLength(7);
   });
 
   test("gives each workspace only the worktrees of its own tasks in a shared worktree folder", async () => {
@@ -132,6 +228,8 @@ describe("createUsageReportService", () => {
       service.read({ range: { kind: "all_time" }, runtime: "claude" }),
     );
     expect(reads[0]?.range).toEqual({ start: null, end: "2026-11-21" });
+    expect(reads[0]?.runtimes).toEqual(["claude"]);
+    expect(reads[0]?.enabledRuntimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
     expect(report.range.start).toBe("2026-09-19");
     expect(report.coverage.map((entry) => entry.runtime)).toEqual(["claude"]);
   });

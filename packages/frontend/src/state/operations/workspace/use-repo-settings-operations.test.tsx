@@ -31,6 +31,7 @@ import { checksQueryKeys } from "@openducktor/frontend-core/queries/checks";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
 import { gitlabQueryKeys } from "@openducktor/frontend-core/queries/gitlab";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
+import { usageReportQueryOptions } from "@openducktor/frontend-core/queries/usage";
 import {
   repoTaskDataQueryOptions,
   type RepoTaskData,
@@ -1400,6 +1401,68 @@ describe("use-repo-settings-operations", () => {
     } finally {
       await harness.unmount();
       host.workspaceDetectGithubRepository = original.workspaceDetectGithubRepository;
+    }
+  });
+
+  test("clears cached usage reports when enabled and configured runtimes change", async () => {
+    const applyWorkspaceRecords = mock(() => {});
+    const baselineRuntimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
+    baselineRuntimes.codex = {
+      ...baselineRuntimes.codex,
+      enabled: true,
+      executablePath: "/bin/codex",
+    };
+    const baseline = createSettingsSnapshotFixture({ agentRuntimes: baselineRuntimes });
+    const nextRuntimes = structuredClone(baselineRuntimes);
+    nextRuntimes.codex = { ...nextRuntimes.codex, enabled: false };
+    const next = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+
+    const original = {
+      workspaceSaveSettingsSnapshot: host.workspaceSaveSettingsSnapshot,
+      workspaceGetSettingsSnapshot: host.workspaceGetSettingsSnapshot,
+    };
+    host.workspaceSaveSettingsSnapshot = mock(async () => savedResult([]));
+    host.workspaceGetSettingsSnapshot = mock(async () => next);
+
+    const harness = createHookHarness({
+      activeWorkspace: createWorkspaceRecord(),
+      applyWorkspaceRecords,
+    });
+
+    try {
+      await harness.mount();
+      const queryClient = harness.getQueryClient();
+      const usageKey = usageReportQueryOptions({
+        range: { kind: "last_30_days" },
+        runtime: null,
+      }).queryKey;
+      queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, baseline);
+      queryClient.setQueryData(usageKey, {
+        timeZone: "UTC",
+        range: { start: "2026-11-01", end: "2026-11-21" },
+        granularity: "day",
+        resultAt: "2026-11-21T10:00:00.000Z",
+        pricing: { source: "models.dev", updatedAt: null, issue: null },
+        totals: {
+          tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, processed: 0 },
+          unmeasured: 0,
+          sessions: 0,
+          complete: true,
+          cost: { usd: 0, state: "none", unpricedTokens: 0 },
+        },
+        periods: [],
+        byRuntime: [],
+        byModel: [],
+        byProject: [],
+        coverage: [],
+      });
+
+      await harness.getLatest().saveSettingsSnapshot(diffSettingsSnapshot(baseline, next));
+      expect(queryClient.getQueryData(usageKey)).toBeUndefined();
+    } finally {
+      await harness.unmount();
+      host.workspaceSaveSettingsSnapshot = original.workspaceSaveSettingsSnapshot;
+      host.workspaceGetSettingsSnapshot = original.workspaceGetSettingsSnapshot;
     }
   });
 });

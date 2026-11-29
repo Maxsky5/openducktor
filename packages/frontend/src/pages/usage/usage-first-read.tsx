@@ -1,4 +1,4 @@
-import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { CircleCheck } from "lucide-react";
 import { type ReactElement, useEffect, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -138,14 +138,23 @@ function RuntimeRow({
 
 /**
  * The first read of a large history: the overall share, the sessions read so far, and one row
- * for each runtime. Later reads parse only new activity and never show it.
+ * for each enabled runtime. Later reads parse only new activity and never show it.
  */
-export function UsageFirstRead({ state }: { state: UsageProgressState }): ReactElement {
+export function UsageFirstRead({
+  state,
+  runtimes,
+}: {
+  state: UsageProgressState;
+  runtimes: readonly RuntimeKind[];
+}): ReactElement {
   const { progress, seenSinceMs, summarizing } = state;
   const preparing = progress.phase === "preparing";
-  // Every runtime keeps its row, so the card keeps its size from the first event on.
+  // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
   const entries = new Map(progress.runtimes.map((entry) => [entry.runtime, entry]));
-  const rows = USAGE_RUNTIMES.map((runtime) => {
+  const shownRuntimes = USAGE_RUNTIMES.filter(
+    (runtime) => runtimes.includes(runtime) || entries.has(runtime),
+  );
+  const rows = shownRuntimes.map((runtime) => {
     const entry = entries.get(runtime);
     if (entry) return { entry, note: undefined };
     return {

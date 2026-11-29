@@ -22,9 +22,13 @@ const FIGURES: UsageIndexFigures = {
   pricing: { source: "models.dev", updatedAtMs: null, failure: null },
 };
 
-const input = (runtimes: readonly RuntimeKind[]): UsageIndexReadInput => ({
+const input = (
+  runtimes: readonly RuntimeKind[],
+  enabledRuntimes: readonly RuntimeKind[] = knownRuntimeKindValues,
+): UsageIndexReadInput => ({
   timeZone: "UTC",
   runtimes,
+  enabledRuntimes,
   range: { start: null, end: "2026-11-01" },
   workspaces: [],
   refresh: false,
@@ -58,7 +62,7 @@ const harness = ({
     index: {
       isFirstRead: () => Effect.succeed(first),
       stopParsing: () => void calls.push("stop"),
-      needsCatchUp: (read) => read.runtimes.length < knownRuntimeKindValues.length,
+      needsCatchUp: (read) => read.runtimes.length < read.enabledRuntimes.length,
       read: ({ input: read, first: isFirst, onProgress }) =>
         Effect.suspend(() => {
           calls.push(`read:${nameOf(read)}:${isFirst ? "first" : "later"}`);
@@ -136,7 +140,7 @@ describe("createUsageIndexQueue", () => {
     queue.read(1, input(["codex"]));
     // The catch-up starts after the first read and waits at its gate.
     await catchingUp;
-    queue.read(2, input(knownRuntimeKindValues));
+    queue.read(2, input(["claude"]));
     open();
     await done;
     expect(calls).toEqual([
@@ -146,11 +150,38 @@ describe("createUsageIndexQueue", () => {
       "catchUp:codex",
       "stop",
       "rates",
-      "read:opencode+codex+claude+antigravity:later",
+      "read:claude:later",
       "rates",
-      "catchUp:codex",
+      "catchUp:claude",
     ]);
     expect(kinds().filter((kind) => kind === "idle")).toHaveLength(1);
+  });
+
+  test("drops a queued catch-up when a later read covers its enabled runtimes", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let started = () => {};
+    const catchingUp = new Promise<void>((resolve) => (started = resolve));
+    const { queue, calls, idle } = harness({
+      catchUpGate: gate,
+      onCatchUp: () => started(),
+    });
+    const done = idle();
+    queue.read(1, input(["codex"], ["codex", "claude"]));
+    await catchingUp;
+    // Claude was disabled before the next read, so codex alone now covers enabledRuntimes.
+    queue.read(2, input(["codex"], ["codex"]));
+    open();
+    await done;
+    expect(calls).toEqual([
+      "rates",
+      "read:codex:later",
+      "rates",
+      "catchUp:codex",
+      "stop",
+      "rates",
+      "read:codex:later",
+    ]);
   });
 
   test("answers a failed read with the message of its failure", async () => {

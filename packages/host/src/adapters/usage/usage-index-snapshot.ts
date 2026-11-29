@@ -31,6 +31,10 @@ const ROWS_PER_INSERT = 300;
 
 /** The filter of a scope, on the `day` table as `d`. */
 const filterOf = (scope: UsageSnapshotScope) => {
+  if (scope.runtimes.length === 0) {
+    const params: SqliteValue[] = [];
+    return { where: "0 = 1", params };
+  }
   const params: SqliteValue[] = [scope.start, scope.end, ...scope.runtimes];
   const runtimes = scope.runtimes.map(() => "?").join(", ");
   return { where: `d.local_date BETWEEN ? AND ? AND d.runtime IN (${runtimes})`, params };

@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { createUsageIndexAdapter } from "../adapters/usage/usage-index-adapter";
 import { resolveUsageLocations } from "../adapters/usage/usage-locations";
 import { createUsageReportService } from "../application/usage/usage-report-service";
+import { createDefaultGlobalConfig } from "../config/global-config";
 
 // The adapter starts the index and parser bundles next to this bundle.
 const root = mkdtempSync(path.join(tmpdir(), "odt-usage-bundle-"));
@@ -97,9 +98,31 @@ try {
       ]),
     ),
   );
+  const globalConfig = createDefaultGlobalConfig();
+  globalConfig.agentRuntimes.opencode = {
+    ...globalConfig.agentRuntimes.opencode,
+    enabled: true,
+    executablePath: "/bin/opencode",
+  };
+  globalConfig.agentRuntimes.codex = {
+    ...globalConfig.agentRuntimes.codex,
+    enabled: true,
+    executablePath: "/bin/codex",
+  };
+  globalConfig.agentRuntimes.claude = {
+    ...globalConfig.agentRuntimes.claude,
+    enabled: true,
+    executablePath: "/bin/claude",
+  };
+  globalConfig.agentRuntimes.antigravity = {
+    ...globalConfig.agentRuntimes.antigravity,
+    enabled: false,
+    executablePath: "",
+  };
   const service = createUsageReportService({
     index,
     settingsConfig: {
+      readGlobalConfig: () => Effect.succeed(globalConfig),
       readWorkspaceCatalogSnapshot: () =>
         Effect.succeed({ catalogRevision: 0, workspaces: [], workspaceOrder: [] }),
       defaultWorktreeBasePath: () => path.join(root, "worktrees"),
@@ -156,13 +179,12 @@ try {
       ["opencode", 0, 0],
       ["codex", 107, 1],
       ["claude", 100, 1],
-      ["antigravity", 0, 0],
     ],
   );
   assert.equal(report.coverage.find((entry) => entry.runtime === "opencode")?.state, "no_history");
   assert.equal(
-    report.coverage.find((entry) => entry.runtime === "antigravity")?.state,
-    "no_history",
+    report.coverage.find((entry) => entry.runtime === "antigravity"),
+    undefined,
   );
   // 40 new input, 60 cache reads, and 7 output tokens at the downloaded rates.
   assert.equal(

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { knownRuntimeKindValues } from "@openducktor/contracts";
@@ -8,8 +8,8 @@ import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
-import { createUsageParsePool } from "./usage-parse-pool";
-import type { UsageIndexReadInput } from "./usage-worker-protocol";
+import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
+import type { UsageIndexReadInput, UsageParseJob } from "./usage-worker-protocol";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -52,16 +52,28 @@ describe("createUsageCheckMemo", () => {
     expect(checks.reusable({ runtimes: ["codex"], sinceMs: 10 * DAY })?.checkedAtMs).toBe(0);
   });
 
-  test("needs a catch-up after a read of a range or of one runtime, until a check covers all history", () => {
+  test("needs a catch-up after a read of a range or of one runtime, until a check covers the target runtimes", () => {
     const checks = createUsageCheckMemo(() => 1_000);
-    expect(checks.needsCatchUp({ runtimes: knownRuntimeKindValues, sinceMs: null })).toBe(false);
-    expect(checks.needsCatchUp({ runtimes: knownRuntimeKindValues, sinceMs: DAY })).toBe(true);
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: null })).toBe(true);
-    // A stopped check of all history does not count.
-    checks.record(check(0, knownRuntimeKindValues, null, true));
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY })).toBe(true);
-    checks.record(check(0, knownRuntimeKindValues, null));
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY })).toBe(false);
+    const enabled: Runtimes = ["claude", "codex"];
+    expect(checks.needsCatchUp({ runtimes: enabled, sinceMs: null }, enabled)).toBe(false);
+    expect(checks.needsCatchUp({ runtimes: enabled, sinceMs: DAY }, enabled)).toBe(true);
+    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: null }, enabled)).toBe(true);
+    // A stopped check does not count.
+    checks.record(check(0, enabled, null, true));
+    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY }, enabled)).toBe(true);
+    checks.record(check(0, enabled, null));
+    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY }, enabled)).toBe(false);
+    // Enabling another runtime later requires a check for the new runtime.
+    expect(
+      checks.needsCatchUp({ runtimes: ["claude", "codex", "opencode"], sinceMs: DAY }, [
+        "claude",
+        "codex",
+        "opencode",
+      ]),
+    ).toBe(true);
+    checks.record(check(100, ["claude", "codex", "opencode"], DAY));
+    expect(checks.reusable({ runtimes: ["opencode"], sinceMs: null })).toBeNull();
+    expect(checks.reusable({ runtimes: ["codex"], sinceMs: null })?.checkedAtMs).toBe(100);
   });
 });
 
@@ -95,6 +107,7 @@ describe("createUsageIndexReader", () => {
     const input: UsageIndexReadInput = {
       timeZone: "UTC",
       runtimes: knownRuntimeKindValues,
+      enabledRuntimes: knownRuntimeKindValues,
       range: { start: null, end: "2026-11-22" },
       workspaces: [],
       refresh: false,
@@ -125,5 +138,74 @@ describe("createUsageIndexReader", () => {
         range: { start: "2026-11-01", end: "2026-11-22" },
       }),
     ).toBe(true);
+  });
+
+  test("never discovers or parses disabled runtimes during first reads or catch-up", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    const codexRollouts = path.join(directory, "codex", "sessions", "2026", "11", "20");
+    await mkdir(claudeProject, { recursive: true });
+    await mkdir(codexRollouts, { recursive: true });
+    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
+    await writeFile(path.join(codexRollouts, "rollout-2026-11-20.jsonl"), "{}\n");
+
+    const parsedJobs: UsageParseJob[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            parsedJobs.push(job);
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const input: UsageIndexReadInput = {
+      timeZone: "UTC",
+      runtimes: ["claude"],
+      enabledRuntimes: ["claude"],
+      range: { start: "2026-11-01", end: "2026-11-22" },
+      workspaces: [],
+      refresh: false,
+      separateFolders: [],
+      locations: {
+        claude: path.join(directory, "claude", "projects"),
+        codex: [path.join(directory, "codex", "sessions")],
+        opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
+        antigravity: path.join(directory, "antigravity"),
+      },
+    };
+
+    const firstFigures = await Effect.runPromise(
+      reader.read({
+        input,
+        pricing,
+        first: true,
+        isCancelled: () => false,
+        onProgress: () => {},
+      }),
+    );
+    expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
+    expect(firstFigures.withoutHistory).toEqual([]);
+    expect(reader.needsCatchUp(input)).toBe(false);
+
+    parsedJobs.length = 0;
+    await Effect.runPromise(
+      reader.catchUp({
+        input,
+        pricing,
+        isStopped: () => false,
+      }),
+    );
+    expect(parsedJobs).toEqual([]);
   });
 });
