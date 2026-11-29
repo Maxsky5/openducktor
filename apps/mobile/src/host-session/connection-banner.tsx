@@ -13,7 +13,7 @@ import { usePendingAction } from "@/ui/use-pending-action";
 import { useShownAfter } from "@/ui/use-shown-after";
 import { useActiveSession, useCommandGate, useNewerHostNotice } from "./active-session-context";
 import { retryConnection } from "./retry-connection";
-import { connectionCopy } from "./connection-phase";
+import { type ConnectionPhase, connectionCopy } from "./connection-phase";
 
 const ENTER = FadeIn.duration(200);
 const EXIT = FadeOut.duration(160);
@@ -42,7 +42,7 @@ export function ConnectionBanner(): ReactElement | null {
   return (
     <BannerFrame
       tone={copy.tone}
-      icon={busy ? "busy" : phase.kind === "offline" ? "wifi-off" : "cloud-off"}
+      icon={bannerIcon(busy, phase)}
       status={attempt.pending ? "Retrying…" : copy.status}
       detail={busy ? host.label : "Showing saved content. Actions are paused."}
       accessibilityLabel={copy.message ? `${copy.status}. ${copy.message}` : copy.status}
@@ -61,6 +61,12 @@ export function ConnectionBanner(): ReactElement | null {
     />
   );
 }
+
+/** A spinner while the app works on the connection, else the icon of the lost network or host. */
+const bannerIcon = (busy: boolean, phase: ConnectionPhase): IconName | "busy" => {
+  if (busy) return "busy";
+  return phase.kind === "offline" ? "wifi-off" : "cloud-off";
+};
 
 const NEWER_HOST_STATUS = "This host is newer than this app";
 const NEWER_HOST_DETAIL = "Some items are hidden. Update OpenDucktor on this device to see them.";

@@ -52,20 +52,25 @@ const tolerantList = (list: Schema, element: Schema): Schema =>
     z.core.clone(z.array(z.unknown()), z.util.mergeDefs(list._zod.def, { element: z.unknown() })),
     z.transform((items, context) => {
       const kept: z.core.output<Schema>[] = [];
-      items.forEach((item, index) => {
+      for (const [index, item] of items.entries()) {
         const result = parse(element, item);
-        if (result.success) kept.push(result.data);
-        else if (isUnknownValueFailure(result.error.issues)) droppedItems += 1;
-        else
-          // The item fails for a reason other than a newer value, so the list fails.
-          for (const issue of result.error.issues)
-            context.issues.push({
-              code: "custom",
-              message: issue.message,
-              path: [index, ...issue.path],
-              input: item,
-            });
-      });
+        if (result.success) {
+          kept.push(result.data);
+          continue;
+        }
+        if (isUnknownValueFailure(result.error.issues)) {
+          droppedItems += 1;
+          continue;
+        }
+        // The item fails for a reason other than a newer value, so the list fails.
+        for (const issue of result.error.issues)
+          context.issues.push({
+            code: "custom",
+            message: issue.message,
+            path: [index, ...issue.path],
+            input: item,
+          });
+      }
       return kept;
     }),
   );
@@ -106,8 +111,11 @@ const tolerantUnion = (options: readonly Schema[]): Schema => {
       if (!best || unknownFields < best.unknownFields)
         best = { data: result.data, unknownFields, droppedItems };
     }
-    droppedItems = best?.droppedItems ?? start;
-    if (best) return best.data;
+    if (best) {
+      droppedItems = best.droppedItems;
+      return best.data;
+    }
+    droppedItems = start;
     context.issues.push({ code: "invalid_union", errors, input });
     return z.NEVER;
   });
