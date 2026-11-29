@@ -1013,4 +1013,203 @@ describe("UsagePage", () => {
       jest.useRealTimers();
     }
   });
+
+  test("refreshes runtime settings on Refresh and clears a runtime disabled by another process", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshot = createSettingsSnapshotFixture({ agentRuntimes: initialRuntimes });
+    const workspaceGetSettingsSnapshot = mock(async () => snapshot);
+    const usageReportRead = mock(async ({ runtime }: UsageReportReadInput) => {
+      if (runtime === "codex") {
+        return report({
+          totals: figure({ sessions: 2 }),
+          byRuntime: [{ runtime: "codex", figure: figure({ sessions: 2 }) }],
+          coverage: [{ runtime: "codex", state: "complete", issues: [] }],
+        });
+      }
+      return report({
+        totals: figure({ sessions: 3 }),
+        byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
+        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+      });
+    });
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot,
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // Select Codex while it is still enabled.
+    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Codex/ }));
+    expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
+    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([null, "codex"]);
+
+    // Another process disables Codex in shared settings without invalidating this client's cache.
+    snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
+    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([
+      null,
+      "codex",
+      null,
+    ]);
+    expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
+    const runtimeList = within(screen.getByRole("list", { name: "By runtime" }));
+    expect(runtimeList.getByText("Claude Code")).toBeTruthy();
+    expect(runtimeList.queryByText("Codex")).toBeNull();
+  });
+
+  test("refreshes runtime settings on Retry after a disabled-runtime read error", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let codexDisabled = false;
+    const workspaceGetSettingsSnapshot = mock(async () =>
+      createSettingsSnapshotFixture({
+        agentRuntimes: codexDisabled ? nextRuntimes : initialRuntimes,
+      }),
+    );
+    const usageReportRead = mock(async ({ runtime }: UsageReportReadInput) => {
+      if (runtime === "codex" && codexDisabled) {
+        throw new Error("Codex is disabled or not configured.");
+      }
+      if (runtime === "codex") {
+        return report({
+          totals: figure({ sessions: 2 }),
+          byRuntime: [{ runtime: "codex", figure: figure({ sessions: 2 }) }],
+          coverage: [{ runtime: "codex", state: "complete", issues: [] }],
+        });
+      }
+      return report({
+        totals: figure({ sessions: 3 }),
+        byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
+        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+      });
+    });
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot,
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Codex/ }));
+    expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
+
+    // Another process disables Codex; switching range fails against the host.
+    codexDisabled = true;
+    fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+    expect(await screen.findByText("Codex is disabled or not configured.")).toBeTruthy();
+
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
+    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([
+      null,
+      "codex",
+      "codex",
+      null,
+    ]);
+    expect(screen.queryByText("Codex is disabled or not configured.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
+    const runtimeList = within(screen.getByRole("list", { name: "By runtime" }));
+    expect(runtimeList.getByText("Claude Code")).toBeTruthy();
+    expect(runtimeList.queryByText("Codex")).toBeNull();
+  });
 });

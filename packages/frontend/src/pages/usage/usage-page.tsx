@@ -6,8 +6,18 @@ import {
 } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
+import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
-import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -235,35 +245,102 @@ const progressText = (state: UsageProgressState | null): string | null => {
   return `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
+const sameRuntimeList = (left: readonly RuntimeKind[], right: readonly RuntimeKind[]): boolean =>
+  left.length === right.length && left.every((runtime, index) => runtime === right[index]);
+
+const useUsagePageRefresh = ({
+  hasRuntimeSettingsSnapshot,
+  configuredRuntimes,
+  refreshRuntimeSettings,
+  refetchReport,
+}: {
+  hasRuntimeSettingsSnapshot: boolean;
+  configuredRuntimes: readonly RuntimeKind[];
+  refreshRuntimeSettings: () => Promise<void>;
+  refetchReport: () => void;
+}) => {
+  const queryClient = useQueryClient();
+  const [refreshingSettings, setRefreshingSettings] = useState(false);
+  const [refreshSettingsError, setRefreshSettingsError] = useState<Error | null>(null);
+  const refreshingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refresh = () => {
+    if (refreshingRef.current) return;
+    if (!hasRuntimeSettingsSnapshot) {
+      void refreshRuntimeSettings().catch(() => undefined);
+      return;
+    }
+    refreshingRef.current = true;
+    setRefreshingSettings(true);
+    setRefreshSettingsError(null);
+    void refreshRuntimeSettings()
+      .then(() => {
+        if (!mountedRef.current) return;
+        const snapshot = queryClient.getQueryData(settingsSnapshotQueryOptions().queryKey);
+        const nextRuntimes = snapshot
+          ? USAGE_RUNTIMES.filter((candidate) =>
+              isRuntimeConfiguredAndEnabled(snapshot.agentRuntimes, candidate),
+            )
+          : configuredRuntimes;
+        // When eligibility changed, AppRuntimeProvider commits the new runtime set and
+        // UsagePage clears any disabled selection, drops prior reports, and reads once.
+        if (!sameRuntimeList(configuredRuntimes, nextRuntimes)) return;
+        refetchReport();
+      })
+      .catch((cause: unknown) => {
+        if (!mountedRef.current) return;
+        setRefreshSettingsError(
+          cause instanceof Error ? cause : new Error("Runtime settings could not be refreshed."),
+        );
+      })
+      .finally(() => {
+        refreshingRef.current = false;
+        if (mountedRef.current) setRefreshingSettings(false);
+      });
+  };
+
+  return { refreshingSettings, refreshSettingsError, refresh };
+};
+
 const applyRuntimeSettingsState = ({
   usage,
   hasRuntimeSettingsSnapshot,
   isLoadingRuntimeSettings,
   runtimeSettingsError,
-  refreshRuntimeSettings,
+  refreshingSettings,
+  refreshSettingsError,
+  onRefresh,
 }: {
   usage: UsageReportState;
   hasRuntimeSettingsSnapshot: boolean;
   isLoadingRuntimeSettings: boolean;
   runtimeSettingsError: string | null;
-  refreshRuntimeSettings: () => Promise<void>;
+  refreshingSettings: boolean;
+  refreshSettingsError: Error | null;
+  onRefresh: () => void;
 }) => {
-  const pageUsage: UsageReportState =
+  const settingsError =
     !hasRuntimeSettingsSnapshot && runtimeSettingsError !== null
-      ? {
-          ...usage,
-          error: new Error(runtimeSettingsError),
-          refetch: () => {
-            void refreshRuntimeSettings().catch(() => undefined);
-          },
-        }
-      : usage;
+      ? new Error(runtimeSettingsError)
+      : refreshSettingsError;
+  const pageUsage: UsageReportState = {
+    ...usage,
+    error: settingsError ?? usage.error,
+    refetch: onRefresh,
+  };
   const refreshFetching =
-    pageUsage.fetching || (!hasRuntimeSettingsSnapshot && isLoadingRuntimeSettings);
-  const refreshDisabled =
     pageUsage.fetching ||
-    !hasRuntimeSettingsSnapshot ||
-    (!pageUsage.report && pageUsage.unavailable);
+    refreshingSettings ||
+    (!hasRuntimeSettingsSnapshot && isLoadingRuntimeSettings);
+  const refreshDisabled =
+    refreshFetching || !hasRuntimeSettingsSnapshot || (!pageUsage.report && pageUsage.unavailable);
   return { pageUsage, refreshFetching, refreshDisabled };
 };
 
@@ -300,12 +377,20 @@ export function UsagePage(): ReactElement {
     configuredRuntimes,
     hasRuntimeSettingsSnapshot,
   );
+  const { refreshingSettings, refreshSettingsError, refresh } = useUsagePageRefresh({
+    hasRuntimeSettingsSnapshot,
+    configuredRuntimes,
+    refreshRuntimeSettings,
+    refetchReport: usage.refetch,
+  });
   const { pageUsage, refreshFetching, refreshDisabled } = applyRuntimeSettingsState({
     usage,
     hasRuntimeSettingsSnapshot,
     isLoadingRuntimeSettings,
     runtimeSettingsError,
-    refreshRuntimeSettings,
+    refreshingSettings,
+    refreshSettingsError,
+    onRefresh: refresh,
   });
   const { report, loadingSelection } = pageUsage;
   const chooseRange = (kind: RangeKind) => {
