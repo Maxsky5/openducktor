@@ -205,6 +205,23 @@ test.each(turnRequests)(
   },
 );
 
+test("keeps an internal error answer to a goal request uncertain", async () => {
+  const rpcError = new CodexAppServerRpcError({
+    operation: "codexAppServerTransport.request.thread/goal/set",
+    message: "Codex app-server request thread/goal/set failed: failed to replace thread goal",
+    cause: { code: -32603, message: "failed to replace thread goal" },
+    details: { runtimeId: "private-runtime", method: "thread/goal/set" },
+  });
+  const transport = createTransportWithRequest(() => Effect.fail(rpcError));
+
+  await expect(
+    transport.request({
+      method: "thread/goal/set",
+      params: { threadId: "thread-1", origin: "user", status: "active", objective: "Ship" },
+    }),
+  ).rejects.toBe(rpcError);
+});
+
 const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns/list") => {
   const runtimeId = "runtime-live";
   const threadId = "thread/start-runtime-live";
