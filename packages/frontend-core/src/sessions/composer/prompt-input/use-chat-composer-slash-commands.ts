@@ -152,7 +152,6 @@ export const useChatComposerSlashCommands = ({
         : null,
     [goalsAvailable, promptInputRuntime],
   );
-  const showsGoal = goalCommand !== null;
   const slashCommands = useMemo(
     () =>
       mergeSlashCommands(
@@ -189,7 +188,8 @@ export const useChatComposerSlashCommands = ({
       : null;
 
   return {
-    supportsSlashCommands: runtimeSupportsSlashCommands || reusablePrompts.length > 0 || showsGoal,
+    supportsSlashCommands:
+      runtimeSupportsSlashCommands || reusablePrompts.length > 0 || goalCommand !== null,
     slashCommandCatalog,
     slashCommands,
     slashCommandsError,

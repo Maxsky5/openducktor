@@ -8,7 +8,6 @@ import { type AgentSessionGoalCommand, goalCommandStartsWork } from "@openduckto
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import type { createSessionCommandReadiness } from "./session-command-readiness";
 import { hasForegroundTurn, isGoalDrivingWork } from "./session-foreground-readiness";
-import { sessionGoalCommandOf } from "./session-message-system-command";
 import { Effect } from "effect";
 import {
   type HostError,
@@ -140,5 +139,5 @@ export const createSessionGoalCommands = ({
       }),
     );
 
-  return { commandOf: sessionGoalCommandOf, requireAllowed, send, applyAction };
+  return { requireAllowed, send, applyAction };
 };
