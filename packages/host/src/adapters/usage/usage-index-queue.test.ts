@@ -414,4 +414,102 @@ describe("createUsageIndexQueue", () => {
       { kind: "cancelled", requestId: 2 },
     ]);
   });
+
+  test("admits an explicit read with the latest local settingsVersion after external settings changes", async () => {
+    const { queue, calls, replies, idle } = harness();
+    queue.setEnabledRuntimes(["claude", "codex"]);
+    const versionAfterSave = queue.settingsVersion();
+
+    // A delayed read carrying an older version is rejected.
+    queue.read(1, { ...input(["claude"], ["claude"]), settingsVersion: versionAfterSave - 1 });
+    expect(replies.filter((reply) => reply.kind === "cancelled")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+    ]);
+
+    // A fresh explicit read carrying the latest local version updates the worker and succeeds.
+    const done = idle();
+    queue.read(2, { ...input(["claude"], ["claude"]), settingsVersion: versionAfterSave });
+    await done;
+    expect(calls).toEqual(["rates", "read:claude:later"]);
+    expect(replies.filter((reply) => reply.kind === "result")).toEqual([
+      { kind: "result", requestId: 2, result: FIGURES },
+    ]);
+
+    // A delayed read from before the external-settings promotion is rejected.
+    queue.read(3, {
+      ...input(["claude", "codex"], ["claude", "codex"]),
+      settingsVersion: versionAfterSave,
+    });
+    expect(replies.filter((reply) => reply.kind === "cancelled")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "cancelled", requestId: 3 },
+    ]);
+  });
+
+  test("keeps a read permanently retired when a disabled runtime is re-enabled before it finishes", async () => {
+    let openRead = () => {};
+    const readGate = new Promise<void>((resolve) => (openRead = resolve));
+    let onRead = () => {};
+    const readStarted = new Promise<void>((resolve) => (onRead = resolve));
+    const retiredAtFinish: boolean[] = [];
+    const calls: string[] = [];
+    const replies: UsageIndexReply[] = [];
+    let onIdle = () => {};
+    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
+    let readCount = 0;
+    const queue = createUsageIndexQueue({
+      index: {
+        isFirstRead: () => Effect.succeed(false),
+        stopParsing: () => void calls.push("stop"),
+        needsCatchUp: () => false,
+        read: ({ isRetired }) =>
+          Effect.suspend(() => {
+            readCount += 1;
+            if (readCount === 1) {
+              onRead();
+              return Effect.promise(() => readGate).pipe(
+                Effect.map(() => {
+                  const retired = isRetired?.() ?? false;
+                  retiredAtFinish.push(retired);
+                  return retired ? null : FIGURES;
+                }),
+              );
+            }
+            return Effect.succeed(FIGURES);
+          }),
+        catchUp: () => Effect.void,
+      },
+      rates: {
+        current: () =>
+          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
+      },
+      reply: (message) => {
+        replies.push(message);
+        if (message.kind === "idle") onIdle();
+      },
+    });
+
+    const firstDone = idle();
+    queue.read(1, { ...input(["claude"], ["claude"]), settingsVersion: queue.settingsVersion() });
+    await readStarted;
+    queue.setEnabledRuntimes([]);
+    // Re-enable Claude before the stopped read finishes.
+    queue.setEnabledRuntimes(["claude"]);
+    openRead();
+    await firstDone;
+
+    expect(calls).toEqual(["stop"]);
+    expect(retiredAtFinish).toEqual([true]);
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "idle" },
+    ]);
+
+    const secondDone = idle();
+    queue.read(2, { ...input(["claude"], ["claude"]), settingsVersion: queue.settingsVersion() });
+    await secondDone;
+    expect(replies.filter((reply) => reply.kind === "result")).toEqual([
+      { kind: "result", requestId: 2, result: FIGURES },
+    ]);
+  });
 });

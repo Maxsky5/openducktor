@@ -3,9 +3,10 @@ import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
-import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import type { UsageIndexPort } from "../../ports/usage-index-port";
+import { matchesRuntimeSet, sameRuntimeSet } from "./usage-index-queue";
 import type { UsageLocations } from "./usage-locations";
 import { USAGE_RATES_URL } from "./usage-rate-catalog";
 import type { UsageIndexReply, UsageIndexRequest } from "./usage-worker-protocol";
@@ -55,6 +56,8 @@ export const createUsageIndexAdapter = ({
 }): UsageIndexPort => {
   let threads: Threads | null = null;
   let nextRequestId = 1;
+  let settingsVersion = 0;
+  let lastEnabledRuntimes: readonly RuntimeKind[] | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const pending = new Map<number, Pending>();
   /**
@@ -101,7 +104,14 @@ export const createUsageIndexAdapter = ({
     }
     const index = new Worker(indexWorkerUrl, { name: "openducktor-usage-index" });
     index.postMessage(
-      { kind: "init", indexPath, ratesUrl, parserPorts: ports } satisfies UsageIndexRequest,
+      {
+        kind: "init",
+        indexPath,
+        ratesUrl,
+        parserPorts: ports,
+        settingsVersion,
+        enabledRuntimes: lastEnabledRuntimes,
+      } satisfies UsageIndexRequest,
       ports,
     );
     index.on("error", failAll);
@@ -158,6 +168,13 @@ export const createUsageIndexAdapter = ({
         resolve: (result) => resume(Effect.succeed(result)),
         reject: (error) => resume(Effect.fail(error)),
       });
+      if (
+        input.settingsVersion === settingsVersion &&
+        (lastEnabledRuntimes === null || !matchesRuntimeSet(lastEnabledRuntimes, input))
+      ) {
+        lastEnabledRuntimes = [...input.enabledRuntimes];
+        settingsVersion += 1;
+      }
       current.index.postMessage({
         kind: "read",
         requestId,
@@ -174,12 +191,17 @@ export const createUsageIndexAdapter = ({
     read,
     setEnabledRuntimes: (runtimes) =>
       Effect.sync(() => {
+        const next = [...runtimes];
+        if (lastEnabledRuntimes !== null && sameRuntimeSet(lastEnabledRuntimes, next)) return;
+        lastEnabledRuntimes = next;
+        settingsVersion += 1;
         if (!threads) return;
         threads.index.postMessage({
           kind: "set_enabled_runtimes",
-          runtimes: [...runtimes],
+          runtimes: next,
         } satisfies UsageIndexRequest);
       }),
+    settingsVersion: () => settingsVersion,
     shutdown: () => Effect.promise(stop),
   };
 };

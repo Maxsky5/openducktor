@@ -11,6 +11,8 @@ export type UsageReadInput = {
   runtimes: readonly RuntimeKind[];
   /** The enabled and configured runtimes of the host. First reads and catch-up stay within them. */
   enabledRuntimes: readonly RuntimeKind[];
+  /** Local settings version observed before reading settings, used to reject delayed reads. */
+  settingsVersion?: number;
   /** A null start reads all history and starts at the earliest activity of the runtimes. */
   range: { start: UsageDate | null; end: UsageDate };
   workspaces: readonly UsageWorkspace[];
@@ -28,5 +30,7 @@ export type UsageIndexPort = {
   read(input: UsageReadInput): Effect.Effect<UsageIndexFigures, HostOperationErrorAggregate>;
   /** Updates the enabled and configured runtimes on an active worker without starting one. */
   setEnabledRuntimes(runtimes: readonly RuntimeKind[]): Effect.Effect<void>;
+  /** Monotonic version of the local enabled-runtime state, used to order reads against updates. */
+  settingsVersion(): number;
   shutdown(): Effect.Effect<void>;
 };

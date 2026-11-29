@@ -71,6 +71,7 @@ const createHarness = (
       Effect.sync(() => {
         enabledUpdates.push([...runtimes]);
       }),
+    settingsVersion: () => 0,
     shutdown: () => Effect.void,
   };
   const service = createUsageReportService({

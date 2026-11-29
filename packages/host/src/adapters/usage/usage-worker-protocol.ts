@@ -9,7 +9,14 @@ import type { UsageLocations } from "./usage-locations";
 export type UsageIndexReadInput = UsageReadInput & { locations: UsageLocations };
 
 export type UsageIndexRequest =
-  | { kind: "init"; indexPath: string; ratesUrl: string; parserPorts: MessagePort[] }
+  | {
+      kind: "init";
+      indexPath: string;
+      ratesUrl: string;
+      parserPorts: MessagePort[];
+      settingsVersion?: number;
+      enabledRuntimes?: readonly RuntimeKind[] | null;
+    }
   | { kind: "read"; requestId: number; input: UsageIndexReadInput }
   | { kind: "cancel"; requestId: number }
   | { kind: "set_enabled_runtimes"; runtimes: readonly RuntimeKind[] };

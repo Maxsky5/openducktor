@@ -6,15 +6,24 @@ import type { UsageIndexReader } from "./usage-index-read";
 import type { createUsageRateCatalog } from "./usage-rate-catalog";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
-const sameRuntimeSet = (left: readonly RuntimeKind[], right: readonly RuntimeKind[]): boolean =>
-  left.length === right.length && left.every((runtime) => right.includes(runtime));
+export const sameRuntimeSet = (
+  left: readonly RuntimeKind[],
+  right: readonly RuntimeKind[],
+): boolean => left.length === right.length && left.every((runtime) => right.includes(runtime));
 
-const matchesRuntimeSet = (
+export const matchesRuntimeSet = (
   expected: readonly RuntimeKind[],
   input: Pick<UsageIndexReadInput, "runtimes" | "enabledRuntimes">,
 ): boolean =>
   sameRuntimeSet(expected, input.enabledRuntimes) &&
   input.runtimes.every((runtime) => expected.includes(runtime));
+
+type PendingRead = {
+  requestId: number;
+  input: UsageIndexReadInput;
+  /** Permanent latch set when a runtime settings change stops or retires this read. */
+  retired: boolean;
+};
 
 /**
  * The requests of the index worker. Reads run one at a time, in arrival order. After a read that
@@ -25,6 +34,8 @@ export const createUsageIndexQueue = ({
   index,
   rates,
   reply,
+  initialSettingsVersion = 0,
+  initialEnabledRuntimes = null,
 }: {
   index: Pick<
     UsageIndexReader,
@@ -32,9 +43,11 @@ export const createUsageIndexQueue = ({
   >;
   rates: Pick<ReturnType<typeof createUsageRateCatalog>, "current">;
   reply: (message: UsageIndexReply) => void;
+  initialSettingsVersion?: number;
+  initialEnabledRuntimes?: readonly RuntimeKind[] | null;
 }) => {
-  let activeRequestId: number | null = null;
-  let activeInput: Pick<UsageIndexReadInput, "runtimes" | "enabledRuntimes"> | null = null;
+  let activeRead: PendingRead | null = null;
+  const pendingReads = new Set<PendingRead>();
   const cancelled = new Set<number>();
   let queue: Promise<void> = Promise.resolve();
   /** Reads that wait in the queue. A waiting read stops the catch-up. */
@@ -42,22 +55,52 @@ export const createUsageIndexQueue = ({
   /** The input of the last read that skipped history, until the catch-up parses it. */
   let catchUp: UsageIndexReadInput | null = null;
   let catchingUp = false;
-  /** Authoritative enabled runtimes reported by settings updates, never overwritten by reads. */
-  let authoritativeEnabledRuntimes: readonly RuntimeKind[] | null = null;
-  /** Bumped when authoritative enabled runtimes change so active catch-up stops cleanly. */
-  let runtimeSetGeneration = 0;
+  /** Current authoritative enabled runtimes, synced by settings saves and current explicit reads. */
+  let authoritativeEnabledRuntimes: readonly RuntimeKind[] | null = initialEnabledRuntimes
+    ? [...initialEnabledRuntimes]
+    : null;
+  /** Monotonic version incremented whenever `authoritativeEnabledRuntimes` changes. */
+  let settingsVersion = initialSettingsVersion;
 
   /** Tells the adapter when the worker has nothing to do, so its idle stop never cuts work. */
   const settle = () => {
-    if (activeRequestId === null && waiting === 0 && catchUp === null && !catchingUp)
+    if (activeRead === null && waiting === 0 && catchUp === null && !catchingUp)
       reply({ kind: "idle" });
   };
 
-  const isRetiredInput = (
-    input: Pick<UsageIndexReadInput, "runtimes" | "enabledRuntimes">,
-  ): boolean =>
-    authoritativeEnabledRuntimes !== null &&
-    !matchesRuntimeSet(authoritativeEnabledRuntimes, input);
+  /**
+   * Applies a new enabled runtime set and permanently retires any queued or active read that does
+   * not match it. Returns whether the set changed and whether the active read was newly retired.
+   */
+  const applyEnabledRuntimes = (runtimes: readonly RuntimeKind[]) => {
+    const next = [...runtimes];
+    if (
+      authoritativeEnabledRuntimes !== null &&
+      sameRuntimeSet(authoritativeEnabledRuntimes, next)
+    ) {
+      return { changed: false, newlyRetiredActive: false };
+    }
+    authoritativeEnabledRuntimes = next;
+    settingsVersion += 1;
+    if (catchUp !== null) {
+      if (next.length === 0) catchUp = null;
+      else {
+        const nextInput: UsageIndexReadInput = {
+          ...catchUp,
+          enabledRuntimes: next,
+        };
+        catchUp = index.needsCatchUp(nextInput) ? nextInput : null;
+      }
+    }
+    let newlyRetiredActive = false;
+    for (const entry of pendingReads) {
+      if (!entry.retired && !matchesRuntimeSet(next, entry.input)) {
+        entry.retired = true;
+        if (entry === activeRead) newlyRetiredActive = true;
+      }
+    }
+    return { changed: true, newlyRetiredActive };
+  };
 
   /**
    * Parses the history that the last read skipped, in the background, so the next range or
@@ -78,9 +121,9 @@ export const createUsageIndexQueue = ({
         settle();
         return;
       }
-      const generation = runtimeSetGeneration;
+      const version = settingsVersion;
       catchingUp = true;
-      const isStopped = () => waiting > 0 || runtimeSetGeneration !== generation;
+      const isStopped = () => waiting > 0 || settingsVersion !== version;
       const exit = await Effect.runPromiseExit(
         rates
           .current()
@@ -98,7 +141,7 @@ export const createUsageIndexQueue = ({
         const updatedRuntimes = authoritativeEnabledRuntimes ?? input.enabledRuntimes;
         catchUp =
           updatedRuntimes.length > 0 ? { ...input, enabledRuntimes: updatedRuntimes } : null;
-      } else if (runtimeSetGeneration !== generation) {
+      } else if (settingsVersion !== version) {
         const updatedRuntimes = authoritativeEnabledRuntimes ?? [];
         if (updatedRuntimes.length > 0) {
           const nextInput: UsageIndexReadInput = { ...input, enabledRuntimes: updatedRuntimes };
@@ -113,9 +156,10 @@ export const createUsageIndexQueue = ({
     });
   };
 
-  const runRead = async (requestId: number, input: UsageIndexReadInput) => {
+  const runRead = async (entry: PendingRead) => {
+    const { requestId, input } = entry;
     const isCancelled = () => cancelled.has(requestId);
-    const isRetired = () => isRetiredInput(input);
+    const isRetired = () => entry.retired;
     if (isCancelled() || isRetired()) {
       reply({ kind: "cancelled", requestId });
       if (isRetired()) catchUp = null;
@@ -158,26 +202,41 @@ export const createUsageIndexQueue = ({
   };
 
   return {
+    settingsVersion: () => settingsVersion,
+
     read: (requestId: number, input: UsageIndexReadInput) => {
-      if (isRetiredInput(input)) {
-        reply({ kind: "cancelled", requestId });
-        settle();
-        return;
+      if (authoritativeEnabledRuntimes === null) {
+        if (input.settingsVersion === settingsVersion) {
+          const { newlyRetiredActive } = applyEnabledRuntimes(input.enabledRuntimes);
+          if (catchingUp || newlyRetiredActive) index.stopParsing();
+        }
+      } else if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input)) {
+        // Admit an explicit read from shared settings only when no local settings update ran
+        // after it began; delayed reads from an older local settings version are rejected.
+        if (input.settingsVersion === settingsVersion) {
+          const { newlyRetiredActive } = applyEnabledRuntimes(input.enabledRuntimes);
+          if (catchingUp || newlyRetiredActive) index.stopParsing();
+        } else {
+          reply({ kind: "cancelled", requestId });
+          settle();
+          return;
+        }
       }
+      const entry: PendingRead = { requestId, input, retired: false };
+      pendingReads.add(entry);
       waiting++;
       // A read goes first: the catch-up stops claiming parse jobs.
       if (catchingUp) index.stopParsing();
       queue = queue.then(async () => {
         waiting--;
-        activeRequestId = requestId;
-        activeInput = input;
+        activeRead = entry;
         try {
-          await runRead(requestId, input);
+          await runRead(entry);
         } catch (cause) {
           reply({ kind: "error", requestId, message: errorMessage(cause) });
         } finally {
-          activeRequestId = null;
-          activeInput = null;
+          pendingReads.delete(entry);
+          activeRead = null;
           cancelled.delete(requestId);
           if (catchUp !== null) runCatchUp();
           else settle();
@@ -187,30 +246,13 @@ export const createUsageIndexQueue = ({
 
     cancel: (requestId: number) => {
       cancelled.add(requestId);
-      if (requestId === activeRequestId) index.stopParsing();
+      if (activeRead?.requestId === requestId) index.stopParsing();
     },
 
     setEnabledRuntimes: (runtimes: readonly RuntimeKind[]) => {
-      const next = [...runtimes];
-      if (
-        authoritativeEnabledRuntimes !== null &&
-        sameRuntimeSet(authoritativeEnabledRuntimes, next)
-      )
-        return;
-      authoritativeEnabledRuntimes = next;
-      runtimeSetGeneration++;
-      if (catchUp !== null) {
-        if (next.length === 0) catchUp = null;
-        else {
-          const nextInput: UsageIndexReadInput = {
-            ...catchUp,
-            enabledRuntimes: next,
-          };
-          catchUp = index.needsCatchUp(nextInput) ? nextInput : null;
-        }
-      }
-      const retiresActive = activeInput !== null && !matchesRuntimeSet(next, activeInput);
-      if (catchingUp || retiresActive) index.stopParsing();
+      const { changed, newlyRetiredActive } = applyEnabledRuntimes(runtimes);
+      if (!changed) return;
+      if (catchingUp || newlyRetiredActive) index.stopParsing();
       else settle();
     },
   };

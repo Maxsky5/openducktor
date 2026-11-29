@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { MessageChannel } from "node:worker_threads";
 import { knownRuntimeKindValues } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
@@ -15,7 +16,13 @@ import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
 import { readCodexSessions } from "./usage-source-sessions";
-import type { UsageIndexReadInput, UsageIndexReply, UsageParseJob } from "./usage-worker-protocol";
+import type {
+  UsageIndexReadInput,
+  UsageIndexReply,
+  UsageParseJob,
+  UsageParseReply,
+  UsageParseRun,
+} from "./usage-worker-protocol";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -324,6 +331,7 @@ describe("createUsageIndexReader", () => {
           Effect.sync(() => {
             queue.setEnabledRuntimes(runtimes);
           }),
+        settingsVersion: () => queue.settingsVersion(),
         shutdown: () => Effect.void,
       },
       settingsConfig: {
@@ -584,6 +592,7 @@ describe("createUsageIndexReader", () => {
           Effect.sync(() => {
             queue.setEnabledRuntimes(runtimes);
           }),
+        settingsVersion: () => queue.settingsVersion(),
         shutdown: () => Effect.void,
       },
       settingsConfig: {
@@ -633,6 +642,7 @@ describe("createUsageIndexReader", () => {
             throw new Error("index.read should not be called");
           }),
         setEnabledRuntimes: () => Effect.void,
+        settingsVersion: () => 0,
         shutdown: () => Effect.void,
       },
       settingsConfig: {
@@ -707,5 +717,214 @@ describe("createUsageIndexReader", () => {
       ),
     );
     expect(openedPaths).toBe(0);
+  });
+
+  test("refreshes with current shared settings after another process disables a runtime", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    const codexRollouts = path.join(directory, "codex", "sessions", "2026", "11", "20");
+    await mkdir(claudeProject, { recursive: true });
+    await mkdir(codexRollouts, { recursive: true });
+    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
+    await writeFile(path.join(codexRollouts, "rollout-2026-11-20.jsonl"), "{}\n");
+
+    const parsedRuntimes: string[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            parsedRuntimes.push(job.runtime);
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const locations = {
+      claude: path.join(directory, "claude", "projects"),
+      codex: [path.join(directory, "codex", "sessions")],
+      opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
+      antigravity: path.join(directory, "antigravity"),
+    };
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const pending = new Map<
+      number,
+      { resolve: (value: UsageIndexFigures) => void; reject: (error: Error) => void }
+    >();
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: { current: () => Effect.succeed(pricing) },
+      reply: (message) => {
+        if (message.kind === "result") {
+          pending.get(message.requestId)?.resolve(message.result);
+          pending.delete(message.requestId);
+        } else if (message.kind === "cancelled") {
+          pending.get(message.requestId)?.reject(new Error("cancelled"));
+          pending.delete(message.requestId);
+        } else if (message.kind === "error") {
+          pending.get(message.requestId)?.reject(new Error(message.message));
+          pending.delete(message.requestId);
+        }
+      },
+    });
+
+    const config = createDefaultGlobalConfig();
+    config.agentRuntimes.claude.enabled = true;
+    config.agentRuntimes.claude.executablePath = "/bin/claude";
+    config.agentRuntimes.codex.enabled = true;
+    config.agentRuntimes.codex.executablePath = "/bin/codex";
+    let nextRequestId = 1;
+    const service = createUsageReportService({
+      index: {
+        read: (readInput) =>
+          Effect.tryPromise({
+            try: () =>
+              new Promise<UsageIndexFigures>((resolve, reject) => {
+                const requestId = nextRequestId++;
+                pending.set(requestId, { resolve, reject });
+                queue.read(requestId, { ...readInput, locations });
+              }),
+            catch: (cause) =>
+              new HostOperationError({
+                operation: "usage.index.read",
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+          }),
+        setEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            queue.setEnabledRuntimes(runtimes);
+          }),
+        settingsVersion: () => queue.settingsVersion(),
+        shutdown: () => Effect.void,
+      },
+      settingsConfig: {
+        readGlobalConfig: () => Effect.succeed(config),
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
+        resolveConfiguredPath: (value) => value,
+        join: path.join,
+      },
+      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
+      timeZone: () => "UTC",
+      now: () => Date.parse("2026-11-22T12:00:00Z"),
+    });
+
+    const initialReport = await Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+    );
+    expect(initialReport.coverage.map((entry) => entry.runtime)).toEqual(["codex", "claude"]);
+
+    // Another process disables Codex in the shared settings without notifying this worker.
+    parsedRuntimes.length = 0;
+    config.agentRuntimes.codex.enabled = false;
+    const refreshed = await Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: null, refresh: true }),
+    );
+    expect(refreshed.coverage.map((entry) => entry.runtime)).toEqual(["claude"]);
+    expect(parsedRuntimes).not.toContain("codex");
+  });
+
+  test("does not record a complete check when a runtime is disabled and re-enabled mid-parse", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    await mkdir(claudeProject, { recursive: true });
+    for (let i = 1; i <= 4; i++) {
+      await writeFile(path.join(claudeProject, `session-${i}.jsonl`), "{}\n");
+    }
+
+    const { port1, port2 } = new MessageChannel();
+    const claimedPaths: string[] = [];
+    let openFirstJob = () => {};
+    const firstJobGate = new Promise<void>((resolve) => (openFirstJob = resolve));
+    let onFirstJob = () => {};
+    const firstJobClaimed = new Promise<void>((resolve) => (onFirstJob = resolve));
+    port2.on("message", (run: UsageParseRun) => {
+      void (async () => {
+        const shared = new Int32Array(run.claims);
+        const send = (reply: UsageParseReply) => port2.postMessage(reply);
+        while (Atomics.load(shared, 1) === 0) {
+          const index = Atomics.add(shared, 0, 1);
+          const claimed = run.jobs[index];
+          if (!claimed) break;
+          claimedPaths.push(claimed.path);
+          if (claimedPaths.length === 1) {
+            onFirstJob();
+            await firstJobGate;
+          }
+          send({
+            kind: "result",
+            runId: run.runId,
+            jobId: index,
+            result: { mode: "replace", units: [], resume: null, parserState: null, issue: null },
+          });
+        }
+        send({ kind: "idle", runId: run.runId });
+      })();
+    });
+
+    try {
+      const reader = createUsageIndexReader({ store, pool: createUsageParsePool([port1]) });
+      const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+      const replies: UsageIndexReply[] = [];
+      let onIdle = () => {};
+      const nextIdle = () => new Promise<void>((resolve) => (onIdle = resolve));
+      const queue = createUsageIndexQueue({
+        index: reader,
+        rates: { current: () => Effect.succeed(pricing) },
+        reply: (message) => {
+          replies.push(message);
+          if (message.kind === "idle") onIdle();
+        },
+      });
+      const readInput: UsageIndexReadInput = {
+        timeZone: "UTC",
+        runtimes: ["claude"],
+        enabledRuntimes: ["claude"],
+        range: { start: "2026-11-01", end: "2026-11-22" },
+        workspaces: [],
+        refresh: false,
+        separateFolders: [],
+        locations: {
+          claude: path.join(directory, "claude", "projects"),
+          codex: [path.join(directory, "codex", "sessions")],
+          opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
+          antigravity: path.join(directory, "antigravity"),
+        },
+      };
+
+      const firstIdle = nextIdle();
+      queue.read(1, { ...readInput, settingsVersion: queue.settingsVersion() });
+      await firstJobClaimed;
+      // Disable then re-enable Claude while the first job is in flight.
+      queue.setEnabledRuntimes([]);
+      queue.setEnabledRuntimes(["claude"]);
+      openFirstJob();
+      await firstIdle;
+
+      expect(claimedPaths).toHaveLength(1);
+      expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+        { kind: "cancelled", requestId: 1 },
+        { kind: "idle" },
+      ]);
+
+      // A new read must not reuse a check from the retired partial read; it parses the remaining 3.
+      claimedPaths.length = 0;
+      const secondIdle = nextIdle();
+      queue.read(2, { ...readInput, settingsVersion: queue.settingsVersion() });
+      await secondIdle;
+
+      expect(claimedPaths).toHaveLength(3);
+      expect(replies.some((reply) => reply.kind === "result" && reply.requestId === 2)).toBe(true);
+    } finally {
+      port1.close();
+      port2.close();
+    }
   });
 });
