@@ -21,23 +21,31 @@ export const sameUsageReportRuntimes = (
   );
 };
 
+/** Tracks an explicit refresh intent across a query-key change until the fetch succeeds. */
+export type UsagePendingRefresh = {
+  shouldRefresh: () => boolean;
+  onRefreshed: () => void;
+};
+
 export const usageReportQueryOptions = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
-  consumePendingRefresh?: () => boolean,
+  pendingRefresh?: UsagePendingRefresh,
 ) =>
   queryOptions({
     queryKey: [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const,
     // A read of a selection that has a result is a refresh: it checks the history again. A new
     // selection can use a recent check of the host and answers from its index at once, unless an
     // explicit Refresh changed the eligible runtime set and handed off its refresh intent here.
-    queryFn: ({ client, queryKey, signal }) => {
-      const shouldRefresh =
-        client.getQueryData(queryKey) !== undefined || (consumePendingRefresh?.() ?? false);
-      return connectionHost(client).usageReportRead(
+    queryFn: async ({ client, queryKey, signal }) => {
+      const fromPendingRefresh = pendingRefresh?.shouldRefresh() ?? false;
+      const shouldRefresh = client.getQueryData(queryKey) !== undefined || fromPendingRefresh;
+      const result = await connectionHost(client).usageReportRead(
         shouldRefresh ? { ...input, refresh: true } : input,
         signal,
       );
+      if (fromPendingRefresh) pendingRefresh?.onRefreshed();
+      return result;
     },
     staleTime: Infinity,
     // A cold read can take a minute, so reconnect recovery must not wait for it. The connection

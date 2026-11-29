@@ -19,6 +19,7 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
+import { onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -1226,5 +1227,120 @@ describe("UsagePage", () => {
     const runtimeList = within(screen.getByRole("list", { name: "By runtime" }));
     expect(runtimeList.getByText("Claude Code")).toBeTruthy();
     expect(runtimeList.queryByText("Codex")).toBeNull();
+  });
+
+  test("keeps refresh: true on automatic reconnect retry after runtime eligibility changes", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshot = createSettingsSnapshotFixture({ agentRuntimes: initialRuntimes });
+    let readCalls = 0;
+    const usageReportRead = mock(async ({ refresh }: UsageReportReadInput) => {
+      readCalls += 1;
+      if (readCalls === 1) {
+        return report({
+          totals: figure({ sessions: 1 }),
+          byRuntime: [
+            { runtime: "claude", figure: figure({ sessions: 1 }) },
+            { runtime: "codex", figure: figure({ sessions: 1 }) },
+          ],
+          coverage: [
+            { runtime: "claude", state: "complete", issues: [] },
+            { runtime: "codex", state: "complete", issues: [] },
+          ],
+        });
+      }
+      if (readCalls === 2) {
+        onlineManager.setOnline(false);
+        throw new RemoteConnectionError({
+          code: "unavailable",
+          message: "Connection lost.",
+          nextAction: "Retry.",
+        });
+      }
+      const sessions = refresh ? 3 : 1;
+      return report({
+        totals: figure({ sessions }),
+        byRuntime: [{ runtime: "claude", figure: figure({ sessions }) }],
+        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+      });
+    });
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("1 session · $12.50")).toBeTruthy();
+
+      // Another process disables Codex; Refresh fires, loses connection on first attempt, then reconnects.
+      snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      expect(usageReportRead).toHaveBeenCalledTimes(2);
+
+      // Reconnecting resumes the paused query; the retry must still carry refresh: true.
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      // TanStack Query's default retryDelay is 1000ms for the first retry.
+      advanceClock(1_000);
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+
+      expect(usageReportRead.mock.calls.map((call) => [call[0].runtime, call[0].refresh])).toEqual([
+        [null, undefined],
+        [null, true],
+        [null, true],
+      ]);
+      expect(screen.getByText("3 sessions · $12.50")).toBeTruthy();
+
+      // A later ordinary range change omits the refresh flag.
+      fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(usageReportRead.mock.calls[3]?.[0]).toEqual({
+        range: { kind: "last_7_days" },
+        runtime: null,
+      });
+    } finally {
+      onlineManager.setOnline(true);
+      jest.useRealTimers();
+    }
   });
 });

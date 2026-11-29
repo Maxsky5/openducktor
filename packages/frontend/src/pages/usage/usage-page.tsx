@@ -248,18 +248,33 @@ const progressText = (state: UsageProgressState | null): string | null => {
 const sameRuntimeList = (left: readonly RuntimeKind[], right: readonly RuntimeKind[]): boolean =>
   left.length === right.length && left.every((runtime, index) => runtime === right[index]);
 
+const sameUsageRange = (left: UsageRangeInput, right: UsageRangeInput): boolean =>
+  left.kind === right.kind &&
+  (left.kind !== "custom" ||
+    (right.kind === "custom" && left.start === right.start && left.end === right.end));
+
+type PendingRefreshTarget = {
+  runtimes: readonly RuntimeKind[];
+  range: UsageRangeInput;
+  runtime: RuntimeKind | null;
+};
+
 const useUsagePageRefresh = ({
   hasRuntimeSettingsSnapshot,
   configuredRuntimes,
+  range,
+  selectedRuntime,
   refreshRuntimeSettings,
   refetchReport,
-  pendingRefreshRuntimesRef,
+  pendingRefreshRef,
 }: {
   hasRuntimeSettingsSnapshot: boolean;
   configuredRuntimes: readonly RuntimeKind[];
+  range: UsageRangeInput;
+  selectedRuntime: RuntimeKind | null;
   refreshRuntimeSettings: () => Promise<void>;
   refetchReport: () => void;
-  pendingRefreshRuntimesRef: { current: readonly RuntimeKind[] | null };
+  pendingRefreshRef: { current: PendingRefreshTarget | null };
 }) => {
   const queryClient = useQueryClient();
   const [refreshingSettings, setRefreshingSettings] = useState(false);
@@ -293,9 +308,17 @@ const useUsagePageRefresh = ({
           : configuredRuntimes;
         // When eligibility changed, AppRuntimeProvider commits the new runtime set and
         // UsagePage clears any disabled selection, drops prior reports, and reads once with
-        // refresh: true so remaining enabled runtimes check fresh history immediately.
+        // refresh: true (preserved across automatic retries until that fetch completes).
         if (!sameRuntimeList(configuredRuntimes, nextRuntimes)) {
-          pendingRefreshRuntimesRef.current = nextRuntimes;
+          const nextRuntime =
+            selectedRuntime !== null && nextRuntimes.includes(selectedRuntime)
+              ? selectedRuntime
+              : null;
+          pendingRefreshRef.current = {
+            runtimes: nextRuntimes,
+            range,
+            runtime: nextRuntime,
+          };
           return;
         }
         refetchReport();
@@ -378,24 +401,38 @@ export function UsagePage(): ReactElement {
       setRuntime(null);
     }
   }, [configuredRuntimes, hasRuntimeSettingsSnapshot, runtime]);
-  const pendingRefreshRuntimesRef = useRef<readonly RuntimeKind[] | null>(null);
+  const pendingRefreshRef = useRef<PendingRefreshTarget | null>(null);
+  const clearPendingRefresh = () => {
+    pendingRefreshRef.current = null;
+  };
+  const matchesPendingRefresh = () => {
+    const pending = pendingRefreshRef.current;
+    return (
+      pending !== null &&
+      pending.runtime === selectedRuntime &&
+      sameUsageRange(pending.range, range) &&
+      sameRuntimeList(pending.runtimes, configuredRuntimes)
+    );
+  };
   const usage = useUsageReport(
     { range, runtime: selectedRuntime },
     configuredRuntimes,
     hasRuntimeSettingsSnapshot,
-    () => {
-      const pending = pendingRefreshRuntimesRef.current;
-      if (pending === null || !sameRuntimeList(pending, configuredRuntimes)) return false;
-      pendingRefreshRuntimesRef.current = null;
-      return true;
+    {
+      shouldRefresh: matchesPendingRefresh,
+      onRefreshed: () => {
+        if (matchesPendingRefresh()) pendingRefreshRef.current = null;
+      },
     },
   );
   const { refreshingSettings, refreshSettingsError, refresh } = useUsagePageRefresh({
     hasRuntimeSettingsSnapshot,
     configuredRuntimes,
+    range,
+    selectedRuntime,
     refreshRuntimeSettings,
     refetchReport: usage.refetch,
-    pendingRefreshRuntimesRef,
+    pendingRefreshRef,
   });
   const { pageUsage, refreshFetching, refreshDisabled } = applyRuntimeSettingsState({
     usage,
@@ -409,7 +446,18 @@ export function UsagePage(): ReactElement {
   const { report, loadingSelection } = pageUsage;
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
-    if (kind !== "custom") setRange({ kind });
+    if (kind !== "custom") {
+      clearPendingRefresh();
+      setRange({ kind });
+    }
+  };
+  const applyCustomRange = (nextRange: UsageRangeInput) => {
+    clearPendingRefresh();
+    setRange(nextRange);
+  };
+  const chooseRuntime = (nextRuntime: RuntimeKind | null) => {
+    clearPendingRefresh();
+    setRuntime(nextRuntime);
   };
   const updatedText = report ? `Updated ${formatTime(report.resultAt)}` : null;
 
@@ -425,7 +473,7 @@ export function UsagePage(): ReactElement {
             <RuntimeFilter
               runtime={selectedRuntime}
               runtimes={configuredRuntimes}
-              onRuntime={setRuntime}
+              onRuntime={chooseRuntime}
             />
           </div>
           <ResultLine
@@ -449,7 +497,7 @@ export function UsagePage(): ReactElement {
       {rangeKind === "custom" ? (
         // The form keeps its draft while filters change and reads run; it starts from the
         // applied range when the user opens it.
-        <CustomRangeForm initial={customRangeOf(range, report)} onApply={setRange} />
+        <CustomRangeForm initial={customRangeOf(range, report)} onApply={applyCustomRange} />
       ) : null}
       {report && pageUsage.error ? (
         <StaleResultAlert report={report} error={pageUsage.error} onRetry={pageUsage.refetch} />

@@ -3,6 +3,7 @@ import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/
 import {
   pruneUsageReportsForRuntimes,
   sameUsageReportRuntimes,
+  type UsagePendingRefresh,
   usageReportQueryOptions,
 } from "@openducktor/frontend-core/queries/usage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ export const useUsageReport = (
   selection: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
   enabled = true,
-  consumePendingRefresh?: () => boolean,
+  pendingRefresh?: UsagePendingRefresh,
 ): UsageReportState => {
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -41,7 +42,7 @@ export const useUsageReport = (
     pruneUsageReportsForRuntimes(queryClient, enabledRuntimes);
   }, [enabled, enabledRuntimes, queryClient]);
   const query = useQuery({
-    ...usageReportQueryOptions(selection, enabledRuntimes, consumePendingRefresh),
+    ...usageReportQueryOptions(selection, enabledRuntimes, pendingRefresh),
     enabled,
     placeholderData: (previousData, previousQuery) =>
       sameUsageReportRuntimes(previousQuery?.queryKey, enabledRuntimes) ? previousData : undefined,
