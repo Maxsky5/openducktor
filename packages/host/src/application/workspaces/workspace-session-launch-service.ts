@@ -1,13 +1,13 @@
 import {
   type AgentSessionControlSendInput,
   type AgentSessionUserMessagePart,
-  GOAL_SLASH_COMMAND,
   type StartupStep,
   type WorkspaceSession,
   type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
+import { newSessionGoalActionProblem } from "@openducktor/core";
 import { chatNamingWorkText } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -337,9 +337,7 @@ const firstGoalOf = (parts: AgentSessionUserMessagePart[]) =>
         new HostValidationError({ field: "parts", message: errorMessage(cause), cause }),
     });
     if (invocation.kind !== "goal") return null;
-    if (invocation.command.kind !== "set")
-      return yield* invalid(
-        `A new session has no goal to ${invocation.command.kind}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`,
-      );
-    return invocation.command;
+    const { command } = invocation;
+    if (command.kind !== "set") return yield* invalid(newSessionGoalActionProblem(command.kind));
+    return command;
   });

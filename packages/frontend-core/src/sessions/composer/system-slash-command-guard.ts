@@ -7,6 +7,7 @@ import {
   type AgentDeliveryAvailability,
   classifySystemSlashCommandInvocation,
   GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE,
+  newSessionGoalActionProblem,
   type AgentUserMessagePart,
 } from "@openducktor/core";
 import {
@@ -59,9 +60,8 @@ const newSessionCommandBlockedReason = (
   if (invocation.kind === "not_system") return null;
   if (invocation.kind === "manual_session_compaction")
     return `/${MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger} requires an existing session. Send a message first to start this session.`;
-  if (invocation.command.kind !== "set")
-    return `A new session has no goal to ${invocation.command.kind}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`;
-  return null;
+  const { command } = invocation;
+  return command.kind === "set" ? null : newSessionGoalActionProblem(command.kind);
 };
 
 /**

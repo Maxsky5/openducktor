@@ -1,7 +1,8 @@
-import type {
-  AcceptedAgentInput,
-  AgentSessionGoalStatus,
-  RuntimeDescriptor,
+import {
+  type AcceptedAgentInput,
+  type AgentSessionGoalStatus,
+  GOAL_SLASH_COMMAND,
+  type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentDeliveryAvailability } from "./agent-message-delivery";
 import type { AgentSessionGoalCommand } from "./agent-system-slash-commands";
@@ -54,6 +55,15 @@ export const goalCommandBlockedReason = (
   }
   return null;
 };
+
+/**
+ * Why a new session cannot start with a goal action other than set. A new session has no goal to
+ * pause, resume, or clear. The composer and the host use this rule.
+ */
+export const newSessionGoalActionProblem = (
+  action: Exclude<AgentSessionGoalCommand["kind"], "set">,
+): string =>
+  `A new session has no goal to ${action}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`;
 
 /**
  * An active goal drives the work while the session works, so the runtime starts each next turn by
