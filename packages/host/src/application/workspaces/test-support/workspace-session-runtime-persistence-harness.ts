@@ -1,5 +1,6 @@
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
 import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
+import type { SessionGoalRules } from "../../agent-sessions/session-goal-rules";
 import {
   workspaceSessionCatalog,
   workspaceSessionOwnership,
@@ -570,7 +571,7 @@ export const createPersistenceHarness = async (
     releases,
     stops,
     workspaceService: () => createWorkspaceSessionService(workspaceDependencies()),
-    launchService: () =>
+    launchService: (goalRules: SessionGoalRules = allowAllGoalCommands) =>
       createWorkspaceSessionLaunchService({
         ...workspaceDependencies(),
         chatNaming: {
@@ -579,6 +580,7 @@ export const createPersistenceHarness = async (
         naming: naming.service,
         live,
         commands,
+        goalRules,
         resolveParts: (parts) =>
           state.beforeResolveParts.pipe(
             Effect.andThen(

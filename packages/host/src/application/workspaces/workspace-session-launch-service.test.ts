@@ -27,6 +27,7 @@ import {
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 
 let database: SqliteTaskStoreTestHarness;
@@ -176,6 +177,23 @@ test("keeps the /goal first message for a retry when the runtime refuses the goa
   expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "not_sent" });
 });
 
+test("refuses a first /goal on a runtime without goals before it saves a session", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService({
+    blockedReason: () => Effect.succeed("Goals need Codex 0.166.0 or later."),
+  });
+  const { result } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("Goals need Codex 0.166.0 or later.");
+  expect(h.starts).toEqual([]);
+});
+
 test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   h.ref.workingDirectory = database.repoPath;
@@ -230,6 +248,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
     operationGate: h.operationGate,
     live: h.live,
     commands: h.live,
+    goalRules: allowAllGoalCommands,
     chatNaming: {
       registerCreated: h.persistence.registerCreated,
     },
@@ -414,6 +433,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
       },
     },
     commands: h.live,
+    goalRules: allowAllGoalCommands,
     chatNaming: {
       registerCreated: h.persistence.registerCreated,
     },

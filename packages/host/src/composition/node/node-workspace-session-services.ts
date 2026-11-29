@@ -30,7 +30,11 @@ type Input = Omit<
         ReturnType<
           typeof import("../../application/agent-sessions/agent-session-command-service").createAgentSessionCommandService
         >,
-        "prepareSessionCreation" | "resumeSession" | "runForkSourceOperation" | "handoff"
+        | "prepareSessionCreation"
+        | "resumeSession"
+        | "runForkSourceOperation"
+        | "handoff"
+        | "goalRules"
       >;
     resolveParts: Parameters<typeof createWorkspaceSessionLaunchService>[0]["resolveParts"];
   };
@@ -55,6 +59,7 @@ export const createNodeWorkspaceSessionServices = ({
   const workspaceSessionLaunchService = createWorkspaceSessionLaunchService({
     ...dependencies,
     commands,
+    goalRules: commands.goalRules,
   });
   const unsubscribeImportCatalogs = eventBus?.subscribe(
     "openducktor://runtime-changed",

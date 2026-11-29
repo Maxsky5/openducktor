@@ -2,17 +2,15 @@ import {
   type AgentSessionGoalControlInput,
   type AgentSessionLiveRef,
   type AgentSessionScope,
-  type AgentSessionUserMessagePart,
   GOAL_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import { type AgentSessionGoalCommand, goalCommandStartsWork } from "@openducktor/core";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import type { createSessionCommandReadiness } from "./session-command-readiness";
 import { hasForegroundTurn, isGoalDrivingWork } from "./session-foreground-readiness";
-import { classifySessionMessageSystemCommand } from "./session-message-system-command";
+import { sessionGoalCommandOf } from "./session-message-system-command";
 import { Effect } from "effect";
 import {
-  errorMessage,
   type HostError,
   HostValidationError,
   toHostOperationError,
@@ -46,21 +44,6 @@ export const createSessionGoalCommands = ({
   canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
 }) => {
-  /** The goal command of a `/goal` message, or `null` for another message. */
-  const commandOf = (parts: AgentSessionUserMessagePart[]) =>
-    Effect.try({
-      try: () => {
-        const invocation = classifySessionMessageSystemCommand(parts);
-        return invocation.kind === "goal" ? invocation.command : null;
-      },
-      catch: (cause) =>
-        new HostValidationError({
-          field: "parts",
-          message: errorMessage(cause),
-          cause,
-        }),
-    });
-
   const requireAllowed = (ref: AgentSessionLiveRef, command: AgentSessionGoalCommand) =>
     goalRules
       .blockedReason(ref.runtimeKind, command)
@@ -157,5 +140,5 @@ export const createSessionGoalCommands = ({
       }),
     );
 
-  return { commandOf, requireAllowed, send, applyAction };
+  return { commandOf: sessionGoalCommandOf, requireAllowed, send, applyAction };
 };

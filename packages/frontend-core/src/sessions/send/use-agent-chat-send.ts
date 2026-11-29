@@ -2,6 +2,7 @@ import type { AgentMessageSubmitMode, RuntimeDescriptor } from "@openducktor/con
 import {
   type AgentModelCatalog,
   type AgentUserMessagePart,
+  resolveRuntimeGoalAvailability,
   resolveRuntimeSteeringAvailability,
 } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
@@ -26,11 +27,7 @@ import {
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { useClientConnection } from "../../connection/client-connection-react";
-import {
-  assertGoalCommandAllowed,
-  promoteTypedGoalCommand,
-  runtimeHasGoals,
-} from "../goals/goal-send-rules";
+import { assertGoalCommandAllowed, promoteTypedGoalCommand } from "../goals/goal-send-rules";
 
 export type AgentChatResolvedTarget =
   | {
@@ -129,6 +126,14 @@ export function useAgentChatSend({
   const queue = useAgentMessageQueue(sessionRef);
   const runtimeVersion = identity ? (statusByKind[identity.runtimeKind]?.version ?? null) : null;
 
+  // Without goals, a typed `/goal …` goes to the runtime as text.
+  const goalsAvailable = useMemo(
+    () =>
+      runtimeDescriptor !== null &&
+      resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available,
+    [runtimeDescriptor, runtimeVersion],
+  );
+
   const steerBlockedReason = useMemo((): string | null => {
     if (!identity) return null;
     if (!runtimeDescriptor) return MISSING_RUNTIME_REASON;
@@ -150,7 +155,7 @@ export function useAgentChatSend({
         const entry = queue?.entries.find((candidate) => candidate.submissionId === submissionId);
         if (!entry) throw new Error("This message is no longer in the queue.");
         const parts = await resolveAgentChatSendDraftParts({
-          draft: promoteTypedGoalCommand(draft, runtimeHasGoals(runtimeDescriptor, runtimeVersion)),
+          draft: goalsAvailable ? promoteTypedGoalCommand(draft) : draft,
           reusablePrompts,
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
@@ -165,12 +170,11 @@ export function useAgentChatSend({
       },
     };
   }, [
+    goalsAvailable,
     manageAgentMessageQueue,
     selectedModelDescriptor,
     queue,
     reusablePrompts,
-    runtimeDescriptor,
-    runtimeVersion,
     identity,
     stageSendAttachment,
     supportsAttachments,
@@ -192,7 +196,7 @@ export function useAgentChatSend({
       const activity = target.activity.begin(target.activityKey);
       try {
         const parts = await resolveAgentChatSendDraftParts({
-          draft: promoteTypedGoalCommand(draft, runtimeHasGoals(runtimeDescriptor, runtimeVersion)),
+          draft: goalsAvailable ? promoteTypedGoalCommand(draft) : draft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:
@@ -229,6 +233,7 @@ export function useAgentChatSend({
       }
     },
     [
+      goalsAvailable,
       hasActiveForegroundTurn,
       identity,
       isWaitingInput,

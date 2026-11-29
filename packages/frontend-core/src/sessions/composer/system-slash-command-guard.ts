@@ -45,9 +45,9 @@ const newSessionCommandBlockedReason = (
   const isGoal = parts.some(
     (part) => part.kind === "slash_command" && isGoalSlashCommand(part.command),
   );
-  // A runtime without goals cannot run any form of the command, so its reason comes first.
-  if (isGoal && !goals) return "Select a runtime and model before sending.";
-  if (isGoal && goals?.available === false) return goals.reason;
+  // A runtime without goals cannot run any form of the command, so its reason comes first. The
+  // draft validation reports a missing runtime.
+  if (isGoal && goals && !goals.available) return goals.reason;
   let invocation: ReturnType<typeof classifySystemSlashCommandInvocation>;
   try {
     invocation = classifySystemSlashCommandInvocation(parts);
@@ -72,10 +72,7 @@ export const newSessionDraftBlockedReason = (
   draft: AgentChatComposerDraft,
   goals: AgentDeliveryAvailability | null,
 ): string | null =>
-  newSessionCommandBlockedReason(
-    draftPartsForCommandCheck(promoteTypedGoalCommand(draft, true)),
-    goals,
-  );
+  newSessionCommandBlockedReason(draftPartsForCommandCheck(promoteTypedGoalCommand(draft)), goals);
 
 /** Throws when a new session cannot start with these message parts. */
 export const requireNewSessionCommandAllowed = (

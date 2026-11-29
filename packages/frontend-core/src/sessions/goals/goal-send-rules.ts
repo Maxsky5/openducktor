@@ -7,7 +7,6 @@ import {
   type AgentUserMessagePart,
   classifySystemSlashCommandInvocation,
   goalCommandBlockedReason,
-  resolveRuntimeGoalAvailability,
 } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
@@ -33,15 +32,12 @@ export const assertGoalCommandAllowed = (
 };
 
 /**
- * A typed or pasted `/goal …` is the system command, as if the user picked it in the menu. Without
- * goals, the text goes to the runtime unchanged.
+ * A typed or pasted `/goal …` is the system command, as if the user picked it in the menu. Each
+ * caller decides if a runtime without goals gets the text instead.
  */
-export const promoteTypedGoalCommand = (
-  draft: AgentChatComposerDraft,
-  goalsAvailable: boolean,
-): AgentChatComposerDraft => {
+export const promoteTypedGoalCommand = (draft: AgentChatComposerDraft): AgentChatComposerDraft => {
   const [first, ...rest] = draft.segments;
-  if (first?.kind !== "text" || !goalsAvailable) return draft;
+  if (first?.kind !== "text") return draft;
   const objective = textAfterLeadingGoalCommand(first.text);
   if (objective === null) return draft;
   return {
@@ -53,11 +49,3 @@ export const promoteTypedGoalCommand = (
     ],
   };
 };
-
-/** Tells if the runtime has native goals, with its read version. */
-export const runtimeHasGoals = (
-  runtimeDescriptor: RuntimeDescriptor | null,
-  runtimeVersion: string | null,
-): boolean =>
-  runtimeDescriptor !== null &&
-  resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available;

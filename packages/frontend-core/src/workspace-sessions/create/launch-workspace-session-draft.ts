@@ -104,7 +104,7 @@ export async function submitWorkspaceSessionDraft({
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
   const parts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
-    draft: promoteTypedGoalCommand(submittedComposer, true),
+    draft: promoteTypedGoalCommand(submittedComposer),
     reusablePrompts,
     modelDescriptor,
     supportsAttachments,

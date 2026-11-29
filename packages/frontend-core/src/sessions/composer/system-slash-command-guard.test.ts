@@ -48,9 +48,6 @@ describe("new session command rules", () => {
     expect(newSessionDraftBlockedReason(pickedGoal("finish tests"), NO_GOALS)).toBe(
       NO_GOALS.reason,
     );
-    expect(newSessionDraftBlockedReason(typed("/goal finish tests"), null)).toBe(
-      "Select a runtime and model before sending.",
-    );
   });
 
   test("asks for an objective, or gives the runtime reason, for a bare /goal", () => {

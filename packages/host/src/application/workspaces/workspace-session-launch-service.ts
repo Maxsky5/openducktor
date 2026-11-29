@@ -13,12 +13,13 @@ import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
-import { errorMessage, HostResourceError, HostValidationError } from "../../effect/host-errors";
+import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
-import { classifySessionMessageSystemCommand } from "../agent-sessions/session-message-system-command";
+import type { SessionGoalRules } from "../agent-sessions/session-goal-rules";
+import { sessionGoalCommandOf } from "../agent-sessions/session-message-system-command";
 import {
   finalizeStartup,
   startupStep,
@@ -59,6 +60,7 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
       parts: Parameters<typeof resolveSessionMessageParts>[0],
     ) => ReturnType<typeof resolveSessionMessageParts>;
     commands: Pick<SessionLaunchRuntimePort, "sendUserMessage">;
+    goalRules: SessionGoalRules;
     live: WorkspaceSessionStartDependencies["live"] &
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
@@ -148,6 +150,11 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
         const goal = yield* firstGoalOf(parts);
+        // Check the runtime before the launch creates a worktree or saves a session.
+        const goalProblem = goal
+          ? yield* deps.goalRules.blockedReason(request.runtimeKind, goal)
+          : null;
+        if (goalProblem) return yield* invalid(goalProblem);
         yield* attempt.checkCanceled();
 
         const sessionId = crypto.randomUUID();
@@ -331,13 +338,8 @@ const invalid = (message: string) =>
  */
 const firstGoalOf = (parts: AgentSessionUserMessagePart[]) =>
   Effect.gen(function* () {
-    const invocation = yield* Effect.try({
-      try: () => classifySessionMessageSystemCommand(parts),
-      catch: (cause) =>
-        new HostValidationError({ field: "parts", message: errorMessage(cause), cause }),
-    });
-    if (invocation.kind !== "goal") return null;
-    const { command } = invocation;
+    const command = yield* sessionGoalCommandOf(parts);
+    if (command === null) return null;
     if (command.kind !== "set") return yield* invalid(newSessionGoalActionProblem(command.kind));
     return command;
   });
