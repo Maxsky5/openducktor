@@ -42,6 +42,7 @@ const createHarness = (
   agentRuntimes: AgentRuntimes = configuredRuntimes(),
 ) => {
   const reads: UsageReadInput[] = [];
+  const enabledUpdates: (readonly RuntimeKind[])[] = [];
   let workspaceCatalogReads = 0;
   const index: UsageIndexPort = {
     read: (input) => {
@@ -66,6 +67,10 @@ const createHarness = (
         },
       });
     },
+    setEnabledRuntimes: (runtimes) =>
+      Effect.sync(() => {
+        enabledUpdates.push([...runtimes]);
+      }),
     shutdown: () => Effect.void,
   };
   const service = createUsageReportService({
@@ -106,7 +111,7 @@ const createHarness = (
     timeZone: () => "UTC",
     now: () => Date.parse("2026-11-21T12:00:00Z"),
   });
-  return { service, reads, workspaceCatalogReads: () => workspaceCatalogReads };
+  return { service, reads, enabledUpdates, workspaceCatalogReads: () => workspaceCatalogReads };
 };
 
 describe("createUsageReportService", () => {
@@ -178,7 +183,7 @@ describe("createUsageReportService", () => {
   });
 
   test("returns an empty report without calling the index when no runtime is enabled and configured", async () => {
-    const { service, reads, workspaceCatalogReads } = createHarness(
+    const { service, reads, enabledUpdates, workspaceCatalogReads } = createHarness(
       [ODT_WORKSPACE],
       [],
       configuredRuntimes({
@@ -192,6 +197,7 @@ describe("createUsageReportService", () => {
       service.read({ range: { kind: "last_7_days" }, runtime: null }),
     );
     expect(reads).toHaveLength(0);
+    expect(enabledUpdates).toEqual([[]]);
     expect(workspaceCatalogReads()).toBe(0);
     expect(report.byRuntime).toEqual([]);
     expect(report.coverage).toEqual([]);

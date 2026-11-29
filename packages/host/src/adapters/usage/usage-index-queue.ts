@@ -1,3 +1,4 @@
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
 import { errorMessage } from "../../effect/host-errors";
 import { usagePreparingProgress } from "./usage-index-progress";
@@ -7,7 +8,8 @@ import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protoc
 
 /**
  * The requests of the index worker. Reads run one at a time, in arrival order. After a read that
- * skipped history, a catch-up parses that history in the background until a new read arrives.
+ * skipped history, a catch-up parses that history in the background until a new read arrives or
+ * the enabled runtime set changes.
  */
 export const createUsageIndexQueue = ({
   index,
@@ -29,28 +31,45 @@ export const createUsageIndexQueue = ({
   /** The input of the last read that skipped history, until the catch-up parses it. */
   let catchUp: UsageIndexReadInput | null = null;
   let catchingUp = false;
+  /** Latest enabled runtimes reported by the host, updated in message arrival order. */
+  let latestEnabledRuntimes: readonly RuntimeKind[] | null = null;
+  /** Bumped when enabled runtimes change so any in-flight catch-up stops before starting more work. */
+  let catchUpGeneration = 0;
 
   /** Tells the adapter when the worker has nothing to do, so its idle stop never cuts work. */
   const settle = () => {
-    if (waiting === 0 && catchUp === null && !catchingUp) reply({ kind: "idle" });
+    if (activeRequestId === null && waiting === 0 && catchUp === null && !catchingUp)
+      reply({ kind: "idle" });
   };
 
   /**
    * Parses the history that the last read skipped, in the background, so the next range or
-   * runtime reads fast. A new read stops it, and it resumes after that read.
+   * runtime reads fast. A new read or a runtime-settings change stops it.
    */
   const runCatchUp = () => {
     queue = queue.then(async () => {
-      const input = catchUp;
-      if (!input || waiting > 0) return;
+      const queued = catchUp;
+      if (!queued || waiting > 0) return;
       catchUp = null;
+      const runtimes = latestEnabledRuntimes ?? queued.enabledRuntimes;
+      if (runtimes.length === 0) {
+        settle();
+        return;
+      }
+      const input: UsageIndexReadInput = { ...queued, enabledRuntimes: runtimes };
+      if (!index.needsCatchUp(input)) {
+        settle();
+        return;
+      }
+      const generation = catchUpGeneration;
       catchingUp = true;
+      const isStopped = () => waiting > 0 || catchUpGeneration !== generation;
       const exit = await Effect.runPromiseExit(
         rates
           .current()
           .pipe(
             Effect.flatMap((pricing) =>
-              index.catchUp({ input, pricing, isStopped: () => waiting > 0 }),
+              isStopped() ? Effect.void : index.catchUp({ input, pricing, isStopped }),
             ),
           ),
       );
@@ -58,7 +77,21 @@ export const createUsageIndexQueue = ({
       // A read that the catch-up needs will meet the same failure and report it.
       if (Exit.isFailure(exit))
         console.error("Usage history catch-up failed", Cause.squash(exit.cause));
-      else if (waiting > 0) catchUp = input;
+      else if (waiting > 0) {
+        const updatedRuntimes = latestEnabledRuntimes ?? input.enabledRuntimes;
+        catchUp =
+          updatedRuntimes.length > 0 ? { ...input, enabledRuntimes: updatedRuntimes } : null;
+      } else if (catchUpGeneration !== generation) {
+        const updatedRuntimes = latestEnabledRuntimes ?? [];
+        if (updatedRuntimes.length > 0) {
+          const nextInput: UsageIndexReadInput = { ...input, enabledRuntimes: updatedRuntimes };
+          if (index.needsCatchUp(nextInput)) {
+            catchUp = nextInput;
+            runCatchUp();
+            return;
+          }
+        }
+      }
       settle();
     });
   };
@@ -96,11 +129,14 @@ export const createUsageIndexQueue = ({
         ? { kind: "cancelled", requestId }
         : { kind: "result", requestId, result: exit.value },
     );
-    catchUp = index.needsCatchUp(input) ? input : null;
+    const effectiveEnabled = latestEnabledRuntimes ?? input.enabledRuntimes;
+    const catchUpInput: UsageIndexReadInput = { ...input, enabledRuntimes: effectiveEnabled };
+    catchUp = effectiveEnabled.length > 0 && index.needsCatchUp(catchUpInput) ? catchUpInput : null;
   };
 
   return {
     read: (requestId: number, input: UsageIndexReadInput) => {
+      latestEnabledRuntimes = [...input.enabledRuntimes];
       waiting++;
       // A read goes first: the catch-up stops claiming parse jobs.
       if (catchingUp) index.stopParsing();
@@ -123,6 +159,23 @@ export const createUsageIndexQueue = ({
     cancel: (requestId: number) => {
       cancelled.add(requestId);
       if (requestId === activeRequestId) index.stopParsing();
+    },
+
+    setEnabledRuntimes: (runtimes: readonly RuntimeKind[]) => {
+      latestEnabledRuntimes = [...runtimes];
+      catchUpGeneration++;
+      if (catchUp !== null) {
+        if (latestEnabledRuntimes.length === 0) catchUp = null;
+        else {
+          const nextInput: UsageIndexReadInput = {
+            ...catchUp,
+            enabledRuntimes: latestEnabledRuntimes,
+          };
+          catchUp = index.needsCatchUp(nextInput) ? nextInput : null;
+        }
+      }
+      if (catchingUp) index.stopParsing();
+      else settle();
     },
   };
 };

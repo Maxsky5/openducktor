@@ -5,7 +5,11 @@ import path from "node:path";
 import { knownRuntimeKindValues } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
+import type { UsageIndexFigures } from "../../domain/usage/usage-report";
+import { createDefaultGlobalConfig } from "../../config/global-config";
+import { createUsageReportService } from "../../application/usage/usage-report-service";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
@@ -206,6 +210,149 @@ describe("createUsageIndexReader", () => {
         isStopped: () => false,
       }),
     );
+    expect(parsedJobs).toEqual([]);
+  });
+
+  test("does not dispatch catch-up parse jobs after disabling all runtimes", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    const opencodeDir = path.join(directory, "opencode");
+    await mkdir(claudeProject, { recursive: true });
+    await mkdir(opencodeDir, { recursive: true });
+    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
+    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
+
+    const parsedJobs: UsageParseJob[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            parsedJobs.push(job);
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const locations = {
+      claude: path.join(directory, "claude", "projects"),
+      codex: [path.join(directory, "codex", "sessions")],
+      opencode: { directory: opencodeDir, databaseFile: null },
+      antigravity: path.join(directory, "antigravity"),
+    };
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    // Seed the index with one source so the next read is a later read that triggers catch-up.
+    await Effect.runPromise(
+      reader.read({
+        input: {
+          timeZone: "UTC",
+          runtimes: ["claude"],
+          enabledRuntimes: ["claude"],
+          range: { start: "2026-11-01", end: "2026-11-22" },
+          workspaces: [],
+          refresh: false,
+          separateFolders: [],
+          locations,
+        },
+        pricing,
+        first: true,
+        isCancelled: () => false,
+        onProgress: () => {},
+      }),
+    );
+    parsedJobs.length = 0;
+
+    let openCatchUpRates = () => {};
+    const catchUpRatesGate = new Promise<void>((resolve) => (openCatchUpRates = resolve));
+    let onCatchUpRates = () => {};
+    const catchUpWaitingOnRates = new Promise<void>((resolve) => (onCatchUpRates = resolve));
+    let rateCalls = 0;
+    let onIdle = () => {};
+    const idle = new Promise<void>((resolve) => (onIdle = resolve));
+    const pending = new Map<number, { resolve: (value: UsageIndexFigures) => void }>();
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            rateCalls += 1;
+            if (rateCalls === 2) {
+              onCatchUpRates();
+              return Effect.promise(() => catchUpRatesGate).pipe(Effect.as(pricing));
+            }
+            return Effect.succeed(pricing);
+          }),
+      },
+      reply: (message) => {
+        if (message.kind === "result") {
+          pending.get(message.requestId)?.resolve(message.result);
+          pending.delete(message.requestId);
+        } else if (message.kind === "idle") {
+          onIdle();
+        }
+      },
+    });
+
+    const config = createDefaultGlobalConfig();
+    config.agentRuntimes.claude.enabled = true;
+    config.agentRuntimes.claude.executablePath = "/bin/claude";
+    config.agentRuntimes.opencode.enabled = true;
+    config.agentRuntimes.opencode.executablePath = "/bin/opencode";
+    let nextRequestId = 1;
+    const service = createUsageReportService({
+      index: {
+        read: (readInput) =>
+          Effect.promise(
+            () =>
+              new Promise((resolve) => {
+                const requestId = nextRequestId++;
+                pending.set(requestId, { resolve });
+                queue.read(requestId, { ...readInput, locations });
+              }),
+          ),
+        setEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            queue.setEnabledRuntimes(runtimes);
+          }),
+        shutdown: () => Effect.void,
+      },
+      settingsConfig: {
+        readGlobalConfig: () => Effect.succeed(config),
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
+        resolveConfiguredPath: (value) => value,
+        join: path.join,
+      },
+      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
+      timeZone: () => "UTC",
+      now: () => Date.parse("2026-11-22T12:00:00Z"),
+    });
+
+    // Read claude only; catch-up starts for opencode and pauses before discovery.
+    await Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: "claude", refresh: true }),
+    );
+    await catchUpWaitingOnRates;
+
+    // Disable both runtimes, then perform a fresh Usage read (returns empty coverage).
+    config.agentRuntimes.claude.enabled = false;
+    config.agentRuntimes.opencode.enabled = false;
+    const emptyReport = await Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+    );
+    expect(emptyReport.coverage).toEqual([]);
+
+    // Release the held catch-up: it must not discover or parse opencode.
+    openCatchUpRates();
+    await idle;
     expect(parsedJobs).toEqual([]);
   });
 });

@@ -237,7 +237,12 @@ const progressText = (state: UsageProgressState | null): string | null => {
 
 /** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
-  const { agentRuntimes, hasRuntimeSettingsSnapshot } = useRuntimeAvailabilityContext();
+  const {
+    agentRuntimes,
+    hasRuntimeSettingsSnapshot,
+    runtimeSettingsError,
+    refreshRuntimeSettings,
+  } = useRuntimeAvailabilityContext();
   const configuredRuntimes = useMemo(
     () =>
       hasRuntimeSettingsSnapshot
@@ -257,8 +262,23 @@ export function UsagePage(): ReactElement {
       setRuntime(null);
     }
   }, [configuredRuntimes, hasRuntimeSettingsSnapshot, runtime]);
-  const usage = useUsageReport({ range, runtime: selectedRuntime });
-  const { report, loadingSelection, fetching } = usage;
+  const usage = useUsageReport(
+    { range, runtime: selectedRuntime },
+    configuredRuntimes,
+    hasRuntimeSettingsSnapshot,
+  );
+  const settingsFailure =
+    !hasRuntimeSettingsSnapshot && runtimeSettingsError !== null
+      ? new Error(runtimeSettingsError)
+      : null;
+  const pageUsage: UsageReportState = settingsFailure
+    ? {
+        ...usage,
+        error: settingsFailure,
+        refetch: () => void refreshRuntimeSettings(),
+      }
+    : usage;
+  const { report, loadingSelection, fetching } = pageUsage;
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
     if (kind !== "custom") setRange({ kind });
@@ -283,7 +303,7 @@ export function UsagePage(): ReactElement {
           <ResultLine
             report={report}
             loading={loadingSelection}
-            progress={usage.progress}
+            progress={pageUsage.progress}
             updatedText={updatedText}
           />
         </div>
@@ -292,9 +312,9 @@ export function UsagePage(): ReactElement {
           <MetricTabs metric={metric} onMetric={setMetric} />
           <RefreshButton
             fetching={fetching}
-            disabled={fetching || (!report && usage.unavailable)}
+            disabled={fetching || (!report && pageUsage.unavailable)}
             updatedText={updatedText}
-            onRefresh={usage.refetch}
+            onRefresh={pageUsage.refetch}
           />
         </div>
       </header>
@@ -303,8 +323,8 @@ export function UsagePage(): ReactElement {
         // applied range when the user opens it.
         <CustomRangeForm initial={customRangeOf(range, report)} onApply={setRange} />
       ) : null}
-      {report && usage.error ? (
-        <StaleResultAlert report={report} error={usage.error} onRetry={usage.refetch} />
+      {report && pageUsage.error ? (
+        <StaleResultAlert report={report} error={pageUsage.error} onRetry={pageUsage.refetch} />
       ) : null}
       {/* The previous result dims while the next one loads. The delay keeps a fast read from
           flashing. */}
@@ -315,7 +335,7 @@ export function UsagePage(): ReactElement {
           loadingSelection ? "pointer-events-none opacity-50 delay-150" : "opacity-100",
         )}
       >
-        <UsageResult state={usage} metric={metric} runtimes={configuredRuntimes} />
+        <UsageResult state={pageUsage} metric={metric} runtimes={configuredRuntimes} />
       </div>
     </UsagePageFrame>
   );

@@ -193,4 +193,108 @@ describe("createUsageIndexQueue", () => {
       { kind: "error", requestId: 1, message: "Disk full." },
     ]);
   });
+
+  test("stops a queued or pending catch-up before discovery when enabled runtimes become empty", async () => {
+    let openRates = () => {};
+    let rateCalls = 0;
+    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
+    let onSecondRates = () => {};
+    const secondRatesStarted = new Promise<void>((resolve) => (onSecondRates = resolve));
+    const calls: string[] = [];
+    let onIdle = () => {};
+    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
+    const queue = createUsageIndexQueue({
+      index: {
+        isFirstRead: () => Effect.succeed(false),
+        stopParsing: () => void calls.push("stop"),
+        needsCatchUp: (read) => read.runtimes.length < read.enabledRuntimes.length,
+        read: ({ input: read }) =>
+          Effect.sync(() => {
+            calls.push(`read:${read.runtimes.join("+")}`);
+            return FIGURES;
+          }),
+        catchUp: ({ input: read }) =>
+          Effect.sync(() => {
+            calls.push(`catchUp:${read.enabledRuntimes.join("+")}`);
+          }),
+      },
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            rateCalls += 1;
+            if (rateCalls === 2) {
+              onSecondRates();
+              return Effect.promise(() => ratesGate).pipe(
+                Effect.as({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
+              );
+            }
+            return Effect.succeed({
+              pricer: createUsagePricer({}),
+              updatedAtMs: null,
+              failure: null,
+            });
+          }),
+      },
+      reply: (message) => {
+        if (message.kind === "idle") onIdle();
+      },
+    });
+    const done = idle();
+    queue.read(1, input(["claude"], ["claude", "opencode"]));
+    await secondRatesStarted;
+    // Both runtimes are disabled while catch-up waits on rates, before discovery starts.
+    queue.setEnabledRuntimes([]);
+    openRates();
+    await done;
+    expect(calls).toEqual(["read:claude", "stop"]);
+  });
+
+  test("stops an in-flight catch-up when enabled runtimes shrink and restarts only for still-enabled runtimes", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let started = () => {};
+    const catchingUp = new Promise<void>((resolve) => (started = resolve));
+    const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
+    let onIdle = () => {};
+    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
+    let stops = 0;
+    const queue = createUsageIndexQueue({
+      index: {
+        isFirstRead: () => Effect.succeed(false),
+        stopParsing: () => {
+          stops += 1;
+        },
+        needsCatchUp: (read) => read.runtimes.length < read.enabledRuntimes.length,
+        read: () => Effect.succeed(FIGURES),
+        catchUp: ({ input: read }) =>
+          Effect.suspend(() => {
+            catchUpRuntimes.push([...read.enabledRuntimes]);
+            if (catchUpRuntimes.length === 1) {
+              started();
+              return Effect.promise(() => gate);
+            }
+            return Effect.void;
+          }),
+      },
+      rates: {
+        current: () =>
+          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
+      },
+      reply: (message) => {
+        if (message.kind === "idle") onIdle();
+      },
+    });
+    const done = idle();
+    queue.read(1, input(["claude"], ["claude", "codex", "opencode"]));
+    await catchingUp;
+    // OpenCode is disabled while catch-up is running; codex remains enabled.
+    queue.setEnabledRuntimes(["claude", "codex"]);
+    open();
+    await done;
+    expect(stops).toBe(1);
+    expect(catchUpRuntimes).toEqual([
+      ["claude", "codex", "opencode"],
+      ["claude", "codex"],
+    ]);
+  });
 });

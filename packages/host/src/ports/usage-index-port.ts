@@ -26,5 +26,7 @@ export type UsageReadInput = {
  */
 export type UsageIndexPort = {
   read(input: UsageReadInput): Effect.Effect<UsageIndexFigures, HostOperationErrorAggregate>;
+  /** Updates the enabled and configured runtimes on an active worker without starting one. */
+  setEnabledRuntimes(runtimes: readonly RuntimeKind[]): Effect.Effect<void>;
   shutdown(): Effect.Effect<void>;
 };

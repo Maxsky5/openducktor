@@ -77,6 +77,7 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
       const globalConfig = yield* dependencies.settingsConfig.readGlobalConfig();
       const enabledRuntimes = configuredEnabledRuntimeKinds(globalConfig.agentRuntimes);
       if (input.runtime !== null && !enabledRuntimes.includes(input.runtime)) {
+        yield* dependencies.index.setEnabledRuntimes(enabledRuntimes);
         return yield* new HostValidationError({
           field: "runtime",
           message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
@@ -85,6 +86,7 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
       const runtimes = input.runtime ? [input.runtime] : enabledRuntimes;
       const readRange = usageReadRange(input.range, today);
       if (runtimes.length === 0) {
+        yield* dependencies.index.setEnabledRuntimes([]);
         return emptyUsageReport({ timeZone, readRange, nowMs });
       }
       // The check and the figures come from one worker read on one snapshot of the index.

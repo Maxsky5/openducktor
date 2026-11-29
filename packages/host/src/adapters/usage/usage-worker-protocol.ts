@@ -11,7 +11,8 @@ export type UsageIndexReadInput = UsageReadInput & { locations: UsageLocations }
 export type UsageIndexRequest =
   | { kind: "init"; indexPath: string; ratesUrl: string; parserPorts: MessagePort[] }
   | { kind: "read"; requestId: number; input: UsageIndexReadInput }
-  | { kind: "cancel"; requestId: number };
+  | { kind: "cancel"; requestId: number }
+  | { kind: "set_enabled_runtimes"; runtimes: readonly RuntimeKind[] };
 
 export type UsageIndexReply =
   | { kind: "result"; requestId: number; result: UsageIndexFigures }

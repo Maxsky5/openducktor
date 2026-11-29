@@ -165,6 +165,14 @@ export const createUsageIndexAdapter = ({
 
   return {
     read,
+    setEnabledRuntimes: (runtimes) =>
+      Effect.sync(() => {
+        if (!threads) return;
+        threads.index.postMessage({
+          kind: "set_enabled_runtimes",
+          runtimes: [...runtimes],
+        } satisfies UsageIndexRequest);
+      }),
     shutdown: () => Effect.promise(stop),
   };
 };

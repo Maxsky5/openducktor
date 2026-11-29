@@ -1,5 +1,8 @@
 import { Effect } from "effect";
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import {
+  configuredEnabledRuntimeKinds,
+  type AgentSessionLiveEnvelope,
+} from "@openducktor/contracts";
 import {
   type AutopilotService,
   type AutopilotServiceDependencies,
@@ -17,6 +20,7 @@ import { createLiveSessionFaultLogger } from "./node-host-lifecycle-logger";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
 import type { CommittedTaskStatusChange } from "../../application/tasks/task-mutation-operation";
 import type { SettingsConfigView } from "../../ports/settings-config-port";
+import type { UsageIndexPort } from "../../ports/usage-index-port";
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { createAutopilotCommandHandlers } from "../../interface/commands/autopilot-command-handlers";
 import { createUsageLimitAutoResumeCommandHandlers } from "../../interface/commands/agent-session-live-command-handlers";
@@ -32,16 +36,24 @@ type TaskSessions = Pick<
  * usage limit. Settings, task, and live hooks exist before the services, so they bind late.
  */
 export const createNodeSessionAutomation = (
-  onBackgroundFailure: AutopilotServiceDependencies["onBackgroundFailure"],
+  ports: {
+    git: Pick<GitPort, "canonicalizePath">;
+    usageIndex: Pick<UsageIndexPort, "setEnabledRuntimes">;
+  },
+  callbacks: { onBackgroundFailure: AutopilotServiceDependencies["onBackgroundFailure"] },
   lifecycleLogger: HostLifecycleLogger,
-  git: Pick<GitPort, "canonicalizePath">,
 ) => {
+  const { git, usageIndex } = ports;
+  const { onBackgroundFailure } = callbacks;
   let autopilot: AutopilotService | undefined;
   let autoResume: UsageLimitAutoResumeService | undefined;
   return {
     configCommitted: (config: SettingsConfigView): Effect.Effect<void> =>
       (autopilot ? autopilot.configCommitted(config) : Effect.void).pipe(
         Effect.andThen(autoResume ? autoResume.configCommitted(config) : Effect.void),
+        Effect.andThen(
+          usageIndex.setEnabledRuntimes(configuredEnabledRuntimeKinds(config.agentRuntimes)),
+        ),
       ),
     observeStatusChanges: (change: CommittedTaskStatusChange) => autopilot?.observe(change),
     observeLive: (envelope: AgentSessionLiveEnvelope) => autoResume?.observe(envelope),

@@ -192,6 +192,7 @@ try {
     0.000156,
   );
   assert.equal(report.pricing.issue, null);
+  await Effect.runPromise(index.setEnabledRuntimes([]));
   console.log(
     `Worker bundle passed: ${process.versions.electron ? "Electron" : process.versions.bun ? "Bun" : "Node"} usage`,
   );

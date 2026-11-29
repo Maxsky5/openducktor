@@ -1,7 +1,12 @@
-import type { UsageReport, UsageReportReadInput } from "@openducktor/contracts";
+import type { RuntimeKind, UsageReport, UsageReportReadInput } from "@openducktor/contracts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
-import { usageReportQueryOptions } from "@openducktor/frontend-core/queries/usage";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  pruneUsageReportsForRuntimes,
+  sameUsageReportRuntimes,
+  usageReportQueryOptions,
+} from "@openducktor/frontend-core/queries/usage";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { type UsageProgressState, useUsageProgress } from "./use-usage-progress";
 
 /** What the page shows of the report of one selection. */
@@ -20,13 +25,25 @@ export type UsageReportState = {
 };
 
 /**
- * The report of a selection. A new selection keeps the shown result, marked as loading, until its
- * own result arrives, so the page never falls back to the skeleton between two results.
+ * The report of a selection for the current enabled runtime set. A new date range or runtime
+ * filter keeps the shown result, marked as loading, only while the enabled runtime set stays the
+ * same. When the enabled runtime set changes, results from the previous set are discarded at once.
  */
-export const useUsageReport = (selection: UsageReportReadInput): UsageReportState => {
+export const useUsageReport = (
+  selection: UsageReportReadInput,
+  enabledRuntimes: readonly RuntimeKind[],
+  enabled = true,
+): UsageReportState => {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    pruneUsageReportsForRuntimes(queryClient, enabledRuntimes);
+  }, [enabled, enabledRuntimes, queryClient]);
   const query = useQuery({
-    ...usageReportQueryOptions(selection),
-    placeholderData: keepPreviousData,
+    ...usageReportQueryOptions(selection, enabledRuntimes),
+    enabled,
+    placeholderData: (previousData, previousQuery) =>
+      sameUsageReportRuntimes(previousQuery?.queryKey, enabledRuntimes) ? previousData : undefined,
   });
   const progress = useUsageProgress(query.isFetching);
   const { error } = query;

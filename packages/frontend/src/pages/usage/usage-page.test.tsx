@@ -10,7 +10,9 @@ import {
   usageReportSchema,
 } from "@openducktor/contracts";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { AppRuntimeProvider } from "@openducktor/frontend-core/app-state/providers/app-runtime-provider";
 import type { UsageProgressListener } from "@openducktor/frontend-core/connection/host-connection";
+import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import {
   createTestClientConnection,
@@ -20,6 +22,7 @@ import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { UsagePage } from "./usage-page";
 import { SKELETON_MIN_MS } from "./use-skeleton-hold";
 
@@ -686,10 +689,116 @@ describe("UsagePage", () => {
     expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
     expect(read.mock.calls.at(-1)?.[0].runtime).toBe("codex");
 
-    act(() => {
-      rerenderWithRuntimes(nextRuntimes);
-    });
-    expect(await screen.findByText("4 sessions · $12.50")).toBeTruthy();
+    jest.useFakeTimers();
+    try {
+      act(() => {
+        rerenderWithRuntimes(nextRuntimes);
+      });
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
+  });
+
+  test("discards cached report and refetches when a fresh settings snapshot disables a runtime", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshot = createSettingsSnapshotFixture({ agentRuntimes: initialRuntimes });
+    let finishSecondRead: (value: UsageReport) => void = () => {};
+    let readCount = 0;
+    const usageReportRead = mock(async (_input: UsageReportReadInput) => {
+      readCount += 1;
+      if (readCount === 1) {
+        return report({
+          byRuntime: [
+            { runtime: "claude", figure: figure({ sessions: 3 }) },
+            { runtime: "codex", figure: figure({ sessions: 1 }) },
+          ],
+          coverage: [
+            { runtime: "claude", state: "complete", issues: [] },
+            { runtime: "codex", state: "complete", issues: [] },
+          ],
+        });
+      }
+      return new Promise<UsageReport>((resolve) => {
+        finishSecondRead = resolve;
+      });
+    });
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+      // Wait for settings snapshot, then for the initial usage read and skeleton hold.
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(
+        within(screen.getByRole("list", { name: "By runtime" })).getByText("Codex"),
+      ).toBeTruthy();
+      expect(usageReportRead).toHaveBeenCalledTimes(1);
+
+      // A separate settings read arrives (for example after another client disabled Codex).
+      snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+      await act(async () => {
+        await connection.queryClient.invalidateQueries({
+          queryKey: settingsSnapshotQueryOptions().queryKey,
+        });
+      });
+      await flushQueryResult();
+
+      // The old report with Codex must not remain on screen while the new report loads.
+      expect(screen.queryByRole("list", { name: "By runtime" })).toBeNull();
+      expect(usageReportRead).toHaveBeenCalledTimes(2);
+
+      finishSecondRead(
+        report({
+          byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
+          coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+        }),
+      );
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    const runtimeList = within(screen.getByRole("list", { name: "By runtime" }));
+    expect(runtimeList.getByText("Claude Code")).toBeTruthy();
+    expect(runtimeList.queryByText("Codex")).toBeNull();
   });
 });

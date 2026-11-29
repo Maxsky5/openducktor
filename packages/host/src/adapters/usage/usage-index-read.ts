@@ -109,6 +109,20 @@ const syncSources = ({
     const scope: CheckScope = first
       ? { runtimes: input.enabledRuntimes, sinceMs: null }
       : { runtimes: input.runtimes, sinceMs };
+    // Every later read needs the history of a first read, so a first read never stops early.
+    const stopsEarly = first ? () => false : isCancelled;
+    if (scope.runtimes.length === 0 || stopsEarly()) {
+      const discovery: Discovery = {
+        sources: [],
+        withoutHistory: [],
+        unreadableRuntimes: [],
+        unreadablePaths: [],
+      };
+      return {
+        synced: { discovery, checkedAtMs, scope, stopped: stopsEarly() },
+        progress: null,
+      };
+    }
     const discovery = discoverUsageSources(input.locations, scope.runtimes);
     const plan = planUsageSync({
       runtimes: scope.runtimes,
@@ -117,9 +131,13 @@ const syncSources = ({
       stored: yield* writer.sources(),
       sinceMs: scope.sinceMs,
     });
+    if (stopsEarly()) {
+      return {
+        synced: { discovery, checkedAtMs, scope, stopped: true },
+        progress: null,
+      };
+    }
     for (const sourceId of plan.removeIds) yield* writer.removeSource(sourceId);
-    // Every later read needs the history of a first read, so a first read never stops early.
-    const stopsEarly = first ? () => false : isCancelled;
     const progress =
       onProgress && plan.jobs.length > 0
         ? createUsageProgressTracker(plan.jobs, first, onProgress)
