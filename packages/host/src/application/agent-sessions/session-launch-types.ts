@@ -7,10 +7,11 @@ import type {
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
+import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 import type { SubmitOptions } from "./agent-message-queue-admission";
 
 type SessionLaunchInstructionDelivery = (
-  options: Required<SubmitOptions>,
+  options: Required<SubmitOptions> & Required<Pick<SessionLaunchSendOptions, "launchHold">>,
 ) => Effect.Effect<AcceptedAgentInput | undefined, HostError>;
 
 /** The result fields that `run` sets. The launch service owns the other shared fields. */

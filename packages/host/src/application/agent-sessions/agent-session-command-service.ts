@@ -457,7 +457,6 @@ export const createAgentSessionCommandService = ({
         );
       }),
     applyGoalAction: goals.applyAction,
-    goalRules,
     updateSessionModel: (input: Parameters<typeof runtime.updateSessionModel>[0]) =>
       Effect.gen(function* () {
         const repoPath = yield* canonicalizeRepoPath(input.repoPath);

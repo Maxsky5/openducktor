@@ -65,6 +65,14 @@ export const goalObjectiveLengthProblem = (objective: string): string | null =>
 export const GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE =
   "Add an objective, or use pause, resume, or clear.";
 
+/** A `/goal` with no objective and no action. */
+class GoalObjectiveMissingError extends Error {
+  constructor() {
+    super(GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE);
+    this.name = "GoalObjectiveMissingError";
+  }
+}
+
 const classifyGoalCommand = (normalizedParts: AgentUserMessagePart[]): AgentSessionGoalCommand => {
   const [first, ...rest] = normalizedParts;
   if (first?.kind !== "slash_command" || rest.some((part) => part.kind !== "text")) {
@@ -76,7 +84,7 @@ const classifyGoalCommand = (normalizedParts: AgentUserMessagePart[]): AgentSess
     .map((part) => (part.kind === "text" ? part.text : ""))
     .join("")
     .trim();
-  if (argument.length === 0) throw new Error(GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE);
+  if (argument.length === 0) throw new GoalObjectiveMissingError();
   const keyword = argument.toLowerCase();
   if (keyword === "pause" || keyword === "resume" || keyword === "clear") return { kind: keyword };
   const lengthProblem = goalObjectiveLengthProblem(argument);
@@ -114,4 +122,30 @@ export const classifySystemSlashCommandInvocation = (
     );
   }
   return { kind: "manual_session_compaction" };
+};
+
+/**
+ * Why a new session cannot start with these message parts, or `null`. A new session can start
+ * with `/goal <objective>`. It has no goal to pause, resume, or clear, and nothing to compact. The
+ * composer and the host use this rule.
+ */
+export const newSessionSystemCommandProblem = (parts: AgentUserMessagePart[]): string | null => {
+  let invocation: SystemSlashCommandInvocation;
+  try {
+    invocation = classifySystemSlashCommandInvocation(parts);
+  } catch (cause) {
+    if (cause instanceof GoalObjectiveMissingError)
+      return `Add an objective after /${GOAL_SLASH_COMMAND.trigger}.`;
+    return cause instanceof Error ? cause.message : String(cause);
+  }
+  switch (invocation.kind) {
+    case "not_system":
+      return null;
+    case "manual_session_compaction":
+      return `/${MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger} requires an existing session. Send a message first to start this session.`;
+    case "goal":
+      return invocation.command.kind === "set"
+        ? null
+        : `A new session has no goal to ${invocation.command.kind}. Start it with /${GOAL_SLASH_COMMAND.trigger} <objective>.`;
+  }
 };

@@ -27,7 +27,6 @@ import {
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 
 let database: SqliteTaskStoreTestHarness;
@@ -180,9 +179,8 @@ test("keeps the /goal first message for a retry when the runtime refuses the goa
 test("refuses a first /goal on a runtime without goals before it saves a session", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   h.ref.workingDirectory = database.repoPath;
-  const service = h.launchService({
-    blockedReason: () => Effect.succeed("Goals need Codex 0.166.0 or later."),
-  });
+  h.state.runtimeVersion = "0.165.0";
+  const service = h.launchService();
   const { result } = await runWithProgress(
     service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
     database.repoPath,
@@ -192,6 +190,19 @@ test("refuses a first /goal on a runtime without goals before it saves a session
   expect(result.record).toBeUndefined();
   expect(result.failure?.message).toContain("Goals need Codex 0.166.0 or later.");
   expect(h.starts).toEqual([]);
+});
+
+test("asks for an objective when the first message is a bare /goal", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const { result } = await runWithProgress(
+    h.launchService().launch(launchRequest(h, { parts: goalParts(" ") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("Add an objective after /goal.");
 });
 
 test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {
@@ -244,11 +255,11 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
+      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
     },
     operationGate: h.operationGate,
     live: h.live,
     commands: h.live,
-    goalRules: allowAllGoalCommands,
     chatNaming: {
       registerCreated: h.persistence.registerCreated,
     },
@@ -423,6 +434,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
+      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
     },
     operationGate: h.operationGate,
     live: {
@@ -433,7 +445,6 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
       },
     },
     commands: h.live,
-    goalRules: allowAllGoalCommands,
     chatNaming: {
       registerCreated: h.persistence.registerCreated,
     },

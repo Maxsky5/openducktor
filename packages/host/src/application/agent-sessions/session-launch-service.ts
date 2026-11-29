@@ -145,6 +145,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
             onQueued: (state) => {
               queueState = state;
             },
+            launchHold: attempt.held,
           }),
         );
         const unconfirmedError =

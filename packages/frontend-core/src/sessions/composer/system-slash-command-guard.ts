@@ -6,8 +6,7 @@ import {
 import {
   type AgentDeliveryAvailability,
   classifySystemSlashCommandInvocation,
-  GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE,
-  newSessionGoalActionProblem,
+  newSessionSystemCommandProblem,
   type AgentUserMessagePart,
 } from "@openducktor/core";
 import {
@@ -36,7 +35,7 @@ const draftPartsForCommandCheck = (draft: AgentChatComposerDraft): AgentUserMess
 
 /**
  * Why a new session cannot start with these message parts, or `null`. `/goal <objective>` sets the
- * goal of the new session when its runtime has goals. Other system commands need a session.
+ * goal of the new session when its runtime has goals.
  */
 const newSessionCommandBlockedReason = (
   parts: AgentUserMessagePart[],
@@ -48,20 +47,7 @@ const newSessionCommandBlockedReason = (
   // A runtime without goals cannot run any form of the command, so its reason comes first. The
   // draft validation reports a missing runtime.
   if (isGoal && goals && !goals.available) return goals.reason;
-  let invocation: ReturnType<typeof classifySystemSlashCommandInvocation>;
-  try {
-    invocation = classifySystemSlashCommandInvocation(parts);
-  } catch (cause) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    return message === GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE
-      ? `Add an objective after /${GOAL_SLASH_COMMAND.trigger}.`
-      : message;
-  }
-  if (invocation.kind === "not_system") return null;
-  if (invocation.kind === "manual_session_compaction")
-    return `/${MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger} requires an existing session. Send a message first to start this session.`;
-  const { command } = invocation;
-  return command.kind === "set" ? null : newSessionGoalActionProblem(command.kind);
+  return newSessionSystemCommandProblem(parts);
 };
 
 /**

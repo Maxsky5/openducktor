@@ -12,8 +12,8 @@ import type { AgentSessionSendOptions } from "./agent-session-live-adapter-port"
 /** Send options of the first instruction of a launch. */
 export type SessionLaunchSendOptions = AgentSessionSendOptions & {
   /**
-   * The launch holds its new session as running, so its first `/goal` does not wait for the
-   * running turn to end.
+   * The launch holds its new session as running, so its first `/goal` does not wait for a turn
+   * that only the hold shows.
    */
   readonly launchHold?: boolean;
 };

@@ -7,7 +7,7 @@ import {
   type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
-import { newSessionGoalActionProblem } from "@openducktor/core";
+import { goalCommandBlockedReason } from "@openducktor/core";
 import { chatNamingWorkText } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -15,11 +15,14 @@ import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
+import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
-import type { SessionGoalRules } from "../agent-sessions/session-goal-rules";
-import { sessionGoalCommandOf } from "../agent-sessions/session-message-system-command";
+import {
+  newSessionMessageProblem,
+  sessionGoalCommandOf,
+} from "../agent-sessions/session-message-system-command";
 import {
   finalizeStartup,
   startupStep,
@@ -59,8 +62,8 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
     resolveParts: (
       parts: Parameters<typeof resolveSessionMessageParts>[0],
     ) => ReturnType<typeof resolveSessionMessageParts>;
+    runtime: WorkspaceSessionStartDependencies["runtime"] & Pick<RuntimeRegistryPort, "status">;
     commands: Pick<SessionLaunchRuntimePort, "sendUserMessage">;
-    goalRules: SessionGoalRules;
     live: WorkspaceSessionStartDependencies["live"] &
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
@@ -143,18 +146,19 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           });
         }
         const roleSnapshot = role ? { ...role } : null;
-        yield* startupStep(
+        const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
           deps.runtime.requireReady(request.runtimeKind),
         );
         yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
         const goal = yield* firstGoalOf(parts);
-        // Check the runtime before the launch creates a worktree or saves a session.
-        const goalProblem = goal
-          ? yield* deps.goalRules.blockedReason(request.runtimeKind, goal)
-          : null;
-        if (goalProblem) return yield* invalid(goalProblem);
+        if (goal) {
+          // Check the runtime before the launch creates a worktree or saves a session.
+          const { version } = yield* deps.runtime.status(request.runtimeKind);
+          const problem = goalCommandBlockedReason(goal, runtime.descriptor, version);
+          if (problem) return yield* invalid(problem);
+        }
         yield* attempt.checkCanceled();
 
         const sessionId = crypto.randomUUID();
@@ -318,7 +322,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           delivery: "new_turn",
         };
         yield* attempt.send(request.parts, (options) =>
-          deps.commands.sendUserMessage(input, { ...options, launchHold: true }),
+          deps.commands.sendUserMessage(input, options),
         );
         attempt.setResultFields({
           record: (yield* recordFor({ workspaceId: request.workspaceId, sessionId: saved.id }))
@@ -333,13 +337,13 @@ const invalid = (message: string) =>
   new HostValidationError({ field: "workspaceSessionLaunch", message });
 
 /**
- * The goal that a `/goal <objective>` first message sets, or `null` for another message. A new
- * session has no goal to pause, resume, or clear.
+ * The goal that a `/goal <objective>` first message sets, or `null` for another message. It
+ * refuses a system command that a new session cannot start with.
  */
 const firstGoalOf = (parts: AgentSessionUserMessagePart[]) =>
   Effect.gen(function* () {
+    const problem = newSessionMessageProblem(parts);
+    if (problem) return yield* invalid(problem);
     const command = yield* sessionGoalCommandOf(parts);
-    if (command === null) return null;
-    if (command.kind !== "set") return yield* invalid(newSessionGoalActionProblem(command.kind));
-    return command;
+    return command?.kind === "set" ? command : null;
   });
