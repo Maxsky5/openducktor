@@ -22,7 +22,6 @@ import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/co
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { findRunningTurnMessage } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import { hasOngoingWork } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import {
   useAgentChatSend,
   type AgentChatSendTarget,
@@ -110,15 +109,6 @@ const useComposerDraft = (target: SessionTarget, taskChatAnchor?: SessionTarget[
     visibility: draftFlushVisibility,
   });
   return { draftScope, draftState };
-};
-
-/** The other mode than the primary one, while a turn runs: Steer or Queue for one message. */
-const secondaryModeFor = (
-  turnActive: boolean,
-  primaryMode: AgentMessageSubmitMode,
-): AgentMessageSubmitMode | null => {
-  if (!turnActive) return null;
-  return primaryMode === "steer" ? "default" : "steer";
 };
 
 function useComposerHandoff(
@@ -331,21 +321,12 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,
-    settingsReady,
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,
     policy,
     fieldText,
     primaryMode,
-    secondaryMode: secondaryModeFor(
-      hasOngoingWork({
-        foregroundTurnActive: facts.foregroundTurnActive,
-        isSessionWorking: facts.isWorking,
-        goalRow,
-      }),
-      primaryMode,
-    ),
     submit,
     delivery,
     goalRow,

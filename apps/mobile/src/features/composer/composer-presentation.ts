@@ -1,8 +1,4 @@
-import {
-  type AgentMessageSubmitMode,
-  RUNTIME_DESCRIPTORS_BY_KIND,
-  type RuntimeDescriptor,
-} from "@openducktor/contracts";
+import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeDescriptor } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
 import {
   type ModelSpeedTone,
@@ -48,31 +44,6 @@ export const sendButtonState = ({
 }): SendButtonState => {
   if (busy) return "busy";
   return hasContent && !sendDisabled ? "ready" : "blocked";
-};
-
-/**
- * True while the second send control, Steer or Queue for one message during a turn, cannot send.
- * It runs the checks of the submit, so an open control always sends: a steer needs open input
- * and a runtime that can steer, and a queued message also needs attachments that the selected
- * model takes.
- */
-export const secondarySendDisabled = ({
-  mode,
-  gateOpen,
-  settingsReady,
-  sendInputBlocked,
-  defaultSendDisabled,
-  steerBlockedReason,
-}: {
-  mode: AgentMessageSubmitMode;
-  gateOpen: boolean;
-  settingsReady: boolean;
-  sendInputBlocked: boolean;
-  defaultSendDisabled: boolean;
-  steerBlockedReason: string | null;
-}): boolean => {
-  if (!gateOpen || !settingsReady) return true;
-  return mode === "steer" ? sendInputBlocked || steerBlockedReason !== null : defaultSendDisabled;
 };
 
 /** The look of the composer card: the warning outline while the session waits for input. */

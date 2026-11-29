@@ -30,20 +30,9 @@ import {
   ComposerControlsBar,
   ComposerDock,
 } from "./composer-card";
-import {
-  ComposerTextButton,
-  GhostIconButton,
-  QuietSelector,
-  SendButton,
-  StopButton,
-} from "./composer-controls";
+import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
 import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
-import {
-  composerCardState,
-  composerModelText,
-  secondarySendDisabled,
-  sendButtonState,
-} from "./composer-presentation";
+import { composerCardState, composerModelText, sendButtonState } from "./composer-presentation";
 import { ContextUsageIndicator, useContextUsage } from "./context-usage-indicator";
 import { GoalRow } from "./goal-row";
 import { MessageQueuePanel, QueuePauseNotice } from "./message-queue-panel";
@@ -146,14 +135,10 @@ function SessionComposerView({
     [attachments.sourceRuntimeSupportsAttachments, attachments.sourceSupport],
   );
 
-  const send = useCallback(
-    (mode: AgentMessageSubmitMode) => {
-      haptics.light();
-      void submit(mode);
-    },
-    [submit],
-  );
-  const sendPrimary = useCallback(() => send(primaryMode), [primaryMode, send]);
+  const sendPrimary = useCallback(() => {
+    haptics.light();
+    void submit(primaryMode);
+  }, [primaryMode, submit]);
 
   const interactions = useComposerInteractions({
     draft,
@@ -252,7 +237,7 @@ function SessionComposerView({
               stop={stop}
               pickers={interactions.pickers}
               attachmentPickers={interactions.attachmentPickers}
-              onSend={send}
+              onSend={sendPrimary}
             />
           }
         />
@@ -377,10 +362,10 @@ function ComposerControls({
   stop: SessionStop;
   pickers: ComposerInteractions["pickers"];
   attachmentPickers: ComposerInteractions["attachmentPickers"];
-  onSend: (mode: AgentMessageSubmitMode) => void;
+  onSend: () => void;
 }): ReactElement {
   const router = useRouter();
-  const { target, policy, draft, primaryMode, secondaryMode } = composer;
+  const { target, policy, draft, primaryMode } = composer;
   const sessionContextUsage = useSessionSelector(target.identity, selectContextUsage, Object.is);
   const contextUsage = useContextUsage({
     contextUsage: sessionContextUsage,
@@ -435,9 +420,6 @@ function ComposerControls({
               <ContextUsageIndicator usage={contextUsage} />
             </View>
           ) : null}
-          {secondaryMode && hasContent ? (
-            <SecondarySendButton composer={composer} mode={secondaryMode} onSend={onSend} />
-          ) : null}
           {stop.available ? (
             <StopButton
               stopping={stop.isStopping}
@@ -454,42 +436,10 @@ function ComposerControls({
             }
             pendingCount={pendingCount}
             pendingLabel={pendingComments?.accessibleLabel ?? null}
-            onPress={() => onSend(primaryMode)}
+            onPress={onSend}
           />
         </>
       }
-    />
-  );
-}
-
-/** Steer or Queue for one message while a turn runs: the other mode than the primary one. */
-function SecondarySendButton({
-  composer,
-  mode,
-  onSend,
-}: {
-  composer: SessionComposerModel;
-  mode: AgentMessageSubmitMode;
-  onSend: (mode: AgentMessageSubmitMode) => void;
-}): ReactElement {
-  const { policy } = composer;
-  const steer = mode === "steer";
-  const steerLabel = policy.sendBlockedReason
-    ? `Steer this message into the running turn. ${policy.sendBlockedReason}`
-    : "Steer this message into the running turn";
-  return (
-    <GhostIconButton
-      icon={steer ? "zap" : "list-plus"}
-      accessibilityLabel={steer ? steerLabel : "Queue this message"}
-      disabled={secondarySendDisabled({
-        mode,
-        gateOpen: composer.gateOpen,
-        settingsReady: composer.settingsReady,
-        sendInputBlocked: policy.sendInputBlocked,
-        defaultSendDisabled: policy.defaultSendDisabled,
-        steerBlockedReason: composer.delivery.steerBlockedReason,
-      })}
-      onPress={() => onSend(mode)}
     />
   );
 }

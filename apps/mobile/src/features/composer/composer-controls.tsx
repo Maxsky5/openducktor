@@ -235,8 +235,8 @@ export const StopButton = memo(function StopButton({
 });
 
 /**
- * A quiet 32-point icon square, as the desktop ghost icon buttons next to Send, such as Steer or
- * Queue while a turn runs, or Remove in the queued message editor.
+ * A quiet 32-point icon square, as the desktop ghost icon buttons, such as Remove in the queued
+ * message editor.
  */
 export const GhostIconButton = memo(function GhostIconButton({
   icon,

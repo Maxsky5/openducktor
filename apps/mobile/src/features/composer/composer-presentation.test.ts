@@ -9,7 +9,6 @@ import {
   composerCardState,
   composerFieldText,
   composerModelText,
-  secondarySendDisabled,
   sendButtonState,
 } from "./composer-presentation";
 
@@ -57,37 +56,6 @@ describe("sendButtonState", () => {
 
   test("shows progress while a send prepares, also after the draft clears", () => {
     expect(sendButtonState({ hasContent: false, sendDisabled: true, busy: true })).toBe("busy");
-  });
-});
-
-describe("secondarySendDisabled", () => {
-  const open = {
-    gateOpen: true,
-    settingsReady: true,
-    sendInputBlocked: false,
-    defaultSendDisabled: false,
-    steerBlockedReason: null,
-  };
-
-  test("closes Queue for an attachment that the selected model does not take", () => {
-    // Steer is the primary mode, so the primary attachment errors name only the running turn.
-    expect(secondarySendDisabled({ ...open, mode: "default", defaultSendDisabled: true })).toBe(
-      true,
-    );
-    expect(secondarySendDisabled({ ...open, mode: "steer", defaultSendDisabled: true })).toBe(
-      false,
-    );
-  });
-
-  test("closes Steer while the runtime cannot steer the running turn", () => {
-    const blocked = { ...open, steerBlockedReason: "This runtime cannot steer." };
-    expect(secondarySendDisabled({ ...blocked, mode: "steer" })).toBe(true);
-    expect(secondarySendDisabled({ ...blocked, mode: "default" })).toBe(false);
-  });
-
-  test("closes both modes until the chat settings load and the host connects", () => {
-    expect(secondarySendDisabled({ ...open, mode: "default", settingsReady: false })).toBe(true);
-    expect(secondarySendDisabled({ ...open, mode: "steer", gateOpen: false })).toBe(true);
   });
 });
 
