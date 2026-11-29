@@ -1098,15 +1098,30 @@ describe("UsagePage", () => {
     }
 
     expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
-    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([
-      null,
-      "codex",
-      null,
+    expect(usageReportRead.mock.calls.map((call) => [call[0].runtime, call[0].refresh])).toEqual([
+      [null, undefined],
+      ["codex", undefined],
+      [null, true],
     ]);
     expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
     const runtimeList = within(screen.getByRole("list", { name: "By runtime" }));
     expect(runtimeList.getByText("Claude Code")).toBeTruthy();
     expect(runtimeList.queryByText("Codex")).toBeNull();
+
+    // A later ordinary range change does not carry the one-shot refresh flag.
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(usageReportRead).toHaveBeenCalledTimes(4);
+    expect(usageReportRead.mock.calls[3]?.[0]).toEqual({
+      range: { kind: "last_7_days" },
+      runtime: null,
+    });
   });
 
   test("refreshes runtime settings on Retry after a disabled-runtime read error", async () => {
@@ -1200,11 +1215,11 @@ describe("UsagePage", () => {
     }
 
     expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
-    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([
-      null,
-      "codex",
-      "codex",
-      null,
+    expect(usageReportRead.mock.calls.map((call) => [call[0].runtime, call[0].refresh])).toEqual([
+      [null, undefined],
+      ["codex", undefined],
+      ["codex", undefined],
+      [null, true],
     ]);
     expect(screen.queryByText("Codex is disabled or not configured.")).toBeNull();
     expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");

@@ -24,17 +24,21 @@ export const sameUsageReportRuntimes = (
 export const usageReportQueryOptions = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
+  consumePendingRefresh?: () => boolean,
 ) =>
   queryOptions({
     queryKey: [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const,
     // A read of a selection that has a result is a refresh: it checks the history again. A new
-    // selection can use a recent check of the host and answers from its index at once. The flag
-    // goes only with a refresh, so a plain read keeps the input that every Usage host accepts.
-    queryFn: ({ client, queryKey, signal }) =>
-      connectionHost(client).usageReportRead(
-        client.getQueryData(queryKey) === undefined ? input : { ...input, refresh: true },
+    // selection can use a recent check of the host and answers from its index at once, unless an
+    // explicit Refresh changed the eligible runtime set and handed off its refresh intent here.
+    queryFn: ({ client, queryKey, signal }) => {
+      const shouldRefresh =
+        client.getQueryData(queryKey) !== undefined || (consumePendingRefresh?.() ?? false);
+      return connectionHost(client).usageReportRead(
+        shouldRefresh ? { ...input, refresh: true } : input,
         signal,
-      ),
+      );
+    },
     staleTime: Infinity,
     // A cold read can take a minute, so reconnect recovery must not wait for it. The connection
     // reads it again after admission with `refreshUsageReports`.

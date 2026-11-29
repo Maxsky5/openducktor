@@ -253,11 +253,13 @@ const useUsagePageRefresh = ({
   configuredRuntimes,
   refreshRuntimeSettings,
   refetchReport,
+  pendingRefreshRuntimesRef,
 }: {
   hasRuntimeSettingsSnapshot: boolean;
   configuredRuntimes: readonly RuntimeKind[];
   refreshRuntimeSettings: () => Promise<void>;
   refetchReport: () => void;
+  pendingRefreshRuntimesRef: { current: readonly RuntimeKind[] | null };
 }) => {
   const queryClient = useQueryClient();
   const [refreshingSettings, setRefreshingSettings] = useState(false);
@@ -290,8 +292,12 @@ const useUsagePageRefresh = ({
             )
           : configuredRuntimes;
         // When eligibility changed, AppRuntimeProvider commits the new runtime set and
-        // UsagePage clears any disabled selection, drops prior reports, and reads once.
-        if (!sameRuntimeList(configuredRuntimes, nextRuntimes)) return;
+        // UsagePage clears any disabled selection, drops prior reports, and reads once with
+        // refresh: true so remaining enabled runtimes check fresh history immediately.
+        if (!sameRuntimeList(configuredRuntimes, nextRuntimes)) {
+          pendingRefreshRuntimesRef.current = nextRuntimes;
+          return;
+        }
         refetchReport();
       })
       .catch((cause: unknown) => {
@@ -372,16 +378,24 @@ export function UsagePage(): ReactElement {
       setRuntime(null);
     }
   }, [configuredRuntimes, hasRuntimeSettingsSnapshot, runtime]);
+  const pendingRefreshRuntimesRef = useRef<readonly RuntimeKind[] | null>(null);
   const usage = useUsageReport(
     { range, runtime: selectedRuntime },
     configuredRuntimes,
     hasRuntimeSettingsSnapshot,
+    () => {
+      const pending = pendingRefreshRuntimesRef.current;
+      if (pending === null || !sameRuntimeList(pending, configuredRuntimes)) return false;
+      pendingRefreshRuntimesRef.current = null;
+      return true;
+    },
   );
   const { refreshingSettings, refreshSettingsError, refresh } = useUsagePageRefresh({
     hasRuntimeSettingsSnapshot,
     configuredRuntimes,
     refreshRuntimeSettings,
     refetchReport: usage.refetch,
+    pendingRefreshRuntimesRef,
   });
   const { pageUsage, refreshFetching, refreshDisabled } = applyRuntimeSettingsState({
     usage,

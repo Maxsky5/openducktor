@@ -33,6 +33,7 @@ export const useUsageReport = (
   selection: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
   enabled = true,
+  consumePendingRefresh?: () => boolean,
 ): UsageReportState => {
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -40,7 +41,7 @@ export const useUsageReport = (
     pruneUsageReportsForRuntimes(queryClient, enabledRuntimes);
   }, [enabled, enabledRuntimes, queryClient]);
   const query = useQuery({
-    ...usageReportQueryOptions(selection, enabledRuntimes),
+    ...usageReportQueryOptions(selection, enabledRuntimes, consumePendingRefresh),
     enabled,
     placeholderData: (previousData, previousQuery) =>
       sameUsageReportRuntimes(previousQuery?.queryKey, enabledRuntimes) ? previousData : undefined,
