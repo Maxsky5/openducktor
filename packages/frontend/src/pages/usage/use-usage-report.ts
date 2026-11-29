@@ -45,7 +45,7 @@ export const useUsageReport = (
     placeholderData: (previousData, previousQuery) =>
       sameUsageReportRuntimes(previousQuery?.queryKey, enabledRuntimes) ? previousData : undefined,
   });
-  const progress = useUsageProgress(query.isFetching);
+  const progress = useUsageProgress(query.isFetching, enabledRuntimes);
   const { error } = query;
   return {
     // A failed read of a new selection shows its error, not the result of another selection.

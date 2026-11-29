@@ -8,11 +8,13 @@ import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
+import { HostOperationError } from "../../effect/host-errors";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
+import { readCodexSessions } from "./usage-source-sessions";
 import type { UsageIndexReadInput, UsageIndexReply, UsageParseJob } from "./usage-worker-protocol";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -499,5 +501,211 @@ describe("createUsageIndexReader", () => {
     expect(result).toBeNull();
     expect(parsedJobs).toHaveLength(1);
     expect(reader.needsCatchUp(input)).toBe(true);
+  });
+
+  test("rejects a delayed service read when runtimes are disabled while awaiting workspace folders", async () => {
+    const opencodeDir = path.join(directory, "opencode");
+    await mkdir(opencodeDir, { recursive: true });
+    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
+
+    const parsedJobs: UsageParseJob[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            parsedJobs.push(job);
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const locations = {
+      claude: path.join(directory, "claude", "projects"),
+      codex: [path.join(directory, "codex", "sessions")],
+      opencode: { directory: opencodeDir, databaseFile: null },
+      antigravity: path.join(directory, "antigravity"),
+    };
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const pending = new Map<
+      number,
+      { resolve: (value: UsageIndexFigures) => void; reject: (error: Error) => void }
+    >();
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: { current: () => Effect.succeed(pricing) },
+      reply: (message) => {
+        if (message.kind === "result") {
+          pending.get(message.requestId)?.resolve(message.result);
+          pending.delete(message.requestId);
+        } else if (message.kind === "cancelled") {
+          pending.get(message.requestId)?.reject(new Error("cancelled"));
+          pending.delete(message.requestId);
+        } else if (message.kind === "error") {
+          pending.get(message.requestId)?.reject(new Error(message.message));
+          pending.delete(message.requestId);
+        }
+      },
+    });
+
+    const config = createDefaultGlobalConfig();
+    config.agentRuntimes.opencode.enabled = true;
+    config.agentRuntimes.opencode.executablePath = "/bin/opencode";
+    let openCatalog = () => {};
+    const catalogGate = new Promise<void>((resolve) => (openCatalog = resolve));
+    let onCatalog = () => {};
+    const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
+    let nextRequestId = 1;
+    const service = createUsageReportService({
+      index: {
+        read: (readInput) =>
+          Effect.tryPromise({
+            try: () =>
+              new Promise<UsageIndexFigures>((resolve, reject) => {
+                const requestId = nextRequestId++;
+                pending.set(requestId, { resolve, reject });
+                queue.read(requestId, { ...readInput, locations });
+              }),
+            catch: (cause) =>
+              new HostOperationError({
+                operation: "usage.index.read",
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+          }),
+        setEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            queue.setEnabledRuntimes(runtimes);
+          }),
+        shutdown: () => Effect.void,
+      },
+      settingsConfig: {
+        readGlobalConfig: () => Effect.succeed(config),
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.suspend(() => {
+            onCatalog();
+            return Effect.promise(() => catalogGate).pipe(
+              Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+            );
+          }),
+        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
+        resolveConfiguredPath: (value) => value,
+        join: path.join,
+      },
+      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
+      timeZone: () => "UTC",
+      now: () => Date.parse("2026-11-22T12:00:00Z"),
+    });
+
+    const readPromise = Effect.runPromise(
+      Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: null })),
+    );
+    await catalogStarted;
+    // Deliver an authoritative empty runtime set to the worker while the catalog read is pending.
+    queue.setEnabledRuntimes([]);
+    openCatalog();
+
+    await readPromise;
+    expect(parsedJobs).toEqual([]);
+  });
+
+  test("re-checks global config after workspace folders and returns empty when runtimes were disabled", async () => {
+    const config = createDefaultGlobalConfig();
+    config.agentRuntimes.opencode.enabled = true;
+    config.agentRuntimes.opencode.executablePath = "/bin/opencode";
+    let indexReads = 0;
+    let openCatalog = () => {};
+    const catalogGate = new Promise<void>((resolve) => (openCatalog = resolve));
+    let onCatalog = () => {};
+    const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
+    const service = createUsageReportService({
+      index: {
+        read: () =>
+          Effect.sync(() => {
+            indexReads += 1;
+            throw new Error("index.read should not be called");
+          }),
+        setEnabledRuntimes: () => Effect.void,
+        shutdown: () => Effect.void,
+      },
+      settingsConfig: {
+        readGlobalConfig: () => Effect.succeed(config),
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.suspend(() => {
+            onCatalog();
+            return Effect.promise(() => catalogGate).pipe(
+              Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+            );
+          }),
+        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
+        resolveConfiguredPath: (value) => value,
+        join: path.join,
+      },
+      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
+      timeZone: () => "UTC",
+      now: () => Date.parse("2026-11-22T12:00:00Z"),
+    });
+
+    const reportPromise = Effect.runPromise(
+      service.read({ range: { kind: "last_30_days" }, runtime: null }),
+    );
+    await catalogStarted;
+    config.agentRuntimes.opencode.enabled = false;
+    openCatalog();
+
+    const report = await reportPromise;
+    expect(indexReads).toBe(0);
+    expect(report.coverage).toEqual([]);
+  });
+
+  test("stops opening new Codex rollout heads once retired", async () => {
+    const fixturePath = path.join(import.meta.dir, "fixtures", "codex-records.jsonl");
+    let openedPaths = 0;
+    let stopped = false;
+    const reportedIndexes: number[] = [];
+    const jobs: UsageParseJob[] = Array.from({ length: 12 }, (_, index) => ({
+      runtime: "codex",
+      format: "jsonl",
+      get path() {
+        openedPaths += 1;
+        return fixturePath;
+      },
+      fingerprint: { size: 100, modifiedAtMs: index, fileId: `file-${index}` },
+      previous: null,
+    }));
+
+    await Effect.runPromise(
+      readCodexSessions(
+        jobs,
+        (jobIndex) => {
+          reportedIndexes.push(jobIndex);
+          stopped = true;
+        },
+        () => stopped,
+      ),
+    );
+
+    expect(openedPaths).toBeLessThanOrEqual(8);
+    expect(reportedIndexes).toHaveLength(1);
+    expect(reportedIndexes[0]).toBeLessThan(8);
+
+    openedPaths = 0;
+    await Effect.runPromise(
+      readCodexSessions(
+        jobs,
+        () => {
+          throw new Error("should not report when already stopped");
+        },
+        () => true,
+      ),
+    );
+    expect(openedPaths).toBe(0);
   });
 });

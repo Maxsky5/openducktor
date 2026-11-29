@@ -166,7 +166,7 @@ const syncSources = ({
     });
     // The root sessions of Codex rollouts come from their first lines, read beside the parse.
     if (progress)
-      yield* Effect.all([parse, readCodexSessions(plan.jobs, progress.sessionOf)], {
+      yield* Effect.all([parse, readCodexSessions(plan.jobs, progress.sessionOf, stopsEarly)], {
         concurrency: "unbounded",
         discard: true,
       });

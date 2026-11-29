@@ -150,10 +150,10 @@ export function UsageFirstRead({
   const { progress, seenSinceMs, summarizing } = state;
   const preparing = progress.phase === "preparing";
   // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
-  const entries = new Map(progress.runtimes.map((entry) => [entry.runtime, entry]));
-  const shownRuntimes = USAGE_RUNTIMES.filter(
-    (runtime) => runtimes.includes(runtime) || entries.has(runtime),
-  );
+  const eligibleRuntimes = new Set(runtimes);
+  const eligibleProgress = progress.runtimes.filter((entry) => eligibleRuntimes.has(entry.runtime));
+  const entries = new Map(eligibleProgress.map((entry) => [entry.runtime, entry]));
+  const shownRuntimes = USAGE_RUNTIMES.filter((runtime) => eligibleRuntimes.has(runtime));
   const rows = shownRuntimes.map((runtime) => {
     const entry = entries.get(runtime);
     if (entry) return { entry, note: undefined };
@@ -167,7 +167,7 @@ export function UsageFirstRead({
       note: preparing ? "Finding sessions…" : progress.first ? "No history" : "Up to date",
     };
   });
-  const sessions = sessionsOf(progress.runtimes);
+  const sessions = sessionsOf(eligibleProgress);
   return (
     <section
       aria-labelledby="usage-first-read"

@@ -63,17 +63,9 @@ const workspaceFoldersOf = ({
   });
 
 /** Builds the usage report of one selection from the usage index. */
-export const createUsageReportService = (dependencies: UsageReportServiceDependencies) => ({
-  read: (
-    input: UsageReportReadInput,
-  ): Effect.Effect<
-    UsageReport,
-    HostOperationErrorAggregate | SettingsConfigError | TaskStoreError
-  > =>
+export const createUsageReportService = (dependencies: UsageReportServiceDependencies) => {
+  const resolveSelection = (input: UsageReportReadInput) =>
     Effect.gen(function* () {
-      const timeZone = dependencies.timeZone();
-      const nowMs = dependencies.now();
-      const today = createUsageCalendar(timeZone).dateOf(nowMs);
       const globalConfig = yield* dependencies.settingsConfig.readGlobalConfig();
       const enabledRuntimes = configuredEnabledRuntimeKinds(globalConfig.agentRuntimes);
       if (input.runtime !== null && !enabledRuntimes.includes(input.runtime)) {
@@ -84,22 +76,46 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
         });
       }
       const runtimes = input.runtime ? [input.runtime] : enabledRuntimes;
-      const readRange = usageReadRange(input.range, today);
-      if (runtimes.length === 0) {
-        yield* dependencies.index.setEnabledRuntimes([]);
-        return emptyUsageReport({ timeZone, readRange, nowMs });
-      }
-      // The check and the figures come from one worker read on one snapshot of the index.
-      const figures = yield* dependencies.index.read({
-        timeZone,
-        runtimes,
-        enabledRuntimes,
-        range: readRange,
-        refresh: input.refresh ?? false,
-        ...(yield* workspaceFoldersOf(dependencies)),
-      });
-      return usageReport({ timeZone, runtimes, figures });
-    }),
-});
+      return { enabledRuntimes, runtimes };
+    });
+
+  return {
+    read: (
+      input: UsageReportReadInput,
+    ): Effect.Effect<
+      UsageReport,
+      HostOperationErrorAggregate | SettingsConfigError | TaskStoreError
+    > =>
+      Effect.gen(function* () {
+        const timeZone = dependencies.timeZone();
+        const nowMs = dependencies.now();
+        const today = createUsageCalendar(timeZone).dateOf(nowMs);
+        const readRange = usageReadRange(input.range, today);
+        const initial = yield* resolveSelection(input);
+        if (initial.runtimes.length === 0) {
+          yield* dependencies.index.setEnabledRuntimes([]);
+          return emptyUsageReport({ timeZone, readRange, nowMs });
+        }
+        const folders = yield* workspaceFoldersOf(dependencies);
+        // Re-read global settings after awaiting workspace folders so a concurrent settings save
+        // cannot be overwritten by an older selection.
+        const current = yield* resolveSelection(input);
+        if (current.runtimes.length === 0) {
+          yield* dependencies.index.setEnabledRuntimes([]);
+          return emptyUsageReport({ timeZone, readRange, nowMs });
+        }
+        // The check and the figures come from one worker read on one snapshot of the index.
+        const figures = yield* dependencies.index.read({
+          timeZone,
+          runtimes: current.runtimes,
+          enabledRuntimes: current.enabledRuntimes,
+          range: readRange,
+          refresh: input.refresh ?? false,
+          ...folders,
+        });
+        return usageReport({ timeZone, runtimes: current.runtimes, figures });
+      }),
+  };
+};
 
 export type UsageReportService = ReturnType<typeof createUsageReportService>;

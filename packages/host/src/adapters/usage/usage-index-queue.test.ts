@@ -400,4 +400,18 @@ describe("createUsageIndexQueue", () => {
       { kind: "idle" },
     ]);
   });
+
+  test("rejects delayed reads that disagree with authoritative settings without overwriting them", async () => {
+    const { queue, calls, replies } = harness();
+    queue.setEnabledRuntimes([]);
+    queue.read(1, input(["opencode"], ["opencode"]));
+    queue.read(2, input(["opencode"], ["opencode"]));
+    await Promise.resolve();
+
+    expect(calls).toEqual([]);
+    expect(replies.filter((reply) => reply.kind !== "idle")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "cancelled", requestId: 2 },
+    ]);
+  });
 });

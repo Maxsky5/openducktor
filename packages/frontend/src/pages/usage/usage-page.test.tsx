@@ -909,4 +909,108 @@ describe("UsagePage", () => {
       process.off("unhandledRejection", onUnhandledRejection);
     }
   });
+
+  test("discards progress of a disabled runtime when settings refresh during a first read", async () => {
+    const initialRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: true, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    const nextRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "/bin/codex" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshot = createSettingsSnapshotFixture({ agentRuntimes: initialRuntimes });
+    const progress: ProgressChannel = { listener: null };
+    const usageReportRead = mock(() => new Promise<UsageReport>(() => {}));
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+      },
+      subscribeUsageProgress: async (listener) => {
+        progress.listener = listener;
+        return () => {
+          progress.listener = null;
+        };
+      },
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      await act(() =>
+        progress.listener?.({
+          phase: "reading",
+          summarized: 0,
+          first: true,
+          startedAt: "2026-11-21T10:00:00.000Z",
+          runtimes: [
+            { runtime: "claude", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
+            { runtime: "codex", progress: 0.6, done: false, sessions: { done: 3, total: 5 } },
+          ],
+        }),
+      );
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByRole("progressbar", { name: "Claude Code history read" })).toBeTruthy();
+      expect(screen.getByRole("progressbar", { name: "Codex history read" })).toBeTruthy();
+      expect(screen.getByText("of 9")).toBeTruthy();
+
+      // Disable Codex through a fresh settings snapshot while the first read is active.
+      snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+      await act(async () => {
+        await connection.queryClient.invalidateQueries({
+          queryKey: settingsSnapshotQueryOptions().queryKey,
+        });
+      });
+      await flushQueryResult();
+
+      // Previous progress containing Codex must disappear immediately.
+      expect(screen.queryByRole("progressbar", { name: "Codex history read" })).toBeNull();
+      expect(screen.queryByText("Reading your agent history")).toBeNull();
+      expect(usageReportRead).toHaveBeenCalledTimes(2);
+
+      // Even if a trailing progress event still names Codex, only Claude Code is shown and summed.
+      await act(() =>
+        progress.listener?.({
+          phase: "reading",
+          summarized: 0,
+          first: true,
+          startedAt: "2026-11-21T10:00:01.000Z",
+          runtimes: [
+            { runtime: "claude", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
+            { runtime: "codex", progress: 0.8, done: false, sessions: { done: 4, total: 5 } },
+          ],
+        }),
+      );
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByRole("progressbar", { name: "Claude Code history read" })).toBeTruthy();
+      expect(screen.queryByRole("progressbar", { name: "Codex history read" })).toBeNull();
+      expect(screen.getByText("of 4")).toBeTruthy();
+      expect(screen.queryByText("of 9")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
