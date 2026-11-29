@@ -1,6 +1,6 @@
 import type { ModelSpeedTone } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
-import { View } from "react-native";
+import { type AccessibilityActionEvent, type AccessibilityActionInfo, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
@@ -148,7 +148,10 @@ export const SendButton = memo(function SendButton({
   hint,
   pendingCount,
   pendingLabel,
+  accessibilityActions,
+  onAccessibilityAction,
   onPress,
+  onLongPress,
 }: {
   enabled: boolean;
   busy: boolean;
@@ -157,7 +160,10 @@ export const SendButton = memo(function SendButton({
   /** The review comments that go with the next message. */
   pendingCount: number;
   pendingLabel: string | null;
+  accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
+  onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
   onPress: () => void;
+  onLongPress?: (() => void) | undefined;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -165,6 +171,7 @@ export const SendButton = memo(function SendButton({
       <Touchable
         feedback="scale"
         onPress={onPress}
+        onLongPress={onLongPress}
         disabled={!enabled || busy}
         dimWhenDisabled={!busy}
         radius={theme.radius.lg}
@@ -173,6 +180,8 @@ export const SendButton = memo(function SendButton({
         accessibilityLabel={busy ? "Preparing message" : label}
         accessibilityHint={hint ?? undefined}
         accessibilityState={{ disabled: !enabled || busy, busy }}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
         style={[styles.square, styles.send]}
       >
         {busy ? (

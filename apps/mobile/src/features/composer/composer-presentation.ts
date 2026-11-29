@@ -1,4 +1,8 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeDescriptor } from "@openducktor/contracts";
+import {
+  type AgentMessageSubmitMode,
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type RuntimeDescriptor,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
 import {
   type ModelSpeedTone,
@@ -44,6 +48,95 @@ export const sendButtonState = ({
 }): SendButtonState => {
   if (busy) return "busy";
   return hasContent && !sendDisabled ? "ready" : "blocked";
+};
+
+/** One choice in the Send delivery menu while a session has ongoing work. */
+export type SendDeliveryOption = {
+  mode: AgentMessageSubmitMode;
+  title: string;
+  detail: string;
+  icon: "zap" | "list-plus";
+  disabled: boolean;
+};
+
+/**
+ * Delivery choices attached to Send while a session has ongoing work. Keeping both modes on Send
+ * avoids shifting buttons in the composer bar while the user types, and lets the user still pick
+ * the open mode when the primary mode is blocked.
+ */
+export type SendDeliveryMenu = {
+  /** Primary mode first, then the alternate mode. */
+  items: readonly [SendDeliveryOption, SendDeliveryOption];
+  /** True when primary send is blocked while the alternate mode is open, so a tap opens the menu. */
+  openOnTap: boolean;
+  /** The alternate option when it can send now, for screen-reader custom actions. */
+  alternateAction: SendDeliveryOption | null;
+};
+
+export const sendDeliveryMenu = ({
+  turnActive,
+  foregroundTurnActive,
+  handoffSelected,
+  hasContent,
+  primaryMode,
+  primarySendDisabled,
+  gateOpen,
+  settingsReady,
+  isSubmitting,
+  sendInputBlocked,
+  defaultSendDisabled,
+  steerBlockedReason,
+}: {
+  /** True while the session has ongoing work (foreground turn or active goal). */
+  turnActive: boolean;
+  /** True while a foreground turn runs. Steering checks apply only to a foreground turn. */
+  foregroundTurnActive: boolean;
+  /** True when sending hands off to another runtime; handoff always starts a new turn. */
+  handoffSelected: boolean;
+  hasContent: boolean;
+  primaryMode: AgentMessageSubmitMode;
+  primarySendDisabled: boolean;
+  gateOpen: boolean;
+  settingsReady: boolean;
+  isSubmitting: boolean;
+  sendInputBlocked: boolean;
+  defaultSendDisabled: boolean;
+  /** Draft-aware reason why steering the running turn is blocked, or null when allowed. */
+  steerBlockedReason: string | null;
+}): SendDeliveryMenu | null => {
+  if (!turnActive || handoffSelected) return null;
+  const baseBlocked = !gateOpen || !settingsReady || !hasContent || isSubmitting;
+  const queueDisabled = baseBlocked || defaultSendDisabled;
+  const effectiveSteerBlockedReason = foregroundTurnActive ? steerBlockedReason : null;
+  const steerDisabled =
+    baseBlocked ||
+    (foregroundTurnActive
+      ? sendInputBlocked || effectiveSteerBlockedReason !== null
+      : defaultSendDisabled);
+
+  const queueOption: SendDeliveryOption = {
+    mode: "default",
+    title: "Queue message",
+    detail: "Send when this turn ends",
+    icon: "list-plus",
+    disabled: queueDisabled,
+  };
+  const steerOption: SendDeliveryOption = {
+    mode: "steer",
+    title: "Steer message",
+    detail: effectiveSteerBlockedReason ?? "Send into the running turn",
+    icon: "zap",
+    disabled: steerDisabled,
+  };
+  const items: readonly [SendDeliveryOption, SendDeliveryOption] =
+    primaryMode === "steer" ? [steerOption, queueOption] : [queueOption, steerOption];
+  const primaryBlocked = baseBlocked || primarySendDisabled || items[0].disabled;
+  const secondaryOption = items[1];
+  return {
+    items,
+    openOnTap: primaryBlocked && !secondaryOption.disabled,
+    alternateAction: secondaryOption.disabled ? null : secondaryOption,
+  };
 };
 
 /** The look of the composer card: the warning outline while the session waits for input. */

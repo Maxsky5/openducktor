@@ -22,6 +22,7 @@ import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/co
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { findRunningTurnMessage } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { hasOngoingWork } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import {
   useAgentChatSend,
   type AgentChatSendTarget,
@@ -321,12 +322,18 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,
+    settingsReady,
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,
     policy,
     fieldText,
     primaryMode,
+    turnActive: hasOngoingWork({
+      foregroundTurnActive: facts.foregroundTurnActive,
+      isSessionWorking: facts.isWorking,
+      goalRow,
+    }),
     submit,
     delivery,
     goalRow,

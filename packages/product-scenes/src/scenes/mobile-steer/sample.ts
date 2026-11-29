@@ -1,6 +1,8 @@
 // The sample data of the Steer scene of the mobile app. The Builder of the search shortcut task
-// runs the search tests. While a turn runs, Send queues the message, and the zap button next to it
-// steers it. The messages and the times are fictional.
+// runs the search tests. While a turn runs, Send queues the message, and holding Send opens the
+// send menu to steer it. The messages and the times are fictional.
+import { ListPlus, Zap } from "lucide-react";
+import type { MenuAction } from "../../replicas/mobile/ActionMenu";
 import type { MobileCall } from "../../replicas/mobile/ToolRun";
 import { BUILDER_TOOLS, codexCommand } from "../../sample/mobile";
 
@@ -9,8 +11,14 @@ export const STEPS = [
   "While the agent works, Send queues your message.",
   "Tap the queued message, then its zap button.",
   "The agent reads the message in its running turn.",
-  "To steer a new message at once, tap the zap button.",
+  "Hold Send and tap Steer message to steer at once.",
 ] as const;
+
+/** The Send message menu shown when the visitor holds Send during a running turn. */
+export const SEND_ACTIONS: readonly MenuAction[] = [
+  { id: "default", title: "Queue message", icon: ListPlus },
+  { id: "steer", title: "Steer message", icon: Zap },
+];
 
 /** The messages of the visitor: the first one goes to the queue, the second one steers at once. */
 export const MESSAGES = {

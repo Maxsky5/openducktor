@@ -200,24 +200,6 @@
     .mob-composer-card[data-comments] .mob-composer-send {
       opacity: 1;
     }
-    /* GhostIconButton: Steer or Queue for one message, while a turn runs and the field has text. */
-    .mob-composer-secondary {
-      display: none;
-      flex: 0 0 auto;
-      align-items: center;
-      justify-content: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
-      border-radius: calc(12 * var(--u));
-      color: var(--muted-foreground);
-    }
-    .mob-composer-card[data-activity="working"][data-draft] .mob-composer-secondary {
-      display: flex;
-    }
-    .mob-composer-secondary .lucide {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
-    }
     /* The count of the pending review comments on the corner of Send: amber-300 with a card ring,
        8 dp past the top and the end of Send. */
     .mob-composer-send-holder {

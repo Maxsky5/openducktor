@@ -1,13 +1,17 @@
 import { type AgentMessageSubmitMode, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import type { QueuedMessageSteerContext } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
+import {
+  draftSteerBlockedReason,
+  hasForegroundTurn,
+  type QueuedMessageSteerContext,
+} from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import type {
   AgentSessionContextUsage,
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useRouter } from "expo-router";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
-import { View } from "react-native";
+import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
 import { useSessionSelector } from "@/features/session/use-session-selector";
@@ -15,6 +19,7 @@ import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { runtimeAccentColor } from "@/theme/runtime-accent";
 import { touchSlop } from "@/theme/tokens";
+import { ActionMenu } from "@/ui/action-menu";
 import { BorderRay } from "@/ui/border-ray";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
@@ -32,7 +37,13 @@ import {
 } from "./composer-card";
 import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
 import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
-import { composerCardState, composerModelText, sendButtonState } from "./composer-presentation";
+import {
+  composerCardState,
+  composerModelText,
+  type SendButtonState,
+  sendButtonState,
+  sendDeliveryMenu,
+} from "./composer-presentation";
 import { ContextUsageIndicator, useContextUsage } from "./context-usage-indicator";
 import { GoalRow } from "./goal-row";
 import { MessageQueuePanel, QueuePauseNotice } from "./message-queue-panel";
@@ -135,10 +146,14 @@ function SessionComposerView({
     [attachments.sourceRuntimeSupportsAttachments, attachments.sourceSupport],
   );
 
-  const sendPrimary = useCallback(() => {
-    haptics.light();
-    void submit(primaryMode);
-  }, [primaryMode, submit]);
+  const send = useCallback(
+    (mode: AgentMessageSubmitMode) => {
+      haptics.light();
+      void submit(mode);
+    },
+    [submit],
+  );
+  const sendPrimary = useCallback(() => send(primaryMode), [primaryMode, send]);
 
   const interactions = useComposerInteractions({
     draft,
@@ -237,7 +252,7 @@ function SessionComposerView({
               stop={stop}
               pickers={interactions.pickers}
               attachmentPickers={interactions.attachmentPickers}
-              onSend={sendPrimary}
+              onSend={send}
             />
           }
         />
@@ -362,10 +377,10 @@ function ComposerControls({
   stop: SessionStop;
   pickers: ComposerInteractions["pickers"];
   attachmentPickers: ComposerInteractions["attachmentPickers"];
-  onSend: () => void;
+  onSend: (mode: AgentMessageSubmitMode) => void;
 }): ReactElement {
   const router = useRouter();
-  const { target, policy, draft, primaryMode } = composer;
+  const { target, policy, draft } = composer;
   const sessionContextUsage = useSessionSelector(target.identity, selectContextUsage, Object.is);
   const contextUsage = useContextUsage({
     contextUsage: sessionContextUsage,
@@ -427,20 +442,141 @@ function ComposerControls({
               onStop={stop.stop}
             />
           ) : null}
-          <SendButton
-            enabled={sendState === "ready"}
-            busy={sendState === "busy"}
-            label={sendLabelFor(primaryMode, composer.isWorking)}
-            hint={
-              policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason)
-            }
+          <ComposerSendButton
+            composer={composer}
+            hasContent={hasContent}
+            sendState={sendState}
             pendingCount={pendingCount}
             pendingLabel={pendingComments?.accessibleLabel ?? null}
-            onPress={onSend}
+            onSend={onSend}
           />
         </>
       }
     />
+  );
+}
+
+/**
+ * Send button that stays fixed in the composer bar. While a turn runs, holding Send opens a menu
+ * with both Queue and Steer; when the primary mode is blocked and the alternate mode is open,
+ * tapping Send opens that menu directly.
+ */
+function ComposerSendButton({
+  composer,
+  hasContent,
+  sendState,
+  pendingCount,
+  pendingLabel,
+  onSend,
+}: {
+  composer: SessionComposerModel;
+  hasContent: boolean;
+  sendState: SendButtonState;
+  pendingCount: number;
+  pendingLabel: string | null;
+  onSend: (mode: AgentMessageSubmitMode) => void;
+}): ReactElement {
+  const { draft, policy, primaryMode, turnActive, foregroundTurnActive, delivery } = composer;
+  const handoffSelected = delivery.handoff?.selection !== undefined;
+  const foregroundActive = hasForegroundTurn({
+    foregroundTurnActive,
+    isSessionWorking: composer.isWorking,
+  });
+  const steerBlockedReason = useMemo(
+    () =>
+      turnActive && foregroundActive && !handoffSelected
+        ? draftSteerBlockedReason(draft, {
+            steerBlockedReason: delivery.steerBlockedReason,
+            runningTurnModel: delivery.runningTurnModel,
+          })
+        : null,
+    [
+      delivery.runningTurnModel,
+      delivery.steerBlockedReason,
+      draft,
+      foregroundActive,
+      handoffSelected,
+      turnActive,
+    ],
+  );
+  const deliveryMenu = sendDeliveryMenu({
+    turnActive,
+    foregroundTurnActive: foregroundActive,
+    handoffSelected,
+    hasContent,
+    primaryMode,
+    primarySendDisabled: policy.sendDisabled,
+    gateOpen: composer.gateOpen,
+    settingsReady: composer.settingsReady,
+    isSubmitting: policy.isSubmitting,
+    sendInputBlocked: policy.sendInputBlocked,
+    defaultSendDisabled: policy.defaultSendDisabled,
+    steerBlockedReason,
+  });
+  const baseHint =
+    policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
+  const primaryLabel = sendLabelFor(primaryMode, turnActive || composer.isWorking);
+  const sendPrimary = useCallback(() => onSend(primaryMode), [onSend, primaryMode]);
+
+  if (!deliveryMenu) {
+    return (
+      <SendButton
+        enabled={sendState === "ready"}
+        busy={sendState === "busy"}
+        label={primaryLabel}
+        hint={baseHint}
+        pendingCount={pendingCount}
+        pendingLabel={pendingLabel}
+        onPress={sendPrimary}
+      />
+    );
+  }
+
+  const menuItems = deliveryMenu.items.map((item) => ({
+    id: item.mode,
+    title: item.title,
+    detail: item.detail,
+    icon: item.icon,
+    disabled: item.disabled,
+    command: true,
+  }));
+  const alternateAction = deliveryMenu.alternateAction;
+  const accessibilityActions = alternateAction
+    ? [{ name: "alternate_send", label: alternateAction.title }]
+    : undefined;
+  const handleAccessibilityAction = alternateAction
+    ? (event: AccessibilityActionEvent) => {
+        if (event.nativeEvent.actionName === "alternate_send") onSend(alternateAction.mode);
+      }
+    : undefined;
+  const menuHint = deliveryMenu.openOnTap
+    ? baseHint
+      ? `${baseHint} Tap for send options.`
+      : "Tap for send options."
+    : (baseHint ?? "Hold for send options.");
+
+  return (
+    <ActionMenu
+      title="Send message"
+      items={menuItems}
+      openOnLongPress={!deliveryMenu.openOnTap}
+      onSelect={(id) => {
+        if (id === "default" || id === "steer") onSend(id);
+      }}
+    >
+      <SendButton
+        enabled={sendState === "ready" || deliveryMenu.openOnTap}
+        busy={sendState === "busy"}
+        label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
+        hint={menuHint}
+        pendingCount={pendingCount}
+        pendingLabel={pendingLabel}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={handleAccessibilityAction}
+        onPress={deliveryMenu.openOnTap ? blurFocusedField : sendPrimary}
+        onLongPress={deliveryMenu.openOnTap ? undefined : blurFocusedField}
+      />
+    </ActionMenu>
   );
 }
 

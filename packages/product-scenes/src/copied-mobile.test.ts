@@ -18,6 +18,7 @@ import { navGroupViews } from "./replicas/shell/nav";
 import { PHONE_SESSIONS } from "./sample/mobile";
 import { REQUEST } from "./scenes/mobile-needs-you/sample";
 import * as question from "./scenes/mobile-question/sample";
+import { SEND_ACTIONS } from "./scenes/mobile-steer/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
 
 type Outcome = "approve_once" | "approve_turn" | "approve_session" | "approve_always" | "reject";
@@ -93,6 +94,23 @@ const { approvalMutationLabel } = await importProduct<{
 const { needsYouBadgeText } = await importProduct<{ needsYouBadgeText: (count: number) => string }>(
   "apps/mobile/src/navigation/tab-bar/needs-you.ts",
 );
+// SAFETY: composer-presentation.ts imports no React Native code.
+const { sendDeliveryMenu } = await importProduct<{
+  sendDeliveryMenu: (input: {
+    turnActive: boolean;
+    foregroundTurnActive: boolean;
+    handoffSelected: boolean;
+    hasContent: boolean;
+    primaryMode: "default" | "steer";
+    primarySendDisabled: boolean;
+    gateOpen: boolean;
+    settingsReady: boolean;
+    isSubmitting: boolean;
+    sendInputBlocked: boolean;
+    defaultSendDisabled: boolean;
+    steerBlockedReason: string | null;
+  }) => { items: readonly { mode: string; title: string; icon: string }[] } | null;
+}>("apps/mobile/src/features/composer/composer-presentation.ts");
 // SAFETY: app.config.ts exports the Expo config of the app as its default export.
 const { default: appConfig } = await importProduct<{
   default: { version: string; ios: { buildNumber: string } };
@@ -223,6 +241,31 @@ describe("the mobile app copied in the replicas", () => {
     expect(await readProduct("apps/mobile/src/features/composer/session-composer.tsx")).toContain(
       `isWaitingInput ? "${COMPOSER_PLACEHOLDERS.waiting}"`,
     );
+  });
+
+  test("the steer scene shows the send menu choices and icons of the app", () => {
+    const menu = sendDeliveryMenu({
+      turnActive: true,
+      foregroundTurnActive: true,
+      handoffSelected: false,
+      hasContent: true,
+      primaryMode: "default",
+      primarySendDisabled: false,
+      gateOpen: true,
+      settingsReady: true,
+      isSubmitting: false,
+      sendInputBlocked: false,
+      defaultSendDisabled: false,
+      steerBlockedReason: null,
+    });
+    expect(menu?.items.map((item) => ({ id: item.mode, title: item.title }))).toEqual(
+      SEND_ACTIONS.map(({ id, title }) => ({ id, title })),
+    );
+    for (const [index, action] of SEND_ACTIONS.entries()) {
+      expect(exportNames(action.icon)).toContain(
+        componentName(ICONS[menu?.items[index]?.icon ?? ""]),
+      );
+    }
   });
 
   test("Remote control shows the text and the code lifetime of the app", () => {

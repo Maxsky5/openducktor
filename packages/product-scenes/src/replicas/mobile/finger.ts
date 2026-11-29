@@ -15,6 +15,9 @@ import { EASE } from "../../motion/tokens";
 /** Seconds from the press of a tap to the release of the finger, when the app acts. */
 const TAP = 0.3;
 
+/** Seconds from the press of a long press to the hold action, as `LONG_PRESS` of touchable.tsx. */
+const HOLD = 0.45;
+
 /** Seconds that the touch shows over the target before the press. */
 const LEAD = 0.25;
 
@@ -60,12 +63,7 @@ export function finger(scene: Scene, root: HTMLElement) {
   const display = must(root, "[data-display]");
   const finger = must(display, "[data-touch]");
 
-  /**
-   * Presses the center of the target at `at`. The touch shows over the target a moment before
-   * and fades out by the release, so it never shows over the next screen. Returns the time of
-   * the release.
-   */
-  const tap = (find: () => HTMLElement, at: number): number => {
+  const pressFor = (find: () => HTMLElement, at: number, duration: number): number => {
     const shown = Math.max(0, at - LEAD);
     scene.at(shown, () => {
       const target = find();
@@ -79,7 +77,7 @@ export function finger(scene: Scene, root: HTMLElement) {
         .timeline()
         .fromTo(finger, { autoAlpha: 0, scale: 1.25 }, { autoAlpha: 1, scale: 1, duration: 0.12 })
         .to(finger, { scale: 0.9, duration: 0.1, ease: EASE.gentle }, press)
-        .to(finger, { autoAlpha: 0, duration: LIFT, ease: EASE.exit }, press + TAP - LIFT);
+        .to(finger, { autoAlpha: 0, duration: LIFT, ease: EASE.exit }, press + duration - LIFT);
       const { control, feedback } = pressedControl(target);
       const look = FEEDBACK[feedback];
       if (look) {
@@ -88,13 +86,23 @@ export function finger(scene: Scene, root: HTMLElement) {
           .to(
             control,
             { ...look.rest, duration: PRESS.out, ease: EASE.gentle, clearProps: look.props },
-            press + TAP,
+            press + duration,
           );
       }
       scene.run(touch);
     });
-    return at + TAP;
+    return at + duration;
   };
 
-  return { tap };
+  /**
+   * Presses the center of the target at `at`. The touch shows over the target a moment before
+   * and fades out by the release, so it never shows over the next screen. Returns the time of
+   * the release.
+   */
+  const tap = (find: () => HTMLElement, at: number): number => pressFor(find, at, TAP);
+
+  /** Holds the center of the target at `at` for a long press. Returns the time of the hold. */
+  const hold = (find: () => HTMLElement, at: number): number => pressFor(find, at, HOLD);
+
+  return { tap, hold };
 }

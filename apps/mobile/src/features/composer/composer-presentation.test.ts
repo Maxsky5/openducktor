@@ -10,6 +10,7 @@ import {
   composerFieldText,
   composerModelText,
   sendButtonState,
+  sendDeliveryMenu,
 } from "./composer-presentation";
 
 describe("composerFieldText", () => {
@@ -56,6 +57,98 @@ describe("sendButtonState", () => {
 
   test("shows progress while a send prepares, also after the draft clears", () => {
     expect(sendButtonState({ hasContent: false, sendDisabled: true, busy: true })).toBe("busy");
+  });
+});
+
+describe("sendDeliveryMenu", () => {
+  const working = {
+    turnActive: true,
+    foregroundTurnActive: true,
+    handoffSelected: false,
+    hasContent: true,
+    primaryMode: "default" as const,
+    primarySendDisabled: false,
+    gateOpen: true,
+    settingsReady: true,
+    isSubmitting: false,
+    sendInputBlocked: false,
+    defaultSendDisabled: false,
+    steerBlockedReason: null,
+  };
+
+  test("omits the menu while idle or during a runtime handoff", () => {
+    expect(sendDeliveryMenu({ ...working, turnActive: false })).toBeNull();
+    expect(sendDeliveryMenu({ ...working, handoffSelected: true })).toBeNull();
+  });
+
+  test("lists the primary mode first and keeps tap on primary when both modes are open", () => {
+    const queueFirst = sendDeliveryMenu(working);
+    expect(queueFirst?.items.map((item) => item.mode)).toEqual(["default", "steer"]);
+    expect(queueFirst?.openOnTap).toBe(false);
+    expect(queueFirst?.alternateAction?.mode).toBe("steer");
+
+    const steerFirst = sendDeliveryMenu({ ...working, primaryMode: "steer" });
+    expect(steerFirst?.items.map((item) => item.mode)).toEqual(["steer", "default"]);
+    expect(steerFirst?.openOnTap).toBe(false);
+    expect(steerFirst?.alternateAction?.mode).toBe("default");
+  });
+
+  test("opens the menu on tap so the user can queue when steer is default and blocked", () => {
+    const menu = sendDeliveryMenu({
+      ...working,
+      primaryMode: "steer",
+      primarySendDisabled: true,
+      steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+    });
+    expect(menu?.openOnTap).toBe(true);
+    expect(menu?.items[0]).toMatchObject({
+      mode: "steer",
+      disabled: true,
+      detail: "OpenCode 1.0.0 cannot steer running work.",
+    });
+    expect(menu?.items[1]).toMatchObject({ mode: "default", disabled: false });
+    expect(menu?.alternateAction?.mode).toBe("default");
+  });
+
+  test("opens the menu on tap so the user can steer when queue is blocked by next-turn attachments", () => {
+    const menu = sendDeliveryMenu({
+      ...working,
+      primaryMode: "default",
+      primarySendDisabled: true,
+      defaultSendDisabled: true,
+    });
+    expect(menu?.openOnTap).toBe(true);
+    expect(menu?.items[0]).toMatchObject({ mode: "default", disabled: true });
+    expect(menu?.items[1]).toMatchObject({ mode: "steer", disabled: false });
+    expect(menu?.alternateAction?.mode).toBe("steer");
+  });
+
+  test("disables both choices without content, settings, or host connection", () => {
+    for (const overrides of [
+      { hasContent: false },
+      { settingsReady: false },
+      { gateOpen: false },
+      { isSubmitting: true },
+    ]) {
+      const menu = sendDeliveryMenu({ ...working, ...overrides });
+      expect(menu?.items.every((item) => item.disabled)).toBe(true);
+      expect(menu?.openOnTap).toBe(false);
+      expect(menu?.alternateAction).toBeNull();
+    }
+  });
+
+  test("uses default send readiness for steer between goal turns when no foreground turn runs", () => {
+    const menu = sendDeliveryMenu({
+      ...working,
+      foregroundTurnActive: false,
+      steerBlockedReason: "Not applicable between turns",
+      defaultSendDisabled: false,
+    });
+    expect(menu?.items[1]).toMatchObject({
+      mode: "steer",
+      disabled: false,
+      detail: "Send into the running turn",
+    });
   });
 });
 
