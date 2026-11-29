@@ -560,6 +560,7 @@ function ComposerSendButton({
       title="Send message"
       items={menuItems}
       openOnLongPress={!deliveryMenu.openOnTap}
+      runImmediately
       onSelect={(id) => {
         if (id === "default" || id === "steer") onSend(id);
       }}

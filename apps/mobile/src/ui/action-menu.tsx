@@ -6,6 +6,7 @@ import {
   type RefObject,
   useImperativeHandle,
   useMemo,
+  useRef,
 } from "react";
 import { type ScaledSize, useWindowDimensions, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
@@ -66,6 +67,7 @@ export function ActionMenu({
   onSelect,
   accessibilityLabel,
   openOnLongPress = false,
+  runImmediately = false,
   fill = false,
   menuRef,
   children,
@@ -76,6 +78,12 @@ export function ActionMenu({
   items: readonly ActionMenuItem[];
   onSelect: (id: string) => void;
   openOnLongPress?: boolean;
+  /**
+   * Run `onSelect` immediately when an item is chosen instead of waiting for iOS modal dismissal.
+   * Use for actions that do not present another native modal or picker, so an unmount during the
+   * close fade cannot drop the chosen action.
+   */
+  runImmediately?: boolean | undefined;
   /** Stretches the trigger to the width of its container, such as a full-width form row. */
   fill?: boolean | undefined;
   /** Opens the menu from code, such as from the long press of a row that has its own press. */
@@ -89,8 +97,16 @@ export function ActionMenu({
   const { close } = view;
   useImperativeHandle(menuRef, () => ({ show }), [show]);
 
-  // On iOS the choice runs after the menu has closed, so it can open a dialog or a native picker.
-  const choose = (id: string) => close(() => onSelect(id));
+  // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
+  // Immediate choices run at once so unmounting during the close fade cannot drop them.
+  const choose = (id: string) => {
+    if (runImmediately) {
+      close();
+      onSelect(id);
+      return;
+    }
+    close(() => onSelect(id));
+  };
   const triggerValue = useMemo(
     () => ({ open: show, onLongPress: openOnLongPress }),
     [openOnLongPress, show],
@@ -170,6 +186,13 @@ function MenuCard({
   onChoose: (id: string) => void;
 }): ReactElement {
   const { columns } = menuLayout(items, title, useWindowDimensions(), useSafeAreaInsets());
+  // One open menu commits at most one choice, so a second tap during the close fade is ignored.
+  const chosenRef = useRef(false);
+  const chooseOnce = (id: string): void => {
+    if (chosenRef.current) return;
+    chosenRef.current = true;
+    onChoose(id);
+  };
   return (
     <View style={styles.content}>
       {title ? (
@@ -182,7 +205,7 @@ function MenuCard({
         <View style={styles.columns}>
           {columns.map((column) => (
             <View key={column[0]?.id} style={styles.column}>
-              <MenuItems items={column} commandsBlocked={commandsBlocked} onChoose={onChoose} />
+              <MenuItems items={column} commandsBlocked={commandsBlocked} onChoose={chooseOnce} />
             </View>
           ))}
         </View>
