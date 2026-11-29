@@ -57,6 +57,9 @@ export const useUsageReport = (
     unavailable:
       error !== null && describeRemoteConnectionFailure(error).code === "function_unavailable",
     progress,
-    refetch: () => void query.refetch(),
+    refetch: () => {
+      if (!enabled) return;
+      void query.refetch();
+    },
   };
 };

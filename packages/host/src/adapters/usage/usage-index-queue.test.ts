@@ -297,4 +297,107 @@ describe("createUsageIndexQueue", () => {
       ["claude", "codex"],
     ]);
   });
+
+  test("retires a first foreground read waiting on rates when enabled runtimes change", async () => {
+    let openRates = () => {};
+    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
+    let onRates = () => {};
+    const ratesStarted = new Promise<void>((resolve) => (onRates = resolve));
+    const calls: string[] = [];
+    const replies: UsageIndexReply[] = [];
+    let onIdle = () => {};
+    const idle = new Promise<void>((resolve) => (onIdle = resolve));
+    const queue = createUsageIndexQueue({
+      index: {
+        isFirstRead: () => Effect.succeed(true),
+        stopParsing: () => void calls.push("stop"),
+        needsCatchUp: () => false,
+        read: () =>
+          Effect.sync(() => {
+            calls.push("read");
+            return FIGURES;
+          }),
+        catchUp: () => Effect.void,
+      },
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            onRates();
+            return Effect.promise(() => ratesGate).pipe(
+              Effect.as({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
+            );
+          }),
+      },
+      reply: (message) => {
+        replies.push(message);
+        if (message.kind === "idle") onIdle();
+      },
+    });
+
+    queue.read(1, input(["claude", "opencode"], ["claude", "opencode"]));
+    await ratesStarted;
+    queue.setEnabledRuntimes([]);
+    openRates();
+    await idle;
+
+    expect(calls).toEqual(["stop"]);
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "idle" },
+    ]);
+  });
+
+  test("retires active and queued reads when enabled runtimes change, and ignores an unchanged set", async () => {
+    let openRead = () => {};
+    const readGate = new Promise<void>((resolve) => (openRead = resolve));
+    let onRead = () => {};
+    const readStarted = new Promise<void>((resolve) => (onRead = resolve));
+    const calls: string[] = [];
+    const replies: UsageIndexReply[] = [];
+    let onIdle = () => {};
+    const idle = new Promise<void>((resolve) => (onIdle = resolve));
+    const queue = createUsageIndexQueue({
+      index: {
+        isFirstRead: () => Effect.succeed(false),
+        stopParsing: () => void calls.push("stop"),
+        needsCatchUp: () => false,
+        read: ({ input: read, isRetired }) =>
+          Effect.suspend(() => {
+            calls.push(`read:${read.runtimes.join("+")}`);
+            onRead();
+            return Effect.promise(() => readGate).pipe(
+              Effect.map(() => (isRetired?.() ? null : FIGURES)),
+            );
+          }),
+        catchUp: () => Effect.void,
+      },
+      rates: {
+        current: () =>
+          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
+      },
+      reply: (message) => {
+        replies.push(message);
+        if (message.kind === "idle") onIdle();
+      },
+    });
+
+    queue.read(1, input(["claude", "codex"], ["claude", "codex"]));
+    queue.read(2, input(["claude"], ["claude", "codex"]));
+    await readStarted;
+    // Saving unrelated settings notifies the same runtime set and must not disrupt the read.
+    queue.setEnabledRuntimes(["codex", "claude"]);
+    expect(calls).toEqual(["read:claude+codex"]);
+
+    queue.setEnabledRuntimes(["claude"]);
+    expect(calls).toEqual(["read:claude+codex", "stop"]);
+    openRead();
+    await idle;
+
+    expect(calls).toEqual(["read:claude+codex", "stop"]);
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "cancelled", requestId: 2 },
+      { kind: "idle" },
+    ]);
+  });
 });

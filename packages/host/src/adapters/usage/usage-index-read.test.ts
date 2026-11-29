@@ -13,7 +13,7 @@ import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
-import type { UsageIndexReadInput, UsageParseJob } from "./usage-worker-protocol";
+import type { UsageIndexReadInput, UsageIndexReply, UsageParseJob } from "./usage-worker-protocol";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -199,7 +199,8 @@ describe("createUsageIndexReader", () => {
       }),
     );
     expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
-    expect(firstFigures.withoutHistory).toEqual([]);
+    expect(firstFigures).not.toBeNull();
+    expect(firstFigures?.withoutHistory).toEqual([]);
     expect(reader.needsCatchUp(input)).toBe(false);
 
     parsedJobs.length = 0;
@@ -354,5 +355,149 @@ describe("createUsageIndexReader", () => {
     openCatchUpRates();
     await idle;
     expect(parsedJobs).toEqual([]);
+  });
+
+  test("retires a first foreground read before discovery when all runtimes are disabled", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    const opencodeDir = path.join(directory, "opencode");
+    await mkdir(claudeProject, { recursive: true });
+    await mkdir(opencodeDir, { recursive: true });
+    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
+    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
+
+    const parsedJobs: UsageParseJob[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            parsedJobs.push(job);
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const locations = {
+      claude: path.join(directory, "claude", "projects"),
+      codex: [path.join(directory, "codex", "sessions")],
+      opencode: { directory: opencodeDir, databaseFile: null },
+      antigravity: path.join(directory, "antigravity"),
+    };
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+
+    let openRates = () => {};
+    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
+    let onRates = () => {};
+    const ratesStarted = new Promise<void>((resolve) => (onRates = resolve));
+    const replies: UsageIndexReply[] = [];
+    let onIdle = () => {};
+    const idle = new Promise<void>((resolve) => (onIdle = resolve));
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            onRates();
+            return Effect.promise(() => ratesGate).pipe(Effect.as(pricing));
+          }),
+      },
+      reply: (message) => {
+        replies.push(message);
+        if (message.kind === "idle") onIdle();
+      },
+    });
+
+    queue.read(1, {
+      timeZone: "UTC",
+      runtimes: ["claude", "opencode"],
+      enabledRuntimes: ["claude", "opencode"],
+      range: { start: "2026-11-01", end: "2026-11-22" },
+      workspaces: [],
+      refresh: false,
+      separateFolders: [],
+      locations,
+    });
+    await ratesStarted;
+    queue.setEnabledRuntimes([]);
+    openRates();
+    await idle;
+
+    expect(parsedJobs).toEqual([]);
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "idle" },
+    ]);
+  });
+
+  test("stops a first read without recording a check when retired mid-parse", async () => {
+    const claudeProject = path.join(directory, "claude", "projects", "-repo");
+    const opencodeDir = path.join(directory, "opencode");
+    await mkdir(claudeProject, { recursive: true });
+    await mkdir(opencodeDir, { recursive: true });
+    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
+    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
+
+    let retired = false;
+    const parsedJobs: UsageParseJob[] = [];
+    const pool: UsageParsePool = {
+      run: ({ jobs, commit, isCancelled }) =>
+        Effect.forEach(
+          jobs,
+          (job, index) => {
+            if (isCancelled()) return Effect.void;
+            parsedJobs.push(job);
+            retired = true;
+            return commit(index, job, {
+              mode: "replace",
+              units: [],
+              resume: null,
+              parserState: null,
+              issue: null,
+            });
+          },
+          { discard: true },
+        ),
+      stop: () => {},
+    };
+    const reader = createUsageIndexReader({ store, pool });
+    const input: UsageIndexReadInput = {
+      timeZone: "UTC",
+      runtimes: ["claude", "opencode"],
+      enabledRuntimes: ["claude", "opencode"],
+      range: { start: "2026-11-01", end: "2026-11-22" },
+      workspaces: [],
+      refresh: false,
+      separateFolders: [],
+      locations: {
+        claude: path.join(directory, "claude", "projects"),
+        codex: [path.join(directory, "codex", "sessions")],
+        opencode: { directory: opencodeDir, databaseFile: null },
+        antigravity: path.join(directory, "antigravity"),
+      },
+    };
+    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+
+    const result = await Effect.runPromise(
+      reader.read({
+        input,
+        pricing,
+        first: true,
+        isCancelled: () => false,
+        isRetired: () => retired,
+        onProgress: () => {},
+      }),
+    );
+
+    expect(result).toBeNull();
+    expect(parsedJobs).toHaveLength(1);
+    expect(reader.needsCatchUp(input)).toBe(true);
   });
 });

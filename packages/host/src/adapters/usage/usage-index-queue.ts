@@ -6,6 +6,9 @@ import type { UsageIndexReader } from "./usage-index-read";
 import type { createUsageRateCatalog } from "./usage-rate-catalog";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
+const sameRuntimeSet = (left: readonly RuntimeKind[], right: readonly RuntimeKind[]): boolean =>
+  left.length === right.length && left.every((runtime) => right.includes(runtime));
+
 /**
  * The requests of the index worker. Reads run one at a time, in arrival order. After a read that
  * skipped history, a catch-up parses that history in the background until a new read arrives or
@@ -33,8 +36,8 @@ export const createUsageIndexQueue = ({
   let catchingUp = false;
   /** Latest enabled runtimes reported by the host, updated in message arrival order. */
   let latestEnabledRuntimes: readonly RuntimeKind[] | null = null;
-  /** Bumped when enabled runtimes change so any in-flight catch-up stops before starting more work. */
-  let catchUpGeneration = 0;
+  /** Bumped when enabled runtimes change so queued and active work retires before more claims. */
+  let runtimeSetGeneration = 0;
 
   /** Tells the adapter when the worker has nothing to do, so its idle stop never cuts work. */
   const settle = () => {
@@ -61,9 +64,9 @@ export const createUsageIndexQueue = ({
         settle();
         return;
       }
-      const generation = catchUpGeneration;
+      const generation = runtimeSetGeneration;
       catchingUp = true;
-      const isStopped = () => waiting > 0 || catchUpGeneration !== generation;
+      const isStopped = () => waiting > 0 || runtimeSetGeneration !== generation;
       const exit = await Effect.runPromiseExit(
         rates
           .current()
@@ -81,7 +84,7 @@ export const createUsageIndexQueue = ({
         const updatedRuntimes = latestEnabledRuntimes ?? input.enabledRuntimes;
         catchUp =
           updatedRuntimes.length > 0 ? { ...input, enabledRuntimes: updatedRuntimes } : null;
-      } else if (catchUpGeneration !== generation) {
+      } else if (runtimeSetGeneration !== generation) {
         const updatedRuntimes = latestEnabledRuntimes ?? [];
         if (updatedRuntimes.length > 0) {
           const nextInput: UsageIndexReadInput = { ...input, enabledRuntimes: updatedRuntimes };
@@ -96,24 +99,32 @@ export const createUsageIndexQueue = ({
     });
   };
 
-  const runRead = async (requestId: number, input: UsageIndexReadInput) => {
+  const runRead = async (
+    requestId: number,
+    input: UsageIndexReadInput,
+    requestGeneration: number,
+  ) => {
     const isCancelled = () => cancelled.has(requestId);
-    if (isCancelled()) {
+    const isRetired = () => runtimeSetGeneration !== requestGeneration;
+    if (isCancelled() || isRetired()) {
       reply({ kind: "cancelled", requestId });
       return;
     }
     const exit = await Effect.runPromiseExit(
       Effect.gen(function* () {
         const first = yield* index.isFirstRead();
+        if (isRetired()) return null;
         // A first read can take a minute. Clients show it at once, before the rates and the
         // history search.
         if (first) reply({ kind: "progress", requestId, progress: usagePreparingProgress() });
         const pricing = yield* rates.current();
+        if (isRetired()) return null;
         return yield* index.read({
           input,
           pricing,
           first,
           isCancelled,
+          isRetired,
           onProgress: (progress) => reply({ kind: "progress", requestId, progress }),
         });
       }),
@@ -123,12 +134,13 @@ export const createUsageIndexQueue = ({
       reply({ kind: "error", requestId, message: errorMessage(Cause.squash(exit.cause)) });
       return;
     }
-    // A canceled read commits what it finished, but its caller no longer waits for it.
-    reply(
-      isCancelled()
-        ? { kind: "cancelled", requestId }
-        : { kind: "result", requestId, result: exit.value },
-    );
+    // A canceled or retired read commits what it finished, and never answers with a stale report.
+    if (isCancelled() || isRetired() || exit.value === null) {
+      reply({ kind: "cancelled", requestId });
+      if (isRetired()) catchUp = null;
+      return;
+    }
+    reply({ kind: "result", requestId, result: exit.value });
     const effectiveEnabled = latestEnabledRuntimes ?? input.enabledRuntimes;
     const catchUpInput: UsageIndexReadInput = { ...input, enabledRuntimes: effectiveEnabled };
     catchUp = effectiveEnabled.length > 0 && index.needsCatchUp(catchUpInput) ? catchUpInput : null;
@@ -136,7 +148,13 @@ export const createUsageIndexQueue = ({
 
   return {
     read: (requestId: number, input: UsageIndexReadInput) => {
-      latestEnabledRuntimes = [...input.enabledRuntimes];
+      const next = [...input.enabledRuntimes];
+      if (latestEnabledRuntimes !== null && !sameRuntimeSet(latestEnabledRuntimes, next)) {
+        runtimeSetGeneration++;
+        if (activeRequestId !== null) index.stopParsing();
+      }
+      latestEnabledRuntimes = next;
+      const requestGeneration = runtimeSetGeneration;
       waiting++;
       // A read goes first: the catch-up stops claiming parse jobs.
       if (catchingUp) index.stopParsing();
@@ -144,7 +162,7 @@ export const createUsageIndexQueue = ({
         waiting--;
         activeRequestId = requestId;
         try {
-          await runRead(requestId, input);
+          await runRead(requestId, input, requestGeneration);
         } catch (cause) {
           reply({ kind: "error", requestId, message: errorMessage(cause) });
         } finally {
@@ -162,19 +180,21 @@ export const createUsageIndexQueue = ({
     },
 
     setEnabledRuntimes: (runtimes: readonly RuntimeKind[]) => {
-      latestEnabledRuntimes = [...runtimes];
-      catchUpGeneration++;
+      const next = [...runtimes];
+      if (latestEnabledRuntimes !== null && sameRuntimeSet(latestEnabledRuntimes, next)) return;
+      latestEnabledRuntimes = next;
+      runtimeSetGeneration++;
       if (catchUp !== null) {
-        if (latestEnabledRuntimes.length === 0) catchUp = null;
+        if (next.length === 0) catchUp = null;
         else {
           const nextInput: UsageIndexReadInput = {
             ...catchUp,
-            enabledRuntimes: latestEnabledRuntimes,
+            enabledRuntimes: next,
           };
           catchUp = index.needsCatchUp(nextInput) ? nextInput : null;
         }
       }
-      if (catchingUp) index.stopParsing();
+      if (catchingUp || activeRequestId !== null) index.stopParsing();
       else settle();
     },
   };

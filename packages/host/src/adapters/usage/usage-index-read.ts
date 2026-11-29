@@ -90,6 +90,7 @@ const syncSources = ({
   sinceMs,
   first,
   isCancelled,
+  isRetired = () => false,
   onProgress,
 }: {
   writer: UsageIndexWriter;
@@ -99,6 +100,8 @@ const syncSources = ({
   /** A first read of an empty index. */
   first: boolean;
   isCancelled: () => boolean;
+  /** True when a runtime settings change replaced this read's enabled runtime set. */
+  isRetired?: () => boolean;
   onProgress: UsageProgressListener | null;
 }) =>
   Effect.gen(function* () {
@@ -109,8 +112,9 @@ const syncSources = ({
     const scope: CheckScope = first
       ? { runtimes: input.enabledRuntimes, sinceMs: null }
       : { runtimes: input.runtimes, sinceMs };
-    // Every later read needs the history of a first read, so a first read never stops early.
-    const stopsEarly = first ? () => false : isCancelled;
+    // A caller cancel lets a first read finish indexing for the next selection, but a runtime
+    // settings change always stops discovery and new parse claims.
+    const stopsEarly = () => isRetired() || (!first && isCancelled());
     if (scope.runtimes.length === 0 || stopsEarly()) {
       const discovery: Discovery = {
         sources: [],
@@ -172,7 +176,7 @@ const syncSources = ({
       discovery,
       checkedAtMs,
       scope,
-      stopped: !first && isCancelled(),
+      stopped: stopsEarly(),
     };
     return { synced, progress };
   });
@@ -283,6 +287,7 @@ export const createUsageIndexReader = ({
       pricing,
       first,
       isCancelled,
+      isRetired = () => false,
       onProgress,
     }: {
       input: UsageIndexReadInput;
@@ -290,8 +295,11 @@ export const createUsageIndexReader = ({
       /** A first read of an empty index, from `isFirstRead`. */
       first: boolean;
       isCancelled: () => boolean;
+      /** True when a runtime settings change replaced this read's enabled runtime set. */
+      isRetired?: () => boolean;
       onProgress: UsageProgressListener;
-    }): Effect.Effect<UsageIndexFigures, UsageReadError> => {
+    }): Effect.Effect<UsageIndexFigures | null, UsageReadError> => {
+      if (isRetired()) return Effect.succeed(null);
       const sinceMs = sinceOf(input);
       const reused = input.refresh ? null : checks.reusable({ runtimes: input.runtimes, sinceMs });
       let progress: ReturnType<typeof createUsageProgressTracker> | null = null;
@@ -310,6 +318,7 @@ export const createUsageIndexReader = ({
                   sinceMs,
                   first,
                   isCancelled,
+                  isRetired,
                   onProgress,
                 }).pipe(
                   Effect.map((result) => {
@@ -319,7 +328,9 @@ export const createUsageIndexReader = ({
                   }),
                 ),
           report: (snapshot, synced) =>
-            reportOf({ repositories, snapshot, input, pricing, synced }),
+            isRetired()
+              ? Effect.succeed(null)
+              : reportOf({ repositories, snapshot, input, pricing, synced }),
           onRollup: (fraction) => progress?.rollup(fraction),
           // A check counts only once its sources commit: a failed transaction rolls them back.
         })

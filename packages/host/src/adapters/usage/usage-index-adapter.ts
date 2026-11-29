@@ -129,6 +129,13 @@ export const createUsageIndexAdapter = ({
         request?.reject(
           new HostOperationError({ operation: "usage.index.read", message: reply.message }),
         );
+      else if (reply.kind === "cancelled")
+        request?.reject(
+          new HostOperationError({
+            operation: "usage.index.read",
+            message: "Enabled runtimes changed during the usage read. Select Retry.",
+          }),
+        );
     });
     return { index, parsers };
   };

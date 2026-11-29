@@ -801,4 +801,112 @@ describe("UsagePage", () => {
     expect(runtimeList.getByText("Claude Code")).toBeTruthy();
     expect(runtimeList.queryByText("Codex")).toBeNull();
   });
+
+  test("disables Refresh and skips usage reads while runtime settings are still loading", async () => {
+    const usageReportRead = mock(async () => report());
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot: mock(() => new Promise<never>(() => {})),
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    render(
+      <QueryProvider connection={connection}>
+        <AppRuntimeProvider
+          loadRepoRuntimeCatalog={async () => {
+            throw new Error("Runtime catalog loader not used in usage test.");
+          }}
+          loadRepoRuntimeFileSearch={async () => []}
+        >
+          <TooltipProvider>
+            <UsagePage />
+          </TooltipProvider>
+        </AppRuntimeProvider>
+      </QueryProvider>,
+    );
+
+    const refreshButton = screen.getByRole<HTMLButtonElement>("button", { name: "Refreshing" });
+    expect(refreshButton.disabled).toBe(true);
+    fireEvent.click(refreshButton);
+    await act(async () => {});
+    expect(usageReportRead).not.toHaveBeenCalled();
+  });
+
+  test("handles repeated settings snapshot failures on Retry without unhandled rejections", async () => {
+    let snapshotCalls = 0;
+    const workspaceGetSettingsSnapshot = mock(async () => {
+      snapshotCalls += 1;
+      if (snapshotCalls <= 2) throw new Error("Host settings unavailable.");
+      return createSettingsSnapshotFixture({ agentRuntimes: configuredRuntimes() });
+    });
+    const usageReportRead = mock(async () => report());
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot,
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+    let unhandledCount = 0;
+    const onUnhandledRejection = () => {
+      unhandledCount += 1;
+    };
+    process.on("unhandledRejection", onUnhandledRejection);
+    jest.useFakeTimers();
+
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("Host settings unavailable.")).toBeTruthy();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" }).disabled).toBe(
+        true,
+      );
+      expect(usageReportRead).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Host settings unavailable.")).toBeTruthy();
+      expect(unhandledCount).toBe(0);
+      expect(usageReportRead).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("Processed tokens")).toBeTruthy();
+      expect(usageReportRead).toHaveBeenCalledTimes(1);
+      jest.useRealTimers();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandledCount).toBe(0);
+    } finally {
+      jest.useRealTimers();
+      process.off("unhandledRejection", onUnhandledRejection);
+    }
+  });
 });

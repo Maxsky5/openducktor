@@ -235,11 +235,44 @@ const progressText = (state: UsageProgressState | null): string | null => {
   return `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
+const applyRuntimeSettingsState = ({
+  usage,
+  hasRuntimeSettingsSnapshot,
+  isLoadingRuntimeSettings,
+  runtimeSettingsError,
+  refreshRuntimeSettings,
+}: {
+  usage: UsageReportState;
+  hasRuntimeSettingsSnapshot: boolean;
+  isLoadingRuntimeSettings: boolean;
+  runtimeSettingsError: string | null;
+  refreshRuntimeSettings: () => Promise<void>;
+}) => {
+  const pageUsage: UsageReportState =
+    !hasRuntimeSettingsSnapshot && runtimeSettingsError !== null
+      ? {
+          ...usage,
+          error: new Error(runtimeSettingsError),
+          refetch: () => {
+            void refreshRuntimeSettings().catch(() => undefined);
+          },
+        }
+      : usage;
+  const refreshFetching =
+    pageUsage.fetching || (!hasRuntimeSettingsSnapshot && isLoadingRuntimeSettings);
+  const refreshDisabled =
+    pageUsage.fetching ||
+    !hasRuntimeSettingsSnapshot ||
+    (!pageUsage.report && pageUsage.unavailable);
+  return { pageUsage, refreshFetching, refreshDisabled };
+};
+
 /** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
   const {
     agentRuntimes,
     hasRuntimeSettingsSnapshot,
+    isLoadingRuntimeSettings,
     runtimeSettingsError,
     refreshRuntimeSettings,
   } = useRuntimeAvailabilityContext();
@@ -267,18 +300,14 @@ export function UsagePage(): ReactElement {
     configuredRuntimes,
     hasRuntimeSettingsSnapshot,
   );
-  const settingsFailure =
-    !hasRuntimeSettingsSnapshot && runtimeSettingsError !== null
-      ? new Error(runtimeSettingsError)
-      : null;
-  const pageUsage: UsageReportState = settingsFailure
-    ? {
-        ...usage,
-        error: settingsFailure,
-        refetch: () => void refreshRuntimeSettings(),
-      }
-    : usage;
-  const { report, loadingSelection, fetching } = pageUsage;
+  const { pageUsage, refreshFetching, refreshDisabled } = applyRuntimeSettingsState({
+    usage,
+    hasRuntimeSettingsSnapshot,
+    isLoadingRuntimeSettings,
+    runtimeSettingsError,
+    refreshRuntimeSettings,
+  });
+  const { report, loadingSelection } = pageUsage;
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
     if (kind !== "custom") setRange({ kind });
@@ -311,8 +340,8 @@ export function UsagePage(): ReactElement {
           <RangeTabs rangeKind={rangeKind} onRangeKind={chooseRange} />
           <MetricTabs metric={metric} onMetric={setMetric} />
           <RefreshButton
-            fetching={fetching}
-            disabled={fetching || (!report && pageUsage.unavailable)}
+            fetching={refreshFetching}
+            disabled={refreshDisabled}
             updatedText={updatedText}
             onRefresh={pageUsage.refetch}
           />
