@@ -2,9 +2,7 @@ import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   encodeHostChannelFrame,
   hostChannelMessageSchema,
-  hostChannelRequestIdSchema,
-  hostChannelSubscriptionIdSchema,
-  taskEventCursorSchema,
+  hostChannelMessageOwnerSchema,
   hostEventsOpenedSchema,
   remoteFailureText,
   splitHostChannelFrame,
@@ -20,7 +18,7 @@ import {
   type TaskEventStreamFrame,
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
-import { z, type JSONType } from "zod";
+import type { JSONType } from "zod";
 import { HostUnreachableError } from "./host-unreachable-error";
 import { HostInvokeError } from "./invoke-utils";
 import { RemoteRefusalError, type RemoteSocketConnection } from "./remote/transport";
@@ -112,10 +110,10 @@ export type HostChannelHandlers = {
   notification(frame: NotificationStreamFrame): void;
   remoteAccessState?(state: RemoteAccessState): void;
   /**
-   * The host sent a message or list items that this client does not know, and the client skipped
-   * them. Without this handler, such data fails the channel, because a local host runs this build.
+   * Runs after the client skips a message or list items that it does not know, from a host of a
+   * newer build. Null fails the channel on such data instead, for a host of the same build.
    */
-  newerHostData?(): void;
+  newerHostData: (() => void) | null;
 };
 
 export type HostChannelSessionOptions = {
@@ -162,16 +160,6 @@ type Pending = {
   /** The `result_part` bodies of a large result, in arrival order. */
   parts: Uint8Array[];
 };
-
-/** The routing fields of a newer message that has an owner: a request or a task subscription. */
-const newerMessageHeaderSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema }),
-  z.object({
-    type: z.literal("task_frame"),
-    subscriptionId: hostChannelSubscriptionIdSchema,
-    frame: z.object({ cursor: taskEventCursorSchema }),
-  }),
-]);
 
 /** Joins the parts of a large result and its last part. */
 const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
@@ -233,7 +221,7 @@ export const createHostChannelSession = ({
   };
   /** Skips a message of a newer host. Its request fails, and its task subscription takes a new snapshot. */
   const skipNewerMessage = (raw: JSONType): void => {
-    const header = newerMessageHeaderSchema.safeParse(raw);
+    const header = hostChannelMessageOwnerSchema.safeParse(raw);
     if (!header.success) return;
     const message = header.data;
     if (message.type === "error") {
@@ -335,7 +323,7 @@ export const createHostChannelSession = ({
         });
       if (parsed.status === "newer" || parsed.dropped) {
         const { newerHostData } = handlers;
-        if (!newerHostData)
+        if (newerHostData === null)
           throw new HostChannelProtocolError(
             "The host channel sent data that this app does not know.",
           );

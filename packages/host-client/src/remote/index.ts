@@ -40,6 +40,7 @@ import {
   type OpenedHostChannel,
 } from "../channel";
 import {
+  newerHostError,
   readBytes,
   RemoteConnectionError,
   RemoteRefusalError,
@@ -496,11 +497,7 @@ export const createRemoteHostClient = (
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
         );
         if (discoveredResult.status === "newer")
-          throw remoteError(
-            "invalid_protocol",
-            "The host is newer than this app.",
-            "Update OpenDucktor on this device.",
-          );
+          throw newerHostError("The host is newer than this app.");
         if (discoveredResult.status === "invalid")
           throw remoteError(
             "invalid_protocol",
@@ -671,11 +668,7 @@ export const createRemoteHostClient = (
         if (callerSignal?.aborted && cause === callerSignal.reason) throw cause;
         // The connection is sound, so only this command fails.
         if (cause instanceof HostChannelNewerReplyError)
-          throw remoteError(
-            "invalid_protocol",
-            `The host sent a ${command} error that this app cannot read.`,
-            "Update OpenDucktor on this device.",
-          );
+          throw newerHostError(`The host sent a ${command} error that this app cannot read.`);
         if (cause instanceof HostChannelRequestError) {
           const { error } = cause;
           if (error.kind === "host") throw hostChannelInvokeError(cause);
@@ -702,12 +695,10 @@ export const createRemoteHostClient = (
         if (parsed.dropped) markNewerHostData();
         return parsed.data;
       }
-      if (parsed.status === "newer")
-        throw remoteError(
-          "invalid_protocol",
-          `The host sent a ${command} result with a newer value that this app cannot read.`,
-          "Update OpenDucktor on this device.",
-        );
+      if (parsed.status === "newer") {
+        markNewerHostData();
+        throw newerHostError(`The host sent a ${command} result that this app cannot read.`);
+      }
       throw remoteError(
         "invalid_protocol",
         `The host sent a ${command} result that this app cannot read.`,

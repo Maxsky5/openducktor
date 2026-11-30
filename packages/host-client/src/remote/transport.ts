@@ -48,6 +48,9 @@ export const remoteError = (
   message: string,
   nextAction: string,
 ): RemoteConnectionError => new RemoteConnectionError({ code, message, nextAction });
+/** Host data of a newer build that this app cannot read. Only an app update helps. */
+export const newerHostError = (message: string): RemoteConnectionError =>
+  remoteError("invalid_protocol", message, "Update OpenDucktor on this device.");
 async function* abortableBody(
   body: AsyncIterable<Uint8Array>,
   signal: AbortSignal,

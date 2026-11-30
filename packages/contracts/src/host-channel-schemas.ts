@@ -30,8 +30,8 @@ export const HOST_CHANNEL_MAX_CLIENT_MESSAGE_BYTES = 64 * 1024 * 1024;
  */
 export const HOST_CHANNEL_RESULT_PART_BYTES = 256 * 1024;
 
-export const hostChannelRequestIdSchema = z.number().int().nonnegative();
-export const hostChannelSubscriptionIdSchema = z.uuid();
+const hostChannelRequestIdSchema = z.number().int().nonnegative();
+const hostChannelSubscriptionIdSchema = z.uuid();
 
 /** The position of a client in the host event replay. It is valid only for one host process. */
 export const hostEventCursorSchema = z.strictObject({
@@ -177,6 +177,19 @@ export const hostChannelMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("heartbeat") }),
 ]);
 export type HostChannelMessage = z.infer<typeof hostChannelMessageSchema>;
+
+/**
+ * The owner of a host message: a request or a task subscription. A client reads it from a message
+ * that it cannot read whole, so the owner can recover.
+ */
+export const hostChannelMessageOwnerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema }),
+  z.object({
+    type: z.literal("task_frame"),
+    subscriptionId: hostChannelSubscriptionIdSchema,
+    frame: z.object({ cursor: taskEventCursorSchema }),
+  }),
+]);
 
 const LINE_FEED = 0x0a;
 const encoder = new TextEncoder();

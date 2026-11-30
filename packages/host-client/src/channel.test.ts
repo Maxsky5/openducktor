@@ -36,7 +36,7 @@ const setup = (handlers: Partial<HostChannelHandlers> = {}) => {
   const session = createHostChannelSession({
     send: (frame) =>
       sent.push(hostChannelClientMessageSchema.parse(JSON.parse(new TextDecoder().decode(frame)))),
-    handlers: { hostEvent: () => {}, notification: () => {}, ...handlers },
+    handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null, ...handlers },
     onHandlerError: (cause) => handlerErrors.push(cause),
   });
   const receive = (header: HostChannelMessage, body?: string | Uint8Array) =>
@@ -177,7 +177,7 @@ describe("createHostChannelSession", () => {
       send: () => {
         throw failure;
       },
-      handlers: { hostEvent: () => {}, notification: () => {} },
+      handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null },
       onHandlerError: () => {},
     });
     expect((await settled(session.request({ method: "remote_access.observe" }))).cause).toBe(
@@ -350,7 +350,11 @@ describe("openHostChannel", () => {
       }),
       signal: lifetime.signal,
       cursors,
-      handlers: { hostEvent: (event) => hostEvents.push(event.id), notification: () => {} },
+      handlers: {
+        hostEvent: (event) => hostEvents.push(event.id),
+        notification: () => {},
+        newerHostData: null,
+      },
       onHandlerError: () => {},
       onLost: () => {},
     });

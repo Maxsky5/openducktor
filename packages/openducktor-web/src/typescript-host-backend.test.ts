@@ -383,7 +383,7 @@ const checkCookieChannelStreams = async (url: string, origin: string, cookie: st
   );
   const session = createHostChannelSession({
     send: (frame) => socket.send(frame),
-    handlers: { hostEvent: () => {}, notification: () => {} },
+    handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null },
     onHandlerError: (cause) => {
       throw cause;
     },

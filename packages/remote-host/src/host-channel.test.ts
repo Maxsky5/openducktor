@@ -468,7 +468,7 @@ test("a client session joins a large result in parts over a real socket", async 
   const types: string[] = [];
   const session = createHostChannelSession({
     send: (frame) => socket.send(frame),
-    handlers: { hostEvent: () => {}, notification: () => {} },
+    handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null },
     onHandlerError: (cause) => host.failures.push(cause),
   });
   socket.on("message", (data: Buffer) => {

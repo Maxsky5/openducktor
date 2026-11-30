@@ -40,5 +40,5 @@ A command result fails with `invalid_protocol` when it has an unknown value outs
 A union without a discriminator takes the branch that drops the fewest unknown fields.
 After a skipped event, message, or list item, the remote connection state has `newerHostData: true` until the host process changes.
 The mobile app then shows a notice to update the app. The user can hide it.
-The local channel of the desktop app passes no `newerHostData` handler, so data that it does not know fails the channel. Its host runs the same build.
+The local channel of the desktop app sets `newerHostData` to `null`, so data that it does not know fails the channel. Its host runs the same build.
 The host still checks client input with the strict contract schemas.
