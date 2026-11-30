@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { Dialog } from "./dialog";
 import { useDialogPresence } from "./dialog-presence";
 import { mountFileTypeIconSpriteForLinks } from "./file-type-icons";
-import { mayHaveCodeFence, useCodeHighlighter } from "./markdown-code";
+import { codeHighlighter, mayHaveCodeFence } from "./markdown-code";
 import {
   createDiagramRenderer,
   DIAGRAM_ATTRIBUTE,
@@ -133,7 +133,7 @@ export const MarkdownView = memo(function MarkdownView({
   const showsDiagrams = !lightweight && mayHaveDiagram(markdown);
   const diagrams = useDiagramRenderer(showsDiagrams);
   const showsCode = mayHaveCodeFence(markdown);
-  const highlighter = useCodeHighlighter(showsCode);
+  const highlighter = codeHighlighter.useModule(showsCode);
   const codeFailure = showsCode && highlighter.status === "failed" ? highlighter.message : null;
   const [preview, setPreview] = useState<DiagramPreview | null>(null);
   const previewMounted = useDialogPresence(preview?.open ?? false);

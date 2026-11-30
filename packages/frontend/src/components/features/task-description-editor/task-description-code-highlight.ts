@@ -9,9 +9,6 @@ import { Decoration, type DecorationAttrs, DecorationSet } from "@tiptap/pm/view
 import { z } from "zod";
 import { type CodeHighlighter, codeHighlighter } from "@/components/ui/markdown-code";
 
-/** A colored part of a code block. The offsets start at the first character of the code. */
-type StyledRange = { from: number; to: number; attrs: DecorationAttrs };
-
 const codeHighlightKey = new PluginKey<DecorationSet>("taskDescriptionCodeHighlight");
 
 const LANGUAGE = z.string().min(1);
@@ -36,51 +33,20 @@ const styleAttrs = (htmlStyle: Record<string, string>): DecorationAttrs => {
   return attrs;
 };
 
-/** ProseMirror nodes do not change, so an edit tokenizes only the code block that it changes. */
-const rangesOfNode = new WeakMap<ProseMirrorNode, StyledRange[]>();
-
-const styledRanges = (node: ProseMirrorNode, highlighter: CodeHighlighter): StyledRange[] => {
-  const cached = rangesOfNode.get(node);
-  if (cached) return cached;
-  const language = codeBlockLanguage(node);
-  const lines = language === null ? null : highlighter.tokenize(node.textContent, language);
-  const ranges =
-    lines === null
-      ? []
-      : lines.flat().flatMap((token) =>
-          token.htmlStyle
-            ? [
-                {
-                  from: token.offset,
-                  to: token.offset + token.content.length,
-                  attrs: styleAttrs(token.htmlStyle),
-                },
-              ]
-            : [],
-        );
-  rangesOfNode.set(node, ranges);
-  return ranges;
-};
-
+/** The colors of one code block. A block without a known language gets none. */
 const blockDecorations = (
   node: ProseMirrorNode,
   position: number,
   highlighter: CodeHighlighter,
-): Decoration[] =>
-  styledRanges(node, highlighter).map((range) =>
-    Decoration.inline(position + 1 + range.from, position + 1 + range.to, range.attrs),
-  );
-
-const forEachCodeBlock = (
-  doc: ProseMirrorNode,
-  from: number,
-  to: number,
-  visit: (node: ProseMirrorNode, position: number) => void,
-): void => {
-  doc.nodesBetween(from, to, (node, position) => {
-    if (node.type.name !== "codeBlock") return !node.isTextblock;
-    visit(node, position);
-    return false;
+): Decoration[] => {
+  const language = codeBlockLanguage(node);
+  const lines = language === null ? null : highlighter.tokenize(node.textContent, language);
+  if (lines === null) return [];
+  const start = position + 1;
+  return lines.flat().flatMap((token) => {
+    if (!token.htmlStyle) return [];
+    const from = start + token.offset;
+    return [Decoration.inline(from, from + token.content.length, styleAttrs(token.htmlStyle))];
   });
 };
 
@@ -88,28 +54,45 @@ const allDecorations = (doc: ProseMirrorNode): DecorationSet => {
   const highlighter = codeHighlighter.getState();
   if (highlighter.status !== "ready") return DecorationSet.empty;
   const decorations: Decoration[] = [];
-  forEachCodeBlock(doc, 0, doc.content.size, (node, position) => {
+  doc.descendants((node, position) => {
+    if (node.type.name !== "codeBlock") return !node.isTextblock;
     decorations.push(...blockDecorations(node, position, highlighter.value));
+    return false;
   });
   return DecorationSet.create(doc, decorations);
 };
 
-/** Maps the decorations through an edit, and colors again only the code blocks that it changed. */
-const editedDecorations = (transaction: Transaction, decorations: DecorationSet): DecorationSet => {
-  const highlighter = codeHighlighter.getState();
-  if (highlighter.status !== "ready") return decorations;
-  const { doc, mapping } = transaction;
-  let next = decorations.map(mapping, doc);
+/** The text blocks that an edit changed, by their position after the edit. */
+const editedTextblocks = ({ doc, mapping }: Transaction): Map<number, ProseMirrorNode> => {
+  const blocks = new Map<number, ProseMirrorNode>();
   mapping.maps.forEach((stepMap, index) => {
     const later = mapping.slice(index + 1);
     stepMap.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-      forEachCodeBlock(doc, later.map(newStart, -1), later.map(newEnd, 1), (node, position) => {
-        next = next
-          .remove(next.find(position, position + node.nodeSize))
-          .add(doc, blockDecorations(node, position, highlighter.value));
+      doc.nodesBetween(later.map(newStart, -1), later.map(newEnd, 1), (node, position) => {
+        if (!node.isTextblock) return true;
+        blocks.set(position, node);
+        return false;
       });
     });
   });
+  return blocks;
+};
+
+/**
+ * Maps the colors through an edit. Each text block that the edit changed loses its old colors,
+ * also a code block that became a paragraph. Each changed code block gets new colors.
+ */
+const editedDecorations = (transaction: Transaction, decorations: DecorationSet): DecorationSet => {
+  const highlighter = codeHighlighter.getState();
+  if (highlighter.status !== "ready") return decorations;
+  const { doc } = transaction;
+  let next = decorations.map(transaction.mapping, doc);
+  for (const [position, node] of editedTextblocks(transaction)) {
+    next = next.remove(next.find(position, position + node.nodeSize));
+    if (node.type.name === "codeBlock") {
+      next = next.add(doc, blockDecorations(node, position, highlighter.value));
+    }
+  }
   return next;
 };
 

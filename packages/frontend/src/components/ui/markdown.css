@@ -1,10 +1,8 @@
 @import "@openducktor/theme/diagrams.css";
 
 /*
- * The Markdown look of the app. `@pierre/words` renders the views, and Tiptap renders the visual
- * editor. The prose classes of `markdown-variants.ts` style the text of both. These rules style the
- * parts that the prose classes do not: code frames, diagrams, task items, and links. The last
- * section gives the editor markup the look of the view markup.
+ * Markdown that `@pierre/words` renders. The prose classes of each view variant style the text.
+ * These rules style the parts that Words adds: code frames, diagrams, task items, and links.
  */
 
 .markdown-body a {
@@ -92,8 +90,7 @@
   border-bottom-color: var(--border);
 }
 
-/* The visual editor puts the header row in the table body. */
-.markdown-body :is(thead, tr:has(> th)) {
+.markdown-body thead {
   border-bottom-color: var(--input);
 }
 
@@ -283,54 +280,4 @@
   border-top: 1px solid var(--border);
   padding-top: 0.5rem;
   font-size: 0.875em;
-}
-
-/*
- * The visual editor uses the classes of the document view. These rules give the Tiptap markup the
- * look of the Words markup. Tiptap puts a paragraph in each list item and table cell, and it writes
- * a task item as a checkbox label and a content block.
- */
-.markdown-body.ProseMirror :is(li, li > div, th, td) > p {
-  margin-block: 0;
-}
-
-.markdown-body.ProseMirror :is(li, li > div) > p + p {
-  margin-top: 0.5rem;
-}
-
-/* The header cells copy the padding of the `thead th` rule of the `prose` class. */
-.markdown-body.ProseMirror tbody th {
-  padding: 0 0.5714em 0.5714em;
-}
-
-.markdown-body.ProseMirror tbody th:first-child {
-  padding-inline-start: 0;
-}
-
-.markdown-body.ProseMirror tbody th:last-child {
-  padding-inline-end: 0;
-}
-
-/* The checkbox sits on the first line, as the inline checkbox of the view. Later lines and nested
-   lists start at the left edge of the item. */
-.markdown-body.ProseMirror label[data-markdown-task] {
-  float: inline-start;
-  display: flex;
-  height: 1lh;
-  align-items: center;
-  margin-inline-end: 0.5rem;
-}
-
-.markdown-body.ProseMirror[contenteditable="true"] label[data-markdown-task] > input {
-  cursor: pointer;
-}
-
-/* A native checkbox cannot hold the check icon of the view, so a mask draws it. */
-.markdown-body.ProseMirror label[data-markdown-task] > input:checked::before {
-  width: 0.875rem;
-  height: 0.875rem;
-  background: currentColor;
-  content: "";
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
 }

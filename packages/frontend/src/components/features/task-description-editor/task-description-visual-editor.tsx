@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
+import "./task-description-visual-editor.css";
 import type { TaskAssetRenderContext, TaskAssetStageResult } from "@openducktor/contracts";
 import type { Editor } from "@tiptap/core";
-import { CodeBlock } from "@tiptap/extension-code-block";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from "@tiptap/react";
 import { ImagePlus } from "lucide-react";
@@ -36,19 +36,9 @@ import {
   TaskDescriptionMathDialog,
   type TaskDescriptionMathEdit,
 } from "./task-description-math-dialog";
-import { TaskDescriptionCodeBlockNode } from "./task-description-code-block-node";
-import { createCodeHighlightPlugin } from "./task-description-code-highlight";
+import { VisualCodeBlock } from "./task-description-code-block";
 import { VisualTaskItem } from "./task-description-task-item";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
-
-const VisualCodeBlock = CodeBlock.extend({
-  addNodeView() {
-    return ReactNodeViewRenderer(TaskDescriptionCodeBlockNode);
-  },
-  addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), createCodeHighlightPlugin()];
-  },
-});
 
 const VisualImage = TaskDescriptionImage.extend({
   addNodeView() {

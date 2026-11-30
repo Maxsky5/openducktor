@@ -1,4 +1,4 @@
-import { TASK_CHECKBOX_CLASS_NAME } from "@/components/ui/markdown-html";
+import { TASK_CHECKBOX_CLASS_NAME } from "@/components/ui/markdown-variants";
 import { TaskDescriptionTaskItem } from "./task-description-markdown-extensions";
 
 const TIPTAP_MISMATCH =
@@ -6,7 +6,8 @@ const TIPTAP_MISMATCH =
 
 /**
  * A task item of the visual editor with the checkbox of the Markdown view. The label gets the
- * `data-markdown-task` marker of the view, so the task list rules of `markdown.css` apply.
+ * `data-markdown-task` marker of the view, so the task list rules of `markdown.css` apply. Tiptap
+ * keeps the native `checked` state, so the checked look reads `:checked`.
  */
 export const VisualTaskItem = TaskDescriptionTaskItem.extend({
   addNodeView() {
@@ -18,21 +19,8 @@ export const VisualTaskItem = TaskDescriptionTaskItem.extend({
       const checkbox = label?.querySelector("input");
       if (!(label instanceof HTMLLabelElement) || !checkbox) throw new Error(TIPTAP_MISMATCH);
       label.dataset.markdownTask = "";
-      checkbox.className = `${TASK_CHECKBOX_CLASS_NAME} grid appearance-none place-content-center`;
-      const showState = (): void => {
-        checkbox.dataset.state = checkbox.checked ? "checked" : "unchecked";
-      };
-      showState();
-      const update = view.update?.bind(view);
-      if (!update) throw new Error(TIPTAP_MISMATCH);
-      return {
-        ...view,
-        update: (...args: Parameters<typeof update>) => {
-          const updated = update(...args);
-          showState();
-          return updated;
-        },
-      };
+      checkbox.className = `${TASK_CHECKBOX_CLASS_NAME} grid appearance-none place-content-center checked:border-primary checked:bg-primary checked:text-primary-foreground`;
+      return view;
     };
   },
 });

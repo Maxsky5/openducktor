@@ -5,8 +5,11 @@
 import type { Components, IslandData } from "@pierre/words/react";
 import { escapeHtml } from "@pierre/words/html";
 import { z } from "zod";
-import { CHECKBOX_CLASS_NAME } from "./checkbox";
-import { CODE_HIGHLIGHT_FAILURE_CLASS_NAME, codeHighlightFailureText } from "./markdown-code";
+import {
+  CODE_HIGHLIGHT_FAILURE_CLASS_NAME,
+  codeHighlightFailureText,
+  TASK_CHECKBOX_CLASS_NAME,
+} from "./markdown-variants";
 
 /** A link that the app opens itself, such as a file of the worktree in a chat reply. */
 export type MarkdownLocalLinks = {
@@ -139,9 +142,6 @@ const imageLabelHtml = (html: string): string => {
     `${IMAGE_ICON}<span class="min-w-0 truncate">${escapeHtml(label)}</span></span>`
   );
 };
-
-/** The checkbox of a GFM task item, in the view and in the visual editor. */
-export const TASK_CHECKBOX_CLASS_NAME = `${CHECKBOX_CLASS_NAME} border-muted-foreground/60`;
 
 const CHECK_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check size-3.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';

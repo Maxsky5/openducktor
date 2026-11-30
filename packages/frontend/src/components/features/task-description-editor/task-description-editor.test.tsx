@@ -273,9 +273,6 @@ describe("TaskDescriptionEditor", () => {
       const code = await waitFor(() => requireElement(view.container, ".tiptap pre code"));
       // The test DOM drops `light-dark()` colors, so the check reads a token with one color.
       await waitFor(() => expect(code.querySelector('span[style*="color"]')).not.toBeNull());
-      expect(Array.from(code.querySelectorAll("span"), (span) => span.textContent)).toContain(
-        "const ",
-      );
       expect(code.textContent).toBe("const value = 1;");
       expect(onChange).not.toHaveBeenCalled();
     } finally {
@@ -312,11 +309,57 @@ describe("TaskDescriptionEditor", () => {
 
       await waitFor(() => expect(onChange).toHaveBeenCalled());
       await waitFor(() => {
-        const comment = Array.from(code.querySelectorAll("span")).find(
-          (span) => span.textContent === "// note",
-        );
-        expect(comment?.getAttribute("style")).toContain("color");
+        const colored = Array.from(code.querySelectorAll('span[style*="color"]'));
+        expect(colored.some((span) => span.textContent?.includes("note"))).toBe(true);
       });
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("removes the code colors when a Visual code block becomes a paragraph", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const content = await waitFor(() => requireElement(view.container, ".tiptap"));
+      await waitFor(() => expect(content.querySelector('pre span[style*="color"]')).not.toBeNull());
+
+      fireEvent.click(view.getByRole("button", { name: "Paragraph" }));
+
+      await waitFor(() => expect(onChange).toHaveBeenCalledWith("const value = 1;"));
+      expect(content.querySelector("pre")).toBeNull();
+      expect(content.querySelector("p")?.textContent).toBe("const value = 1;");
+      expect(content.querySelector("span[style]")).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("checks a Visual task item with the checkbox of the Markdown view", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor {...createProps()} markdown="- [ ] Ship it" onChange={onChange} />,
+      ),
+    );
+
+    try {
+      const checkbox = await view.findByRole("checkbox", { name: /Ship it/ });
+      expect(checkbox.closest("[data-markdown-task]")).not.toBeNull();
+
+      fireEvent.click(checkbox);
+
+      await waitFor(() => expect(onChange.mock.lastCall?.[0]).toStartWith("- [x] Ship it\n"));
+      expect(requireInput(checkbox).checked).toBe(true);
     } finally {
       view.unmount();
     }

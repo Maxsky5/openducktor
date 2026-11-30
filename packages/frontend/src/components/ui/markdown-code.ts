@@ -5,7 +5,7 @@
  */
 import type { ThemedToken } from "@pierre/highlights";
 import type { CodeHighlighterPlugin } from "@pierre/words/html";
-import { createLazyModule, type LazyModuleState } from "./markdown-lazy-module";
+import { createLazyModule } from "./markdown-lazy-module";
 
 export type CodeHighlighter = {
   /** The highlighter of the Markdown views. */
@@ -14,7 +14,10 @@ export type CodeHighlighter = {
   tokenize(code: string, language: string): ThemedToken[][] | null;
 };
 
-/** The code highlighter. Code outside React reads it with `getState` and `subscribe`. */
+/**
+ * The code highlighter. `useModule(needed)` reads it in React and starts the load when `needed` is
+ * true. Code outside React reads it with `getState` and `subscribe`.
+ */
 export const codeHighlighter = createLazyModule(async (): Promise<CodeHighlighter> => {
   const [
     { codeToTokens, isSupportedLanguage },
@@ -37,17 +40,6 @@ export const codeHighlighter = createLazyModule(async (): Promise<CodeHighlighte
         : null,
   };
 });
-
-/** The code highlighter. It starts to load when `needed` is true. */
-export const useCodeHighlighter = (needed: boolean): LazyModuleState<CodeHighlighter> =>
-  codeHighlighter.useModule(needed);
-
-/** The note below a code block when the highlighter did not load. */
-export const CODE_HIGHLIGHT_FAILURE_CLASS_NAME =
-  "m-0 border-t border-border px-3.5 py-2 text-[11px] text-muted-foreground";
-
-export const codeHighlightFailureText = (message: string): string =>
-  `Syntax highlighting unavailable: ${message}`;
 
 /** True when the text can hold a fenced code block. */
 export const mayHaveCodeFence = (markdown: string): boolean =>
