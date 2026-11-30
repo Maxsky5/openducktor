@@ -139,5 +139,10 @@ export const createUsageProgressTracker = (
       summarized = fraction;
       send();
     },
+    /** Cancels any pending trailing progress emit when a read finishes or retires. */
+    stop: () => {
+      if (trailing) clearTimeout(trailing);
+      trailing = null;
+    },
   };
 };

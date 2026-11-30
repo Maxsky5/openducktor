@@ -32,10 +32,12 @@ type TaskSessions = Pick<
  * usage limit. Settings, task, and live hooks exist before the services, so they bind late.
  */
 export const createNodeSessionAutomation = (
-  onBackgroundFailure: AutopilotServiceDependencies["onBackgroundFailure"],
+  ports: { git: Pick<GitPort, "canonicalizePath"> },
+  callbacks: { onBackgroundFailure: AutopilotServiceDependencies["onBackgroundFailure"] },
   lifecycleLogger: HostLifecycleLogger,
-  git: Pick<GitPort, "canonicalizePath">,
 ) => {
+  const { git } = ports;
+  const { onBackgroundFailure } = callbacks;
   let autopilot: AutopilotService | undefined;
   let autoResume: UsageLimitAutoResumeService | undefined;
   return {

@@ -8,8 +8,11 @@ import {
   reportRuntimes,
   shownValue,
   USAGE_RUNTIME_LABELS,
+  USAGE_RUNTIMES,
   type UsageMetric,
 } from "./usage-format";
+
+const disjunctionList = new Intl.ListFormat("en-US", { style: "long", type: "disjunction" });
 
 /** True when the report has sessions, tokens, or requests without token counts. */
 export const hasActivity = (report: UsageReport): boolean =>
@@ -18,8 +21,13 @@ export const hasActivity = (report: UsageReport): boolean =>
 /** The message of a report without activity. */
 type EmptyState = { title: string; text: string };
 
-/** Why a report shows no activity: no history, history that could not be read, or a quiet range. */
+/** Why a report shows no activity: no enabled runtimes, no history, unreadable history, or a quiet range. */
 export const emptyStateOf = (report: UsageReport): EmptyState => {
+  if (report.coverage.length === 0)
+    return {
+      title: "No runtimes enabled",
+      text: "Enable and configure at least one agent runtime in Settings to view usage.",
+    };
   if (report.coverage.some((entry) => entry.state === "partial"))
     return {
       title: "No readable activity in this range",
@@ -27,15 +35,17 @@ export const emptyStateOf = (report: UsageReport): EmptyState => {
     };
   if (report.coverage.every((entry) => entry.state === "no_history")) {
     const [only] = report.coverage;
-    // A runtime filter returns the coverage of that runtime only.
     if (only && report.coverage.length === 1)
       return {
         title: `No ${USAGE_RUNTIME_LABELS[only.runtime]} history on this host`,
-        text: `This host has no recorded ${USAGE_RUNTIME_LABELS[only.runtime]} sessions. Select another runtime.`,
+        text: `This host has no recorded ${USAGE_RUNTIME_LABELS[only.runtime]} sessions.`,
       };
+    const labels = USAGE_RUNTIMES.filter((runtime) =>
+      report.coverage.some((entry) => entry.runtime === runtime),
+    ).map((runtime) => USAGE_RUNTIME_LABELS[runtime]);
     return {
       title: "No runtime history on this host",
-      text: "This host has no recorded Claude Code, Codex, or OpenCode sessions.",
+      text: `This host has no recorded ${disjunctionList.format(labels)} sessions.`,
     };
   }
   return { title: "No activity in this range", text: "Select another date range or runtime." };

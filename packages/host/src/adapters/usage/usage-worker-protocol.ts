@@ -9,13 +9,21 @@ import type { UsageLocations } from "./usage-locations";
 export type UsageIndexReadInput = UsageReadInput & { locations: UsageLocations };
 
 export type UsageIndexRequest =
-  | { kind: "init"; indexPath: string; ratesUrl: string; parserPorts: MessagePort[] }
+  | {
+      kind: "init";
+      indexPath: string;
+      ratesUrl: string;
+      parserPorts: MessagePort[];
+      enabledRuntimes?: readonly RuntimeKind[] | null;
+    }
   | { kind: "read"; requestId: number; input: UsageIndexReadInput }
-  | { kind: "cancel"; requestId: number };
+  | { kind: "cancel"; requestId: number }
+  | { kind: "set_enabled_runtimes"; runtimes: readonly RuntimeKind[] };
 
 export type UsageIndexReply =
   | { kind: "result"; requestId: number; result: UsageIndexFigures }
   | { kind: "cancelled"; requestId: number }
+  | { kind: "retired"; requestId: number }
   | { kind: "error"; requestId: number; message: string }
   | { kind: "progress"; requestId: number; progress: UsageIndexProgress }
   /** No read waits and no background work runs, so the threads can stop. */

@@ -1,120 +1,18 @@
-import { describe, expect, jest, mock, test } from "bun:test";
-import {
-  type UsageFigure,
-  type UsageReport,
-  type UsageReportReadInput,
-  usageReportSchema,
-} from "@openducktor/contracts";
-import type { UsageProgressListener } from "@openducktor/frontend-core/connection/host-connection";
-import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { describe, expect, jest, test } from "bun:test";
+import type { UsageReport } from "@openducktor/contracts";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryProvider } from "@/test-utils/query-provider";
-import { UsagePage } from "./usage-page";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { SKELETON_MIN_MS } from "./use-skeleton-hold";
-
-const figure = (overrides: Partial<UsageFigure> = {}): UsageFigure => ({
-  tokens: {
-    input: 1_000,
-    cacheRead: 2_000_000,
-    cacheWrite: 500,
-    output: 3_500,
-    processed: 2_005_000,
-  },
-  unmeasured: 0,
-  sessions: 4,
-  complete: true,
-  cost: { usd: 12.5, state: "partial", unpricedTokens: 501_250 },
-  ...overrides,
-});
-
-const report = (overrides: Partial<UsageReport> = {}): UsageReport =>
-  usageReportSchema.parse({
-    timeZone: "Europe/Paris",
-    range: { start: "2026-11-20", end: "2026-11-21" },
-    granularity: "day",
-    resultAt: "2026-11-21T10:00:00.000Z",
-    pricing: { source: "models.dev", updatedAt: "2026-11-21T08:00:00.000Z", issue: null },
-    totals: figure(),
-    periods: [
-      {
-        start: "2026-11-20",
-        end: "2026-11-20",
-        runtimes: [{ runtime: "claude", figure: figure() }],
-      },
-      {
-        start: "2026-11-21",
-        end: "2026-11-21",
-        runtimes: [{ runtime: "claude", figure: figure() }],
-      },
-    ],
-    byRuntime: [{ runtime: "claude", figure: figure() }],
-    byModel: [{ id: "m1", provider: "anthropic", model: "claude-opus-5-5", figure: figure() }],
-    byProject: [{ id: "p1", label: "openducktor", figure: figure() }],
-    coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-    ...overrides,
-  });
-
-const emptyFigure = (): UsageFigure =>
-  figure({
-    tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, processed: 0 },
-    sessions: 0,
-    cost: { usd: 0, state: "none", unpricedTokens: 0 },
-  });
-
-/** Holds the progress listener of the page, so a test can send progress events. */
-type ProgressChannel = { listener: UsageProgressListener | null };
-
-const renderPage = (
-  usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>,
-  progress: ProgressChannel = { listener: null },
-) => {
-  const read = mock(usageReportRead);
-  const host = createTestHostConnection({
-    client: { usageReportRead: read },
-    subscribeUsageProgress: async (listener) => {
-      progress.listener = listener;
-      return () => {
-        progress.listener = null;
-      };
-    },
-  });
-  const connection = createTestClientConnection({ host });
-  render(
-    <QueryProvider connection={connection}>
-      <TooltipProvider>
-        <UsagePage />
-      </TooltipProvider>
-    </QueryProvider>,
-  );
-  return read;
-};
-
-const advanceClock = (ms: number) => act(() => jest.advanceTimersByTime(ms));
-
-const flushQueryResult = async () => {
-  await act(async () => {});
-  // TanStack Query notifies its React subscribers on the next timer tick.
-  advanceClock(1);
-};
-
-const renderAfterInitialRead = async (
-  usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>,
-) => {
-  jest.useFakeTimers();
-  try {
-    const read = renderPage(usageReportRead);
-    await flushQueryResult();
-    advanceClock(SKELETON_MIN_MS);
-    return read;
-  } finally {
-    jest.useRealTimers();
-  }
-};
+import {
+  advanceClock,
+  emptyFigure,
+  figure,
+  flushQueryResult,
+  type ProgressChannel,
+  renderAfterInitialRead,
+  renderPage,
+  report,
+} from "./usage-page.test-support";
 
 const NO_COUNTS = "These requests have no token counts.";
 const UNCONFIRMED = "Some history could not be read, so a zero is not confirmed.";

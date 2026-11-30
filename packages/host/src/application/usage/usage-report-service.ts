@@ -1,27 +1,35 @@
 import {
-  knownRuntimeKindValues,
+  configuredEnabledRuntimeKinds,
   type UsageReport,
   type UsageReportReadInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsageCalendar, usageReadRange } from "../../domain/usage/usage-calendar";
-import { usageReport } from "../../domain/usage/usage-report";
+import {
+  emptyUsageReport,
+  USAGE_RUNTIME_NAMES,
+  usageReport,
+} from "../../domain/usage/usage-report";
 import {
   type UsageWorkspaceFolders,
   usageWorkspaceFolders,
   workspacesWithSharedWorktrees,
 } from "../../domain/usage/usage-workspace-folders";
-import type { HostOperationErrorAggregate } from "../../effect/host-errors";
+import { type HostOperationErrorAggregate, HostValidationError } from "../../effect/host-errors";
 import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
 import type { SettingsConfigError, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskOwnershipReader, TaskStoreError } from "../../ports/task-repository-ports";
-import type { UsageIndexPort } from "../../ports/usage-index-port";
+import type { UsageIndexPort, UsageIndexReadScope } from "../../ports/usage-index-port";
 
 export type UsageReportServiceDependencies = {
   index: UsageIndexPort;
   settingsConfig: Pick<
     SettingsConfigPort,
-    "readWorkspaceCatalogSnapshot" | "defaultWorktreeBasePath" | "resolveConfiguredPath" | "join"
+    | "readGlobalConfig"
+    | "readWorkspaceCatalogSnapshot"
+    | "defaultWorktreeBasePath"
+    | "resolveConfiguredPath"
+    | "join"
   >;
   /** The tasks of workspaces in any state. They own their worktrees in a shared folder. */
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
@@ -55,27 +63,58 @@ const workspaceFoldersOf = ({
   });
 
 /** Builds the usage report of one selection from the usage index. */
-export const createUsageReportService = (dependencies: UsageReportServiceDependencies) => ({
-  read: (
-    input: UsageReportReadInput,
-  ): Effect.Effect<
-    UsageReport,
-    HostOperationErrorAggregate | SettingsConfigError | TaskStoreError
-  > =>
+export const createUsageReportService = (dependencies: UsageReportServiceDependencies) => {
+  const resolveSelection = (input: UsageReportReadInput, scope: UsageIndexReadScope) =>
     Effect.gen(function* () {
-      const timeZone = dependencies.timeZone();
-      const today = createUsageCalendar(timeZone).dateOf(dependencies.now());
-      const runtimes = input.runtime ? [input.runtime] : [...knownRuntimeKindValues];
-      // The check and the figures come from one worker read on one snapshot of the index.
-      const figures = yield* dependencies.index.read({
-        timeZone,
-        runtimes,
-        range: usageReadRange(input.range, today),
-        refresh: input.refresh ?? false,
-        ...(yield* workspaceFoldersOf(dependencies)),
-      });
-      return usageReport({ timeZone, runtimes, figures });
-    }),
-});
+      const globalConfig = yield* dependencies.settingsConfig.readGlobalConfig();
+      const enabledRuntimes = configuredEnabledRuntimeKinds(globalConfig.agentRuntimes);
+      yield* scope.syncEnabledRuntimes(enabledRuntimes);
+      if (input.runtime !== null && !enabledRuntimes.includes(input.runtime)) {
+        return yield* new HostValidationError({
+          field: "runtime",
+          message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
+        });
+      }
+      const runtimes = input.runtime ? [input.runtime] : enabledRuntimes;
+      if (runtimes.length === 0) return null;
+      return { enabledRuntimes, runtimes };
+    });
+
+  return {
+    read: (
+      input: UsageReportReadInput,
+    ): Effect.Effect<
+      UsageReport,
+      HostOperationErrorAggregate | SettingsConfigError | TaskStoreError
+    > =>
+      Effect.gen(function* () {
+        const timeZone = dependencies.timeZone();
+        const nowMs = dependencies.now();
+        const today = createUsageCalendar(timeZone).dateOf(nowMs);
+        const readRange = usageReadRange(input.range, today);
+        const scope = dependencies.index.beginReadScope();
+        if ((yield* resolveSelection(input, scope)) === null) {
+          return emptyUsageReport({ timeZone, readRange, nowMs });
+        }
+        const folders = yield* workspaceFoldersOf(dependencies);
+        // Re-read global settings after awaiting workspace folders so a concurrent settings save
+        // cannot be overwritten by an older selection.
+        const current = yield* resolveSelection(input, scope);
+        if (current === null) {
+          return emptyUsageReport({ timeZone, readRange, nowMs });
+        }
+        // The check and the figures come from one worker read on one snapshot of the index.
+        const figures = yield* scope.read({
+          timeZone,
+          runtimes: current.runtimes,
+          enabledRuntimes: current.enabledRuntimes,
+          range: readRange,
+          refresh: input.refresh ?? false,
+          ...folders,
+        });
+        return usageReport({ timeZone, runtimes: current.runtimes, figures });
+      }),
+  };
+};
 
 export type UsageReportService = ReturnType<typeof createUsageReportService>;

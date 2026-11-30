@@ -1,4 +1,4 @@
-import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { CircleCheck } from "lucide-react";
 import { type ReactElement, useEffect, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -8,7 +8,6 @@ import {
   formatShare,
   USAGE_RUNTIME_COLORS,
   USAGE_RUNTIME_LABELS,
-  USAGE_RUNTIMES,
 } from "./usage-format";
 import type { UsageProgressState } from "./use-usage-progress";
 
@@ -136,16 +135,32 @@ function RuntimeRow({
   );
 }
 
+const emptyRuntimeNote = (preparing: boolean, first: boolean): string => {
+  if (preparing) return "Finding sessions…";
+  return first ? "No history" : "Up to date";
+};
+
+const firstReadHeading = (preparing: boolean, summarizing: boolean): string => {
+  if (preparing) return "Finding your agent history";
+  return summarizing ? "Building the daily totals" : "Reading your agent history";
+};
+
 /**
  * The first read of a large history: the overall share, the sessions read so far, and one row
- * for each runtime. Later reads parse only new activity and never show it.
+ * for each enabled runtime. Later reads parse only new activity and never show it.
  */
-export function UsageFirstRead({ state }: { state: UsageProgressState }): ReactElement {
+export function UsageFirstRead({
+  state,
+  runtimes,
+}: {
+  state: UsageProgressState;
+  runtimes: readonly RuntimeKind[];
+}): ReactElement {
   const { progress, seenSinceMs, summarizing } = state;
   const preparing = progress.phase === "preparing";
-  // Every runtime keeps its row, so the card keeps its size from the first event on.
+  // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
   const entries = new Map(progress.runtimes.map((entry) => [entry.runtime, entry]));
-  const rows = USAGE_RUNTIMES.map((runtime) => {
+  const rows = runtimes.map((runtime) => {
     const entry = entries.get(runtime);
     if (entry) return { entry, note: undefined };
     return {
@@ -155,7 +170,7 @@ export function UsageFirstRead({ state }: { state: UsageProgressState }): ReactE
         done: !preparing,
         sessions: { done: 0, total: 0 },
       },
-      note: preparing ? "Finding sessions…" : progress.first ? "No history" : "Up to date",
+      note: emptyRuntimeNote(preparing, progress.first),
     };
   });
   const sessions = sessionsOf(progress.runtimes);
@@ -168,11 +183,7 @@ export function UsageFirstRead({ state }: { state: UsageProgressState }): ReactE
         <ProgressRing fraction={state.share} />
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="usage-first-read" className="text-base font-semibold" aria-live="polite">
-            {preparing
-              ? "Finding your agent history"
-              : summarizing
-                ? "Building the daily totals"
-                : "Reading your agent history"}
+            {firstReadHeading(preparing, summarizing)}
           </h2>
           <p className="text-sm text-muted-foreground">
             {summarizing

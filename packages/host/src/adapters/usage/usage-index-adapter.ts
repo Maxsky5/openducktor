@@ -3,11 +3,12 @@ import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
-import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
-import type { UsageIndexPort } from "../../ports/usage-index-port";
+import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
 import type { UsageLocations } from "./usage-locations";
 import { USAGE_RATES_URL } from "./usage-rate-catalog";
+import { createUsageRuntimeSettingsGate, sameRuntimeSet } from "./usage-runtime-settings";
 import type { UsageIndexReply, UsageIndexRequest } from "./usage-worker-protocol";
 
 const indexWorkerUrl = siblingWorkerUrl(import.meta.url, "usage-index-worker");
@@ -35,6 +36,12 @@ const threadFailure = (cause: unknown) =>
     cause,
   });
 
+const runtimesChangedFailure = () =>
+  new HostOperationError({
+    operation: "usage.index.read",
+    message: "Enabled runtimes changed during the usage read. Select Retry.",
+  });
+
 /**
  * Runs the usage index on worker threads. The threads start with the first read and stop
  * together 5 minutes after the worker reports that it is idle.
@@ -55,13 +62,15 @@ export const createUsageIndexAdapter = ({
 }): UsageIndexPort => {
   let threads: Threads | null = null;
   let nextRequestId = 1;
+  const runtimeSettings = createUsageRuntimeSettingsGate();
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const pending = new Map<number, Pending>();
   /**
-   * Reads whose progress the clients get. A canceled read stays here until the worker ends it:
-   * it still parses its open sources, and the next read starts after it.
+   * Reads whose progress the clients get, keyed by request ID to their enabled runtimes. A
+   * canceled read stays here until the worker ends it; a runtime-settings change prunes reads from
+   * the previous runtime set immediately so trailing queued messages never leak to clients.
    */
-  const reporting = new Set<number>();
+  const reporting = new Map<number, readonly RuntimeKind[]>();
 
   const stop = () => {
     const current = threads;
@@ -101,7 +110,13 @@ export const createUsageIndexAdapter = ({
     }
     const index = new Worker(indexWorkerUrl, { name: "openducktor-usage-index" });
     index.postMessage(
-      { kind: "init", indexPath, ratesUrl, parserPorts: ports } satisfies UsageIndexRequest,
+      {
+        kind: "init",
+        indexPath,
+        ratesUrl,
+        parserPorts: ports,
+        enabledRuntimes: runtimeSettings.enabledRuntimes(),
+      } satisfies UsageIndexRequest,
       ports,
     );
     index.on("error", failAll);
@@ -129,14 +144,43 @@ export const createUsageIndexAdapter = ({
         request?.reject(
           new HostOperationError({ operation: "usage.index.read", message: reply.message }),
         );
+      else if (reply.kind === "retired") request?.reject(runtimesChangedFailure());
     });
     return { index, parsers };
   };
 
-  const read: UsageIndexPort["read"] = (input) =>
+  const postEnabledRuntimes = (runtimes: readonly RuntimeKind[] | null) => {
+    if (!runtimes) return;
+    for (const [requestId, readRuntimes] of reporting) {
+      if (!sameRuntimeSet(readRuntimes, runtimes)) {
+        reporting.delete(requestId);
+        const request = pending.get(requestId);
+        if (request) {
+          pending.delete(requestId);
+          request.reject(runtimesChangedFailure());
+        }
+      }
+    }
+    if (!threads) return;
+    threads.index.postMessage({
+      kind: "set_enabled_runtimes",
+      runtimes,
+    } satisfies UsageIndexRequest);
+  };
+
+  const readAtVersion = (
+    observedVersion: number,
+    input: UsageReadInput,
+  ): Effect.Effect<UsageIndexFigures, HostOperationError> =>
     Effect.callback<UsageIndexFigures, HostOperationError>((resume) => {
+      const admission = runtimeSettings.admitRead(observedVersion, input);
+      if (admission.kind === "rejected") {
+        resume(Effect.fail(runtimesChangedFailure()));
+        return;
+      }
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = null;
+      const hadThreads = threads !== null;
       let current: Threads;
       try {
         threads ??= start();
@@ -145,8 +189,11 @@ export const createUsageIndexAdapter = ({
         resume(Effect.fail(threadFailure(cause)));
         return;
       }
+      if (hadThreads && admission.updatedRuntimes) {
+        postEnabledRuntimes(admission.updatedRuntimes);
+      }
       const requestId = nextRequestId++;
-      reporting.add(requestId);
+      reporting.set(requestId, input.enabledRuntimes);
       pending.set(requestId, {
         resolve: (result) => resume(Effect.succeed(result)),
         reject: (error) => resume(Effect.fail(error)),
@@ -164,7 +211,20 @@ export const createUsageIndexAdapter = ({
     });
 
   return {
-    read,
+    beginReadScope: () => {
+      const observedVersion = runtimeSettings.snapshotVersion();
+      return {
+        syncEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            postEnabledRuntimes(runtimeSettings.syncObserved(observedVersion, runtimes));
+          }),
+        read: (input) => readAtVersion(observedVersion, input),
+      };
+    },
+    setEnabledRuntimes: (runtimes) =>
+      Effect.sync(() => {
+        postEnabledRuntimes(runtimeSettings.applyLocalUpdate(runtimes));
+      }),
     shutdown: () => Effect.promise(stop),
   };
 };

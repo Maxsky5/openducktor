@@ -3,6 +3,21 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { SettingsConfigPort, SettingsConfigView } from "../../ports/settings-config-port";
 
+/** Reports the global config that each durable settings write committed without loading workspaces. */
+export const withGlobalConfigCommit = (
+  port: SettingsConfigPort,
+  committed: (config: GlobalConfig) => Effect.Effect<void>,
+): SettingsConfigPort => ({
+  ...port,
+  applyConfigChange: (change, workspaceIds) =>
+    port.applyConfigChange(change, workspaceIds).pipe(
+      Effect.tap((result) => committed(result.config)),
+      Effect.uninterruptible,
+    ),
+  updateConfig: (change, workspaceIds) =>
+    port.updateConfig(change, workspaceIds).pipe(Effect.tap(committed), Effect.uninterruptible),
+});
+
 /** Reports the fields that each durable settings write committed. */
 export const withConfigCommit = (
   port: SettingsConfigPort,

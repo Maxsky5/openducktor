@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageRangeInput, UsageReport } from "@openducktor/contracts";
+import type { UsageRangeInput, UsageReport } from "@openducktor/contracts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
 import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
@@ -83,7 +83,7 @@ const UsageReportView = memo(function UsageReportView({
         <UsageMessage icon={<ServerOff className="size-5" />} title={title}>
           {text}
         </UsageMessage>
-        <UsageCoverage report={report} />
+        {report.coverage.length > 0 ? <UsageCoverage report={report} /> : null}
       </div>
     );
   }
@@ -136,7 +136,7 @@ function UsageResult({
   state: UsageReportState;
   metric: UsageMetric;
 }): ReactElement {
-  const { report, error, progress } = state;
+  const { report, error, progress, configuredRuntimes } = state;
   // Without data, the skeleton shows at once and stays for at least half a second.
   const skeleton = useSkeletonHold(report === undefined && error === null && progress === null);
   if (skeleton) return <UsagePageSkeleton />;
@@ -173,7 +173,7 @@ function UsageResult({
   // A read that parses new history reports its progress.
   return progress ? (
     <Reveal key="progress">
-      <UsageFirstRead state={progress} />
+      <UsageFirstRead state={progress} runtimes={configuredRuntimes} />
     </Reveal>
   ) : (
     <UsagePageSkeleton />
@@ -221,17 +221,16 @@ const progressText = (state: UsageProgressState | null): string | null => {
   return `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
-/** Usage of every Claude Code, Codex, and OpenCode session on the selected host. */
+/** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
-  const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
-  const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
   const [metric, setMetric] = useState<UsageMetric>("tokens");
-  const usage = useUsageReport({ range, runtime });
-  const { report, loadingSelection, fetching } = usage;
+  const usage = useUsageReport();
+  const { report, loadingSelection, configuredRuntimes, range, selectedRuntime } = usage;
+
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
-    if (kind !== "custom") setRange({ kind });
+    if (kind !== "custom") usage.selectRange({ kind });
   };
   const updatedText = report ? `Updated ${formatTime(report.resultAt)}` : null;
 
@@ -244,7 +243,11 @@ export function UsagePage(): ReactElement {
             <span className="text-muted-foreground/60" aria-hidden="true">
               /
             </span>
-            <RuntimeFilter runtime={runtime} onRuntime={setRuntime} />
+            <RuntimeFilter
+              runtime={selectedRuntime}
+              runtimes={configuredRuntimes}
+              onRuntime={usage.selectRuntime}
+            />
           </div>
           <ResultLine
             report={report}
@@ -257,8 +260,8 @@ export function UsagePage(): ReactElement {
           <RangeTabs rangeKind={rangeKind} onRangeKind={chooseRange} />
           <MetricTabs metric={metric} onMetric={setMetric} />
           <RefreshButton
-            fetching={fetching}
-            disabled={fetching || (!report && usage.unavailable)}
+            fetching={usage.refreshFetching}
+            disabled={usage.refreshDisabled}
             updatedText={updatedText}
             onRefresh={usage.refetch}
           />
@@ -267,7 +270,7 @@ export function UsagePage(): ReactElement {
       {rangeKind === "custom" ? (
         // The form keeps its draft while filters change and reads run; it starts from the
         // applied range when the user opens it.
-        <CustomRangeForm initial={customRangeOf(range, report)} onApply={setRange} />
+        <CustomRangeForm initial={customRangeOf(range, report)} onApply={usage.selectRange} />
       ) : null}
       {report && usage.error ? (
         <StaleResultAlert report={report} error={usage.error} onRetry={usage.refetch} />

@@ -1,11 +1,12 @@
-import type {
-  AgentModelFavorite,
-  GitProviderRepository,
-  SettingsSnapshot,
-  SettingsSnapshotRuntimePreview,
-  SettingsSnapshotSaveInput,
-  WorkspaceRecord,
-  WorkspaceRef,
+import {
+  type AgentModelFavorite,
+  configuredEnabledRuntimeKinds,
+  type GitProviderRepository,
+  type SettingsSnapshot,
+  type SettingsSnapshotRuntimePreview,
+  type SettingsSnapshotSaveInput,
+  type WorkspaceRecord,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -20,6 +21,7 @@ import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-cor
 import { invalidateGitlabQueries } from "@openducktor/frontend-core/queries/gitlab";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
 import { getProductionTaskViewSync } from "@openducktor/frontend-core/queries/task-view-sync";
+import { pruneUsageReportsForRuntimes } from "@openducktor/frontend-core/queries/usage";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import {
   loadRepoConfigFromQuery,
@@ -85,6 +87,12 @@ export function useRepoSettingsOperations({
         staleTime: 0,
       });
       const changes = diffSettingsSnapshots(previousSnapshot, normalizedSnapshot);
+      if (changes.usageRuntimesChanged) {
+        pruneUsageReportsForRuntimes(
+          queryClient,
+          configuredEnabledRuntimeKinds(normalizedSnapshot.agentRuntimes),
+        );
+      }
       if (changes.customAgentRolesChanged) {
         await queryClient.invalidateQueries({ queryKey: customAgentRolesQueryOptions().queryKey });
       }

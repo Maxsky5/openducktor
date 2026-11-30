@@ -5,9 +5,17 @@ import type {
   UsageReport,
   UsageRuntimeCoverage,
 } from "@openducktor/contracts";
-import { addDays, createUsageCalendar, type UsageCalendar, type UsageDate } from "./usage-calendar";
+import {
+  addDays,
+  createUsageCalendar,
+  type UsageCalendar,
+  type UsageDate,
+  usageReportPeriods,
+} from "./usage-calendar";
 import { addUsageSums, EMPTY_USAGE_SUMS, type UsageSums, usageFigure } from "./usage-figure";
 import { type UsageProjectGroup, usageProjectLabels } from "./usage-projects";
+
+export const USAGE_RATES_SOURCE = "models.dev";
 
 export type UsageSourceIssue = {
   code: UsageCoverageIssue["code"];
@@ -54,7 +62,7 @@ export type UsageIndexFigures = UsageAggregate & {
   pricing: { source: string; updatedAtMs: number | null; failure: string | null };
 };
 
-const RUNTIME_NAMES = {
+export const USAGE_RUNTIME_NAMES = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
@@ -93,7 +101,7 @@ const coverageIssues = (
   runtime: RuntimeKind,
   issues: readonly UsageIssueRow[],
 ): UsageCoverageIssue[] => {
-  const name = RUNTIME_NAMES[runtime];
+  const name = USAGE_RUNTIME_NAMES[runtime];
   const result: UsageCoverageIssue[] = [];
   if (issues.some((issue) => issue.scope === "location"))
     result.push({
@@ -264,4 +272,35 @@ export const usageReport = ({
     byProject,
     coverage,
   };
+};
+
+/** An empty report when no runtime is enabled and configured on the host. */
+export const emptyUsageReport = ({
+  timeZone,
+  readRange,
+  nowMs,
+}: {
+  timeZone: string;
+  readRange: { start: UsageDate | null; end: UsageDate };
+  nowMs: number;
+}): UsageReport => {
+  const { range, granularity, periods } = usageReportPeriods(readRange, {}, []);
+  return usageReport({
+    timeZone,
+    runtimes: [],
+    figures: {
+      resultAtMs: nowMs,
+      range,
+      granularity,
+      periodBounds: periods,
+      withoutHistory: [],
+      issues: [],
+      byRuntime: [],
+      periods: [],
+      byModel: [],
+      byProject: [],
+      projects: [],
+      pricing: { source: USAGE_RATES_SOURCE, updatedAtMs: null, failure: null },
+    },
+  });
 };

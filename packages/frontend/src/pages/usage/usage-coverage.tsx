@@ -23,7 +23,7 @@ export function UsageCoverage({ report }: { report: UsageReport }): ReactElement
   const issues = coverage.flatMap((entry) =>
     entry.issues.map((issue) => ({ runtime: entry.runtime, ...issue })),
   );
-  const allRead = coverage.every((entry) => entry.state === "complete");
+  const allRead = coverage.length > 0 && coverage.every((entry) => entry.state === "complete");
   return (
     <section aria-labelledby="usage-sources" className="flex flex-col gap-2">
       <SectionHeading id="usage-sources" title="Sources" />

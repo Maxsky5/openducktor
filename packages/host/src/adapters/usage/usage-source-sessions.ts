@@ -27,22 +27,26 @@ const HEAD_READS = 8;
 /**
  * Names the root session of each Codex rollout from its first line, by its index in `jobs`. A
  * rollout whose first line cannot be read counts as its own session; its parse reports the
- * problem.
+ * problem. Stops opening new rollouts once `isStopped` returns true.
  */
 export const readCodexSessions = (
   jobs: readonly UsageParseJob[],
   sessionOf: (jobIndex: number, session: string) => void,
+  isStopped: () => boolean = () => false,
 ): Effect.Effect<void> =>
   Effect.promise(async () => {
     const indexes = jobs.flatMap((job, index) => (job.runtime === "codex" ? [index] : []));
     let next = 0;
     const reader = async () => {
-      for (let index = indexes[next++]; index !== undefined; index = indexes[next++]) {
+      while (!isStopped()) {
+        const index = indexes[next++];
+        if (index === undefined) break;
         const job = jobs[index];
         if (!job) continue;
         const line = await readFirstJsonlLine(job.path, job.format === "jsonl_zst").catch(
           () => null,
         );
+        if (isStopped()) break;
         sessionOf(index, (line && codexRootOfFirstLine(line)) ?? `file:${job.path}`);
       }
     };

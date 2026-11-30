@@ -10,7 +10,11 @@ import { openCodePermissionRulesSchema } from "./opencode-permission-schemas";
 import { azureDevOpsRepositorySchema } from "./azure-devops-schemas";
 import { gitlabRepositorySchema } from "./gitlab-schemas";
 import { systemOpenInToolIdSchema } from "./system-open-schemas";
-import { type RuntimeKind, runtimeKindSchema } from "./agent-runtime-schemas";
+import {
+  type RuntimeKind,
+  knownRuntimeKindValues,
+  runtimeKindSchema,
+} from "./agent-runtime-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { DEFAULT_REMOTE_ACCESS_SETTINGS, remoteAccessSettingsSchema } from "./remote-host-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
@@ -284,6 +288,19 @@ const createDefaultAgentRuntimes = (): DefaultAgentRuntimes => ({
 });
 
 export const DEFAULT_AGENT_RUNTIMES: AgentRuntimes = createDefaultAgentRuntimes();
+
+/** True when a runtime is enabled and has a configured executable path. */
+export const isRuntimeConfiguredAndEnabled = (
+  agentRuntimes: AgentRuntimes,
+  kind: RuntimeKind,
+): boolean => {
+  const runtime = agentRuntimes[kind];
+  return runtime.enabled && runtime.executablePath.trim().length > 0;
+};
+
+/** The known runtimes that are enabled and have a configured executable path. */
+export const configuredEnabledRuntimeKinds = (agentRuntimes: AgentRuntimes): RuntimeKind[] =>
+  knownRuntimeKindValues.filter((kind) => isRuntimeConfiguredAndEnabled(agentRuntimes, kind));
 
 export const agentRuntimesSchema = z
   .object({

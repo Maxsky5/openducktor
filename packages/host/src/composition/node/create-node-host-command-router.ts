@@ -96,7 +96,7 @@ export const assembleNodeEffectHostCommandRouter = (
     toolDiscovery,
     worktreeFiles,
   } = defaultPorts;
-  const automation = createNodeSessionAutomation(onBackgroundFailure, lifecycleLogger, git);
+  const automation = createNodeSessionAutomation(defaultPorts, input, lifecycleLogger);
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(baseSettingsConfig, workflowWiring.readWorkflowSettings),
     eventBus,
