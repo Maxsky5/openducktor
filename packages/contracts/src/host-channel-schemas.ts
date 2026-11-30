@@ -30,8 +30,8 @@ export const HOST_CHANNEL_MAX_CLIENT_MESSAGE_BYTES = 64 * 1024 * 1024;
  */
 export const HOST_CHANNEL_RESULT_PART_BYTES = 256 * 1024;
 
-const requestIdSchema = z.number().int().nonnegative();
-const subscriptionIdSchema = z.uuid();
+const hostChannelRequestIdSchema = z.number().int().nonnegative();
+const hostChannelSubscriptionIdSchema = z.uuid();
 
 /** The position of a client in the host event replay. It is valid only for one host process. */
 export const hostEventCursorSchema = z.strictObject({
@@ -43,51 +43,51 @@ export type HostEventCursor = z.infer<typeof hostEventCursorSchema>;
 export const hostChannelRequestSchema = z.discriminatedUnion("method", [
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("events.open"),
     cursor: hostEventCursorSchema.nullable(),
     notificationCursor: notificationCursorSchema.nullable(),
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("invoke"),
     command: z.string().min(1),
     args: hostCommandInputRecordSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("task_events.subscribe"),
     input: taskEventStreamSubscribeSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("task_events.attach"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("task_events.ack"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
     cursor: taskEventCursorSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("task_events.release"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("remote_access.observe"),
   }),
   z.strictObject({
     type: z.literal("request"),
-    id: requestIdSchema,
+    id: hostChannelRequestIdSchema,
     method: z.literal("remote_access.unobserve"),
   }),
 ]);
@@ -100,7 +100,7 @@ export type HostChannelRequestMessage = z.infer<typeof hostChannelRequestSchema>
  */
 export const hostChannelCancelSchema = z.strictObject({
   type: z.literal("cancel"),
-  id: requestIdSchema,
+  id: hostChannelRequestIdSchema,
 });
 
 /** A message from a client to the host. */
@@ -129,7 +129,7 @@ export type HostEventsOpened = z.infer<typeof hostEventsOpenedSchema>;
 
 /** The result of `task_events.subscribe`. */
 export const taskEventLeaseSchema = z.strictObject({
-  subscriptionId: subscriptionIdSchema,
+  subscriptionId: hostChannelSubscriptionIdSchema,
   replayBoundary: taskEventCursorSchema,
 });
 export type TaskEventLease = z.infer<typeof taskEventLeaseSchema>;
@@ -154,9 +154,13 @@ export type HostChannelError = z.infer<typeof hostChannelErrorSchema>;
  * bytes of the parts before it reads the JSON.
  */
 export const hostChannelMessageSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("result"), id: requestIdSchema }),
-  z.strictObject({ type: z.literal("result_part"), id: requestIdSchema }),
-  z.strictObject({ type: z.literal("error"), id: requestIdSchema, error: hostChannelErrorSchema }),
+  z.strictObject({ type: z.literal("result"), id: hostChannelRequestIdSchema }),
+  z.strictObject({ type: z.literal("result_part"), id: hostChannelRequestIdSchema }),
+  z.strictObject({
+    type: z.literal("error"),
+    id: hostChannelRequestIdSchema,
+    error: hostChannelErrorSchema,
+  }),
   /** The body is the host event envelope. `name` selects its replay buffer and its listeners. */
   z.strictObject({
     type: z.literal("host_event"),
@@ -166,13 +170,26 @@ export const hostChannelMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("notification"), frame: notificationStreamFrameSchema }),
   z.strictObject({
     type: z.literal("task_frame"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
     frame: taskEventStreamFrameSchema,
   }),
   z.strictObject({ type: z.literal("remote_access_state"), state: remoteAccessStateSchema }),
   z.strictObject({ type: z.literal("heartbeat") }),
 ]);
 export type HostChannelMessage = z.infer<typeof hostChannelMessageSchema>;
+
+/**
+ * The owner of a host message: a request or a task subscription. A client reads it from a message
+ * that it cannot read whole, so the owner can recover.
+ */
+export const hostChannelMessageOwnerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema }),
+  z.object({
+    type: z.literal("task_frame"),
+    subscriptionId: hostChannelSubscriptionIdSchema,
+    frame: z.object({ cursor: taskEventCursorSchema }),
+  }),
+]);
 
 const LINE_FEED = 0x0a;
 const encoder = new TextEncoder();

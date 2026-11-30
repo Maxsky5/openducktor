@@ -4,14 +4,14 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
-import { calloutColors } from "@/ui/callout-colors";
+import { type CalloutTone, calloutColors } from "@/ui/callout-colors";
 import { Button } from "@/ui/button";
 import { haptics } from "@/ui/haptics";
-import { Icon } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { usePendingAction } from "@/ui/use-pending-action";
 import { useShownAfter } from "@/ui/use-shown-after";
-import { useActiveSession, useCommandGate } from "./active-session-context";
+import { useActiveSession, useCommandGate, useNewerHostNotice } from "./active-session-context";
 import { retryConnection } from "./retry-connection";
 import { connectionCopy } from "./connection-phase";
 
@@ -25,54 +25,111 @@ const BUSY_DELAY_MS = 800;
  * One status line above a screen that shows its last content while the host is not connected,
  * in the colors of a desktop notice. Host command controls stay disabled through the command
  * gate. A screen with nothing to show uses `HostConnectionState` instead, so the status shows once.
+ * While connected, it shows the notice of a newer host until the user hides it.
  */
 export function ConnectionBanner(): ReactElement | null {
-  const theme = useAppTheme();
   const { phase } = useCommandGate();
+  const hideNewerHost = useNewerHostNotice();
   const session = useActiveSession();
   const { host } = session;
   const retry = useCallback(() => retryConnection(session), [session]);
   const attempt = usePendingAction(retry, haptics.error);
   const copy = phase.kind === "connected" ? null : connectionCopy(phase, host.label);
   const shown = useShownAfter(copy !== null, copy?.busy ? BUSY_DELAY_MS : 0);
-  if (!copy || !shown) return null;
-  const colors = calloutColors(theme, copy.tone);
+  if (!copy) return hideNewerHost ? <NewerHostBanner hide={hideNewerHost} /> : null;
+  if (!shown) return null;
   const busy = copy.busy || attempt.pending;
+  return (
+    <BannerFrame
+      tone={copy.tone}
+      icon={phase.kind === "offline" ? "wifi-off" : "cloud-off"}
+      busy={busy}
+      status={attempt.pending ? "Retrying…" : copy.status}
+      detail={busy ? host.label : "Showing saved content. Actions are paused."}
+      accessibilityLabel={copy.message ? `${copy.status}. ${copy.message}` : copy.status}
+      action={
+        copy.canRetry ? (
+          <Button
+            label="Retry"
+            variant="outline"
+            size="sm"
+            disabled={attempt.pending}
+            onPress={attempt.run}
+            accessibilityLabel="Retry the connection now"
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+const NEWER_HOST_STATUS = "This host is newer than this app";
+const NEWER_HOST_DETAIL = "Some items are hidden. Update OpenDucktor on this device to see them.";
+
+/** The host sent data that this app skipped, such as a new kind of task or approval. */
+function NewerHostBanner({ hide }: { hide: () => void }): ReactElement {
+  return (
+    <BannerFrame
+      tone="info"
+      icon="info"
+      busy={false}
+      status={NEWER_HOST_STATUS}
+      detail={NEWER_HOST_DETAIL}
+      accessibilityLabel={`${NEWER_HOST_STATUS}. ${NEWER_HOST_DETAIL}`}
+      action={
+        <Button
+          label="Hide"
+          variant="outline"
+          size="sm"
+          onPress={hide}
+          accessibilityLabel="Hide the notice about a newer host"
+        />
+      }
+    />
+  );
+}
+
+/** One banner line: an icon, or a spinner while busy, a status, a detail, and an optional action. */
+function BannerFrame({
+  tone,
+  icon,
+  busy,
+  status,
+  detail,
+  accessibilityLabel,
+  action,
+}: {
+  tone: CalloutTone;
+  icon: IconName;
+  busy: boolean;
+  status: string;
+  detail: string;
+  accessibilityLabel: string;
+  action: ReactElement | null;
+}): ReactElement {
+  const colors = calloutColors(useAppTheme(), tone);
   return (
     <Animated.View
       entering={ENTER}
       exiting={EXIT}
       style={[styles.banner, { backgroundColor: colors.surface, borderColor: colors.border }]}
       accessibilityRole="alert"
-      accessibilityLabel={copy.message ? `${copy.status}. ${copy.message}` : copy.status}
+      accessibilityLabel={accessibilityLabel}
     >
       {busy ? (
         <LoaderSpinner size={16} color={colors.muted} />
       ) : (
-        <Icon
-          name={phase.kind === "offline" ? "wifi-off" : "cloud-off"}
-          size={16}
-          colorValue={colors.muted}
-        />
+        <Icon name={icon} size={16} colorValue={colors.muted} />
       )}
       <View style={styles.text}>
         <Text variant="subhead" weight="medium" numberOfLines={1} style={{ color: colors.text }}>
-          {attempt.pending ? "Retrying…" : copy.status}
+          {status}
         </Text>
         <Text variant="footnote" numberOfLines={2} style={{ color: colors.muted }}>
-          {busy ? host.label : "Showing saved content. Actions are paused."}
+          {detail}
         </Text>
       </View>
-      {copy.canRetry ? (
-        <Button
-          label="Retry"
-          variant="outline"
-          size="sm"
-          disabled={attempt.pending}
-          onPress={attempt.run}
-          accessibilityLabel="Retry the connection now"
-        />
-      ) : null}
+      {action}
     </Animated.View>
   );
 }

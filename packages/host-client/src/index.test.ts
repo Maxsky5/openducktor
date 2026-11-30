@@ -1331,7 +1331,7 @@ describe("HostClient", () => {
     });
 
     await expect(client.taskDelete(workspace, "task-1")).rejects.toThrow(
-      "Expected { ok: boolean } payload from host command task_delete",
+      "expected boolean, received string",
     );
   });
 
@@ -1709,7 +1709,7 @@ describe("HostClient", () => {
     });
 
     await expect(client.gitRemoveWorktree("/repo", "/tmp/wt/task-1")).rejects.toThrow(
-      "Expected { ok: boolean } payload from host command git_remove_worktree",
+      "expected boolean, received undefined",
     );
   });
 
@@ -1871,9 +1871,7 @@ describe("HostClient", () => {
 
   test("tasksList rejects malformed host payloads", async () => {
     const { client } = createClient(() => ({ tasks: [] }));
-    await expect(client.tasksList(workspace)).rejects.toThrow(
-      "Expected array payload from host command tasks_list",
-    );
+    await expect(client.tasksList(workspace)).rejects.toThrow("expected array, received object");
   });
 
   test("runtime commands use expected IPC routes", async () => {
@@ -2014,7 +2012,7 @@ describe("HostClient", () => {
         workingDirectory: "/repo/worktrees/task-1",
         externalSessionId: "external-session-1",
       }),
-    ).rejects.toThrow("Expected { ok: boolean } payload from host command agent_session_stop");
+    ).rejects.toThrow("expected boolean, received string");
   });
 
   test("agentSessionStop uses the session-oriented IPC route", async () => {

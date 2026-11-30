@@ -19,26 +19,20 @@ import {
   type BrowserTabsListResponse,
   type HostCommandArgs,
   type HostCommandName,
+  type HostCommandResult,
   browserAnnotationCaptureRequestSchema,
-  browserAnnotationCaptureSchema,
-  browserDevToolsOpenResponseSchema,
   browserDownloadRefSchema,
-  browserEngineStateSchema,
   browserPickerSetRequestSchema,
   browserPromptAnswerRequestSchema,
   browserSitePermissionsRequestSchema,
   browserSitePermissionsResetRequestSchema,
-  browserSitePermissionsResponseSchema,
   browserTabFrameStateRequestSchema,
   browserTabNavigateRequestSchema,
   browserTabOpenRequestSchema,
   browserTabRefSchema,
   browserTabSetSharedRequestSchema,
-  browserTabSummarySchema,
-  browserTabsListResponseSchema,
 } from "@openducktor/contracts";
-import type { z } from "zod";
-import { HostInvokeError, type InvokeFn, voidResultSchema } from "./invoke-utils";
+import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
 
 export class HostBrowserClientError extends Error {
   readonly code: BrowserFailure["code"];
@@ -56,15 +50,14 @@ export class HostBrowserClientError extends Error {
 
 /** Host commands of browser tabs. A typed browser failure becomes `HostBrowserClientError`. */
 export class HostBrowserClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  private async invoke<Response>(
-    command: HostCommandName,
+  private async invoke<Command extends HostCommandName>(
+    command: Command,
     request: HostCommandArgs,
-    schema: z.ZodType<Response>,
-  ): Promise<Response> {
+  ): Promise<HostCommandResult<Command>> {
     try {
-      return await this.invokeFn(command, request, schema);
+      return await this.invokeFn(command, request);
     } catch (cause) {
       if (cause instanceof HostInvokeError && cause.failure?.kind === "browser") {
         throw new HostBrowserClientError(cause.failure.browserFailure, cause);
@@ -74,65 +67,41 @@ export class HostBrowserClient {
   }
 
   async browserStateRead(): Promise<BrowserEngineState> {
-    return this.invoke("browser_state_read", undefined, browserEngineStateSchema);
+    return this.invoke("browser_state_read", undefined);
   }
 
   async browserTabsList(): Promise<BrowserTabsListResponse> {
-    return this.invoke("browser_tabs_list", undefined, browserTabsListResponseSchema);
+    return this.invoke("browser_tabs_list", undefined);
   }
 
   async browserTabOpen(input: BrowserTabOpenRequest): Promise<BrowserTabSummary> {
-    return this.invoke(
-      "browser_tab_open",
-      browserTabOpenRequestSchema.parse(input),
-      browserTabSummarySchema,
-    );
+    return this.invoke("browser_tab_open", browserTabOpenRequestSchema.parse(input));
   }
 
   /** Gives a saved tab its page. A tab that started stays as it is. */
   async browserTabStart(input: BrowserTabRef): Promise<BrowserTabSummary> {
-    return this.invoke(
-      "browser_tab_start",
-      browserTabRefSchema.parse(input),
-      browserTabSummarySchema,
-    );
+    return this.invoke("browser_tab_start", browserTabRefSchema.parse(input));
   }
 
   /** Reports the page state of a tab that this client shows in a frame. */
   async browserTabFrameState(input: BrowserTabFrameStateRequest): Promise<void> {
-    return this.invoke(
-      "browser_tab_frame_state",
-      browserTabFrameStateRequestSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_tab_frame_state", browserTabFrameStateRequestSchema.parse(input));
   }
 
   async browserTabClose(input: BrowserTabRef): Promise<void> {
-    return this.invoke("browser_tab_close", browserTabRefSchema.parse(input), voidResultSchema);
+    return this.invoke("browser_tab_close", browserTabRefSchema.parse(input));
   }
 
   async browserTabNavigate(input: BrowserTabNavigateRequest): Promise<void> {
-    return this.invoke(
-      "browser_tab_navigate",
-      browserTabNavigateRequestSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_tab_navigate", browserTabNavigateRequestSchema.parse(input));
   }
 
   async browserTabSetShared(input: BrowserTabSetSharedRequest): Promise<BrowserTabSummary> {
-    return this.invoke(
-      "browser_tab_set_shared",
-      browserTabSetSharedRequestSchema.parse(input),
-      browserTabSummarySchema,
-    );
+    return this.invoke("browser_tab_set_shared", browserTabSetSharedRequestSchema.parse(input));
   }
 
   async browserPromptAnswer(input: BrowserPromptAnswerRequest): Promise<void> {
-    return this.invoke(
-      "browser_prompt_answer",
-      browserPromptAnswerRequestSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_prompt_answer", browserPromptAnswerRequestSchema.parse(input));
   }
 
   async browserSitePermissionsRead(
@@ -141,7 +110,6 @@ export class HostBrowserClient {
     return this.invoke(
       "browser_site_permissions_read",
       browserSitePermissionsRequestSchema.parse(input),
-      browserSitePermissionsResponseSchema,
     );
   }
 
@@ -149,16 +117,11 @@ export class HostBrowserClient {
     return this.invoke(
       "browser_site_permissions_reset",
       browserSitePermissionsResetRequestSchema.parse(input),
-      voidResultSchema,
     );
   }
 
   async browserPickerSet(input: BrowserPickerSetRequest): Promise<void> {
-    return this.invoke(
-      "browser_picker_set",
-      browserPickerSetRequestSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_picker_set", browserPickerSetRequestSchema.parse(input));
   }
 
   async browserAnnotationCapture(
@@ -167,31 +130,18 @@ export class HostBrowserClient {
     return this.invoke(
       "browser_annotation_capture",
       browserAnnotationCaptureRequestSchema.parse(input),
-      browserAnnotationCaptureSchema,
     );
   }
 
   async browserDownloadReveal(input: BrowserDownloadRef): Promise<void> {
-    return this.invoke(
-      "browser_download_reveal",
-      browserDownloadRefSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_download_reveal", browserDownloadRefSchema.parse(input));
   }
 
   async browserPopupWindowShow(input: BrowserTabRef): Promise<void> {
-    return this.invoke(
-      "browser_popup_window_show",
-      browserTabRefSchema.parse(input),
-      voidResultSchema,
-    );
+    return this.invoke("browser_popup_window_show", browserTabRefSchema.parse(input));
   }
 
   async browserDevToolsOpen(input: BrowserTabRef): Promise<BrowserDevToolsOpenResponse> {
-    return this.invoke(
-      "browser_devtools_open",
-      browserTabRefSchema.parse(input),
-      browserDevToolsOpenResponseSchema,
-    );
+    return this.invoke("browser_devtools_open", browserTabRefSchema.parse(input));
   }
 }

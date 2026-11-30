@@ -150,11 +150,13 @@ Native HTTP requests can omit Origin; browser headers do not identify a device.
 
 ## Compatibility
 
-The current remote protocol is `20`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets. Version 4 requires full workspace references, typed settings edits, and client authorization, and adds workflow-qualified Autopilot outcomes. Version 5 requires the default target branch in the workspace setup commit and adds the setup target branch read. Version 6 moves commands, host events, notifications, and task event streams from HTTP and SSE to one host channel WebSocket. Version 7 adds the host workflow catalog with its role catalog, and the ordered workspace board. Version 8 adds session goals: the `goals` capability and `updateAction` of runtime descriptors, the `goal` field of live session snapshots, the `goal` field of launch actions and workflow launch requests, and the `agent_session_goal_control` command. Version 9 adds the `secret` field of pending question items, so clients mask a private answer. Version 10 removes `variants` from `liveSessionUpdates` of model descriptors. Version 11 adds the auto-resume after a usage limit: the `usage_limit_auto_resume_updated` live envelope, the `usageLimitAutoResumes` field of live snapshots, `sessionLifecycle.supportsUsageLimitAutoResume` of runtime descriptors, and the `agent_session_usage_limit_auto_resume_cancel` command. Version 12 adds automatic tool denials: the `denial` field of tool parts, the `deniedActions` field of live snapshots, and the `agent_session_live_allow_denied_action` command. Version 13 adds background tasks: the `backgroundTasks` and `backgroundResultPending` fields of live session snapshots, the `waitingOnBackground` field of runtime impact sessions, and the `agent_session_background_task_stop` command. Version 14 adds the `antigravity` runtime kind, the `enableOnDiscovery` field of runtime descriptors, the caller binding of MCP bridge callers, and the `pending` state of user messages. Version 15 adds custom workflows: the `workflow_*` library commands, the `openducktor://workflow-library-changed` host event, the `source` field of catalog workflows, and the `newTaskWorkflows` field of workspace workflows. Version 16 adds the `origin` field of user messages, the `title` field of system messages and `session_policy_notice` events, and the `rejectGroupId` field of pending approvals, which replaces `rejectsAllPendingApprovals`. Version 17 adds runtime handoff commands, committed handoff links on session reads, and handoff operation observations. Version 18 replaces `workspace_session_create` with deferred draft session creation in `workspace_session_launch`, adds `draftId` to workspace `StartupScope`, and adds `warning` to `StartupStep`. Version 19 adds the `background-operation` progress replay stream and failure evidence for tracked task and chat commands. Version 20 adds `optionalSurfaces.supportsTurnGenerationRate` to runtime descriptors and `generationTokensPerSecond` to assistant reply events and history. Hosts and clients must use this version together.
+The current remote protocol is `21`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
+A host and a client connect only when they use the same protocol version.
 The protocol version is independent of app release versions.
-Hosts and clients can use different app versions when they share a protocol version and the client receives all required capabilities.
-A breaking change to required behavior needs a new remote protocol version.
-An additive optional capability keeps the current protocol version.
+A host and a client can use different app versions in the same protocol version.
+Version 21 adds tolerant reads of host data. A client of an earlier version cannot connect to a version 21 host.
+
+Read [remote protocol versioning](remote-protocol-versioning.md) for the change rules and the tolerant reads of host data.
 
 | Baseline capability | Meaning |
 |---|---|
@@ -183,7 +185,7 @@ Negotiation sends this client hello:
 ```json
 {
   "appVersion": "mobile-release",
-  "supportedProtocolVersions": [6],
+  "supportedProtocolVersions": [21],
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],

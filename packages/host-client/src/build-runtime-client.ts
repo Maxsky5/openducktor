@@ -1,137 +1,124 @@
 import {
   type WorkspaceRef,
   repoPullRequestSyncRequestSchema,
-  repoPullRequestSyncResponseSchema,
   type RepoPullRequestSyncResponse,
   taskDirectMergeCompleteIntentSchema,
   type TaskDirectMergeCompleteIntent,
 } from "@openducktor/contracts";
 import {
   type HostRuntimeSnapshot,
-  hostRuntimeSnapshotSchema,
   type RuntimeLifecycleImpact,
   type RuntimeRestartResult,
-  runtimeLifecycleImpactSchema,
-  runtimeRestartResultSchema,
   type AgentSessionStopTarget,
   agentSessionStopTargetSchema,
   type PullRequest,
-  pullRequestSchema,
   type GitCheck,
   type PathCheck,
   type RuntimeDescriptor,
   type RuntimeExecutableCheck,
   type RuntimeExecutableCheckInput,
   type RuntimeKind,
-  gitCheckSchema,
-  pathCheckSchema,
-  runtimeDescriptorSchema,
   runtimeExecutableCheckInputSchema,
-  runtimeExecutableCheckSchema,
   type TaskApprovalContextLoadResult,
   type TaskDirectMergeInput,
   type TaskDirectMergeResult,
   type TaskStoreCheck,
   type TaskWorktreeSummary,
-  taskApprovalContextLoadResultSchema,
   taskDirectMergeInputSchema,
-  taskDirectMergeResultSchema,
-  taskPullRequestDetectResultSchema,
-  taskStoreCheckSchema,
-  taskWorktreeSummarySchema,
+  type TaskCard,
 } from "@openducktor/contracts";
-import type { BackgroundOperationInvocation, InvokeFn, InvokeOptions } from "./invoke-utils";
-import { arrayResultSchema, booleanResultSchema, okResultSchema } from "./invoke-utils";
-import { type TaskCard, taskCardSchema } from "@openducktor/contracts";
+import type {
+  BackgroundOperationInvocation,
+  HostCommandInvoke,
+  InvokeOptions,
+} from "./invoke-utils";
 
 const taskStoreCheck = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   options?: InvokeOptions,
 ): Promise<TaskStoreCheck> => {
   return invokeFn(
     "task_store_check",
     { workspaceId: scope.workspaceId, repoPath: scope.repoPath },
-    taskStoreCheckSchema,
     options,
   );
 };
 
-const runtimeDefinitionsList = async (invokeFn: InvokeFn): Promise<RuntimeDescriptor[]> => {
-  return invokeFn(
-    "runtime_definitions_list",
-    {},
-    arrayResultSchema(runtimeDescriptorSchema, "runtime_definitions_list"),
-  );
+const runtimeDefinitionsList = async (
+  invokeFn: HostCommandInvoke,
+): Promise<RuntimeDescriptor[]> => {
+  return invokeFn("runtime_definitions_list", {});
 };
 
 const runtimeExecutablesCheck = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   input: RuntimeExecutableCheckInput,
 ): Promise<RuntimeExecutableCheck> => {
   const parsedInput = runtimeExecutableCheckInputSchema.parse(input);
-  return invokeFn("runtime_executables_check", parsedInput, runtimeExecutableCheckSchema);
+  return invokeFn("runtime_executables_check", parsedInput);
 };
 
 const taskWorktreeGet = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
 ): Promise<TaskWorktreeSummary | null> => {
-  return invokeFn(
-    "task_worktree_get",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-    taskWorktreeSummarySchema.nullable(),
-  );
+  return invokeFn("task_worktree_get", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+  });
 };
 
-const runtimeStatus = async (invokeFn: InvokeFn): Promise<HostRuntimeSnapshot> => {
-  return invokeFn("runtime_status", {}, hostRuntimeSnapshotSchema);
+const runtimeStatus = async (invokeFn: HostCommandInvoke): Promise<HostRuntimeSnapshot> => {
+  return invokeFn("runtime_status", {});
 };
 
 const runtimeRestartImpact = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   runtimeKind: RuntimeKind,
 ): Promise<RuntimeLifecycleImpact> => {
-  return invokeFn("runtime_restart_impact", { runtimeKind }, runtimeLifecycleImpactSchema);
+  return invokeFn("runtime_restart_impact", { runtimeKind });
 };
 
 const runtimeRestart = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   runtimeKind: RuntimeKind,
   confirmation: string,
 ): Promise<RuntimeRestartResult> => {
-  return invokeFn("runtime_restart", { runtimeKind, confirmation }, runtimeRestartResultSchema);
+  return invokeFn("runtime_restart", { runtimeKind, confirmation });
 };
 
 const taskApprovalContextGet = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
 ): Promise<TaskApprovalContextLoadResult> => {
-  return invokeFn(
-    "task_approval_context_get",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-    taskApprovalContextLoadResultSchema,
-  );
+  return invokeFn("task_approval_context_get", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+  });
 };
 
 const taskDirectMerge = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
   input: TaskDirectMergeInput,
 ): Promise<TaskDirectMergeResult> => {
   const parsedInput = taskDirectMergeInputSchema.parse(input);
-  return invokeFn(
-    "task_direct_merge",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId, input: parsedInput },
-    taskDirectMergeResultSchema,
-  );
+  return invokeFn("task_direct_merge", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+    input: parsedInput,
+  });
 };
 
 const taskDirectMergeComplete = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
   removeWorktree: boolean,
@@ -146,47 +133,51 @@ const taskDirectMergeComplete = async (
       removeWorktree,
       publicationConsent,
     }),
-    taskCardSchema,
   );
 };
 
 const taskPullRequestUpsert = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
   title: string,
   body: string,
 ) => {
-  return invokeFn(
-    "task_pull_request_upsert",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId, input: { title, body } },
-    pullRequestSchema,
-  );
+  return invokeFn("task_pull_request_upsert", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+    input: { title, body },
+  });
 };
 
 const taskPullRequestUnlink = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
 ): Promise<{ ok: boolean }> => {
-  const payload = await invokeFn(
-    "task_pull_request_unlink",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-    booleanResultSchema,
-  );
+  const payload = await invokeFn("task_pull_request_unlink", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+  });
   return { ok: payload };
 };
 
-const taskPullRequestDetect = async (invokeFn: InvokeFn, scope: WorkspaceRef, taskId: string) => {
-  return invokeFn(
-    "task_pull_request_detect",
-    { workspaceId: scope.workspaceId, repoPath: scope.repoPath, taskId },
-    taskPullRequestDetectResultSchema,
-  );
+const taskPullRequestDetect = async (
+  invokeFn: HostCommandInvoke,
+  scope: WorkspaceRef,
+  taskId: string,
+) => {
+  return invokeFn("task_pull_request_detect", {
+    workspaceId: scope.workspaceId,
+    repoPath: scope.repoPath,
+    taskId,
+  });
 };
 
 const taskPullRequestLinkMerged = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
   taskId: string,
   pullRequest: PullRequest,
@@ -203,13 +194,12 @@ const taskPullRequestLinkMerged = async (
       removeWorktree,
       ...(tracking && { operationId: tracking.operationId }),
     },
-    taskCardSchema,
     tracking,
   );
 };
 
 const repoPullRequestSync = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   scope: WorkspaceRef,
 ): Promise<RepoPullRequestSyncResponse> => {
   return invokeFn(
@@ -218,32 +208,27 @@ const repoPullRequestSync = async (
       workspaceId: scope.workspaceId,
       repoPath: scope.repoPath,
     }),
-    repoPullRequestSyncResponseSchema,
   );
 };
 
 const agentSessionStop = async (
-  invokeFn: InvokeFn,
+  invokeFn: HostCommandInvoke,
   target: AgentSessionStopTarget,
 ): Promise<{ ok: boolean }> => {
-  return invokeFn(
-    "agent_session_stop",
-    { request: agentSessionStopTargetSchema.parse(target) },
-    okResultSchema("agent_session_stop"),
-  );
+  return invokeFn("agent_session_stop", { request: agentSessionStopTargetSchema.parse(target) });
 };
 
 export class HostAgentClient {
-  constructor(private readonly invokeFn: InvokeFn) {}
+  constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async pathCheck(force = false, options?: InvokeOptions): Promise<PathCheck> {
     const invoke = this.invokeFn;
-    return invoke("path_check", { force }, pathCheckSchema, options);
+    return invoke("path_check", { force }, options);
   }
 
   async gitCheck(options?: InvokeOptions): Promise<GitCheck> {
     const invoke = this.invokeFn;
-    return invoke("git_check", {}, gitCheckSchema, options);
+    return invoke("git_check", {}, options);
   }
 
   async taskStoreCheck(scope: WorkspaceRef, options?: InvokeOptions): Promise<TaskStoreCheck> {

@@ -309,6 +309,8 @@ export const createLocalHostChannel = ({
     remoteAccessState: (state) => {
       for (const observer of remoteAccessObservers) observer(state);
     },
+    // The local host runs this build, so data that this client does not know is a host bug.
+    newerHostData: null,
   };
 
   /** The error of a lost channel, as the connection warning shows it. */

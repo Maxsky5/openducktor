@@ -10,6 +10,7 @@ import {
 } from "@openducktor/contracts";
 import {
   createHostChannelSession,
+  HostChannelNewerReplyError,
   HostChannelProtocolError,
   requireHostInvocationEpoch,
   HostChannelRequestError,
@@ -35,7 +36,7 @@ const setup = (handlers: Partial<HostChannelHandlers> = {}) => {
   const session = createHostChannelSession({
     send: (frame) =>
       sent.push(hostChannelClientMessageSchema.parse(JSON.parse(new TextDecoder().decode(frame)))),
-    handlers: { hostEvent: () => {}, notification: () => {}, ...handlers },
+    handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null, ...handlers },
     onHandlerError: (cause) => handlerErrors.push(cause),
   });
   const receive = (header: HostChannelMessage, body?: string | Uint8Array) =>
@@ -176,7 +177,7 @@ describe("createHostChannelSession", () => {
       send: () => {
         throw failure;
       },
-      handlers: { hostEvent: () => {}, notification: () => {} },
+      handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: null },
       onHandlerError: () => {},
     });
     expect((await settled(session.request({ method: "remote_access.observe" }))).cause).toBe(
@@ -224,6 +225,51 @@ describe("createHostChannelSession", () => {
     ]);
   });
 
+  test("skips a message of a newer host and fails a request on an error of a newer kind", async () => {
+    const encoder = new TextEncoder();
+    let newer = 0;
+    const { session, receive } = setup({ newerHostData: () => (newer += 1) });
+    session.receive(encoder.encode('{"type":"surprise","added":1}'));
+    expect(newer).toBe(1);
+    const request = session.request({ method: "remote_access.observe" });
+    session.receive(encoder.encode('{"type":"error","id":0,"error":{"kind":"surprise"}}'));
+    expect(await settled(request)).toMatchObject({ cause: expect.any(HostChannelNewerReplyError) });
+    const next = session.request({ method: "remote_access.observe" });
+    receive({ type: "result", id: 1 });
+    expect(await next).toBeNull();
+  });
+
+  test("a task frame of a newer host makes its subscription read a new snapshot", async () => {
+    const { session, receive } = setup({ newerHostData: () => {} });
+    const frames: TaskEventStreamFrame[] = [];
+    const lease = session.subscribeTaskEvents({ cursor: null }, (frame) => frames.push(frame));
+    receive(
+      { type: "result", id: 0 },
+      JSON.stringify({ subscriptionId, replayBoundary: boundary }),
+    );
+    await lease;
+    const cursor = { epoch: boundary.epoch, sequence: 5 };
+    const frame = {
+      type: "change",
+      cursor: { ...cursor, added: 1 },
+      event: { kind: "added_later" },
+    };
+    session.receive(
+      new TextEncoder().encode(JSON.stringify({ type: "task_frame", subscriptionId, frame })),
+    );
+    expect(frames).toEqual([{ type: "snapshot_required", cursor, reason: "buffer_gap" }]);
+  });
+
+  test.each(['{"type":"surprise"}', '{"type":"heartbeat","added":1}'])(
+    "a channel without a newer data handler fails on data that it does not know: %s",
+    (header) => {
+      const { session } = setup();
+      expect(() => session.receive(new TextEncoder().encode(header))).toThrow(
+        HostChannelProtocolError,
+      );
+    },
+  );
+
   test("a host event decodes its body only when a reader asks for it", () => {
     const events: HostChannelEvent[] = [];
     const { session } = setup({ hostEvent: (event) => events.push(event) });
@@ -270,7 +316,6 @@ describe("createHostChannelSession", () => {
 
   test.each([
     ["an invalid header", new TextEncoder().encode("{broken")],
-    ["an unknown message type", new TextEncoder().encode('{"type":"surprise"}')],
     ["invalid UTF-8", new Uint8Array([0xff])],
     [
       "an event without a body",
@@ -312,7 +357,11 @@ describe("openHostChannel", () => {
       }),
       signal: lifetime.signal,
       cursors,
-      handlers: { hostEvent: (event) => hostEvents.push(event.id), notification: () => {} },
+      handlers: {
+        hostEvent: (event) => hostEvents.push(event.id),
+        notification: () => {},
+        newerHostData: null,
+      },
       onHandlerError: () => {},
       onLost: () => {},
     });

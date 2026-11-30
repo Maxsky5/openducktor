@@ -1215,6 +1215,80 @@ test("an invalid frame on an open channel ends the connection", async () => {
   }
 });
 
+test("a newer host event is skipped, and the connection stays", async () => {
+  const f = fixture();
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    hello,
+    f.transport,
+    async () => {},
+  );
+  const received: HostEventEnvelope[] = [];
+  remote.subscribeHostEvents((event) => received.push(event));
+  try {
+    await remote.connect();
+    f.channel.sockets[0]!.send(
+      { type: "host_event", id: 1, name: "message" },
+      JSON.stringify({ channel: "openducktor://added-later", payload: {} }),
+    );
+    f.channel.emit(runtimeEvent);
+    await until(() => received.length === 1);
+    expect(received).toEqual([runtimeEvent]);
+    expect(remote.readState()).toMatchObject({ status: "connected", newerHostData: true });
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("a result of a newer host drops its added fields and list items", async () => {
+  const f = fixture();
+  f.setInvoke(() => ({
+    result: [{ toolId: "vscode", added: true }, { toolId: "added-later-editor" }],
+  }));
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    hello,
+    f.transport,
+    async () => {},
+  );
+  try {
+    await remote.connect();
+    expect(remote.readState().newerHostData).toBeUndefined();
+    expect(await remote.client.systemListOpenInTools()).toEqual([{ toolId: "vscode" }]);
+    expect(remote.readState().newerHostData).toBe(true);
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("an error of a newer kind fails only its command, and the connection stays", async () => {
+  const f = fixture();
+  // A newer host sends a failure kind that this contract does not list.
+  const error: HostChannelError = JSON.parse(
+    '{"kind":"host","response":{"failure":{"kind":"added_later_failure"}}}',
+  );
+  f.setInvoke(() => ({ error }));
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    hello,
+    f.transport,
+    async () => {},
+  );
+  try {
+    await remote.connect();
+    for (const command of [
+      () => remote.client.systemGetPlatform(),
+      () => remote.client.setTheme("dark"),
+    ])
+      expect(await command().catch((cause: unknown) => cause)).toMatchObject({
+        failure: { code: "invalid_protocol", nextAction: "Update OpenDucktor on this device." },
+      });
+    expect(remote.readState()).toMatchObject({ status: "connected", newerHostData: true });
+  } finally {
+    await remote.disconnect();
+  }
+});
+
 test("a channel that the host closes reconnects, and requests work again", async () => {
   const f = fixture();
   const remote = createRemoteHostClient(

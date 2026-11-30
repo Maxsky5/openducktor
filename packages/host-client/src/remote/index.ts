@@ -26,8 +26,10 @@ import {
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
 import { createHostClient, HostInvokeError, type HostClient } from "../index";
+import { readWire } from "../wire-reader";
 import {
   hostChannelInvokeError,
+  HostChannelNewerReplyError,
   HostChannelProtocolError,
   HostChannelRequestError,
   openHostChannel,
@@ -38,6 +40,7 @@ import {
   type OpenedHostChannel,
 } from "../channel";
 import {
+  newerHostError,
   readBytes,
   RemoteConnectionError,
   RemoteRefusalError,
@@ -62,6 +65,11 @@ export type RemoteConnectionState = {
   generation: number;
   host?: RemoteHostDescriptor;
   failure?: RemoteFailure;
+  /**
+   * True after this host instance sent data that this app does not know: an event, a message, or
+   * list items. The app skipped that data, so it shows less than the host has.
+   */
+  newerHostData?: true;
 };
 export type RemoteSynchronizationContext = {
   generation: number;
@@ -169,6 +177,7 @@ export const createRemoteHostClient = (
   const publish = (status: RemoteConnectionState["status"], failure?: RemoteFailure) => {
     const next: RemoteConnectionState = { status, generation };
     if (state.host) next.host = state.host;
+    if (state.newerHostData) next.newerHostData = true;
     if (failure) next.failure = failure;
     else if (
       (status === "connecting" || status === "synchronizing") &&
@@ -177,6 +186,12 @@ export const createRemoteHostClient = (
     )
       next.failure = state.failure;
     state = next;
+    deliver(stateListeners, state);
+  };
+  /** Records once that the host sent data that this app skipped. */
+  const markNewerHostData = () => {
+    if (state.newerHostData) return;
+    state = { ...state, newerHostData: true };
     deliver(stateListeners, state);
   };
   const headers = () => {
@@ -233,11 +248,11 @@ export const createRemoteHostClient = (
           "Use the final work endpoint and correct proxy routing.",
         );
       if (response.status < 200 || response.status >= 300) {
-        const payload: unknown = JSON.parse(
+        const payload: JSONType = JSON.parse(
           new TextDecoder().decode(await readBytes(response, combined)),
         );
-        const negotiated = remoteNegotiationResultSchema.safeParse(payload);
-        if (negotiated.success && negotiated.data.status === "rejected") {
+        const negotiated = readWire(remoteNegotiationResultSchema, payload);
+        if (negotiated.status === "read" && negotiated.data.status === "rejected") {
           const refusal = new RemoteRefusalError(negotiated.data.failure);
           // The host no longer knows this admission, so the connection is gone. A reconnect
           // negotiates a new one. The host refused the request, so it ran no work.
@@ -248,8 +263,8 @@ export const createRemoteHostClient = (
             lost(requestGeneration, refusal);
           throw refusal;
         }
-        const hostError = hostErrorResponseSchema.safeParse(payload);
-        if (hostError.success)
+        const hostError = readWire(hostErrorResponseSchema, payload);
+        if (hostError.status === "read")
           throw new HostInvokeError(
             hostError.data.message ?? hostError.data.error ?? "Host command failed.",
             hostError.data.failure ?? null,
@@ -410,19 +425,27 @@ export const createRemoteHostClient = (
           signal,
           handlers: {
             hostEvent: (event) => {
-              let envelope: HostEventEnvelope;
+              let value: JSONType;
               try {
-                envelope = hostEventEnvelopeSchema.parse(JSON.parse(event.body()));
+                value = JSON.parse(event.body());
               } catch {
                 lost(current, invalidFrame());
                 return;
               }
-              deliver(eventListeners, envelope);
+              const parsed = readWire(hostEventEnvelopeSchema, value);
+              if (parsed.status === "invalid") {
+                lost(current, invalidFrame());
+                return;
+              }
+              // A newer host can send an event that this client does not know. The client skips it.
+              if (parsed.status === "newer" || parsed.dropped) markNewerHostData();
+              if (parsed.status === "read") deliver(eventListeners, parsed.data);
             },
             notification: (frame) => {
               deliver(notificationListeners, frame);
               if (frame.type === "attached") attached.resolve();
             },
+            newerHostData: markNewerHostData,
           },
           onHandlerError: (cause) => console.error("Remote listener failed", cause),
           onFrame: () => {
@@ -469,10 +492,13 @@ export const createRemoteHostClient = (
     const operation = (async () => {
       let pendingAdmission: RemoteAdmission | null = null;
       try {
-        const discoveredResult = remoteHostDescriptorSchema.safeParse(
+        const discoveredResult = readWire(
+          remoteHostDescriptorSchema,
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
         );
-        if (!discoveredResult.success)
+        if (discoveredResult.status === "newer")
+          throw newerHostError("The host is newer than this app.");
+        if (discoveredResult.status === "invalid")
           throw remoteError(
             "invalid_protocol",
             "Host discovery has an invalid shape.",
@@ -511,6 +537,8 @@ export const createRemoteHostClient = (
           negotiatedProtocol.capabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY);
         state = { ...state, host: accepted.host };
         if (previousHostInstanceId !== accepted.host.hostInstanceId) {
+          // Another host process can know other data.
+          delete state.newerHostData;
           cursors.hostEvents = null;
           cursors.notifications = null;
           if (previousHostInstanceId !== null) pendingHostChanged = true;
@@ -638,6 +666,9 @@ export const createRemoteHostClient = (
       } catch (cause) {
         // The caller stopped waiting. The host may still run the command.
         if (callerSignal?.aborted && cause === callerSignal.reason) throw cause;
+        // The connection is sound, so only this command fails.
+        if (cause instanceof HostChannelNewerReplyError)
+          throw newerHostError(`The host sent a ${command} error that this app cannot read.`);
         if (cause instanceof HostChannelRequestError) {
           const { error } = cause;
           if (error.kind === "host") throw hostChannelInvokeError(cause);
@@ -659,8 +690,15 @@ export const createRemoteHostClient = (
         throw outcomeUnknown(command, "was lost");
       }
       // A result of another shape is a version mismatch, not a lost connection.
-      const parsed = resultSchema.safeParse(payload);
-      if (parsed.success) return parsed.data;
+      const parsed = readWire(resultSchema, payload);
+      if (parsed.status === "read") {
+        if (parsed.dropped) markNewerHostData();
+        return parsed.data;
+      }
+      if (parsed.status === "newer") {
+        markNewerHostData();
+        throw newerHostError(`The host sent a ${command} result that this app cannot read.`);
+      }
       throw remoteError(
         "invalid_protocol",
         `The host sent a ${command} result that this app cannot read.`,

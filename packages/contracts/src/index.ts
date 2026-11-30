@@ -132,6 +132,7 @@ export {
 export * from "./host-runtime-schemas";
 export * from "./host-command-contracts";
 export * from "./host-read-command-contracts";
+export * from "./host-command-result-schemas";
 export * from "./host-invoke-failure-schemas";
 export * from "./mcp-bridge-discovery";
 export * from "./metadata-schemas";

@@ -68,6 +68,13 @@ Read [docs/architecture-overview.md](docs/architecture-overview.md) before you c
 - Use an existing contract instead of coupling UI code to infrastructure code.
 - When a shared data contract changes, update `packages/contracts` before its consumers.
 
+### Remote protocol
+
+Read [docs/remote-protocol-versioning.md](docs/remote-protocol-versioning.md) before you change a host command, a host event, or the data that they carry.
+
+- Change `REMOTE_PROTOCOL_VERSION` only for a breaking change.
+- Make new fields optional, and gate a new command or input field with an optional capability.
+
 ### Effect
 
 Read [docs/effect.md](docs/effect.md) before you change a host port, service, adapter, lifecycle, or typed error.

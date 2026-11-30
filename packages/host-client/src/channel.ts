@@ -2,6 +2,7 @@ import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   encodeHostChannelFrame,
   hostChannelMessageSchema,
+  hostChannelMessageOwnerSchema,
   hostEventsOpenedSchema,
   remoteFailureText,
   splitHostChannelFrame,
@@ -21,12 +22,21 @@ import type { JSONType } from "zod";
 import { HostUnreachableError } from "./host-unreachable-error";
 import { HostInvokeError } from "./invoke-utils";
 import { RemoteRefusalError, type RemoteSocketConnection } from "./remote/transport";
+import { readExact, readWire } from "./wire-reader";
 
 /** The host answered a request without a result. */
 export class HostChannelRequestError extends Error {
   constructor(readonly error: HostChannelError) {
     super(hostChannelErrorMessage(error));
     this.name = "HostChannelRequestError";
+  }
+}
+
+/** The host answered a request with an error of a kind that this client does not know. */
+export class HostChannelNewerReplyError extends Error {
+  constructor() {
+    super("The host sent an error that this app cannot read.");
+    this.name = "HostChannelNewerReplyError";
   }
 }
 
@@ -99,6 +109,11 @@ export type HostChannelHandlers = {
   hostEvent(event: HostChannelEvent): void;
   notification(frame: NotificationStreamFrame): void;
   remoteAccessState?(state: RemoteAccessState): void;
+  /**
+   * Runs after the client skips a message or list items that it does not know, from a host of a
+   * newer build. Null fails the channel on such data instead, for a host of the same build.
+   */
+  newerHostData: (() => void) | null;
 };
 
 export type HostChannelSessionOptions = {
@@ -190,12 +205,39 @@ export const createHostChannelSession = ({
   const pending = new Map<number, Pending>();
   const taskHandlers = new Map<string, (frame: TaskEventStreamFrame) => void>();
 
+  // A host of the same build gets the exact contract schemas, so data that it does not know fails.
+  const readHostData = handlers.newerHostData === null ? readExact : readWire;
+
   const run = (handler: () => void): void => {
     try {
       handler();
     } catch (cause) {
       onHandlerError(cause);
     }
+  };
+
+  const rejectPending = (id: number, cause: Error): void => {
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    entry.reject(cause);
+  };
+  /** Skips a message of a newer host. Its request fails, and its task subscription takes a new snapshot. */
+  const skipNewerMessage = (raw: JSONType): void => {
+    // The owner fields can also have fields that this client does not know.
+    const header = readWire(hostChannelMessageOwnerSchema, raw);
+    if (header.status !== "read") return;
+    const message = header.data;
+    if (message.type === "error") {
+      rejectPending(message.id, new HostChannelNewerReplyError());
+      return;
+    }
+    // The task stream applies changes in order, so a skipped change needs a new snapshot.
+    const onFrame = taskHandlers.get(message.subscriptionId);
+    if (onFrame)
+      run(() =>
+        onFrame({ type: "snapshot_required", cursor: message.frame.cursor, reason: "buffer_gap" }),
+      );
   };
 
   const sendRequest = (
@@ -251,8 +293,8 @@ export const createHostChannelSession = ({
     subscribeTaskEvents: async (input, onFrame) => {
       let lease: TaskEventLease | null = null;
       await sendRequest({ method: "task_events.subscribe", input }, undefined, (value) => {
-        const parsed = taskEventLeaseSchema.safeParse(value);
-        if (!parsed.success)
+        const parsed = readHostData(taskEventLeaseSchema, value);
+        if (parsed.status !== "read")
           throw new HostChannelProtocolError("The host sent an invalid task lease.");
         lease = parsed.data;
         taskHandlers.set(lease.subscriptionId, onFrame);
@@ -277,11 +319,18 @@ export const createHostChannelSession = ({
       } catch (cause) {
         throw new HostChannelProtocolError("The host channel sent invalid UTF-8.", { cause });
       }
-      const parsed = hostChannelMessageSchema.safeParse(parseJson(header, "message header"));
-      if (!parsed.success)
+      const raw = parseJson(header, "message header");
+      const parsed = readHostData(hostChannelMessageSchema, raw);
+      if (parsed.status === "invalid")
         throw new HostChannelProtocolError("The host channel sent an invalid message.", {
           cause: parsed.error,
         });
+      if (parsed.status === "newer" || parsed.dropped) run(() => handlers.newerHostData?.());
+      // A newer host can send a message that this client does not know. The client skips it.
+      if (parsed.status === "newer") {
+        skipNewerMessage(raw);
+        return;
+      }
       const message = parsed.data;
       switch (message.type) {
         case "result": {
@@ -310,13 +359,9 @@ export const createHostChannelSession = ({
           pending.get(message.id)?.parts.push(body);
           return;
         }
-        case "error": {
-          const entry = pending.get(message.id);
-          if (!entry) return;
-          pending.delete(message.id);
-          entry.reject(new HostChannelRequestError(message.error));
+        case "error":
+          rejectPending(message.id, new HostChannelRequestError(message.error));
           return;
-        }
         case "host_event": {
           if (body === null)
             throw new HostChannelProtocolError("The host channel sent an event without a body.");
@@ -473,7 +518,8 @@ export const openHostChannel = async ({
     (cause) => onLost({ reason: "closed", cause }),
   );
   watchSilence();
-  const opened = hostEventsOpenedSchema.safeParse(
+  const opened = (handlers.newerHostData === null ? readExact : readWire)(
+    hostEventsOpenedSchema,
     await session.request(
       {
         method: "events.open",
@@ -483,10 +529,11 @@ export const openHostChannel = async ({
       signal,
     ),
   );
-  if (!opened.success)
-    throw new HostChannelProtocolError("The host sent an invalid events.open result.", {
-      cause: opened.error,
-    });
+  if (opened.status !== "read")
+    throw new HostChannelProtocolError(
+      "The host sent an invalid events.open result.",
+      opened.status === "invalid" ? { cause: opened.error } : undefined,
+    );
   cursors.hostEvents = { hostEpoch: opened.data.hostEpoch, hostEventId: opened.data.hostEventId };
   return {
     session,
