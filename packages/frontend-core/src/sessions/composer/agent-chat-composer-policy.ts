@@ -54,6 +54,12 @@ export type ComposerPolicyModel = {
   externalSendBlockedReason?: string | null | undefined;
 };
 
+/** Readiness and blocked reason for one submit mode (`default` queue or `steer`). */
+export type ComposerDeliveryModeState = {
+  disabled: boolean;
+  blockedReason: string | null;
+};
+
 export type ComposerPolicy = {
   isSubmitting: boolean;
   isComposerInputDisabled: boolean;
@@ -71,6 +77,8 @@ export type ComposerPolicy = {
   defaultSendDisabled: boolean;
   sendDisabled: boolean;
   sendBlockedReason: string | null;
+  /** Per-mode send readiness for Queue (`default`) and Steer (`steer`). */
+  deliveryModes: Record<AgentMessageSubmitMode, ComposerDeliveryModeState>;
   /** Why the pending items, such as review comments or annotations, block Send, or null. */
   pendingSendBlockedReason: string | null;
 };
@@ -97,17 +105,25 @@ const deriveComposerPolicy = ({
   supportsAttachments,
   attachmentSupport,
   attachmentErrors,
+  defaultAttachmentErrors,
   hasBlockingAttachments,
   hasSlashAttachmentConflict,
   pendingSendBlockedReason,
+  canSteerForeground,
   steersTurn,
 }: ComposerPolicyInput &
-  ReturnType<typeof useAttachmentPolicy> & { steersTurn: boolean }): ComposerPolicy => {
+  ReturnType<typeof useAttachmentPolicy> & {
+    canSteerForeground: boolean;
+    steersTurn: boolean;
+  }): ComposerPolicy => {
   const isSubmitting = composerIsSubmitting(model);
   const isComposerInputDisabled = composerInputDisabledFor(model);
   const speedBlockedReason = blockedSpeedReason(model.speed);
   const turnSpeedBlockedReason = steersTurn ? null : speedBlockedReason;
   const externalBlockedReason = model.externalSendBlockedReason ?? null;
+  const settingsBlockedReason = settingsReady
+    ? null
+    : "Load session settings before sending. Use Retry settings if the read failed.";
 
   const sendInputBlocked =
     model.canSend === false ||
@@ -119,16 +135,37 @@ const deriveComposerPolicy = ({
     !hasComposerSendContent(draft, model.pendingSendItems);
   const defaultSendDisabled =
     sendInputBlocked || hasBlockingAttachments || speedBlockedReason !== null;
-  const steerBlockedReason = steersTurn ? draftSteerBlockedReason(draft, model) : null;
-  const sendBlockedReason = !settingsReady
-    ? "Load session settings before sending. Use Retry settings if the read failed."
-    : (externalBlockedReason ?? steerBlockedReason ?? turnSpeedBlockedReason);
+  const runningSteerBlockedReason = canSteerForeground
+    ? (model.steerBlockedReason ?? draftSteerBlockedReason(draft, model))
+    : null;
+  const steerBlockedReason = steersTurn ? runningSteerBlockedReason : null;
+  const sendBlockedReason =
+    settingsBlockedReason ?? externalBlockedReason ?? steerBlockedReason ?? turnSpeedBlockedReason;
   const sendDisabled =
     !settingsReady ||
     sendInputBlocked ||
     steerBlockedReason !== null ||
     turnSpeedBlockedReason !== null ||
     Object.keys(attachmentErrors).length > 0;
+  const defaultAttachmentError = Object.values(defaultAttachmentErrors)[0] ?? null;
+  const defaultModeState: ComposerDeliveryModeState = {
+    disabled: !settingsReady || defaultSendDisabled,
+    blockedReason:
+      settingsBlockedReason ??
+      externalBlockedReason ??
+      speedBlockedReason ??
+      defaultAttachmentError,
+  };
+  const steerModeState: ComposerDeliveryModeState = canSteerForeground
+    ? {
+        disabled:
+          !settingsReady ||
+          sendInputBlocked ||
+          runningSteerBlockedReason !== null ||
+          (steersTurn && Object.keys(attachmentErrors).length > 0),
+        blockedReason: settingsBlockedReason ?? externalBlockedReason ?? runningSteerBlockedReason,
+      }
+    : defaultModeState;
   const placeholder = composerPlaceholderFor(model, primaryMode, settingsReady, steerShortcutLabel);
 
   return {
@@ -144,6 +181,10 @@ const deriveComposerPolicy = ({
     defaultSendDisabled,
     sendDisabled,
     sendBlockedReason,
+    deliveryModes: {
+      default: defaultModeState,
+      steer: steerModeState,
+    },
     pendingSendBlockedReason,
   };
 };
@@ -157,7 +198,8 @@ export function useComposerPolicy({
   settingsReady,
   steerShortcutLabel,
 }: ComposerPolicyInput): ComposerPolicy {
-  const steersTurn = !handoffSelection && steersRunningTurn(primaryMode, hasForegroundTurn(model));
+  const canSteerForeground = !handoffSelection && hasForegroundTurn(model);
+  const steersTurn = canSteerForeground && steersRunningTurn(primaryMode, true);
   const attachmentPolicy = useAttachmentPolicy(model, draft, steersTurn, handoffSelection);
   return deriveComposerPolicy({
     model,
@@ -166,6 +208,7 @@ export function useComposerPolicy({
     settingsReady,
     steerShortcutLabel,
     ...attachmentPolicy,
+    canSteerForeground,
     steersTurn,
   });
 }
@@ -212,6 +255,7 @@ function useAttachmentPolicy(
     supportsAttachments,
     attachmentSupport,
     attachmentErrors,
+    defaultAttachmentErrors,
     hasBlockingAttachments,
     hasSlashAttachmentConflict,
     pendingSendBlockedReason,

@@ -18,6 +18,7 @@ import { navGroupViews } from "./replicas/shell/nav";
 import { PHONE_SESSIONS } from "./sample/mobile";
 import { REQUEST } from "./scenes/mobile-needs-you/sample";
 import * as question from "./scenes/mobile-question/sample";
+import { SEND_ACTIONS } from "./scenes/mobile-steer/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
 
 type Outcome = "approve_once" | "approve_turn" | "approve_session" | "approve_always" | "reject";
@@ -93,6 +94,24 @@ const { approvalMutationLabel } = await importProduct<{
 const { needsYouBadgeText } = await importProduct<{ needsYouBadgeText: (count: number) => string }>(
   "apps/mobile/src/navigation/tab-bar/needs-you.ts",
 );
+// SAFETY: composer-presentation.ts imports no React Native code.
+const { composerFieldText, sendDeliveryMenu } = await importProduct<{
+  composerFieldText: (input: {
+    placeholder: string;
+    hints: readonly string[] | null;
+    supportsFileSearch?: boolean;
+    supportsSubagentReferences?: boolean;
+    supportsSlashCommands?: boolean;
+    supportsSkillReferences?: boolean;
+  }) => { placeholder: string; hint: string | null };
+  sendDeliveryMenu: (input: {
+    turnActive: boolean;
+    handoffSelected: boolean;
+    primaryMode: "default" | "steer";
+    gateOpen: boolean;
+    deliveryModes: Record<"default" | "steer", { disabled: boolean; blockedReason: string | null }>;
+  }) => { items: readonly { id: string; title: string; detail: string; icon: string }[] };
+}>("apps/mobile/src/features/composer/composer-presentation.ts");
 // SAFETY: app.config.ts exports the Expo config of the app as its default export.
 const { default: appConfig } = await importProduct<{
   default: { version: string; ios: { buildNumber: string } };
@@ -223,6 +242,37 @@ describe("the mobile app copied in the replicas", () => {
     expect(await readProduct("apps/mobile/src/features/composer/session-composer.tsx")).toContain(
       `isWaitingInput ? "${COMPOSER_PLACEHOLDERS.waiting}"`,
     );
+    expect(
+      composerFieldText({
+        placeholder: "@ for files and subagents; / for commands; $ for skills",
+        hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+        supportsFileSearch: true,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
+      }).placeholder,
+    ).toBe(COMPOSER_PLACEHOLDERS.ready);
+  });
+
+  test("the steer scene shows the send menu choices and icons of the app", () => {
+    const menu = sendDeliveryMenu({
+      turnActive: true,
+      handoffSelected: false,
+      primaryMode: "default",
+      gateOpen: true,
+      deliveryModes: {
+        default: { disabled: false, blockedReason: null },
+        steer: { disabled: false, blockedReason: null },
+      },
+    });
+    expect(menu.items.map(({ id, title, detail }) => ({ id, title, detail }))).toEqual(
+      SEND_ACTIONS.map(({ id, title, detail }) => ({ id, title, detail })),
+    );
+    for (const [index, action] of SEND_ACTIONS.entries()) {
+      expect(exportNames(action.icon)).toContain(
+        componentName(ICONS[menu.items[index]?.icon ?? ""]),
+      );
+    }
   });
 
   test("Remote control shows the text and the code lifetime of the app", () => {

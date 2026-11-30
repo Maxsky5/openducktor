@@ -5,9 +5,8 @@
 // request waits, the card has the warning outline and the placeholder says Waiting. Stop shows in
 // both states. A scene changes `data-activity` with composerActivity of
 // replicas/shell/composer.ts. A scene types a draft into `data-typed` and sets `data-draft` on the
-// card: the draft and its caret replace the placeholder, Send opens, and the second send control
-// shows while the agent works.
-import { ChevronsUpDown, ListPlus, Paperclip, SendHorizontal, Zap } from "lucide-react";
+// card: the draft and its caret replace the placeholder and Send opens.
+import { ChevronsUpDown, Paperclip, SendHorizontal } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { modelName } from "../../sample/models";
 import type { Session } from "../../sample/sessions";
@@ -17,11 +16,12 @@ import type { Activity } from "../vocabulary";
 import "./MobileComposer.css";
 
 /**
- * The placeholders of the field: the hints of agent-chat-composer-policy.ts for a runtime with
- * file search, commands, and skills, and the word of session-composer.tsx while a request waits.
+ * The placeholders of the field: the compact mobile trigger labels of composer-presentation.ts for
+ * a runtime with file search, commands, and skills, and the word of session-composer.tsx while a
+ * request waits.
  */
 export const COMPOSER_PLACEHOLDERS = {
-  ready: "@ for files; / for commands; $ for skills",
+  ready: "@ files · / commands · $ skills",
   waiting: "Waiting",
 } as const;
 
@@ -32,8 +32,6 @@ type MobileComposerProps = {
   queue?: ReactNode;
   /** The notice at the top of the card, such as the pending review comments. */
   notice?: ReactNode;
-  /** The second send control while a turn runs: Steer, or Queue when Send steers by default. */
-  secondary?: "steer" | "queue";
   /**
    * The review comments that go with the next message. Their count sits on the corner of Send
    * while the card has `data-comments`, and Send opens then. The card has it when the count is
@@ -47,7 +45,6 @@ export function MobileComposer({
   activity,
   queue,
   notice,
-  secondary,
   pendingCount = 0,
 }: MobileComposerProps): ReactElement {
   const meter: CSSProperties & { "--used": number } = { "--used": session.used };
@@ -97,15 +94,6 @@ export function MobileComposer({
                 <circle cx="8" cy="8" r="6" pathLength={100} />
               </svg>
             </span>
-            {secondary && (
-              <span
-                className="mob-composer-secondary"
-                data-secondary={secondary}
-                data-feedback="opacity"
-              >
-                {secondary === "steer" ? <Zap /> : <ListPlus />}
-              </span>
-            )}
             <span className="mob-composer-stop" data-stop="" data-feedback="scale">
               <i />
             </span>

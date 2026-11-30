@@ -1,6 +1,6 @@
 import type { ModelSpeedTone } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
-import { View } from "react-native";
+import { type AccessibilityActionEvent, type AccessibilityActionInfo, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
@@ -148,6 +148,8 @@ export const SendButton = memo(function SendButton({
   hint,
   pendingCount,
   pendingLabel,
+  accessibilityActions,
+  onAccessibilityAction,
   onPress,
 }: {
   enabled: boolean;
@@ -157,6 +159,8 @@ export const SendButton = memo(function SendButton({
   /** The review comments that go with the next message. */
   pendingCount: number;
   pendingLabel: string | null;
+  accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
+  onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
   onPress: () => void;
 }): ReactElement {
   const theme = useAppTheme();
@@ -173,6 +177,8 @@ export const SendButton = memo(function SendButton({
         accessibilityLabel={busy ? "Preparing message" : label}
         accessibilityHint={hint ?? undefined}
         accessibilityState={{ disabled: !enabled || busy, busy }}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
         style={[styles.square, styles.send]}
       >
         {busy ? (
@@ -235,8 +241,8 @@ export const StopButton = memo(function StopButton({
 });
 
 /**
- * A quiet 32-point icon square, as the desktop ghost icon buttons next to Send, such as Steer or
- * Queue while a turn runs, or Remove in the queued message editor.
+ * A quiet 32-point icon square, as the desktop ghost icon buttons, such as Remove in the queued
+ * message editor.
  */
 export const GhostIconButton = memo(function GhostIconButton({
   icon,

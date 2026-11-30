@@ -3,6 +3,7 @@ import { fadeIn, shrinkOut } from "../../motion/effects";
 import type { SceneBuilder } from "../../motion/scene";
 import { composerDraft } from "../../replicas/mobile/draft";
 import { finger } from "../../replicas/mobile/finger";
+import { menus } from "../../replicas/mobile/menus";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
@@ -24,14 +25,15 @@ const READ = 1.6;
  * tests. The visitor types a message, and Send puts it in the Message Queue. A tap opens the
  * queued message, and Steer now sends it to the running turn: the card shows Steering… and goes,
  * and the transcript shows the message as Unread until the agent reads it. The agent answers.
- * The visitor types a second message and taps the zap button, which steers it at once. The markup
- * holds the last frame.
+ * The visitor types a second message, holds Send to open the Send message menu, and taps Steer
+ * message to steer it at once. The markup holds the last frame.
  */
 export const build: SceneBuilder = (scene) => {
   const root = must(scene.stage, "[data-root]");
   const steps = stepList(scene, root);
   const phone = screens(scene, root);
-  const tap = finger(scene, root).tap;
+  const { tap, hold } = finger(scene, root);
+  const menu = menus(scene, root);
   const session = phone.screen("session");
   const rows = transcript(scene, session);
   const runs = toolRuns(scene, session);
@@ -93,13 +95,17 @@ export const build: SceneBuilder = (scene) => {
   const answered = rows.say(row("answer"), read + 0.3);
   const checked = runs.call("readTest", answered + 0.2, 0.4);
 
-  // The visitor types a second message. The zap button shows next to Stop and steers it at once.
+  // The visitor types a second message, holds Send, and taps Steer message in the send menu.
   steps.show(3, checked + 0.5);
   const typedAgain = draft.type(MESSAGES.steered.text, checked + 1);
-  const zapped = tap(() => must(session, '[data-secondary="steer"]'), typedAgain + 0.6);
-  draft.send(zapped);
-  const readAgain = deliver("steered", zapped + DELIVERY);
-  runs.fold("testRead", zapped + DELIVERY);
+  const sendButton = (): HTMLElement => must(session, "[data-send]");
+  const held = hold(sendButton, typedAgain + 0.6);
+  const menuOpen = menu.open("send", sendButton, held);
+  const steeredAgain = tap(() => menu.item("send", "steer"), menuOpen + 0.45);
+  menu.close("send", steeredAgain);
+  draft.send(steeredAgain);
+  const readAgain = deliver("steered", steeredAgain + DELIVERY);
+  runs.fold("testRead", steeredAgain + DELIVERY);
   runs.start("keymapTests", readAgain + 0.3);
   scene.endAt(readAgain + 3.6);
 };

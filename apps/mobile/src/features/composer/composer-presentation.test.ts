@@ -9,20 +9,38 @@ import {
   composerCardState,
   composerFieldText,
   composerModelText,
-  secondarySendDisabled,
   sendButtonState,
+  sendDeliveryMenu,
 } from "./composer-presentation";
 
 describe("composerFieldText", () => {
-  test("shows the trigger keys of the policy and reads them to screen readers", () => {
+  test("shows compact one-row trigger labels and reads full hints to screen readers", () => {
     expect(
       composerFieldText({
         placeholder: "@ for files and subagents; / for commands; $ for skills",
         hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+        supportsFileSearch: true,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
       }),
     ).toEqual({
-      placeholder: "@ for files and subagents; / for commands; $ for skills",
+      placeholder: "@ files · / commands · $ skills",
       hint: "Type @ for files and subagents, / for commands, $ for skills.",
+    });
+
+    expect(
+      composerFieldText({
+        placeholder: "@ for subagents; / for commands",
+        hints: ["@ for subagents", "/ for commands"],
+        supportsFileSearch: false,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: false,
+      }),
+    ).toEqual({
+      placeholder: "@ subagents · / commands",
+      hint: "Type @ for subagents, / for commands.",
     });
   });
 
@@ -35,7 +53,15 @@ describe("composerFieldText", () => {
 
   test("keeps a state message of the policy as the placeholder", () => {
     const text = "Resolve the pending request above to continue";
-    expect(composerFieldText({ placeholder: text, hints: null })).toEqual({
+    expect(
+      composerFieldText({
+        placeholder: text,
+        hints: null,
+        supportsFileSearch: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
+      }),
+    ).toEqual({
       placeholder: text,
       hint: text,
     });
@@ -60,34 +86,112 @@ describe("sendButtonState", () => {
   });
 });
 
-describe("secondarySendDisabled", () => {
-  const open = {
+describe("sendDeliveryMenu", () => {
+  const openModes = {
+    default: { disabled: false, blockedReason: null },
+    steer: { disabled: false, blockedReason: null },
+  };
+  const working = {
+    turnActive: true,
+    handoffSelected: false,
+    primaryMode: "default" as const,
     gateOpen: true,
-    settingsReady: true,
-    sendInputBlocked: false,
-    defaultSendDisabled: false,
-    steerBlockedReason: null,
+    deliveryModes: openModes,
   };
 
-  test("closes Queue for an attachment that the selected model does not take", () => {
-    // Steer is the primary mode, so the primary attachment errors name only the running turn.
-    expect(secondarySendDisabled({ ...open, mode: "default", defaultSendDisabled: true })).toBe(
-      true,
-    );
-    expect(secondarySendDisabled({ ...open, mode: "steer", defaultSendDisabled: true })).toBe(
-      false,
-    );
+  test("disables opening the menu while idle or during a runtime handoff while keeping items populated", () => {
+    for (const overrides of [{ turnActive: false }, { handoffSelected: true }]) {
+      const menu = sendDeliveryMenu({ ...working, ...overrides, baseHint: "Waiting" });
+      expect(menu.enabled).toBe(false);
+      expect(menu.openOnTap).toBe(false);
+      expect(menu.alternateAction).toBeNull();
+      expect(menu.hint).toBe("Waiting");
+      expect(menu.items.map((item) => item.id)).toEqual(["default", "steer"]);
+    }
   });
 
-  test("closes Steer while the runtime cannot steer the running turn", () => {
-    const blocked = { ...open, steerBlockedReason: "This runtime cannot steer." };
-    expect(secondarySendDisabled({ ...blocked, mode: "steer" })).toBe(true);
-    expect(secondarySendDisabled({ ...blocked, mode: "default" })).toBe(false);
+  test("lists the primary mode first and keeps tap on primary when both modes are open", () => {
+    const queueFirst = sendDeliveryMenu(working);
+    expect(queueFirst.enabled).toBe(true);
+    expect(queueFirst.items.map((item) => item.id)).toEqual(["default", "steer"]);
+    expect(queueFirst.openOnTap).toBe(false);
+    expect(queueFirst.alternateAction?.id).toBe("steer");
+    expect(queueFirst.hint).toBe("Hold for send options.");
+
+    const steerFirst = sendDeliveryMenu({ ...working, primaryMode: "steer" });
+    expect(steerFirst.enabled).toBe(true);
+    expect(steerFirst.items.map((item) => item.id)).toEqual(["steer", "default"]);
+    expect(steerFirst.openOnTap).toBe(false);
+    expect(steerFirst.alternateAction?.id).toBe("default");
+    expect(steerFirst.hint).toBe("Hold for send options.");
   });
 
-  test("closes both modes until the chat settings load and the host connects", () => {
-    expect(secondarySendDisabled({ ...open, mode: "default", settingsReady: false })).toBe(true);
-    expect(secondarySendDisabled({ ...open, mode: "steer", gateOpen: false })).toBe(true);
+  test("opens the menu on tap so the user can queue when steer is default and blocked", () => {
+    const menu = sendDeliveryMenu({
+      ...working,
+      primaryMode: "steer",
+      deliveryModes: {
+        default: { disabled: false, blockedReason: null },
+        steer: { disabled: true, blockedReason: "OpenCode 1.0.0 cannot steer running work." },
+      },
+      baseHint: "OpenCode 1.0.0 cannot steer running work.",
+    });
+    expect(menu.openOnTap).toBe(true);
+    expect(menu.items[0]).toMatchObject({
+      id: "steer",
+      disabled: true,
+      detail: "OpenCode 1.0.0 cannot steer running work.",
+    });
+    expect(menu.items[1]).toMatchObject({ id: "default", disabled: false });
+    expect(menu.alternateAction?.id).toBe("default");
+    expect(menu.hint).toBe("OpenCode 1.0.0 cannot steer running work. Tap for send options.");
+  });
+
+  test("opens the menu on tap and explains why queue is blocked", () => {
+    const menu = sendDeliveryMenu({
+      ...working,
+      primaryMode: "default",
+      deliveryModes: {
+        default: {
+          disabled: true,
+          blockedReason: "The selected model does not accept PDF attachments.",
+        },
+        steer: { disabled: false, blockedReason: null },
+      },
+    });
+    expect(menu.openOnTap).toBe(true);
+    expect(menu.items[0]).toMatchObject({
+      id: "default",
+      disabled: true,
+      detail: "The selected model does not accept PDF attachments.",
+    });
+    expect(menu.items[1]).toMatchObject({ id: "steer", disabled: false });
+    expect(menu.alternateAction?.id).toBe("steer");
+    expect(menu.hint).toBe("Tap for send options.");
+  });
+
+  test("disables both choices and omits the hold hint when both modes or the host gate are blocked", () => {
+    for (const overrides of [
+      {
+        deliveryModes: {
+          default: { disabled: true, blockedReason: null },
+          steer: { disabled: true, blockedReason: null },
+        },
+      },
+      { gateOpen: false },
+    ]) {
+      const menu = sendDeliveryMenu({ ...working, ...overrides });
+      expect(menu.items.every((item) => item.disabled)).toBe(true);
+      expect(menu.openOnTap).toBe(false);
+      expect(menu.alternateAction).toBeNull();
+      expect(menu.hint).toBeNull();
+    }
+    const disconnected = sendDeliveryMenu({
+      ...working,
+      gateOpen: false,
+      baseHint: "Available when the host connection is live.",
+    });
+    expect(disconnected.hint).toBe("Available when the host connection is live.");
   });
 });
 

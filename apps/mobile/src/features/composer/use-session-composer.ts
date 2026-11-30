@@ -112,15 +112,6 @@ const useComposerDraft = (target: SessionTarget, taskChatAnchor?: SessionTarget[
   return { draftScope, draftState };
 };
 
-/** The other mode than the primary one, while a turn runs: Steer or Queue for one message. */
-const secondaryModeFor = (
-  turnActive: boolean,
-  primaryMode: AgentMessageSubmitMode,
-): AgentMessageSubmitMode | null => {
-  if (!turnActive) return null;
-  return primaryMode === "steer" ? "default" : "steer";
-};
-
 function useComposerHandoff(
   target: SessionTarget,
   readOnly: boolean,
@@ -287,6 +278,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     readOnlyReason: archived ? "This session is archived. Restore it to send messages." : null,
     waitingInputPlaceholder: composerFacts.waitingInputPlaceholder,
     messageQueue: delivery.messageQueue,
+    goalRow,
   };
   const policy = useComposerPolicy({
     model: policyModel,
@@ -300,6 +292,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const fieldText = composerFieldText({
     placeholder: policy.placeholder,
     hints: policy.placeholderHints,
+    supportsFileSearch: promptInput.support.supportsFileSearch,
+    supportsSubagentReferences: promptInput.support.supportsSubagentReferences,
+    supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
+    supportsSkillReferences: promptInput.support.supportsSkillReferences,
   });
 
   const editor = useComposerDraftEditor({
@@ -331,21 +327,17 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,
-    settingsReady,
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,
     policy,
     fieldText,
     primaryMode,
-    secondaryMode: secondaryModeFor(
-      hasOngoingWork({
-        foregroundTurnActive: facts.foregroundTurnActive,
-        isSessionWorking: facts.isWorking,
-        goalRow,
-      }),
-      primaryMode,
-    ),
+    turnActive: hasOngoingWork({
+      foregroundTurnActive: facts.foregroundTurnActive,
+      isSessionWorking: facts.isWorking,
+      goalRow,
+    }),
     submit,
     delivery,
     goalRow,

@@ -6,8 +6,8 @@ import type {
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useRouter } from "expo-router";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
-import { View } from "react-native";
+import { memo, type ReactElement, useCallback, useMemo, useRef } from "react";
+import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
 import { useSessionSelector } from "@/features/session/use-session-selector";
@@ -15,6 +15,7 @@ import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { runtimeAccentColor } from "@/theme/runtime-accent";
 import { touchSlop } from "@/theme/tokens";
+import { ActionMenu, type ActionMenuHandle } from "@/ui/action-menu";
 import { BorderRay } from "@/ui/border-ray";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
@@ -30,19 +31,13 @@ import {
   ComposerControlsBar,
   ComposerDock,
 } from "./composer-card";
-import {
-  ComposerTextButton,
-  GhostIconButton,
-  QuietSelector,
-  SendButton,
-  StopButton,
-} from "./composer-controls";
+import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
 import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
   composerCardState,
   composerModelText,
-  secondarySendDisabled,
   sendButtonState,
+  sendDeliveryMenu,
 } from "./composer-presentation";
 import { ContextUsageIndicator, useContextUsage } from "./context-usage-indicator";
 import { GoalRow } from "./goal-row";
@@ -380,7 +375,7 @@ function ComposerControls({
   onSend: (mode: AgentMessageSubmitMode) => void;
 }): ReactElement {
   const router = useRouter();
-  const { target, policy, draft, primaryMode, secondaryMode } = composer;
+  const { target } = composer;
   const sessionContextUsage = useSessionSelector(target.identity, selectContextUsage, Object.is);
   const contextUsage = useContextUsage({
     contextUsage: sessionContextUsage,
@@ -401,15 +396,6 @@ function ComposerControls({
       }),
     );
   }, [router, target]);
-  const pendingComments = composer.reviewComments.pendingSendItems;
-  const pendingCount = pendingComments?.count ?? 0;
-  const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
-  const hasContent = draftHasContent || pendingCount > 0;
-  const sendState = sendButtonState({
-    hasContent,
-    sendDisabled: policy.sendDisabled,
-    busy: policy.isSubmitting,
-  });
   return (
     <ComposerControlsBar
       compact={compact}
@@ -435,9 +421,6 @@ function ComposerControls({
               <ContextUsageIndicator usage={contextUsage} />
             </View>
           ) : null}
-          {secondaryMode && hasContent ? (
-            <SecondarySendButton composer={composer} mode={secondaryMode} onSend={onSend} />
-          ) : null}
           {stop.available ? (
             <StopButton
               stopping={stop.isStopping}
@@ -445,52 +428,83 @@ function ComposerControls({
               onStop={stop.stop}
             />
           ) : null}
-          <SendButton
-            enabled={sendState === "ready"}
-            busy={sendState === "busy"}
-            label={sendLabelFor(primaryMode, composer.isWorking)}
-            hint={
-              policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason)
-            }
-            pendingCount={pendingCount}
-            pendingLabel={pendingComments?.accessibleLabel ?? null}
-            onPress={() => onSend(primaryMode)}
-          />
+          <ComposerSendButton composer={composer} onSend={onSend} />
         </>
       }
     />
   );
 }
 
-/** Steer or Queue for one message while a turn runs: the other mode than the primary one. */
-function SecondarySendButton({
+/**
+ * Send button that stays fixed in the composer bar. While a turn runs, holding Send opens a menu
+ * with both Queue and Steer; when the primary mode is blocked and the alternate mode is open,
+ * tapping Send opens that menu directly. Keeping one `ActionMenu` wrapper mounted preserves the
+ * native button and any open menu across turn boundaries.
+ */
+function ComposerSendButton({
   composer,
-  mode,
   onSend,
 }: {
   composer: SessionComposerModel;
-  mode: AgentMessageSubmitMode;
   onSend: (mode: AgentMessageSubmitMode) => void;
 }): ReactElement {
-  const { policy } = composer;
-  const steer = mode === "steer";
-  const steerLabel = policy.sendBlockedReason
-    ? `Steer this message into the running turn. ${policy.sendBlockedReason}`
-    : "Steer this message into the running turn";
+  const menuRef = useRef<ActionMenuHandle>(null);
+  const { draft, policy, primaryMode, turnActive, delivery } = composer;
+  const pendingComments = composer.reviewComments.pendingSendItems;
+  const pendingCount = pendingComments?.count ?? 0;
+  const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
+  const hasContent = draftHasContent || pendingCount > 0;
+  const sendState = sendButtonState({
+    hasContent,
+    sendDisabled: policy.sendDisabled,
+    busy: policy.isSubmitting,
+  });
+  const baseHint =
+    policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
+  const deliveryMenu = sendDeliveryMenu({
+    turnActive,
+    handoffSelected: delivery.handoff?.selection !== undefined,
+    primaryMode,
+    gateOpen: composer.gateOpen,
+    deliveryModes: policy.deliveryModes,
+    baseHint,
+  });
+  const primaryLabel = sendLabelFor(primaryMode, turnActive);
+  const sendPrimary = useCallback(() => onSend(primaryMode), [onSend, primaryMode]);
+  const openMenu = useCallback(() => menuRef.current?.show(), []);
+
+  const alternateAction = deliveryMenu.alternateAction;
+  const accessibilityActions = alternateAction
+    ? [{ name: "alternate_send", label: alternateAction.title }]
+    : undefined;
+  const handleAccessibilityAction = alternateAction
+    ? (event: AccessibilityActionEvent) => {
+        if (event.nativeEvent.actionName === "alternate_send") onSend(alternateAction.id);
+      }
+    : undefined;
+
   return (
-    <GhostIconButton
-      icon={steer ? "zap" : "list-plus"}
-      accessibilityLabel={steer ? steerLabel : "Queue this message"}
-      disabled={secondarySendDisabled({
-        mode,
-        gateOpen: composer.gateOpen,
-        settingsReady: composer.settingsReady,
-        sendInputBlocked: policy.sendInputBlocked,
-        defaultSendDisabled: policy.defaultSendDisabled,
-        steerBlockedReason: composer.delivery.steerBlockedReason,
-      })}
-      onPress={() => onSend(mode)}
-    />
+    <ActionMenu
+      title="Send message"
+      items={deliveryMenu.items}
+      disabled={!deliveryMenu.enabled}
+      openOnLongPress
+      runImmediately
+      menuRef={menuRef}
+      onSelect={onSend}
+    >
+      <SendButton
+        enabled={sendState === "ready" || deliveryMenu.openOnTap}
+        busy={sendState === "busy"}
+        label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
+        hint={deliveryMenu.hint}
+        pendingCount={pendingCount}
+        pendingLabel={pendingComments?.accessibleLabel ?? null}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={handleAccessibilityAction}
+        onPress={deliveryMenu.openOnTap ? openMenu : sendPrimary}
+      />
+    </ActionMenu>
   );
 }
 

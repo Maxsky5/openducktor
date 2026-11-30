@@ -6,6 +6,7 @@ import {
   type RefObject,
   useImperativeHandle,
   useMemo,
+  useRef,
 } from "react";
 import { type ScaledSize, useWindowDimensions, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
@@ -29,8 +30,8 @@ import { Text } from "./text";
 import { Touchable } from "./touchable";
 import { POPOVER_EDGE } from "./popover-placement";
 
-export type ActionMenuItem = {
-  id: string;
+export type ActionMenuItem<Id extends string = string> = {
+  id: Id;
   title: string;
   icon?: IconName | undefined;
   /** A Workflow Role whose icon replaces `icon`, as on the desktop role actions. */
@@ -60,12 +61,14 @@ const HEADING_LINE = 16;
  * brand type, anchored to its trigger. A visible control opens it, so every action stays
  * reachable without a gesture. Rows can also open it with a long press.
  */
-export function ActionMenu({
+export function ActionMenu<Id extends string = string>({
   title,
   items,
   onSelect,
   accessibilityLabel,
+  disabled = false,
   openOnLongPress = false,
+  runImmediately = false,
   fill = false,
   menuRef,
   children,
@@ -73,9 +76,20 @@ export function ActionMenu({
   title?: string | undefined;
   /** The spoken name of a menu without a title. */
   accessibilityLabel?: string | undefined;
-  items: readonly ActionMenuItem[];
-  onSelect: (id: string) => void;
+  items: readonly ActionMenuItem<Id>[];
+  onSelect: (id: Id) => void;
+  /**
+   * Disables opening the menu from the trigger or `menuRef` while keeping the trigger mounted and
+   * letting an already-open menu finish cleanly.
+   */
+  disabled?: boolean | undefined;
   openOnLongPress?: boolean;
+  /**
+   * Run `onSelect` immediately when an item is chosen instead of waiting for iOS modal dismissal.
+   * Use for actions that do not present another native modal or picker, so an unmount during the
+   * close fade cannot drop the chosen action.
+   */
+  runImmediately?: boolean | undefined;
   /** Stretches the trigger to the width of its container, such as a full-width form row. */
   fill?: boolean | undefined;
   /** Opens the menu from code, such as from the long press of a row that has its own press. */
@@ -83,17 +97,34 @@ export function ActionMenu({
 }>): ReactElement {
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
+  const triggerDisabled = disabled || items.length === 0;
   const { trigger, show, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, screen, insets).size,
   );
   const { close } = view;
-  useImperativeHandle(menuRef, () => ({ show }), [show]);
+  useImperativeHandle(
+    menuRef,
+    () => ({
+      show: () => {
+        if (!triggerDisabled) show();
+      },
+    }),
+    [show, triggerDisabled],
+  );
 
-  // On iOS the choice runs after the menu has closed, so it can open a dialog or a native picker.
-  const choose = (id: string) => close(() => onSelect(id));
+  // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
+  // Immediate choices run at once so unmounting during the close fade cannot drop them.
+  const choose = (id: Id) => {
+    if (runImmediately) {
+      close();
+      onSelect(id);
+      return;
+    }
+    close(() => onSelect(id));
+  };
   const triggerValue = useMemo(
-    () => ({ open: show, onLongPress: openOnLongPress }),
-    [openOnLongPress, show],
+    () => (triggerDisabled ? null : { open: show, onLongPress: openOnLongPress }),
+    [openOnLongPress, show, triggerDisabled],
   );
 
   return (
@@ -122,14 +153,14 @@ export function ActionMenu({
  * opens. Only the text lines grow with the system text size. The height estimate chooses the side
  * of the trigger; above it, the menu sits on the trigger whatever its real height is.
  */
-const menuLayout = (
-  items: readonly ActionMenuItem[],
+const menuLayout = <Id extends string>(
+  items: readonly ActionMenuItem<Id>[],
   title: string | undefined,
   screen: ScaledSize,
   insets: EdgeInsets,
 ) => {
   const scale = Math.max(1, screen.fontScale);
-  const itemHeight = (item: ActionMenuItem): number =>
+  const itemHeight = (item: ActionMenuItem<Id>): number =>
     Math.max(MENU_ITEM_HEIGHT, TITLE_LINE * scale + 10) + (item.detail ? DETAIL_LINE * scale : 0);
   const headingHeight = title ? HEADING_LINE * scale + 18 : 0;
   const ordered = orderMenuItems(items);
@@ -146,6 +177,7 @@ const menuLayout = (
   });
   const columns = splitMenuColumns(ordered, columnCount);
   const tallestColumn = Math.max(
+    0,
     ...columns.map((column) => column.reduce((sum, item) => sum + itemHeight(item), 0)),
   );
   return {
@@ -158,18 +190,25 @@ const menuLayout = (
 };
 
 /** The card of an open menu. It mounts only while the menu is open. */
-function MenuCard({
+function MenuCard<Id extends string>({
   title,
   items,
   commandsBlocked,
   onChoose,
 }: {
   title: string | undefined;
-  items: readonly ActionMenuItem[];
+  items: readonly ActionMenuItem<Id>[];
   commandsBlocked: boolean;
-  onChoose: (id: string) => void;
+  onChoose: (id: Id) => void;
 }): ReactElement {
   const { columns } = menuLayout(items, title, useWindowDimensions(), useSafeAreaInsets());
+  // One open menu commits at most one choice, so a second tap during the close fade is ignored.
+  const chosenRef = useRef(false);
+  const chooseOnce = (id: Id): void => {
+    if (chosenRef.current) return;
+    chosenRef.current = true;
+    onChoose(id);
+  };
   return (
     <View style={styles.content}>
       {title ? (
@@ -182,7 +221,7 @@ function MenuCard({
         <View style={styles.columns}>
           {columns.map((column) => (
             <View key={column[0]?.id} style={styles.column}>
-              <MenuItems items={column} commandsBlocked={commandsBlocked} onChoose={onChoose} />
+              <MenuItems items={column} commandsBlocked={commandsBlocked} onChoose={chooseOnce} />
             </View>
           ))}
         </View>
@@ -192,7 +231,9 @@ function MenuCard({
 }
 
 /** Destructive actions always close the menu, in their own group, as on desktop. */
-const orderMenuItems = (items: readonly ActionMenuItem[]): ActionMenuItem[] => [
+const orderMenuItems = <Id extends string>(
+  items: readonly ActionMenuItem<Id>[],
+): ActionMenuItem<Id>[] => [
   ...items.filter((item) => item.destructive !== true),
   ...items.filter((item) => item.destructive === true),
 ];
@@ -201,14 +242,14 @@ const orderMenuItems = (items: readonly ActionMenuItem[]): ActionMenuItem[] => [
  * The rows of one menu column. They mount when the menu opens, so they read the current theme: a
  * mounted component that never read a color keeps the theme of its first render.
  */
-function MenuItems({
+function MenuItems<Id extends string>({
   items,
   commandsBlocked,
   onChoose,
 }: {
-  items: readonly ActionMenuItem[];
+  items: readonly ActionMenuItem<Id>[];
   commandsBlocked: boolean;
-  onChoose: (id: string) => void;
+  onChoose: (id: Id) => void;
 }): ReactElement {
   const theme = useAppTheme();
   return (

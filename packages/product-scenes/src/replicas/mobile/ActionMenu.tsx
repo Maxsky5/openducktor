@@ -7,7 +7,7 @@ import type { ReactElement } from "react";
 import "./ActionMenu.css";
 
 /** One action of a menu. */
-export type MenuAction = { id: string; title: string; icon: LucideIcon };
+export type MenuAction = { id: string; title: string; detail?: string; icon: LucideIcon };
 
 type ActionMenuProps = {
   /** The hook that menus.ts uses to find the menu. */
@@ -23,10 +23,13 @@ export function ActionMenu({ menu, title, actions }: ActionMenuProps): ReactElem
       <i className="mob-menu-scrim" />
       <div className="mob-menu" data-menu-card="">
         {title && <span className="mob-menu-title">{title}</span>}
-        {actions.map(({ id, title: label, icon: Icon }) => (
+        {actions.map(({ id, title: label, detail, icon: Icon }) => (
           <span key={id} className="mob-menu-item" data-menu-item={id} data-feedback="highlight">
             <Icon />
-            <span>{label}</span>
+            <span className="mob-menu-item-text">
+              <span>{label}</span>
+              {detail && <span className="mob-menu-item-detail">{detail}</span>}
+            </span>
           </span>
         ))}
       </div>

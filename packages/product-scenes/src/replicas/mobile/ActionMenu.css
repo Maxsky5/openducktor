@@ -68,5 +68,22 @@
       height: calc(17 * var(--u));
       color: var(--m-secondary);
     }
+    .mob-menu-item-text {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+      padding: calc(4 * var(--u)) 0;
+    }
+    .mob-menu-item-detail {
+      overflow: hidden;
+      color: var(--m-secondary);
+      font-size: calc(12 * var(--u));
+      font-weight: 400;
+      line-height: calc(16 * var(--u));
+      letter-spacing: calc(0.1 * var(--u));
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   }
 }

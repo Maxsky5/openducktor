@@ -4,6 +4,7 @@ import {
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
+import type { ComposerDeliveryModeState } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import {
   type ModelSpeedTone,
   resolveModelTriggerSummary,
@@ -14,20 +15,37 @@ import { resolveModelSelectionOptions } from "@openducktor/frontend-core/session
 export type ComposerFieldText = { placeholder: string; hint: string | null };
 
 /**
- * The field shows the placeholder of the composer policy, as the desktop composer: the trigger
- * keys, such as "@ for files; / for commands; $ for skills", or a state message, such as a pending
- * request. A screen reader reads the trigger keys as a sentence, and a state message as it is.
+ * The field shows compact trigger labels on mobile (such as "@ files · / commands · $ skills") so
+ * the placeholder stays on one row without shifting the composer height when typing begins, or a
+ * state message such as a pending request. A screen reader reads the full trigger hints as a
+ * sentence, and a state message as it is.
  */
 export const composerFieldText = ({
   placeholder,
   hints,
+  supportsFileSearch,
+  supportsSubagentReferences,
+  supportsSlashCommands,
+  supportsSkillReferences,
 }: {
   placeholder: string;
   /** The hints that the placeholder lists, or null when it tells the state of the session. */
   hints: readonly string[] | null;
+  supportsFileSearch?: boolean | undefined;
+  supportsSubagentReferences?: boolean | undefined;
+  supportsSlashCommands?: boolean | undefined;
+  supportsSkillReferences?: boolean | undefined;
 }): ComposerFieldText => {
   if (hints === null) return { placeholder, hint: placeholder };
-  return { placeholder, hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null };
+  const parts = [
+    supportsFileSearch ? "@ files" : supportsSubagentReferences ? "@ subagents" : null,
+    supportsSlashCommands ? "/ commands" : null,
+    supportsSkillReferences ? "$ skills" : null,
+  ].filter((part): part is string => part !== null);
+  return {
+    placeholder: parts.length > 0 ? parts.join(" · ") : placeholder,
+    hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null,
+  };
 };
 
 /**
@@ -50,29 +68,111 @@ export const sendButtonState = ({
   return hasContent && !sendDisabled ? "ready" : "blocked";
 };
 
+/** One choice in the Send delivery menu while a session has ongoing work. */
+type SendDeliveryOption = {
+  id: AgentMessageSubmitMode;
+  title: string;
+  detail: string;
+  icon: "zap" | "list-plus";
+  disabled: boolean;
+};
+
 /**
- * True while the second send control, Steer or Queue for one message during a turn, cannot send.
- * It runs the checks of the submit, so an open control always sends: a steer needs open input
- * and a runtime that can steer, and a queued message also needs attachments that the selected
- * model takes.
+ * Delivery choices attached to Send while a session has ongoing work. Keeping both modes on Send
+ * avoids shifting buttons in the composer bar while the user types, and lets the user still pick
+ * the open mode when the primary mode is blocked.
  */
-export const secondarySendDisabled = ({
-  mode,
-  gateOpen,
-  settingsReady,
-  sendInputBlocked,
-  defaultSendDisabled,
-  steerBlockedReason,
+export type SendDeliveryMenu = {
+  /** True while the Send menu can open (ongoing work without a pending runtime handoff). */
+  enabled: boolean;
+  /** Primary mode first, then the alternate mode. Directly assignable to `ActionMenu` items. */
+  items: readonly [SendDeliveryOption, SendDeliveryOption];
+  /** True when primary send is blocked while the alternate mode is open, so a tap opens the menu. */
+  openOnTap: boolean;
+  /** The alternate option when the menu is enabled and it can send now, for screen-reader actions. */
+  alternateAction: SendDeliveryOption | null;
+  /** Screen-reader hint for Send, omitting gesture instructions while Send is disabled or idle. */
+  hint: string | null;
+};
+
+const deliveryMenuHint = ({
+  openOnTap,
+  primaryBlocked,
+  baseHint,
 }: {
-  mode: AgentMessageSubmitMode;
+  openOnTap: boolean;
+  primaryBlocked: boolean;
+  baseHint: string | null;
+}): string | null => {
+  if (openOnTap) {
+    return baseHint ? `${baseHint} Tap for send options.` : "Tap for send options.";
+  }
+  if (!primaryBlocked) {
+    return baseHint ?? "Hold for send options.";
+  }
+  return baseHint;
+};
+
+export const sendDeliveryMenu = ({
+  turnActive,
+  handoffSelected,
+  primaryMode,
+  gateOpen,
+  deliveryModes,
+  baseHint = null,
+}: {
+  /** True while the session has ongoing work (foreground turn or active goal). */
+  turnActive: boolean;
+  /** True when sending hands off to another runtime; handoff always starts a new turn. */
+  handoffSelected: boolean;
+  primaryMode: AgentMessageSubmitMode;
   gateOpen: boolean;
-  settingsReady: boolean;
-  sendInputBlocked: boolean;
-  defaultSendDisabled: boolean;
-  steerBlockedReason: string | null;
-}): boolean => {
-  if (!gateOpen || !settingsReady) return true;
-  return mode === "steer" ? sendInputBlocked || steerBlockedReason !== null : defaultSendDisabled;
+  /** Per-mode send readiness from `useComposerPolicy`. */
+  deliveryModes: Record<AgentMessageSubmitMode, ComposerDeliveryModeState>;
+  /** Existing Send accessibility hint (such as why send is blocked), or null. */
+  baseHint?: string | null | undefined;
+}): SendDeliveryMenu => {
+  const enabled = turnActive && !handoffSelected;
+  const queueDisabled = !gateOpen || deliveryModes.default.disabled;
+  const steerDisabled = !gateOpen || deliveryModes.steer.disabled;
+
+  const queueOption: SendDeliveryOption = {
+    id: "default",
+    title: "Queue message",
+    detail:
+      (queueDisabled ? deliveryModes.default.blockedReason : null) ?? "Send when this turn ends",
+    icon: "list-plus",
+    disabled: queueDisabled,
+  };
+  const steerOption: SendDeliveryOption = {
+    id: "steer",
+    title: "Steer message",
+    detail:
+      (steerDisabled ? deliveryModes.steer.blockedReason : null) ?? "Send into the running turn",
+    icon: "zap",
+    disabled: steerDisabled,
+  };
+  const items: readonly [SendDeliveryOption, SendDeliveryOption] =
+    primaryMode === "steer" ? [steerOption, queueOption] : [queueOption, steerOption];
+  if (!enabled) {
+    return {
+      enabled: false,
+      items,
+      openOnTap: false,
+      alternateAction: null,
+      hint: baseHint,
+    };
+  }
+  const primaryBlocked = items[0].disabled;
+  const secondaryOption = items[1];
+  const openOnTap = primaryBlocked && !secondaryOption.disabled;
+  return {
+    enabled: true,
+    items,
+    openOnTap,
+    alternateAction: secondaryOption.disabled ? null : secondaryOption,
+    hint: deliveryMenuHint({ openOnTap, primaryBlocked, baseHint }),
+  };
 };
 
 /** The look of the composer card: the warning outline while the session waits for input. */
