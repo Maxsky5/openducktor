@@ -584,6 +584,54 @@ describe("TaskExecutionSelectedFilePreview", () => {
     5000,
   );
 
+  // This flow loads the real Markdown view for the read-only preview.
+  previewTest(
+    "loads relative images in the preview of a Markdown file that Visual mode cannot edit",
+    async () => {
+      const selectedFile: TaskExecutionSelectedFile = {
+        rootPath: "/tmp",
+        relativePath: "docs/report.md",
+        access: "local",
+      };
+      const markdown = "![Diagram](../assets/diagram.png)\n\nPress <kbd>Enter</kbd>.";
+      readTextFileMock.mockImplementation(async (input) =>
+        input.relativePath === "docs/report.md"
+          ? textFileResult(selectedFile, markdown)
+          : {
+              kind: "image",
+              rootPath: "/tmp/assets",
+              relativePath: "diagram.png",
+              mime: "image/png",
+              base64: "aW1hZ2U=",
+              size: 5,
+              mtimeMs: 1,
+              revision: "image-1",
+            },
+      );
+      hostClient = {
+        filesystemResolvePath: mock<HostClient["filesystemResolvePath"]>(
+          async () => "/tmp/assets/diagram.png",
+        ),
+        filesystemReadTextFile: readTextFileMock,
+        filesystemWriteTextFile: writeTextFileMock,
+      };
+      render(renderPreview({ selectedFile, onClose: () => {} }));
+
+      const preview = await screen.findByRole(
+        "region",
+        { name: "Description preview" },
+        { timeout: 4_000 },
+      );
+      expect(screen.getByRole("alert").textContent).toContain("Raw HTML");
+      await waitFor(() =>
+        expect(preview.querySelector('img[alt="Diagram"]')?.getAttribute("src")).toBe(
+          "data:image/png;base64,aW1hZ2U=",
+        ),
+      );
+    },
+    5000,
+  );
+
   previewTest("retains the current access mode while the next image is loading", async () => {
     const selectedFile: TaskExecutionSelectedFile = {
       rootPath: "/repo",

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { hasMarkdownMath } from "@/test-utils/markdown-math";
+import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
 import TaskDescriptionEditor from "./task-description-editor";
 
@@ -83,7 +84,7 @@ describe("TaskDescriptionEditor", () => {
     await Promise.all([
       import("./task-description-markdown"),
       import("./task-description-visual-editor"),
-      import("pele"),
+      loadMarkdownModules(),
     ]);
   }, 10_000);
 
@@ -256,6 +257,114 @@ describe("TaskDescriptionEditor", () => {
     }
   });
 
+  test("colors the code of a Visual code block in the themes of the Markdown view", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const code = await waitFor(() => requireElement(view.container, ".tiptap pre code"));
+      // The test DOM drops `light-dark()` colors, so the check reads a token with one color.
+      await waitFor(() => expect(code.querySelector('span[style*="color"]')).not.toBeNull());
+      expect(code.textContent).toBe("const value = 1;");
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("colors the code that an edit adds to a Visual code block", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"Intro\n\n```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const content = await waitFor(() => requireElement(view.container, ".tiptap"));
+      const code = requireElement(content, "pre code");
+      await waitFor(() => expect(code.querySelector('span[style*="color"]')).not.toBeNull());
+
+      // Typing changes the DOM before ProseMirror reads it into the document model.
+      await act(async () => {
+        const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+        let last: Node | null = null;
+        while (walker.nextNode()) last = walker.currentNode;
+        if (!(last instanceof Text)) throw new Error("Expected the code block to hold text");
+        last.data += " // note";
+        fireEvent.input(content, { inputType: "insertText", data: " // note" });
+      });
+
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      await waitFor(() => {
+        const colored = Array.from(code.querySelectorAll('span[style*="color"]'));
+        expect(colored.some((span) => span.textContent?.includes("note"))).toBe(true);
+      });
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("removes the code colors when a Visual code block becomes a paragraph", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor
+          {...createProps()}
+          markdown={"```ts\nconst value = 1;\n```"}
+          onChange={onChange}
+        />,
+      ),
+    );
+
+    try {
+      const content = await waitFor(() => requireElement(view.container, ".tiptap"));
+      await waitFor(() => expect(content.querySelector('pre span[style*="color"]')).not.toBeNull());
+
+      fireEvent.click(view.getByRole("button", { name: "Paragraph" }));
+
+      await waitFor(() => expect(onChange).toHaveBeenCalledWith("const value = 1;"));
+      expect(content.querySelector("pre")).toBeNull();
+      expect(content.querySelector("p")?.textContent).toBe("const value = 1;");
+      expect(content.querySelector("span[style]")).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("checks a Visual task item with the checkbox of the Markdown view", async () => {
+    const onChange = mock((_value: string) => {});
+    const view = await act(async () =>
+      render(
+        <TaskDescriptionEditor {...createProps()} markdown="- [ ] Ship it" onChange={onChange} />,
+      ),
+    );
+
+    try {
+      const checkbox = await view.findByRole("checkbox", { name: /Ship it/ });
+      expect(checkbox.closest("[data-markdown-task]")).not.toBeNull();
+
+      fireEvent.click(checkbox);
+
+      await waitFor(() => expect(onChange.mock.lastCall?.[0]).toStartWith("- [x] Ship it\n"));
+      expect(requireInput(checkbox).checked).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("keeps Markdown typing stable without rechecking Visual mode", async () => {
     const ControlledEditor = () => {
       const [markdown, setMarkdown] = useState("Body");
@@ -337,7 +446,7 @@ describe("TaskDescriptionEditor", () => {
     5_000,
   );
 
-  test("stages and inserts an image while compatibility keeps the editor in Markdown mode", async () => {
+  test("stages and inserts an image in Markdown mode when Visual mode shows a preview", async () => {
     const assetId = "550e8400-e29b-41d4-a716-446655440012";
     const file = new File([new Uint8Array([1])], "source.png", { type: "image/png" });
     const onChange = mock((_value: string) => {});
@@ -357,6 +466,8 @@ describe("TaskDescriptionEditor", () => {
       />,
     );
 
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
     const input = await waitFor(() => view.getByLabelText("Task description images"));
     fireEvent.change(input, { target: { files: [file] } });
 
@@ -366,21 +477,66 @@ describe("TaskDescriptionEditor", () => {
     );
   });
 
-  test("keeps links that fail the live codec round trip in Markdown mode", async () => {
+  test("previews links that fail the live codec round trip and edits them in Markdown mode", async () => {
     const onChange = mock((_value: string) => {});
     const markdown = "[a](<https://x.test/a b>)";
     const view = render(
       <TaskDescriptionEditor {...createProps()} markdown={markdown} onChange={onChange} />,
     );
 
-    expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
-      "cannot be preserved",
-    );
+    const alert = await waitFor(() => view.getByRole("alert"));
+    expect(alert.textContent).toContain("This preview is read-only.");
+    expect(alert.textContent).toContain("cannot be preserved");
+    const preview = view.getByRole("region", { name: "Description preview" });
+    expect(preview.querySelector("a")?.textContent).toBe("a");
+    expect(view.container.querySelector(".tiptap")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
     expect(requireTextArea(view.getByRole("textbox")).value).toBe(markdown);
-    expect(requireButton(view.getByRole("button", { name: "Visual" })).disabled).toBe(false);
     fireEvent.click(view.getByRole("button", { name: "Visual" }));
-    expect(view.getByRole("textbox")).toBeTruthy();
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("previews a staged image of a new task that Visual mode cannot edit", async () => {
+    const assetId = "550e8400-e29b-41d4-a716-446655440031";
+    const view = render(
+      <TaskDescriptionEditor
+        {...createProps()}
+        taskId={null}
+        markdown={`![Staged shot](odt-asset:${assetId})\n\nA note.[^1]\n\n[^1]: The note.`}
+        previews={new Map([[assetId, "blob:staged-shot"]])}
+        onChange={() => {}}
+      />,
+    );
+
+    const preview = await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    await waitFor(() =>
+      expect(preview.querySelector('img[alt="Staged shot"]')?.getAttribute("src")).toBe(
+        "blob:staged-shot",
+      ),
+    );
+    expect(preview.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test("previews footnotes and opens the editor when Markdown mode removes them", async () => {
+    const ControlledEditor = () => {
+      const [markdown, setMarkdown] = useState("Body with a note.[^1]\n\n[^1]: The note.");
+      return (
+        <TaskDescriptionEditor {...createProps()} markdown={markdown} onChange={setMarkdown} />
+      );
+    };
+    const view = render(<ControlledEditor />);
+
+    const preview = await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    expect(preview.querySelector("section[data-footnotes]")?.textContent).toContain("The note.");
+    expect(view.getByRole("alert").textContent).toContain("Footnotes are available only");
+
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "Body with a note." } });
+    fireEvent.click(view.getByRole("button", { name: "Visual" }));
+
+    await waitFor(() => expect(view.container.querySelector(".tiptap")).not.toBeNull());
+    expect(view.queryByRole("alert", { name: "Visual mode compatibility error" })).toBeNull();
   });
 
   test("preserves front matter outside Visual mode and keeps it source-editable", async () => {
@@ -458,8 +614,8 @@ describe("TaskDescriptionEditor", () => {
     expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
       "Reference-style links",
     );
-    expect(view.getByRole("textbox")).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: "Visual" }));
+    expect(view.getByRole("region", { name: "Description preview" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
 
     view.rerender(
       <TaskDescriptionEditor
@@ -475,7 +631,7 @@ describe("TaskDescriptionEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test("resets to a gated Markdown mode when switching to an incompatible task", async () => {
+  test("resets to the read-only preview when switching to an incompatible task", async () => {
     const onChange = mock((_value: string) => {});
     const view = render(
       <TaskDescriptionEditor
@@ -496,11 +652,9 @@ describe("TaskDescriptionEditor", () => {
       />,
     );
 
-    expect(await waitFor(() => view.getByRole("textbox"))).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: "Visual" }));
-    expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
-      "Reference-style links",
-    );
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    expect(view.getByRole("alert").textContent).toContain("Reference-style links");
+    expect(view.container.querySelector(".tiptap")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 

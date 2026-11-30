@@ -422,7 +422,7 @@ const TaskDescriptionOrderedList = OrderedList.extend({
   },
 });
 
-const TaskDescriptionTaskItem = TaskItem.extend({
+export const TaskDescriptionTaskItem = TaskItem.extend({
   parseMarkdown(token, helpers) {
     return (
       parseLeadingTaskItemMath(token, helpers) ??
@@ -439,10 +439,12 @@ const TaskDescriptionTaskItem = TaskItem.extend({
 export function createTaskDescriptionMarkdownExtensions({
   codeBlock = CodeBlock,
   image = TaskDescriptionImage,
+  taskItem = TaskDescriptionTaskItem,
   mathematics = Mathematics,
 }: {
   codeBlock?: AnyExtension;
   image?: AnyExtension;
+  taskItem?: AnyExtension;
   mathematics?: AnyExtension;
 } = {}): AnyExtension[] {
   return [
@@ -452,7 +454,7 @@ export function createTaskDescriptionMarkdownExtensions({
     TaskList,
     TaskDescriptionOrderedList,
     TaskDescriptionListItem,
-    TaskDescriptionTaskItem.configure({ nested: true }),
+    taskItem.configure({ nested: true }),
     TableKit.configure({ table: { resizable: false } }),
     image.configure({ allowBase64: false }),
     mathematics,

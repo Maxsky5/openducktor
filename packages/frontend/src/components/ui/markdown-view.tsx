@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { Dialog } from "./dialog";
 import { useDialogPresence } from "./dialog-presence";
 import { mountFileTypeIconSpriteForLinks } from "./file-type-icons";
-import { mayHaveCodeFence, useCodeHighlighter } from "./markdown-code";
+import { codeHighlighter, mayHaveCodeFence } from "./markdown-code";
 import {
   createDiagramRenderer,
   DIAGRAM_ATTRIBUTE,
@@ -55,6 +55,8 @@ export type MarkdownViewProps = {
   links?: MarkdownLinks | undefined;
   images?: MarkdownImages | undefined;
   taskAssetContext?: Omit<TaskAssetRenderContext, "assetId"> | undefined;
+  /** The local preview URLs of task assets that a draft added and did not save, by asset id. */
+  stagedTaskAssets?: ReadonlyMap<string, string> | undefined;
 };
 
 /*
@@ -127,13 +129,14 @@ export const MarkdownView = memo(function MarkdownView({
   links,
   images,
   taskAssetContext,
+  stagedTaskAssets,
 }: MarkdownViewProps): ReactElement {
   const { resolveTaskAssetSource } = useShellPlatform();
   const linkEvents = useMarkdownLinkEvents(links);
   const showsDiagrams = !lightweight && mayHaveDiagram(markdown);
   const diagrams = useDiagramRenderer(showsDiagrams);
   const showsCode = mayHaveCodeFence(markdown);
-  const highlighter = useCodeHighlighter(showsCode);
+  const highlighter = codeHighlighter.useModule(showsCode);
   const codeFailure = showsCode && highlighter.status === "failed" ? highlighter.message : null;
   const [preview, setPreview] = useState<DiagramPreview | null>(null);
   const previewMounted = useDialogPresence(preview?.open ?? false);
@@ -153,9 +156,10 @@ export const MarkdownView = memo(function MarkdownView({
             taskAssets: taskAssetContext
               ? { context: taskAssetContext, resolveTaskAssetSource }
               : null,
+            stagedTaskAssets: stagedTaskAssets ?? null,
             source: images ?? null,
           },
-    [images, resolveTaskAssetSource, taskAssetContext],
+    [images, resolveTaskAssetSource, stagedTaskAssets, taskAssetContext],
   );
   const localLinks = links !== "text" ? (links?.local ?? null) : null;
   const fileLinkRootId = useFileLinkSpriteRootId(markdown, streaming, hasLinks, localLinks);
@@ -205,7 +209,7 @@ export const MarkdownView = memo(function MarkdownView({
   );
   const plugins = useMemo(() => {
     const config: PluginConfig = {};
-    if (showsCode && highlighter.status === "ready") config.code = highlighter.value;
+    if (showsCode && highlighter.status === "ready") config.code = highlighter.value.plugin;
     if (showsDiagrams) config.renderers = [createDiagramRenderer(diagrams)];
     return config.code || config.renderers ? config : undefined;
   }, [diagrams, highlighter, showsCode, showsDiagrams]);

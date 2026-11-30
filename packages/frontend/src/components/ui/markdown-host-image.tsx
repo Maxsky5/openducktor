@@ -70,16 +70,22 @@ export function MarkdownHostImage({
   // The view mounts this component only for an image that it classified as a host image.
   const hostImage = classifyHostImage(src, options);
   switch (hostImage?.kind) {
-    case "task-asset":
-      if (!parseTaskAssetUri(src)) {
+    case "task-asset": {
+      const assetId = parseTaskAssetUri(src);
+      if (!assetId) {
         return (
           <ImageAlert>Image could not be loaded: the task asset reference is invalid.</ImageAlert>
         );
+      }
+      const stagedSrc = options.stagedTaskAssets?.get(assetId);
+      if (stagedSrc) {
+        return <img src={stagedSrc} alt={alt} title={title || undefined} />;
       }
       if (!options.taskAssets) {
         return <ImageAlert>Image could not be loaded: task context is unavailable.</ImageAlert>;
       }
       return <TaskAssetImage {...image} taskAssets={options.taskAssets} />;
+    }
     case "local":
       return <MarkdownLocalImage path={hostImage.path} alt={alt} title={title || undefined} />;
     case "source": {

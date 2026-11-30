@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
+import "./task-description-visual-editor.css";
 import type { TaskAssetRenderContext, TaskAssetStageResult } from "@openducktor/contracts";
 import type { Editor } from "@tiptap/core";
-import { CodeBlock } from "@tiptap/extension-code-block";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from "@tiptap/react";
 import { ImagePlus } from "lucide-react";
@@ -17,14 +17,13 @@ import {
 import type { EditorFocus } from "@/types/editor-focus";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
+import { MARKDOWN_CLASSES } from "@/components/ui/markdown-variants";
 import type { IssueImageContext } from "@/components/features/issue-source/github-issue-image";
 import { cn } from "@/lib/utils";
 import { TaskDescriptionEditorLoading } from "./task-description-editor-loading";
 import { TaskDescriptionFormattingToolbar } from "./task-description-formatting-toolbar";
-import {
-  TaskDescriptionImageContext,
-  type MarkdownImageRenderer,
-} from "./task-description-image-context";
+import { TaskDescriptionImageContext } from "./task-description-image-context";
 import { TaskDescriptionImageNode } from "./task-description-image-node";
 import { TaskDescriptionLinkDialog } from "./task-description-link-dialog";
 import {
@@ -35,14 +34,9 @@ import {
   TaskDescriptionMathDialog,
   type TaskDescriptionMathEdit,
 } from "./task-description-math-dialog";
-import { TaskDescriptionMermaidNode } from "./task-description-mermaid-node";
+import { VisualCodeBlock } from "./task-description-code-block";
+import { VisualTaskItem } from "./task-description-task-item";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
-
-const MermaidCodeBlock = CodeBlock.extend({
-  addNodeView() {
-    return ReactNodeViewRenderer(TaskDescriptionMermaidNode);
-  },
-});
 
 const VisualImage = TaskDescriptionImage.extend({
   addNodeView() {
@@ -58,7 +52,7 @@ type TaskDescriptionVisualEditorProps = {
   onUpload?: ((file: File) => Promise<TaskAssetStageResult>) | undefined;
   renderContext: Omit<TaskAssetRenderContext, "assetId"> | null;
   issueImageContext?: IssueImageContext | undefined;
-  renderImage?: MarkdownImageRenderer | undefined;
+  imageSource?: MarkdownImageSource | undefined;
   editorRef?: Ref<EditorFocus> | undefined;
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
@@ -72,7 +66,7 @@ export default function TaskDescriptionVisualEditor({
   onUpload,
   renderContext,
   issueImageContext,
-  renderImage,
+  imageSource,
   editorRef,
   uploads,
   previews,
@@ -90,15 +84,16 @@ export default function TaskDescriptionVisualEditor({
     if (canEditRef.current) setMathEdit(edit);
   }, []);
   const imageContext = useMemo(
-    () => ({ previews, renderContext, issueImageContext, renderImage }),
-    [previews, renderContext, issueImageContext, renderImage],
+    () => ({ previews, renderContext, issueImageContext, imageSource }),
+    [previews, renderContext, issueImageContext, imageSource],
   );
 
   const editor = useEditor({
     editable: canEdit,
     extensions: createTaskDescriptionMarkdownExtensions({
-      codeBlock: MermaidCodeBlock,
+      codeBlock: VisualCodeBlock,
       image: VisualImage,
+      taskItem: VisualTaskItem,
       mathematics: Mathematics.configure({
         inlineOptions: {
           onClick: (node, position) =>
@@ -122,8 +117,7 @@ export default function TaskDescriptionVisualEditor({
     contentType: "markdown",
     editorProps: {
       attributes: {
-        class:
-          "min-h-64 max-w-none px-4 py-3 text-sm text-foreground outline-none prose prose-sm prose-headings:text-foreground prose-p:my-2 prose-li:my-0.5 prose-pre:bg-muted prose-pre:text-foreground prose-blockquote:border-input prose-blockquote:text-foreground",
+        class: cn(MARKDOWN_CLASSES.document, "min-h-64 px-4 py-3 outline-none"),
       },
     },
     onUpdate: ({ editor: updatedEditor }) => {
@@ -256,7 +250,7 @@ export default function TaskDescriptionVisualEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-input bg-card transition-colors focus-within:border-ring">
+    <div className="overflow-hidden rounded-md border border-input bg-card transition-colors contain-inline-size focus-within:border-ring">
       <fieldset disabled={!canEdit} className="min-w-0 border-0 p-0">
         <div className="flex flex-wrap gap-0.5 border-b border-border bg-muted/30 p-1.5">
           <TaskDescriptionFormattingToolbar

@@ -20,6 +20,8 @@ export type TaskAssetImageContext = {
 
 export type HostImageOptions = {
   taskAssets: TaskAssetImageContext | null;
+  /** The local preview URLs of task assets that a draft added and did not save, by asset id. */
+  stagedTaskAssets: ReadonlyMap<string, string> | null;
   source: MarkdownImageSource | null;
 };
 

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { CHECKBOX_CLASS_NAME } from "./checkbox";
 
 export type MarkdownRendererVariant = "compact" | "document";
 
@@ -29,3 +30,13 @@ export const MARKDOWN_CLASSES = {
     "prose-blockquote:border-input prose-blockquote:bg-muted/30 prose-blockquote:px-3 prose-blockquote:py-1 prose-blockquote:text-foreground",
   ),
 } satisfies Record<MarkdownRendererVariant, string>;
+
+/** The checkbox of a GFM task item, in the views and in the visual editor. */
+export const TASK_CHECKBOX_CLASS_NAME = cn(CHECKBOX_CLASS_NAME, "border-muted-foreground/60");
+
+/** The note below a code block when the code highlighter did not load. */
+export const CODE_HIGHLIGHT_FAILURE_CLASS_NAME =
+  "m-0 border-t border-border px-3.5 py-2 text-[11px] text-muted-foreground";
+
+export const codeHighlightFailureText = (message: string): string =>
+  `Syntax highlighting unavailable: ${message}`;
