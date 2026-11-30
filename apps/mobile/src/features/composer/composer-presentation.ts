@@ -52,7 +52,7 @@ export const sendButtonState = ({
 
 /** One choice in the Send delivery menu while a session has ongoing work. */
 export type SendDeliveryOption = {
-  mode: AgentMessageSubmitMode;
+  id: AgentMessageSubmitMode;
   title: string;
   detail: string;
   icon: "zap" | "list-plus";
@@ -65,7 +65,7 @@ export type SendDeliveryOption = {
  * the open mode when the primary mode is blocked.
  */
 export type SendDeliveryMenu = {
-  /** Primary mode first, then the alternate mode. */
+  /** Primary mode first, then the alternate mode. Directly assignable to `ActionMenu` items. */
   items: readonly [SendDeliveryOption, SendDeliveryOption];
   /** True when primary send is blocked while the alternate mode is open, so a tap opens the menu. */
   openOnTap: boolean;
@@ -75,16 +75,32 @@ export type SendDeliveryMenu = {
   hint: string | null;
 };
 
+const deliveryMenuHint = ({
+  openOnTap,
+  primaryBlocked,
+  baseHint,
+}: {
+  openOnTap: boolean;
+  primaryBlocked: boolean;
+  baseHint: string | null;
+}): string | null => {
+  if (openOnTap) {
+    return baseHint ? `${baseHint} Tap for send options.` : "Tap for send options.";
+  }
+  if (!primaryBlocked) {
+    return baseHint ?? "Hold for send options.";
+  }
+  return baseHint;
+};
+
 export const sendDeliveryMenu = ({
   turnActive,
   foregroundTurnActive,
   handoffSelected,
-  hasContent,
   primaryMode,
   primarySendDisabled,
   gateOpen,
   settingsReady,
-  isSubmitting,
   sendInputBlocked,
   defaultSendDisabled,
   queueBlockedReason = null,
@@ -97,13 +113,13 @@ export const sendDeliveryMenu = ({
   foregroundTurnActive: boolean;
   /** True when sending hands off to another runtime; handoff always starts a new turn. */
   handoffSelected: boolean;
-  hasContent: boolean;
   primaryMode: AgentMessageSubmitMode;
   primarySendDisabled: boolean;
   gateOpen: boolean;
   settingsReady: boolean;
-  isSubmitting: boolean;
+  /** Includes empty draft, submitting, disabled input, and slash/pending conflicts. */
   sendInputBlocked: boolean;
+  /** Includes `sendInputBlocked` plus selected-model attachment/speed blocks. */
   defaultSendDisabled: boolean;
   /** Why queueing for the next turn is blocked (such as an unsupported attachment), or null. */
   queueBlockedReason?: string | null | undefined;
@@ -113,7 +129,7 @@ export const sendDeliveryMenu = ({
   baseHint?: string | null | undefined;
 }): SendDeliveryMenu | null => {
   if (!turnActive || handoffSelected) return null;
-  const baseBlocked = !gateOpen || !settingsReady || !hasContent || isSubmitting;
+  const baseBlocked = !gateOpen || !settingsReady;
   const queueDisabled = baseBlocked || defaultSendDisabled;
   const effectiveSteerBlockedReason = foregroundTurnActive ? steerBlockedReason : null;
   const steerDisabled =
@@ -123,14 +139,14 @@ export const sendDeliveryMenu = ({
       : defaultSendDisabled);
 
   const queueOption: SendDeliveryOption = {
-    mode: "default",
+    id: "default",
     title: "Queue message",
     detail: (queueDisabled ? queueBlockedReason : null) ?? "Send when this turn ends",
     icon: "list-plus",
     disabled: queueDisabled,
   };
   const steerOption: SendDeliveryOption = {
-    mode: "steer",
+    id: "steer",
     title: "Steer message",
     detail: effectiveSteerBlockedReason ?? "Send into the running turn",
     icon: "zap",
@@ -138,21 +154,14 @@ export const sendDeliveryMenu = ({
   };
   const items: readonly [SendDeliveryOption, SendDeliveryOption] =
     primaryMode === "steer" ? [steerOption, queueOption] : [queueOption, steerOption];
-  const primaryBlocked = baseBlocked || primarySendDisabled || items[0].disabled;
+  const primaryBlocked = primarySendDisabled || items[0].disabled;
   const secondaryOption = items[1];
   const openOnTap = primaryBlocked && !secondaryOption.disabled;
-  const hint = openOnTap
-    ? baseHint
-      ? `${baseHint} Tap for send options.`
-      : "Tap for send options."
-    : !primaryBlocked
-      ? (baseHint ?? "Hold for send options.")
-      : baseHint;
   return {
     items,
     openOnTap,
     alternateAction: secondaryOption.disabled ? null : secondaryOption,
-    hint,
+    hint: deliveryMenuHint({ openOnTap, primaryBlocked, baseHint }),
   };
 };
 

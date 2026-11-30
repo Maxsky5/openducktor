@@ -66,6 +66,8 @@ export type ComposerPolicy = {
   supportsAttachments: boolean;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
   attachmentErrors: Record<string, string>;
+  /** Attachment errors against the selected next-turn model (even while steering checks the running turn). */
+  defaultAttachmentErrors: Record<string, string>;
   hasSlashAttachmentConflict: boolean;
   sendInputBlocked: boolean;
   defaultSendDisabled: boolean;
@@ -97,6 +99,7 @@ const deriveComposerPolicy = ({
   supportsAttachments,
   attachmentSupport,
   attachmentErrors,
+  defaultAttachmentErrors,
   hasBlockingAttachments,
   hasSlashAttachmentConflict,
   pendingSendBlockedReason,
@@ -139,6 +142,7 @@ const deriveComposerPolicy = ({
     supportsAttachments,
     attachmentSupport,
     attachmentErrors,
+    defaultAttachmentErrors,
     hasSlashAttachmentConflict,
     sendInputBlocked,
     defaultSendDisabled,
@@ -212,6 +216,7 @@ function useAttachmentPolicy(
     supportsAttachments,
     attachmentSupport,
     attachmentErrors,
+    defaultAttachmentErrors,
     hasBlockingAttachments,
     hasSlashAttachmentConflict,
     pendingSendBlockedReason,

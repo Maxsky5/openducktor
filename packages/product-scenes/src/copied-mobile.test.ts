@@ -100,16 +100,14 @@ const { sendDeliveryMenu } = await importProduct<{
     turnActive: boolean;
     foregroundTurnActive: boolean;
     handoffSelected: boolean;
-    hasContent: boolean;
     primaryMode: "default" | "steer";
     primarySendDisabled: boolean;
     gateOpen: boolean;
     settingsReady: boolean;
-    isSubmitting: boolean;
     sendInputBlocked: boolean;
     defaultSendDisabled: boolean;
     steerBlockedReason: string | null;
-  }) => { items: readonly { mode: string; title: string; icon: string }[] } | null;
+  }) => { items: readonly { id: string; title: string; icon: string }[] } | null;
 }>("apps/mobile/src/features/composer/composer-presentation.ts");
 // SAFETY: app.config.ts exports the Expo config of the app as its default export.
 const { default: appConfig } = await importProduct<{
@@ -248,17 +246,15 @@ describe("the mobile app copied in the replicas", () => {
       turnActive: true,
       foregroundTurnActive: true,
       handoffSelected: false,
-      hasContent: true,
       primaryMode: "default",
       primarySendDisabled: false,
       gateOpen: true,
       settingsReady: true,
-      isSubmitting: false,
       sendInputBlocked: false,
       defaultSendDisabled: false,
       steerBlockedReason: null,
     });
-    expect(menu?.items.map((item) => ({ id: item.mode, title: item.title }))).toEqual(
+    expect(menu?.items.map(({ id, title }) => ({ id, title }))).toEqual(
       SEND_ACTIONS.map(({ id, title }) => ({ id, title })),
     );
     for (const [index, action] of SEND_ACTIONS.entries()) {

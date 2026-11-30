@@ -151,7 +151,6 @@ export const SendButton = memo(function SendButton({
   accessibilityActions,
   onAccessibilityAction,
   onPress,
-  onLongPress,
 }: {
   enabled: boolean;
   busy: boolean;
@@ -162,8 +161,7 @@ export const SendButton = memo(function SendButton({
   pendingLabel: string | null;
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
-  onPress: () => void;
-  onLongPress?: (() => void) | undefined;
+  onPress?: (() => void) | undefined;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -171,7 +169,6 @@ export const SendButton = memo(function SendButton({
       <Touchable
         feedback="scale"
         onPress={onPress}
-        onLongPress={onLongPress}
         disabled={!enabled || busy}
         dimWhenDisabled={!busy}
         radius={theme.radius.lg}

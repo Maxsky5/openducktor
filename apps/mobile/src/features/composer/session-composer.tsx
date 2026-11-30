@@ -1,5 +1,4 @@
 import { type AgentMessageSubmitMode, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
-import { validateComposerAttachments } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   draftSteerBlockedReason,
@@ -445,7 +444,6 @@ function ComposerControls({
           ) : null}
           <ComposerSendButton
             composer={composer}
-            hasContent={hasContent}
             sendState={sendState}
             pendingCount={pendingCount}
             pendingLabel={pendingComments?.accessibleLabel ?? null}
@@ -464,14 +462,12 @@ function ComposerControls({
  */
 function ComposerSendButton({
   composer,
-  hasContent,
   sendState,
   pendingCount,
   pendingLabel,
   onSend,
 }: {
   composer: SessionComposerModel;
-  hasContent: boolean;
   sendState: SendButtonState;
   pendingCount: number;
   pendingLabel: string | null;
@@ -483,53 +479,41 @@ function ComposerSendButton({
     foregroundTurnActive,
     isSessionWorking: composer.isWorking,
   });
-  const steerBlockedReason = useMemo(
-    () =>
-      turnActive && foregroundActive && !handoffSelected
-        ? draftSteerBlockedReason(draft, {
-            steerBlockedReason: delivery.steerBlockedReason,
-            runningTurnModel: delivery.runningTurnModel,
-          })
-        : null,
-    [
-      delivery.runningTurnModel,
-      delivery.steerBlockedReason,
-      draft,
-      foregroundActive,
-      handoffSelected,
-      turnActive,
-    ],
-  );
-  const queueBlockedReason = useMemo(
-    () =>
-      turnActive && !handoffSelected && policy.defaultSendDisabled
-        ? (Object.values(
-            validateComposerAttachments(
-              draft.attachments ?? [],
-              composer.selectedModelDescriptor?.attachmentSupport,
-            ),
-          )[0] ?? null)
-        : null,
-    [
-      composer.selectedModelDescriptor?.attachmentSupport,
-      draft.attachments,
-      handoffSelected,
-      policy.defaultSendDisabled,
-      turnActive,
-    ],
-  );
+  const runtimeSteerBlockedReason = delivery.steerBlockedReason;
+  const runningTurnModel = delivery.runningTurnModel;
+  const steerBlockedReason = useMemo(() => {
+    if (!turnActive || !foregroundActive || handoffSelected) return null;
+    if (runtimeSteerBlockedReason !== null) return runtimeSteerBlockedReason;
+    if (primaryMode === "steer" && composer.settingsReady) return policy.sendBlockedReason;
+    return draftSteerBlockedReason(draft, {
+      steerBlockedReason: null,
+      runningTurnModel,
+    });
+  }, [
+    composer.settingsReady,
+    draft,
+    foregroundActive,
+    handoffSelected,
+    policy.sendBlockedReason,
+    primaryMode,
+    runningTurnModel,
+    runtimeSteerBlockedReason,
+    turnActive,
+  ]);
+  const queueBlockedReason =
+    turnActive && !handoffSelected && policy.defaultSendDisabled
+      ? (Object.values(policy.defaultAttachmentErrors)[0] ?? null)
+      : null;
   const baseHint =
     policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
   const deliveryMenu = sendDeliveryMenu({
     turnActive,
     foregroundTurnActive: foregroundActive,
     handoffSelected,
-    hasContent,
     primaryMode,
     primarySendDisabled: policy.sendDisabled,
     gateOpen: composer.gateOpen,
     settingsReady: composer.settingsReady,
-    isSubmitting: policy.isSubmitting,
     sendInputBlocked: policy.sendInputBlocked,
     defaultSendDisabled: policy.defaultSendDisabled,
     queueBlockedReason,
@@ -553,28 +537,20 @@ function ComposerSendButton({
     );
   }
 
-  const menuItems = deliveryMenu.items.map((item) => ({
-    id: item.mode,
-    title: item.title,
-    detail: item.detail,
-    icon: item.icon,
-    disabled: item.disabled,
-    command: true,
-  }));
   const alternateAction = deliveryMenu.alternateAction;
   const accessibilityActions = alternateAction
     ? [{ name: "alternate_send", label: alternateAction.title }]
     : undefined;
   const handleAccessibilityAction = alternateAction
     ? (event: AccessibilityActionEvent) => {
-        if (event.nativeEvent.actionName === "alternate_send") onSend(alternateAction.mode);
+        if (event.nativeEvent.actionName === "alternate_send") onSend(alternateAction.id);
       }
     : undefined;
 
   return (
     <ActionMenu
       title="Send message"
-      items={menuItems}
+      items={deliveryMenu.items}
       openOnLongPress={!deliveryMenu.openOnTap}
       runImmediately
       onSelect={(id) => {
@@ -590,8 +566,7 @@ function ComposerSendButton({
         pendingLabel={pendingLabel}
         accessibilityActions={accessibilityActions}
         onAccessibilityAction={handleAccessibilityAction}
-        onPress={deliveryMenu.openOnTap ? blurFocusedField : sendPrimary}
-        onLongPress={deliveryMenu.openOnTap ? undefined : blurFocusedField}
+        onPress={deliveryMenu.openOnTap ? undefined : sendPrimary}
       />
     </ActionMenu>
   );

@@ -34,6 +34,7 @@ import { useMenuCoversToasts } from "@/feedback/feedback-host";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion } from "@/theme/tokens";
 import { ModalSystemBars } from "./app-system-bars";
+import { blurFocusedField } from "./keyboard-dismiss";
 import { type PopoverPlacement, placePopover } from "./popover-placement";
 
 /** The place of an open card on the screen, and its width. */
@@ -82,6 +83,9 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   // The card size and the window are read when the card opens, so `show` keeps its identity.
   const latest = useRef({ cardSize, screen });
   const show = useCallback(() => {
+    // Blur any focused text field before opening the modal window so Android does not reopen the
+    // keyboard over the screen when the menu closes.
+    blurFocusedField();
     trigger.current?.measureInWindow((x, y, triggerWidth, height) => {
       const { cardSize: sizeOf, screen } = latest.current;
       const size = sizeOf(screen, insets);
