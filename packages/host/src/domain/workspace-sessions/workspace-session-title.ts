@@ -2,6 +2,7 @@ import {
   WORKSPACE_SESSION_GENERATED_TITLE_LIMIT,
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
+  textAfterLeadingGoalCommand,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 
@@ -26,8 +27,20 @@ export const planRuntimeTitleRename = (
     ? { externalSessionId: session.externalSessionId, title: nextTitle }
     : null;
 
-export const buildWorkspaceSessionTitle = (message: AcceptedAgentUserMessage): string | null =>
-  shortenWorkspaceSessionTitle(visibleMessageText(message.parts));
+/** The user input that names a chat and marks its activity: a message or a goal objective. */
+export type AcceptedUserInput = { readonly text: string; readonly occurredAt: number };
+
+/** A `/goal` message names the chat by its objective. */
+export const acceptedMessageInput = (message: AcceptedAgentUserMessage): AcceptedUserInput => {
+  const text = visibleMessageText(message.parts);
+  return {
+    text: textAfterLeadingGoalCommand(text) ?? text,
+    occurredAt: Date.parse(message.timestamp),
+  };
+};
+
+export const buildWorkspaceSessionTitle = (input: AcceptedUserInput): string | null =>
+  shortenWorkspaceSessionTitle(input.text);
 
 type VisiblePart = AgentSessionUserMessagePart | AcceptedAgentUserMessage["parts"][number];
 

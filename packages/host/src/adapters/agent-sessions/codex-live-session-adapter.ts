@@ -199,6 +199,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
         controller,
         refreshProjection,
         sessionError,
+        messageError,
         stopTarget: { codexAppServer, directoriesMatch, runtimeId: runtime.runtimeId },
       });
       const queries = createRuntimeQueryAdapter(controller, controller);

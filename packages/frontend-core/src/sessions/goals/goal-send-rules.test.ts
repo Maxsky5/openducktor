@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   createTextSegment,
@@ -10,11 +9,7 @@ const typed = (text: string): AgentChatComposerDraft => ({ segments: [createText
 
 describe("promoteTypedGoalCommand", () => {
   test("turns a typed /goal into the system command", () => {
-    const draft = promoteTypedGoalCommand(
-      typed("/goal Ship the feature"),
-      OPENCODE_RUNTIME_DESCRIPTOR,
-      "2.2.5",
-    );
+    const draft = promoteTypedGoalCommand(typed("/goal Ship the feature"));
 
     expect(draft.segments).toMatchObject([
       { kind: "slash_command", command: { id: "system:goal" } },
@@ -22,10 +17,8 @@ describe("promoteTypedGoalCommand", () => {
     ]);
   });
 
-  test("keeps the text where the runtime has no goals or the word only starts with goal", () => {
-    const older = typed("/goal Ship");
-    expect(promoteTypedGoalCommand(older, OPENCODE_RUNTIME_DESCRIPTOR, "2.2.0")).toBe(older);
+  test("keeps the text where the word only starts with goal", () => {
     const other = typed("/goals Ship");
-    expect(promoteTypedGoalCommand(other, OPENCODE_RUNTIME_DESCRIPTOR, "2.2.5")).toBe(other);
+    expect(promoteTypedGoalCommand(other)).toBe(other);
   });
 });

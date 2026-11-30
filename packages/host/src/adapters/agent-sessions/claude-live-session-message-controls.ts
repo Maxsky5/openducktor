@@ -21,7 +21,10 @@ import type {
   AgentSessionLiveAdapterMutation,
   AgentSessionSendOptions,
 } from "../../ports/agent-session-live-adapter-port";
-import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
+import {
+  messageAcceptedFailure,
+  toAgentSessionSendError,
+} from "../../ports/agent-session-send-error";
 import {
   beginClaudeGoalCommand,
   type ClaudeGoalCommand,
@@ -146,11 +149,10 @@ export const createClaudeMessageControls = ({
         const failure = yield* Effect.promise(() => outcome);
         if (failure === null) return;
         return yield* Effect.fail(
-          failure instanceof HostValidationError
-            ? failure
-            : toHostOperationError(failure, "claude-live-session.goal", {
-                externalSessionId: input.externalSessionId,
-              }),
+          toAgentSessionSendError(failure) ??
+            toHostOperationError(failure, "claude-live-session.goal", {
+              externalSessionId: input.externalSessionId,
+            }),
         );
       }).pipe(
         // A failed or interrupted send ends the wait. After an outcome, cancel does nothing.

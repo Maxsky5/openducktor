@@ -173,6 +173,17 @@ const turnRequests: Array<[string, CodexJsonRpcRequest]> = [
     "turn/steer",
     { method: "turn/steer", params: { threadId: "thread-1", input: [], expectedTurnId: "turn-1" } },
   ],
+  [
+    "thread/goal/set",
+    {
+      method: "thread/goal/set",
+      params: { threadId: "thread-1", origin: "user", status: "active", objective: "Ship" },
+    },
+  ],
+  [
+    "thread/goal/clear",
+    { method: "thread/goal/clear", params: { threadId: "thread-1", origin: "user" } },
+  ],
 ];
 
 test.each(turnRequests)(
@@ -193,6 +204,23 @@ test.each(turnRequests)(
     expect(error).toMatchObject({ cause: rpcError });
   },
 );
+
+test("keeps an internal error answer to a goal request uncertain", async () => {
+  const rpcError = new CodexAppServerRpcError({
+    operation: "codexAppServerTransport.request.thread/goal/set",
+    message: "Codex app-server request thread/goal/set failed: failed to replace thread goal",
+    cause: { code: -32603, message: "failed to replace thread goal" },
+    details: { runtimeId: "private-runtime", method: "thread/goal/set" },
+  });
+  const transport = createTransportWithRequest(() => Effect.fail(rpcError));
+
+  await expect(
+    transport.request({
+      method: "thread/goal/set",
+      params: { threadId: "thread-1", origin: "user", status: "active", objective: "Ship" },
+    }),
+  ).rejects.toBe(rpcError);
+});
 
 const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns/list") => {
   const runtimeId = "runtime-live";

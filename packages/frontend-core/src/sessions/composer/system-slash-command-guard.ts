@@ -1,12 +1,19 @@
 import {
   GOAL_SLASH_COMMAND,
+  isGoalSlashCommand,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
-import { classifySystemSlashCommandInvocation, type AgentUserMessagePart } from "@openducktor/core";
+import {
+  type AgentDeliveryAvailability,
+  classifySystemSlashCommandInvocation,
+  newSessionSystemCommandProblem,
+  type AgentUserMessagePart,
+} from "@openducktor/core";
 import {
   draftToUserMessageParts,
   type AgentChatComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
+import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 
 const systemCommandTrigger = (kind: "manual_session_compaction" | "goal"): string =>
   kind === "goal" ? GOAL_SLASH_COMMAND.trigger : MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger;
@@ -27,23 +34,39 @@ const draftPartsForCommandCheck = (draft: AgentChatComposerDraft): AgentUserMess
 };
 
 /**
- * Returns an actionable reason when a draft invokes a session-requiring system slash command
- * (such as `/compact` or `/goal`) without an existing session, or `null` when allowed.
+ * Why a new session cannot start with these message parts, or `null`. `/goal <objective>` sets the
+ * goal of the new session when its runtime has goals.
  */
-export const draftSystemSlashCommandBlockedReason = (
-  draft: AgentChatComposerDraft,
-  hasExistingSession: boolean,
+const newSessionCommandBlockedReason = (
+  parts: AgentUserMessagePart[],
+  goals: AgentDeliveryAvailability | null,
 ): string | null => {
-  if (hasExistingSession) return null;
-  let invocation: ReturnType<typeof classifySystemSlashCommandInvocation>;
-  try {
-    invocation = classifySystemSlashCommandInvocation(draftPartsForCommandCheck(draft));
-  } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
-  }
-  if (invocation.kind === "not_system") return null;
-  const trigger = systemCommandTrigger(invocation.kind);
-  return `/${trigger} requires an existing session. Send a message first to start this session.`;
+  const isGoal = parts.some(
+    (part) => part.kind === "slash_command" && isGoalSlashCommand(part.command),
+  );
+  // A runtime without goals cannot run any form of the command, so its reason comes first. The
+  // draft validation reports a missing runtime.
+  if (isGoal && goals && !goals.available) return goals.reason;
+  return newSessionSystemCommandProblem(parts);
+};
+
+/**
+ * Why a new session draft cannot send, or `null`. A typed `/goal` counts as the command, so a
+ * runtime without goals gives its reason instead of getting the text.
+ */
+export const newSessionDraftBlockedReason = (
+  draft: AgentChatComposerDraft,
+  goals: AgentDeliveryAvailability | null,
+): string | null =>
+  newSessionCommandBlockedReason(draftPartsForCommandCheck(promoteTypedGoalCommand(draft)), goals);
+
+/** Throws when a new session cannot start with these message parts. */
+export const requireNewSessionCommandAllowed = (
+  parts: AgentUserMessagePart[],
+  goals: AgentDeliveryAvailability | null,
+): void => {
+  const reason = newSessionCommandBlockedReason(parts, goals);
+  if (reason) throw new Error(reason);
 };
 
 /** Throws when message parts invoke a session-requiring system slash command without a session. */

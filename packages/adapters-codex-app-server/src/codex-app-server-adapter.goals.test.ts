@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { AgentSessionTurnActiveError, type AgentEvent } from "@openducktor/core";
+import {
+  AgentSessionMessageRefusedError,
+  AgentSessionTurnActiveError,
+  type AgentEvent,
+} from "@openducktor/core";
 import {
   codexGoalFixture,
   codexRpcError,
@@ -277,6 +281,24 @@ describe("CodexAppServerAdapter goals", () => {
         session.adapter.controlGoal({ ...session.ref, command: { kind: "pause" } }),
       ).rejects.toThrow("Codex could not pause the goal: goals feature is disabled");
       expect(session.snapshot()?.activity).toBe("idle");
+    } finally {
+      session.unsubscribe();
+    }
+  });
+
+  test("keeps a goal action that Codex refused as a refusal, so it can be sent again", async () => {
+    const session = await startGoalSession();
+    session.transport.goalError = new AgentSessionMessageRefusedError(
+      codexRpcError("goals feature is disabled"),
+    );
+    try {
+      const error = await session.adapter
+        .controlGoal({ ...session.ref, command: { kind: "set", objective: "Ship" } })
+        .catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(AgentSessionMessageRefusedError);
+      expect(error).toMatchObject({
+        message: "Codex could not set the goal: goals feature is disabled",
+      });
     } finally {
       session.unsubscribe();
     }

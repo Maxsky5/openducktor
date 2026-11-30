@@ -93,7 +93,7 @@ export function useSessionPromptInput({
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
 
-  return { support, slashCommands, skills, subagents, searchFiles, refreshCatalogIfStale };
+  return { support, goals, slashCommands, skills, subagents, searchFiles, refreshCatalogIfStale };
 }
 
 export type SessionPromptInput = ReturnType<typeof useSessionPromptInput>;

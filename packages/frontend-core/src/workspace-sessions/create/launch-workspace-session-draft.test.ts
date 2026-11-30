@@ -14,7 +14,10 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
-import { launchWorkspaceSessionDraft } from "./launch-workspace-session-draft";
+import {
+  launchWorkspaceSessionDraft,
+  submitWorkspaceSessionDraft,
+} from "./launch-workspace-session-draft";
 
 const WORKSPACE_ID = "ws-1";
 const REPO_PATH = "/repo";
@@ -399,4 +402,67 @@ describe("launchWorkspaceSessionDraft", () => {
       expect(draftToSerializedText(restored)).toBe(shouldRestore ? "Only once" : "");
     },
   );
+});
+
+describe("submitWorkspaceSessionDraft", () => {
+  const submitTyped = async (
+    text: string,
+    goals: Parameters<typeof submitWorkspaceSessionDraft>[0]["goals"],
+  ) => {
+    const requests: WorkspaceSessionLaunchRequest[] = [];
+    const record = savedRecord();
+    const connection = createTestClientConnection({
+      client: {
+        workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
+          requests.push(request);
+          return {
+            workspaceId: WORKSPACE_ID,
+            repoPath: REPO_PATH,
+            status: "completed",
+            sessionId: record.id,
+            record,
+            session: runtimeSession,
+          };
+        },
+      },
+    });
+    createStartupLiveSourceFake(connection.queryClient);
+    const draft = connection.drafts.newWorkspaceSessions.createDraft(WORKSPACE_ID);
+    const submittedComposer = composerWithText(text);
+    connection.drafts.newWorkspaceSessions.updateComposer(draft.id, submittedComposer);
+    const submission = submitWorkspaceSessionDraft({
+      connection,
+      sessions: createAgentSessionsStore(),
+      draftId: draft.id,
+      submittedComposer,
+      reusablePrompts: [],
+      modelDescriptor: null,
+      supportsAttachments: false,
+      goals,
+      buildLaunchRequest: ({ draftId, parts }) => ({ ...launchRequest(draftId), parts }),
+    });
+    return { submission, requests };
+  };
+
+  test("starts the session with the goal of a typed /goal first message", async () => {
+    const { submission, requests } = await submitTyped("/goal Ship the feature", {
+      available: true,
+    });
+    await submission;
+
+    expect(requests[0]?.parts).toMatchObject([
+      { kind: "slash_command", command: { id: "system:goal" } },
+      { kind: "text", text: "Ship the feature" },
+    ]);
+  });
+
+  test("refuses /goal before launch when the runtime has no goals", async () => {
+    const { submission, requests } = await submitTyped("/goal Ship the feature", {
+      available: false,
+      reason: "Goals need Codex 0.166.0 or later.",
+    });
+
+    await expect(submission).rejects.toThrow("Goals need Codex 0.166.0 or later.");
+    expect(requests).toEqual([]);
+  });
 });

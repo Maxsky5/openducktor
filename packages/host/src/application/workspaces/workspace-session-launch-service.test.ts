@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
-import type {
-  StartupOperationSnapshot,
-  WorkspaceSessionLaunchRequest,
+import {
+  GOAL_SLASH_COMMAND,
+  type StartupOperationSnapshot,
+  type WorkspaceSessionLaunchRequest,
 } from "@openducktor/contracts";
+import { type AgentSessionGoalCommand, GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
 import { HostOperationError } from "../../effect/host-errors";
+import { AgentSessionMessageRejectedError } from "../../ports/agent-session-send-error";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
@@ -118,6 +121,107 @@ test.each(["opencode", "codex", "claude"] as const)(
   },
 );
 
+const goalParts = (argument: string): WorkspaceSessionLaunchRequest["parts"] => [
+  {
+    kind: "slash_command",
+    command: { ...GOAL_SLASH_COMMAND, hints: [...GOAL_SLASH_COMMAND.hints] },
+  },
+  { kind: "text", text: argument },
+];
+
+test("sets the goal of a /goal first message while the launch holds the new session", async () => {
+  const goals: AgentSessionGoalCommand[] = [];
+  const h = await createPersistenceHarness(database, "codex", true, () => ({
+    controlGoal: (input) =>
+      Effect.sync(() => {
+        goals.push(input.command);
+        return GOAL_COMMAND_ACCEPTED;
+      }),
+  }));
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const { result, snapshots } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("completed");
+  expect(result.acceptedMessage).toEqual(GOAL_COMMAND_ACCEPTED);
+  expect(goals).toEqual([{ kind: "set", objective: "Ship the feature" }]);
+  // A goal brings no user message, so its objective names the chat.
+  expect(result.record?.generatedTitle).toBe("Ship the feature");
+  expect(h.inputs.filter((input) => "parts" in input)).toEqual([]);
+  expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "accepted" });
+});
+
+test("keeps the /goal first message for a retry when the runtime refuses the goal after sending it", async () => {
+  const h = await createPersistenceHarness(database, "codex", true, () => ({
+    controlGoal: (_input, options) =>
+      Effect.suspend(() => {
+        options?.onSent?.();
+        return Effect.fail(
+          new AgentSessionMessageRejectedError({
+            operation: "native.goal",
+            message: "Goals are not available in this session.",
+          }),
+        );
+      }),
+  }));
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const request = launchRequest(h, { parts: goalParts("Ship the feature") });
+  const { result, snapshots } = await runWithProgress(service.launch(request), database.repoPath);
+
+  expect(result.status).toBe("failed");
+  expect(result.record?.externalSessionId).toBe("native");
+  expect(result.unsentInstruction).toEqual(request.parts);
+  expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "not_sent" });
+});
+
+test("refuses a first /goal on a runtime without goals before it saves a session", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  h.state.runtimeVersion = "0.165.0";
+  const service = h.launchService();
+  const { result } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("Ship the feature") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("Goals need Codex 0.166.0 or later.");
+  expect(h.starts).toEqual([]);
+});
+
+test("asks for an objective when the first message is a bare /goal", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const { result } = await runWithProgress(
+    h.launchService().launch(launchRequest(h, { parts: goalParts(" ") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("Add an objective after /goal.");
+});
+
+test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const service = h.launchService();
+  const { result } = await runWithProgress(
+    service.launch(launchRequest(h, { parts: goalParts("clear") })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(result.failure?.message).toContain("A new session has no goal to clear.");
+  expect(h.starts).toEqual([]);
+});
+
 test("pre-save failure rolls back worktree resources and omits sessionId and record", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   const removedWorktrees: string[] = [];
@@ -153,6 +257,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
+      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
     },
     operationGate: h.operationGate,
     live: h.live,
@@ -331,6 +436,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
+      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
     },
     operationGate: h.operationGate,
     live: {

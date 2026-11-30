@@ -68,6 +68,17 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(workspaceSessionDraftTitle(restored!)).toBe("First line title");
   });
 
+  test("names a /goal draft by its objective", () => {
+    const { store } = createStores();
+    const draft = store.createDraft("ws-1");
+    store.updateComposer(draft.id, draftWithText("/goal Ship the feature"));
+    expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("Ship the feature");
+    store.updateComposer(draft.id, draftWithText("/goal\nShip the feature"));
+    expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("Ship the feature");
+    store.updateComposer(draft.id, draftWithText("/goal"));
+    expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("/goal");
+  });
+
   test("clears Tracked upstream when leaving Current checkout", () => {
     const { store } = createStores();
     const draft = store.createDraft("ws-1");

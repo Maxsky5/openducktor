@@ -17,10 +17,12 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   AgentSessionTranscriptEvent,
+  HostRuntimeStatus,
   RuntimeKind,
   WorkspaceSession,
 } from "@openducktor/contracts";
 import { randomUUID } from "node:crypto";
+import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import { assertAgentWorkStartCurrent } from "@openducktor/core";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -76,7 +78,10 @@ export const createPersistenceHarness = async (
   createControls?: (
     ref: AgentSessionLiveRef,
   ) => Partial<
-    Pick<AgentSessionRuntimeAdapterPort, "sendUserMessage" | "updateSessionTitle" | "resumeSession">
+    Pick<
+      AgentSessionRuntimeAdapterPort,
+      "sendUserMessage" | "updateSessionTitle" | "resumeSession" | "controlGoal"
+    >
   >,
 ) => {
   const ref: AgentSessionLiveRef = {
@@ -142,6 +147,8 @@ export const createPersistenceHarness = async (
   const nativeStart: Effect.Effect<void, HostError> = Effect.void;
   const state = {
     ...titleState,
+    // A version that has every runtime capability.
+    runtimeVersion: "999.0.0",
     failSend: false,
     failSnapshot: false,
     failModel: false,
@@ -488,7 +495,9 @@ export const createPersistenceHarness = async (
     workspaceName: "Fairnest",
     repoPath: database.repoPath,
   });
-  const workspaceDependencies = (): WorkspaceSessionServiceDependencies => ({
+  const workspaceDependencies = (): WorkspaceSessionServiceDependencies & {
+    runtime: Pick<RuntimeRegistryPort, "status">;
+  } => ({
     taskOwnership: database.taskOwnership,
     claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
     runtimeAdmission: { admit: (_kind, work) => work },
@@ -522,6 +531,7 @@ export const createPersistenceHarness = async (
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
+      status: (kind) => Effect.succeed(runtimeStatusFixture(kind, state.runtimeVersion)),
     },
     live: { ...live, ...commands },
     git: createGitPortTestDouble({
@@ -591,3 +601,18 @@ export const createPersistenceHarness = async (
       }),
   };
 };
+
+const runtimeStatusFixture = (kind: RuntimeKind, version: string): HostRuntimeStatus => ({
+  kind,
+  enabled: true,
+  configuredExecutablePath: kind,
+  effectiveExecutablePath: kind,
+  version,
+  state: "ready",
+  trigger: null,
+  runtimeId: "runtime",
+  startedAt: "2026-09-07T10:00:00Z",
+  updatedAt: "2026-09-07T10:00:00Z",
+  failure: null,
+  revision: 1,
+});

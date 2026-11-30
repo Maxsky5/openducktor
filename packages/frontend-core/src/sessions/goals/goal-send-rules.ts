@@ -1,5 +1,6 @@
 import {
   GOAL_SLASH_COMMAND,
+  isGoalSlashCommand,
   type RuntimeDescriptor,
   textAfterLeadingGoalCommand,
 } from "@openducktor/contracts";
@@ -7,12 +8,12 @@ import {
   type AgentUserMessagePart,
   classifySystemSlashCommandInvocation,
   goalCommandBlockedReason,
-  resolveRuntimeGoalAvailability,
 } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createSlashCommandSegment,
   createTextSegment,
+  draftToUserMessageParts,
 } from "../../drafts/agent-chat-composer-draft";
 import { MISSING_RUNTIME_REASON } from "../send/agent-message-send-policy";
 
@@ -33,22 +34,14 @@ export const assertGoalCommandAllowed = (
 };
 
 /**
- * A typed or pasted `/goal …` is the system command, as if the user picked it in the menu. Without
- * goals, the text goes to the runtime unchanged.
+ * A typed or pasted `/goal …` is the system command, as if the user picked it in the menu. Each
+ * caller decides if a runtime without goals gets the text instead.
  */
-export const promoteTypedGoalCommand = (
-  draft: AgentChatComposerDraft,
-  runtimeDescriptor: RuntimeDescriptor | null,
-  runtimeVersion: string | null,
-): AgentChatComposerDraft => {
+export const promoteTypedGoalCommand = (draft: AgentChatComposerDraft): AgentChatComposerDraft => {
   const [first, ...rest] = draft.segments;
-  if (first?.kind !== "text" || !runtimeDescriptor) return draft;
+  if (first?.kind !== "text") return draft;
   const objective = textAfterLeadingGoalCommand(first.text);
-  if (
-    objective === null ||
-    !resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available
-  )
-    return draft;
+  if (objective === null) return draft;
   return {
     ...draft,
     segments: [
@@ -58,3 +51,12 @@ export const promoteTypedGoalCommand = (
     ],
   };
 };
+
+/**
+ * Tells if a draft is a `/goal` command, picked in the menu or typed. The menu puts the command
+ * after an empty text, so the check reads the message parts.
+ */
+export const draftIsGoalCommand = (draft: AgentChatComposerDraft): boolean =>
+  draftToUserMessageParts({ ...promoteTypedGoalCommand(draft), attachments: [] }).some(
+    (part) => part.kind === "slash_command" && isGoalSlashCommand(part.command),
+  );

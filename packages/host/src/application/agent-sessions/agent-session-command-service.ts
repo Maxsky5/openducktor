@@ -32,8 +32,10 @@ import { hasForegroundTurn } from "./session-foreground-readiness";
 import { startupStep, completeStartupSession } from "./session-startup-progress";
 import type { SessionGoalRules } from "./session-goal-rules";
 import { createSessionGoalCommands } from "./session-goal-commands";
+import { sessionGoalCommandOf } from "./session-message-system-command";
 import { createSessionCommandReadiness } from "./session-command-readiness";
 import type { RuntimeHandoffFactory } from "./runtime-handoff-command";
+import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 
 type ObservedSessionCommands = Pick<
   AgentSessionLiveStateService,
@@ -390,17 +392,14 @@ export const createAgentSessionCommandService = ({
           Effect.gen(function* () {
             yield* requireReadySession(ref);
             const prepared = yield* policy.prepareSend(ref);
-            const goalCommand = yield* goals.commandOf(prepared.parts);
+            const goalCommand = yield* sessionGoalCommandOf(prepared.parts);
             if (goalCommand) yield* goals.requireAllowed(ref, goalCommand);
             return prepared;
           }),
           input.submissionId,
         );
       }),
-    sendUserMessage: (
-      input: AgentSessionControlSendInput,
-      options?: Parameters<typeof runtime.sendUserMessage>[1],
-    ) =>
+    sendUserMessage: (input: AgentSessionControlSendInput, options?: SessionLaunchSendOptions) =>
       Effect.gen(function* () {
         const repoPath = yield* canonicalizeRepoPath(input.repoPath);
         const ref = { ...input, repoPath };
@@ -420,7 +419,7 @@ export const createAgentSessionCommandService = ({
               });
             const content = yield* policy.prepareSend(ref);
             if (!steering) yield* policy.prepareDelivery(content);
-            const goalCommand = yield* goals.commandOf(content.parts);
+            const goalCommand = yield* sessionGoalCommandOf(content.parts);
             if (goalCommand) return yield* goals.send(content, goalCommand, steering, options);
             const systemPrompt = steering ? undefined : yield* turnPreparation.context(ref);
             const current = yield* checkPending(ref);

@@ -137,6 +137,7 @@ A goal does not end when the task moves to another lane. The Builder can keep wo
 In the composer of a session, type `/goal`, then the objective, and send the message. The message shows a **Goal** chip. To change a running goal, send `/goal pause`, `/goal resume`, or `/goal clear`.
 
 - A `/goal` message holds only text, with no files or attachments.
+- In a new workspace session, `/goal` and the objective can be the first message. A new session has no goal to pause, resume, or clear.
 - While the agent works in a normal turn, a `/goal` message waits in the queue. You cannot steer it.
 - While a goal drives the work, your other queued messages wait until the goal stops. A `/goal` message applies at once.
 

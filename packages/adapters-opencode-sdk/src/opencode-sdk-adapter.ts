@@ -822,6 +822,8 @@ export class OpencodeSdkAdapter {
     options: { delivery: "queue" | "steer"; onSent?: (() => void) | undefined },
   ): Promise<void> {
     let submitted = false;
+    // OpenCode has no /goal command, so it ran nothing and the caller can send it again.
+    let commandMissing = false;
     const generation = this.generation(input.externalSessionId);
     await nativeRequest(input, goalOperation(input.command), async () => {
       const binding = this.requirePreparedBinding(input);
@@ -840,13 +842,13 @@ export class OpencodeSdkAdapter {
       input.onWorkIssued?.();
       options.onSent?.();
       await sending.catch((cause: Error) => {
-        if (isCommandNotFoundError(cause))
-          throw new Error(OPENCODE_GOAL_PLUGIN_OFF_MESSAGE, { cause });
-        throw cause;
+        if (!isCommandNotFoundError(cause)) throw cause;
+        commandMissing = true;
+        throw new Error(OPENCODE_GOAL_PLUGIN_OFF_MESSAGE, { cause });
       });
       input.onWorkAccepted?.();
     }).catch((cause: Error) => {
-      if (!submitted) throw new AgentSessionMessageRefusedError(cause);
+      if (!submitted || commandMissing) throw new AgentSessionMessageRefusedError(cause);
       throw cause;
     });
   }

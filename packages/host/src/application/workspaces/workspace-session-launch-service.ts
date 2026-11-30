@@ -1,11 +1,13 @@
-import type {
-  AgentSessionControlSendInput,
-  StartupStep,
-  WorkspaceSession,
-  WorkspaceSessionExecutionTarget,
-  WorkspaceSessionLaunchRequest,
-  WorkspaceSessionLaunchResult,
+import {
+  type AgentSessionControlSendInput,
+  type AgentSessionUserMessagePart,
+  type StartupStep,
+  type WorkspaceSession,
+  type WorkspaceSessionExecutionTarget,
+  type WorkspaceSessionLaunchRequest,
+  type WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
+import { goalCommandBlockedReason } from "@openducktor/core";
 import { chatNamingWorkText } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -13,9 +15,14 @@ import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
+import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
+import {
+  newSessionMessageProblem,
+  sessionGoalCommandOf,
+} from "../agent-sessions/session-message-system-command";
 import {
   finalizeStartup,
   startupStep,
@@ -55,6 +62,7 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
     resolveParts: (
       parts: Parameters<typeof resolveSessionMessageParts>[0],
     ) => ReturnType<typeof resolveSessionMessageParts>;
+    runtime: WorkspaceSessionStartDependencies["runtime"] & Pick<RuntimeRegistryPort, "status">;
     commands: Pick<SessionLaunchRuntimePort, "sendUserMessage">;
     live: WorkspaceSessionStartDependencies["live"] &
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
@@ -138,12 +146,19 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           });
         }
         const roleSnapshot = role ? { ...role } : null;
-        yield* startupStep(
+        const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
           deps.runtime.requireReady(request.runtimeKind),
         );
         yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
+        const goal = yield* firstGoalOf(parts);
+        if (goal) {
+          // Check the runtime before the launch creates a worktree or saves a session.
+          const { version } = yield* deps.runtime.status(request.runtimeKind);
+          const problem = goalCommandBlockedReason(goal, runtime.descriptor, version);
+          if (problem) return yield* invalid(problem);
+        }
         yield* attempt.checkCanceled();
 
         const sessionId = crypto.randomUUID();
@@ -158,7 +173,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           request.location === "local_worktree" &&
           request.worktree.mode === "from_name" &&
           request.worktree.branchName === null;
-        const messageText = visibleMessageText(parts);
+        const messageText = goal ? goal.objective : visibleMessageText(parts);
         const namingConfig = messageText ? config : { ...config, namingModel: undefined };
         const branchNaming: WorkspaceSessionTargetBranchNaming | undefined = needsAutoBranch
           ? {
@@ -320,3 +335,15 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
 export type WorkspaceSessionLaunchService = ReturnType<typeof createWorkspaceSessionLaunchService>;
 const invalid = (message: string) =>
   new HostValidationError({ field: "workspaceSessionLaunch", message });
+
+/**
+ * The goal that a `/goal <objective>` first message sets, or `null` for another message. It
+ * refuses a system command that a new session cannot start with.
+ */
+const firstGoalOf = (parts: AgentSessionUserMessagePart[]) =>
+  Effect.gen(function* () {
+    const problem = newSessionMessageProblem(parts);
+    if (problem) return yield* invalid(problem);
+    const command = yield* sessionGoalCommandOf(parts);
+    return command?.kind === "set" ? command : null;
+  });

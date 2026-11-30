@@ -419,6 +419,7 @@ test("does not start a destination while the source has uncertain native deliver
     prepareResume: unexpected,
     prepareModelUpdate: unexpected,
     recordAcceptedMessage: unexpected,
+    recordAcceptedGoal: unexpected,
   };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(root),

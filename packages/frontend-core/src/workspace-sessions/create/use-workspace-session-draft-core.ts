@@ -9,7 +9,7 @@ import type {
   WorkspaceSessionWorktreeInput,
   WorkspaceSessionWorktreesListResult,
 } from "@openducktor/contracts";
-import type { AgentModelSelection } from "@openducktor/core";
+import type { AgentDeliveryAvailability, AgentModelSelection } from "@openducktor/core";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
@@ -369,6 +369,7 @@ function useDraftActions({
   reusablePrompts,
   selectedModelEntry,
   supportsAttachments,
+  goals,
   validation,
   setPreSaveError,
   setIsLaunching,
@@ -379,6 +380,7 @@ function useDraftActions({
   reusablePrompts: ReusablePrompt[];
   selectedModelEntry: ReturnType<typeof useWorkspaceSessionCreateModel>["selectedModelEntry"];
   supportsAttachments: boolean;
+  goals: AgentDeliveryAvailability | null;
   validation: ReturnType<typeof validateWorkspaceSessionDraft>;
   setPreSaveError: (error: Error | null) => void;
   setIsLaunching: (launching: boolean) => void;
@@ -412,6 +414,7 @@ function useDraftActions({
           reusablePrompts,
           modelDescriptor: selectedModelEntry,
           supportsAttachments,
+          goals,
           buildLaunchRequest: currentValidation.buildLaunchRequest,
           onPreSaveError: (error) => {
             setPreSaveError(error);
@@ -427,6 +430,7 @@ function useDraftActions({
     [
       connection,
       draftId,
+      goals,
       isStarting,
       reusablePrompts,
       selectedModelEntry,
@@ -685,6 +689,7 @@ export function useWorkspaceSessionDraftCore({
         isModelCatalogLoading: modelReadiness.isLoading,
         runtimeSelectionError,
         hostValidationError,
+        goals: promptInput.goals,
       }),
     [
       activeComposer,
@@ -696,6 +701,7 @@ export function useWorkspaceSessionDraftCore({
       modelReadiness.available,
       modelReadiness.isLoading,
       options,
+      promptInput.goals,
       repoConfigState,
       repoPath,
       rolesState,
@@ -726,6 +732,7 @@ export function useWorkspaceSessionDraftCore({
     reusablePrompts,
     selectedModelEntry: model.selectedModelEntry,
     supportsAttachments: promptInput.support.supportsAttachments,
+    goals: promptInput.goals,
     validation,
     setPreSaveError,
     setIsLaunching,

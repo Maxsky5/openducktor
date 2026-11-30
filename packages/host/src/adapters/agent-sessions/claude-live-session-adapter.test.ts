@@ -11,7 +11,10 @@ import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { AgentSessionGoalCommand, AgentSessionSummary } from "@openducktor/core";
 import { interruptedTurnResumeError } from "@openducktor/core";
 import { Effect } from "effect";
-import { AgentSessionMessageAcceptedError } from "../../ports/agent-session-send-error";
+import {
+  AgentSessionMessageAcceptedError,
+  AgentSessionMessageRejectedError,
+} from "../../ports/agent-session-send-error";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import type {
   ClaudeAgentSdkService,
@@ -2677,6 +2680,26 @@ describe("Claude host live-session adapter goals", () => {
       expect(unhandled).toBe(0);
     } finally {
       process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("reports a goal that Claude refused as a rejected message, so it can be sent again", async () => {
+    const { harness, reply, observe, accept } = await goalHarness();
+    await Effect.runPromise(harness.adapter.startSession(startInput));
+    harness.setSendUserMessage(() => {
+      setTimeout(() => {
+        reply(OBJECTIVE, "Goals are not available in this session.");
+        observe({ type: "result", subtype: "success" });
+      }, 0);
+      return accept("goal-1", `/goal ${OBJECTIVE}`);
+    });
+    const result = await Effect.runPromise(
+      Effect.result(harness.adapter.controlGoal(goalInput({ kind: "set", objective: OBJECTIVE }))),
+    );
+    expect(result._tag).toBe("Failure");
+    if (result._tag === "Failure") {
+      expect(result.failure).toBeInstanceOf(AgentSessionMessageRejectedError);
+      expect(result.failure.message).toBe("Goals are not available in this session.");
     }
   });
 

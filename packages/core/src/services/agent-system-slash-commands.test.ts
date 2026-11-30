@@ -8,6 +8,7 @@ import type { AgentUserMessagePart } from "../types/agent-orchestrator";
 import {
   classifySystemSlashCommandInvocation,
   GOAL_COMMAND_MISSING_OBJECTIVE_MESSAGE,
+  newSessionSystemCommandProblem,
 } from "./agent-system-slash-commands";
 
 const compactPart = (): AgentUserMessagePart => ({
@@ -179,5 +180,33 @@ describe("classifySystemSlashCommandInvocation for /goal", () => {
         },
       ]),
     ).toThrow("/goal is a reserved system slash command.");
+  });
+});
+
+describe("newSessionSystemCommandProblem", () => {
+  const goal = (argument: string): AgentUserMessagePart[] => [
+    {
+      kind: "slash_command",
+      command: { ...GOAL_SLASH_COMMAND, hints: [...GOAL_SLASH_COMMAND.hints] },
+    },
+    { kind: "text", text: argument },
+  ];
+
+  test("allows ordinary text and /goal with an objective", () => {
+    expect(newSessionSystemCommandProblem([{ kind: "text", text: "Hello" }])).toBeNull();
+    expect(newSessionSystemCommandProblem(goal("Ship the feature"))).toBeNull();
+  });
+
+  test("asks for an objective without naming the actions of an existing goal", () => {
+    expect(newSessionSystemCommandProblem(goal(" "))).toBe("Add an objective after /goal.");
+  });
+
+  test("refuses goal actions and /compact, which need an existing session", () => {
+    expect(newSessionSystemCommandProblem(goal("pause"))).toBe(
+      "A new session has no goal to pause. Start it with /goal <objective>.",
+    );
+    expect(newSessionSystemCommandProblem([compactPart()])).toBe(
+      "/compact requires an existing session. Send a message first to start this session.",
+    );
   });
 });

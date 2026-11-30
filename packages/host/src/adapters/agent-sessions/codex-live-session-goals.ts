@@ -11,6 +11,7 @@ export const createCodexGoalControls = ({
   controller,
   refreshProjection,
   sessionError,
+  messageError,
   stopTarget,
 }: {
   readonly controller: Pick<CodexSessionController, "controlGoal" | "pauseGoalForStop">;
@@ -23,11 +24,16 @@ export const createCodexGoalControls = ({
     operation: string,
     externalSessionId: string,
   ) => (cause: unknown) => HostOperationErrorAggregate;
+  /** Keeps a refusal or an acceptance that the runtime reported, as for a message. */
+  readonly messageError: (
+    operation: string,
+    input: AgentSessionLiveRef,
+  ) => (cause: unknown) => HostError;
 }) => ({
   controlGoal: ((input, options) =>
     Effect.tryPromise({
       try: () => controller.controlGoal(input, options),
-      catch: sessionError("codex-live-session.control-goal", input.externalSessionId),
+      catch: messageError("codex-live-session.control-goal", input),
     }).pipe(
       // A failed publication keeps the action accepted, so the user does not repeat it.
       Effect.tap((accepted) =>

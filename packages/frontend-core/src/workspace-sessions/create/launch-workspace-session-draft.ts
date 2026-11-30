@@ -4,6 +4,7 @@ import type {
   WorkspaceSessionLaunchRequest,
   WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
+import type { AgentDeliveryAvailability } from "@openducktor/core";
 import type { ClientConnection } from "../../connection/client-connection";
 import {
   type AgentChatComposerDraft,
@@ -14,7 +15,8 @@ import { invalidateRepoBranchesQuery } from "../../queries/git";
 import { invalidateTerminalList } from "../../queries/terminals";
 import { workspaceSessionWorktreesQueryOptions } from "../../queries/workspace-sessions";
 import type { AgentSessionsStore } from "../../sessions/agent-sessions-store";
-import { requireSystemCommandSessionTarget } from "../../sessions/composer/system-slash-command-guard";
+import { requireNewSessionCommandAllowed } from "../../sessions/composer/system-slash-command-guard";
+import { promoteTypedGoalCommand } from "../../sessions/goals/goal-send-rules";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
@@ -60,6 +62,8 @@ export type SubmitWorkspaceSessionDraftArgs = {
   reusablePrompts: AgentChatSendDraftInput["reusablePrompts"];
   modelDescriptor: AgentChatSendDraftInput["modelDescriptor"];
   supportsAttachments: boolean;
+  /** The goal availability of the selected runtime, or null without a runtime. */
+  goals: AgentDeliveryAvailability | null;
   buildLaunchRequest: WorkspaceSessionDraftValidation["buildLaunchRequest"];
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
   onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
@@ -79,9 +83,10 @@ const preserveUnsentDraft = (
 };
 
 /**
- * Stages draft attachments, re-checks draft existence and draft-disallowed system commands, builds
- * the launch request, and submits through `launchWorkspaceSessionDraft`. Returns `null` when the
- * draft has no sendable parts, was discarded during staging, or fails request validation.
+ * Stages draft attachments, re-checks draft existence and the system commands that a new session
+ * cannot start with, builds the launch request, and submits through `launchWorkspaceSessionDraft`.
+ * Returns `null` when the draft has no sendable parts, was discarded during staging, or fails
+ * request validation.
  */
 export async function submitWorkspaceSessionDraft({
   connection,
@@ -91,13 +96,15 @@ export async function submitWorkspaceSessionDraft({
   reusablePrompts,
   modelDescriptor,
   supportsAttachments,
+  goals,
   buildLaunchRequest,
   onSavedRecord,
   onBoundRecord,
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
   const parts = await resolveAgentChatSendDraftParts({
-    draft: submittedComposer,
+    // A typed `/goal` counts as the command, so the check below refuses it without goals.
+    draft: promoteTypedGoalCommand(submittedComposer),
     reusablePrompts,
     modelDescriptor,
     supportsAttachments,
@@ -105,7 +112,7 @@ export async function submitWorkspaceSessionDraft({
   });
   if (!parts || parts.length === 0) return null;
   if (!connection.drafts.newWorkspaceSessions.getDraft(draftId)) return null;
-  requireSystemCommandSessionTarget(parts, false);
+  requireNewSessionCommandAllowed(parts, goals);
   const request = buildLaunchRequest({ draftId, parts });
   if (!request) return null;
   const launchArgs: WorkspaceSessionDraftLaunchArgs = {

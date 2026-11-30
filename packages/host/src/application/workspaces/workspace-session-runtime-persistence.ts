@@ -10,6 +10,8 @@ import {
 import { agentSessionRefKey, isSameSelection } from "@openducktor/core";
 import { Effect, Exit, FiberSet, Scope } from "effect";
 import {
+  acceptedMessageInput,
+  type AcceptedUserInput,
   buildWorkspaceSessionTitle,
   runtimeTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
@@ -161,13 +163,13 @@ export const createWorkspaceSessionRuntimePersistence = ({
   const planAcceptedMessage = (
     known: { ref: WorkspaceSessionStoreRef; session: WorkspaceSession },
     runtimeRef: AgentSessionLiveRef,
-    message: AcceptedAgentUserMessage,
+    accepted: AcceptedUserInput,
   ): Effect.Effect<AcceptedMessagePlan, HostError> =>
     Effect.sync(() => {
       const input: Parameters<WorkspaceSessionStorePort["recordAcceptedMessage"]>[0] = {
         ...known.ref,
-        generatedTitle: buildWorkspaceSessionTitle(message),
-        occurredAt: Date.parse(message.timestamp),
+        generatedTitle: buildWorkspaceSessionTitle(accepted),
+        occurredAt: accepted.occurredAt,
       };
       // Only a runtime that takes a title at once renames on an accepted message.
       if (titleSyncMode(runtimeRef.runtimeKind) !== "immediate")
@@ -261,14 +263,11 @@ export const createWorkspaceSessionRuntimePersistence = ({
     renameRuntimeTitle,
     storeEffect,
   });
-  const recordAcceptedMessage = (
-    runtimeRef: ScopedAgentSessionRef,
-    message: AcceptedAgentUserMessage,
-  ) =>
+  const recordAcceptedInput = (runtimeRef: ScopedAgentSessionRef, accepted: AcceptedUserInput) =>
     Effect.gen(function* () {
       const located = yield* find(runtimeRef);
       if (!located) return;
-      const firstMessageNaming = chatNaming.takeFirstMessageNaming(runtimeRef, located, message);
+      const firstMessageNaming = chatNaming.takeFirstMessageNaming(runtimeRef, located, accepted);
       yield* sessionTitleGate.run(
         located.ref,
         Effect.gen(function* () {
@@ -276,7 +275,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
           if (!known) return;
           yield* applyAcceptedMessage(
             known,
-            yield* planAcceptedMessage(known, runtimeRef, message),
+            yield* planAcceptedMessage(known, runtimeRef, accepted),
             runtimeRef,
           );
         }),
@@ -284,6 +283,10 @@ export const createWorkspaceSessionRuntimePersistence = ({
       // After the shortened title, so a runtime that syncs after the turn waits for it.
       if (firstMessageNaming) yield* startJob(firstMessageNaming);
     });
+  const recordAcceptedMessage = (
+    runtimeRef: ScopedAgentSessionRef,
+    message: AcceptedAgentUserMessage,
+  ) => recordAcceptedInput(runtimeRef, acceptedMessageInput(message));
   const recordObservedMessage = (
     runtimeRef: AgentSessionLiveRef,
     message: AcceptedAgentUserMessage,
@@ -291,7 +294,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
     Effect.gen(function* () {
       const known = yield* find(runtimeRef);
       if (!known) return;
-      const plan = yield* planAcceptedMessage(known, runtimeRef, message);
+      const plan = yield* planAcceptedMessage(known, runtimeRef, acceptedMessageInput(message));
       if (syncsTitleAfterTurn(runtimeRef.runtimeKind))
         return yield* saveMessage(runtimeRef, known, plan.input);
       // Defer observed renames because a manual rename can hold the gate during live publication.
@@ -449,6 +452,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
         };
       }),
     recordAcceptedMessage,
+    recordAcceptedGoal: recordAcceptedInput,
     observe: (envelope, provenance) =>
       Effect.gen(function* () {
         if (provenance === "baseline") return;

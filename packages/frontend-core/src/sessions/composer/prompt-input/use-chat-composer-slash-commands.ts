@@ -72,11 +72,20 @@ const openDucktorTriggersOf = (
       .map((command) => command.trigger.toLowerCase()),
   ]);
 
-/** The `/goal` entry of the menu, with only the actions that the runtime can run. */
-const goalCommandFor = (supportsPauseResume: boolean): AgentSlashCommand => ({
-  ...GOAL_SLASH_COMMAND,
-  hints: supportsPauseResume ? [...GOAL_SLASH_COMMAND.hints] : ["<objective> | clear"],
-});
+/**
+ * The `/goal` entry of the menu, with only the actions that the composer can run. A new session has
+ * no goal to change, so its composer only sets one.
+ */
+const goalCommandFor = (
+  scope: "session" | "repo",
+  supportsPauseResume: boolean,
+): AgentSlashCommand => {
+  if (scope === "repo") return { ...GOAL_SLASH_COMMAND, hints: ["<objective>"] };
+  return {
+    ...GOAL_SLASH_COMMAND,
+    hints: supportsPauseResume ? [...GOAL_SLASH_COMMAND.hints] : ["<objective> | clear"],
+  };
+};
 
 export const filterSlashCommandsForComposerScope = (
   commands: AgentSlashCommand[],
@@ -97,7 +106,10 @@ export const useChatComposerSlashCommands = ({
   runtimeSupportsSlashCommands: boolean;
   reusablePrompts: ReusablePrompt[];
   loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
-  /** The session runtime has native goals, so a session composer lists `/goal`. */
+  /**
+   * The runtime has native goals, so the composer lists `/goal`. A new session draft uses it to
+   * start the session with a goal.
+   */
   goalsAvailable: boolean;
 }) => {
   const queryClient = useQueryClient();
@@ -129,29 +141,26 @@ export const useChatComposerSlashCommands = ({
     () => openDucktorTriggersOf(goalsAvailable, catalogCommands ?? []),
     [goalsAvailable, catalogCommands],
   );
-  const showsGoal =
-    goalsAvailable &&
-    promptInputRuntime.state === "available" &&
-    promptInputRuntime.scope === "session";
-  const goalSupportsPauseResume =
-    promptInputRuntime.state === "available" &&
-    RUNTIME_DESCRIPTORS_BY_KIND[promptInputRuntime.runtimeRef.runtimeKind].capabilities.goals
-      .supportsPauseResume;
+  const goalCommand = useMemo(
+    () =>
+      goalsAvailable && promptInputRuntime.state === "available"
+        ? goalCommandFor(
+            promptInputRuntime.scope,
+            RUNTIME_DESCRIPTORS_BY_KIND[promptInputRuntime.runtimeRef.runtimeKind].capabilities
+              .goals.supportsPauseResume,
+          )
+        : null,
+    [goalsAvailable, promptInputRuntime],
+  );
   const slashCommands = useMemo(
     () =>
       mergeSlashCommands(
         runtimeSlashCommands,
         reusablePromptSlashCommands,
-        showsGoal ? [goalCommandFor(goalSupportsPauseResume)] : [],
+        goalCommand ? [goalCommand] : [],
         openDucktorTriggers,
       ),
-    [
-      reusablePromptSlashCommands,
-      runtimeSlashCommands,
-      showsGoal,
-      goalSupportsPauseResume,
-      openDucktorTriggers,
-    ],
+    [reusablePromptSlashCommands, runtimeSlashCommands, goalCommand, openDucktorTriggers],
   );
   const slashCommandCatalog = useMemo<AgentSlashCommandCatalog>(
     () => ({ commands: slashCommands }),
@@ -179,7 +188,8 @@ export const useChatComposerSlashCommands = ({
       : null;
 
   return {
-    supportsSlashCommands: runtimeSupportsSlashCommands || reusablePrompts.length > 0 || showsGoal,
+    supportsSlashCommands:
+      runtimeSupportsSlashCommands || reusablePrompts.length > 0 || goalCommand !== null,
     slashCommandCatalog,
     slashCommands,
     slashCommandsError,

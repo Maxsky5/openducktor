@@ -33,6 +33,7 @@ type Input = Omit<
         "prepareSessionCreation" | "resumeSession" | "runForkSourceOperation" | "handoff"
       >;
     resolveParts: Parameters<typeof createWorkspaceSessionLaunchService>[0]["resolveParts"];
+    runtime: Parameters<typeof createWorkspaceSessionLaunchService>[0]["runtime"];
   };
 
 export const createNodeWorkspaceSessionServices = ({

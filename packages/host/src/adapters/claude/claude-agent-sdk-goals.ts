@@ -1,7 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import { z } from "zod";
-import type { AgentSessionGoalCommand } from "@openducktor/core";
+import { type AgentSessionGoalCommand, AgentSessionMessageRefusedError } from "@openducktor/core";
 import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { isClaudeSyntheticAssistantMessage } from "./claude-agent-sdk-local-commands";
@@ -381,12 +381,12 @@ export const observeClaudeGoalFrame = ({
     }
     if (message.type === "result") {
       pending.phase = "checking";
+      // Claude answered the command and set no goal, so the caller can send it again.
       void read().then(() =>
         pending.settle(
-          new HostValidationError({
-            field: "goal",
-            message: pending.output || "Claude did not set the goal.",
-          }),
+          new AgentSessionMessageRefusedError(
+            new Error(pending.output || "Claude did not set the goal."),
+          ),
         ),
       );
       return;

@@ -1,3 +1,5 @@
+import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { draftIsGoalCommand } from "../goals/goal-send-rules";
 import type { StartupAttempt } from "./startup-attempt-store";
 import type { StartupOwnership } from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
@@ -185,4 +187,17 @@ export function findSavedWorkspaceStartupAttemptForDraft(
     }
   }
   return null;
+}
+
+/**
+ * The first message that the chat shows until the runtime reports it. The runtime reports no
+ * message for an accepted `/goal`, and the goal row confirms it instead.
+ */
+export function pendingFirstMessageOf(
+  attempt: StartupAttempt | null,
+): AgentChatComposerDraft | null {
+  const composer = attempt?.submittedComposer ?? null;
+  if (composer && attempt?.instruction?.state === "accepted" && draftIsGoalCommand(composer))
+    return null;
+  return composer;
 }
