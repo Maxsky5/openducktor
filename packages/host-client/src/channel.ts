@@ -22,7 +22,7 @@ import type { JSONType } from "zod";
 import { HostUnreachableError } from "./host-unreachable-error";
 import { HostInvokeError } from "./invoke-utils";
 import { RemoteRefusalError, type RemoteSocketConnection } from "./remote/transport";
-import { readWire } from "./wire-reader";
+import { readExact, readWire } from "./wire-reader";
 
 /** The host answered a request without a result. */
 export class HostChannelRequestError extends Error {
@@ -205,6 +205,9 @@ export const createHostChannelSession = ({
   const pending = new Map<number, Pending>();
   const taskHandlers = new Map<string, (frame: TaskEventStreamFrame) => void>();
 
+  // A host of the same build gets the exact contract schemas, so data that it does not know fails.
+  const readHostData = handlers.newerHostData === null ? readExact : readWire;
+
   const run = (handler: () => void): void => {
     try {
       handler();
@@ -221,8 +224,9 @@ export const createHostChannelSession = ({
   };
   /** Skips a message of a newer host. Its request fails, and its task subscription takes a new snapshot. */
   const skipNewerMessage = (raw: JSONType): void => {
-    const header = hostChannelMessageOwnerSchema.safeParse(raw);
-    if (!header.success) return;
+    // The owner fields can also have fields that this client does not know.
+    const header = readWire(hostChannelMessageOwnerSchema, raw);
+    if (header.status !== "read") return;
     const message = header.data;
     if (message.type === "error") {
       rejectPending(message.id, new HostChannelNewerReplyError());
@@ -289,7 +293,7 @@ export const createHostChannelSession = ({
     subscribeTaskEvents: async (input, onFrame) => {
       let lease: TaskEventLease | null = null;
       await sendRequest({ method: "task_events.subscribe", input }, undefined, (value) => {
-        const parsed = readWire(taskEventLeaseSchema, value);
+        const parsed = readHostData(taskEventLeaseSchema, value);
         if (parsed.status !== "read")
           throw new HostChannelProtocolError("The host sent an invalid task lease.");
         lease = parsed.data;
@@ -316,19 +320,12 @@ export const createHostChannelSession = ({
         throw new HostChannelProtocolError("The host channel sent invalid UTF-8.", { cause });
       }
       const raw = parseJson(header, "message header");
-      const parsed = readWire(hostChannelMessageSchema, raw);
+      const parsed = readHostData(hostChannelMessageSchema, raw);
       if (parsed.status === "invalid")
         throw new HostChannelProtocolError("The host channel sent an invalid message.", {
           cause: parsed.error,
         });
-      if (parsed.status === "newer" || parsed.dropped) {
-        const { newerHostData } = handlers;
-        if (newerHostData === null)
-          throw new HostChannelProtocolError(
-            "The host channel sent data that this app does not know.",
-          );
-        run(newerHostData);
-      }
+      if (parsed.status === "newer" || parsed.dropped) run(() => handlers.newerHostData?.());
       // A newer host can send a message that this client does not know. The client skips it.
       if (parsed.status === "newer") {
         skipNewerMessage(raw);
@@ -521,7 +518,7 @@ export const openHostChannel = async ({
     (cause) => onLost({ reason: "closed", cause }),
   );
   watchSilence();
-  const opened = readWire(
+  const opened = (handlers.newerHostData === null ? readExact : readWire)(
     hostEventsOpenedSchema,
     await session.request(
       {

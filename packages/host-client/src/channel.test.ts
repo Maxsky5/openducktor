@@ -249,19 +249,26 @@ describe("createHostChannelSession", () => {
     );
     await lease;
     const cursor = { epoch: boundary.epoch, sequence: 5 };
-    const frame = { type: "change", cursor, event: { kind: "added_later" } };
+    const frame = {
+      type: "change",
+      cursor: { ...cursor, added: 1 },
+      event: { kind: "added_later" },
+    };
     session.receive(
       new TextEncoder().encode(JSON.stringify({ type: "task_frame", subscriptionId, frame })),
     );
     expect(frames).toEqual([{ type: "snapshot_required", cursor, reason: "buffer_gap" }]);
   });
 
-  test("a channel without a newer data handler fails on data that it does not know", () => {
-    const { session } = setup();
-    expect(() => session.receive(new TextEncoder().encode('{"type":"surprise"}'))).toThrow(
-      HostChannelProtocolError,
-    );
-  });
+  test.each(['{"type":"surprise"}', '{"type":"heartbeat","added":1}'])(
+    "a channel without a newer data handler fails on data that it does not know: %s",
+    (header) => {
+      const { session } = setup();
+      expect(() => session.receive(new TextEncoder().encode(header))).toThrow(
+        HostChannelProtocolError,
+      );
+    },
+  );
 
   test("a host event decodes its body only when a reader asks for it", () => {
     const events: HostChannelEvent[] = [];

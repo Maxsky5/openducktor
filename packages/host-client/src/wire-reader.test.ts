@@ -95,6 +95,16 @@ test("reports newer data when a check across a list fails after a dropped item",
   );
 });
 
+test("reports newer data when the items that stay break the list checks", () => {
+  const known = z.array(z.enum(["known"])).min(1);
+  expect(readWire(known, ["future"]).status).toBe("newer");
+  expect(readWire(known, ["known", "future"])).toEqual({
+    status: "read",
+    data: ["known"],
+    dropped: true,
+  });
+});
+
 describe("readWire unions", () => {
   test("takes the branch that knows the fields, not an earlier branch that drops them", () => {
     const context = z.union([

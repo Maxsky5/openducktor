@@ -46,10 +46,17 @@ const isUnknownValueFailure = (issues: readonly z.core.$ZodIssue[]): boolean =>
 const parse = <Read extends Schema>(schema: Read, value: z.core.input<Read>) =>
   z.safeParse(schema, value, { reportInput: true });
 
-/** A list that keeps the checks of `list`, such as its length, and reads each item alone. */
-const tolerantList = (list: Schema, element: Schema): Schema =>
-  z.pipe(
-    z.core.clone(z.array(z.unknown()), z.util.mergeDefs(list._zod.def, { element: z.unknown() })),
+/**
+ * A list that reads each item alone. It keeps the checks of `list`, such as its length, also for
+ * the items that stay after it drops newer items.
+ */
+const tolerantList = (list: Schema, element: Schema): Schema => {
+  const checked = z.core.clone(
+    z.array(z.unknown()),
+    z.util.mergeDefs(list._zod.def, { element: z.unknown() }),
+  );
+  return z.pipe(
+    checked,
     z.transform((items, context) => {
       const kept: z.core.output<Schema>[] = [];
       for (const [index, item] of items.entries()) {
@@ -71,9 +78,16 @@ const tolerantList = (list: Schema, element: Schema): Schema =>
             input: item,
           });
       }
+      if (kept.length < items.length && !z.safeParse(checked, kept).success)
+        context.issues.push({
+          code: "custom",
+          message: "The list breaks its checks without its newer items.",
+          input: kept,
+        });
       return kept;
     }),
   );
+};
 
 /** The field names of an object schema, or null for another schema. */
 const fieldsOf = (schema: Schema): ReadonlySet<string> | null => {
@@ -216,14 +230,24 @@ export type WireRead<Value> =
   | { status: "newer" }
   | { status: "invalid"; error: z.ZodError };
 
+/** Reads data of a host of this build with the contract schema only, so data that it does not know fails. */
+export const readExact = <Contract extends z.ZodType>(
+  schema: Contract,
+  value: JSONType,
+): WireRead<z.output<Contract>> => {
+  const result = schema.safeParse(value);
+  if (result.success) return { status: "read", data: result.data, dropped: false };
+  return { status: "invalid", error: result.error };
+};
+
 /** Reads host data of `schema` under the rules of this module. */
 export const readWire = <Contract extends z.ZodType>(
   schema: Contract,
   value: JSONType,
 ): WireRead<z.output<Contract>> => {
   // Data of a host of this version passes the contract schema, and keeps its compiled fast path.
-  const exact = schema.safeParse(value);
-  if (exact.success) return { status: "read", data: exact.data, dropped: false };
+  const exact = readExact(schema, value);
+  if (exact.status === "read") return exact;
   droppedItems = 0;
   const result = parse(tolerant(schema), value);
   if (result.success) {
