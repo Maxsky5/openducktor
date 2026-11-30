@@ -31,7 +31,7 @@ export const HOST_CHANNEL_MAX_CLIENT_MESSAGE_BYTES = 64 * 1024 * 1024;
 export const HOST_CHANNEL_RESULT_PART_BYTES = 256 * 1024;
 
 export const hostChannelRequestIdSchema = z.number().int().nonnegative();
-const subscriptionIdSchema = z.uuid();
+export const hostChannelSubscriptionIdSchema = z.uuid();
 
 /** The position of a client in the host event replay. It is valid only for one host process. */
 export const hostEventCursorSchema = z.strictObject({
@@ -65,20 +65,20 @@ export const hostChannelRequestSchema = z.discriminatedUnion("method", [
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,
     method: z.literal("task_events.attach"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,
     method: z.literal("task_events.ack"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
     cursor: taskEventCursorSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,
     method: z.literal("task_events.release"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
   }),
   z.strictObject({
     type: z.literal("request"),
@@ -129,7 +129,7 @@ export type HostEventsOpened = z.infer<typeof hostEventsOpenedSchema>;
 
 /** The result of `task_events.subscribe`. */
 export const taskEventLeaseSchema = z.strictObject({
-  subscriptionId: subscriptionIdSchema,
+  subscriptionId: hostChannelSubscriptionIdSchema,
   replayBoundary: taskEventCursorSchema,
 });
 export type TaskEventLease = z.infer<typeof taskEventLeaseSchema>;
@@ -170,7 +170,7 @@ export const hostChannelMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("notification"), frame: notificationStreamFrameSchema }),
   z.strictObject({
     type: z.literal("task_frame"),
-    subscriptionId: subscriptionIdSchema,
+    subscriptionId: hostChannelSubscriptionIdSchema,
     frame: taskEventStreamFrameSchema,
   }),
   z.strictObject({ type: z.literal("remote_access_state"), state: remoteAccessStateSchema }),

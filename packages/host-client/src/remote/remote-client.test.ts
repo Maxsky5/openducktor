@@ -1261,6 +1261,34 @@ test("a result of a newer host drops its added fields and list items", async () 
   }
 });
 
+test("an error of a newer kind fails only its command, and the connection stays", async () => {
+  const f = fixture();
+  // A newer host sends a failure kind that this contract does not list.
+  const error: HostChannelError = JSON.parse(
+    '{"kind":"host","response":{"failure":{"kind":"added_later_failure"}}}',
+  );
+  f.setInvoke(() => ({ error }));
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    hello,
+    f.transport,
+    async () => {},
+  );
+  try {
+    await remote.connect();
+    for (const command of [
+      () => remote.client.systemGetPlatform(),
+      () => remote.client.setTheme("dark"),
+    ])
+      expect(await command().catch((cause: unknown) => cause)).toMatchObject({
+        failure: { code: "invalid_protocol", nextAction: "Update OpenDucktor on this device." },
+      });
+    expect(remote.readState()).toMatchObject({ status: "connected", newerHostData: true });
+  } finally {
+    await remote.disconnect();
+  }
+});
+
 test("a channel that the host closes reconnects, and requests work again", async () => {
   const f = fixture();
   const remote = createRemoteHostClient(

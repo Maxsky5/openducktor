@@ -3,6 +3,8 @@ import {
   encodeHostChannelFrame,
   hostChannelMessageSchema,
   hostChannelRequestIdSchema,
+  hostChannelSubscriptionIdSchema,
+  taskEventCursorSchema,
   hostEventsOpenedSchema,
   remoteFailureText,
   splitHostChannelFrame,
@@ -29,6 +31,14 @@ export class HostChannelRequestError extends Error {
   constructor(readonly error: HostChannelError) {
     super(hostChannelErrorMessage(error));
     this.name = "HostChannelRequestError";
+  }
+}
+
+/** The host answered a request with an error of a kind that this client does not know. */
+export class HostChannelNewerReplyError extends Error {
+  constructor() {
+    super("The host sent an error that this app cannot read.");
+    this.name = "HostChannelNewerReplyError";
   }
 }
 
@@ -101,7 +111,10 @@ export type HostChannelHandlers = {
   hostEvent(event: HostChannelEvent): void;
   notification(frame: NotificationStreamFrame): void;
   remoteAccessState?(state: RemoteAccessState): void;
-  /** The host sent a message or list items that this client does not know, and the client skipped them. */
+  /**
+   * The host sent a message or list items that this client does not know, and the client skipped
+   * them. Without this handler, such data fails the channel, because a local host runs this build.
+   */
   newerHostData?(): void;
 };
 
@@ -150,8 +163,15 @@ type Pending = {
   parts: Uint8Array[];
 };
 
-/** The header of an error message, whose error has a kind that this client does not know. */
-const newerErrorSchema = z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema });
+/** The routing fields of a newer message that has an owner: a request or a task subscription. */
+const newerMessageHeaderSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("error"), id: hostChannelRequestIdSchema }),
+  z.object({
+    type: z.literal("task_frame"),
+    subscriptionId: hostChannelSubscriptionIdSchema,
+    frame: z.object({ cursor: taskEventCursorSchema }),
+  }),
+]);
 
 /** Joins the parts of a large result and its last part. */
 const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
@@ -203,6 +223,29 @@ export const createHostChannelSession = ({
     } catch (cause) {
       onHandlerError(cause);
     }
+  };
+
+  const rejectPending = (id: number, cause: Error): void => {
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    entry.reject(cause);
+  };
+  /** Skips a message of a newer host. Its request fails, and its task subscription takes a new snapshot. */
+  const skipNewerMessage = (raw: JSONType): void => {
+    const header = newerMessageHeaderSchema.safeParse(raw);
+    if (!header.success) return;
+    const message = header.data;
+    if (message.type === "error") {
+      rejectPending(message.id, new HostChannelNewerReplyError());
+      return;
+    }
+    // The task stream applies changes in order, so a skipped change needs a new snapshot.
+    const onFrame = taskHandlers.get(message.subscriptionId);
+    if (onFrame)
+      run(() =>
+        onFrame({ type: "snapshot_required", cursor: message.frame.cursor, reason: "buffer_gap" }),
+      );
   };
 
   const sendRequest = (
@@ -290,20 +333,17 @@ export const createHostChannelSession = ({
         throw new HostChannelProtocolError("The host channel sent an invalid message.", {
           cause: parsed.error,
         });
-      // A newer host can send a message that this client does not know. The client skips it, but
-      // an error of a newer kind still ends its request.
-      if (parsed.status === "newer" || parsed.dropped) run(() => handlers.newerHostData?.());
-      if (parsed.status === "newer") {
-        const error = newerErrorSchema.safeParse(raw);
-        const entry = error.success ? pending.get(error.data.id) : undefined;
-        if (error.success && entry) {
-          pending.delete(error.data.id);
-          entry.reject(
-            new HostChannelProtocolError(
-              "The host sent an error that this app cannot read. Update this app.",
-            ),
+      if (parsed.status === "newer" || parsed.dropped) {
+        const { newerHostData } = handlers;
+        if (!newerHostData)
+          throw new HostChannelProtocolError(
+            "The host channel sent data that this app does not know.",
           );
-        }
+        run(newerHostData);
+      }
+      // A newer host can send a message that this client does not know. The client skips it.
+      if (parsed.status === "newer") {
+        skipNewerMessage(raw);
         return;
       }
       const message = parsed.data;
@@ -334,13 +374,9 @@ export const createHostChannelSession = ({
           pending.get(message.id)?.parts.push(body);
           return;
         }
-        case "error": {
-          const entry = pending.get(message.id);
-          if (!entry) return;
-          pending.delete(message.id);
-          entry.reject(new HostChannelRequestError(message.error));
+        case "error":
+          rejectPending(message.id, new HostChannelRequestError(message.error));
           return;
-        }
         case "host_event": {
           if (body === null)
             throw new HostChannelProtocolError("The host channel sent an event without a body.");

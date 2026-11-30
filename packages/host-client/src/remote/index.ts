@@ -29,6 +29,7 @@ import { createHostClient, HostInvokeError, type HostClient } from "../index";
 import { readWire } from "../wire-reader";
 import {
   hostChannelInvokeError,
+  HostChannelNewerReplyError,
   HostChannelProtocolError,
   HostChannelRequestError,
   openHostChannel,
@@ -494,7 +495,13 @@ export const createRemoteHostClient = (
           remoteHostDescriptorSchema,
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
         );
-        if (discoveredResult.status !== "read")
+        if (discoveredResult.status === "newer")
+          throw remoteError(
+            "invalid_protocol",
+            "The host is newer than this app.",
+            "Update OpenDucktor on this device.",
+          );
+        if (discoveredResult.status === "invalid")
           throw remoteError(
             "invalid_protocol",
             "Host discovery has an invalid shape.",
@@ -662,6 +669,13 @@ export const createRemoteHostClient = (
       } catch (cause) {
         // The caller stopped waiting. The host may still run the command.
         if (callerSignal?.aborted && cause === callerSignal.reason) throw cause;
+        // The connection is sound, so only this command fails.
+        if (cause instanceof HostChannelNewerReplyError)
+          throw remoteError(
+            "invalid_protocol",
+            `The host sent a ${command} error that this app cannot read.`,
+            "Update OpenDucktor on this device.",
+          );
         if (cause instanceof HostChannelRequestError) {
           const { error } = cause;
           if (error.kind === "host") throw hostChannelInvokeError(cause);

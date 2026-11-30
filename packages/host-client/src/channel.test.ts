@@ -10,6 +10,7 @@ import {
 } from "@openducktor/contracts";
 import {
   createHostChannelSession,
+  HostChannelNewerReplyError,
   HostChannelProtocolError,
   requireHostInvocationEpoch,
   HostChannelRequestError,
@@ -232,10 +233,34 @@ describe("createHostChannelSession", () => {
     expect(newer).toBe(1);
     const request = session.request({ method: "remote_access.observe" });
     session.receive(encoder.encode('{"type":"error","id":0,"error":{"kind":"surprise"}}'));
-    expect(await settled(request)).toMatchObject({ cause: expect.any(HostChannelProtocolError) });
+    expect(await settled(request)).toMatchObject({ cause: expect.any(HostChannelNewerReplyError) });
     const next = session.request({ method: "remote_access.observe" });
     receive({ type: "result", id: 1 });
     expect(await next).toBeNull();
+  });
+
+  test("a task frame of a newer host makes its subscription read a new snapshot", async () => {
+    const { session, receive } = setup({ newerHostData: () => {} });
+    const frames: TaskEventStreamFrame[] = [];
+    const lease = session.subscribeTaskEvents({ cursor: null }, (frame) => frames.push(frame));
+    receive(
+      { type: "result", id: 0 },
+      JSON.stringify({ subscriptionId, replayBoundary: boundary }),
+    );
+    await lease;
+    const cursor = { epoch: boundary.epoch, sequence: 5 };
+    const frame = { type: "change", cursor, event: { kind: "added_later" } };
+    session.receive(
+      new TextEncoder().encode(JSON.stringify({ type: "task_frame", subscriptionId, frame })),
+    );
+    expect(frames).toEqual([{ type: "snapshot_required", cursor, reason: "buffer_gap" }]);
+  });
+
+  test("a channel without a newer data handler fails on data that it does not know", () => {
+    const { session } = setup();
+    expect(() => session.receive(new TextEncoder().encode('{"type":"surprise"}'))).toThrow(
+      HostChannelProtocolError,
+    );
   });
 
   test("a host event decodes its body only when a reader asks for it", () => {

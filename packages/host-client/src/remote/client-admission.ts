@@ -140,7 +140,13 @@ export const createClientAdmission = (options: {
     const payload: RemoteConnectionRequest = { ...options.hello, clientKind: options.clientKind };
     if (proof === null && pairingCode !== undefined) payload.pairingCode = pairingCode;
     const result = readWire(remoteNegotiationResultSchema, await post(payload, proof));
-    if (result.status !== "read")
+    if (result.status === "newer")
+      throw remoteError(
+        "invalid_protocol",
+        "The host is newer than this app.",
+        "Update OpenDucktor on this device.",
+      );
+    if (result.status === "invalid")
       throw remoteError(
         "invalid_protocol",
         "Remote negotiation has an invalid shape.",

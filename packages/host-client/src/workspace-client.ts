@@ -1,6 +1,7 @@
-import { type ShortcutPreferences } from "@openducktor/contracts";
-import type { WorkspaceRef } from "@openducktor/contracts";
 import {
+  type ShortcutPreferences,
+  type StagedLocalAttachment,
+  type WorkspaceRef,
   type LocalImageReadInput,
   type LocalImageReadResult,
   localImageReadInputSchema,
@@ -39,8 +40,6 @@ import {
   type WorkspaceRemovalCommandResult,
 } from "@openducktor/contracts";
 import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
-
-import type { StagedLocalAttachment } from "@openducktor/contracts";
 
 export type ResolvedLocalAttachment = StagedLocalAttachment;
 

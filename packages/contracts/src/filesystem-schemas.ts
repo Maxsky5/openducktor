@@ -235,3 +235,9 @@ export const workspaceFileTreeRefreshResultSchema = z.discriminatedUnion("kind",
     .strict(),
 ]);
 export type WorkspaceFileTreeRefreshResult = z.infer<typeof workspaceFileTreeRefreshResultSchema>;
+
+/** A local attachment that the host staged. */
+export const stagedLocalAttachmentSchema = z.object({
+  path: z.string().refine((path) => path.trim().length > 0),
+});
+export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>;

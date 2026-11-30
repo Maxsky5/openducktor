@@ -833,3 +833,6 @@ export const gitRebaseAbortResultSchema = z.object({
   output: z.string(),
 });
 export type GitRebaseAbortResult = z.infer<typeof gitRebaseAbortResultSchema>;
+
+/** The canonical form of a repository path. */
+export const gitCanonicalPathSchema = z.string().min(1);

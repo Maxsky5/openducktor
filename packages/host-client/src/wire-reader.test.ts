@@ -84,6 +84,17 @@ describe("readWire", () => {
   });
 });
 
+test("reports newer data when a check across a list fails after a dropped item", () => {
+  const counted = z
+    .strictObject({ count: z.number(), parts: z.array(part) })
+    .refine((value) => value.parts.length === value.count);
+  const value = { count: 2, parts: [{ type: "text", text: "a" }, { type: "image" }] };
+  expect(readWire(counted, value).status).toBe("newer");
+  expect(readWire(counted, { count: 2, parts: [{ type: "text", text: "a" }] }).status).toBe(
+    "invalid",
+  );
+});
+
 describe("readWire unions", () => {
   test("takes the branch that knows the fields, not an earlier branch that drops them", () => {
     const context = z.union([

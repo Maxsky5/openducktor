@@ -168,9 +168,7 @@ const build = (schema: Schema): Schema => {
       const same = items.every((item, index) => item === def.items[index]) && rest === def.rest;
       return same ? schema : clone({ items, rest });
     }
-    case "record":
-    case "map":
-    case "set": {
+    case "record": {
       const valueType = tolerant(def.valueType);
       return valueType === def.valueType ? schema : clone({ valueType });
     }
@@ -184,11 +182,7 @@ const build = (schema: Schema): Schema => {
     case "optional":
     case "nullable":
     case "default":
-    case "prefault":
-    case "nonoptional":
-    case "readonly":
-    case "catch":
-    case "promise": {
+    case "readonly": {
       const innerType = tolerant(def.innerType);
       return innerType === def.innerType ? schema : clone({ innerType });
     }
@@ -237,6 +231,7 @@ export const readWire = <Contract extends z.ZodType>(
     const data = result.data as z.output<Contract>;
     return { status: "read", data, dropped: droppedItems > 0 };
   }
-  if (isUnknownValueFailure(result.error.issues)) return { status: "newer" };
+  // A check across a list, such as a count, fails once a newer item is gone.
+  if (droppedItems > 0 || isUnknownValueFailure(result.error.issues)) return { status: "newer" };
   return { status: "invalid", error: result.error };
 };

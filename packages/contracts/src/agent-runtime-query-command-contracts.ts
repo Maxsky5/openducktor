@@ -214,8 +214,3 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
 type Contract =
   (typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS)[keyof typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS];
 export type AgentRuntimeQueryCommandName = Contract["command"];
-export const AGENT_RUNTIME_QUERY_HOST_COMMAND_NAMES = Object.values(
-  AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
-)
-  .map(({ command }) => command)
-  .sort();

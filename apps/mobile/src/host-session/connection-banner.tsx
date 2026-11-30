@@ -13,7 +13,7 @@ import { usePendingAction } from "@/ui/use-pending-action";
 import { useShownAfter } from "@/ui/use-shown-after";
 import { useActiveSession, useCommandGate, useNewerHostNotice } from "./active-session-context";
 import { retryConnection } from "./retry-connection";
-import { type ConnectionPhase, connectionCopy } from "./connection-phase";
+import { connectionCopy } from "./connection-phase";
 
 const ENTER = FadeIn.duration(200);
 const EXIT = FadeOut.duration(160);
@@ -42,7 +42,8 @@ export function ConnectionBanner(): ReactElement | null {
   return (
     <BannerFrame
       tone={copy.tone}
-      icon={bannerIcon(busy, phase)}
+      icon={phase.kind === "offline" ? "wifi-off" : "cloud-off"}
+      busy={busy}
       status={attempt.pending ? "Retrying…" : copy.status}
       detail={busy ? host.label : "Showing saved content. Actions are paused."}
       accessibilityLabel={copy.message ? `${copy.status}. ${copy.message}` : copy.status}
@@ -62,12 +63,6 @@ export function ConnectionBanner(): ReactElement | null {
   );
 }
 
-/** A spinner while the app works on the connection, else the icon of the lost network or host. */
-const bannerIcon = (busy: boolean, phase: ConnectionPhase): IconName | "busy" => {
-  if (busy) return "busy";
-  return phase.kind === "offline" ? "wifi-off" : "cloud-off";
-};
-
 const NEWER_HOST_STATUS = "This host is newer than this app";
 const NEWER_HOST_DETAIL = "Some items are hidden. Update OpenDucktor on this device to see them.";
 
@@ -77,6 +72,7 @@ function NewerHostBanner({ hide }: { hide: () => void }): ReactElement {
     <BannerFrame
       tone="info"
       icon="info"
+      busy={false}
       status={NEWER_HOST_STATUS}
       detail={NEWER_HOST_DETAIL}
       accessibilityLabel={`${NEWER_HOST_STATUS}. ${NEWER_HOST_DETAIL}`}
@@ -93,17 +89,19 @@ function NewerHostBanner({ hide }: { hide: () => void }): ReactElement {
   );
 }
 
-/** One banner line: an icon or a spinner, a status, a detail, and an optional action. */
+/** One banner line: an icon, or a spinner while busy, a status, a detail, and an optional action. */
 function BannerFrame({
   tone,
   icon,
+  busy,
   status,
   detail,
   accessibilityLabel,
   action,
 }: {
   tone: CalloutTone;
-  icon: IconName | "busy";
+  icon: IconName;
+  busy: boolean;
   status: string;
   detail: string;
   accessibilityLabel: string;
@@ -118,7 +116,7 @@ function BannerFrame({
       accessibilityRole="alert"
       accessibilityLabel={accessibilityLabel}
     >
-      {icon === "busy" ? (
+      {busy ? (
         <LoaderSpinner size={16} color={colors.muted} />
       ) : (
         <Icon name={icon} size={16} colorValue={colors.muted} />

@@ -52,6 +52,7 @@ import {
   workspaceFileTreeSchema,
   workspaceTextFileReadResultSchema,
   workspaceTextFileWriteResultSchema,
+  stagedLocalAttachmentSchema,
 } from "./filesystem-schemas";
 import {
   commitsAheadBehindSchema,
@@ -78,6 +79,7 @@ import {
   taskApprovalContextLoadResultSchema,
   taskPullRequestDetectResultSchema,
   workspaceRecordSchema,
+  gitCanonicalPathSchema,
 } from "./git-schemas";
 import {
   gitlabAccountSchema,
@@ -194,17 +196,10 @@ import {
 const voidResultSchema = z.union([z.undefined(), z.null()]).transform((): undefined => undefined);
 /** A command that answers whether it ran its work. */
 const okResultSchema = z.object({ ok: z.boolean() });
-/** A canonical path. */
-const canonicalPathSchema = z.string().min(1);
-/** A local attachment that the host staged. */
-const stagedLocalAttachmentSchema = z.object({
-  path: z.string().refine((path) => path.trim().length > 0),
-});
-export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>;
 
 /**
- * The result of each host command, as a client reads it. Every command has one entry, so a new
- * command cannot skip its result contract.
+ * The host commands and the result of each one, as a client reads it. This map is the list of
+ * host commands, so a new command cannot skip its result contract.
  */
 export const HOST_COMMAND_RESULT_SCHEMAS = {
   agent_chat_handoff_check: agentChatHandoffResultSchema,
@@ -285,7 +280,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   filesystem_resolve_path: filesystemResolvedPathSchema,
   filesystem_write_text_file: workspaceTextFileWriteResultSchema,
   git_abort_conflict: gitConflictAbortResultSchema,
-  git_canonicalize_path: canonicalPathSchema,
+  git_canonicalize_path: gitCanonicalPathSchema,
   git_change_selection: gitChangeSelectionResultSchema,
   git_check: gitCheckSchema,
   git_commit_all: gitCommitAllResultSchema,
@@ -459,7 +454,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_update_kanban_task_card_view: kanbanTaskCardViewSchema,
   workspace_update_sidebar_session_grouping: sidebarSessionGroupingSchema,
   workspace_workflow_get: workspaceWorkflowContextSchema,
-} as const satisfies Record<HostCommandName, z.ZodType>;
+} as const satisfies Record<string, z.ZodType>;
 
 /** The result of host command `Command`. */
 export type HostCommandResult<Command extends HostCommandName> = z.output<
