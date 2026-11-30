@@ -8,7 +8,6 @@ import {
   formatShare,
   USAGE_RUNTIME_COLORS,
   USAGE_RUNTIME_LABELS,
-  USAGE_RUNTIMES,
 } from "./usage-format";
 import type { UsageProgressState } from "./use-usage-progress";
 
@@ -150,11 +149,8 @@ export function UsageFirstRead({
   const { progress, seenSinceMs, summarizing } = state;
   const preparing = progress.phase === "preparing";
   // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
-  const eligibleRuntimes = new Set(runtimes);
-  const eligibleProgress = progress.runtimes.filter((entry) => eligibleRuntimes.has(entry.runtime));
-  const entries = new Map(eligibleProgress.map((entry) => [entry.runtime, entry]));
-  const shownRuntimes = USAGE_RUNTIMES.filter((runtime) => eligibleRuntimes.has(runtime));
-  const rows = shownRuntimes.map((runtime) => {
+  const entries = new Map(progress.runtimes.map((entry) => [entry.runtime, entry]));
+  const rows = runtimes.map((runtime) => {
     const entry = entries.get(runtime);
     if (entry) return { entry, note: undefined };
     return {
@@ -167,7 +163,7 @@ export function UsageFirstRead({
       note: preparing ? "Finding sessions…" : progress.first ? "No history" : "Up to date",
     };
   });
-  const sessions = sessionsOf(eligibleProgress);
+  const sessions = sessionsOf(progress.runtimes);
   return (
     <section
       aria-labelledby="usage-first-read"

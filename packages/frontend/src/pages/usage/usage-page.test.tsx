@@ -126,6 +126,46 @@ const renderPage = (
   };
 };
 
+const renderPageWithAppRuntime = ({
+  workspaceGetSettingsSnapshot,
+  usageReportRead,
+  progress,
+}: {
+  workspaceGetSettingsSnapshot: () => Promise<ReturnType<typeof createSettingsSnapshotFixture>>;
+  usageReportRead: (input: UsageReportReadInput) => Promise<UsageReport>;
+  progress?: ProgressChannel;
+}) => {
+  const host = createTestHostConnection({
+    client: {
+      runtimeDefinitionsList: mock(async () => []),
+      workspaceGetSettingsSnapshot,
+      usageReportRead,
+    },
+    subscribeUsageProgress: async (listener) => {
+      if (progress) progress.listener = listener;
+      return () => {
+        if (progress) progress.listener = null;
+      };
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  render(
+    <QueryProvider connection={connection}>
+      <AppRuntimeProvider
+        loadRepoRuntimeCatalog={async () => {
+          throw new Error("Runtime catalog loader not used in usage test.");
+        }}
+        loadRepoRuntimeFileSearch={async () => []}
+      >
+        <TooltipProvider>
+          <UsagePage />
+        </TooltipProvider>
+      </AppRuntimeProvider>
+    </QueryProvider>,
+  );
+  return { connection };
+};
+
 const advanceClock = (ms: number) => act(() => jest.advanceTimersByTime(ms));
 
 const flushQueryResult = async () => {
@@ -738,32 +778,12 @@ describe("UsagePage", () => {
         finishSecondRead = resolve;
       });
     });
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot: mock(async () => snapshot),
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      const { connection } = renderPageWithAppRuntime({
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+      });
       // Wait for settings snapshot, then for the initial usage read and skeleton hold.
       await flushQueryResult();
       await flushQueryResult();
@@ -805,30 +825,10 @@ describe("UsagePage", () => {
 
   test("disables Refresh and skips usage reads while runtime settings are still loading", async () => {
     const usageReportRead = mock(async () => report());
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot: mock(() => new Promise<never>(() => {})),
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
+    renderPageWithAppRuntime({
+      workspaceGetSettingsSnapshot: mock(() => new Promise<never>(() => {})),
+      usageReportRead,
     });
-    const connection = createTestClientConnection({ host });
-
-    render(
-      <QueryProvider connection={connection}>
-        <AppRuntimeProvider
-          loadRepoRuntimeCatalog={async () => {
-            throw new Error("Runtime catalog loader not used in usage test.");
-          }}
-          loadRepoRuntimeFileSearch={async () => []}
-        >
-          <TooltipProvider>
-            <UsagePage />
-          </TooltipProvider>
-        </AppRuntimeProvider>
-      </QueryProvider>,
-    );
 
     const refreshButton = screen.getByRole<HTMLButtonElement>("button", { name: "Refreshing" });
     expect(refreshButton.disabled).toBe(true);
@@ -845,15 +845,6 @@ describe("UsagePage", () => {
       return createSettingsSnapshotFixture({ agentRuntimes: configuredRuntimes() });
     });
     const usageReportRead = mock(async () => report());
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot,
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
     let unhandledCount = 0;
     const onUnhandledRejection = () => {
       unhandledCount += 1;
@@ -862,20 +853,7 @@ describe("UsagePage", () => {
     jest.useFakeTimers();
 
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -927,37 +905,14 @@ describe("UsagePage", () => {
     let snapshot = createSettingsSnapshotFixture({ agentRuntimes: initialRuntimes });
     const progress: ProgressChannel = { listener: null };
     const usageReportRead = mock(() => new Promise<UsageReport>(() => {}));
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot: mock(async () => snapshot),
-        usageReportRead,
-      },
-      subscribeUsageProgress: async (listener) => {
-        progress.listener = listener;
-        return () => {
-          progress.listener = null;
-        };
-      },
-    });
-    const connection = createTestClientConnection({ host });
 
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      const { connection } = renderPageWithAppRuntime({
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+        progress,
+      });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -1044,32 +999,9 @@ describe("UsagePage", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       });
     });
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot,
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -1161,32 +1093,9 @@ describe("UsagePage", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       });
     });
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot,
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -1274,32 +1183,12 @@ describe("UsagePage", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       });
     });
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot: mock(async () => snapshot),
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({
+        workspaceGetSettingsSnapshot: mock(async () => snapshot),
+        usageReportRead,
+      });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -1366,32 +1255,9 @@ describe("UsagePage", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       }),
     );
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot,
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
 
       await flushQueryResult();
       await flushQueryResult();
@@ -1441,32 +1307,9 @@ describe("UsagePage", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       }),
     );
-    const host = createTestHostConnection({
-      client: {
-        runtimeDefinitionsList: mock(async () => []),
-        workspaceGetSettingsSnapshot,
-        usageReportRead,
-      },
-      subscribeUsageProgress: async () => () => {},
-    });
-    const connection = createTestClientConnection({ host });
-
     jest.useFakeTimers();
     try {
-      render(
-        <QueryProvider connection={connection}>
-          <AppRuntimeProvider
-            loadRepoRuntimeCatalog={async () => {
-              throw new Error("Runtime catalog loader not used in usage test.");
-            }}
-            loadRepoRuntimeFileSearch={async () => []}
-          >
-            <TooltipProvider>
-              <UsagePage />
-            </TooltipProvider>
-          </AppRuntimeProvider>
-        </QueryProvider>,
-      );
+      renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
 
       await flushQueryResult();
       await flushQueryResult();

@@ -55,6 +55,14 @@ export const createUsageIndexQueue = ({
       reply({ kind: "idle" });
   };
 
+  /** Resolves the next catch-up input for the current enabled runtimes, or null when none is needed. */
+  const nextCatchUpFor = (base: UsageIndexReadInput): UsageIndexReadInput | null => {
+    const enabledRuntimes = authoritativeEnabledRuntimes ?? base.enabledRuntimes;
+    if (enabledRuntimes.length === 0) return null;
+    const candidate: UsageIndexReadInput = { ...base, enabledRuntimes };
+    return index.needsCatchUp(candidate) ? candidate : null;
+  };
+
   /**
    * Applies a new enabled runtime set and permanently retires any queued or active read that does
    * not match it. Returns whether the set changed and whether the active read was newly retired.
@@ -69,16 +77,7 @@ export const createUsageIndexQueue = ({
     }
     authoritativeEnabledRuntimes = next;
     runtimeGeneration += 1;
-    if (catchUp !== null) {
-      if (next.length === 0) catchUp = null;
-      else {
-        const nextInput: UsageIndexReadInput = {
-          ...catchUp,
-          enabledRuntimes: next,
-        };
-        catchUp = index.needsCatchUp(nextInput) ? nextInput : null;
-      }
-    }
+    if (catchUp !== null) catchUp = nextCatchUpFor(catchUp);
     let newlyRetiredActive = false;
     for (const entry of pendingReads) {
       if (!entry.retired && !matchesRuntimeSet(next, entry.input)) {
@@ -98,13 +97,8 @@ export const createUsageIndexQueue = ({
       const queued = catchUp;
       if (!queued || waiting > 0) return;
       catchUp = null;
-      const runtimes = authoritativeEnabledRuntimes ?? queued.enabledRuntimes;
-      if (runtimes.length === 0) {
-        settle();
-        return;
-      }
-      const input: UsageIndexReadInput = { ...queued, enabledRuntimes: runtimes };
-      if (!index.needsCatchUp(input)) {
+      const input = nextCatchUpFor(queued);
+      if (!input) {
         settle();
         return;
       }
@@ -124,19 +118,13 @@ export const createUsageIndexQueue = ({
       // A read that the catch-up needs will meet the same failure and report it.
       if (Exit.isFailure(exit))
         console.error("Usage history catch-up failed", Cause.squash(exit.cause));
-      else if (waiting > 0) {
-        const updatedRuntimes = authoritativeEnabledRuntimes ?? input.enabledRuntimes;
-        catchUp =
-          updatedRuntimes.length > 0 ? { ...input, enabledRuntimes: updatedRuntimes } : null;
-      } else if (runtimeGeneration !== generation) {
-        const updatedRuntimes = authoritativeEnabledRuntimes ?? [];
-        if (updatedRuntimes.length > 0) {
-          const nextInput: UsageIndexReadInput = { ...input, enabledRuntimes: updatedRuntimes };
-          if (index.needsCatchUp(nextInput)) {
-            catchUp = nextInput;
-            runCatchUp();
-            return;
-          }
+      else if (waiting > 0) catchUp = nextCatchUpFor(input);
+      else if (runtimeGeneration !== generation) {
+        const nextInput = nextCatchUpFor(input);
+        if (nextInput) {
+          catchUp = nextInput;
+          runCatchUp();
+          return;
         }
       }
       settle();
@@ -183,9 +171,7 @@ export const createUsageIndexQueue = ({
       return;
     }
     reply({ kind: "result", requestId, result: exit.value });
-    const effectiveEnabled = authoritativeEnabledRuntimes ?? input.enabledRuntimes;
-    const catchUpInput: UsageIndexReadInput = { ...input, enabledRuntimes: effectiveEnabled };
-    catchUp = effectiveEnabled.length > 0 && index.needsCatchUp(catchUpInput) ? catchUpInput : null;
+    catchUp = nextCatchUpFor(input);
   };
 
   return {

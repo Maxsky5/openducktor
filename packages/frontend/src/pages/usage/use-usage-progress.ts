@@ -1,7 +1,7 @@
 import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { isConnectionControlEvent } from "@openducktor/frontend-core/recovery/connection-control-events";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Carried,
   carryProgress,
@@ -24,9 +24,8 @@ export type UsageProgressState = {
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
 const SHOW_AFTER_MS = 1_500;
 
-const runtimeSetKey = (runtimes: readonly RuntimeKind[]): string => [...runtimes].sort().join(",");
-
-const runtimeSetFromKey = (key: string): ReadonlySet<string> => new Set(key ? key.split(",") : []);
+const EMPTY_RUNTIMES: ReadonlySet<string> = new Set();
+const EMPTY_ELIGIBLE = { key: "", set: EMPTY_RUNTIMES };
 
 /**
  * The parse progress of the host's usage index while `active`. The host publishes it only while
@@ -41,11 +40,8 @@ export const useUsageProgress = (
   enabledRuntimes: readonly RuntimeKind[],
 ): UsageProgressState | null => {
   const host = useHostConnection();
-  const runtimesKey = runtimeSetKey(enabledRuntimes);
-  const eligibleRef = useRef<{ key: string; set: ReadonlySet<string> }>({
-    key: runtimesKey,
-    set: runtimeSetFromKey(runtimesKey),
-  });
+  const runtimesKey = useMemo(() => [...enabledRuntimes].sort().join(","), [enabledRuntimes]);
+  const eligibleRef = useRef<{ key: string; set: ReadonlySet<string> }>(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
     (UsageProgressState & { carried: Carried; first: boolean; runtimesKey: string }) | null
   >(null);
@@ -54,8 +50,12 @@ export const useUsageProgress = (
   const visible = visibleKey === runtimesKey;
   const seenSinceMs = currentState?.seenSinceMs ?? null;
   useEffect(() => {
-    eligibleRef.current = { key: runtimesKey, set: runtimeSetFromKey(runtimesKey) };
-  }, [runtimesKey]);
+    if (eligibleRef.current.key === runtimesKey) return;
+    eligibleRef.current = {
+      key: runtimesKey,
+      set: runtimesKey ? new Set(enabledRuntimes) : EMPTY_RUNTIMES,
+    };
+  }, [enabledRuntimes, runtimesKey]);
   useEffect(() => {
     if (seenSinceMs === null) return;
     const timer = setTimeout(

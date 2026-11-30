@@ -1,17 +1,19 @@
 import {
   type AgentRuntimes,
   isRuntimeConfiguredAndEnabled,
+  jsonValuesEqual,
   type RuntimeKind,
   type UsageRangeInput,
   type UsageReport,
 } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
+import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
+import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
 import {
   clearPendingUsageRefresh,
   markUsageReportRefresh,
   pruneUsageReportsForRuntimes,
-  sameRuntimeList,
   sameUsageReportRuntimes,
   usageReportQueryOptions,
 } from "@openducktor/frontend-core/queries/usage";
@@ -36,7 +38,6 @@ export type UsageReportState = {
   error: Error | null;
   /** True while a new selection loads and the page keeps the result of the one before it. */
   loadingSelection: boolean;
-  fetching: boolean;
   /** True while Refresh reloads runtime settings or reads the report. */
   refreshFetching: boolean;
   refreshDisabled: boolean;
@@ -71,15 +72,9 @@ const useUsageRefresh = ({
     error: Error;
     runtimes: readonly RuntimeKind[];
   } | null>(null);
-  const refreshingRef = useRef(false);
+  const refreshFlight = useSingleFlight();
   const selectionEpochRef = useRef(0);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const mountedRef = useMountedRef();
 
   const cancelPendingRefresh = () => {
     selectionEpochRef.current += 1;
@@ -88,17 +83,16 @@ const useUsageRefresh = ({
   };
 
   const refresh = () => {
-    if (refreshingRef.current) return;
     if (!hasRuntimeSettingsSnapshot) {
-      void refreshRuntimeSettings().catch(() => undefined);
+      void refreshFlight.start(() => refreshRuntimeSettings()).catch(() => undefined);
       return;
     }
-    const startEpoch = selectionEpochRef.current;
-    refreshingRef.current = true;
-    setRefreshingSettings(true);
-    setRefreshErrorState(null);
-    void refreshRuntimeSettings()
-      .then(() => {
+    void refreshFlight.start(async () => {
+      const startEpoch = selectionEpochRef.current;
+      try {
+        setRefreshingSettings(true);
+        setRefreshErrorState(null);
+        await refreshRuntimeSettings();
         if (!mountedRef.current || selectionEpochRef.current !== startEpoch) return;
         const snapshot = queryClient.getQueryData(settingsSnapshotQueryOptions().queryKey);
         const nextRuntimes = snapshot
@@ -106,7 +100,7 @@ const useUsageRefresh = ({
           : configuredRuntimes;
         // When eligibility changed, AppRuntimeProvider commits the new runtime set and the page
         // reads the new query key once with refresh: true (preserved across automatic retries).
-        if (!sameRuntimeList(configuredRuntimes, nextRuntimes)) {
+        if (!jsonValuesEqual(configuredRuntimes, nextRuntimes)) {
           const nextRuntime =
             selectedRuntime !== null && nextRuntimes.includes(selectedRuntime)
               ? selectedRuntime
@@ -115,23 +109,21 @@ const useUsageRefresh = ({
           return;
         }
         refetchReport();
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (!mountedRef.current || selectionEpochRef.current !== startEpoch) return;
         setRefreshErrorState({
           error:
             cause instanceof Error ? cause : new Error("Runtime settings could not be refreshed."),
           runtimes: configuredRuntimes,
         });
-      })
-      .finally(() => {
-        refreshingRef.current = false;
-        if (mountedRef.current) setRefreshingSettings(false);
-      });
+      } finally {
+        setRefreshingSettings(false);
+      }
+    });
   };
 
   const refreshSettingsError =
-    refreshErrorState && sameRuntimeList(refreshErrorState.runtimes, configuredRuntimes)
+    refreshErrorState && jsonValuesEqual(refreshErrorState.runtimes, configuredRuntimes)
       ? refreshErrorState.error
       : null;
 
@@ -176,7 +168,6 @@ const deriveUsageReportState = ({
     report,
     error: settingsError ?? queryError,
     loadingSelection: isPlaceholderData && isFetching,
-    fetching: isFetching,
     refreshFetching,
     refreshDisabled,
     unavailable,
@@ -200,10 +191,13 @@ export const useUsageReport = (): UsageReportState => {
   } = useRuntimeAvailabilityContext();
   const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
-  const configuredRuntimes = useMemo(
-    () => (hasRuntimeSettingsSnapshot ? enabledUsageRuntimes(agentRuntimes) : []),
-    [agentRuntimes, hasRuntimeSettingsSnapshot],
-  );
+  const configuredRuntimesKey = hasRuntimeSettingsSnapshot
+    ? enabledUsageRuntimes(agentRuntimes).join(",")
+    : "";
+  const configuredRuntimes = useMemo(() => {
+    const enabled = new Set(configuredRuntimesKey ? configuredRuntimesKey.split(",") : []);
+    return USAGE_RUNTIMES.filter((candidate) => enabled.has(candidate));
+  }, [configuredRuntimesKey]);
   const selectedRuntime = runtime !== null && configuredRuntimes.includes(runtime) ? runtime : null;
   useEffect(() => {
     if (hasRuntimeSettingsSnapshot && runtime !== null && !configuredRuntimes.includes(runtime)) {
@@ -231,9 +225,7 @@ export const useUsageReport = (): UsageReportState => {
       range,
       selectedRuntime,
       refreshRuntimeSettings,
-      refetchReport: () => {
-        if (hasRuntimeSettingsSnapshot) void query.refetch();
-      },
+      refetchReport: () => void query.refetch(),
     });
 
   const selectRange = (nextRange: UsageRangeInput) => {

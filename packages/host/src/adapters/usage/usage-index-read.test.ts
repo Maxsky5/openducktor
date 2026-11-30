@@ -31,14 +31,107 @@ const DAY = 24 * 60 * 60 * 1000;
 
 type Runtimes = readonly (typeof knownRuntimeKindValues)[number][];
 
+const testLocations = (directory: string): UsageLocations => ({
+  claude: path.join(directory, "claude", "projects"),
+  codex: [path.join(directory, "codex", "sessions")],
+  opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
+  antigravity: path.join(directory, "antigravity"),
+});
+
+const emptyPricing = () => ({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null });
+
+const createRecordingPool = ({
+  onJob,
+  respectCancel = false,
+}: {
+  onJob?: (job: UsageParseJob) => void;
+  respectCancel?: boolean;
+} = {}) => {
+  const parsedJobs: UsageParseJob[] = [];
+  const pool: UsageParsePool = {
+    run: ({ jobs, commit, isCancelled }) =>
+      Effect.forEach(
+        jobs,
+        (job, index) => {
+          if (respectCancel && isCancelled()) return Effect.void;
+          parsedJobs.push(job);
+          onJob?.(job);
+          return commit(index, job, {
+            mode: "replace",
+            units: [],
+            resume: null,
+            parserState: null,
+            issue: null,
+          });
+        },
+        { discard: true },
+      ),
+    stop: () => {},
+  };
+  return { pool, parsedJobs };
+};
+
+type PendingReplyMap = Map<
+  number,
+  { resolve: (value: UsageIndexFigures) => void; reject?: (error: Error) => void }
+>;
+
+const createPendingReplyHandler = (
+  pending: PendingReplyMap,
+  onIdle?: () => void,
+): ((message: UsageIndexReply) => void) => {
+  return (message) => {
+    if (message.kind === "result") {
+      pending.get(message.requestId)?.resolve(message.result);
+      pending.delete(message.requestId);
+    } else if (message.kind === "cancelled") {
+      pending.get(message.requestId)?.reject?.(new Error("cancelled"));
+      pending.delete(message.requestId);
+    } else if (message.kind === "error") {
+      pending.get(message.requestId)?.reject?.(new Error(message.message));
+      pending.delete(message.requestId);
+    } else if (message.kind === "idle") {
+      onIdle?.();
+    }
+  };
+};
+
+const createTestUsageReportService = ({
+  directory,
+  index,
+  config,
+  readWorkspaceCatalogSnapshot,
+}: {
+  directory: string;
+  index: UsageIndexPort;
+  config: ReturnType<typeof createDefaultGlobalConfig>;
+  readWorkspaceCatalogSnapshot?: () => Effect.Effect<{
+    catalogRevision: number;
+    workspaceOrder: string[];
+    workspaces: [];
+  }>;
+}) =>
+  createUsageReportService({
+    index,
+    settingsConfig: {
+      readGlobalConfig: () => Effect.succeed(config),
+      readWorkspaceCatalogSnapshot:
+        readWorkspaceCatalogSnapshot ??
+        (() => Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] })),
+      defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
+      resolveConfiguredPath: (value) => value,
+      join: path.join,
+    },
+    taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
+    timeZone: () => "UTC",
+    now: () => Date.parse("2026-11-22T12:00:00Z"),
+  });
+
 /** Bridges a real worker queue into `UsageIndexPort` with the host runtime-settings gate. */
 const createQueueIndexPort = (
   queue: ReturnType<typeof createUsageIndexQueue>,
   locations: UsageLocations,
-  pending: Map<
-    number,
-    { resolve: (value: UsageIndexFigures) => void; reject?: (e: Error) => void }
-  >,
+  pending: PendingReplyMap,
 ): UsageIndexPort => {
   const gate = createUsageRuntimeSettingsGate();
   let nextRequestId = 1;
@@ -217,27 +310,9 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
     await writeFile(path.join(codexRollouts, "rollout-2026-11-20.jsonl"), "{}\n");
 
-    const parsedJobs: UsageParseJob[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            parsedJobs.push(job);
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const pricing = emptyPricing();
     const input: UsageIndexReadInput = {
       timeZone: "UTC",
       runtimes: ["claude"],
@@ -246,12 +321,7 @@ describe("createUsageIndexReader", () => {
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations: {
-        claude: path.join(directory, "claude", "projects"),
-        codex: [path.join(directory, "codex", "sessions")],
-        opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
-        antigravity: path.join(directory, "antigravity"),
-      },
+      locations: testLocations(directory),
     };
 
     const firstFigures = await Effect.runPromise(
@@ -287,33 +357,10 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
-    const parsedJobs: UsageParseJob[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            parsedJobs.push(job);
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = {
-      claude: path.join(directory, "claude", "projects"),
-      codex: [path.join(directory, "codex", "sessions")],
-      opencode: { directory: opencodeDir, databaseFile: null },
-      antigravity: path.join(directory, "antigravity"),
-    };
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const locations = testLocations(directory);
+    const pricing = emptyPricing();
     // Seed the index with one source so the next read is a later read that triggers catch-up.
     await Effect.runPromise(
       reader.read({
@@ -335,14 +382,11 @@ describe("createUsageIndexReader", () => {
     );
     parsedJobs.length = 0;
 
-    let openCatchUpRates = () => {};
-    const catchUpRatesGate = new Promise<void>((resolve) => (openCatchUpRates = resolve));
-    let onCatchUpRates = () => {};
-    const catchUpWaitingOnRates = new Promise<void>((resolve) => (onCatchUpRates = resolve));
+    const catchUpRatesGate = Promise.withResolvers<void>();
+    const catchUpWaitingOnRates = Promise.withResolvers<void>();
     let rateCalls = 0;
-    let onIdle = () => {};
-    const idle = new Promise<void>((resolve) => (onIdle = resolve));
-    const pending = new Map<number, { resolve: (value: UsageIndexFigures) => void }>();
+    const idle = Promise.withResolvers<void>();
+    const pending: PendingReplyMap = new Map();
     const queue = createUsageIndexQueue({
       index: reader,
       rates: {
@@ -350,20 +394,13 @@ describe("createUsageIndexReader", () => {
           Effect.suspend(() => {
             rateCalls += 1;
             if (rateCalls === 2) {
-              onCatchUpRates();
-              return Effect.promise(() => catchUpRatesGate).pipe(Effect.as(pricing));
+              catchUpWaitingOnRates.resolve();
+              return Effect.promise(() => catchUpRatesGate.promise).pipe(Effect.as(pricing));
             }
             return Effect.succeed(pricing);
           }),
       },
-      reply: (message) => {
-        if (message.kind === "result") {
-          pending.get(message.requestId)?.resolve(message.result);
-          pending.delete(message.requestId);
-        } else if (message.kind === "idle") {
-          onIdle();
-        }
-      },
+      reply: createPendingReplyHandler(pending, () => idle.resolve()),
     });
 
     const config = createDefaultGlobalConfig();
@@ -371,26 +408,17 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.claude.executablePath = "/bin/claude";
     config.agentRuntimes.opencode.enabled = true;
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
-    const service = createUsageReportService({
+    const service = createTestUsageReportService({
+      directory,
       index: createQueueIndexPort(queue, locations, pending),
-      settingsConfig: {
-        readGlobalConfig: () => Effect.succeed(config),
-        readWorkspaceCatalogSnapshot: () =>
-          Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
-        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
-        resolveConfiguredPath: (value) => value,
-        join: path.join,
-      },
-      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
-      timeZone: () => "UTC",
-      now: () => Date.parse("2026-11-22T12:00:00Z"),
+      config,
     });
 
     // Read claude only; catch-up starts for opencode and pauses before discovery.
     await Effect.runPromise(
       service.read({ range: { kind: "last_30_days" }, runtime: "claude", refresh: true }),
     );
-    await catchUpWaitingOnRates;
+    await catchUpWaitingOnRates.promise;
 
     // Disable both runtimes, then perform a fresh Usage read (returns empty coverage).
     config.agentRuntimes.claude.enabled = false;
@@ -401,8 +429,8 @@ describe("createUsageIndexReader", () => {
     expect(emptyReport.coverage).toEqual([]);
 
     // Release the held catch-up: it must not discover or parse opencode.
-    openCatchUpRates();
-    await idle;
+    catchUpRatesGate.resolve();
+    await idle.promise;
     expect(parsedJobs).toEqual([]);
   });
 
@@ -414,33 +442,10 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
-    const parsedJobs: UsageParseJob[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            parsedJobs.push(job);
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = {
-      claude: path.join(directory, "claude", "projects"),
-      codex: [path.join(directory, "codex", "sessions")],
-      opencode: { directory: opencodeDir, databaseFile: null },
-      antigravity: path.join(directory, "antigravity"),
-    };
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const locations = testLocations(directory);
+    const pricing = emptyPricing();
 
     let openRates = () => {};
     const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
@@ -495,27 +500,12 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
     let retired = false;
-    const parsedJobs: UsageParseJob[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit, isCancelled }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            if (isCancelled()) return Effect.void;
-            parsedJobs.push(job);
-            retired = true;
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool, parsedJobs } = createRecordingPool({
+      respectCancel: true,
+      onJob: () => {
+        retired = true;
+      },
+    });
     const reader = createUsageIndexReader({ store, pool });
     const input: UsageIndexReadInput = {
       timeZone: "UTC",
@@ -525,14 +515,9 @@ describe("createUsageIndexReader", () => {
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations: {
-        claude: path.join(directory, "claude", "projects"),
-        codex: [path.join(directory, "codex", "sessions")],
-        opencode: { directory: opencodeDir, databaseFile: null },
-        antigravity: path.join(directory, "antigravity"),
-      },
+      locations: testLocations(directory),
     };
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+    const pricing = emptyPricing();
 
     const result = await Effect.runPromise(
       reader.read({
@@ -555,89 +540,42 @@ describe("createUsageIndexReader", () => {
     await mkdir(opencodeDir, { recursive: true });
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
-    const parsedJobs: UsageParseJob[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            parsedJobs.push(job);
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = {
-      claude: path.join(directory, "claude", "projects"),
-      codex: [path.join(directory, "codex", "sessions")],
-      opencode: { directory: opencodeDir, databaseFile: null },
-      antigravity: path.join(directory, "antigravity"),
-    };
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
-    const pending = new Map<
-      number,
-      { resolve: (value: UsageIndexFigures) => void; reject: (error: Error) => void }
-    >();
+    const locations = testLocations(directory);
+    const pending: PendingReplyMap = new Map();
     const queue = createUsageIndexQueue({
       index: reader,
-      rates: { current: () => Effect.succeed(pricing) },
-      reply: (message) => {
-        if (message.kind === "result") {
-          pending.get(message.requestId)?.resolve(message.result);
-          pending.delete(message.requestId);
-        } else if (message.kind === "cancelled") {
-          pending.get(message.requestId)?.reject(new Error("cancelled"));
-          pending.delete(message.requestId);
-        } else if (message.kind === "error") {
-          pending.get(message.requestId)?.reject(new Error(message.message));
-          pending.delete(message.requestId);
-        }
-      },
+      rates: { current: () => Effect.succeed(emptyPricing()) },
+      reply: createPendingReplyHandler(pending),
     });
 
     const config = createDefaultGlobalConfig();
     config.agentRuntimes.opencode.enabled = true;
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
-    let openCatalog = () => {};
-    const catalogGate = new Promise<void>((resolve) => (openCatalog = resolve));
-    let onCatalog = () => {};
-    const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
+    const catalogGate = Promise.withResolvers<void>();
+    const catalogStarted = Promise.withResolvers<void>();
     const index = createQueueIndexPort(queue, locations, pending);
-    const service = createUsageReportService({
+    const service = createTestUsageReportService({
+      directory,
       index,
-      settingsConfig: {
-        readGlobalConfig: () => Effect.succeed(config),
-        readWorkspaceCatalogSnapshot: () =>
-          Effect.suspend(() => {
-            onCatalog();
-            return Effect.promise(() => catalogGate).pipe(
-              Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
-            );
-          }),
-        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
-        resolveConfiguredPath: (value) => value,
-        join: path.join,
-      },
-      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
-      timeZone: () => "UTC",
-      now: () => Date.parse("2026-11-22T12:00:00Z"),
+      config,
+      readWorkspaceCatalogSnapshot: () =>
+        Effect.suspend(() => {
+          catalogStarted.resolve();
+          return Effect.promise(() => catalogGate.promise).pipe(
+            Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+          );
+        }),
     });
 
     const readPromise = Effect.runPromise(
       Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: null })),
     );
-    await catalogStarted;
+    await catalogStarted.promise;
     // Deliver an authoritative empty runtime set to the index while the catalog read is pending.
     await Effect.runPromise(index.setEnabledRuntimes([]));
-    openCatalog();
+    catalogGate.resolve();
 
     await readPromise;
     expect(parsedJobs).toEqual([]);
@@ -648,11 +586,11 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.opencode.enabled = true;
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
     let indexReads = 0;
-    let openCatalog = () => {};
-    const catalogGate = new Promise<void>((resolve) => (openCatalog = resolve));
-    let onCatalog = () => {};
-    const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
-    const service = createUsageReportService({
+    const catalogGate = Promise.withResolvers<void>();
+    const catalogStarted = Promise.withResolvers<void>();
+    const service = createTestUsageReportService({
+      directory,
+      config,
       index: {
         beginReadScope: () => ({
           syncEnabledRuntimes: () => Effect.void,
@@ -665,30 +603,21 @@ describe("createUsageIndexReader", () => {
         setEnabledRuntimes: () => Effect.void,
         shutdown: () => Effect.void,
       },
-      settingsConfig: {
-        readGlobalConfig: () => Effect.succeed(config),
-        readWorkspaceCatalogSnapshot: () =>
-          Effect.suspend(() => {
-            onCatalog();
-            return Effect.promise(() => catalogGate).pipe(
-              Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
-            );
-          }),
-        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
-        resolveConfiguredPath: (value) => value,
-        join: path.join,
-      },
-      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
-      timeZone: () => "UTC",
-      now: () => Date.parse("2026-11-22T12:00:00Z"),
+      readWorkspaceCatalogSnapshot: () =>
+        Effect.suspend(() => {
+          catalogStarted.resolve();
+          return Effect.promise(() => catalogGate.promise).pipe(
+            Effect.as({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
+          );
+        }),
     });
 
     const reportPromise = Effect.runPromise(
       service.read({ range: { kind: "last_30_days" }, runtime: null }),
     );
-    await catalogStarted;
+    await catalogStarted.promise;
     config.agentRuntimes.opencode.enabled = false;
-    openCatalog();
+    catalogGate.resolve();
 
     const report = await reportPromise;
     expect(indexReads).toBe(0);
@@ -748,51 +677,18 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(codexRollouts, "rollout-2026-11-20.jsonl"), "{}\n");
 
     const parsedRuntimes: string[] = [];
-    const pool: UsageParsePool = {
-      run: ({ jobs, commit }) =>
-        Effect.forEach(
-          jobs,
-          (job, index) => {
-            parsedRuntimes.push(job.runtime);
-            return commit(index, job, {
-              mode: "replace",
-              units: [],
-              resume: null,
-              parserState: null,
-              issue: null,
-            });
-          },
-          { discard: true },
-        ),
-      stop: () => {},
-    };
+    const { pool } = createRecordingPool({
+      onJob: (job) => {
+        parsedRuntimes.push(job.runtime);
+      },
+    });
     const reader = createUsageIndexReader({ store, pool });
-    const locations = {
-      claude: path.join(directory, "claude", "projects"),
-      codex: [path.join(directory, "codex", "sessions")],
-      opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
-      antigravity: path.join(directory, "antigravity"),
-    };
-    const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
-    const pending = new Map<
-      number,
-      { resolve: (value: UsageIndexFigures) => void; reject: (error: Error) => void }
-    >();
+    const locations = testLocations(directory);
+    const pending: PendingReplyMap = new Map();
     const queue = createUsageIndexQueue({
       index: reader,
-      rates: { current: () => Effect.succeed(pricing) },
-      reply: (message) => {
-        if (message.kind === "result") {
-          pending.get(message.requestId)?.resolve(message.result);
-          pending.delete(message.requestId);
-        } else if (message.kind === "cancelled") {
-          pending.get(message.requestId)?.reject(new Error("cancelled"));
-          pending.delete(message.requestId);
-        } else if (message.kind === "error") {
-          pending.get(message.requestId)?.reject(new Error(message.message));
-          pending.delete(message.requestId);
-        }
-      },
+      rates: { current: () => Effect.succeed(emptyPricing()) },
+      reply: createPendingReplyHandler(pending),
     });
 
     const config = createDefaultGlobalConfig();
@@ -800,19 +696,10 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.claude.executablePath = "/bin/claude";
     config.agentRuntimes.codex.enabled = true;
     config.agentRuntimes.codex.executablePath = "/bin/codex";
-    const service = createUsageReportService({
+    const service = createTestUsageReportService({
+      directory,
       index: createQueueIndexPort(queue, locations, pending),
-      settingsConfig: {
-        readGlobalConfig: () => Effect.succeed(config),
-        readWorkspaceCatalogSnapshot: () =>
-          Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] }),
-        defaultWorktreeBasePath: () => path.join(directory, "worktrees"),
-        resolveConfiguredPath: (value) => value,
-        join: path.join,
-      },
-      taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
-      timeZone: () => "UTC",
-      now: () => Date.parse("2026-11-22T12:00:00Z"),
+      config,
     });
 
     const initialReport = await Effect.runPromise(
@@ -869,7 +756,7 @@ describe("createUsageIndexReader", () => {
 
     try {
       const reader = createUsageIndexReader({ store, pool: createUsageParsePool([port1]) });
-      const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
+      const pricing = emptyPricing();
       const replies: UsageIndexReply[] = [];
       let onIdle = () => {};
       const nextIdle = () => new Promise<void>((resolve) => (onIdle = resolve));
@@ -889,12 +776,7 @@ describe("createUsageIndexReader", () => {
         workspaces: [],
         refresh: false,
         separateFolders: [],
-        locations: {
-          claude: path.join(directory, "claude", "projects"),
-          codex: [path.join(directory, "codex", "sessions")],
-          opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
-          antigravity: path.join(directory, "antigravity"),
-        },
+        locations: testLocations(directory),
       };
 
       const firstIdle = nextIdle();

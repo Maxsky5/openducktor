@@ -1432,10 +1432,9 @@ describe("use-repo-settings-operations", () => {
     try {
       await harness.mount();
       const queryClient = harness.getQueryClient();
-      const usageKey = usageReportQueryOptions({
-        range: { kind: "last_30_days" },
-        runtime: null,
-      }).queryKey;
+      const usageKey = usageReportQueryOptions({ range: { kind: "last_30_days" }, runtime: null }, [
+        "codex",
+      ]).queryKey;
       queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, baseline);
       queryClient.setQueryData(usageKey, {
         timeZone: "UTC",

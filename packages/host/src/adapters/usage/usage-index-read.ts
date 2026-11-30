@@ -5,13 +5,13 @@ import {
   createUsageProjectGrouping,
   type UsageProjectGroup,
 } from "../../domain/usage/usage-projects";
-import type { UsageIndexFigures } from "../../domain/usage/usage-report";
+import { type UsageIndexFigures, USAGE_RATES_SOURCE } from "../../domain/usage/usage-report";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { UsageIndexSnapshot } from "./usage-index-snapshot";
 import type { UsageIndexStore, UsageIndexWriter } from "./usage-index-store";
 import { createUsageProgressTracker } from "./usage-index-progress";
 import type { UsageParsePool, UsageParserFault } from "./usage-parse-pool";
-import { USAGE_RATES_SOURCE, type UsagePricing } from "./usage-rate-catalog";
+import type { UsagePricing } from "./usage-rate-catalog";
 import { createUsageRepositoryResolver } from "./usage-repositories";
 import { type Discovery, discoverUsageSources } from "./usage-source-discovery";
 import { readCodexSessions } from "./usage-source-sessions";

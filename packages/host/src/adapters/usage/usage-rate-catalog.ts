@@ -6,12 +6,10 @@ import {
   type UsageRateCatalog,
   usageRateCatalogOf,
 } from "../../domain/usage/usage-pricing";
-import { USAGE_RATES_SOURCE } from "../../domain/usage/usage-report";
 import { errorMessage, type HostOperationErrorAggregate } from "../../effect/host-errors";
 
 /** The public catalog of model rates that OpenCode also uses. Its provider IDs match the records. */
 export const USAGE_RATES_URL = "https://models.dev/api.json";
-export { USAGE_RATES_SOURCE };
 
 /** A downloaded catalog stays current for a day. */
 const RATES_MAX_AGE_MS = 24 * 60 * 60 * 1000;

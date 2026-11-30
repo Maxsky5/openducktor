@@ -76,6 +76,10 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
         });
       }
       const runtimes = input.runtime ? [input.runtime] : enabledRuntimes;
+      if (runtimes.length === 0) {
+        yield* scope.syncEnabledRuntimes([]);
+        return null;
+      }
       return { enabledRuntimes, runtimes };
     });
 
@@ -92,17 +96,14 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
         const today = createUsageCalendar(timeZone).dateOf(nowMs);
         const readRange = usageReadRange(input.range, today);
         const scope = dependencies.index.beginReadScope();
-        const initial = yield* resolveSelection(input, scope);
-        if (initial.runtimes.length === 0) {
-          yield* scope.syncEnabledRuntimes([]);
+        if ((yield* resolveSelection(input, scope)) === null) {
           return emptyUsageReport({ timeZone, readRange, nowMs });
         }
         const folders = yield* workspaceFoldersOf(dependencies);
         // Re-read global settings after awaiting workspace folders so a concurrent settings save
         // cannot be overwritten by an older selection.
         const current = yield* resolveSelection(input, scope);
-        if (current.runtimes.length === 0) {
-          yield* scope.syncEnabledRuntimes([]);
+        if (current === null) {
           return emptyUsageReport({ timeZone, readRange, nowMs });
         }
         // The check and the figures come from one worker read on one snapshot of the index.

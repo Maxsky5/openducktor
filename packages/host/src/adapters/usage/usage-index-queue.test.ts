@@ -41,17 +41,25 @@ const input = (
   },
 });
 
+const emptyPricing = () => ({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null });
+
+type QueueOptions = Parameters<typeof createUsageIndexQueue>[0];
+
 /** A queue over a fake index that logs its calls. A read of one runtime skips history. */
 const harness = ({
   first = false,
   failRead = false,
   catchUpGate = Promise.resolve(),
   onCatchUp = () => {},
+  indexOverrides,
+  ratesCurrent,
 }: {
   first?: boolean;
   failRead?: boolean;
   catchUpGate?: Promise<void>;
   onCatchUp?: () => void;
+  indexOverrides?: Partial<QueueOptions["index"]>;
+  ratesCurrent?: QueueOptions["rates"]["current"];
 } = {}) => {
   const calls: string[] = [];
   const replies: UsageIndexReply[] = [];
@@ -84,13 +92,16 @@ const harness = ({
           calls.push(`catchUp:${nameOf(read)}`);
           onCatchUp();
         }).pipe(Effect.andThen(Effect.promise(() => catchUpGate))),
+      ...indexOverrides,
     },
     rates: {
-      current: () =>
-        Effect.sync(() => {
-          calls.push("rates");
-          return { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
-        }),
+      current:
+        ratesCurrent ??
+        (() =>
+          Effect.sync(() => {
+            calls.push("rates");
+            return emptyPricing();
+          })),
     },
     reply: (message) => {
       replies.push(message);
@@ -197,103 +208,69 @@ describe("createUsageIndexQueue", () => {
   });
 
   test("stops a queued or pending catch-up before discovery when enabled runtimes become empty", async () => {
-    let openRates = () => {};
+    const ratesGate = Promise.withResolvers<void>();
+    const secondRatesStarted = Promise.withResolvers<void>();
     let rateCalls = 0;
-    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
-    let onSecondRates = () => {};
-    const secondRatesStarted = new Promise<void>((resolve) => (onSecondRates = resolve));
-    const calls: string[] = [];
-    let onIdle = () => {};
-    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
-    const queue = createUsageIndexQueue({
-      index: {
-        isFirstRead: () => Effect.succeed(false),
-        stopParsing: () => void calls.push("stop"),
-        needsCatchUp: (read) => read.runtimes.length < read.enabledRuntimes.length,
+    const events: string[] = [];
+    const { queue, calls, idle } = harness({
+      indexOverrides: {
         read: ({ input: read }) =>
           Effect.sync(() => {
-            calls.push(`read:${read.runtimes.join("+")}`);
+            events.push(`read:${read.runtimes.join("+")}`);
             return FIGURES;
           }),
         catchUp: ({ input: read }) =>
           Effect.sync(() => {
-            calls.push(`catchUp:${read.enabledRuntimes.join("+")}`);
+            events.push(`catchUp:${read.enabledRuntimes.join("+")}`);
           }),
       },
-      rates: {
-        current: () =>
-          Effect.suspend(() => {
-            rateCalls += 1;
-            if (rateCalls === 2) {
-              onSecondRates();
-              return Effect.promise(() => ratesGate).pipe(
-                Effect.as({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
-              );
-            }
-            return Effect.succeed({
-              pricer: createUsagePricer({}),
-              updatedAtMs: null,
-              failure: null,
-            });
-          }),
-      },
-      reply: (message) => {
-        if (message.kind === "idle") onIdle();
-      },
+      ratesCurrent: () =>
+        Effect.suspend(() => {
+          rateCalls += 1;
+          if (rateCalls === 2) {
+            secondRatesStarted.resolve();
+            return Effect.promise(() => ratesGate.promise).pipe(Effect.as(emptyPricing()));
+          }
+          return Effect.succeed(emptyPricing());
+        }),
     });
     const done = idle();
     queue.read(1, input(["claude"], ["claude", "opencode"]));
-    await secondRatesStarted;
+    await secondRatesStarted.promise;
     // Both runtimes are disabled while catch-up waits on rates, before discovery starts.
     queue.setEnabledRuntimes([]);
-    openRates();
+    ratesGate.resolve();
     await done;
-    expect(calls).toEqual(["read:claude", "stop"]);
+    expect([...events, ...calls]).toEqual(["read:claude", "stop"]);
   });
 
   test("stops an in-flight catch-up when enabled runtimes shrink and restarts only for still-enabled runtimes", async () => {
-    let open = () => {};
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    let started = () => {};
-    const catchingUp = new Promise<void>((resolve) => (started = resolve));
+    const gate = Promise.withResolvers<void>();
+    const catchingUp = Promise.withResolvers<void>();
     const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
-    let onIdle = () => {};
-    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
-    let stops = 0;
-    const queue = createUsageIndexQueue({
-      index: {
-        isFirstRead: () => Effect.succeed(false),
-        stopParsing: () => {
-          stops += 1;
-        },
-        needsCatchUp: (read) => read.runtimes.length < read.enabledRuntimes.length,
+    const { queue, calls, idle } = harness({
+      indexOverrides: {
         read: () => Effect.succeed(FIGURES),
         catchUp: ({ input: read }) =>
           Effect.suspend(() => {
             catchUpRuntimes.push([...read.enabledRuntimes]);
             if (catchUpRuntimes.length === 1) {
-              started();
-              return Effect.promise(() => gate);
+              catchingUp.resolve();
+              return Effect.promise(() => gate.promise);
             }
             return Effect.void;
           }),
       },
-      rates: {
-        current: () =>
-          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
-      },
-      reply: (message) => {
-        if (message.kind === "idle") onIdle();
-      },
+      ratesCurrent: () => Effect.succeed(emptyPricing()),
     });
     const done = idle();
     queue.read(1, input(["claude"], ["claude", "codex", "opencode"]));
-    await catchingUp;
+    await catchingUp.promise;
     // OpenCode is disabled while catch-up is running; codex remains enabled.
     queue.setEnabledRuntimes(["claude", "codex"]);
-    open();
+    gate.resolve();
     await done;
-    expect(stops).toBe(1);
+    expect(calls).toEqual(["stop"]);
     expect(catchUpRuntimes).toEqual([
       ["claude", "codex", "opencode"],
       ["claude", "codex"],
@@ -301,48 +278,35 @@ describe("createUsageIndexQueue", () => {
   });
 
   test("retires a first foreground read waiting on rates when enabled runtimes change", async () => {
-    let openRates = () => {};
-    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
-    let onRates = () => {};
-    const ratesStarted = new Promise<void>((resolve) => (onRates = resolve));
-    const calls: string[] = [];
-    const replies: UsageIndexReply[] = [];
-    let onIdle = () => {};
-    const idle = new Promise<void>((resolve) => (onIdle = resolve));
-    const queue = createUsageIndexQueue({
-      index: {
-        isFirstRead: () => Effect.succeed(true),
-        stopParsing: () => void calls.push("stop"),
+    const ratesGate = Promise.withResolvers<void>();
+    const ratesStarted = Promise.withResolvers<void>();
+    const readCalls: string[] = [];
+    const { queue, calls, replies, idle } = harness({
+      first: true,
+      indexOverrides: {
         needsCatchUp: () => false,
         read: () =>
           Effect.sync(() => {
-            calls.push("read");
+            readCalls.push("read");
             return FIGURES;
           }),
         catchUp: () => Effect.void,
       },
-      rates: {
-        current: () =>
-          Effect.suspend(() => {
-            onRates();
-            return Effect.promise(() => ratesGate).pipe(
-              Effect.as({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
-            );
-          }),
-      },
-      reply: (message) => {
-        replies.push(message);
-        if (message.kind === "idle") onIdle();
-      },
+      ratesCurrent: () =>
+        Effect.suspend(() => {
+          ratesStarted.resolve();
+          return Effect.promise(() => ratesGate.promise).pipe(Effect.as(emptyPricing()));
+        }),
     });
 
+    const done = idle();
     queue.read(1, input(["claude", "opencode"], ["claude", "opencode"]));
-    await ratesStarted;
+    await ratesStarted.promise;
     queue.setEnabledRuntimes([]);
-    openRates();
-    await idle;
+    ratesGate.resolve();
+    await done;
 
-    expect(calls).toEqual(["stop"]);
+    expect([...readCalls, ...calls]).toEqual(["stop"]);
     expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
       { kind: "cancelled", requestId: 1 },
       { kind: "idle" },
@@ -350,52 +314,39 @@ describe("createUsageIndexQueue", () => {
   });
 
   test("retires active and queued reads when enabled runtimes change, and ignores an unchanged set", async () => {
-    let openRead = () => {};
-    const readGate = new Promise<void>((resolve) => (openRead = resolve));
-    let onRead = () => {};
-    const readStarted = new Promise<void>((resolve) => (onRead = resolve));
-    const calls: string[] = [];
-    const replies: UsageIndexReply[] = [];
-    let onIdle = () => {};
-    const idle = new Promise<void>((resolve) => (onIdle = resolve));
-    const queue = createUsageIndexQueue({
-      index: {
-        isFirstRead: () => Effect.succeed(false),
-        stopParsing: () => void calls.push("stop"),
+    const readGate = Promise.withResolvers<void>();
+    const readStarted = Promise.withResolvers<void>();
+    const readCalls: string[] = [];
+    const { queue, calls, replies, idle } = harness({
+      indexOverrides: {
         needsCatchUp: () => false,
         read: ({ input: read, isRetired }) =>
           Effect.suspend(() => {
-            calls.push(`read:${read.runtimes.join("+")}`);
-            onRead();
-            return Effect.promise(() => readGate).pipe(
+            readCalls.push(`read:${read.runtimes.join("+")}`);
+            readStarted.resolve();
+            return Effect.promise(() => readGate.promise).pipe(
               Effect.map(() => (isRetired?.() ? null : FIGURES)),
             );
           }),
         catchUp: () => Effect.void,
       },
-      rates: {
-        current: () =>
-          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
-      },
-      reply: (message) => {
-        replies.push(message);
-        if (message.kind === "idle") onIdle();
-      },
+      ratesCurrent: () => Effect.succeed(emptyPricing()),
     });
 
+    const done = idle();
     queue.read(1, input(["claude", "codex"], ["claude", "codex"]));
     queue.read(2, input(["claude"], ["claude", "codex"]));
-    await readStarted;
+    await readStarted.promise;
     // Saving unrelated settings notifies the same runtime set and must not disrupt the read.
     queue.setEnabledRuntimes(["codex", "claude"]);
-    expect(calls).toEqual(["read:claude+codex"]);
+    expect([...readCalls, ...calls]).toEqual(["read:claude+codex"]);
 
     queue.setEnabledRuntimes(["claude"]);
-    expect(calls).toEqual(["read:claude+codex", "stop"]);
-    openRead();
-    await idle;
+    expect([...readCalls, ...calls]).toEqual(["read:claude+codex", "stop"]);
+    readGate.resolve();
+    await done;
 
-    expect(calls).toEqual(["read:claude+codex", "stop"]);
+    expect([...readCalls, ...calls]).toEqual(["read:claude+codex", "stop"]);
     expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
       { kind: "cancelled", requestId: 1 },
       { kind: "cancelled", requestId: 2 },
@@ -418,27 +369,19 @@ describe("createUsageIndexQueue", () => {
   });
 
   test("keeps a read permanently retired when a disabled runtime is re-enabled before it finishes", async () => {
-    let openRead = () => {};
-    const readGate = new Promise<void>((resolve) => (openRead = resolve));
-    let onRead = () => {};
-    const readStarted = new Promise<void>((resolve) => (onRead = resolve));
+    const readGate = Promise.withResolvers<void>();
+    const readStarted = Promise.withResolvers<void>();
     const retiredAtFinish: boolean[] = [];
-    const calls: string[] = [];
-    const replies: UsageIndexReply[] = [];
-    let onIdle = () => {};
-    const idle = () => new Promise<void>((resolve) => (onIdle = resolve));
     let readCount = 0;
-    const queue = createUsageIndexQueue({
-      index: {
-        isFirstRead: () => Effect.succeed(false),
-        stopParsing: () => void calls.push("stop"),
+    const { queue, calls, replies, idle } = harness({
+      indexOverrides: {
         needsCatchUp: () => false,
         read: ({ isRetired }) =>
           Effect.suspend(() => {
             readCount += 1;
             if (readCount === 1) {
-              onRead();
-              return Effect.promise(() => readGate).pipe(
+              readStarted.resolve();
+              return Effect.promise(() => readGate.promise).pipe(
                 Effect.map(() => {
                   const retired = isRetired?.() ?? false;
                   retiredAtFinish.push(retired);
@@ -450,23 +393,16 @@ describe("createUsageIndexQueue", () => {
           }),
         catchUp: () => Effect.void,
       },
-      rates: {
-        current: () =>
-          Effect.succeed({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null }),
-      },
-      reply: (message) => {
-        replies.push(message);
-        if (message.kind === "idle") onIdle();
-      },
+      ratesCurrent: () => Effect.succeed(emptyPricing()),
     });
 
     const firstDone = idle();
     queue.read(1, input(["claude"], ["claude"]));
-    await readStarted;
+    await readStarted.promise;
     queue.setEnabledRuntimes([]);
     // Re-enable Claude before the stopped read finishes.
     queue.setEnabledRuntimes(["claude"]);
-    openRead();
+    readGate.resolve();
     await firstDone;
 
     expect(calls).toEqual(["stop"]);

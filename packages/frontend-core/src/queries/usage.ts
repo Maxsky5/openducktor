@@ -20,21 +20,15 @@ const usageReportQueryKey = (
   enabledRuntimes: readonly RuntimeKind[],
 ) => [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const;
 
-const sameListValues = (left: readonly unknown[], right: readonly string[]): boolean =>
-  left.length === right.length && left.every((value, index) => value === right[index]);
-
-export const sameRuntimeList = (
-  left: readonly RuntimeKind[],
-  right: readonly RuntimeKind[],
-): boolean => sameListValues(left, right);
-
 /** True when a Usage report query key belongs to the given enabled runtime set. */
 export const sameUsageReportRuntimes = (
   queryKey: readonly unknown[] | undefined,
   enabledRuntimes: readonly RuntimeKind[],
 ): boolean => {
   const keyRuntimes = queryKey?.[1];
-  return Array.isArray(keyRuntimes) && sameListValues(keyRuntimes, enabledRuntimes);
+  if (!Array.isArray(keyRuntimes) || keyRuntimes.length !== enabledRuntimes.length) return false;
+  const enabled = new Set<unknown>(enabledRuntimes);
+  return keyRuntimes.every((runtime) => enabled.has(runtime));
 };
 
 /** Marks the next read of this selection and enabled runtime set as an explicit refresh. */
