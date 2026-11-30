@@ -84,8 +84,8 @@ const createPendingReplyHandler = (
     if (message.kind === "result") {
       pending.get(message.requestId)?.resolve(message.result);
       pending.delete(message.requestId);
-    } else if (message.kind === "cancelled") {
-      pending.get(message.requestId)?.reject?.(new Error("cancelled"));
+    } else if (message.kind === "cancelled" || message.kind === "retired") {
+      pending.get(message.requestId)?.reject?.(new Error(message.kind));
       pending.delete(message.requestId);
     } else if (message.kind === "error") {
       pending.get(message.requestId)?.reject?.(new Error(message.message));
@@ -324,7 +324,7 @@ describe("createUsageIndexReader", () => {
       locations: testLocations(directory),
     };
 
-    const firstFigures = await Effect.runPromise(
+    const firstRead = await Effect.runPromise(
       reader.read({
         input,
         pricing,
@@ -334,8 +334,10 @@ describe("createUsageIndexReader", () => {
       }),
     );
     expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
-    expect(firstFigures).not.toBeNull();
-    expect(firstFigures?.withoutHistory).toEqual([]);
+    expect(firstRead.kind).toBe("figures");
+    if (firstRead.kind === "figures") {
+      expect(firstRead.figures.withoutHistory).toEqual([]);
+    }
     expect(reader.needsCatchUp(input)).toBe(false);
 
     parsedJobs.length = 0;
@@ -486,7 +488,7 @@ describe("createUsageIndexReader", () => {
 
     expect(parsedJobs).toEqual([]);
     expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-      { kind: "cancelled", requestId: 1 },
+      { kind: "retired", requestId: 1 },
       { kind: "idle" },
     ]);
   });
@@ -519,6 +521,7 @@ describe("createUsageIndexReader", () => {
     };
     const pricing = emptyPricing();
 
+    const progressPhases: string[] = [];
     const result = await Effect.runPromise(
       reader.read({
         input,
@@ -526,12 +529,15 @@ describe("createUsageIndexReader", () => {
         first: true,
         isCancelled: () => false,
         isRetired: () => retired,
-        onProgress: () => {},
+        onProgress: (event) => {
+          progressPhases.push(event.phase);
+        },
       }),
     );
 
-    expect(result).toBeNull();
+    expect(result).toEqual({ kind: "retired" });
     expect(parsedJobs).toHaveLength(1);
+    expect(progressPhases).not.toContain("summarizing");
     expect(reader.needsCatchUp(input)).toBe(true);
   });
 
@@ -782,6 +788,9 @@ describe("createUsageIndexReader", () => {
       const firstIdle = nextIdle();
       queue.read(1, readInput);
       await firstJobClaimed;
+      const progressCountBeforeRetirement = replies.filter(
+        (reply) => reply.kind === "progress",
+      ).length;
       // Disable then re-enable Claude while the first job is in flight.
       queue.setEnabledRuntimes([]);
       queue.setEnabledRuntimes(["claude"]);
@@ -789,8 +798,11 @@ describe("createUsageIndexReader", () => {
       await firstIdle;
 
       expect(claimedPaths).toHaveLength(1);
+      expect(replies.filter((reply) => reply.kind === "progress")).toHaveLength(
+        progressCountBeforeRetirement,
+      );
       expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-        { kind: "cancelled", requestId: 1 },
+        { kind: "retired", requestId: 1 },
         { kind: "idle" },
       ]);
 

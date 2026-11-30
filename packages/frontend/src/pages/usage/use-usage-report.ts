@@ -53,6 +53,12 @@ const EMPTY_RUNTIMES: readonly RuntimeKind[] = [];
 const enabledUsageRuntimes = (agentRuntimes: AgentRuntimes): RuntimeKind[] =>
   USAGE_RUNTIMES.filter((candidate) => isRuntimeConfiguredAndEnabled(agentRuntimes, candidate));
 
+const resolveSelectedRuntime = (
+  runtime: RuntimeKind | null,
+  configuredRuntimes: readonly RuntimeKind[],
+): RuntimeKind | null =>
+  runtime !== null && configuredRuntimes.includes(runtime) ? runtime : null;
+
 const useUsageRefresh = ({
   hasRuntimeSettingsSnapshot,
   configuredRuntimes,
@@ -103,11 +109,11 @@ const useUsageRefresh = ({
         // When eligibility changed, AppRuntimeProvider commits the new runtime set and the page
         // reads the new query key once with refresh: true (preserved across automatic retries).
         if (!jsonValuesEqual(configuredRuntimes, nextRuntimes)) {
-          const nextRuntime =
-            selectedRuntime !== null && nextRuntimes.includes(selectedRuntime)
-              ? selectedRuntime
-              : null;
-          markUsageReportRefresh(queryClient, { range, runtime: nextRuntime }, nextRuntimes);
+          markUsageReportRefresh(
+            queryClient,
+            { range, runtime: resolveSelectedRuntime(selectedRuntime, nextRuntimes) },
+            nextRuntimes,
+          );
           return;
         }
         refetchReport();
@@ -201,7 +207,7 @@ export const useUsageReport = (): UsageReportState => {
     const enabled = new Set(configuredRuntimesKey.split(","));
     return USAGE_RUNTIMES.filter((candidate) => enabled.has(candidate));
   }, [configuredRuntimesKey]);
-  const selectedRuntime = runtime !== null && configuredRuntimes.includes(runtime) ? runtime : null;
+  const selectedRuntime = resolveSelectedRuntime(runtime, configuredRuntimes);
   useEffect(() => {
     if (hasRuntimeSettingsSnapshot && runtime !== null && !configuredRuntimes.includes(runtime)) {
       setRuntime(null);

@@ -144,7 +144,9 @@ const syncSources = ({
     for (const sourceId of plan.removeIds) yield* writer.removeSource(sourceId);
     const progress =
       onProgress && plan.jobs.length > 0
-        ? createUsageProgressTracker(plan.jobs, first, onProgress)
+        ? createUsageProgressTracker(plan.jobs, first, (event) => {
+            if (!isRetired()) onProgress(event);
+          })
         : null;
     const parse = pool.run({
       jobs: plan.jobs,
@@ -160,9 +162,17 @@ const syncSources = ({
             mode: result.mode,
             units: result.units,
           })
-          .pipe(Effect.tap(() => Effect.sync(() => progress?.finished(jobIndex)))),
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (!isRetired()) progress?.finished(jobIndex);
+              }),
+            ),
+          ),
       isCancelled: stopsEarly,
-      onProgress: (jobIndex, inside) => progress?.inside(jobIndex, inside),
+      onProgress: (jobIndex, inside) => {
+        if (!isRetired()) progress?.inside(jobIndex, inside);
+      },
     });
     // The root sessions of Codex rollouts come from their first lines, read beside the parse.
     if (progress)
@@ -171,7 +181,8 @@ const syncSources = ({
         discard: true,
       });
     else yield* parse;
-    progress?.summarizing();
+    if (isRetired()) progress?.stop();
+    else progress?.summarizing();
     const synced: Synced = {
       discovery,
       checkedAtMs,
@@ -247,6 +258,10 @@ const reportOf = ({
  * Reads the usage index for the index worker. It keeps the parse pool, the git data of the
  * recorded folders, and the last source check between reads.
  */
+export type UsageIndexReadResult =
+  | { kind: "figures"; figures: UsageIndexFigures }
+  | { kind: "retired" };
+
 export const createUsageIndexReader = ({
   store,
   pool,
@@ -298,8 +313,8 @@ export const createUsageIndexReader = ({
       /** True when a runtime settings change replaced this read's enabled runtime set. */
       isRetired?: () => boolean;
       onProgress: UsageProgressListener;
-    }): Effect.Effect<UsageIndexFigures | null, UsageReadError> => {
-      if (isRetired()) return Effect.succeed(null);
+    }): Effect.Effect<UsageIndexReadResult, UsageReadError> => {
+      if (isRetired()) return Effect.succeed({ kind: "retired" });
       const sinceMs = sinceOf(input);
       const reused = input.refresh ? null : checks.reusable({ runtimes: input.runtimes, sinceMs });
       let progress: ReturnType<typeof createUsageProgressTracker> | null = null;
@@ -327,14 +342,20 @@ export const createUsageIndexReader = ({
                     return result.synced;
                   }),
                 ),
-          report: (snapshot, synced) =>
+          report: (snapshot, synced): Effect.Effect<UsageIndexReadResult, UsageReadError> =>
             isRetired()
-              ? Effect.succeed(null)
-              : reportOf({ repositories, snapshot, input, pricing, synced }),
-          onRollup: (fraction) => progress?.rollup(fraction),
+              ? Effect.succeed({ kind: "retired" })
+              : reportOf({ repositories, snapshot, input, pricing, synced }).pipe(
+                  Effect.map((figures) => ({ kind: "figures", figures })),
+                ),
+          onRollup: (fraction) => {
+            if (isRetired()) progress?.stop();
+            else progress?.rollup(fraction);
+          },
           // A check counts only once its sources commit: a failed transaction rolls them back.
         })
         .pipe(
+          Effect.ensuring(Effect.sync(() => progress?.stop())),
           Effect.tap(() =>
             Effect.sync(() => {
               if (checked) checks.record(checked);

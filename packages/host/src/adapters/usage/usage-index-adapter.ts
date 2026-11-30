@@ -8,7 +8,7 @@ import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
 import type { UsageLocations } from "./usage-locations";
 import { USAGE_RATES_URL } from "./usage-rate-catalog";
-import { createUsageRuntimeSettingsGate } from "./usage-runtime-settings";
+import { createUsageRuntimeSettingsGate, sameRuntimeSet } from "./usage-runtime-settings";
 import type { UsageIndexReply, UsageIndexRequest } from "./usage-worker-protocol";
 
 const indexWorkerUrl = siblingWorkerUrl(import.meta.url, "usage-index-worker");
@@ -66,10 +66,11 @@ export const createUsageIndexAdapter = ({
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const pending = new Map<number, Pending>();
   /**
-   * Reads whose progress the clients get. A canceled read stays here until the worker ends it:
-   * it still parses its open sources, and the next read starts after it.
+   * Reads whose progress the clients get, keyed by request ID to their enabled runtimes. A
+   * canceled read stays here until the worker ends it; a runtime-settings change prunes reads from
+   * the previous runtime set immediately so trailing queued messages never leak to clients.
    */
-  const reporting = new Set<number>();
+  const reporting = new Map<number, readonly RuntimeKind[]>();
 
   const stop = () => {
     const current = threads;
@@ -143,13 +144,17 @@ export const createUsageIndexAdapter = ({
         request?.reject(
           new HostOperationError({ operation: "usage.index.read", message: reply.message }),
         );
-      else if (reply.kind === "cancelled") request?.reject(runtimesChangedFailure());
+      else if (reply.kind === "retired") request?.reject(runtimesChangedFailure());
     });
     return { index, parsers };
   };
 
   const postEnabledRuntimes = (runtimes: readonly RuntimeKind[] | null) => {
-    if (!runtimes || !threads) return;
+    if (!runtimes) return;
+    for (const [requestId, readRuntimes] of reporting) {
+      if (!sameRuntimeSet(readRuntimes, runtimes)) reporting.delete(requestId);
+    }
+    if (!threads) return;
     threads.index.postMessage({
       kind: "set_enabled_runtimes",
       runtimes,
@@ -181,7 +186,7 @@ export const createUsageIndexAdapter = ({
         postEnabledRuntimes(admission.updatedRuntimes);
       }
       const requestId = nextRequestId++;
-      reporting.add(requestId);
+      reporting.set(requestId, input.enabledRuntimes);
       pending.set(requestId, {
         resolve: (result) => resume(Effect.succeed(result)),
         reject: (error) => resume(Effect.fail(error)),

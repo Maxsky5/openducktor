@@ -24,8 +24,8 @@ export type UsageProgressState = {
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
 const SHOW_AFTER_MS = 1_500;
 
-const EMPTY_RUNTIMES: ReadonlySet<string> = new Set();
-const EMPTY_ELIGIBLE = { key: "", set: EMPTY_RUNTIMES };
+const EMPTY_RUNTIMES: ReadonlySet<RuntimeKind> = new Set();
+const EMPTY_ELIGIBLE = { generation: 0, set: EMPTY_RUNTIMES };
 
 /**
  * The parse progress of the host's usage index while `active`. The host publishes it only while
@@ -41,29 +41,36 @@ export const useUsageProgress = (
 ): UsageProgressState | null => {
   const host = useHostConnection();
   const runtimesKey = useMemo(() => [...enabledRuntimes].sort().join(","), [enabledRuntimes]);
-  const eligibleRef = useRef<{ key: string; set: ReadonlySet<string> }>(EMPTY_ELIGIBLE);
+  const [trackedRuntimes, setTrackedRuntimes] = useState({ key: runtimesKey, generation: 0 });
+  if (trackedRuntimes.key !== runtimesKey) {
+    setTrackedRuntimes({ key: runtimesKey, generation: trackedRuntimes.generation + 1 });
+  }
+  const generation =
+    trackedRuntimes.key === runtimesKey
+      ? trackedRuntimes.generation
+      : trackedRuntimes.generation + 1;
+  const eligibleRef = useRef<{ generation: number; set: ReadonlySet<RuntimeKind> }>(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
-    (UsageProgressState & { carried: Carried; first: boolean; runtimesKey: string }) | null
+    (UsageProgressState & { carried: Carried; first: boolean; generation: number }) | null
   >(null);
-  const [visibleKey, setVisibleKey] = useState<string | null>(null);
-  const currentState = state?.runtimesKey === runtimesKey ? state : null;
-  const visible = visibleKey === runtimesKey;
+  const [visibleGeneration, setVisibleGeneration] = useState<number | null>(null);
+  const currentState = state?.generation === generation ? state : null;
+  const visible = visibleGeneration === generation;
   const seenSinceMs = currentState?.seenSinceMs ?? null;
   useEffect(() => {
-    if (eligibleRef.current.key === runtimesKey) return;
     eligibleRef.current = {
-      key: runtimesKey,
+      generation,
       set: runtimesKey ? new Set(enabledRuntimes) : EMPTY_RUNTIMES,
     };
-  }, [enabledRuntimes, runtimesKey]);
+  }, [enabledRuntimes, generation, runtimesKey]);
   useEffect(() => {
     if (seenSinceMs === null) return;
     const timer = setTimeout(
-      () => setVisibleKey(runtimesKey),
+      () => setVisibleGeneration(generation),
       Math.max(0, seenSinceMs + SHOW_AFTER_MS - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [runtimesKey, seenSinceMs]);
+  }, [generation, seenSinceMs]);
   useEffect(() => {
     if (!active) return;
     let closed = false;
@@ -71,13 +78,13 @@ export const useUsageProgress = (
     void host
       .subscribeUsageProgress((event) => {
         if (closed || isConnectionControlEvent(event)) return;
-        const { key, set: eligible } = eligibleRef.current;
+        const { generation: currentGeneration, set: eligible } = eligibleRef.current;
         if (eligible.size === 0) return;
         const runtimes = event.runtimes.filter((entry) => eligible.has(entry.runtime));
         if (event.runtimes.length > 0 && runtimes.length === 0) return;
         const filtered: UsageIndexProgress = { ...event, runtimes };
         setState((current) => {
-          const base = current?.runtimesKey === key ? current : null;
+          const base = current?.generation === currentGeneration ? current : null;
           const carried = carryProgress(base?.carried ?? null, filtered);
           const progress = shownProgress(carried);
           // The weights of the share settle once every runtime knows its sessions; the share
@@ -90,7 +97,7 @@ export const useUsageProgress = (
             summarizing: isSummarizing(progress),
             seenSinceMs: base?.seenSinceMs ?? Date.now(),
             first: (base?.first ?? false) || filtered.first,
-            runtimesKey: key,
+            generation: currentGeneration,
           };
         });
       })
@@ -103,7 +110,7 @@ export const useUsageProgress = (
       closed = true;
       stop?.();
       setState(null);
-      setVisibleKey(null);
+      setVisibleGeneration(null);
     };
   }, [active, host]);
   if (!active || !currentState || !(visible || currentState.first)) return null;

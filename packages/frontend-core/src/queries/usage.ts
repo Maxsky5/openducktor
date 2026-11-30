@@ -1,4 +1,8 @@
-import type { RuntimeKind, UsageReportReadInput } from "@openducktor/contracts";
+import {
+  knownRuntimeKindValues,
+  type RuntimeKind,
+  type UsageReportReadInput,
+} from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 
@@ -11,14 +15,22 @@ const USAGE_REPORT_KEY = "usage-report";
 /**
  * Tracks a single pending forced-refresh query key per `QueryClient` when an explicit Refresh
  * changes the eligible runtime set and moves the page to a fresh query key. Persists across
- * automatic retries until that fetch completes or the caller clears it.
+ * automatic retries until that fetch completes, the runtime set changes again, or the caller
+ * clears it.
  */
-const pendingRefreshKeys = new WeakMap<QueryClient, string>();
+const pendingRefreshKeys = new WeakMap<QueryClient, { keyHash: string; runtimesKey: string }>();
+
+const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): RuntimeKind[] => {
+  if (enabledRuntimes.length === 0) return [];
+  const enabled = new Set(enabledRuntimes);
+  return knownRuntimeKindValues.filter((runtime) => enabled.has(runtime));
+};
 
 const usageReportQueryKey = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
-) => [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const;
+) =>
+  [USAGE_REPORT_KEY, canonicalUsageRuntimes(enabledRuntimes), input.range, input.runtime] as const;
 
 /** True when a Usage report query key belongs to the given enabled runtime set. */
 export const sameUsageReportRuntimes = (
@@ -26,9 +38,9 @@ export const sameUsageReportRuntimes = (
   enabledRuntimes: readonly RuntimeKind[],
 ): boolean => {
   const keyRuntimes = queryKey?.[1];
-  if (!Array.isArray(keyRuntimes) || keyRuntimes.length !== enabledRuntimes.length) return false;
-  const enabled = new Set<unknown>(enabledRuntimes);
-  return keyRuntimes.every((runtime) => enabled.has(runtime));
+  const canonical = canonicalUsageRuntimes(enabledRuntimes);
+  if (!Array.isArray(keyRuntimes) || keyRuntimes.length !== canonical.length) return false;
+  return canonical.every((runtime, index) => keyRuntimes[index] === runtime);
 };
 
 /** Marks the next read of this selection and enabled runtime set as an explicit refresh. */
@@ -37,7 +49,11 @@ export const markUsageReportRefresh = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
 ): void => {
-  pendingRefreshKeys.set(queryClient, hashKey(usageReportQueryKey(input, enabledRuntimes)));
+  const canonical = canonicalUsageRuntimes(enabledRuntimes);
+  pendingRefreshKeys.set(queryClient, {
+    keyHash: hashKey(usageReportQueryKey(input, canonical)),
+    runtimesKey: canonical.join(","),
+  });
 };
 
 /** Clears any pending explicit refresh handed off across an enabled-runtime change. */
@@ -56,13 +72,13 @@ export const usageReportQueryOptions = (
     // explicit Refresh changed the eligible runtime set and marked this key for refresh.
     queryFn: async ({ client, queryKey, signal }) => {
       const keyHash = hashKey(queryKey);
-      const forced = pendingRefreshKeys.get(client) === keyHash;
+      const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
       const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
       const result = await connectionHost(client).usageReportRead(
         shouldRefresh ? { ...input, refresh: true } : input,
         signal,
       );
-      if (forced && pendingRefreshKeys.get(client) === keyHash) {
+      if (forced && pendingRefreshKeys.get(client)?.keyHash === keyHash) {
         pendingRefreshKeys.delete(client);
       }
       return result;
@@ -82,14 +98,20 @@ export const clearUsageReports = (queryClient: QueryClient): Promise<void> => {
   return queryClient.resetQueries({ queryKey: [USAGE_REPORT_KEY] });
 };
 
-/** Removes cached Usage reports that belong to a different enabled runtime set. */
+/** Removes cached Usage reports and pending refresh markers from a different enabled runtime set. */
 export const pruneUsageReportsForRuntimes = (
   queryClient: QueryClient,
   enabledRuntimes: readonly RuntimeKind[],
 ): void => {
+  const canonical = canonicalUsageRuntimes(enabledRuntimes);
+  const runtimesKey = canonical.join(",");
+  const pending = pendingRefreshKeys.get(queryClient);
+  if (pending && pending.runtimesKey !== runtimesKey) {
+    pendingRefreshKeys.delete(queryClient);
+  }
   queryClient.removeQueries({
     queryKey: [USAGE_REPORT_KEY],
-    predicate: (query) => !sameUsageReportRuntimes(query.queryKey, enabledRuntimes),
+    predicate: (query) => !sameUsageReportRuntimes(query.queryKey, canonical),
   });
 };
 

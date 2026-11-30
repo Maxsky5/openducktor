@@ -80,7 +80,7 @@ export const createUsageIndexQueue = ({
     if (catchUp !== null) catchUp = nextCatchUpFor(catchUp);
     let newlyRetiredActive = false;
     for (const entry of pendingReads) {
-      if (!entry.retired && !matchesRuntimeSet(next, entry.input)) {
+      if (!entry.retired) {
         entry.retired = true;
         if (entry === activeRead) newlyRetiredActive = true;
       }
@@ -135,27 +135,33 @@ export const createUsageIndexQueue = ({
     const { requestId, input } = entry;
     const isCancelled = () => cancelled.has(requestId);
     const isRetired = () => entry.retired;
-    if (isCancelled() || isRetired()) {
+    if (isRetired()) {
+      reply({ kind: "retired", requestId });
+      catchUp = null;
+      return;
+    }
+    if (isCancelled()) {
       reply({ kind: "cancelled", requestId });
-      if (isRetired()) catchUp = null;
       return;
     }
     const exit = await Effect.runPromiseExit(
       Effect.gen(function* () {
         const first = yield* index.isFirstRead();
-        if (isRetired()) return null;
+        if (isRetired()) return { kind: "retired" as const };
         // A first read can take a minute. Clients show it at once, before the rates and the
         // history search.
         if (first) reply({ kind: "progress", requestId, progress: usagePreparingProgress() });
         const pricing = yield* rates.current();
-        if (isRetired()) return null;
+        if (isRetired()) return { kind: "retired" as const };
         return yield* index.read({
           input,
           pricing,
           first,
           isCancelled,
           isRetired,
-          onProgress: (progress) => reply({ kind: "progress", requestId, progress }),
+          onProgress: (progress) => {
+            if (!isRetired()) reply({ kind: "progress", requestId, progress });
+          },
         });
       }),
     );
@@ -165,12 +171,16 @@ export const createUsageIndexQueue = ({
       return;
     }
     // A canceled or retired read commits what it finished, and never answers with a stale report.
-    if (isCancelled() || isRetired() || exit.value === null) {
-      reply({ kind: "cancelled", requestId });
-      if (isRetired()) catchUp = null;
+    if (isRetired() || exit.value.kind === "retired") {
+      reply({ kind: "retired", requestId });
+      catchUp = null;
       return;
     }
-    reply({ kind: "result", requestId, result: exit.value });
+    if (isCancelled()) {
+      reply({ kind: "cancelled", requestId });
+      return;
+    }
+    reply({ kind: "result", requestId, result: exit.value.figures });
     catchUp = nextCatchUpFor(input);
   };
 
@@ -180,7 +190,7 @@ export const createUsageIndexQueue = ({
         authoritativeEnabledRuntimes = [...input.enabledRuntimes];
       }
       if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input)) {
-        reply({ kind: "cancelled", requestId });
+        reply({ kind: "retired", requestId });
         settle();
         return;
       }

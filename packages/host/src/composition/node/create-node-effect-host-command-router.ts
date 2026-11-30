@@ -1,5 +1,7 @@
+import { configuredEnabledRuntimeKinds } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createGeneratedImageWorkers } from "../../adapters/attachments/generated-image-worker-client";
+import { withGlobalConfigCommit } from "../../adapters/config/config-commit";
 import { toHostOperationError } from "../../effect/host-errors";
 import { assembleNodeEffectHostCommandRouter } from "./create-node-host-command-router";
 import { createNodeGitProviderComposition } from "./git-provider-composition";
@@ -17,11 +19,19 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
           const ports = yield* createNodeHostDefaultPorts(input, imageWorkers).pipe(
             Effect.mapError((cause) => toHostOperationError(cause, "host.create-router")),
           );
-          const defaultPorts = yield* createNodeSharedStorage(
+          const sharedPorts = yield* createNodeSharedStorage(
             ports,
             input.taskWorkflows ?? createTaskWorkflowVersionCache(),
             input.onHostDatabaseImport,
           );
+          const defaultPorts = {
+            ...sharedPorts,
+            settingsConfig: withGlobalConfigCommit(sharedPorts.settingsConfig, (config) =>
+              sharedPorts.usageIndex.setEnabledRuntimes(
+                configuredEnabledRuntimeKinds(config.agentRuntimes),
+              ),
+            ),
+          };
           return yield* Effect.gen(function* () {
             const { configDir, git, startupEnv, systemCommands, toolDiscovery } = defaultPorts;
             const gitProviders = yield* createNodeGitProviderComposition({

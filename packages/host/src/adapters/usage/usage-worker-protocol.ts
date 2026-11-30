@@ -23,6 +23,7 @@ export type UsageIndexRequest =
 export type UsageIndexReply =
   | { kind: "result"; requestId: number; result: UsageIndexFigures }
   | { kind: "cancelled"; requestId: number }
+  | { kind: "retired"; requestId: number }
   | { kind: "error"; requestId: number; message: string }
   | { kind: "progress"; requestId: number; progress: UsageIndexProgress }
   /** No read waits and no background work runs, so the threads can stop. */

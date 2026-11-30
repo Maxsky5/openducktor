@@ -21,10 +21,7 @@ import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-cor
 import { invalidateGitlabQueries } from "@openducktor/frontend-core/queries/gitlab";
 import { runtimeQueryKeys } from "@openducktor/frontend-core/queries/runtime";
 import { getProductionTaskViewSync } from "@openducktor/frontend-core/queries/task-view-sync";
-import {
-  clearPendingUsageRefresh,
-  pruneUsageReportsForRuntimes,
-} from "@openducktor/frontend-core/queries/usage";
+import { pruneUsageReportsForRuntimes } from "@openducktor/frontend-core/queries/usage";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import {
   loadRepoConfigFromQuery,
@@ -106,7 +103,6 @@ export function useRepoSettingsOperations({
         void queryClient.invalidateQueries({ queryKey: runtimeQueryKeys.definitions() });
       }
       if (changes.usageRuntimesChanged) {
-        clearPendingUsageRefresh(queryClient);
         pruneUsageReportsForRuntimes(
           queryClient,
           configuredEnabledRuntimeKinds(normalizedSnapshot.agentRuntimes),

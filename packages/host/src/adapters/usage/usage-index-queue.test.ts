@@ -85,7 +85,7 @@ const harness = ({
             ? Effect.fail(
                 new HostOperationError({ operation: "usage.index.update", message: "Disk full." }),
               )
-            : Effect.succeed(FIGURES);
+            : Effect.succeed({ kind: "figures" as const, figures: FIGURES });
         }),
       catchUp: ({ input: read }) =>
         Effect.sync(() => {
@@ -217,7 +217,7 @@ describe("createUsageIndexQueue", () => {
         read: ({ input: read }) =>
           Effect.sync(() => {
             events.push(`read:${read.runtimes.join("+")}`);
-            return FIGURES;
+            return { kind: "figures" as const, figures: FIGURES };
           }),
         catchUp: ({ input: read }) =>
           Effect.sync(() => {
@@ -250,7 +250,7 @@ describe("createUsageIndexQueue", () => {
     const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
     const { queue, calls, idle } = harness({
       indexOverrides: {
-        read: () => Effect.succeed(FIGURES),
+        read: () => Effect.succeed({ kind: "figures" as const, figures: FIGURES }),
         catchUp: ({ input: read }) =>
           Effect.suspend(() => {
             catchUpRuntimes.push([...read.enabledRuntimes]);
@@ -288,7 +288,7 @@ describe("createUsageIndexQueue", () => {
         read: () =>
           Effect.sync(() => {
             readCalls.push("read");
-            return FIGURES;
+            return { kind: "figures" as const, figures: FIGURES };
           }),
         catchUp: () => Effect.void,
       },
@@ -308,7 +308,7 @@ describe("createUsageIndexQueue", () => {
 
     expect([...readCalls, ...calls]).toEqual(["stop"]);
     expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-      { kind: "cancelled", requestId: 1 },
+      { kind: "retired", requestId: 1 },
       { kind: "idle" },
     ]);
   });
@@ -320,12 +320,23 @@ describe("createUsageIndexQueue", () => {
     const { queue, calls, replies, idle } = harness({
       indexOverrides: {
         needsCatchUp: () => false,
-        read: ({ input: read, isRetired }) =>
+        read: ({ input: read, isRetired, onProgress }) =>
           Effect.suspend(() => {
             readCalls.push(`read:${read.runtimes.join("+")}`);
             readStarted.resolve();
             return Effect.promise(() => readGate.promise).pipe(
-              Effect.map(() => (isRetired?.() ? null : FIGURES)),
+              Effect.map(() => {
+                onProgress({
+                  phase: "summarizing",
+                  first: false,
+                  summarized: 1,
+                  startedAt: "",
+                  runtimes: [],
+                });
+                return isRetired?.()
+                  ? { kind: "retired" as const }
+                  : { kind: "figures" as const, figures: FIGURES };
+              }),
             );
           }),
         catchUp: () => Effect.void,
@@ -347,9 +358,9 @@ describe("createUsageIndexQueue", () => {
     await done;
 
     expect([...readCalls, ...calls]).toEqual(["read:claude+codex", "stop"]);
-    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-      { kind: "cancelled", requestId: 1 },
-      { kind: "cancelled", requestId: 2 },
+    expect(replies).toEqual([
+      { kind: "retired", requestId: 1 },
+      { kind: "retired", requestId: 2 },
       { kind: "idle" },
     ]);
   });
@@ -363,8 +374,8 @@ describe("createUsageIndexQueue", () => {
 
     expect(calls).toEqual([]);
     expect(replies.filter((reply) => reply.kind !== "idle")).toEqual([
-      { kind: "cancelled", requestId: 1 },
-      { kind: "cancelled", requestId: 2 },
+      { kind: "retired", requestId: 1 },
+      { kind: "retired", requestId: 2 },
     ]);
   });
 
@@ -385,11 +396,13 @@ describe("createUsageIndexQueue", () => {
                 Effect.map(() => {
                   const retired = isRetired?.() ?? false;
                   retiredAtFinish.push(retired);
-                  return retired ? null : FIGURES;
+                  return retired
+                    ? { kind: "retired" as const }
+                    : { kind: "figures" as const, figures: FIGURES };
                 }),
               );
             }
-            return Effect.succeed(FIGURES);
+            return Effect.succeed({ kind: "figures" as const, figures: FIGURES });
           }),
         catchUp: () => Effect.void,
       },
@@ -408,7 +421,7 @@ describe("createUsageIndexQueue", () => {
     expect(calls).toEqual(["stop"]);
     expect(retiredAtFinish).toEqual([true]);
     expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-      { kind: "cancelled", requestId: 1 },
+      { kind: "retired", requestId: 1 },
       { kind: "idle" },
     ]);
 
