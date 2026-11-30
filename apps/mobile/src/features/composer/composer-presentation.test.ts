@@ -61,108 +61,111 @@ describe("sendButtonState", () => {
 });
 
 describe("sendDeliveryMenu", () => {
+  const openModes = {
+    default: { disabled: false, blockedReason: null },
+    steer: { disabled: false, blockedReason: null },
+  };
   const working = {
     turnActive: true,
-    foregroundTurnActive: true,
     handoffSelected: false,
     primaryMode: "default" as const,
-    primarySendDisabled: false,
     gateOpen: true,
-    settingsReady: true,
-    sendInputBlocked: false,
-    defaultSendDisabled: false,
-    steerBlockedReason: null,
+    deliveryModes: openModes,
   };
 
-  test("omits the menu while idle or during a runtime handoff", () => {
-    expect(sendDeliveryMenu({ ...working, turnActive: false })).toBeNull();
-    expect(sendDeliveryMenu({ ...working, handoffSelected: true })).toBeNull();
+  test("disables opening the menu while idle or during a runtime handoff while keeping items populated", () => {
+    for (const overrides of [{ turnActive: false }, { handoffSelected: true }]) {
+      const menu = sendDeliveryMenu({ ...working, ...overrides, baseHint: "Waiting" });
+      expect(menu.enabled).toBe(false);
+      expect(menu.openOnTap).toBe(false);
+      expect(menu.alternateAction).toBeNull();
+      expect(menu.hint).toBe("Waiting");
+      expect(menu.items.map((item) => item.id)).toEqual(["default", "steer"]);
+    }
   });
 
   test("lists the primary mode first and keeps tap on primary when both modes are open", () => {
     const queueFirst = sendDeliveryMenu(working);
-    expect(queueFirst?.items.map((item) => item.id)).toEqual(["default", "steer"]);
-    expect(queueFirst?.openOnTap).toBe(false);
-    expect(queueFirst?.alternateAction?.id).toBe("steer");
-    expect(queueFirst?.hint).toBe("Hold for send options.");
+    expect(queueFirst.enabled).toBe(true);
+    expect(queueFirst.items.map((item) => item.id)).toEqual(["default", "steer"]);
+    expect(queueFirst.openOnTap).toBe(false);
+    expect(queueFirst.alternateAction?.id).toBe("steer");
+    expect(queueFirst.hint).toBe("Hold for send options.");
 
     const steerFirst = sendDeliveryMenu({ ...working, primaryMode: "steer" });
-    expect(steerFirst?.items.map((item) => item.id)).toEqual(["steer", "default"]);
-    expect(steerFirst?.openOnTap).toBe(false);
-    expect(steerFirst?.alternateAction?.id).toBe("default");
-    expect(steerFirst?.hint).toBe("Hold for send options.");
+    expect(steerFirst.enabled).toBe(true);
+    expect(steerFirst.items.map((item) => item.id)).toEqual(["steer", "default"]);
+    expect(steerFirst.openOnTap).toBe(false);
+    expect(steerFirst.alternateAction?.id).toBe("default");
+    expect(steerFirst.hint).toBe("Hold for send options.");
   });
 
   test("opens the menu on tap so the user can queue when steer is default and blocked", () => {
     const menu = sendDeliveryMenu({
       ...working,
       primaryMode: "steer",
-      primarySendDisabled: true,
-      steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+      deliveryModes: {
+        default: { disabled: false, blockedReason: null },
+        steer: { disabled: true, blockedReason: "OpenCode 1.0.0 cannot steer running work." },
+      },
       baseHint: "OpenCode 1.0.0 cannot steer running work.",
     });
-    expect(menu?.openOnTap).toBe(true);
-    expect(menu?.items[0]).toMatchObject({
+    expect(menu.openOnTap).toBe(true);
+    expect(menu.items[0]).toMatchObject({
       id: "steer",
       disabled: true,
       detail: "OpenCode 1.0.0 cannot steer running work.",
     });
-    expect(menu?.items[1]).toMatchObject({ id: "default", disabled: false });
-    expect(menu?.alternateAction?.id).toBe("default");
-    expect(menu?.hint).toBe("OpenCode 1.0.0 cannot steer running work. Tap for send options.");
+    expect(menu.items[1]).toMatchObject({ id: "default", disabled: false });
+    expect(menu.alternateAction?.id).toBe("default");
+    expect(menu.hint).toBe("OpenCode 1.0.0 cannot steer running work. Tap for send options.");
   });
 
-  test("opens the menu on tap and explains why queue is blocked by next-turn attachments", () => {
+  test("opens the menu on tap and explains why queue is blocked", () => {
     const menu = sendDeliveryMenu({
       ...working,
       primaryMode: "default",
-      primarySendDisabled: true,
-      defaultSendDisabled: true,
-      queueBlockedReason: "The selected model does not accept PDF attachments.",
+      deliveryModes: {
+        default: {
+          disabled: true,
+          blockedReason: "The selected model does not accept PDF attachments.",
+        },
+        steer: { disabled: false, blockedReason: null },
+      },
     });
-    expect(menu?.openOnTap).toBe(true);
-    expect(menu?.items[0]).toMatchObject({
+    expect(menu.openOnTap).toBe(true);
+    expect(menu.items[0]).toMatchObject({
       id: "default",
       disabled: true,
       detail: "The selected model does not accept PDF attachments.",
     });
-    expect(menu?.items[1]).toMatchObject({ id: "steer", disabled: false });
-    expect(menu?.alternateAction?.id).toBe("steer");
-    expect(menu?.hint).toBe("Tap for send options.");
+    expect(menu.items[1]).toMatchObject({ id: "steer", disabled: false });
+    expect(menu.alternateAction?.id).toBe("steer");
+    expect(menu.hint).toBe("Tap for send options.");
   });
 
-  test("disables both choices and omits the hold hint when input, settings, or host connection block send", () => {
+  test("disables both choices and omits the hold hint when both modes or the host gate are blocked", () => {
     for (const overrides of [
-      { sendInputBlocked: true, defaultSendDisabled: true },
-      { settingsReady: false },
+      {
+        deliveryModes: {
+          default: { disabled: true, blockedReason: null },
+          steer: { disabled: true, blockedReason: null },
+        },
+      },
       { gateOpen: false },
     ]) {
       const menu = sendDeliveryMenu({ ...working, ...overrides });
-      expect(menu?.items.every((item) => item.disabled)).toBe(true);
-      expect(menu?.openOnTap).toBe(false);
-      expect(menu?.alternateAction).toBeNull();
-      expect(menu?.hint).toBeNull();
+      expect(menu.items.every((item) => item.disabled)).toBe(true);
+      expect(menu.openOnTap).toBe(false);
+      expect(menu.alternateAction).toBeNull();
+      expect(menu.hint).toBeNull();
     }
     const disconnected = sendDeliveryMenu({
       ...working,
       gateOpen: false,
       baseHint: "Available when the host connection is live.",
     });
-    expect(disconnected?.hint).toBe("Available when the host connection is live.");
-  });
-
-  test("uses default send readiness for steer between goal turns when no foreground turn runs", () => {
-    const menu = sendDeliveryMenu({
-      ...working,
-      foregroundTurnActive: false,
-      steerBlockedReason: "Not applicable between turns",
-      defaultSendDisabled: false,
-    });
-    expect(menu?.items[1]).toMatchObject({
-      id: "steer",
-      disabled: false,
-      detail: "Send into the running turn",
-    });
+    expect(disconnected.hint).toBe("Available when the host connection is live.");
   });
 });
 

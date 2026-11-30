@@ -282,4 +282,81 @@ describe("useComposerPolicy", () => {
     expect(idleSteer.sendDisabled).toBe(true);
     expect(idleSteer.sendBlockedReason).toBe("Fast mode requires an active plan.");
   });
+
+  test("reports per-mode delivery readiness and blocked reasons for queue and steer", async () => {
+    const blockedSteer = await resolve({
+      primaryMode: "steer",
+      model: model({
+        isSessionWorking: true,
+        foregroundTurnActive: true,
+        steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+      }),
+    });
+    expect(blockedSteer.deliveryModes.steer).toEqual({
+      disabled: true,
+      blockedReason: "OpenCode 1.0.0 cannot steer running work.",
+    });
+    expect(blockedSteer.deliveryModes.default).toEqual({
+      disabled: false,
+      blockedReason: null,
+    });
+
+    const codex = {
+      id: "openai/gpt-5",
+      providerId: "openai",
+      providerName: "OpenAI",
+      modelId: "gpt-5",
+      modelName: "GPT-5",
+      variants: [],
+      attachmentSupport: { image: true, audio: false, video: false, pdf: false },
+    };
+    const claude = {
+      id: "anthropic/claude-sonnet-4",
+      providerId: "anthropic",
+      providerName: "Anthropic",
+      modelId: "claude-sonnet-4",
+      modelName: "Claude Sonnet 4",
+      variants: [],
+      attachmentSupport: { image: true, audio: false, video: false, pdf: true },
+    };
+    const pdf = {
+      id: "att-pdf",
+      name: "spec.pdf",
+      kind: "pdf" as const,
+      mime: "application/pdf",
+      path: "/tmp/spec.pdf",
+    };
+    const queueBlocked = await resolve({
+      primaryMode: "default",
+      draft: { segments: [], attachments: [pdf] },
+      model: model({
+        isSessionWorking: true,
+        foregroundTurnActive: true,
+        selectedModelDescriptor: codex,
+        runningTurnModel: claude,
+      }),
+    });
+    expect(queueBlocked.deliveryModes.default.disabled).toBe(true);
+    expect(queueBlocked.deliveryModes.default.blockedReason).toContain(
+      "does not support pdf attachments",
+    );
+    expect(queueBlocked.deliveryModes.steer).toEqual({
+      disabled: false,
+      blockedReason: null,
+    });
+
+    const betweenGoalTurns = await resolve({
+      primaryMode: "default",
+      model: model({
+        isSessionWorking: true,
+        foregroundTurnActive: false,
+        steerBlockedReason: "Not applicable without foreground turn",
+        goalRow: { status: "active" },
+      }),
+    });
+    expect(betweenGoalTurns.deliveryModes.steer).toEqual({
+      disabled: false,
+      blockedReason: null,
+    });
+  });
 });

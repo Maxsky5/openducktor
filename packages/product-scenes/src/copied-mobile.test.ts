@@ -98,16 +98,11 @@ const { needsYouBadgeText } = await importProduct<{ needsYouBadgeText: (count: n
 const { sendDeliveryMenu } = await importProduct<{
   sendDeliveryMenu: (input: {
     turnActive: boolean;
-    foregroundTurnActive: boolean;
     handoffSelected: boolean;
     primaryMode: "default" | "steer";
-    primarySendDisabled: boolean;
     gateOpen: boolean;
-    settingsReady: boolean;
-    sendInputBlocked: boolean;
-    defaultSendDisabled: boolean;
-    steerBlockedReason: string | null;
-  }) => { items: readonly { id: string; title: string; icon: string }[] } | null;
+    deliveryModes: Record<"default" | "steer", { disabled: boolean; blockedReason: string | null }>;
+  }) => { items: readonly { id: string; title: string; icon: string }[] };
 }>("apps/mobile/src/features/composer/composer-presentation.ts");
 // SAFETY: app.config.ts exports the Expo config of the app as its default export.
 const { default: appConfig } = await importProduct<{
@@ -244,22 +239,20 @@ describe("the mobile app copied in the replicas", () => {
   test("the steer scene shows the send menu choices and icons of the app", () => {
     const menu = sendDeliveryMenu({
       turnActive: true,
-      foregroundTurnActive: true,
       handoffSelected: false,
       primaryMode: "default",
-      primarySendDisabled: false,
       gateOpen: true,
-      settingsReady: true,
-      sendInputBlocked: false,
-      defaultSendDisabled: false,
-      steerBlockedReason: null,
+      deliveryModes: {
+        default: { disabled: false, blockedReason: null },
+        steer: { disabled: false, blockedReason: null },
+      },
     });
-    expect(menu?.items.map(({ id, title }) => ({ id, title }))).toEqual(
+    expect(menu.items.map(({ id, title }) => ({ id, title }))).toEqual(
       SEND_ACTIONS.map(({ id, title }) => ({ id, title })),
     );
     for (const [index, action] of SEND_ACTIONS.entries()) {
       expect(exportNames(action.icon)).toContain(
-        componentName(ICONS[menu?.items[index]?.icon ?? ""]),
+        componentName(ICONS[menu.items[index]?.icon ?? ""]),
       );
     }
   });

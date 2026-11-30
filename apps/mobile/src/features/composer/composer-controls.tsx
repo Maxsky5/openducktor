@@ -161,7 +161,7 @@ export const SendButton = memo(function SendButton({
   pendingLabel: string | null;
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
-  onPress?: (() => void) | undefined;
+  onPress: () => void;
 }): ReactElement {
   const theme = useAppTheme();
   return (

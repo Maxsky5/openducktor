@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,6 +20,7 @@ import {
   View,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, {
   interpolate,
   type SharedValue,
@@ -79,24 +81,50 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const [placement, setPlacement] = useState<OpenPlacement | null>(null);
   const progress = useSharedValue(0);
   const afterClose = useRef<(() => void) | null>(null);
+  const openTokenRef = useRef(0);
   const screen = useWindowDimensions();
   // The card size and the window are read when the card opens, so `show` keeps its identity.
   const latest = useRef({ cardSize, screen });
+  useEffect(
+    () => () => {
+      openTokenRef.current += 1;
+    },
+    [],
+  );
+  const measureAndOpen = useCallback(
+    (token: number) => {
+      if (openTokenRef.current !== token) return;
+      trigger.current?.measureInWindow((x, y, triggerWidth, height) => {
+        if (openTokenRef.current !== token) return;
+        const { cardSize: sizeOf, screen } = latest.current;
+        const size = sizeOf(screen, insets);
+        setPlacement({
+          ...placePopover({ x, y, width: triggerWidth, height }, size, screen, insets),
+          width: size.width,
+        });
+        progress.set(0);
+        progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
+      });
+    },
+    [insets, progress],
+  );
   const show = useCallback(() => {
+    const token = openTokenRef.current + 1;
+    openTokenRef.current = token;
+    if (KeyboardController.isVisible()) {
+      // Wait for the keyboard to finish hiding and one frame for `KeyboardInsetView` to settle so
+      // the popover measures and anchors to the trigger's resting position.
+      void KeyboardController.dismiss().then(() => {
+        if (openTokenRef.current !== token) return;
+        requestAnimationFrame(() => measureAndOpen(token));
+      });
+      return;
+    }
     // Blur any focused text field before opening the modal window so Android does not reopen the
     // keyboard over the screen when the menu closes.
     blurFocusedField();
-    trigger.current?.measureInWindow((x, y, triggerWidth, height) => {
-      const { cardSize: sizeOf, screen } = latest.current;
-      const size = sizeOf(screen, insets);
-      setPlacement({
-        ...placePopover({ x, y, width: triggerWidth, height }, size, screen, insets),
-        width: size.width,
-      });
-      progress.set(0);
-      progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
-    });
-  }, [insets, progress]);
+    measureAndOpen(token);
+  }, [measureAndOpen]);
   const dismissed = useCallback(() => {
     const after = afterClose.current;
     afterClose.current = null;
@@ -105,6 +133,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const hide = useCallback(() => setPlacement(null), []);
   const close = useCallback(
     (after?: () => void) => {
+      openTokenRef.current += 1;
       if (after && Platform.OS === "ios") {
         // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
         // during the fade keeps the chosen action.

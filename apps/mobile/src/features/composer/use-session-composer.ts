@@ -278,6 +278,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     readOnlyReason: archived ? "This session is archived. Restore it to send messages." : null,
     waitingInputPlaceholder: composerFacts.waitingInputPlaceholder,
     messageQueue: delivery.messageQueue,
+    goalRow,
   };
   const policy = useComposerPolicy({
     model: policyModel,
@@ -322,7 +323,6 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,
-    settingsReady,
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,

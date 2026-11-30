@@ -4,6 +4,7 @@ import {
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
+import type { ComposerDeliveryModeState } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import {
   type ModelSpeedTone,
   resolveModelTriggerSummary,
@@ -65,13 +66,15 @@ export type SendDeliveryOption = {
  * the open mode when the primary mode is blocked.
  */
 export type SendDeliveryMenu = {
+  /** True while the Send menu can open (ongoing work without a pending runtime handoff). */
+  enabled: boolean;
   /** Primary mode first, then the alternate mode. Directly assignable to `ActionMenu` items. */
   items: readonly [SendDeliveryOption, SendDeliveryOption];
   /** True when primary send is blocked while the alternate mode is open, so a tap opens the menu. */
   openOnTap: boolean;
-  /** The alternate option when it can send now, for screen-reader custom actions. */
+  /** The alternate option when the menu is enabled and it can send now, for screen-reader actions. */
   alternateAction: SendDeliveryOption | null;
-  /** Screen-reader hint for Send, omitting gesture instructions while Send is disabled. */
+  /** Screen-reader hint for Send, omitting gesture instructions while Send is disabled or idle. */
   hint: string | null;
 };
 
@@ -95,69 +98,59 @@ const deliveryMenuHint = ({
 
 export const sendDeliveryMenu = ({
   turnActive,
-  foregroundTurnActive,
   handoffSelected,
   primaryMode,
-  primarySendDisabled,
   gateOpen,
-  settingsReady,
-  sendInputBlocked,
-  defaultSendDisabled,
-  queueBlockedReason = null,
-  steerBlockedReason,
+  deliveryModes,
   baseHint = null,
 }: {
   /** True while the session has ongoing work (foreground turn or active goal). */
   turnActive: boolean;
-  /** True while a foreground turn runs. Steering checks apply only to a foreground turn. */
-  foregroundTurnActive: boolean;
   /** True when sending hands off to another runtime; handoff always starts a new turn. */
   handoffSelected: boolean;
   primaryMode: AgentMessageSubmitMode;
-  primarySendDisabled: boolean;
   gateOpen: boolean;
-  settingsReady: boolean;
-  /** Includes empty draft, submitting, disabled input, and slash/pending conflicts. */
-  sendInputBlocked: boolean;
-  /** Includes `sendInputBlocked` plus selected-model attachment/speed blocks. */
-  defaultSendDisabled: boolean;
-  /** Why queueing for the next turn is blocked (such as an unsupported attachment), or null. */
-  queueBlockedReason?: string | null | undefined;
-  /** Draft-aware reason why steering the running turn is blocked, or null when allowed. */
-  steerBlockedReason: string | null;
+  /** Per-mode send readiness from `useComposerPolicy`. */
+  deliveryModes: Record<AgentMessageSubmitMode, ComposerDeliveryModeState>;
   /** Existing Send accessibility hint (such as why send is blocked), or null. */
   baseHint?: string | null | undefined;
-}): SendDeliveryMenu | null => {
-  if (!turnActive || handoffSelected) return null;
-  const baseBlocked = !gateOpen || !settingsReady;
-  const queueDisabled = baseBlocked || defaultSendDisabled;
-  const effectiveSteerBlockedReason = foregroundTurnActive ? steerBlockedReason : null;
-  const steerDisabled =
-    baseBlocked ||
-    (foregroundTurnActive
-      ? sendInputBlocked || effectiveSteerBlockedReason !== null
-      : defaultSendDisabled);
+}): SendDeliveryMenu => {
+  const enabled = turnActive && !handoffSelected;
+  const queueDisabled = !gateOpen || deliveryModes.default.disabled;
+  const steerDisabled = !gateOpen || deliveryModes.steer.disabled;
 
   const queueOption: SendDeliveryOption = {
     id: "default",
     title: "Queue message",
-    detail: (queueDisabled ? queueBlockedReason : null) ?? "Send when this turn ends",
+    detail:
+      (queueDisabled ? deliveryModes.default.blockedReason : null) ?? "Send when this turn ends",
     icon: "list-plus",
     disabled: queueDisabled,
   };
   const steerOption: SendDeliveryOption = {
     id: "steer",
     title: "Steer message",
-    detail: effectiveSteerBlockedReason ?? "Send into the running turn",
+    detail:
+      (steerDisabled ? deliveryModes.steer.blockedReason : null) ?? "Send into the running turn",
     icon: "zap",
     disabled: steerDisabled,
   };
   const items: readonly [SendDeliveryOption, SendDeliveryOption] =
     primaryMode === "steer" ? [steerOption, queueOption] : [queueOption, steerOption];
-  const primaryBlocked = primarySendDisabled || items[0].disabled;
+  if (!enabled) {
+    return {
+      enabled: false,
+      items,
+      openOnTap: false,
+      alternateAction: null,
+      hint: baseHint,
+    };
+  }
+  const primaryBlocked = items[0].disabled;
   const secondaryOption = items[1];
   const openOnTap = primaryBlocked && !secondaryOption.disabled;
   return {
+    enabled: true,
     items,
     openOnTap,
     alternateAction: secondaryOption.disabled ? null : secondaryOption,

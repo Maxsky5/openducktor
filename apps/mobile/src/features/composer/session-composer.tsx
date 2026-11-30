@@ -1,16 +1,12 @@
 import { type AgentMessageSubmitMode, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import {
-  draftSteerBlockedReason,
-  hasForegroundTurn,
-  type QueuedMessageSteerContext,
-} from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
+import type { QueuedMessageSteerContext } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import type {
   AgentSessionContextUsage,
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useRouter } from "expo-router";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useMemo, useRef } from "react";
 import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
@@ -19,7 +15,7 @@ import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { runtimeAccentColor } from "@/theme/runtime-accent";
 import { touchSlop } from "@/theme/tokens";
-import { ActionMenu } from "@/ui/action-menu";
+import { ActionMenu, type ActionMenuHandle } from "@/ui/action-menu";
 import { BorderRay } from "@/ui/border-ray";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
@@ -40,7 +36,6 @@ import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
   composerCardState,
   composerModelText,
-  type SendButtonState,
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
@@ -380,7 +375,7 @@ function ComposerControls({
   onSend: (mode: AgentMessageSubmitMode) => void;
 }): ReactElement {
   const router = useRouter();
-  const { target, policy, draft } = composer;
+  const { target } = composer;
   const sessionContextUsage = useSessionSelector(target.identity, selectContextUsage, Object.is);
   const contextUsage = useContextUsage({
     contextUsage: sessionContextUsage,
@@ -401,15 +396,6 @@ function ComposerControls({
       }),
     );
   }, [router, target]);
-  const pendingComments = composer.reviewComments.pendingSendItems;
-  const pendingCount = pendingComments?.count ?? 0;
-  const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
-  const hasContent = draftHasContent || pendingCount > 0;
-  const sendState = sendButtonState({
-    hasContent,
-    sendDisabled: policy.sendDisabled,
-    busy: policy.isSubmitting,
-  });
   return (
     <ComposerControlsBar
       compact={compact}
@@ -442,13 +428,7 @@ function ComposerControls({
               onStop={stop.stop}
             />
           ) : null}
-          <ComposerSendButton
-            composer={composer}
-            sendState={sendState}
-            pendingCount={pendingCount}
-            pendingLabel={pendingComments?.accessibleLabel ?? null}
-            onSend={onSend}
-          />
+          <ComposerSendButton composer={composer} onSend={onSend} />
         </>
       }
     />
@@ -458,84 +438,40 @@ function ComposerControls({
 /**
  * Send button that stays fixed in the composer bar. While a turn runs, holding Send opens a menu
  * with both Queue and Steer; when the primary mode is blocked and the alternate mode is open,
- * tapping Send opens that menu directly.
+ * tapping Send opens that menu directly. Keeping one `ActionMenu` wrapper mounted preserves the
+ * native button and any open menu across turn boundaries.
  */
 function ComposerSendButton({
   composer,
-  sendState,
-  pendingCount,
-  pendingLabel,
   onSend,
 }: {
   composer: SessionComposerModel;
-  sendState: SendButtonState;
-  pendingCount: number;
-  pendingLabel: string | null;
   onSend: (mode: AgentMessageSubmitMode) => void;
 }): ReactElement {
-  const { draft, policy, primaryMode, turnActive, foregroundTurnActive, delivery } = composer;
-  const handoffSelected = delivery.handoff?.selection !== undefined;
-  const foregroundActive = hasForegroundTurn({
-    foregroundTurnActive,
-    isSessionWorking: composer.isWorking,
+  const menuRef = useRef<ActionMenuHandle>(null);
+  const { draft, policy, primaryMode, turnActive, delivery } = composer;
+  const pendingComments = composer.reviewComments.pendingSendItems;
+  const pendingCount = pendingComments?.count ?? 0;
+  const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
+  const hasContent = draftHasContent || pendingCount > 0;
+  const sendState = sendButtonState({
+    hasContent,
+    sendDisabled: policy.sendDisabled,
+    busy: policy.isSubmitting,
   });
-  const runtimeSteerBlockedReason = delivery.steerBlockedReason;
-  const runningTurnModel = delivery.runningTurnModel;
-  const steerBlockedReason = useMemo(() => {
-    if (!turnActive || !foregroundActive || handoffSelected) return null;
-    if (runtimeSteerBlockedReason !== null) return runtimeSteerBlockedReason;
-    if (primaryMode === "steer" && composer.settingsReady) return policy.sendBlockedReason;
-    return draftSteerBlockedReason(draft, {
-      steerBlockedReason: null,
-      runningTurnModel,
-    });
-  }, [
-    composer.settingsReady,
-    draft,
-    foregroundActive,
-    handoffSelected,
-    policy.sendBlockedReason,
-    primaryMode,
-    runningTurnModel,
-    runtimeSteerBlockedReason,
-    turnActive,
-  ]);
-  const queueBlockedReason =
-    turnActive && !handoffSelected && policy.defaultSendDisabled
-      ? (Object.values(policy.defaultAttachmentErrors)[0] ?? null)
-      : null;
   const baseHint =
     policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
   const deliveryMenu = sendDeliveryMenu({
     turnActive,
-    foregroundTurnActive: foregroundActive,
-    handoffSelected,
+    handoffSelected: delivery.handoff?.selection !== undefined,
     primaryMode,
-    primarySendDisabled: policy.sendDisabled,
     gateOpen: composer.gateOpen,
-    settingsReady: composer.settingsReady,
-    sendInputBlocked: policy.sendInputBlocked,
-    defaultSendDisabled: policy.defaultSendDisabled,
-    queueBlockedReason,
-    steerBlockedReason,
+    deliveryModes: policy.deliveryModes,
     baseHint,
   });
-  const primaryLabel = sendLabelFor(primaryMode, turnActive || composer.isWorking);
+  const primaryLabel = sendLabelFor(primaryMode, turnActive);
   const sendPrimary = useCallback(() => onSend(primaryMode), [onSend, primaryMode]);
-
-  if (!deliveryMenu) {
-    return (
-      <SendButton
-        enabled={sendState === "ready"}
-        busy={sendState === "busy"}
-        label={primaryLabel}
-        hint={baseHint}
-        pendingCount={pendingCount}
-        pendingLabel={pendingLabel}
-        onPress={sendPrimary}
-      />
-    );
-  }
+  const openMenu = useCallback(() => menuRef.current?.show(), []);
 
   const alternateAction = deliveryMenu.alternateAction;
   const accessibilityActions = alternateAction
@@ -551,11 +487,11 @@ function ComposerSendButton({
     <ActionMenu
       title="Send message"
       items={deliveryMenu.items}
-      openOnLongPress={!deliveryMenu.openOnTap}
+      disabled={!deliveryMenu.enabled}
+      openOnLongPress
       runImmediately
-      onSelect={(id) => {
-        if (id === "default" || id === "steer") onSend(id);
-      }}
+      menuRef={menuRef}
+      onSelect={onSend}
     >
       <SendButton
         enabled={sendState === "ready" || deliveryMenu.openOnTap}
@@ -563,10 +499,10 @@ function ComposerSendButton({
         label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
         hint={deliveryMenu.hint}
         pendingCount={pendingCount}
-        pendingLabel={pendingLabel}
+        pendingLabel={pendingComments?.accessibleLabel ?? null}
         accessibilityActions={accessibilityActions}
         onAccessibilityAction={handleAccessibilityAction}
-        onPress={deliveryMenu.openOnTap ? undefined : sendPrimary}
+        onPress={deliveryMenu.openOnTap ? openMenu : sendPrimary}
       />
     </ActionMenu>
   );
