@@ -13,6 +13,7 @@ import {
   type AgentChatComposerDraft,
   createSlashCommandSegment,
   createTextSegment,
+  draftToUserMessageParts,
 } from "../../drafts/agent-chat-composer-draft";
 import { MISSING_RUNTIME_REASON } from "../send/agent-message-send-policy";
 
@@ -51,8 +52,11 @@ export const promoteTypedGoalCommand = (draft: AgentChatComposerDraft): AgentCha
   };
 };
 
-/** Tells if a draft is a `/goal` command, picked in the menu or typed. */
-export const draftIsGoalCommand = (draft: AgentChatComposerDraft): boolean => {
-  const [first] = promoteTypedGoalCommand(draft).segments;
-  return first?.kind === "slash_command" && isGoalSlashCommand(first.command);
-};
+/**
+ * Tells if a draft is a `/goal` command, picked in the menu or typed. The menu puts the command
+ * after an empty text, so the check reads the message parts.
+ */
+export const draftIsGoalCommand = (draft: AgentChatComposerDraft): boolean =>
+  draftToUserMessageParts({ ...promoteTypedGoalCommand(draft), attachments: [] }).some(
+    (part) => part.kind === "slash_command" && isGoalSlashCommand(part.command),
+  );

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
 import type { StartupAttempt, StartupAttemptStatus } from "./startup-attempt-store";
 import {
   canOpenStartupSession,
@@ -134,6 +135,18 @@ test("stops showing the first message once the runtime accepted a /goal", () => 
     composer("/goal Ship it"),
   );
   expect(pendingFirstMessageOf(attempt("/goal Ship it", "accepted"))).toBeNull();
+  // The menu splits the text around the command, so a picked `/goal` follows an empty text.
+  const picked: StartupAttempt = {
+    ...attempt("", "accepted"),
+    submittedComposer: {
+      segments: [
+        { id: "t0", kind: "text", text: "" },
+        { id: "g1", kind: "slash_command", command: { ...GOAL_SLASH_COMMAND, hints: [] } },
+        { id: "t1", kind: "text", text: " Ship it" },
+      ],
+    },
+  };
+  expect(pendingFirstMessageOf(picked)).toBeNull();
   // A message stays until the runtime reports it in the transcript.
   expect(pendingFirstMessageOf(attempt("Ship it", "accepted"))).toEqual(composer("Ship it"));
 });
