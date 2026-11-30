@@ -22,10 +22,12 @@ const building = new Set<Schema>();
 
 /**
  * True when the issue comes from a value that this client does not know: an enum value, a literal,
- * or a union variant of a newer host. A missing value is not such a value.
+ * a template literal, or a union variant of a newer host. A missing value is not such a value.
  */
 const isUnknownValue = (issue: z.core.$ZodIssue): boolean => {
   if (issue.code === "invalid_value") return issue.input !== undefined;
+  if (issue.code === "invalid_format")
+    return issue.format === "template_literal" && issue.input !== undefined;
   if (issue.code !== "invalid_union") return false;
   // A discriminated union reports an unknown discriminator with no branch errors.
   if (issue.errors.length === 0)

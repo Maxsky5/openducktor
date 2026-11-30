@@ -105,6 +105,12 @@ test("reports newer data when the items that stay break the list checks", () => 
   });
 });
 
+test("reports a newer value of a union with a template literal", () => {
+  const kind = z.union([z.enum(["task.done"]), z.templateLiteral(["workflow.", z.string()])]);
+  expect(readWire(kind, "agent.future").status).toBe("newer");
+  expect(readWire(kind, 5).status).toBe("invalid");
+});
+
 describe("readWire unions", () => {
   test("takes the branch that knows the fields, not an earlier branch that drops them", () => {
     const context = z.union([
