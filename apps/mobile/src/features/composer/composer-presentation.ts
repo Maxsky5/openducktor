@@ -15,20 +15,37 @@ import { resolveModelSelectionOptions } from "@openducktor/frontend-core/session
 export type ComposerFieldText = { placeholder: string; hint: string | null };
 
 /**
- * The field shows the placeholder of the composer policy, as the desktop composer: the trigger
- * keys, such as "@ for files; / for commands; $ for skills", or a state message, such as a pending
- * request. A screen reader reads the trigger keys as a sentence, and a state message as it is.
+ * The field shows compact trigger labels on mobile (such as "@ files · / commands · $ skills") so
+ * the placeholder stays on one row without shifting the composer height when typing begins, or a
+ * state message such as a pending request. A screen reader reads the full trigger hints as a
+ * sentence, and a state message as it is.
  */
 export const composerFieldText = ({
   placeholder,
   hints,
+  supportsFileSearch,
+  supportsSubagentReferences,
+  supportsSlashCommands,
+  supportsSkillReferences,
 }: {
   placeholder: string;
   /** The hints that the placeholder lists, or null when it tells the state of the session. */
   hints: readonly string[] | null;
+  supportsFileSearch?: boolean | undefined;
+  supportsSubagentReferences?: boolean | undefined;
+  supportsSlashCommands?: boolean | undefined;
+  supportsSkillReferences?: boolean | undefined;
 }): ComposerFieldText => {
   if (hints === null) return { placeholder, hint: placeholder };
-  return { placeholder, hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null };
+  const parts = [
+    supportsFileSearch ? "@ files" : supportsSubagentReferences ? "@ subagents" : null,
+    supportsSlashCommands ? "/ commands" : null,
+    supportsSkillReferences ? "$ skills" : null,
+  ].filter((part): part is string => part !== null);
+  return {
+    placeholder: parts.length > 0 ? parts.join(" · ") : placeholder,
+    hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null,
+  };
 };
 
 /**

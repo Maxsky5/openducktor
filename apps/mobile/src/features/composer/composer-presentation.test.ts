@@ -14,15 +14,33 @@ import {
 } from "./composer-presentation";
 
 describe("composerFieldText", () => {
-  test("shows the trigger keys of the policy and reads them to screen readers", () => {
+  test("shows compact one-row trigger labels and reads full hints to screen readers", () => {
     expect(
       composerFieldText({
         placeholder: "@ for files and subagents; / for commands; $ for skills",
         hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+        supportsFileSearch: true,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
       }),
     ).toEqual({
-      placeholder: "@ for files and subagents; / for commands; $ for skills",
+      placeholder: "@ files · / commands · $ skills",
       hint: "Type @ for files and subagents, / for commands, $ for skills.",
+    });
+
+    expect(
+      composerFieldText({
+        placeholder: "@ for subagents; / for commands",
+        hints: ["@ for subagents", "/ for commands"],
+        supportsFileSearch: false,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: false,
+      }),
+    ).toEqual({
+      placeholder: "@ subagents · / commands",
+      hint: "Type @ for subagents, / for commands.",
     });
   });
 
@@ -35,7 +53,15 @@ describe("composerFieldText", () => {
 
   test("keeps a state message of the policy as the placeholder", () => {
     const text = "Resolve the pending request above to continue";
-    expect(composerFieldText({ placeholder: text, hints: null })).toEqual({
+    expect(
+      composerFieldText({
+        placeholder: text,
+        hints: null,
+        supportsFileSearch: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
+      }),
+    ).toEqual({
       placeholder: text,
       hint: text,
     });

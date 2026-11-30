@@ -95,7 +95,15 @@ const { needsYouBadgeText } = await importProduct<{ needsYouBadgeText: (count: n
   "apps/mobile/src/navigation/tab-bar/needs-you.ts",
 );
 // SAFETY: composer-presentation.ts imports no React Native code.
-const { sendDeliveryMenu } = await importProduct<{
+const { composerFieldText, sendDeliveryMenu } = await importProduct<{
+  composerFieldText: (input: {
+    placeholder: string;
+    hints: readonly string[] | null;
+    supportsFileSearch?: boolean;
+    supportsSubagentReferences?: boolean;
+    supportsSlashCommands?: boolean;
+    supportsSkillReferences?: boolean;
+  }) => { placeholder: string; hint: string | null };
   sendDeliveryMenu: (input: {
     turnActive: boolean;
     handoffSelected: boolean;
@@ -234,6 +242,16 @@ describe("the mobile app copied in the replicas", () => {
     expect(await readProduct("apps/mobile/src/features/composer/session-composer.tsx")).toContain(
       `isWaitingInput ? "${COMPOSER_PLACEHOLDERS.waiting}"`,
     );
+    expect(
+      composerFieldText({
+        placeholder: "@ for files and subagents; / for commands; $ for skills",
+        hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+        supportsFileSearch: true,
+        supportsSubagentReferences: true,
+        supportsSlashCommands: true,
+        supportsSkillReferences: true,
+      }).placeholder,
+    ).toBe(COMPOSER_PLACEHOLDERS.ready);
   });
 
   test("the steer scene shows the send menu choices and icons of the app", () => {

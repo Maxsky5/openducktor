@@ -292,6 +292,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const fieldText = composerFieldText({
     placeholder: policy.placeholder,
     hints: policy.placeholderHints,
+    supportsFileSearch: promptInput.support.supportsFileSearch,
+    supportsSubagentReferences: promptInput.support.supportsSubagentReferences,
+    supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
+    supportsSkillReferences: promptInput.support.supportsSkillReferences,
   });
 
   const editor = useComposerDraftEditor({

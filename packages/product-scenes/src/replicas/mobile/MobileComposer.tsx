@@ -16,11 +16,12 @@ import type { Activity } from "../vocabulary";
 import "./MobileComposer.css";
 
 /**
- * The placeholders of the field: the hints of agent-chat-composer-policy.ts for a runtime with
- * file search, commands, and skills, and the word of session-composer.tsx while a request waits.
+ * The placeholders of the field: the compact mobile trigger labels of composer-presentation.ts for
+ * a runtime with file search, commands, and skills, and the word of session-composer.tsx while a
+ * request waits.
  */
 export const COMPOSER_PLACEHOLDERS = {
-  ready: "@ for files; / for commands; $ for skills",
+  ready: "@ files · / commands · $ skills",
   waiting: "Waiting",
 } as const;
 
