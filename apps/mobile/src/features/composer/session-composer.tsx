@@ -1,4 +1,5 @@
 import { type AgentMessageSubmitMode, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import { validateComposerAttachments } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   draftSteerBlockedReason,
@@ -499,6 +500,26 @@ function ComposerSendButton({
       turnActive,
     ],
   );
+  const queueBlockedReason = useMemo(
+    () =>
+      turnActive && !handoffSelected && policy.defaultSendDisabled
+        ? (Object.values(
+            validateComposerAttachments(
+              draft.attachments ?? [],
+              composer.selectedModelDescriptor?.attachmentSupport,
+            ),
+          )[0] ?? null)
+        : null,
+    [
+      composer.selectedModelDescriptor?.attachmentSupport,
+      draft.attachments,
+      handoffSelected,
+      policy.defaultSendDisabled,
+      turnActive,
+    ],
+  );
+  const baseHint =
+    policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
   const deliveryMenu = sendDeliveryMenu({
     turnActive,
     foregroundTurnActive: foregroundActive,
@@ -511,10 +532,10 @@ function ComposerSendButton({
     isSubmitting: policy.isSubmitting,
     sendInputBlocked: policy.sendInputBlocked,
     defaultSendDisabled: policy.defaultSendDisabled,
+    queueBlockedReason,
     steerBlockedReason,
+    baseHint,
   });
-  const baseHint =
-    policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
   const primaryLabel = sendLabelFor(primaryMode, turnActive || composer.isWorking);
   const sendPrimary = useCallback(() => onSend(primaryMode), [onSend, primaryMode]);
 
@@ -549,11 +570,6 @@ function ComposerSendButton({
         if (event.nativeEvent.actionName === "alternate_send") onSend(alternateAction.mode);
       }
     : undefined;
-  const menuHint = deliveryMenu.openOnTap
-    ? baseHint
-      ? `${baseHint} Tap for send options.`
-      : "Tap for send options."
-    : (baseHint ?? "Hold for send options.");
 
   return (
     <ActionMenu
@@ -569,7 +585,7 @@ function ComposerSendButton({
         enabled={sendState === "ready" || deliveryMenu.openOnTap}
         busy={sendState === "busy"}
         label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
-        hint={menuHint}
+        hint={deliveryMenu.hint}
         pendingCount={pendingCount}
         pendingLabel={pendingLabel}
         accessibilityActions={accessibilityActions}

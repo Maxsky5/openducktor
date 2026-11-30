@@ -71,6 +71,8 @@ export type SendDeliveryMenu = {
   openOnTap: boolean;
   /** The alternate option when it can send now, for screen-reader custom actions. */
   alternateAction: SendDeliveryOption | null;
+  /** Screen-reader hint for Send, omitting gesture instructions while Send is disabled. */
+  hint: string | null;
 };
 
 export const sendDeliveryMenu = ({
@@ -85,7 +87,9 @@ export const sendDeliveryMenu = ({
   isSubmitting,
   sendInputBlocked,
   defaultSendDisabled,
+  queueBlockedReason = null,
   steerBlockedReason,
+  baseHint = null,
 }: {
   /** True while the session has ongoing work (foreground turn or active goal). */
   turnActive: boolean;
@@ -101,8 +105,12 @@ export const sendDeliveryMenu = ({
   isSubmitting: boolean;
   sendInputBlocked: boolean;
   defaultSendDisabled: boolean;
+  /** Why queueing for the next turn is blocked (such as an unsupported attachment), or null. */
+  queueBlockedReason?: string | null | undefined;
   /** Draft-aware reason why steering the running turn is blocked, or null when allowed. */
   steerBlockedReason: string | null;
+  /** Existing Send accessibility hint (such as why send is blocked), or null. */
+  baseHint?: string | null | undefined;
 }): SendDeliveryMenu | null => {
   if (!turnActive || handoffSelected) return null;
   const baseBlocked = !gateOpen || !settingsReady || !hasContent || isSubmitting;
@@ -117,7 +125,7 @@ export const sendDeliveryMenu = ({
   const queueOption: SendDeliveryOption = {
     mode: "default",
     title: "Queue message",
-    detail: "Send when this turn ends",
+    detail: (queueDisabled ? queueBlockedReason : null) ?? "Send when this turn ends",
     icon: "list-plus",
     disabled: queueDisabled,
   };
@@ -132,10 +140,19 @@ export const sendDeliveryMenu = ({
     primaryMode === "steer" ? [steerOption, queueOption] : [queueOption, steerOption];
   const primaryBlocked = baseBlocked || primarySendDisabled || items[0].disabled;
   const secondaryOption = items[1];
+  const openOnTap = primaryBlocked && !secondaryOption.disabled;
+  const hint = openOnTap
+    ? baseHint
+      ? `${baseHint} Tap for send options.`
+      : "Tap for send options."
+    : !primaryBlocked
+      ? (baseHint ?? "Hold for send options.")
+      : baseHint;
   return {
     items,
-    openOnTap: primaryBlocked && !secondaryOption.disabled,
+    openOnTap,
     alternateAction: secondaryOption.disabled ? null : secondaryOption,
+    hint,
   };
 };
 
