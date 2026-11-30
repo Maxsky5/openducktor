@@ -105,7 +105,11 @@ export const createLocalHostConnection = ({
       if (signal?.aborted && cause === signal.reason) throw cause;
       throw hostChannelInvokeError(cause);
     }
-    return resultSchema.parse(result);
+    const parsed = resultSchema.safeParse(result);
+    if (parsed.success) return parsed.data;
+    throw new Error(`The host sent a ${command} result that this app cannot read.`, {
+      cause: parsed.error,
+    });
   });
 
   /**
