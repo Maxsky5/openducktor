@@ -17,15 +17,13 @@ import {
 import type { EditorFocus } from "@/types/editor-focus";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { MARKDOWN_CLASSES } from "@/components/ui/markdown-variants";
 import type { IssueImageContext } from "@/components/features/issue-source/github-issue-image";
 import { cn } from "@/lib/utils";
 import { TaskDescriptionEditorLoading } from "./task-description-editor-loading";
 import { TaskDescriptionFormattingToolbar } from "./task-description-formatting-toolbar";
-import {
-  TaskDescriptionImageContext,
-  type MarkdownImageRenderer,
-} from "./task-description-image-context";
+import { TaskDescriptionImageContext } from "./task-description-image-context";
 import { TaskDescriptionImageNode } from "./task-description-image-node";
 import { TaskDescriptionLinkDialog } from "./task-description-link-dialog";
 import {
@@ -54,7 +52,7 @@ type TaskDescriptionVisualEditorProps = {
   onUpload?: ((file: File) => Promise<TaskAssetStageResult>) | undefined;
   renderContext: Omit<TaskAssetRenderContext, "assetId"> | null;
   issueImageContext?: IssueImageContext | undefined;
-  renderImage?: MarkdownImageRenderer | undefined;
+  imageSource?: MarkdownImageSource | undefined;
   editorRef?: Ref<EditorFocus> | undefined;
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
@@ -68,7 +66,7 @@ export default function TaskDescriptionVisualEditor({
   onUpload,
   renderContext,
   issueImageContext,
-  renderImage,
+  imageSource,
   editorRef,
   uploads,
   previews,
@@ -86,8 +84,8 @@ export default function TaskDescriptionVisualEditor({
     if (canEditRef.current) setMathEdit(edit);
   }, []);
   const imageContext = useMemo(
-    () => ({ previews, renderContext, issueImageContext, renderImage }),
-    [previews, renderContext, issueImageContext, renderImage],
+    () => ({ previews, renderContext, issueImageContext, imageSource }),
+    [previews, renderContext, issueImageContext, imageSource],
   );
 
   const editor = useEditor({

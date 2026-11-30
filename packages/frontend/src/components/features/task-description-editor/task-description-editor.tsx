@@ -13,9 +13,10 @@ import {
 import type { EditorFocus } from "@/types/editor-focus";
 import { Button } from "@/components/ui/button";
 import type { IssueImageContext } from "@/components/features/issue-source/github-issue-image";
+import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { TaskDescriptionEditorLoading } from "./task-description-editor-loading";
-import type { MarkdownImageRenderer } from "./task-description-image-context";
 import { splitTaskDescriptionFrontMatter } from "@openducktor/frontend-core/tasks/description/task-description-front-matter";
+import { TaskDescriptionMarkdownPreview } from "./task-description-markdown-preview";
 import { TaskDescriptionMarkdownSource } from "./task-description-markdown-source";
 import type { VisualMarkdownCompatibility } from "./task-description-markdown-compatibility";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
@@ -30,7 +31,8 @@ type TaskDescriptionEditorProps = {
   workspaceId: string | null;
   taskId: string | null;
   issueImageContext?: IssueImageContext | undefined;
-  renderImage?: MarkdownImageRenderer | undefined;
+  /** Images that the host of the editor loads, such as the local images of a Markdown file. */
+  imageSource?: MarkdownImageSource | undefined;
   editorRef?: Ref<EditorFocus> | undefined;
   onChange(markdown: string): void;
   onUpload?: ((file: File) => Promise<TaskAssetStageResult>) | undefined;
@@ -95,20 +97,40 @@ function useVisualMarkdownCompatibility(markdown: string, mode: "auto" | "visual
         : null;
   return {
     compatibility,
-    isCurrent: state.markdown === markdown,
     markVisualChange: (value: string) => {
       lastVisualChange.current = value;
     },
   };
 }
 
+/** Visual mode shows a read-only preview of a text that the visual editor cannot keep intact. */
 function descriptionEditorMode(
   mode: "auto" | "visual" | "markdown",
   compatibility: VisualMarkdownCompatibility | null,
-): "loading" | "markdown" | "visual" {
+): "loading" | "markdown" | "visual" | "preview" {
   if (mode === "markdown") return "markdown";
   if (compatibility === null) return "loading";
-  return compatibility.compatible ? "visual" : "markdown";
+  return compatibility.compatible ? "visual" : "preview";
+}
+
+/** Why Visual mode cannot edit the text. The preview is read-only, so the alert says so too. */
+function VisualModeGateAlert({
+  message,
+  preview,
+}: {
+  message: string;
+  preview: boolean;
+}): ReactElement {
+  return (
+    <div
+      className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+      role="alert"
+      aria-label="Visual mode compatibility error"
+    >
+      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <span>{preview ? `This preview is read-only. ${message}` : message}</span>
+    </div>
+  );
 }
 
 function TaskDescriptionEditorSession({
@@ -117,7 +139,7 @@ function TaskDescriptionEditorSession({
   workspaceId,
   taskId,
   issueImageContext,
-  renderImage,
+  imageSource,
   editorRef,
   onChange,
   onUpload,
@@ -125,10 +147,7 @@ function TaskDescriptionEditorSession({
   previews,
 }: TaskDescriptionEditorProps): ReactElement {
   const [mode, setMode] = useState<"auto" | "visual" | "markdown">("auto");
-  const { compatibility, isCurrent, markVisualChange } = useVisualMarkdownCompatibility(
-    markdown,
-    mode,
-  );
+  const { compatibility, markVisualChange } = useVisualMarkdownCompatibility(markdown, mode);
   const frontMatter = splitTaskDescriptionFrontMatter(markdown);
   const renderContext = useMemo(
     () => (workspaceId && taskId ? { workspaceId, taskId, scope: "description" as const } : null),
@@ -141,14 +160,10 @@ function TaskDescriptionEditorSession({
   const effectiveGateMessage =
     compatibility && !compatibility.compatible ? compatibility.reason : null;
 
+  // A text that is not checked yet, or that the editor cannot keep, gets its check and then the
+  // editor or the preview.
   const enterVisualMode = (): void => {
-    if (visualAllowed) {
-      setMode("visual");
-      return;
-    }
-    if (!isCurrent) {
-      setMode("auto");
-    }
+    setMode(visualAllowed ? "visual" : "auto");
   };
 
   const stageImage = onUpload
@@ -182,10 +197,19 @@ function TaskDescriptionEditorSession({
           previews={previews}
           renderContext={renderContext}
           issueImageContext={issueImageContext}
-          renderImage={renderImage}
+          imageSource={imageSource}
           editorRef={editorRef}
         />
       </Suspense>
+    );
+  } else if (effectiveMode === "preview") {
+    editorContent = (
+      <TaskDescriptionMarkdownPreview
+        markdown={markdown}
+        renderContext={renderContext}
+        imageSource={imageSource}
+        issueImageContext={issueImageContext}
+      />
     );
   } else {
     editorContent = (
@@ -208,9 +232,7 @@ function TaskDescriptionEditorSession({
           <Button
             type="button"
             size="sm"
-            variant={
-              effectiveMode === "visual" || effectiveMode === "loading" ? "secondary" : "ghost"
-            }
+            variant={effectiveMode === "markdown" ? "ghost" : "secondary"}
             className="h-8 gap-1.5"
             onClick={enterVisualMode}
             disabled={checkingVisual}
@@ -235,14 +257,7 @@ function TaskDescriptionEditorSession({
       </div>
 
       {effectiveGateMessage ? (
-        <div
-          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-          role="alert"
-          aria-label="Visual mode compatibility error"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{effectiveGateMessage}</span>
-        </div>
+        <VisualModeGateAlert message={effectiveGateMessage} preview={effectiveMode === "preview"} />
       ) : null}
 
       {editorContent}

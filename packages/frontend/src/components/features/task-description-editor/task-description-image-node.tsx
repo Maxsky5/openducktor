@@ -27,7 +27,7 @@ export function TaskDescriptionImageNode({
   selected,
   updateAttributes,
 }: TaskDescriptionImageNodeProps) {
-  const { previews, renderContext, issueImageContext, renderImage } = useContext(
+  const { previews, renderContext, issueImageContext, imageSource } = useContext(
     TaskDescriptionImageContext,
   );
   const { source, alt, title } = imageAttributes(node.attrs);
@@ -37,18 +37,13 @@ export function TaskDescriptionImageNode({
     isHostLoadedIssueImageUrl(issueImageContext.providerId, source);
   const preview = assetId ? previews.get(assetId) : undefined;
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const fileImage = renderImage?.({
-    src: source,
-    alt,
-    title,
-    className: "mx-auto max-h-96 max-w-full rounded object-contain",
-  });
+  const HostImage = imageSource?.handles(source) ? imageSource.Image : null;
 
   const { src: resolvedSource, error: loadError } = useTaskImageSource(
     source,
     preview,
     renderContext,
-    !isHostIssueImage && !fileImage,
+    !isHostIssueImage && !HostImage,
     failedSrc,
   );
 
@@ -63,8 +58,8 @@ export function TaskDescriptionImageNode({
             title={title}
             className="mx-auto max-h-96 max-w-full rounded object-contain"
           />
-        ) : fileImage ? (
-          fileImage
+        ) : HostImage ? (
+          <HostImage src={source} alt={alt} title={title ?? ""} />
         ) : resolvedSource ? (
           <img
             src={resolvedSource}
@@ -117,10 +112,10 @@ function useTaskImageSource(
           resolveTaskAssetSource({ workspaceId, taskId, scope: "description", assetId }, signal)
       : undefined,
   );
-  return imageSource(source, preview, context, resource, failedSrc);
+  return resolveImageSource(source, preview, context, resource, failedSrc);
 }
 
-function imageSource(
+function resolveImageSource(
   source: string,
   preview: string | undefined,
   context: Omit<TaskAssetRenderContext, "assetId"> | null,

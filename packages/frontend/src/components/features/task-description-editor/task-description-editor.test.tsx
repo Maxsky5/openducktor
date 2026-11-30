@@ -446,7 +446,7 @@ describe("TaskDescriptionEditor", () => {
     5_000,
   );
 
-  test("stages and inserts an image while compatibility keeps the editor in Markdown mode", async () => {
+  test("stages and inserts an image in Markdown mode when Visual mode shows a preview", async () => {
     const assetId = "550e8400-e29b-41d4-a716-446655440012";
     const file = new File([new Uint8Array([1])], "source.png", { type: "image/png" });
     const onChange = mock((_value: string) => {});
@@ -466,6 +466,8 @@ describe("TaskDescriptionEditor", () => {
       />,
     );
 
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
     const input = await waitFor(() => view.getByLabelText("Task description images"));
     fireEvent.change(input, { target: { files: [file] } });
 
@@ -475,21 +477,45 @@ describe("TaskDescriptionEditor", () => {
     );
   });
 
-  test("keeps links that fail the live codec round trip in Markdown mode", async () => {
+  test("previews links that fail the live codec round trip and edits them in Markdown mode", async () => {
     const onChange = mock((_value: string) => {});
     const markdown = "[a](<https://x.test/a b>)";
     const view = render(
       <TaskDescriptionEditor {...createProps()} markdown={markdown} onChange={onChange} />,
     );
 
-    expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
-      "cannot be preserved",
-    );
+    const alert = await waitFor(() => view.getByRole("alert"));
+    expect(alert.textContent).toContain("This preview is read-only.");
+    expect(alert.textContent).toContain("cannot be preserved");
+    const preview = view.getByRole("region", { name: "Description preview" });
+    expect(preview.querySelector("a")?.textContent).toBe("a");
+    expect(view.container.querySelector(".tiptap")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
     expect(requireTextArea(view.getByRole("textbox")).value).toBe(markdown);
-    expect(requireButton(view.getByRole("button", { name: "Visual" })).disabled).toBe(false);
     fireEvent.click(view.getByRole("button", { name: "Visual" }));
-    expect(view.getByRole("textbox")).toBeTruthy();
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("previews footnotes and opens the editor when Markdown mode removes them", async () => {
+    const ControlledEditor = () => {
+      const [markdown, setMarkdown] = useState("Body with a note.[^1]\n\n[^1]: The note.");
+      return (
+        <TaskDescriptionEditor {...createProps()} markdown={markdown} onChange={setMarkdown} />
+      );
+    };
+    const view = render(<ControlledEditor />);
+
+    const preview = await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    expect(preview.querySelector("section[data-footnotes]")?.textContent).toContain("The note.");
+    expect(view.getByRole("alert").textContent).toContain("Footnotes are available only");
+
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "Body with a note." } });
+    fireEvent.click(view.getByRole("button", { name: "Visual" }));
+
+    await waitFor(() => expect(view.container.querySelector(".tiptap")).not.toBeNull());
+    expect(view.queryByRole("alert", { name: "Visual mode compatibility error" })).toBeNull();
   });
 
   test("preserves front matter outside Visual mode and keeps it source-editable", async () => {
@@ -567,8 +593,8 @@ describe("TaskDescriptionEditor", () => {
     expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
       "Reference-style links",
     );
-    expect(view.getByRole("textbox")).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: "Visual" }));
+    expect(view.getByRole("region", { name: "Description preview" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Markdown" }));
 
     view.rerender(
       <TaskDescriptionEditor
@@ -584,7 +610,7 @@ describe("TaskDescriptionEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test("resets to a gated Markdown mode when switching to an incompatible task", async () => {
+  test("resets to the read-only preview when switching to an incompatible task", async () => {
     const onChange = mock((_value: string) => {});
     const view = render(
       <TaskDescriptionEditor
@@ -605,11 +631,9 @@ describe("TaskDescriptionEditor", () => {
       />,
     );
 
-    expect(await waitFor(() => view.getByRole("textbox"))).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: "Visual" }));
-    expect((await waitFor(() => view.getByRole("alert"))).textContent).toContain(
-      "Reference-style links",
-    );
+    await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    expect(view.getByRole("alert").textContent).toContain("Reference-style links");
+    expect(view.container.querySelector(".tiptap")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 

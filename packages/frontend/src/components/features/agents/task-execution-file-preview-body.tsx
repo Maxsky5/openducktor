@@ -1,8 +1,8 @@
 import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import type { EditorFocus } from "@/types/editor-focus";
-import { type ReactElement, type RefObject, useState, useCallback } from "react";
+import { type ReactElement, type RefObject, useMemo, useState } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
-import type { MarkdownImageProps } from "../task-description-editor/task-description-image-context";
+import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { isChatLocalDestination } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { MarkdownFileImage } from "./markdown-file-image";
 import {
@@ -118,9 +118,19 @@ function MarkdownFileEditor({
   onChange(contents: string): void;
   editorRef: RefObject<EditorFocus | null>;
 }): ReactElement {
-  const renderImage = useCallback(
-    (props: MarkdownImageProps) =>
-      isChatLocalDestination(props.src) ? <MarkdownFileImage file={file} {...props} /> : null,
+  const imageSource = useMemo<MarkdownImageSource>(
+    () => ({
+      handles: isChatLocalDestination,
+      Image: ({ src, alt, title }) => (
+        <MarkdownFileImage
+          file={file}
+          src={src}
+          alt={alt}
+          title={title || undefined}
+          className="mx-auto max-h-96 max-w-full rounded object-contain"
+        />
+      ),
+    }),
     [file],
   );
   return (
@@ -132,7 +142,7 @@ function MarkdownFileEditor({
         taskId={null}
         uploads={EMPTY_UPLOADS}
         previews={EMPTY_PREVIEWS}
-        renderImage={renderImage}
+        imageSource={imageSource}
         onChange={onChange}
         editorRef={editorRef}
       />

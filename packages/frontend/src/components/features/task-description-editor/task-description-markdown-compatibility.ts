@@ -35,8 +35,13 @@ const SUPPORTED_MDAST_NODE_TYPES = new Set([
   "break",
 ]);
 
+const FOOTNOTE_REASON =
+  "Footnotes are available only in Markdown mode because Visual mode cannot preserve them.";
+
 const UNSUPPORTED_NODE_REASONS = new Map<string, string>([
   ["html", "Raw HTML is available only in Markdown mode because Visual mode would remove it."],
+  ["footnoteReference", FOOTNOTE_REASON],
+  ["footnoteDefinition", FOOTNOTE_REASON],
   [
     "definition",
     "Reference-style links and images are available only in Markdown mode. Change them to inline links to use Visual mode.",
