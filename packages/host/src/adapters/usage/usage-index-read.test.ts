@@ -10,11 +10,14 @@ import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
 import { HostOperationError } from "../../effect/host-errors";
+import type { UsageIndexPort } from "../../ports/usage-index-port";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
+import type { UsageLocations } from "./usage-locations";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
+import { createUsageRuntimeSettingsGate } from "./usage-runtime-settings";
 import { readCodexSessions } from "./usage-source-sessions";
 import type {
   UsageIndexReadInput,
@@ -27,6 +30,59 @@ import type {
 const DAY = 24 * 60 * 60 * 1000;
 
 type Runtimes = readonly (typeof knownRuntimeKindValues)[number][];
+
+/** Bridges a real worker queue into `UsageIndexPort` with the host runtime-settings gate. */
+const createQueueIndexPort = (
+  queue: ReturnType<typeof createUsageIndexQueue>,
+  locations: UsageLocations,
+  pending: Map<
+    number,
+    { resolve: (value: UsageIndexFigures) => void; reject?: (e: Error) => void }
+  >,
+): UsageIndexPort => {
+  const gate = createUsageRuntimeSettingsGate();
+  let nextRequestId = 1;
+  return {
+    beginReadScope: () => {
+      const observedVersion = gate.snapshotVersion();
+      return {
+        syncEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            const updated = gate.syncObserved(observedVersion, runtimes);
+            if (updated) queue.setEnabledRuntimes(updated);
+          }),
+        read: (readInput) =>
+          Effect.tryPromise({
+            try: () => {
+              const admission = gate.admitRead(observedVersion, readInput);
+              if (admission.kind === "rejected") {
+                return Promise.reject(
+                  new Error("Enabled runtimes changed during the usage read. Select Retry."),
+                );
+              }
+              if (admission.updatedRuntimes) queue.setEnabledRuntimes(admission.updatedRuntimes);
+              return new Promise<UsageIndexFigures>((resolve, reject) => {
+                const requestId = nextRequestId++;
+                pending.set(requestId, { resolve, reject });
+                queue.read(requestId, { ...readInput, locations });
+              });
+            },
+            catch: (cause) =>
+              new HostOperationError({
+                operation: "usage.index.read",
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+          }),
+      };
+    },
+    setEnabledRuntimes: (runtimes) =>
+      Effect.sync(() => {
+        const updated = gate.applyLocalUpdate(runtimes);
+        if (updated) queue.setEnabledRuntimes(updated);
+      }),
+    shutdown: () => Effect.void,
+  };
+};
 
 const check = (
   checkedAtMs: number,
@@ -315,25 +371,8 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.claude.executablePath = "/bin/claude";
     config.agentRuntimes.opencode.enabled = true;
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
-    let nextRequestId = 1;
     const service = createUsageReportService({
-      index: {
-        read: (readInput) =>
-          Effect.promise(
-            () =>
-              new Promise((resolve) => {
-                const requestId = nextRequestId++;
-                pending.set(requestId, { resolve });
-                queue.read(requestId, { ...readInput, locations });
-              }),
-          ),
-        setEnabledRuntimes: (runtimes) =>
-          Effect.sync(() => {
-            queue.setEnabledRuntimes(runtimes);
-          }),
-        settingsVersion: () => queue.settingsVersion(),
-        shutdown: () => Effect.void,
-      },
+      index: createQueueIndexPort(queue, locations, pending),
       settingsConfig: {
         readGlobalConfig: () => Effect.succeed(config),
         readWorkspaceCatalogSnapshot: () =>
@@ -571,30 +610,9 @@ describe("createUsageIndexReader", () => {
     const catalogGate = new Promise<void>((resolve) => (openCatalog = resolve));
     let onCatalog = () => {};
     const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
-    let nextRequestId = 1;
+    const index = createQueueIndexPort(queue, locations, pending);
     const service = createUsageReportService({
-      index: {
-        read: (readInput) =>
-          Effect.tryPromise({
-            try: () =>
-              new Promise<UsageIndexFigures>((resolve, reject) => {
-                const requestId = nextRequestId++;
-                pending.set(requestId, { resolve, reject });
-                queue.read(requestId, { ...readInput, locations });
-              }),
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "usage.index.read",
-                message: cause instanceof Error ? cause.message : String(cause),
-              }),
-          }),
-        setEnabledRuntimes: (runtimes) =>
-          Effect.sync(() => {
-            queue.setEnabledRuntimes(runtimes);
-          }),
-        settingsVersion: () => queue.settingsVersion(),
-        shutdown: () => Effect.void,
-      },
+      index,
       settingsConfig: {
         readGlobalConfig: () => Effect.succeed(config),
         readWorkspaceCatalogSnapshot: () =>
@@ -617,8 +635,8 @@ describe("createUsageIndexReader", () => {
       Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: null })),
     );
     await catalogStarted;
-    // Deliver an authoritative empty runtime set to the worker while the catalog read is pending.
-    queue.setEnabledRuntimes([]);
+    // Deliver an authoritative empty runtime set to the index while the catalog read is pending.
+    await Effect.runPromise(index.setEnabledRuntimes([]));
     openCatalog();
 
     await readPromise;
@@ -636,13 +654,15 @@ describe("createUsageIndexReader", () => {
     const catalogStarted = new Promise<void>((resolve) => (onCatalog = resolve));
     const service = createUsageReportService({
       index: {
-        read: () =>
-          Effect.sync(() => {
-            indexReads += 1;
-            throw new Error("index.read should not be called");
-          }),
+        beginReadScope: () => ({
+          syncEnabledRuntimes: () => Effect.void,
+          read: () =>
+            Effect.sync(() => {
+              indexReads += 1;
+              throw new Error("index.read should not be called");
+            }),
+        }),
         setEnabledRuntimes: () => Effect.void,
-        settingsVersion: () => 0,
         shutdown: () => Effect.void,
       },
       settingsConfig: {
@@ -780,30 +800,8 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.claude.executablePath = "/bin/claude";
     config.agentRuntimes.codex.enabled = true;
     config.agentRuntimes.codex.executablePath = "/bin/codex";
-    let nextRequestId = 1;
     const service = createUsageReportService({
-      index: {
-        read: (readInput) =>
-          Effect.tryPromise({
-            try: () =>
-              new Promise<UsageIndexFigures>((resolve, reject) => {
-                const requestId = nextRequestId++;
-                pending.set(requestId, { resolve, reject });
-                queue.read(requestId, { ...readInput, locations });
-              }),
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "usage.index.read",
-                message: cause instanceof Error ? cause.message : String(cause),
-              }),
-          }),
-        setEnabledRuntimes: (runtimes) =>
-          Effect.sync(() => {
-            queue.setEnabledRuntimes(runtimes);
-          }),
-        settingsVersion: () => queue.settingsVersion(),
-        shutdown: () => Effect.void,
-      },
+      index: createQueueIndexPort(queue, locations, pending),
       settingsConfig: {
         readGlobalConfig: () => Effect.succeed(config),
         readWorkspaceCatalogSnapshot: () =>
@@ -900,7 +898,7 @@ describe("createUsageIndexReader", () => {
       };
 
       const firstIdle = nextIdle();
-      queue.read(1, { ...readInput, settingsVersion: queue.settingsVersion() });
+      queue.read(1, readInput);
       await firstJobClaimed;
       // Disable then re-enable Claude while the first job is in flight.
       queue.setEnabledRuntimes([]);
@@ -917,7 +915,7 @@ describe("createUsageIndexReader", () => {
       // A new read must not reuse a check from the retired partial read; it parses the remaining 3.
       claimedPaths.length = 0;
       const secondIdle = nextIdle();
-      queue.read(2, { ...readInput, settingsVersion: queue.settingsVersion() });
+      queue.read(2, readInput);
       await secondIdle;
 
       expect(claimedPaths).toHaveLength(3);

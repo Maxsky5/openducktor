@@ -170,6 +170,7 @@ describe("createUsageIndexQueue", () => {
     queue.read(1, input(["codex"], ["codex", "claude"]));
     await catchingUp;
     // Claude was disabled before the next read, so codex alone now covers enabledRuntimes.
+    queue.setEnabledRuntimes(["codex"]);
     queue.read(2, input(["codex"], ["codex"]));
     open();
     await done;
@@ -178,6 +179,7 @@ describe("createUsageIndexQueue", () => {
       "read:codex:later",
       "rates",
       "catchUp:codex",
+      "stop",
       "stop",
       "rates",
       "read:codex:later",
@@ -415,37 +417,6 @@ describe("createUsageIndexQueue", () => {
     ]);
   });
 
-  test("admits an explicit read with the latest local settingsVersion after external settings changes", async () => {
-    const { queue, calls, replies, idle } = harness();
-    queue.setEnabledRuntimes(["claude", "codex"]);
-    const versionAfterSave = queue.settingsVersion();
-
-    // A delayed read carrying an older version is rejected.
-    queue.read(1, { ...input(["claude"], ["claude"]), settingsVersion: versionAfterSave - 1 });
-    expect(replies.filter((reply) => reply.kind === "cancelled")).toEqual([
-      { kind: "cancelled", requestId: 1 },
-    ]);
-
-    // A fresh explicit read carrying the latest local version updates the worker and succeeds.
-    const done = idle();
-    queue.read(2, { ...input(["claude"], ["claude"]), settingsVersion: versionAfterSave });
-    await done;
-    expect(calls).toEqual(["rates", "read:claude:later"]);
-    expect(replies.filter((reply) => reply.kind === "result")).toEqual([
-      { kind: "result", requestId: 2, result: FIGURES },
-    ]);
-
-    // A delayed read from before the external-settings promotion is rejected.
-    queue.read(3, {
-      ...input(["claude", "codex"], ["claude", "codex"]),
-      settingsVersion: versionAfterSave,
-    });
-    expect(replies.filter((reply) => reply.kind === "cancelled")).toEqual([
-      { kind: "cancelled", requestId: 1 },
-      { kind: "cancelled", requestId: 3 },
-    ]);
-  });
-
   test("keeps a read permanently retired when a disabled runtime is re-enabled before it finishes", async () => {
     let openRead = () => {};
     const readGate = new Promise<void>((resolve) => (openRead = resolve));
@@ -490,7 +461,7 @@ describe("createUsageIndexQueue", () => {
     });
 
     const firstDone = idle();
-    queue.read(1, { ...input(["claude"], ["claude"]), settingsVersion: queue.settingsVersion() });
+    queue.read(1, input(["claude"], ["claude"]));
     await readStarted;
     queue.setEnabledRuntimes([]);
     // Re-enable Claude before the stopped read finishes.
@@ -506,7 +477,7 @@ describe("createUsageIndexQueue", () => {
     ]);
 
     const secondDone = idle();
-    queue.read(2, { ...input(["claude"], ["claude"]), settingsVersion: queue.settingsVersion() });
+    queue.read(2, input(["claude"], ["claude"]));
     await secondDone;
     expect(replies.filter((reply) => reply.kind === "result")).toEqual([
       { kind: "result", requestId: 2, result: FIGURES },

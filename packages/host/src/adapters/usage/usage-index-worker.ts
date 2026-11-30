@@ -20,7 +20,6 @@ port.on("message", (message: UsageIndexRequest) => {
       index: createUsageIndexReader({ store, pool: createUsageParsePool(message.parserPorts) }),
       rates: createUsageRateCatalog(store.rates, message.ratesUrl),
       reply,
-      initialSettingsVersion: message.settingsVersion ?? 0,
       initialEnabledRuntimes: message.enabledRuntimes ?? null,
     });
     return;

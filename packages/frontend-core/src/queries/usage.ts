@@ -1,5 +1,5 @@
 import type { RuntimeKind, UsageReportReadInput } from "@openducktor/contracts";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 
 /**
@@ -7,6 +7,24 @@ import { connectionHost } from "../connection/client-connection";
  * reads it again. A newer selection cancels the read of the one before it on the host.
  */
 const USAGE_REPORT_KEY = "usage-report";
+
+/**
+ * Tracks a single pending forced-refresh query key per `QueryClient` when an explicit Refresh
+ * changes the eligible runtime set and moves the page to a fresh query key. Persists across
+ * automatic retries until that fetch completes or the caller clears it.
+ */
+const pendingRefreshKeys = new WeakMap<QueryClient, string>();
+
+const usageReportQueryKey = (
+  input: UsageReportReadInput,
+  enabledRuntimes: readonly RuntimeKind[],
+) => [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const;
+
+export const sameRuntimeList = (
+  left: readonly RuntimeKind[],
+  right: readonly RuntimeKind[],
+): boolean =>
+  left.length === right.length && left.every((runtime, index) => runtime === right[index]);
 
 /** True when a Usage report query key belongs to the given enabled runtime set. */
 export const sameUsageReportRuntimes = (
@@ -21,30 +39,40 @@ export const sameUsageReportRuntimes = (
   );
 };
 
-/** Tracks an explicit refresh intent across a query-key change until the fetch succeeds. */
-export type UsagePendingRefresh = {
-  shouldRefresh: () => boolean;
-  onRefreshed: () => void;
+/** Marks the next read of this selection and enabled runtime set as an explicit refresh. */
+export const markUsageReportRefresh = (
+  queryClient: QueryClient,
+  input: UsageReportReadInput,
+  enabledRuntimes: readonly RuntimeKind[],
+): void => {
+  pendingRefreshKeys.set(queryClient, hashKey(usageReportQueryKey(input, enabledRuntimes)));
+};
+
+/** Clears any pending explicit refresh handed off across an enabled-runtime change. */
+export const clearPendingUsageRefresh = (queryClient: QueryClient): void => {
+  pendingRefreshKeys.delete(queryClient);
 };
 
 export const usageReportQueryOptions = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
-  pendingRefresh?: UsagePendingRefresh,
 ) =>
   queryOptions({
-    queryKey: [USAGE_REPORT_KEY, [...enabledRuntimes], input.range, input.runtime] as const,
+    queryKey: usageReportQueryKey(input, enabledRuntimes),
     // A read of a selection that has a result is a refresh: it checks the history again. A new
     // selection can use a recent check of the host and answers from its index at once, unless an
-    // explicit Refresh changed the eligible runtime set and handed off its refresh intent here.
+    // explicit Refresh changed the eligible runtime set and marked this key for refresh.
     queryFn: async ({ client, queryKey, signal }) => {
-      const fromPendingRefresh = pendingRefresh?.shouldRefresh() ?? false;
-      const shouldRefresh = client.getQueryData(queryKey) !== undefined || fromPendingRefresh;
+      const keyHash = hashKey(queryKey);
+      const forced = pendingRefreshKeys.get(client) === keyHash;
+      const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
       const result = await connectionHost(client).usageReportRead(
         shouldRefresh ? { ...input, refresh: true } : input,
         signal,
       );
-      if (fromPendingRefresh) pendingRefresh?.onRefreshed();
+      if (forced && pendingRefreshKeys.get(client) === keyHash) {
+        pendingRefreshKeys.delete(client);
+      }
       return result;
     },
     staleTime: Infinity,
@@ -57,8 +85,10 @@ export const usageReportQueryOptions = (
  * Drops every Usage result when access to the host ends or another host instance answers. An
  * open page shows loading, and its read waits for the next connection.
  */
-export const clearUsageReports = (queryClient: QueryClient): Promise<void> =>
-  queryClient.resetQueries({ queryKey: [USAGE_REPORT_KEY] });
+export const clearUsageReports = (queryClient: QueryClient): Promise<void> => {
+  pendingRefreshKeys.delete(queryClient);
+  return queryClient.resetQueries({ queryKey: [USAGE_REPORT_KEY] });
+};
 
 /** Removes cached Usage reports that belong to a different enabled runtime set. */
 export const pruneUsageReportsForRuntimes = (

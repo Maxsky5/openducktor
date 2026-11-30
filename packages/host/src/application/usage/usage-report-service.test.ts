@@ -45,33 +45,38 @@ const createHarness = (
   const enabledUpdates: (readonly RuntimeKind[])[] = [];
   let workspaceCatalogReads = 0;
   const index: UsageIndexPort = {
-    read: (input) => {
-      reads.push(input);
-      const range = { start: input.range.start ?? "2026-09-19", end: input.range.end };
-      return Effect.succeed({
-        resultAtMs: Date.parse("2026-11-21T12:00:00Z"),
-        range,
-        granularity: "day",
-        periodBounds: usagePeriods(range.start, range.end, "day"),
-        withoutHistory: [],
-        issues: [],
-        byRuntime: [],
-        periods: [],
-        byModel: [],
-        byProject: [],
-        projects: [],
-        pricing: {
-          source: "models.dev",
-          updatedAtMs: Date.parse("2026-11-21T08:00:00Z"),
-          failure: null,
-        },
-      });
-    },
+    beginReadScope: () => ({
+      syncEnabledRuntimes: (runtimes) =>
+        Effect.sync(() => {
+          enabledUpdates.push([...runtimes]);
+        }),
+      read: (input) => {
+        reads.push(input);
+        const range = { start: input.range.start ?? "2026-09-19", end: input.range.end };
+        return Effect.succeed({
+          resultAtMs: Date.parse("2026-11-21T12:00:00Z"),
+          range,
+          granularity: "day",
+          periodBounds: usagePeriods(range.start, range.end, "day"),
+          withoutHistory: [],
+          issues: [],
+          byRuntime: [],
+          periods: [],
+          byModel: [],
+          byProject: [],
+          projects: [],
+          pricing: {
+            source: "models.dev",
+            updatedAtMs: Date.parse("2026-11-21T08:00:00Z"),
+            failure: null,
+          },
+        });
+      },
+    }),
     setEnabledRuntimes: (runtimes) =>
       Effect.sync(() => {
         enabledUpdates.push([...runtimes]);
       }),
-    settingsVersion: () => 0,
     shutdown: () => Effect.void,
   };
   const service = createUsageReportService({

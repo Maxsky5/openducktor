@@ -4,19 +4,8 @@ import { errorMessage } from "../../effect/host-errors";
 import { usagePreparingProgress } from "./usage-index-progress";
 import type { UsageIndexReader } from "./usage-index-read";
 import type { createUsageRateCatalog } from "./usage-rate-catalog";
+import { matchesRuntimeSet, sameRuntimeSet } from "./usage-runtime-settings";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
-
-export const sameRuntimeSet = (
-  left: readonly RuntimeKind[],
-  right: readonly RuntimeKind[],
-): boolean => left.length === right.length && left.every((runtime) => right.includes(runtime));
-
-export const matchesRuntimeSet = (
-  expected: readonly RuntimeKind[],
-  input: Pick<UsageIndexReadInput, "runtimes" | "enabledRuntimes">,
-): boolean =>
-  sameRuntimeSet(expected, input.enabledRuntimes) &&
-  input.runtimes.every((runtime) => expected.includes(runtime));
 
 type PendingRead = {
   requestId: number;
@@ -34,7 +23,6 @@ export const createUsageIndexQueue = ({
   index,
   rates,
   reply,
-  initialSettingsVersion = 0,
   initialEnabledRuntimes = null,
 }: {
   index: Pick<
@@ -43,7 +31,6 @@ export const createUsageIndexQueue = ({
   >;
   rates: Pick<ReturnType<typeof createUsageRateCatalog>, "current">;
   reply: (message: UsageIndexReply) => void;
-  initialSettingsVersion?: number;
   initialEnabledRuntimes?: readonly RuntimeKind[] | null;
 }) => {
   let activeRead: PendingRead | null = null;
@@ -55,12 +42,12 @@ export const createUsageIndexQueue = ({
   /** The input of the last read that skipped history, until the catch-up parses it. */
   let catchUp: UsageIndexReadInput | null = null;
   let catchingUp = false;
-  /** Current authoritative enabled runtimes, synced by settings saves and current explicit reads. */
+  /** Authoritative enabled runtimes pushed by the host adapter via init and setEnabledRuntimes. */
   let authoritativeEnabledRuntimes: readonly RuntimeKind[] | null = initialEnabledRuntimes
     ? [...initialEnabledRuntimes]
     : null;
-  /** Monotonic version incremented whenever `authoritativeEnabledRuntimes` changes. */
-  let settingsVersion = initialSettingsVersion;
+  /** Incremented whenever `authoritativeEnabledRuntimes` changes so in-flight catch-up stops. */
+  let runtimeGeneration = 0;
 
   /** Tells the adapter when the worker has nothing to do, so its idle stop never cuts work. */
   const settle = () => {
@@ -81,7 +68,7 @@ export const createUsageIndexQueue = ({
       return { changed: false, newlyRetiredActive: false };
     }
     authoritativeEnabledRuntimes = next;
-    settingsVersion += 1;
+    runtimeGeneration += 1;
     if (catchUp !== null) {
       if (next.length === 0) catchUp = null;
       else {
@@ -121,9 +108,9 @@ export const createUsageIndexQueue = ({
         settle();
         return;
       }
-      const version = settingsVersion;
+      const generation = runtimeGeneration;
       catchingUp = true;
-      const isStopped = () => waiting > 0 || settingsVersion !== version;
+      const isStopped = () => waiting > 0 || runtimeGeneration !== generation;
       const exit = await Effect.runPromiseExit(
         rates
           .current()
@@ -141,7 +128,7 @@ export const createUsageIndexQueue = ({
         const updatedRuntimes = authoritativeEnabledRuntimes ?? input.enabledRuntimes;
         catchUp =
           updatedRuntimes.length > 0 ? { ...input, enabledRuntimes: updatedRuntimes } : null;
-      } else if (settingsVersion !== version) {
+      } else if (runtimeGeneration !== generation) {
         const updatedRuntimes = authoritativeEnabledRuntimes ?? [];
         if (updatedRuntimes.length > 0) {
           const nextInput: UsageIndexReadInput = { ...input, enabledRuntimes: updatedRuntimes };
@@ -202,25 +189,14 @@ export const createUsageIndexQueue = ({
   };
 
   return {
-    settingsVersion: () => settingsVersion,
-
     read: (requestId: number, input: UsageIndexReadInput) => {
       if (authoritativeEnabledRuntimes === null) {
-        if (input.settingsVersion === settingsVersion) {
-          const { newlyRetiredActive } = applyEnabledRuntimes(input.enabledRuntimes);
-          if (catchingUp || newlyRetiredActive) index.stopParsing();
-        }
-      } else if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input)) {
-        // Admit an explicit read from shared settings only when no local settings update ran
-        // after it began; delayed reads from an older local settings version are rejected.
-        if (input.settingsVersion === settingsVersion) {
-          const { newlyRetiredActive } = applyEnabledRuntimes(input.enabledRuntimes);
-          if (catchingUp || newlyRetiredActive) index.stopParsing();
-        } else {
-          reply({ kind: "cancelled", requestId });
-          settle();
-          return;
-        }
+        authoritativeEnabledRuntimes = [...input.enabledRuntimes];
+      }
+      if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input)) {
+        reply({ kind: "cancelled", requestId });
+        settle();
+        return;
       }
       const entry: PendingRead = { requestId, input, retired: false };
       pendingReads.add(entry);

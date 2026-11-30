@@ -14,7 +14,6 @@ export type UsageIndexRequest =
       indexPath: string;
       ratesUrl: string;
       parserPorts: MessagePort[];
-      settingsVersion?: number;
       enabledRuntimes?: readonly RuntimeKind[] | null;
     }
   | { kind: "read"; requestId: number; input: UsageIndexReadInput }
