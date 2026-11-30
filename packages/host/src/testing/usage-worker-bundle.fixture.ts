@@ -192,6 +192,30 @@ try {
     0.000156,
   );
   assert.equal(report.pricing.issue, null);
+  // External settings edit without a local commit updates the running worker on the next read.
+  globalConfig.agentRuntimes.codex.enabled = false;
+  const afterExternalEdit = await Effect.runPromise(
+    service.read({
+      range: { kind: "custom", start: "2026-03-01", end: "2026-03-03" },
+      runtime: null,
+      refresh: true,
+    }),
+  );
+  assert.deepEqual(
+    afterExternalEdit.byRuntime.map(({ runtime, figure }) => [
+      runtime,
+      figure.tokens.processed,
+      figure.sessions,
+    ]),
+    [
+      ["opencode", 0, 0],
+      ["claude", 100, 1],
+    ],
+  );
+  assert.equal(
+    afterExternalEdit.coverage.find((entry) => entry.runtime === "codex"),
+    undefined,
+  );
   await Effect.runPromise(index.setEnabledRuntimes([]));
   console.log(
     `Worker bundle passed: ${process.versions.electron ? "Electron" : process.versions.bun ? "Bun" : "Node"} usage`,

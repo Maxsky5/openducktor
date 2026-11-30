@@ -1343,4 +1343,156 @@ describe("UsagePage", () => {
       jest.useRealTimers();
     }
   });
+
+  test("clears a stale refresh settings error when the user changes date range", async () => {
+    const enabledRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshotCalls = 0;
+    const workspaceGetSettingsSnapshot = mock(async () => {
+      snapshotCalls += 1;
+      if (snapshotCalls === 2) throw new Error("Settings endpoint temporarily unavailable.");
+      return createSettingsSnapshotFixture({ agentRuntimes: enabledRuntimes });
+    });
+    const usageReportRead = mock(async ({ range }: UsageReportReadInput) =>
+      report({
+        totals: figure({ sessions: range.kind === "last_7_days" ? 4 : 1 }),
+        byRuntime: [
+          { runtime: "claude", figure: figure({ sessions: range.kind === "last_7_days" ? 4 : 1 }) },
+        ],
+        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+      }),
+    );
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot,
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("1 session · $12.50")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await flushQueryResult();
+      expect(screen.getByText(/Settings endpoint temporarily unavailable\./)).toBeTruthy();
+
+      // Switching to another range clears the stale refresh failure banner.
+      fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+      await flushQueryResult();
+      expect(screen.queryByText(/Settings endpoint temporarily unavailable\./)).toBeNull();
+      expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("ignores a superseded settings refresh when the user changes range while it is in flight", async () => {
+    const enabledRuntimes = configuredRuntimes({
+      claude: { enabled: true, executablePath: "/bin/claude" },
+      codex: { enabled: false, executablePath: "" },
+      opencode: { enabled: false, executablePath: "" },
+      antigravity: { enabled: false, executablePath: "" },
+    });
+    let snapshotCalls = 0;
+    let rejectPendingSnapshot: ((error: Error) => void) | null = null;
+    const workspaceGetSettingsSnapshot = mock(async () => {
+      snapshotCalls += 1;
+      if (snapshotCalls === 2) {
+        return await new Promise<ReturnType<typeof createSettingsSnapshotFixture>>(
+          (_resolve, reject) => {
+            rejectPendingSnapshot = reject;
+          },
+        );
+      }
+      return createSettingsSnapshotFixture({ agentRuntimes: enabledRuntimes });
+    });
+    const usageReportRead = mock(async ({ range }: UsageReportReadInput) =>
+      report({
+        totals: figure({ sessions: range.kind === "last_7_days" ? 5 : 1 }),
+        byRuntime: [
+          { runtime: "claude", figure: figure({ sessions: range.kind === "last_7_days" ? 5 : 1 }) },
+        ],
+        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
+      }),
+    );
+    const host = createTestHostConnection({
+      client: {
+        runtimeDefinitionsList: mock(async () => []),
+        workspaceGetSettingsSnapshot,
+        usageReportRead,
+      },
+      subscribeUsageProgress: async () => () => {},
+    });
+    const connection = createTestClientConnection({ host });
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <QueryProvider connection={connection}>
+          <AppRuntimeProvider
+            loadRepoRuntimeCatalog={async () => {
+              throw new Error("Runtime catalog loader not used in usage test.");
+            }}
+            loadRepoRuntimeFileSearch={async () => []}
+          >
+            <TooltipProvider>
+              <UsagePage />
+            </TooltipProvider>
+          </AppRuntimeProvider>
+        </QueryProvider>,
+      );
+
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("1 session · $12.50")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await flushQueryResult();
+      expect(rejectPendingSnapshot).not.toBeNull();
+
+      // Switch range before the settings refresh fails; the late failure must not appear.
+      fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+      await flushQueryResult();
+      expect(screen.getByText("5 sessions · $12.50")).toBeTruthy();
+
+      act(() => {
+        rejectPendingSnapshot?.(new Error("Superseded refresh failure."));
+      });
+      await flushQueryResult();
+      expect(screen.queryByText(/Superseded refresh failure\./)).toBeNull();
+      expect(usageReportRead.mock.calls.map((call) => call[0])).toEqual([
+        { range: { kind: "last_30_days" }, runtime: null },
+        { range: { kind: "last_7_days" }, runtime: null },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

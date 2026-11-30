@@ -1,7 +1,7 @@
-import type { RuntimeKind, UsageRangeInput, UsageReport } from "@openducktor/contracts";
+import type { UsageRangeInput, UsageReport } from "@openducktor/contracts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
-import { memo, type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
+import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -223,28 +223,14 @@ const progressText = (state: UsageProgressState | null): string | null => {
 
 /** Usage of every enabled and configured runtime on the selected host. */
 export function UsagePage(): ReactElement {
-  const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
-  const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
   const [metric, setMetric] = useState<UsageMetric>("tokens");
-  const clearRuntime = useCallback(() => setRuntime(null), []);
-  const usage = useUsageReport({ range, runtime, onClearRuntime: clearRuntime });
-  const { report, loadingSelection, configuredRuntimes, selectedRuntime } = usage;
+  const usage = useUsageReport();
+  const { report, loadingSelection, configuredRuntimes, range, selectedRuntime } = usage;
 
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
-    if (kind !== "custom") {
-      usage.clearPendingRefresh();
-      setRange({ kind });
-    }
-  };
-  const applyCustomRange = (nextRange: UsageRangeInput) => {
-    usage.clearPendingRefresh();
-    setRange(nextRange);
-  };
-  const chooseRuntime = (nextRuntime: RuntimeKind | null) => {
-    usage.clearPendingRefresh();
-    setRuntime(nextRuntime);
+    if (kind !== "custom") usage.selectRange({ kind });
   };
   const updatedText = report ? `Updated ${formatTime(report.resultAt)}` : null;
 
@@ -260,7 +246,7 @@ export function UsagePage(): ReactElement {
             <RuntimeFilter
               runtime={selectedRuntime}
               runtimes={configuredRuntimes}
-              onRuntime={chooseRuntime}
+              onRuntime={usage.selectRuntime}
             />
           </div>
           <ResultLine
@@ -284,7 +270,7 @@ export function UsagePage(): ReactElement {
       {rangeKind === "custom" ? (
         // The form keeps its draft while filters change and reads run; it starts from the
         // applied range when the user opens it.
-        <CustomRangeForm initial={customRangeOf(range, report)} onApply={applyCustomRange} />
+        <CustomRangeForm initial={customRangeOf(range, report)} onApply={usage.selectRange} />
       ) : null}
       {report && usage.error ? (
         <StaleResultAlert report={report} error={usage.error} onRetry={usage.refetch} />
