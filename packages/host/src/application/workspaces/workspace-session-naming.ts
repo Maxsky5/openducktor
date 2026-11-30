@@ -1,6 +1,5 @@
 import {
   hasAutomaticWorktreeBranch,
-  type AcceptedAgentUserMessage,
   type AgentSessionControlUpdateTitleInput,
   type AgentSessionLiveRef,
   type WorkspaceSession,
@@ -11,8 +10,8 @@ import { Effect } from "effect";
 import { toBranchSlug } from "../../domain/naming/naming-output";
 import { cleanTaskBranchPrefix } from "../../domain/task/task-branch-policy";
 import {
+  type AcceptedUserInput,
   runtimeTitle,
-  visibleMessageText,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
@@ -131,10 +130,9 @@ export const createWorkspaceSessionNaming = ({
   const nameFromFirstMessage = (
     runtimeRef: AgentSessionLiveRef,
     ref: WorkspaceSessionStoreRef,
-    message: AcceptedAgentUserMessage,
+    text: string,
   ) =>
     Effect.gen(function* () {
-      const text = visibleMessageText(message.parts);
       if (!text) return;
       const repoConfig = yield* naming.settings.getRepoConfig(ref.workspaceId);
       const outcome = yield* naming.service.generate({
@@ -179,12 +177,12 @@ export const createWorkspaceSessionNaming = ({
     takeFirstMessageNaming: (
       runtimeRef: AgentSessionLiveRef,
       located: LocatedSession,
-      message: AcceptedAgentUserMessage,
+      input: AcceptedUserInput,
     ): Effect.Effect<void> | null => {
       const key = factKey(located.ref);
       const wasCreated = createdKeys.delete(key);
       if (!wasCreated || located.session.manualTitle !== null) return null;
-      return nameFromFirstMessage(runtimeRef, located.ref, message);
+      return nameFromFirstMessage(runtimeRef, located.ref, input.text);
     },
   };
 };

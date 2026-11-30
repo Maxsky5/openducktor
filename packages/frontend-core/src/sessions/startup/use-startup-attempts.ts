@@ -6,6 +6,7 @@ import {
   findDraftStartupAttempt,
   findWorkspaceSessionStartupAttempt,
   matchesStartupScope,
+  pendingFirstMessageOf,
   startupIsPending,
   type StartupScopeMatcher,
 } from "./startup-navigation";
@@ -105,8 +106,6 @@ const selectHasAttempt = (attempt: StartupAttempt | null): boolean => attempt !=
 const selectIsPending = (attempt: StartupAttempt | null): boolean =>
   attempt !== null && startupIsPending(attempt);
 const selectLabel = (attempt: StartupAttempt | null): string | null => attempt?.label ?? null;
-const selectSubmittedComposer = (attempt: StartupAttempt | null): AgentChatComposerDraft | null =>
-  attempt?.submittedComposer ?? null;
 
 export const useWorkspaceSessionHasStartupAttempt = (
   workspaceId: string,
@@ -123,11 +122,11 @@ export const useWorkspaceSessionStartupTitle = (
   sessionId: string | null | undefined,
 ): string | null => useWorkspaceSessionStartupField(workspaceId, sessionId, selectLabel);
 
-export const useWorkspaceSessionStartupSubmittedComposer = (
+export const useWorkspaceSessionPendingFirstMessage = (
   workspaceId: string,
   sessionId: string | null | undefined,
 ): AgentChatComposerDraft | null =>
-  useWorkspaceSessionStartupField(workspaceId, sessionId, selectSubmittedComposer);
+  useWorkspaceSessionStartupField(workspaceId, sessionId, pendingFirstMessageOf);
 
 const arraysShallowEqual = (
   left: readonly StartupAttempt[],

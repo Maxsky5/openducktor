@@ -1,5 +1,6 @@
 import {
   GOAL_SLASH_COMMAND,
+  isGoalSlashCommand,
   type RuntimeDescriptor,
   textAfterLeadingGoalCommand,
 } from "@openducktor/contracts";
@@ -48,4 +49,10 @@ export const promoteTypedGoalCommand = (draft: AgentChatComposerDraft): AgentCha
       ...rest,
     ],
   };
+};
+
+/** Tells if a draft is a `/goal` command, picked in the menu or typed. */
+export const draftIsGoalCommand = (draft: AgentChatComposerDraft): boolean => {
+  const [first] = promoteTypedGoalCommand(draft).segments;
+  return first?.kind === "slash_command" && isGoalSlashCommand(first.command);
 };

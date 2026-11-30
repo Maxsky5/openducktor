@@ -31,6 +31,7 @@ const setup = (overrides: Partial<Parameters<typeof createSessionOperationOwner>
     prepareResume: unexpected,
     prepareModelUpdate: unexpected,
     recordAcceptedMessage: unexpected,
+    recordAcceptedGoal: unexpected,
   };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(target),

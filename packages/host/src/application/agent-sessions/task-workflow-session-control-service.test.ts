@@ -154,6 +154,7 @@ const createAgentSessionCommandService = ({
       prepareDelivery: () => Effect.void,
       prepareSend: (request) => Effect.succeed(request),
       recordAcceptedMessage,
+      recordAcceptedGoal: () => Effect.void,
       prepareModelUpdate: (request) =>
         Effect.succeed({ input: request, previousModel: null, save: Effect.succeed(Effect.void) }),
     },

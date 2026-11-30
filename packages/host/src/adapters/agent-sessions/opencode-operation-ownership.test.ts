@@ -125,6 +125,7 @@ const createHarness = async (loseModelResponse = false) => {
     prepareResume: unexpected,
     prepareModelUpdate: unexpected,
     recordAcceptedMessage: unexpected,
+    recordAcceptedGoal: unexpected,
   };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(target),

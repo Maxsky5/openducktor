@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 import type { AcceptedAgentUserMessage } from "@openducktor/contracts";
 import {
+  acceptedMessageInput,
   buildWorkspaceSessionTitle,
   planRuntimeTitleRename,
   runtimeTitle,
   runtimeTitleWithManualTitle,
 } from "./workspace-session-title";
+
+const titleOf = (accepted: AcceptedAgentUserMessage) =>
+  buildWorkspaceSessionTitle(acceptedMessageInput(accepted));
 
 const message = (parts: AcceptedAgentUserMessage["parts"]): AcceptedAgentUserMessage => ({
   type: "user_message",
@@ -19,7 +23,7 @@ const message = (parts: AcceptedAgentUserMessage["parts"]): AcceptedAgentUserMes
 
 test("uses visible text, reference labels, and attachment names without hidden instructions", () => {
   expect(
-    buildWorkspaceSessionTitle(
+    titleOf(
       message([
         { kind: "text", text: "  Review\n " },
         { kind: "text", text: "Hidden prompt", synthetic: true },
@@ -42,7 +46,7 @@ test("uses visible text, reference labels, and attachment names without hidden i
 });
 
 test("limits titles at a word boundary with a complete ellipsis", () => {
-  const title = buildWorkspaceSessionTitle(
+  const title = titleOf(
     message([
       {
         kind: "text",
@@ -57,21 +61,19 @@ test("limits titles at a word boundary with a complete ellipsis", () => {
 });
 
 test("retains exact-limit titles and safely cuts long single words and emoji", () => {
-  const exact = buildWorkspaceSessionTitle(message([{ kind: "text", text: "a".repeat(120) }]));
+  const exact = titleOf(message([{ kind: "text", text: "a".repeat(120) }]));
   expect(exact).toBe("a".repeat(120));
   expect(exact!.length).toBe(120);
-  const singleWord = buildWorkspaceSessionTitle(message([{ kind: "text", text: "a".repeat(121) }]));
+  const singleWord = titleOf(message([{ kind: "text", text: "a".repeat(121) }]));
   expect(singleWord).toBe(`${"a".repeat(119)}…`);
   expect(singleWord!.length).toBe(120);
-  const emoji = buildWorkspaceSessionTitle(message([{ kind: "text", text: "😀".repeat(65) }]));
+  const emoji = titleOf(message([{ kind: "text", text: "😀".repeat(65) }]));
   expect(emoji).toBe(`${"😀".repeat(59)}…`);
   expect(emoji!.length).toBeLessThanOrEqual(120);
 });
 
 test("does not invent a title for empty visible content", () => {
-  expect(
-    buildWorkspaceSessionTitle(message([{ kind: "text", text: "hidden", synthetic: true }])),
-  ).toBeNull();
+  expect(titleOf(message([{ kind: "text", text: "hidden", synthetic: true }]))).toBeNull();
 });
 
 test("prefers the manual title, falls back to the generated title, and stays undefined without a title", () => {
@@ -108,4 +110,10 @@ test("plans a runtime rename only for a changed title on a bound session", () =>
       null,
     ),
   ).toBeNull();
+});
+
+test("names a /goal message by its objective", () => {
+  expect(titleOf(message([{ kind: "text", text: "/goal Ship the feature" }]))).toBe(
+    "Ship the feature",
+  );
 });

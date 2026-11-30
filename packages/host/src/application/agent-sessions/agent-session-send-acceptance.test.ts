@@ -122,6 +122,7 @@ describe("message acceptance through the command and live adapter modules", () =
             records += 1;
             return Effect.fail(failure);
           },
+          recordAcceptedGoal: () => Effect.die(new Error("unexpected goal record")),
         },
         canonicalizeRepoPath: Effect.succeed,
         taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },

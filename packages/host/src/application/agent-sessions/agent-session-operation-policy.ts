@@ -11,6 +11,7 @@ import type {
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
+import type { AcceptedUserInput } from "../../domain/workspace-sessions/workspace-session-title";
 
 export type ScopedAgentSessionRef = AgentSessionLiveRef & {
   sessionScope?: AgentSessionScope | undefined;
@@ -64,6 +65,11 @@ export type AgentSessionOperationPolicy = {
   recordAcceptedMessage(
     ref: ScopedAgentSessionRef,
     accepted: AcceptedAgentUserMessage,
+  ): Effect.Effect<void, HostError>;
+  /** Records the objective of an accepted `/goal`, which brings no user message, like a message. */
+  recordAcceptedGoal(
+    ref: ScopedAgentSessionRef,
+    accepted: AcceptedUserInput,
   ): Effect.Effect<void, HostError>;
   prepareModelUpdate(
     input: AgentSessionControlUpdateModelInput,

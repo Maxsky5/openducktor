@@ -3,6 +3,7 @@ import {
   type AgentSessionModelSelection,
   type GitTargetBranch,
   gitTargetBranchSchema,
+  textAfterLeadingGoalCommand,
   type WorkspaceSessionLocation,
   workspaceSessionLocationSchema,
   type WorkspaceSessionWorktreeInput,
@@ -120,7 +121,8 @@ export const workspaceSessionDraftTitle = (
   const serialized = draftToSerializedText(submittedComposer ?? draft.composer);
   for (const line of serialized.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (trimmed.length > 0) return trimmed;
+    // A `/goal` message names the session by its objective, as the host does.
+    if (trimmed.length > 0) return textAfterLeadingGoalCommand(trimmed)?.trim() || trimmed;
   }
   return "New session";
 };

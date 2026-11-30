@@ -5,10 +5,13 @@ import {
   GOAL_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import { type AgentSessionGoalCommand, goalCommandStartsWork } from "@openducktor/core";
-import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
+import {
+  AgentSessionBusyError,
+  messageAcceptedFailure,
+} from "../../ports/agent-session-send-error";
 import type { createSessionCommandReadiness } from "./session-command-readiness";
 import { hasForegroundTurn, isGoalDrivingWork } from "./session-foreground-readiness";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import {
   type HostError,
   HostValidationError,
@@ -97,12 +100,21 @@ export const createSessionGoalCommands = ({
         systemPrompt,
         submissionId: content.submissionId,
       };
-      return yield* deliverWithOwner(
+      const accepted = yield* deliverWithOwner(
         owner,
         content,
         (guard) => runtime.controlGoal(input, guard),
         options?.onSent,
       );
+      // A goal brings no user message, so its objective names the chat and marks its activity.
+      if (command.kind === "set")
+        yield* policyFor(content.sessionScope)
+          .recordAcceptedGoal(content, {
+            text: command.objective,
+            occurredAt: yield* Clock.currentTimeMillis,
+          })
+          .pipe(Effect.mapError(messageAcceptedFailure(content, accepted, "record_message")));
+      return accepted;
     });
 
   /**

@@ -134,7 +134,7 @@ function useWorkspaceSessionChatSurface({
     runtimeReadiness.state === "ready" && readModel.sessionReadModelLoadState.kind === "ready",
     visitKey,
   );
-  const { isStarting, isStartupPending, startupSubmittedComposer } = actions;
+  const { isStarting, isStartupPending, pendingFirstMessage } = actions;
   const recordsError = readModel.workspaceSessionRecordsError;
   const fault = readModel.getSessionFault(identity);
   const chatState = useMemo(
@@ -389,8 +389,8 @@ function useWorkspaceSessionChatSurface({
     }),
   });
   const pendingSubmittedComposer =
-    startupSubmittedComposer && !hasRenderedUserMessage(surface.thread.transcript.session)
-      ? startupSubmittedComposer
+    pendingFirstMessage && !hasRenderedUserMessage(surface.thread.transcript.session)
+      ? pendingFirstMessage
       : null;
   return { surface, fork, pendingSubmittedComposer };
 }

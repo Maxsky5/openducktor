@@ -34,6 +34,7 @@ test.each(["default", "steer"] as const)(
         prepareResume: unexpected,
         prepareModelUpdate: unexpected,
         recordAcceptedMessage: unexpected,
+        recordAcceptedGoal: unexpected,
       }),
       publish: (envelope) =>
         Effect.sync(() => {

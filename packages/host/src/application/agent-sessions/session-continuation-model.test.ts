@@ -168,6 +168,7 @@ const setup = (
       prepareResume: unexpected,
       prepareModelUpdate: unexpected,
       recordAcceptedMessage: unexpected,
+      recordAcceptedGoal: unexpected,
       validateRef: unexpected,
     },
   });

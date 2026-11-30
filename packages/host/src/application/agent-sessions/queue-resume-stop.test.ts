@@ -27,6 +27,7 @@ test("Stop during queue Resume preparation retains the pause and prevents post-S
       prepareResume: unexpected,
       prepareModelUpdate: unexpected,
       recordAcceptedMessage: unexpected,
+      recordAcceptedGoal: unexpected,
     }),
     publish: () => Effect.void,
   });

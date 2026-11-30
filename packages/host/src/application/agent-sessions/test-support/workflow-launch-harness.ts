@@ -578,6 +578,7 @@ export const createLaunchHarness = async (
       prepareSend: unexpected("repository send"),
       prepareDelivery: unexpected("repository send"),
       recordAcceptedMessage: unexpected("repository message record"),
+      recordAcceptedGoal: unexpected("repository goal record"),
       prepareModelUpdate: unexpected("repository model update"),
       validateRef: unexpected("repository validation"),
     },

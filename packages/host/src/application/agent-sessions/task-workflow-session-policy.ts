@@ -189,6 +189,7 @@ export const createTaskWorkflowSessionPolicy = ({
             return prepared;
           }),
         recordAcceptedMessage: () => Effect.void,
+        recordAcceptedGoal: () => Effect.void,
         prepareModelUpdate: (input) =>
           Effect.gen(function* () {
             const stored = yield* readStored(input, "update-model");

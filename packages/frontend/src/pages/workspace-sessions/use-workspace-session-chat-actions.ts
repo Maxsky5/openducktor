@@ -34,7 +34,7 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 import {
   useWorkspaceSessionHasStartupAttempt,
   useWorkspaceSessionStartupPending,
-  useWorkspaceSessionStartupSubmittedComposer,
+  useWorkspaceSessionPendingFirstMessage,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 
 const CHAT_UNAVAILABLE =
@@ -149,7 +149,7 @@ export function useWorkspaceSessionChatActions(
     record.id,
   );
   const isStartupPending = useWorkspaceSessionStartupPending(workspace.workspaceId, record.id);
-  const startupSubmittedComposer = useWorkspaceSessionStartupSubmittedComposer(
+  const pendingFirstMessage = useWorkspaceSessionPendingFirstMessage(
     workspace.workspaceId,
     record.id,
   );
@@ -380,7 +380,7 @@ export function useWorkspaceSessionChatActions(
     isSending: activity.isActive(activityKey),
     isStarting,
     isStartupPending,
-    startupSubmittedComposer,
+    pendingFirstMessage,
     error: error ?? preparation.error,
     updateDraftModel,
     pendingDraftModel,

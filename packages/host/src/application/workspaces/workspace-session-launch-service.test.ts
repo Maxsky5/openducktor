@@ -148,6 +148,8 @@ test("sets the goal of a /goal first message while the launch holds the new sess
   expect(result.status).toBe("completed");
   expect(result.acceptedMessage).toEqual(GOAL_COMMAND_ACCEPTED);
   expect(goals).toEqual([{ kind: "set", objective: "Ship the feature" }]);
+  // A goal brings no user message, so its objective names the chat.
+  expect(result.record?.generatedTitle).toBe("Ship the feature");
   expect(h.inputs.filter((input) => "parts" in input)).toEqual([]);
   expect(snapshots.at(-1)?.instruction).toMatchObject({ state: "accepted" });
 });

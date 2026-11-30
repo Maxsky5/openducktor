@@ -4,6 +4,7 @@ import {
   canOpenStartupSession,
   canOpenWorkspaceStartupRecovery,
   findWorkspaceSessionStartupAttempt,
+  pendingFirstMessageOf,
 } from "./startup-navigation";
 
 const savedAttempt = (phase: StartupAttemptStatus["phase"]): StartupAttempt => ({
@@ -119,4 +120,20 @@ test("findWorkspaceSessionStartupAttempt returns the newest attempt matching wor
   expect(
     findWorkspaceSessionStartupAttempt([older, otherWorkspace], "workspace", "missing"),
   ).toBeNull();
+});
+
+test("stops showing the first message once the runtime accepted a /goal", () => {
+  const composer = (text: string) => ({ segments: [{ id: "t1", kind: "text" as const, text }] });
+  const attempt = (text: string, state: "submitting" | "accepted"): StartupAttempt => ({
+    ...savedAttempt("ready"),
+    submittedComposer: composer(text),
+    instruction: { state },
+  });
+
+  expect(pendingFirstMessageOf(attempt("/goal Ship it", "submitting"))).toEqual(
+    composer("/goal Ship it"),
+  );
+  expect(pendingFirstMessageOf(attempt("/goal Ship it", "accepted"))).toBeNull();
+  // A message stays until the runtime reports it in the transcript.
+  expect(pendingFirstMessageOf(attempt("Ship it", "accepted"))).toEqual(composer("Ship it"));
 });
