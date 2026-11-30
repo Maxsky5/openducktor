@@ -17,7 +17,7 @@
     "lint:rust": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "bun-types": "^1.4.2"
   }
 }

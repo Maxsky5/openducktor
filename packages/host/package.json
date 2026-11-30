@@ -24,8 +24,8 @@
     "lint": "oxlint -c ../../.oxlintrc.json src drizzle.host.config.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.9.1",
-    "@anthropic-ai/claude-agent-sdk": "0.3.330",
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@azure/msal-node": "^7.2.3",
     "@azure/msal-node-extensions": "^5.6.3",
     "@csstools/css-tokenizer": "4.0.3",
@@ -42,7 +42,7 @@
     "@xterm/headless": "6.0.0",
     "diff": "9.0.0",
     "drizzle-orm": "0.45.4",
-    "effect": "4.1.5",
+    "effect": "4.1.6",
     "entities": "7.0.1",
     "file-type": "^22.3.0",
     "playwright-core": "1.65.1",
@@ -56,7 +56,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "bippy": "0.7.3",
     "bun-types": "^1.4.5",
     "drizzle-kit": "0.31.11",
