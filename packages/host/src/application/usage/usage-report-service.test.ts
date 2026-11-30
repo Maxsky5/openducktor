@@ -7,6 +7,7 @@ import {
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { usagePeriods } from "../../domain/usage/usage-calendar";
+import { HostOperationError } from "../../effect/host-errors";
 import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
 import { createUsageReportService } from "./usage-report-service";
 
@@ -244,5 +245,55 @@ describe("createUsageReportService", () => {
     expect(reads[0]?.enabledRuntimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
     expect(report.range.start).toBe("2026-09-19");
     expect(report.coverage.map((entry) => entry.runtime)).toEqual(["claude"]);
+  });
+
+  test("synchronizes enabled runtimes before workspace folders load", async () => {
+    const enabledUpdates: (readonly RuntimeKind[])[] = [];
+    const service = createUsageReportService({
+      index: {
+        beginReadScope: () => ({
+          syncEnabledRuntimes: (runtimes) =>
+            Effect.sync(() => {
+              enabledUpdates.push([...runtimes]);
+            }),
+          read: () => Effect.die("read should not run when workspace catalog fails"),
+        }),
+        setEnabledRuntimes: () => Effect.void,
+        shutdown: () => Effect.void,
+      },
+      settingsConfig: {
+        readGlobalConfig: () =>
+          Effect.succeed({
+            ...createDefaultGlobalConfig(),
+            agentRuntimes: configuredRuntimes({
+              opencode: { enabled: false, executablePath: "" },
+              codex: { enabled: false, executablePath: "" },
+              claude: { enabled: true, executablePath: "/bin/claude" },
+              antigravity: { enabled: false, executablePath: "" },
+            }),
+          }),
+        readWorkspaceCatalogSnapshot: () =>
+          Effect.fail(
+            new HostOperationError({
+              operation: "settings.catalog",
+              message: "Catalog unavailable.",
+            }),
+          ),
+        defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
+        resolveConfiguredPath: (value) => value,
+        join: (...parts) => parts.join("/"),
+      },
+      taskOwnership: {
+        listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]),
+      },
+      timeZone: () => "UTC",
+      now: () => Date.parse("2026-11-21T12:00:00Z"),
+    });
+
+    const failure = await Effect.runPromise(
+      Effect.flip(service.read({ range: { kind: "last_30_days" }, runtime: null })),
+    );
+    expect(failure.message).toContain("Catalog unavailable.");
+    expect(enabledUpdates).toEqual([["claude"]]);
   });
 });

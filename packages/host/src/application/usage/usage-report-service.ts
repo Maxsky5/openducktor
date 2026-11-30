@@ -68,18 +68,15 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
     Effect.gen(function* () {
       const globalConfig = yield* dependencies.settingsConfig.readGlobalConfig();
       const enabledRuntimes = configuredEnabledRuntimeKinds(globalConfig.agentRuntimes);
+      yield* scope.syncEnabledRuntimes(enabledRuntimes);
       if (input.runtime !== null && !enabledRuntimes.includes(input.runtime)) {
-        yield* scope.syncEnabledRuntimes(enabledRuntimes);
         return yield* new HostValidationError({
           field: "runtime",
           message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
         });
       }
       const runtimes = input.runtime ? [input.runtime] : enabledRuntimes;
-      if (runtimes.length === 0) {
-        yield* scope.syncEnabledRuntimes([]);
-        return null;
-      }
+      if (runtimes.length === 0) return null;
       return { enabledRuntimes, runtimes };
     });
 

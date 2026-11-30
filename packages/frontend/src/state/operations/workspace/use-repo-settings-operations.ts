@@ -87,6 +87,12 @@ export function useRepoSettingsOperations({
         staleTime: 0,
       });
       const changes = diffSettingsSnapshots(previousSnapshot, normalizedSnapshot);
+      if (changes.usageRuntimesChanged) {
+        pruneUsageReportsForRuntimes(
+          queryClient,
+          configuredEnabledRuntimeKinds(normalizedSnapshot.agentRuntimes),
+        );
+      }
       if (changes.customAgentRolesChanged) {
         await queryClient.invalidateQueries({ queryKey: customAgentRolesQueryOptions().queryKey });
       }
@@ -101,12 +107,6 @@ export function useRepoSettingsOperations({
       if (changes.agentRuntimesChanged) {
         void queryClient.invalidateQueries({ queryKey: checksQueryKeys.all });
         void queryClient.invalidateQueries({ queryKey: runtimeQueryKeys.definitions() });
-      }
-      if (changes.usageRuntimesChanged) {
-        pruneUsageReportsForRuntimes(
-          queryClient,
-          configuredEnabledRuntimeKinds(normalizedSnapshot.agentRuntimes),
-        );
       }
       for (const scope of changes.changedGitProviderWorkspaces) {
         void queryClient.resetQueries({

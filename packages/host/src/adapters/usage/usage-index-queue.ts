@@ -137,7 +137,6 @@ export const createUsageIndexQueue = ({
     const isRetired = () => entry.retired;
     if (isRetired()) {
       reply({ kind: "retired", requestId });
-      catchUp = null;
       return;
     }
     if (isCancelled()) {
@@ -165,22 +164,25 @@ export const createUsageIndexQueue = ({
         });
       }),
     );
+    if (isRetired()) {
+      reply({ kind: "retired", requestId });
+      return;
+    }
     // The index and the parsers give their failures the message for the user.
     if (Exit.isFailure(exit)) {
       reply({ kind: "error", requestId, message: errorMessage(Cause.squash(exit.cause)) });
       return;
     }
-    // A canceled or retired read commits what it finished, and never answers with a stale report.
-    if (isRetired() || exit.value.kind === "retired") {
+    if (exit.value.kind === "retired") {
       reply({ kind: "retired", requestId });
-      catchUp = null;
       return;
     }
-    if (isCancelled()) {
-      reply({ kind: "cancelled", requestId });
-      return;
-    }
-    reply({ kind: "result", requestId, result: exit.value.figures });
+    // A canceled read commits what it finished, but its caller no longer waits for it.
+    reply(
+      isCancelled()
+        ? { kind: "cancelled", requestId }
+        : { kind: "result", requestId, result: exit.value.figures },
+    );
     catchUp = nextCatchUpFor(input);
   };
 

@@ -248,15 +248,20 @@ describe("createUsageIndexQueue", () => {
     const gate = Promise.withResolvers<void>();
     const catchingUp = Promise.withResolvers<void>();
     const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
+    const stoppedBeforeChange: boolean[] = [];
+    const stoppedAfterChange: boolean[] = [];
     const { queue, calls, idle } = harness({
       indexOverrides: {
         read: () => Effect.succeed({ kind: "figures" as const, figures: FIGURES }),
-        catchUp: ({ input: read }) =>
+        catchUp: ({ input: read, isStopped }) =>
           Effect.suspend(() => {
             catchUpRuntimes.push([...read.enabledRuntimes]);
             if (catchUpRuntimes.length === 1) {
+              stoppedBeforeChange.push(isStopped());
               catchingUp.resolve();
-              return Effect.promise(() => gate.promise);
+              return Effect.promise(() => gate.promise).pipe(
+                Effect.tap(() => Effect.sync(() => stoppedAfterChange.push(isStopped()))),
+              );
             }
             return Effect.void;
           }),
@@ -271,6 +276,8 @@ describe("createUsageIndexQueue", () => {
     gate.resolve();
     await done;
     expect(calls).toEqual(["stop"]);
+    expect(stoppedBeforeChange).toEqual([false]);
+    expect(stoppedAfterChange).toEqual([true]);
     expect(catchUpRuntimes).toEqual([
       ["claude", "codex", "opencode"],
       ["claude", "codex"],
@@ -431,5 +438,119 @@ describe("createUsageIndexQueue", () => {
     expect(replies.filter((reply) => reply.kind === "result")).toEqual([
       { kind: "result", requestId: 2, result: FIGURES },
     ]);
+  });
+
+  test("preserves recalculated catch-up when a queued or active read retires", async () => {
+    const secondReadGate = Promise.withResolvers<void>();
+    const secondReadStarted = Promise.withResolvers<void>();
+    const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
+    let readCount = 0;
+    const { queue, replies, idle } = harness({
+      indexOverrides: {
+        read: ({ isRetired }) =>
+          Effect.suspend(() => {
+            readCount += 1;
+            if (readCount === 2) {
+              secondReadStarted.resolve();
+              return Effect.promise(() => secondReadGate.promise).pipe(
+                Effect.map(() =>
+                  isRetired?.()
+                    ? { kind: "retired" as const }
+                    : { kind: "figures" as const, figures: FIGURES },
+                ),
+              );
+            }
+            return Effect.succeed({ kind: "figures" as const, figures: FIGURES });
+          }),
+        catchUp: ({ input: read }) =>
+          Effect.sync(() => {
+            catchUpRuntimes.push([...read.enabledRuntimes]);
+          }),
+      },
+      ratesCurrent: () => Effect.succeed(emptyPricing()),
+    });
+
+    const done = idle();
+    queue.read(1, input(["claude"], ["claude", "codex", "opencode"]));
+    queue.read(2, input(["claude"], ["claude", "codex", "opencode"]));
+    await secondReadStarted.promise;
+    queue.setEnabledRuntimes(["claude", "codex"]);
+    secondReadGate.resolve();
+    await done;
+
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "result", requestId: 1, result: FIGURES },
+      { kind: "retired", requestId: 2 },
+      { kind: "idle" },
+    ]);
+    expect(catchUpRuntimes).toEqual([["claude", "codex"]]);
+  });
+
+  test("answers retired instead of error when a retired read fails while loading rates", async () => {
+    const ratesGate = Promise.withResolvers<void>();
+    const ratesStarted = Promise.withResolvers<void>();
+    const { queue, replies, idle } = harness({
+      ratesCurrent: () =>
+        Effect.suspend(() => {
+          ratesStarted.resolve();
+          return Effect.promise(() => ratesGate.promise).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new HostOperationError({
+                  operation: "usage.rates.read",
+                  message: "Rate cache unreadable.",
+                }),
+              ),
+            ),
+          );
+        }),
+    });
+
+    const done = idle();
+    queue.read(1, input(["claude"], ["claude"]));
+    await ratesStarted.promise;
+    queue.setEnabledRuntimes([]);
+    ratesGate.resolve();
+    await done;
+
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "retired", requestId: 1 },
+      { kind: "idle" },
+    ]);
+  });
+
+  test("schedules catch-up after an active partial read is canceled by its caller", async () => {
+    const readGate = Promise.withResolvers<void>();
+    const readStarted = Promise.withResolvers<void>();
+    const catchUpRuntimes: (readonly RuntimeKind[])[] = [];
+    const { queue, replies, idle } = harness({
+      indexOverrides: {
+        read: () =>
+          Effect.suspend(() => {
+            readStarted.resolve();
+            return Effect.promise(() => readGate.promise).pipe(
+              Effect.as({ kind: "figures" as const, figures: FIGURES }),
+            );
+          }),
+        catchUp: ({ input: read }) =>
+          Effect.sync(() => {
+            catchUpRuntimes.push([...read.enabledRuntimes]);
+          }),
+      },
+      ratesCurrent: () => Effect.succeed(emptyPricing()),
+    });
+
+    const done = idle();
+    queue.read(1, input(["claude"], ["claude", "codex"]));
+    await readStarted.promise;
+    queue.cancel(1);
+    readGate.resolve();
+    await done;
+
+    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
+      { kind: "cancelled", requestId: 1 },
+      { kind: "idle" },
+    ]);
+    expect(catchUpRuntimes).toEqual([["claude", "codex"]]);
   });
 });

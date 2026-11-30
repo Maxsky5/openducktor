@@ -152,7 +152,14 @@ export const createUsageIndexAdapter = ({
   const postEnabledRuntimes = (runtimes: readonly RuntimeKind[] | null) => {
     if (!runtimes) return;
     for (const [requestId, readRuntimes] of reporting) {
-      if (!sameRuntimeSet(readRuntimes, runtimes)) reporting.delete(requestId);
+      if (!sameRuntimeSet(readRuntimes, runtimes)) {
+        reporting.delete(requestId);
+        const request = pending.get(requestId);
+        if (request) {
+          pending.delete(requestId);
+          request.reject(runtimesChangedFailure());
+        }
+      }
     }
     if (!threads) return;
     threads.index.postMessage({
