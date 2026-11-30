@@ -52,7 +52,7 @@ export const sendButtonState = ({
 };
 
 /** One choice in the Send delivery menu while a session has ongoing work. */
-export type SendDeliveryOption = {
+type SendDeliveryOption = {
   id: AgentMessageSubmitMode;
   title: string;
   detail: string;

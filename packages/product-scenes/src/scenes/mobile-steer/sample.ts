@@ -15,10 +15,10 @@ export const STEPS = [
 ] as const;
 
 /** The Send message menu shown when the visitor holds Send during a running turn. */
-export const SEND_ACTIONS: readonly MenuAction[] = [
-  { id: "default", title: "Queue message", icon: ListPlus },
-  { id: "steer", title: "Steer message", icon: Zap },
-];
+export const SEND_ACTIONS = [
+  { id: "default", title: "Queue message", detail: "Send when this turn ends", icon: ListPlus },
+  { id: "steer", title: "Steer message", detail: "Send into the running turn", icon: Zap },
+] as const satisfies readonly MenuAction[];
 
 /** The messages of the visitor: the first one goes to the queue, the second one steers at once. */
 export const MESSAGES = {
