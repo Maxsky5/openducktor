@@ -426,7 +426,7 @@ export function TaskCreateModal({
 
           <fieldset
             disabled={controller.isFormDisabled}
-            className="flex min-h-0 flex-1 flex-col border-0 p-0"
+            className="flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0"
           >
             <DialogBody className="flex min-h-0 flex-col">
               <div
