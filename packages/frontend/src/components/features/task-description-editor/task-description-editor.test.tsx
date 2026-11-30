@@ -497,6 +497,27 @@ describe("TaskDescriptionEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  test("previews a staged image of a new task that Visual mode cannot edit", async () => {
+    const assetId = "550e8400-e29b-41d4-a716-446655440031";
+    const view = render(
+      <TaskDescriptionEditor
+        {...createProps()}
+        taskId={null}
+        markdown={`![Staged shot](odt-asset:${assetId})\n\nA note.[^1]\n\n[^1]: The note.`}
+        previews={new Map([[assetId, "blob:staged-shot"]])}
+        onChange={() => {}}
+      />,
+    );
+
+    const preview = await waitFor(() => view.getByRole("region", { name: "Description preview" }));
+    await waitFor(() =>
+      expect(preview.querySelector('img[alt="Staged shot"]')?.getAttribute("src")).toBe(
+        "blob:staged-shot",
+      ),
+    );
+    expect(preview.querySelector('[role="alert"]')).toBeNull();
+  });
+
   test("previews footnotes and opens the editor when Markdown mode removes them", async () => {
     const ControlledEditor = () => {
       const [markdown, setMarkdown] = useState("Body with a note.[^1]\n\n[^1]: The note.");

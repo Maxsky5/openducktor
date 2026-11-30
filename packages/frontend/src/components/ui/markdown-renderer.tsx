@@ -15,6 +15,8 @@ type MarkdownRendererProps = {
   links?: MarkdownLinks;
   images?: MarkdownImages;
   taskAssetContext?: Omit<TaskAssetRenderContext, "assetId">;
+  /** The local preview URLs of task assets that a draft added and did not save, by asset id. */
+  stagedTaskAssets?: ReadonlyMap<string, string>;
   stripTaskDescriptionFrontMatter?: boolean;
   /** Shows math and diagram fences as text, for short previews. */
   lightweight?: boolean;
@@ -28,6 +30,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   links,
   images,
   taskAssetContext,
+  stagedTaskAssets,
   stripTaskDescriptionFrontMatter = false,
   lightweight = false,
 }: MarkdownRendererProps): ReactElement | null {
@@ -43,6 +46,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       links={links}
       images={images}
       taskAssetContext={taskAssetContext}
+      stagedTaskAssets={stagedTaskAssets}
     />
   );
 });

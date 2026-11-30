@@ -11,6 +11,8 @@ type TaskDescriptionMarkdownPreviewProps = {
   renderContext: Omit<TaskAssetRenderContext, "assetId"> | null;
   imageSource: MarkdownImageSource | undefined;
   issueImageContext: IssueImageContext | undefined;
+  /** The local preview URLs of images that the draft added and did not save, by asset id. */
+  previews: ReadonlyMap<string, string>;
 };
 
 /**
@@ -22,6 +24,7 @@ export function TaskDescriptionMarkdownPreview({
   renderContext,
   imageSource,
   issueImageContext,
+  previews,
 }: TaskDescriptionMarkdownPreviewProps): ReactElement {
   return (
     <div
@@ -32,6 +35,7 @@ export function TaskDescriptionMarkdownPreview({
       <IssueMarkdownRenderer
         markdown={markdown}
         stripTaskDescriptionFrontMatter
+        stagedTaskAssets={previews}
         {...(renderContext ? { taskAssetContext: renderContext } : {})}
         {...(imageSource ? { images: imageSource } : {})}
         {...(issueImageContext ? { issueImageContext } : {})}

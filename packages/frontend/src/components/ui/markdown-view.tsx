@@ -55,6 +55,8 @@ export type MarkdownViewProps = {
   links?: MarkdownLinks | undefined;
   images?: MarkdownImages | undefined;
   taskAssetContext?: Omit<TaskAssetRenderContext, "assetId"> | undefined;
+  /** The local preview URLs of task assets that a draft added and did not save, by asset id. */
+  stagedTaskAssets?: ReadonlyMap<string, string> | undefined;
 };
 
 /*
@@ -127,6 +129,7 @@ export const MarkdownView = memo(function MarkdownView({
   links,
   images,
   taskAssetContext,
+  stagedTaskAssets,
 }: MarkdownViewProps): ReactElement {
   const { resolveTaskAssetSource } = useShellPlatform();
   const linkEvents = useMarkdownLinkEvents(links);
@@ -153,9 +156,10 @@ export const MarkdownView = memo(function MarkdownView({
             taskAssets: taskAssetContext
               ? { context: taskAssetContext, resolveTaskAssetSource }
               : null,
+            stagedTaskAssets: stagedTaskAssets ?? null,
             source: images ?? null,
           },
-    [images, resolveTaskAssetSource, taskAssetContext],
+    [images, resolveTaskAssetSource, stagedTaskAssets, taskAssetContext],
   );
   const localLinks = links !== "text" ? (links?.local ?? null) : null;
   const fileLinkRootId = useFileLinkSpriteRootId(markdown, streaming, hasLinks, localLinks);

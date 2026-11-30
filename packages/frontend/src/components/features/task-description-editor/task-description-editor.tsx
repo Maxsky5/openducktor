@@ -209,6 +209,7 @@ function TaskDescriptionEditorSession({
         renderContext={renderContext}
         imageSource={imageSource}
         issueImageContext={issueImageContext}
+        previews={previews}
       />
     );
   } else {
