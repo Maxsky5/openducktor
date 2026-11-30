@@ -73,6 +73,8 @@ describe("NewWorkspaceSessionDraftStore", () => {
     const draft = store.createDraft("ws-1");
     store.updateComposer(draft.id, draftWithText("/goal Ship the feature"));
     expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("Ship the feature");
+    store.updateComposer(draft.id, draftWithText("/goal\nShip the feature"));
+    expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("Ship the feature");
     store.updateComposer(draft.id, draftWithText("/goal"));
     expect(workspaceSessionDraftTitle(store.getDraft(draft.id)!)).toBe("/goal");
   });

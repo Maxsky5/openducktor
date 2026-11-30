@@ -119,10 +119,11 @@ export const workspaceSessionDraftTitle = (
   submittedComposer?: AgentChatComposerDraft | null,
 ): string => {
   const serialized = draftToSerializedText(submittedComposer ?? draft.composer);
-  for (const line of serialized.split(/\r?\n/)) {
+  // A `/goal` message names the session by its objective, as the host does.
+  const text = textAfterLeadingGoalCommand(serialized)?.trim() || serialized;
+  for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    // A `/goal` message names the session by its objective, as the host does.
-    if (trimmed.length > 0) return textAfterLeadingGoalCommand(trimmed)?.trim() || trimmed;
+    if (trimmed.length > 0) return trimmed;
   }
   return "New session";
 };
