@@ -48,6 +48,8 @@ export type UsageReportState = {
   refetch: () => void;
 };
 
+const EMPTY_RUNTIMES: readonly RuntimeKind[] = [];
+
 const enabledUsageRuntimes = (agentRuntimes: AgentRuntimes): RuntimeKind[] =>
   USAGE_RUNTIMES.filter((candidate) => isRuntimeConfiguredAndEnabled(agentRuntimes, candidate));
 
@@ -195,7 +197,8 @@ export const useUsageReport = (): UsageReportState => {
     ? enabledUsageRuntimes(agentRuntimes).join(",")
     : "";
   const configuredRuntimes = useMemo(() => {
-    const enabled = new Set(configuredRuntimesKey ? configuredRuntimesKey.split(",") : []);
+    if (!configuredRuntimesKey) return EMPTY_RUNTIMES;
+    const enabled = new Set(configuredRuntimesKey.split(","));
     return USAGE_RUNTIMES.filter((candidate) => enabled.has(candidate));
   }, [configuredRuntimesKey]);
   const selectedRuntime = runtime !== null && configuredRuntimes.includes(runtime) ? runtime : null;

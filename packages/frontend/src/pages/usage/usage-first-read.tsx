@@ -135,6 +135,16 @@ function RuntimeRow({
   );
 }
 
+const emptyRuntimeNote = (preparing: boolean, first: boolean): string => {
+  if (preparing) return "Finding sessions…";
+  return first ? "No history" : "Up to date";
+};
+
+const firstReadHeading = (preparing: boolean, summarizing: boolean): string => {
+  if (preparing) return "Finding your agent history";
+  return summarizing ? "Building the daily totals" : "Reading your agent history";
+};
+
 /**
  * The first read of a large history: the overall share, the sessions read so far, and one row
  * for each enabled runtime. Later reads parse only new activity and never show it.
@@ -160,7 +170,7 @@ export function UsageFirstRead({
         done: !preparing,
         sessions: { done: 0, total: 0 },
       },
-      note: preparing ? "Finding sessions…" : progress.first ? "No history" : "Up to date",
+      note: emptyRuntimeNote(preparing, progress.first),
     };
   });
   const sessions = sessionsOf(progress.runtimes);
@@ -173,11 +183,7 @@ export function UsageFirstRead({
         <ProgressRing fraction={state.share} />
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="usage-first-read" className="text-base font-semibold" aria-live="polite">
-            {preparing
-              ? "Finding your agent history"
-              : summarizing
-                ? "Building the daily totals"
-                : "Reading your agent history"}
+            {firstReadHeading(preparing, summarizing)}
           </h2>
           <p className="text-sm text-muted-foreground">
             {summarizing
