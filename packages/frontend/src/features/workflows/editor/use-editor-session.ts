@@ -38,7 +38,8 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
     [client, navigate],
   );
 
-  if (!matches && documentQuery.data?.workflowId === workflowId)
+  // A library change, such as an import, makes a hover read stale. The seed waits for the new read.
+  if (!matches && !documentQuery.isStale && documentQuery.data?.workflowId === workflowId)
     setSession(createSession(documentQuery.data, routeVersion));
 
   // A seed is used once. A later open of the workflow reads its document again, since the editor
