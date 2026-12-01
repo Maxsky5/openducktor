@@ -476,20 +476,6 @@ const specPlanBuildSteps = [
     requiredWhen: true,
     availableWhen: buildAvailable,
     completedWhen: implementationComplete,
-    displayRules: [
-      { when: qaRejected, completion: "done" },
-      {
-        when: { stateIn: ["blocked"] },
-        session: ["none", "idle", "stopped", "waiting_input"],
-        attention: "needs_input",
-      },
-      // A stopped Builder session pauses the implementation; it does not reset it.
-      {
-        when: { all: [buildAvailable, { not: implementationComplete }] },
-        session: ["stopped"],
-        completion: "in_progress",
-      },
-    ],
     launchActions: [
       {
         id: "build_implementation_start",
@@ -565,15 +551,6 @@ const specPlanBuildSteps = [
     requiredWhen: true,
     availableWhen: qaAvailable,
     completedWhen: qaApproved,
-    displayRules: [
-      { when: qaRejected, session: ["none", "idle", "stopped"], completion: "rejected" },
-      { when: { all: [{ stateIn: ["in_progress"] }, qaRejected] }, completion: "rejected" },
-      {
-        when: { all: [{ stateIn: ["ai_review"] }, { artifact: "qaReport", verdict: "rejected" }] },
-        session: ["none", "idle", "stopped"],
-        completion: "rejected",
-      },
-    ],
     launchActions: [
       {
         id: "qa_review",

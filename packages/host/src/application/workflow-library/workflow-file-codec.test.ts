@@ -161,6 +161,14 @@ describe("parseWorkflowFile", () => {
     expect([failure.line, failure.column]).toEqual([2, 11]);
   });
 
+  test("drops the step display rules of a file from OpenDucktor 1.3", () => {
+    const text = validText();
+    const rule = "      displayRules:\n        - when: true\n          completion: done\n";
+    const withRules = text.replaceAll("      kind: agent\n", `      kind: agent\n${rule}`);
+    expect(withRules).not.toBe(text);
+    expect(parseWorkflowFile(withRules)).toEqual(parseWorkflowFile(text));
+  });
+
   test("keeps references to unknown elements", () => {
     const version = versionFixture();
     version.definition.roles.push({ id: "ghost", writes: ["missing_artifact"] });

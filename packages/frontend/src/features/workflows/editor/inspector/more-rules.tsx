@@ -64,24 +64,3 @@ export function MoreRules({
     </CollapsibleCard>
   );
 }
-
-/** A titled group inside More rules, with a plain help line. */
-export function RuleGroup({
-  title,
-  help,
-  children,
-}: {
-  title: string;
-  help?: string;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <section className="flex flex-col gap-3 border-t border-border/70 pt-4 first:border-t-0 first:pt-0">
-      <div className="flex flex-col gap-0.5">
-        <h4 className="text-[13px] font-semibold text-foreground">{title}</h4>
-        {help ? <p className="text-xs leading-5 text-muted-foreground">{help}</p> : null}
-      </div>
-      {children}
-    </section>
-  );
-}

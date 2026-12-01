@@ -4,7 +4,11 @@ import type {
   WorkflowActionSurface,
   TaskRecordData,
 } from "@openducktor/contracts";
-import { TASK_CLOSED_STATE, workflowActionSurfaceSchema } from "@openducktor/contracts";
+import {
+  TASK_BLOCKED_STATE,
+  TASK_CLOSED_STATE,
+  workflowActionSurfaceSchema,
+} from "@openducktor/contracts";
 import type { ResolvedTaskCard } from "./task-workflow-view";
 import type { TaskWorkflow, TaskWorkflowHostEffect } from "./task-workflow/task-workflow";
 
@@ -79,14 +83,19 @@ export const availableTaskActions = (
         );
       })
     : actions;
+/** The verdict of a present review artifact when it rejects the work. */
+export const failingReviewVerdict = (task: ResolvedTaskCard, code: string) => {
+  const artifact = task.taskWorkflow.artifact(code);
+  const state = task.artifactSummary[code];
+  if (artifact?.kind !== "review" || !state?.present) return undefined;
+  return artifact.verdicts.find(({ id, passes }) => id === state.verdict && !passes);
+};
 export const taskReviewRejection = (
   task: ResolvedTaskCard | null | undefined,
 ): { label: string; description: string } | null => {
   if (!task) return null;
   for (const artifact of task.taskWorkflow.definition.artifacts) {
-    const state = task.artifactSummary[artifact.id];
-    if (artifact.kind !== "review" || !state?.present) continue;
-    const verdict = artifact.verdicts.find(({ id, passes }) => id === state.verdict && !passes);
+    const verdict = failingReviewVerdict(task, artifact.id);
     if (verdict)
       return {
         label: `${artifact.shortLabel ?? artifact.label} ${verdict.label}`,
@@ -98,7 +107,7 @@ export const taskReviewRejection = (
 export const isReviewRejectedTask = (task: ResolvedTaskCard | null | undefined): boolean =>
   taskReviewRejection(task) !== null;
 export const taskNeedsInput = (task: ResolvedTaskCard): boolean =>
-  task.taskWorkflow.needsInput(task);
+  task.status === TASK_BLOCKED_STATE;
 
 type ResolveTaskCardActionsOptions = {
   include?: readonly string[] | undefined;

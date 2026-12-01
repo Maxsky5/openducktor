@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const REMOTE_PROTOCOL_VERSION = 21;
+export const REMOTE_PROTOCOL_VERSION = 22;
 export const REMOTE_BASELINE_CAPABILITIES = [
   "host.work.v1",
   "host.channel.v1",

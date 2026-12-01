@@ -438,3 +438,70 @@ test("0006 adds the workflow library, the built-in default workflow, and keeps t
   // The rule mode is only or except. No rule means every workspace.
   expect(result.badMode).toBe("Failure");
 });
+
+test("0009 removes the display rules of stored workflow steps and keeps the rest", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const initialFolder = await copyMigrationsUpTo(directory, 8);
+  const ruled = { id: "review", kind: "agent", displayRules: [{ when: true, completion: "done" }] };
+  const document = (steps: readonly object[]) =>
+    JSON.stringify({ definition: { id: "flow", steps }, prompts: [], layout: { boxes: [] } });
+  const withRules = document([
+    { id: "build", kind: "agent" },
+    ruled,
+    { id: "approve", kind: "human" },
+  ]);
+  const withoutRules = document([{ id: "build", kind: "agent" }]);
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        const read = (query: string) =>
+          session.execute((db) => db.values(sql.raw(query)), "test.read");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        for (const id of ["flow", "plain"])
+          yield* run(`INSERT INTO workflows (workflow_id, created_at_ms) VALUES ('${id}', 1)`);
+        yield* run(
+          `INSERT INTO workflow_drafts (workflow_id, updated_at_ms, document_json)
+           VALUES ('flow', 1, '${withRules}'), ('plain', 1, '${withoutRules}')`,
+        );
+        yield* run(
+          `INSERT INTO workflow_versions (workflow_id, version, published_at_ms, document_json)
+           VALUES ('flow', 1, 1, '${withRules}')`,
+        );
+        yield* ensureSchema(session, databasePath);
+        return {
+          drafts: yield* read("SELECT workflow_id, document_json FROM workflow_drafts ORDER BY 1"),
+          versions: yield* read("SELECT document_json FROM workflow_versions"),
+        };
+      }),
+    ),
+  );
+
+  const migrated = {
+    definition: {
+      id: "flow",
+      steps: [
+        { id: "build", kind: "agent" },
+        { id: "review", kind: "agent" },
+        { id: "approve", kind: "human" },
+      ],
+    },
+    prompts: [],
+    layout: { boxes: [] },
+  };
+  expect(result.drafts.map(([id, json]) => [id, JSON.parse(String(json))])).toEqual([
+    ["flow", migrated],
+    ["plain", JSON.parse(withoutRules)],
+  ]);
+  expect(result.drafts[1]?.[1]).toBe(withoutRules);
+  expect(result.versions.map(([json]) => JSON.parse(String(json)))).toEqual([migrated]);
+});

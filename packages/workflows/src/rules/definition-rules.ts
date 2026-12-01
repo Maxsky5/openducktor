@@ -250,13 +250,6 @@ export const collectDefinitionProblems = (definition: RuleDefinition, sink: Prob
           `The "Show the extra control when" condition of way to start "${nameOf(launch)}"`,
         );
     });
-    step.displayRules?.forEach((rule, ruleIndex) =>
-      checkCondition(
-        rule.when,
-        [...path, "displayRules", ruleIndex, "when"],
-        `Progress display rule ${ruleIndex + 1} of step "${nameOf(step)}"`,
-      ),
-    );
   });
   const approvalIndexes: number[] = [];
   definition.actions.forEach((action, index) => {

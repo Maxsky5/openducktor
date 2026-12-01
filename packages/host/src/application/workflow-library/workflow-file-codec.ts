@@ -151,6 +151,10 @@ export const parseWorkflowFile = (text: string): WorkflowFileParseResult => {
       isNode(formatVersion) ? formatVersion : null,
     );
 
+  // OpenDucktor 1.3 exported step display rules. The app now works out the step display.
+  const steps = document.getIn(["workflow", "steps"], true);
+  if (isSeq(steps)) for (const step of steps.items) if (isMap(step)) step.delete("displayRules");
+
   let data: unknown;
   try {
     data = document.toJS();

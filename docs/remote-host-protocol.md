@@ -150,11 +150,12 @@ Native HTTP requests can omit Origin; browser headers do not identify a device.
 
 ## Compatibility
 
-The current remote protocol is `21`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
+The current remote protocol is `22`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
 A host and a client connect only when they use the same protocol version.
 The protocol version is independent of app release versions.
 A host and a client can use different app versions in the same protocol version.
 Version 21 adds tolerant reads of host data. A client of an earlier version cannot connect to a version 21 host.
+Version 22 removes `displayRules` from workflow steps. Clients work out the step display from review verdicts and the `blocked` state.
 
 Read [remote protocol versioning](remote-protocol-versioning.md) for the change rules and the tolerant reads of host data.
 
@@ -185,7 +186,7 @@ Negotiation sends this client hello:
 ```json
 {
   "appVersion": "mobile-release",
-  "supportedProtocolVersions": [21],
+  "supportedProtocolVersions": [22],
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
