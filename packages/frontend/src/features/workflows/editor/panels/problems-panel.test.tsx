@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { elementKey, newWorkflowDocument } from "@openducktor/workflows";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
 import { InspectorPanel } from "../inspector/inspector-panel";
@@ -148,6 +156,8 @@ describe("problems bar", () => {
       },
     ]);
     expect(screen.getByRole("button", { name: /^Move to Done/ })).toBeTruthy();
+    // The fix closes the problem list, which leaves the page after its exit.
+    await waitForElementToBeRemoved(() => screen.queryByLabelText("Problem list"));
   });
 
   test("Add board button on a nothing-triggers row fixes the warning in one click", async () => {
