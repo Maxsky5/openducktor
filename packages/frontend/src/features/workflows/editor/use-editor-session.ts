@@ -8,10 +8,10 @@ import { workflowPath } from "../workflow-routes";
 import { createEditorSession, type EditorSession } from "./editor-session";
 
 /**
- * The editor session of a route. It seeds once from a document read, which a hover on the
- * workflow list can start before the open. A renamed draft-only
- * workflow moves its route, and the open session stays. `reload` seeds a new session after a
- * publication or a discard.
+ * The editor session of a route. It seeds once from a fresh document read, which a hover on the
+ * workflow list can start before the open. A library change, such as an import, makes that read
+ * stale, so the seed waits for the next one. A renamed draft-only workflow moves its route, and
+ * the open session stays. `reload` seeds a new session after a publication or a discard.
  */
 export const useEditorSession = (workflowId: string, routeVersion: number | null) => {
   const navigate = useNavigate();
@@ -38,7 +38,6 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
     [client, navigate],
   );
 
-  // A library change, such as an import, makes a hover read stale. The seed waits for the new read.
   if (!matches && !documentQuery.isStale && documentQuery.data?.workflowId === workflowId)
     setSession(createSession(documentQuery.data, routeVersion));
 
