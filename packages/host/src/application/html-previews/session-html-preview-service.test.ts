@@ -206,6 +206,48 @@ describe("createSessionHtmlPreviewService", () => {
     },
   );
 
+  // Agents keep work files where their instructions say, such as `~/Downloads/<lab>/`. The
+  // harness `outsideDir` stands for such a folder: it is outside the repository, the worktree
+  // base, and the temporary directory, and outside the blocked config directory.
+  test.each(["file path", "inline html with baseDir", "inline html with absolute image"] as const)(
+    "publishes a page with its local image from a folder outside the workspace roots (%s)",
+    async (input) => {
+      const { service, repoDir, outsideDir } = await createHarness({
+        kind: "task",
+        runtimeKind: "claude",
+        externalSessionId: "sess-1",
+        taskId: "task-1",
+        role: "build",
+      });
+      const imagePath = path.join(outsideDir, "rail-dark.png");
+      await writeFile(imagePath, ONE_PIXEL_PNG);
+      const htmlPath = path.join(outsideDir, "preview.html");
+      await writeFile(htmlPath, '<!doctype html><img src="rail-dark.png">');
+      const source =
+        input === "file path"
+          ? { kind: "path" as const, path: htmlPath }
+          : input === "inline html with baseDir"
+            ? { kind: "html" as const, html: '<img src="rail-dark.png">', baseDir: outsideDir }
+            : { kind: "html" as const, html: `<img src="${imagePath}">` };
+
+      const { htmlPreview } = await Effect.runPromise(
+        service.publish({
+          workspaceId: "ws-1",
+          caller: { runtime: "claude", runtimeSessionId: "sess-1" },
+          title: "Workflow rail by theme",
+          source,
+        }),
+      );
+      const loaded = await Effect.runPromise(
+        service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId: htmlPreview.previewId }),
+      );
+
+      expect(loaded.html).toContain(
+        `src="data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}"`,
+      );
+    },
+  );
+
   test("reports missing base directories and rejects relative image paths outside allowed roots", async () => {
     const { service, tempRoot, outsideDir } = await createHarness({
       kind: "workspace",
