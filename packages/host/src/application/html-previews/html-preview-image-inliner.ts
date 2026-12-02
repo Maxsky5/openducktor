@@ -7,14 +7,12 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
 import {
+  isExplicitLocalPath,
   type LocalImageReference,
   scanLocalImageReferences,
 } from "./html-preview-image-references";
 
 const utf8Decoder = new TextDecoder("utf-8");
-
-const isExplicitLocalPath = (reference: string): boolean =>
-  /^file:\/\//i.test(reference) || /^[a-z]:[\\/]/i.test(reference);
 
 const formatMib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 
@@ -173,8 +171,12 @@ export const inlineLocalHtmlPreviewImages = (
           workspaceRoots,
           ODT_HTML_PREVIEW_MAX_IMAGE_BYTES,
         );
-        // An absolute slash path that names no local folder is a root-relative web URL.
-        if (opened.kind === "not_local" && !relative && !isExplicitLocalPath(refPath)) {
+        // A root-relative path whose top-level entry is missing is a web URL.
+        if (
+          opened.kind === "missing_top_level_entry" &&
+          !relative &&
+          !isExplicitLocalPath(refPath)
+        ) {
           projectedBytes += replacedBytes;
           if (projectedBytes > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
             return yield* sizeLimitExceeded();

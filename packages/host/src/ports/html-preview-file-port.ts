@@ -5,8 +5,8 @@ type ReadLocalPreviewImageResult =
   | { kind: "ok"; bytes: Uint8Array; size: number }
   | { kind: "too_large"; size: number }
   | { kind: "blocked" }
-  /** Neither the file nor the top-level entry of its path exists, as for a root-relative web URL. */
-  | { kind: "not_local" }
+  /** Neither the file nor the top-level entry of its path exists. */
+  | { kind: "missing_top_level_entry" }
   | { kind: "invalid" };
 
 export type LocalPreviewImageReference = {

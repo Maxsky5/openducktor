@@ -132,9 +132,11 @@ describe("createSessionHtmlPreviewService", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>',
     );
     const escapedAmpUrl = pathToFileURL(ampPngPath).href.replaceAll("&", "&amp;");
+    // A root-relative web URL whose top-level entry does not exist on this machine.
+    const webPath = `/odt-missing-${crypto.randomUUID()}/logo.png`;
     await writeFile(
       htmlPath,
-      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="/assets/logo.png" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
+      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${webPath}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
     );
 
     const published = await Effect.runPromise(
@@ -159,7 +161,7 @@ describe("createSessionHtmlPreviewService", () => {
     expect(loaded.html).not.toContain("&amp;b.png");
     expect(loaded.html).toContain('src="data:image/svg+xml;base64,');
     expect(loaded.html).toContain('href="/favicon.ico"');
-    expect(loaded.html).toContain('src="/assets/logo.png"');
+    expect(loaded.html).toContain(`src="${webPath}"`);
     // Decoy text inside unrelated quoted attributes and script string literals must stay untouched.
     expect(loaded.html).toContain(`title='img src="file:///missing-decoy.png"'`);
     expect(loaded.html).toContain(`data-snippet='src="${pngPath}"'`);
@@ -281,8 +283,10 @@ describe("createSessionHtmlPreviewService", () => {
       sessionId: "chat-1",
       archived: false,
     });
-    const html =
-      '<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"></body></html>';
+    // A browser resolves a root-relative path against the HTTPS base, even when the path exists here.
+    const pngPath = path.join(repoDir, "chart.png");
+    await writeFile(pngPath, ONE_PIXEL_PNG);
+    const html = `<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"><img src="${pngPath}"></body></html>`;
     const { htmlPreview } = await Effect.runPromise(
       service.publish({
         workspaceId: "ws-1",
@@ -419,7 +423,7 @@ describe("createSessionHtmlPreviewService", () => {
     expect(errors[7]?.message).toContain("min-h-screen");
   });
 
-  test("reports missing files under symlinked directories as missing", async () => {
+  test("blocks files reached through a symlink into the config directory and reports missing images", async () => {
     const { dir, configDir, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
@@ -427,23 +431,24 @@ describe("createSessionHtmlPreviewService", () => {
       sessionId: "chat-1",
       archived: false,
     });
-    // Simulates macOS `/var/folders/...` -> `/private/var/folders/...` where the path passes
-    // through a symlinked directory.
-    const symlinkedTemp = path.join(dir, "temp-alias");
-    await symlink(tempRoot, symlinkedTemp);
-
+    const configAlias = path.join(dir, "config-alias");
+    await symlink(configDir, configAlias);
+    await writeFile(path.join(configDir, "secret.html"), "<!doctype html><p>secret</p>");
     const filePort = createNodeHtmlPreviewFilePort({ blockedRoots: [configDir] });
-    const missingHtml = path.join(symlinkedTemp, "missing.html");
-    const missingHtmlErr = await Effect.runPromise(
-      Effect.flip(filePort.readHtmlFile(missingHtml, [symlinkedTemp])),
-    );
-    expect(missingHtmlErr.message).toContain("not a readable HTML document");
 
-    const missingPng = path.join(symlinkedTemp, "missing.png");
-    const missingImageErr = await Effect.runPromise(
-      Effect.flip(
-        inlineLocalHtmlPreviewImages(`<img src="${missingPng}" />`, [symlinkedTemp], filePort),
+    const blockedHtml = await Effect.runPromise(
+      Effect.flip(filePort.readHtmlFile(path.join(configAlias, "secret.html"), [])),
+    );
+    expect(blockedHtml.message).toContain("config directory");
+    expect(
+      await Effect.runPromise(
+        filePort.readLocalImage(path.join(configAlias, "missing.png"), [], 1024),
       ),
+    ).toEqual({ kind: "blocked" });
+
+    const missingPng = path.join(tempRoot, "missing.png");
+    const missingImageErr = await Effect.runPromise(
+      Effect.flip(inlineLocalHtmlPreviewImages(`<img src="${missingPng}" />`, [], filePort)),
     );
     expect(missingImageErr.message).toContain("Could not inline local image");
     expect(missingImageErr.message).toContain(missingPng);
@@ -504,7 +509,7 @@ describe("createSessionHtmlPreviewService", () => {
       readLocalImage: (filePath) =>
         Effect.succeed(
           filePath === "/assets/logo.png"
-            ? { kind: "not_local" }
+            ? { kind: "missing_top_level_entry" }
             : { kind: "ok", bytes: ONE_PIXEL_PNG, size: ONE_PIXEL_PNG.byteLength },
         ),
     };

@@ -141,7 +141,7 @@ const checkPathRootAccess = (
   });
 };
 
-// `/assets/logo.png` names no local folder when `/assets` does not exist.
+// The top-level entry of `/assets/logo.png` is `/assets`.
 const topLevelEntryExists = (filePath: string): Effect.Effect<boolean> => {
   const resolved = path.resolve(filePath);
   const { root } = path.parse(resolved);
@@ -253,7 +253,7 @@ export const createNodeHtmlPreviewFilePort = ({
       });
       if (opened.kind === "too_large") return { kind: "too_large" as const, size: opened.size };
       if (opened.kind === "missing" && !(yield* topLevelEntryExists(filePath))) {
-        return { kind: "not_local" as const };
+        return { kind: "missing_top_level_entry" as const };
       }
       if (opened.kind !== "ok") return { kind: "invalid" as const };
       return {
