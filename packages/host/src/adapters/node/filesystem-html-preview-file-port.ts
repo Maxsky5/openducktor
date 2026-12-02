@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { imagePreviewMime, ODT_HTML_PREVIEW_MAX_STORED_BYTES } from "@openducktor/contracts";
@@ -71,9 +71,9 @@ const formatMib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(
 
 /**
  * Resolves symlinks on the target path or, when the file is missing or a broken symlink, walks up
- * to the nearest existing ancestor directory and canonicalizes it. This ensures paths under a
- * symlinked allowed root (such as macOS `/var/folders/...` -> `/private/var/folders/...`) stay
- * classified inside their real root instead of falling back to `outside_allowed`.
+ * to the nearest existing ancestor directory and canonicalizes it. This keeps a path under a
+ * symlinked directory (such as macOS `/var/folders/...` -> `/private/var/folders/...`) classified
+ * by its real location.
  */
 const resolveWithNearestAncestor = async (filePath: string): Promise<string> => {
   const resolved = path.resolve(filePath);
@@ -96,44 +96,37 @@ const resolveCanonicalRoot = (root: string): Effect.Effect<string> =>
   Effect.promise(() => resolveWithNearestAncestor(root));
 
 type PathRootPolicy = {
-  allowedRoots: readonly string[];
+  workspaceRoots: readonly string[];
   blockedRoots: readonly string[];
 };
 
 const resolvePathRootPolicy = (
-  allowedRoots: readonly string[],
+  workspaceRoots: readonly string[],
   blockedRoots: readonly string[],
 ): Effect.Effect<PathRootPolicy> =>
   Effect.gen(function* () {
-    const resolvedAllowed = yield* Effect.forEach(allowedRoots, resolveCanonicalRoot);
+    const resolvedWorkspace = yield* Effect.forEach(workspaceRoots, resolveCanonicalRoot);
     const resolvedBlocked = yield* Effect.forEach(blockedRoots, resolveCanonicalRoot);
     return {
-      allowedRoots: [...new Set(resolvedAllowed)],
+      workspaceRoots: [...new Set(resolvedWorkspace)],
       blockedRoots: [...new Set(resolvedBlocked)],
     };
   });
 
-type RootAccessCheck = "ok" | "blocked" | "outside_allowed" | "unreadable";
+type RootAccessCheck = "ok" | "blocked" | "unreadable";
 
-const evaluateRootAccess = (resolved: string, policy: PathRootPolicy): RootAccessCheck => {
-  const isAllowed = policy.allowedRoots.some((allowed) =>
-    isPathWithinRoot(resolved, allowed, { allowEqual: true }),
-  );
-  // A blocked root (such as `~/.openducktor`) still rejects files unless a more specific allowed
-  // root nested inside it (such as `~/.openducktor/worktrees/<workspace>`) explicitly covers them.
-  const isBlocked = policy.blockedRoots.some(
+// A blocked root (such as `~/.openducktor`) rejects files unless a workspace root nested inside it
+// (such as `~/.openducktor/worktrees/<workspace>`) covers them.
+const isBlockedPath = (resolved: string, policy: PathRootPolicy): boolean =>
+  policy.blockedRoots.some(
     (blocked) =>
       isPathWithinRoot(resolved, blocked, { allowEqual: true }) &&
-      !policy.allowedRoots.some(
-        (allowed) =>
-          isPathWithinRoot(allowed, blocked, { allowEqual: false }) &&
-          isPathWithinRoot(resolved, allowed, { allowEqual: true }),
+      !policy.workspaceRoots.some(
+        (workspaceRoot) =>
+          isPathWithinRoot(workspaceRoot, blocked, { allowEqual: false }) &&
+          isPathWithinRoot(resolved, workspaceRoot, { allowEqual: true }),
       ),
   );
-  if (isBlocked) return "blocked";
-  if (!isAllowed) return "outside_allowed";
-  return "ok";
-};
 
 const checkPathRootAccess = (
   filePath: string,
@@ -144,8 +137,21 @@ const checkPathRootAccess = (
   }
   return Effect.promise(async (): Promise<RootAccessCheck> => {
     const resolved = await resolveWithNearestAncestor(filePath);
-    return evaluateRootAccess(resolved, policy);
+    return isBlockedPath(resolved, policy) ? "blocked" : "ok";
   });
+};
+
+// `/assets/logo.png` names no local folder when `/assets` does not exist.
+const topLevelEntryExists = (filePath: string): Effect.Effect<boolean> => {
+  const resolved = path.resolve(filePath);
+  const { root } = path.parse(resolved);
+  const [topLevel = ""] = path.relative(root, resolved).split(path.sep);
+  return Effect.promise(() =>
+    lstat(path.join(root, topLevel)).then(
+      () => true,
+      () => false,
+    ),
+  );
 };
 
 export const createNodeHtmlPreviewFilePort = ({
@@ -153,7 +159,7 @@ export const createNodeHtmlPreviewFilePort = ({
 }: {
   blockedRoots: readonly string[];
 }): HtmlPreviewFilePort => ({
-  readHtmlFile: (filePath, allowedRoots) =>
+  readHtmlFile: (filePath, workspaceRoots) =>
     Effect.gen(function* () {
       if (
         !path.isAbsolute(filePath) ||
@@ -166,18 +172,12 @@ export const createNodeHtmlPreviewFilePort = ({
         });
       }
 
-      const policy = yield* resolvePathRootPolicy(allowedRoots, blockedRoots);
+      const policy = yield* resolvePathRootPolicy(workspaceRoots, blockedRoots);
       const rootCheck = yield* checkPathRootAccess(filePath, policy);
       if (rootCheck === "blocked") {
         return yield* new HostValidationError({
           field: "path",
           message: `'${filePath}' is inside the OpenDucktor config directory and cannot be published.`,
-        });
-      }
-      if (rootCheck === "outside_allowed") {
-        return yield* new HostValidationError({
-          field: "path",
-          message: `'${filePath}' is outside the workspace, worktree, and temporary directories and cannot be published.`,
         });
       }
 
@@ -221,14 +221,14 @@ export const createNodeHtmlPreviewFilePort = ({
       return { html, baseDir: path.dirname(filePath) };
     }),
 
-  validateImageBaseDir: (baseDir, allowedRoots) =>
+  validateImageBaseDir: (baseDir, workspaceRoots) =>
     Effect.gen(function* () {
       const invalidDirectory = new HostValidationError({
         field: "baseDir",
         message:
-          "baseDir must be an absolute path to a directory in the workspace, worktree, or temporary directory.",
+          "baseDir must be an absolute path to an existing directory outside the OpenDucktor config directory.",
       });
-      const policy = yield* resolvePathRootPolicy(allowedRoots, blockedRoots);
+      const policy = yield* resolvePathRootPolicy(workspaceRoots, blockedRoots);
       const access = yield* checkPathRootAccess(baseDir, policy);
       if (access !== "ok") return yield* invalidDirectory;
       const entry = yield* Effect.tryPromise({
@@ -240,12 +240,11 @@ export const createNodeHtmlPreviewFilePort = ({
 
   resolveLocalImage,
 
-  readLocalImage: (filePath, allowedRoots, maxBytes) =>
+  readLocalImage: (filePath, workspaceRoots, maxBytes) =>
     Effect.gen(function* () {
-      const policy = yield* resolvePathRootPolicy(allowedRoots, blockedRoots);
+      const policy = yield* resolvePathRootPolicy(workspaceRoots, blockedRoots);
       const rootCheck = yield* checkPathRootAccess(filePath, policy);
       if (rootCheck === "blocked") return { kind: "blocked" as const };
-      if (rootCheck === "outside_allowed") return { kind: "outside_allowed" as const };
       if (rootCheck !== "ok") return { kind: "invalid" as const };
 
       const opened = yield* readRegularFileNoFollow(filePath, {
@@ -253,6 +252,9 @@ export const createNodeHtmlPreviewFilePort = ({
         requireSingleLink: true,
       });
       if (opened.kind === "too_large") return { kind: "too_large" as const, size: opened.size };
+      if (opened.kind === "missing" && !(yield* topLevelEntryExists(filePath))) {
+        return { kind: "not_local" as const };
+      }
       if (opened.kind !== "ok") return { kind: "invalid" as const };
       return {
         kind: "ok" as const,

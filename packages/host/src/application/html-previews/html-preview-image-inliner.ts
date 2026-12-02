@@ -117,7 +117,7 @@ const encodedDataUriByteLength = (mimeType: string, rawByteLength: number): numb
  */
 export const inlineLocalHtmlPreviewImages = (
   html: string,
-  allowedRoots: readonly string[],
+  workspaceRoots: readonly string[],
   filePort: HtmlPreviewFilePort,
   baseDir?: string,
 ): Effect.Effect<string, HostValidationError> =>
@@ -170,11 +170,11 @@ export const inlineLocalHtmlPreviewImages = (
         }
         const opened = yield* filePort.readLocalImage(
           file.filePath,
-          allowedRoots,
+          workspaceRoots,
           ODT_HTML_PREVIEW_MAX_IMAGE_BYTES,
         );
-        // An absolute slash path outside the allowed roots can be a root-relative HTTPS URL.
-        if (opened.kind === "outside_allowed" && !relative && !isExplicitLocalPath(refPath)) {
+        // An absolute slash path that names no local folder is a root-relative web URL.
+        if (opened.kind === "not_local" && !relative && !isExplicitLocalPath(refPath)) {
           projectedBytes += replacedBytes;
           if (projectedBytes > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
             return yield* sizeLimitExceeded();
@@ -231,7 +231,7 @@ export const inlineLocalHtmlPreviewImages = (
     if (invalidImages.length > 0) {
       return yield* new HostValidationError({
         field: "html",
-        message: `Could not inline local image(s): ${invalidImages.join(", ")}. Make sure each referenced path points to a readable image file inside the workspace, worktree, or temporary directory, or use an HTTPS URL or data: URI.`,
+        message: `Could not inline local image(s): ${invalidImages.join(", ")}. Make sure each referenced path points to a readable image file outside the OpenDucktor config directory, or use an HTTPS URL or data: URI.`,
       });
     }
 

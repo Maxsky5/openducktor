@@ -1,4 +1,3 @@
-import { tmpdir } from "node:os";
 import { createNodeHtmlPreviewFilePort } from "../../adapters/node/filesystem-html-preview-file-port";
 import { createNodeSessionHtmlPreviewStore } from "../../adapters/node/filesystem-session-html-preview-store";
 import type { ManagedCallerResolver } from "../../application/agent-sessions/managed-caller-resolver";
@@ -24,7 +23,6 @@ export const createNodeHtmlPreviewServices = (
     managedCallers,
     workspaceSettingsService: settings.workspaceSettingsService,
     settingsConfig: settings.settingsConfig,
-    tempDir: tmpdir(),
   });
   return {
     store,
