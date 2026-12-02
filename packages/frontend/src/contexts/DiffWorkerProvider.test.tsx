@@ -40,15 +40,15 @@ describe("DiffWorkerProvider", () => {
       );
       expect(new Set(tokenStyles).size).toBeGreaterThan(1);
 
-      // The pinned Highlights release renders CUE as plain text.
-      const cue = {
-        name: "sample.cue",
-        contents: 'label: "café"',
-        cacheKey: "sample.cue",
+      // The pinned Highlights release renders Polar as plain text.
+      const polar = {
+        name: "sample.polar",
+        contents: 'allow(actor, "read", "café");',
+        cacheKey: "sample.polar",
       };
-      await pool.primeFileHighlightCache(cue);
-      expect(pool.getFileResultCache(cue)?.result.code[0]).toMatchObject({
-        children: [{ children: [{ type: "text", value: cue.contents }] }],
+      await pool.primeFileHighlightCache(polar);
+      expect(pool.getFileResultCache(polar)?.result.code[0]).toMatchObject({
+        children: [{ children: [{ type: "text", value: polar.contents }] }],
       });
     } finally {
       finishTest();

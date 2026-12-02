@@ -186,6 +186,9 @@ export const buildClaudeAgentSdkOptions = async ({
       ],
     },
     mcpServers,
+    // Claude Code before 2.1.332 cannot read servers from the initialize request. The command
+    // line holds no secret because the host token goes through a file.
+    mcpServersDelivery: "argv",
     systemPrompt: {
       type: "preset",
       preset: "claude_code",

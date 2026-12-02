@@ -1,7 +1,6 @@
 import { Effect, Fiber, Stream } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { type NotificationStreamFrame, type SelectedNotification } from "@openducktor/contracts";
-import { createControlledScheduler } from "../../effect/test-support/controlled-scheduler";
 import { createNotificationStream } from "./notification-stream";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
 const selected = (id: string): SelectedNotification => ({
@@ -119,21 +118,17 @@ test("a full reconnect replay leaves room for live frames before delivery starts
   if (attached._tag !== "Some") throw new Error("Missing attachment");
   for (let index = 0; index < 256; index++) stream.publishOccurrence(selected(String(index)));
   const frames: NotificationStreamFrame[] = [];
-  const controlled = createControlledScheduler();
   const fiber = Effect.runFork(
     stream.subscribe({ cursor: attached.value.cursor }).pipe(
       Stream.take(259),
       Stream.runForEach((frame) => Effect.sync(() => frames.push(frame))),
     ),
-    { scheduler: controlled.scheduler },
   );
   try {
-    // Pause delivery while the native event source continues to publish.
-    controlled.step();
+    // The fork attaches the subscriber, and delivery waits for the next scheduler turn.
     expect(frames).toEqual([]);
     stream.publishOccurrence(selected("first-live"));
     stream.publishOccurrence(selected("second-live"));
-    controlled.release();
     await Effect.runPromise(Fiber.join(fiber).pipe(Effect.timeout("500 millis")));
     expect(frames[0]).toMatchObject({ type: "attached", reason: "replay" });
     expect(frames.map((frame) => frame.cursor.sequence)).toEqual(
@@ -144,7 +139,6 @@ test("a full reconnect replay leaves room for live frames before delivery starts
       { selected: { occurrence: { occurrenceId: "second-live" } } },
     ]);
   } finally {
-    controlled.release();
     await Effect.runPromise(Fiber.interrupt(fiber));
     await Effect.runPromise(stream.dispose());
   }

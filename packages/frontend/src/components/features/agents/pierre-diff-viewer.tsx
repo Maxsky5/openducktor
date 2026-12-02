@@ -211,12 +211,13 @@ const usePierreHighlightTaskFailure = ({
     }
 
     const instanceId = `openducktor-highlight:${reactId}:${target.taskKey}`;
-    const onHighlightError = () => setFailedTaskKey(target.taskKey);
+    const markHighlightFailed = () => setFailedTaskKey(target.taskKey);
     if (target.kind === "file") {
       const observer: PierreFileHighlightObserver = {
         __id: instanceId,
         onHighlightSuccess: () => undefined,
-        onHighlightError,
+        onHighlightError: markHighlightFailed,
+        onLocalFallback: markHighlightFailed,
       };
       workerPool.highlightFileAST(observer, target.file);
       return () => workerPool.cleanUpTasks(observer);
@@ -225,7 +226,8 @@ const usePierreHighlightTaskFailure = ({
     const observer: PierreDiffHighlightObserver = {
       __id: instanceId,
       onHighlightSuccess: () => undefined,
-      onHighlightError,
+      onHighlightError: markHighlightFailed,
+      onLocalFallback: markHighlightFailed,
     };
     workerPool.highlightDiffAST(observer, target.fileDiff);
     return () => workerPool.cleanUpTasks(observer);
