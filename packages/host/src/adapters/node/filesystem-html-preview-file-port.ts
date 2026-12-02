@@ -1,4 +1,4 @@
-import { lstat, realpath, stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { imagePreviewMime, ODT_HTML_PREVIEW_MAX_STORED_BYTES } from "@openducktor/contracts";
@@ -141,19 +141,6 @@ const checkPathRootAccess = (
   });
 };
 
-// The top-level entry of `/assets/logo.png` is `/assets`.
-const topLevelEntryExists = (filePath: string): Effect.Effect<boolean> => {
-  const resolved = path.resolve(filePath);
-  const { root } = path.parse(resolved);
-  const [topLevel = ""] = path.relative(root, resolved).split(path.sep);
-  return Effect.promise(() =>
-    lstat(path.join(root, topLevel)).then(
-      () => true,
-      () => false,
-    ),
-  );
-};
-
 export const createNodeHtmlPreviewFilePort = ({
   blockedRoots,
 }: {
@@ -252,9 +239,6 @@ export const createNodeHtmlPreviewFilePort = ({
         requireSingleLink: true,
       });
       if (opened.kind === "too_large") return { kind: "too_large" as const, size: opened.size };
-      if (opened.kind === "missing" && !(yield* topLevelEntryExists(filePath))) {
-        return { kind: "missing_top_level_entry" as const };
-      }
       if (opened.kind !== "ok") return { kind: "invalid" as const };
       return {
         kind: "ok" as const,

@@ -15,7 +15,7 @@ const SCHEME_ROOT_OR_FRAGMENT = /^(?:[a-z][a-z\d+.-]*:|[/#])/i;
 const UNRESOLVED_IMAGE_SUFFIX = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico)(?:[?#].*)?$/i;
 const IMAGE_ATTRIBUTES = new Set(["src", "poster", "srcset", "style"]);
 
-export const isExplicitLocalPath = (reference: string): boolean =>
+const isExplicitLocalPath = (reference: string): boolean =>
   /^file:\/\//i.test(reference) || WINDOWS_DRIVE_PATH.test(reference);
 
 type SourceSpan = { start: number; end: number; value: string };
