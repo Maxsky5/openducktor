@@ -197,7 +197,6 @@ export const visitWorkflowReferences = (
     ref(owner, "event", step.startEventId, (id) => {
       step.startEventId = id;
     });
-    for (const rule of step.displayRules ?? []) visitCondition(rule.when, owner, visit);
     for (const launch of step.launchActions) {
       const launchOwner = elementKey("launchAction", launch.id);
       ref(owner, "launchAction", launch.id, (id) => {

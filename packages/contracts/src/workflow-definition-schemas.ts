@@ -12,7 +12,6 @@ import {
   workflowActionEmphasisSchema,
   workflowActionSurfaceSchema,
   workflowIconSchema,
-  workflowSessionActivitySchema,
   workflowToneSchema,
 } from "./workflow-display-schemas";
 import {
@@ -120,6 +119,8 @@ export const TASK_OPEN_STATE = "open";
  * Events may list it as a source to admit repeats.
  */
 export const TASK_CLOSED_STATE = "closed";
+/** The optional core state where a task waits for the user. */
+export const TASK_BLOCKED_STATE = "blocked";
 /**
  * The core launch that creates or updates the pull request of a task. OpenDucktor owns it, so no
  * workflow declares it. Workflow automations and launch order rules can name it.
@@ -189,7 +190,6 @@ export const workflowLaunchActionDefinitionSchema = z.strictObject({
 });
 export type WorkflowLaunchActionDefinition = z.infer<typeof workflowLaunchActionDefinitionSchema>;
 
-/** Artifact inputs and outputs do not control availability or progress. */
 const workflowStepDefinitionFields = {
   id: workflowIdSchema,
   label: z.string(),
@@ -201,21 +201,8 @@ const workflowStepDefinitionFields = {
 };
 
 /** The launch actions are the candidates for the default continuation of the step. */
-/**
- * A progress display rule of an agent step. The first matching rule decides each display property.
- * A rule matches when its condition matches and the live session of the step role is in `session`.
- */
-export const workflowStepDisplayRuleSchema = z.strictObject({
-  when: workflowConditionSchema,
-  session: z.array(workflowSessionActivitySchema).optional(),
-  completion: z.enum(["not_started", "in_progress", "done", "rejected"]).optional(),
-  attention: z.enum(["none", "needs_input"]).optional(),
-});
-export type WorkflowStepDisplayRule = z.infer<typeof workflowStepDisplayRuleSchema>;
-
 export const workflowAgentStepDefinitionSchema = z.strictObject({
   ...workflowStepDefinitionFields,
-  displayRules: z.array(workflowStepDisplayRuleSchema).optional(),
   kind: z.literal("agent"),
   roleId: workflowIdSchema,
   launchActions: z.array(workflowLaunchActionDefinitionSchema).min(1),

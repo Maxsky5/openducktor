@@ -98,6 +98,11 @@ const nodeAt = (document: Document, path: readonly PathSegment[], key?: string):
  * its location. References to unknown elements pass, so a draft shows them as problems.
  */
 /** The first alias without an anchor before it, else the first alias, for a conversion failure. */
+const dropVersion13StepDisplayRules = (document: Document): void => {
+  const steps = document.getIn(["workflow", "steps"], true);
+  if (isSeq(steps)) for (const step of steps.items) if (isMap(step)) step.delete("displayRules");
+};
+
 const failingAlias = (document: Document): Alias | null => {
   let first: Alias | null = null;
   let unresolved: Alias | null = null;
@@ -151,6 +156,7 @@ export const parseWorkflowFile = (text: string): WorkflowFileParseResult => {
       isNode(formatVersion) ? formatVersion : null,
     );
 
+  dropVersion13StepDisplayRules(document);
   let data: unknown;
   try {
     data = document.toJS();

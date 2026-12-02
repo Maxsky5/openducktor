@@ -1,6 +1,7 @@
-import { Bell, Bot, GitMerge, Lock, Spline } from "lucide-react";
+import { Bell, Bot, CircleAlert, GitMerge, Lock, Spline } from "lucide-react";
 import {
   NOTIFICATION_CUE_VALUES,
+  TASK_BLOCKED_STATE,
   NOTIFICATION_TARGET_VALUES,
   workflowNotificationKindSchema,
   type WorkflowProblemPath,
@@ -144,6 +145,13 @@ export function StateInspector({ state }: { state: WorkflowStateDefinition }): R
           <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
             <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             The built-in workflow uses this state too, so its name, title, and colour stay.
+          </p>
+        ) : null}
+        {state.id === TASK_BLOCKED_STATE ? (
+          <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            A task in this state shows in Needs you, and the step that Agent Studio opens asks for
+            input.
           </p>
         ) : null}
       </InspectorSection>

@@ -6,6 +6,7 @@ This document defines persisted task status, UI labels, issue type rules, and ta
 
 - The persisted `status` is the task lifecycle state.
 - Every workflow has the core states `open` and `closed`. A task starts in `open`. `closed` is the only terminal state.
+- A workflow can declare the core state `blocked`. Read [the architecture overview](architecture-overview.md#change-task-workflow-state) for its effect.
 - The backend validates each transition.
 - The frontend renders the workflow actions in `TaskCard.availableActions`. It does not infer workflow actions from status. It adds the core Close Task and Reset Task for every task that is not `closed`.
 - User fields and task artifacts have separate owners.

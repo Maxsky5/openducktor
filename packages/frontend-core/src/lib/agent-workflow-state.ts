@@ -3,9 +3,12 @@ import {
   isAgentSessionActivityActive,
   isAgentSessionActivityWorking,
 } from "./agent-session-activity-state";
-import type {
-  WorkflowRoleId as AgentRole,
-  ResolvedTaskCard as TaskCard,
+import {
+  failingReviewVerdict,
+  resolveAgentStudioDefaultRoleForTask,
+  taskNeedsInput,
+  type WorkflowRoleId as AgentRole,
+  type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 import type {
   WorkflowStepAttentionVariant,
@@ -14,6 +17,19 @@ import type {
   WorkflowStepPresentation,
   WorkflowStepRailState,
 } from "../types/agent-workflow";
+
+const reviewRejections = (task: TaskCard) => {
+  const steps = task.workflowSteps;
+  const rejected = steps.filter((step) =>
+    step.outputs.some((code) => failingReviewVerdict(task, code)),
+  );
+  const checked = rejected.map((step) =>
+    steps
+      .slice(0, steps.indexOf(step))
+      .findLast((before) => before.kind === "agent" && before.required),
+  );
+  return { rejected, checked };
+};
 
 export const buildRoleWorkflowState = ({
   task,
@@ -31,13 +47,21 @@ export const buildRoleWorkflowState = ({
 }): WorkflowStepPresentation => {
   const availability = workflowAvailability(workflow);
   const active = isActive(liveSession);
-  const display = task?.taskWorkflow.stepDisplay(task, role, liveSession);
-  let completion: WorkflowStepPresentation["completion"] = display?.completion ?? "not_started";
-  if (display?.completion === undefined) {
-    if (workflow.completed) completion = "done";
-    else if (active || (liveSession === "idle" && workflow.available)) completion = "in_progress";
-  }
-  const needsInput = display?.attention === "needs_input";
+  const paused = liveSession === "idle" || liveSession === "stopped";
+  const resting = paused || liveSession === "none";
+  const rejections = task ? reviewRejections(task) : { rejected: [], checked: [] };
+  const isRoleStep = (step: TaskCard["workflowSteps"][number] | undefined) =>
+    step?.kind === "agent" && step.roleId === role;
+  let completion: WorkflowStepPresentation["completion"] = "not_started";
+  const noNewReviewRuns = !workflow.available || resting;
+  if (rejections.rejected.some(isRoleStep) && noNewReviewRuns) completion = "rejected";
+  else if (workflow.completed || rejections.checked.some(isRoleStep)) completion = "done";
+  else if (active || (paused && workflow.available)) completion = "in_progress";
+  const needsInput =
+    task !== null &&
+    taskNeedsInput(task) &&
+    (resting || liveSession === "waiting_input") &&
+    role === resolveAgentStudioDefaultRoleForTask(task);
   return {
     tone: needsInput ? "waiting_input" : workflowTone({ availability, completion, liveSession }),
     availability,

@@ -1,8 +1,4 @@
-import {
-  workflowSessionActivitySchema,
-  type WorkflowStepDefinition,
-  type WorkflowStepDisplayRule,
-} from "@openducktor/contracts";
+import type { WorkflowStepDefinition } from "@openducktor/contracts";
 import { FileText, Play, Plus, Timer } from "lucide-react";
 import type { ReactElement } from "react";
 import { elementIds } from "../model/document-elements";
@@ -13,8 +9,6 @@ import {
   withOptional,
 } from "../model/document-edits";
 import { ConditionField } from "./condition-builder";
-import { vocabularyOptions } from "./element-options";
-import { CheckboxGroupField } from "./choice-fields";
 import { ItemList } from "./item-list";
 import { SelectField } from "./reference-fields";
 import { IdField, TextField } from "./text-fields";
@@ -22,17 +16,13 @@ import { fieldCoalesceKey, useInspector } from "./inspector-context";
 import { ChipsField } from "./toggle-chips";
 import { InspectorSection } from "./inspector-section";
 import { LaunchActionFields } from "./launch-action-fields";
-import { MoreRules, RuleGroup } from "./more-rules";
+import { MoreRules } from "./more-rules";
 import { hasProblemUnder } from "./problem-paths";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { useElementEdit } from "./use-element-edit";
 
-const SESSION_OPTIONS = vocabularyOptions(workflowSessionActivitySchema.options, {
-  waiting_input: "Waiting for input",
-});
-
 /** The first parts of the field paths under Advanced. */
-const ADVANCED_ROOTS = ["id", "startEventId", "displayRules"] as const;
+const ADVANCED_ROOTS = ["id", "startEventId"] as const;
 
 export function StepInspector({ step }: { step: WorkflowStepDefinition }): ReactElement {
   const { document, rename, options, change, elementKey, readOnly, problemPaths } = useInspector();
@@ -43,8 +33,7 @@ export function StepInspector({ step }: { step: WorkflowStepDefinition }): React
     ["completedWhen", "Done when", "The step counts as done once this is true."],
   ] as const;
   const advancedActive =
-    (step.kind === "agent" &&
-      (step.startEventId !== undefined || step.displayRules !== undefined)) ||
+    (step.kind === "agent" && step.startEventId !== undefined) ||
     hasProblemUnder(problemPaths, ADVANCED_ROOTS);
 
   return (
@@ -178,91 +167,20 @@ export function StepInspector({ step }: { step: WorkflowStepDefinition }): React
           onCommit={(next) => rename("step", step.id, next)}
         />
         {step.kind === "agent" ? (
-          <>
-            <SelectField
-              label="Start transition"
-              path={["startEventId"]}
-              value={step.startEventId}
-              noneLabel="None"
-              options={options.events}
-              onChange={(startEventId) =>
-                edit((current) =>
-                  current.kind === "agent"
-                    ? withOptional(current, "startEventId", startEventId)
-                    : current,
-                )
-              }
-            />
-            <RuleGroup
-              title="Progress display"
-              help="How the task card shows the progress of this step. The first matching rule decides."
-            >
-              <ItemList<WorkflowStepDisplayRule>
-                path={["displayRules"]}
-                items={step.displayRules ?? []}
-                ordered
-                addLabel="Add display rule"
-                itemTitle={(_, index) => `Rule ${index + 1}`}
-                create={() => ({ when: true })}
-                onChange={(displayRules) =>
-                  edit((current) =>
-                    current.kind === "agent"
-                      ? withOptional(
-                          current,
-                          "displayRules",
-                          displayRules.length > 0 ? displayRules : undefined,
-                        )
-                      : current,
-                  )
-                }
-                renderItem={(rule, index, update) => (
-                  <>
-                    <ConditionField
-                      label="When"
-                      path={["displayRules", index, "when"]}
-                      value={rule.when}
-                      onChange={(when) => update({ ...rule, when })}
-                    />
-                    <CheckboxGroupField
-                      label="Session of the step role"
-                      path={["displayRules", index, "session"]}
-                      values={rule.session ?? []}
-                      options={SESSION_OPTIONS}
-                      hint="Without a choice, any session matches."
-                      onChange={(session) =>
-                        update(
-                          withOptional(rule, "session", session.length > 0 ? session : undefined),
-                        )
-                      }
-                    />
-                    <SelectField
-                      label="Completion"
-                      path={["displayRules", index, "completion"]}
-                      value={rule.completion}
-                      noneLabel="Not set by this rule"
-                      options={vocabularyOptions([
-                        "not_started",
-                        "in_progress",
-                        "done",
-                        "rejected",
-                      ] as const)}
-                      onChange={(completion) =>
-                        update(withOptional(rule, "completion", completion))
-                      }
-                    />
-                    <SelectField
-                      label="Attention"
-                      path={["displayRules", index, "attention"]}
-                      value={rule.attention}
-                      noneLabel="Not set by this rule"
-                      options={vocabularyOptions(["none", "needs_input"] as const)}
-                      onChange={(attention) => update(withOptional(rule, "attention", attention))}
-                    />
-                  </>
-                )}
-              />
-            </RuleGroup>
-          </>
+          <SelectField
+            label="Start transition"
+            path={["startEventId"]}
+            value={step.startEventId}
+            noneLabel="None"
+            options={options.events}
+            onChange={(startEventId) =>
+              edit((current) =>
+                current.kind === "agent"
+                  ? withOptional(current, "startEventId", startEventId)
+                  : current,
+              )
+            }
+          />
         ) : null}
       </MoreRules>
     </>

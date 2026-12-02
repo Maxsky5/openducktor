@@ -7,12 +7,6 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 import { workflowPath } from "../workflow-routes";
 import { createEditorSession, type EditorSession } from "./editor-session";
 
-/**
- * The editor session of a route. It seeds once from a document read, which a hover on the
- * workflow list can start before the open. A renamed draft-only
- * workflow moves its route, and the open session stays. `reload` seeds a new session after a
- * publication or a discard.
- */
 export const useEditorSession = (workflowId: string, routeVersion: number | null) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -38,8 +32,9 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
     [client, navigate],
   );
 
-  if (!matches && documentQuery.data?.workflowId === workflowId)
-    setSession(createSession(documentQuery.data, routeVersion));
+  const freshSeed = documentQuery.isStale ? undefined : documentQuery.data;
+  if (!matches && freshSeed?.workflowId === workflowId)
+    setSession(createSession(freshSeed, routeVersion));
 
   // A seed is used once. A later open of the workflow reads its document again, since the editor
   // saves changes that the cached read does not have. The key comes from the seeded session, not

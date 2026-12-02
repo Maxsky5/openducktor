@@ -14,8 +14,6 @@ import {
   type WorkflowReference,
   type TaskWorkflowStepState,
   type WorkflowNotificationKind,
-  type WorkflowSessionActivity,
-  type WorkflowStepDisplayRule,
 } from "@openducktor/contracts";
 import { deepFreeze } from "../deep-freeze";
 import { createWorkflow, WorkflowEvaluationError } from "../evaluate";
@@ -39,7 +37,6 @@ export type TaskWorkflowArtifact = Definition["artifacts"][number];
 type AgentStep = Extract<Definition["steps"][number], { kind: "agent" }>;
 type TaskWorkflowAction = Definition["actions"][number];
 type LaunchSurface = "studio" | "git_conflict";
-type StepDisplay = Pick<WorkflowStepDisplayRule, "completion" | "attention">;
 /** A view action that opens the latest session of its step role. */
 type TaskWorkflowSessionView = { action: string; role: string; label: string };
 type TaskWorkflowSessionLink = { role: string; label: string };
@@ -204,9 +201,6 @@ export type TaskWorkflow = {
     actionIds: readonly string[],
     ahead?: readonly string[],
   ): string[];
-  stepDisplay(task: TaskCardFacts, role: string, activity: WorkflowSessionActivity): StepDisplay;
-  /** Whether a display rule of an agent step asks the user for input. */
-  needsInput(task: TaskCardFacts): boolean;
   /** The event that a session start of the role step must admit, if any. */
   roleStartEvent(roleId: string): string | undefined;
   /** The role of the step that the event starts. */
@@ -376,18 +370,6 @@ export const createTaskWorkflow = (
     ...rule,
     matches: evaluator.condition(when),
   }));
-  const displayRulesByRole = new Map(
-    agentSteps.map((step) => [
-      step.roleId,
-      (step.displayRules ?? []).map(({ when, ...rule }) => ({
-        ...rule,
-        matches: evaluator.condition(when),
-      })),
-    ]),
-  );
-  const needsInputRules = [...displayRulesByRole.values()]
-    .flat()
-    .filter(({ attention }) => attention === "needs_input");
 
   const project = inputs.cached((input): TaskProjection => {
     const workflowSteps: TaskWorkflowStepState[] = [];
@@ -533,22 +515,6 @@ export const createTaskWorkflow = (
     actionLabel: (task, actionId) => evaluator.actionLabel(inputs.fromTaskCard(task), actionId),
     orderActions: (task, actionIds, ahead) =>
       evaluator.orderActions(inputs.fromTaskCard(task), actionIds, ahead),
-    stepDisplay: (task, role, activity) => {
-      const input = inputs.fromTaskCard(task);
-      const rules = displayRulesByRole
-        .get(role)
-        ?.filter(
-          (rule) => rule.matches(input) && (!rule.session || rule.session.includes(activity)),
-        );
-      return {
-        completion: rules?.find((rule) => rule.completion !== undefined)?.completion,
-        attention: rules?.find((rule) => rule.attention !== undefined)?.attention,
-      };
-    },
-    needsInput: (task) => {
-      const input = inputs.fromTaskCard(task);
-      return needsInputRules.some((rule) => rule.matches(input));
-    },
     roleStartEvent: (roleId) => stepByRole.get(roleId)?.startEventId,
     startEventRole: (eventId) => agentSteps.find((step) => step.startEventId === eventId)?.roleId,
     automation,

@@ -41,9 +41,8 @@ const openMenu = async (): Promise<HTMLElement> => {
     screen.getByRole("button", { name: "Version 2 · Read-only. Open another version" }),
     { key: "Enter" },
   );
-  const menu = await screen.findByRole("menu");
-  await within(menu).findByRole("menuitem", { name: /Version 1/ });
-  return menu;
+  await screen.findByRole("menuitem", { name: /Version 1/ });
+  return screen.getByRole("menu");
 };
 
 describe("VersionSwitcher", () => {
