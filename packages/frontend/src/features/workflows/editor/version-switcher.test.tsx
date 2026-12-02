@@ -41,7 +41,6 @@ const openMenu = async (): Promise<HTMLElement> => {
     screen.getByRole("button", { name: "Version 2 · Read-only. Open another version" }),
     { key: "Enter" },
   );
-  // Wait in one step until the versions load, so React commits the new items inside the wait.
   await screen.findByRole("menuitem", { name: /Version 1/ });
   return screen.getByRole("menu");
 };

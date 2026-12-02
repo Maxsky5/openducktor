@@ -146,7 +146,6 @@ describe("built-in workflow rail state", () => {
     ).toBe(false);
   });
 });
-
 /** The review test workflow after a change to its definition. */
 const changedReviewWorkflow = (change: (definition: WorkflowDefinition) => void) => {
   const definition = reviewTaskDefinition();

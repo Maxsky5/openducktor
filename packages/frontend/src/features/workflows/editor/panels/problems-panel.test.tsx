@@ -156,7 +156,6 @@ describe("problems bar", () => {
       },
     ]);
     expect(screen.getByRole("button", { name: /^Move to Done/ })).toBeTruthy();
-    // The fix closes the problem list, which leaves the page after its exit.
     await waitForElementToBeRemoved(() => screen.queryByLabelText("Problem list"));
   });
 

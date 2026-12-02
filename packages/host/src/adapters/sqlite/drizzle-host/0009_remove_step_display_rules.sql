@@ -1,5 +1,3 @@
--- Workflow steps have no display rules. The app works out the step display from the workflow.
--- json_each reads the steps in array order. The outer json() keeps the array a JSON value.
 UPDATE `workflow_drafts`
 SET `document_json` = json_set(
 	`document_json`,

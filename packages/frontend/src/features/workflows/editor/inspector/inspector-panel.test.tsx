@@ -151,7 +151,6 @@ describe("list rows", () => {
     }));
     renderInspector(document, elementKey("event", "finish"));
     const removeFirst = screen.getByRole("button", { name: "Remove Requirement 1" });
-    // The focus opens the tooltip of the button, a React update.
     act(() => removeFirst.focus());
     fireEvent.click(removeFirst);
     expect(globalThis.document.activeElement?.getAttribute("aria-label")).toBe(

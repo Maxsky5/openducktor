@@ -18,10 +18,6 @@ import type {
   WorkflowStepRailState,
 } from "../types/agent-workflow";
 
-/**
- * The first step that writes a review whose verdict rejects the work, and the nearest required
- * agent step before it, whose work the review checked.
- */
 const reviewRejection = (task: TaskCard) => {
   const steps = task.workflowSteps;
   const index = steps.findIndex((step) =>
@@ -54,10 +50,9 @@ export const buildRoleWorkflowState = ({
   const isRoleStep = (step: TaskCard["workflowSteps"][number] | undefined) =>
     step?.kind === "agent" && step.roleId === role;
   let completion: WorkflowStepPresentation["completion"] = "not_started";
-  // A rejected review shows until a new review runs.
-  if (isRoleStep(rejection?.rejected) && (!workflow.available || resting)) completion = "rejected";
+  const noNewReviewRuns = !workflow.available || resting;
+  if (isRoleStep(rejection?.rejected) && noNewReviewRuns) completion = "rejected";
   else if (workflow.completed || isRoleStep(rejection?.checked)) completion = "done";
-  // A paused session keeps an available step in progress; it does not reset it.
   else if (active || (paused && workflow.available)) completion = "in_progress";
   const needsInput =
     task !== null &&

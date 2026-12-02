@@ -190,7 +190,6 @@ export const workflowLaunchActionDefinitionSchema = z.strictObject({
 });
 export type WorkflowLaunchActionDefinition = z.infer<typeof workflowLaunchActionDefinitionSchema>;
 
-/** Artifact inputs and outputs do not control availability or completion. */
 const workflowStepDefinitionFields = {
   id: workflowIdSchema,
   label: z.string(),

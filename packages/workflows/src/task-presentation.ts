@@ -83,7 +83,6 @@ export const availableTaskActions = (
         );
       })
     : actions;
-/** The verdict of a present review artifact when it rejects the work. */
 export const failingReviewVerdict = (task: ResolvedTaskCard, code: string) => {
   const artifact = task.taskWorkflow.artifact(code);
   const state = task.artifactSummary[code];
