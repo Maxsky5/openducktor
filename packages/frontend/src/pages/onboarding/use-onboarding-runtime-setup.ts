@@ -68,29 +68,24 @@ export const useOnboardingRuntimeSetup = ({ onContinue }: { onContinue: () => vo
   const checkResults = runtimeValidation.results;
   const checkingRuntimeKinds = runtimeValidation.checkingRuntimeKinds;
 
+  // The check results are a new array on each render, so update the draft only when it changes.
   useEffect(() => {
-    if (checkResults.length === 0) return;
-    const resultsByKind = new Map(checkResults.map((row) => [row.kind, row]));
-    setRuntimeDraftOverride((currentOverride) => {
-      const current = currentOverride ?? savedAgentRuntimes;
-      if (!current) return currentOverride;
-      let next = current;
-      for (const kind of knownRuntimeKindValues) {
-        const result = resultsByKind.get(kind);
-        if (result?.ok !== true) continue;
-        const shouldEnable =
-          editedRuntimePaths.current.has(kind) &&
-          !explicitRuntimeChoices.current.has(kind) &&
-          !current[kind].enabled;
-        if (!shouldEnable) continue;
-        next = {
-          ...next,
-          [kind]: { ...next[kind], enabled: true },
-        };
-      }
-      return next === current ? currentOverride : next;
-    });
-  }, [checkResults, savedAgentRuntimes]);
+    if (!runtimeDraft) return;
+    let next = runtimeDraft;
+    for (const { kind, ok } of checkResults) {
+      const shouldEnable =
+        ok &&
+        editedRuntimePaths.current.has(kind) &&
+        !explicitRuntimeChoices.current.has(kind) &&
+        !runtimeDraft[kind].enabled;
+      if (!shouldEnable) continue;
+      next = {
+        ...next,
+        [kind]: { ...next[kind], enabled: true },
+      };
+    }
+    if (next !== runtimeDraft) setRuntimeDraftOverride(next);
+  }, [checkResults, runtimeDraft]);
 
   useEffect(() => {
     if (!stageError || !focusStageError.current) return;
