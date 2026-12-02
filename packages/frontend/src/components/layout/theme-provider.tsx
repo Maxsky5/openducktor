@@ -131,12 +131,14 @@ export function ThemeProvider({ children, defaultTheme = "light", ...props }: Th
       return;
     }
 
-    selectOptimisticTheme(loadedTheme);
+    // A reducer dispatch always renders again, even with the same theme.
+    if (themePreference !== loadedTheme) selectOptimisticTheme(loadedTheme);
   }, [
     fetchStatus,
     loadedTheme,
     refreshSettingsSnapshot,
     settingsSnapshot,
+    themePreference,
     writePersistedThemeToCache,
   ]);
 

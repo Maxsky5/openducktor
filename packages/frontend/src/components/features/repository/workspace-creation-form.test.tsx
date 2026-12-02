@@ -12,7 +12,7 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
@@ -826,6 +826,8 @@ describe("workspace creation", () => {
     // Submitting sends both the proposed default model and the chosen naming model.
     fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    // The focused button opens its tooltip, which places itself after the submit.
+    await act(async () => {});
     expect(commit.mock.calls[0]?.[0].defaultModel).toEqual({
       runtimeKind: "claude",
       providerId: "claude",

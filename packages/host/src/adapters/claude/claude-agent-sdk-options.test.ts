@@ -185,19 +185,34 @@ const buildOptions = (
 
 const captureSdkLaunchArgs = (options: realClaudeSdk.Options): string[] => {
   const launchArgs: string[] = [];
+  const warningOptions: unknown[] = [];
   const stopBeforeSpawn = new Error("Stopped before creating a Claude process");
-  expect(() =>
-    realClaudeSdk.query({
-      prompt: "Inspect native permission inheritance",
-      options: {
-        ...options,
-        spawnClaudeCodeProcess: ({ args }) => {
-          launchArgs.push(...args);
-          throw stopBeforeSpawn;
+  const emitWarning = spyOn(process, "emitWarning").mockImplementation((_warning, options) => {
+    warningOptions.push(options);
+  });
+  try {
+    expect(() =>
+      realClaudeSdk.query({
+        prompt: "Inspect native permission inheritance",
+        options: {
+          ...options,
+          spawnClaudeCodeProcess: ({ args }) => {
+            launchArgs.push(...args);
+            throw stopBeforeSpawn;
+          },
         },
-      },
-    }),
-  ).toThrow(stopBeforeSpawn);
+      }),
+    ).toThrow(stopBeforeSpawn);
+  } finally {
+    emitWarning.mockRestore();
+  }
+  // The SDK says that bypassPermissions never calls canUseTool, but Claude Code still asks
+  // before a dangerous rm command in that mode.
+  expect(warningOptions).toEqual(
+    options.permissionMode === "bypassPermissions"
+      ? [{ code: "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED" }]
+      : [],
+  );
   return launchArgs;
 };
 

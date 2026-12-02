@@ -1,7 +1,7 @@
 import { withShellPlatform } from "@/test-utils/focused-fixture";
 import { IsolatedMarkdownWrapper } from "@/test-utils/isolated-markdown-wrapper";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
 import { toast } from "sonner";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
@@ -474,10 +474,12 @@ describe("streaming", () => {
   });
 });
 
-test("preview modal shows the document and its title", () => {
+test("preview modal shows the document and its title", async () => {
   const view = render(
     <MarkdownPreviewModal markdown="# Plan" open onOpenChange={() => {}} title="Spec" />,
   );
+  // The dialog focuses the copy button, and its tooltip places itself after the render.
+  await act(async () => {});
 
   expect(view.getByRole("heading", { name: "Plan" })).toBeTruthy();
   expect(view.getByText("Spec")).toBeTruthy();

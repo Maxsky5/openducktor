@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { LocalImageReadResult } from "@openducktor/contracts";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { BrowserToolMessage } from "./agent-chat-browser-tool";
@@ -41,8 +41,8 @@ describe("BrowserToolMessage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
 
-      await waitFor(() => expect(localImageRead).toHaveBeenCalledWith({ path: "/tmp/shot.png" }));
       const image = await screen.findByAltText("Browser screenshot 1");
+      expect(localImageRead).toHaveBeenCalledWith({ path: "/tmp/shot.png" });
       expect(image.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
     } finally {
       view.unmount();
