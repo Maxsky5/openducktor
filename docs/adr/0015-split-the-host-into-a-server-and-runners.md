@@ -74,13 +74,16 @@ flowchart TD
 
 A task can move to another runner between two steps or while a session runs. Delivery follows this order: a task stays on its first runner, then it can move between steps, then it can move while a session runs.
 
-1. The source runner waits until the session is idle, with no running turn, goal, or background task.
-2. It records the worktree as a commit object, with modified and untracked files. It uses a temporary Git index, so the branch and the index of the user do not change.
-3. It stores the commit under a hidden ref, such as `refs/odt/snapshots/<taskId>/<n>`.
-4. The two runners compare their refs through the server. The source runner sends a pack with the task branch commits and the snapshot objects that the target runner does not have. The server relays the pack.
-5. The target runner creates a clean worktree on the task branch head. It applies its own `worktreeCopyPaths` and worktree scripts.
-6. The target runner applies the snapshot as uncommitted changes. Ignored files, such as `.env`, stay on their machine.
+1. The server holds new launches and messages for the task. The source runner waits until the session is idle, with no running turn, goal, or background task.
+2. The source runner records the index and the worktree as two commit objects, as `git stash` does. The worktree commit includes untracked files. The source runner builds it with a temporary Git index, so the branch and the index of the user do not change.
+3. It stores the commits under hidden refs, such as `refs/odt/snapshots/<taskId>/<n>`.
+4. The two runners compare their refs through the server. The source runner sends a pack with the commits of the source `HEAD` and the snapshot objects that the target runner does not have. The server relays the pack.
+5. The target runner creates a clean worktree on the source `HEAD` commit. It checks out the task branch when the source `HEAD` is on that branch. It applies its own `worktreeCopyPaths` and worktree scripts.
+6. The target runner restores the index and the worktree from the snapshot. Ignored files, such as `.env`, stay on their machine.
 7. The runtime adapter exports the native session on the source runner. The server relays the export, and the adapter imports it on the target runner with the new worktree path.
+8. The target runner becomes the owner of the task when the import succeeds. The server then sends the held work to the target runner.
+
+If a step fails, the source runner stays the owner, the target runner deletes its partial worktree, and the server sends the held work to the source runner.
 
 The native session moves completely. A runtime supports transfer only if it has an official export and import, and its import can bind the session to a new path. A runtime capability, such as `sessionTransfer`, declares this.
 
