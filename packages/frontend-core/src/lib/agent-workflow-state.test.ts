@@ -191,6 +191,34 @@ describe("workflow rail state of any workflow", () => {
     },
   );
 
+  test("shows each step of a failing review as rejected", () => {
+    const definition = reviewTaskDefinition();
+    const edit = definition.steps.find(({ id }) => id === "edit");
+    const editor = reviewTaskRoles.find(({ id }) => id === "editor");
+    if (edit?.kind !== "agent" || !editor) throw new Error("The review workflow has no edit step.");
+    definition.artifacts.push({ ...structuredClone(definition.artifacts[1]!), id: "proof" });
+    definition.roles.push({ id: "proofreader", writes: ["proof"] });
+    definition.steps.push({
+      ...structuredClone(edit),
+      id: "proofread",
+      roleId: "proofreader",
+      outputs: ["proof"],
+      launchActions: [{ ...structuredClone(edit.launchActions[0]!), id: "proofread_review" }],
+    });
+    const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, [
+      ...reviewTaskRoles,
+      { ...editor, id: "proofreader", label: "Proofreader" },
+    ]);
+    const task = reviewCard(workflow, "writing", {
+      draft: null,
+      review: "revise",
+      proof: "revise",
+    });
+
+    expect(stateOf(task, "editor", "idle").completion).toBe("rejected");
+    expect(stateOf(task, "proofreader", "idle").completion).toBe("rejected");
+  });
+
   test("shows the step that a rejected review checked as done until it completes again", () => {
     const workflow = changedReviewWorkflow((definition) => {
       const write = definition.steps.find(({ id }) => id === "write");

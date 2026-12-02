@@ -18,14 +18,17 @@ import type {
   WorkflowStepRailState,
 } from "../types/agent-workflow";
 
-const reviewRejection = (task: TaskCard) => {
+const reviewRejections = (task: TaskCard) => {
   const steps = task.workflowSteps;
-  const index = steps.findIndex((step) =>
+  const rejected = steps.filter((step) =>
     step.outputs.some((code) => failingReviewVerdict(task, code)),
   );
-  if (index < 0) return null;
-  const checked = steps.slice(0, index).findLast((step) => step.kind === "agent" && step.required);
-  return { rejected: steps[index], checked };
+  const checked = rejected.map((step) =>
+    steps
+      .slice(0, steps.indexOf(step))
+      .findLast((before) => before.kind === "agent" && before.required),
+  );
+  return { rejected, checked };
 };
 
 export const buildRoleWorkflowState = ({
@@ -46,13 +49,13 @@ export const buildRoleWorkflowState = ({
   const active = isActive(liveSession);
   const paused = liveSession === "idle" || liveSession === "stopped";
   const resting = paused || liveSession === "none";
-  const rejection = task ? reviewRejection(task) : null;
+  const rejections = task ? reviewRejections(task) : { rejected: [], checked: [] };
   const isRoleStep = (step: TaskCard["workflowSteps"][number] | undefined) =>
     step?.kind === "agent" && step.roleId === role;
   let completion: WorkflowStepPresentation["completion"] = "not_started";
   const noNewReviewRuns = !workflow.available || resting;
-  if (isRoleStep(rejection?.rejected) && noNewReviewRuns) completion = "rejected";
-  else if (workflow.completed || isRoleStep(rejection?.checked)) completion = "done";
+  if (rejections.rejected.some(isRoleStep) && noNewReviewRuns) completion = "rejected";
+  else if (workflow.completed || rejections.checked.some(isRoleStep)) completion = "done";
   else if (active || (paused && workflow.available)) completion = "in_progress";
   const needsInput =
     task !== null &&

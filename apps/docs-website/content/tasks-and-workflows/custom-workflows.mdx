@@ -12,7 +12,7 @@ A workflow sets the board lanes of a task and how the task moves between them. [
 
 A state is a lane of the board. A transition moves a task from one state to another: when you select a button on the task, when an agent moves the task, or when an agent saves a document. A step names the role that does the work, the artifacts that it reads, and the artifacts that it writes.
 
-OpenDucktor shows the progress of each step from the workflow. When a review rejects the work, the step that wrote the review shows as rejected, and the steps before it show as done. A task in a state with the ID `blocked` shows in **Needs you**.
+OpenDucktor shows the progress of each step from the workflow. When a review rejects the work, the step that wrote the review shows as rejected, and the nearest required step before it shows as done. A task in a state with the ID `blocked` shows in **Needs you**.
 
 ## Create a workflow [#create]
 
