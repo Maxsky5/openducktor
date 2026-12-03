@@ -149,11 +149,110 @@ const hasRectHeight = (rect: DOMRect | undefined): rect is DOMRect =>
 const hasMeasuredRect = (rect: DOMRect | undefined): rect is DOMRect =>
   rect !== undefined && (rect.height > 0 || rect.width > 0);
 
-const readCaretRect = (caretRange: Range, contentRoot: HTMLElement): DOMRect | null => {
-  for (const rect of Array.from(caretRange.getClientRects())) {
+const readFirstHeightRect = (rects: DOMRectList): DOMRect | null => {
+  for (const rect of Array.from(rects)) {
     if (hasRectHeight(rect)) {
       return rect;
     }
+  }
+  return null;
+};
+
+const readExtendedLineRect = (
+  selection: Selection,
+  contentRoot: HTMLElement,
+  edge: "start" | "end",
+): DOMRect | null => {
+  if (selection.rangeCount === 0) {
+    return null;
+  }
+
+  const range = selection.getRangeAt(0);
+  if (
+    range.commonAncestorContainer !== contentRoot &&
+    !contentRoot.contains(range.commonAncestorContainer)
+  ) {
+    return null;
+  }
+
+  const rects = Array.from(range.getClientRects()).filter(hasRectHeight);
+  if (rects.length === 0) {
+    return null;
+  }
+  return edge === "end" ? (rects[rects.length - 1] ?? null) : (rects[0] ?? null);
+};
+
+// A soft-wrap offset belongs to both the end of one visual line and the start of the next.
+// Extend within the current visual line via Selection.modify so the browser's caret affinity
+// determines which line the caret occupies, then restore the exact position and affinity.
+const readVisualLineCaretRect = (
+  selection: Selection,
+  caretRange: Range,
+  contentRoot: HTMLElement,
+): DOMRect | null => {
+  if (selection.modify === undefined) {
+    return null;
+  }
+
+  const savedRange = caretRange.cloneRange();
+  const isAtSavedPosition = (): boolean =>
+    selection.isCollapsed &&
+    selection.anchorNode === savedRange.startContainer &&
+    selection.anchorOffset === savedRange.startOffset;
+  const restoreExactRange = (): void => {
+    selection.removeAllRanges();
+    selection.addRange(savedRange);
+  };
+
+  try {
+    selection.modify("extend", "backward", "lineboundary");
+    if (!selection.isCollapsed) {
+      const rect = readExtendedLineRect(selection, contentRoot, "end");
+      selection.modify("move", "forward", "lineboundary");
+      if (!isAtSavedPosition()) {
+        restoreExactRange();
+      }
+      if (rect) {
+        return rect;
+      }
+    } else {
+      if (!isAtSavedPosition()) {
+        restoreExactRange();
+      }
+      selection.modify("extend", "forward", "lineboundary");
+      if (!selection.isCollapsed) {
+        const rect = readExtendedLineRect(selection, contentRoot, "start");
+        selection.modify("move", "backward", "lineboundary");
+        if (!isAtSavedPosition()) {
+          restoreExactRange();
+        }
+        if (rect) {
+          return rect;
+        }
+      } else if (!isAtSavedPosition()) {
+        restoreExactRange();
+      }
+    }
+  } catch {
+    restoreExactRange();
+  }
+
+  return null;
+};
+
+const readCaretRect = (
+  selection: Selection,
+  caretRange: Range,
+  contentRoot: HTMLElement,
+): DOMRect | null => {
+  const visualLineRect = readVisualLineCaretRect(selection, caretRange, contentRoot);
+  if (visualLineRect) {
+    return visualLineRect;
+  }
+
+  const directRect = readFirstHeightRect(caretRange.getClientRects());
+  if (directRect) {
+    return directRect;
   }
 
   const boundingRect = caretRange.getBoundingClientRect();
@@ -161,14 +260,32 @@ const readCaretRect = (caretRange: Range, contentRoot: HTMLElement): DOMRect | n
     return boundingRect;
   }
 
-  // An empty text segment next to a chip has no text node, so the collapsed caret has no rect.
-  const segmentElement = getClosestTextSegmentElement(caretRange.startContainer, contentRoot);
-  if (!segmentElement) {
-    return null;
+  // On an empty line in Chromium, a collapsed caret at `\n` can report no rect; measure the `\n`.
+  if (
+    caretRange.startContainer instanceof Text &&
+    caretRange.startOffset < caretRange.startContainer.length
+  ) {
+    const charRange = contentRoot.ownerDocument.createRange();
+    charRange.setStart(caretRange.startContainer, caretRange.startOffset);
+    charRange.setEnd(caretRange.startContainer, caretRange.startOffset + 1);
+    const charRect = readFirstHeightRect(charRange.getClientRects());
+    if (charRect) {
+      return charRect;
+    }
   }
 
-  const segmentRect = segmentElement.getBoundingClientRect();
-  return hasMeasuredRect(segmentRect) ? segmentRect : null;
+  // An empty text segment next to a chip has no text node, so the collapsed caret has no rect.
+  if (!(caretRange.startContainer instanceof Text)) {
+    const segmentElement = getClosestTextSegmentElement(caretRange.startContainer, contentRoot);
+    if (segmentElement) {
+      const segmentRect = segmentElement.getBoundingClientRect();
+      if (hasMeasuredRect(segmentRect)) {
+        return segmentRect;
+      }
+    }
+  }
+
+  return null;
 };
 
 /** Tells if a collapsed caret sits on the first or last visual line of the editor content. */
@@ -187,7 +304,7 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
     return false;
   }
 
-  const caretRect = readCaretRect(caretRange, contentRoot);
+  const caretRect = readCaretRect(selection, caretRange, contentRoot);
   if (!caretRect) {
     return false;
   }

@@ -81,7 +81,6 @@ type HandleComposerEditorKeyDownArgs = {
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
-  isCaretOnEdgeLine?: (root: HTMLElement, edge: "first" | "last") => boolean;
 };
 
 const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
@@ -475,7 +474,6 @@ const handlePromptRecallKeyDown = ({
   slashMenuState,
   skillMenuState,
   promptRecall,
-  isCaretOnEdgeLine,
   applyEditResult,
 }: {
   event: ComposerKeyboardEvent;
@@ -486,7 +484,6 @@ const handlePromptRecallKeyDown = ({
   slashMenuState: SlashMenuState | null;
   skillMenuState: SkillMenuState | null;
   promptRecall: AgentChatComposerPromptRecall | undefined;
-  isCaretOnEdgeLine: (root: HTMLElement, edge: "first" | "last") => boolean;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
 }): boolean => {
   if (
@@ -509,7 +506,7 @@ const handlePromptRecallKeyDown = ({
   const step = promptRecall.step({
     direction,
     draft: sourceDraft,
-    caretOnEdgeLine: isCaretOnEdgeLine(root, edge),
+    caretOnEdgeLine: isComposerCaretOnEdgeLine(root, edge),
   });
   if (step.kind === "ignored") {
     return false;
@@ -561,7 +558,6 @@ export const handleComposerEditorKeyDown = ({
   selectFileSearchResult,
   applyEditResult,
   promptRecall,
-  isCaretOnEdgeLine = isComposerCaretOnEdgeLine,
 }: HandleComposerEditorKeyDownArgs): boolean => {
   // An input method editor owns keys while it composes text, including Enter.
   if (event.nativeEvent.isComposing) {
@@ -660,7 +656,6 @@ export const handleComposerEditorKeyDown = ({
       slashMenuState,
       skillMenuState,
       promptRecall,
-      isCaretOnEdgeLine,
       applyEditResult,
     })
   ) {

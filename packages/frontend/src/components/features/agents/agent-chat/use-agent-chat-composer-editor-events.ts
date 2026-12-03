@@ -23,7 +23,6 @@ import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import {
   getComposerContentRoot,
-  isComposerCaretOnEdgeLine,
   replaceComposerSelectionWithText,
 } from "./agent-chat-composer-selection";
 import {
@@ -486,7 +485,6 @@ export const useAgentChatComposerEditorEvents = ({
         selectFileSearchResult,
         applyEditResult,
         promptRecall,
-        isCaretOnEdgeLine: isComposerCaretOnEdgeLine,
       });
     },
     [

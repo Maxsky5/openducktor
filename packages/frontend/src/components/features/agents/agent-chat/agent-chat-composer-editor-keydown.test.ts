@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type {
   AgentSkillReference,
@@ -12,6 +12,7 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
+import * as selectionModule from "./agent-chat-composer-selection";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
@@ -59,7 +60,6 @@ type KeyDownTestSetupOverrides = {
   isComposerContentFullySelected?: boolean;
   applyEditResult?: boolean;
   promptRecall?: AgentChatComposerPromptRecall;
-  isCaretOnEdgeLine?: (root: HTMLElement, edge: "first" | "last") => boolean;
 };
 
 const slashCommand: AgentSlashCommand = {
@@ -204,9 +204,6 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
       };
       if (overrides.promptRecall) {
         args.promptRecall = overrides.promptRecall;
-      }
-      if (overrides.isCaretOnEdgeLine) {
-        args.isCaretOnEdgeLine = overrides.isCaretOnEdgeLine;
       }
       return handleComposerEditorKeyDown(args);
     },
@@ -741,55 +738,67 @@ describe("agent-chat-composer-editor-keydown", () => {
       attachments: [],
     };
     const step = mock(() => ({ kind: "show" as const, draft: recalledDraft }));
-    const isCaretOnEdgeLine = mock(() => true);
+    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     const sourceDraft = createDraft("", "empty-1");
     const setup = createKeyDownTestSetup({
       key: "ArrowUp",
       sourceDraft,
       promptRecall: { step },
-      isCaretOnEdgeLine,
     });
 
-    expect(setup.handled()).toBe(true);
-    expect(isCaretOnEdgeLine).toHaveBeenCalledWith(expect.any(HTMLDivElement), "first");
-    expect(step).toHaveBeenCalledWith({
-      direction: "older",
-      draft: sourceDraft,
-      caretOnEdgeLine: true,
-    });
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.applyEditResult).toHaveBeenCalledWith({
-      draft: recalledDraft,
-      focusTarget: { segmentId: "text-2", offset: 6 },
-    });
+    try {
+      expect(setup.handled()).toBe(true);
+      expect(edgeSpy).toHaveBeenCalledWith(expect.any(HTMLDivElement), "first");
+      expect(step).toHaveBeenCalledWith({
+        direction: "older",
+        draft: sourceDraft,
+        caretOnEdgeLine: true,
+      });
+      expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
+      expect(setup.applyEditResult).toHaveBeenCalledWith({
+        draft: recalledDraft,
+        focusTarget: { segmentId: "text-2", offset: 6 },
+      });
+    } finally {
+      edgeSpy.mockRestore();
+    }
   });
 
   test("prevents default on stay and leaves ignored recall steps to default navigation", () => {
-    const staySetup = createKeyDownTestSetup({
-      key: "ArrowUp",
-      promptRecall: { step: mock(() => ({ kind: "stay" as const })) },
-      isCaretOnEdgeLine: () => true,
-    });
-    expect(staySetup.handled()).toBe(true);
-    expect(staySetup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(staySetup.applyEditResult).not.toHaveBeenCalled();
+    const stayEdgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    try {
+      const staySetup = createKeyDownTestSetup({
+        key: "ArrowUp",
+        promptRecall: { step: mock(() => ({ kind: "stay" as const })) },
+      });
+      expect(staySetup.handled()).toBe(true);
+      expect(staySetup.event.preventDefault).toHaveBeenCalledTimes(1);
+      expect(staySetup.applyEditResult).not.toHaveBeenCalled();
+    } finally {
+      stayEdgeSpy.mockRestore();
+    }
 
-    const ignoredStep = mock(() => ({ kind: "ignored" as const }));
-    const isCaretOnEdgeLine = mock(() => false);
-    const ignoredSetup = createKeyDownTestSetup({
-      key: "ArrowDown",
-      promptRecall: { step: ignoredStep },
-      isCaretOnEdgeLine,
-    });
-    expect(ignoredSetup.handled()).toBe(false);
-    expect(isCaretOnEdgeLine).toHaveBeenCalledWith(expect.any(HTMLDivElement), "last");
-    expect(ignoredStep).toHaveBeenCalledWith({
-      direction: "newer",
-      draft: expect.any(Object),
-      caretOnEdgeLine: false,
-    });
-    expect(ignoredSetup.event.preventDefault).not.toHaveBeenCalled();
-    expect(ignoredSetup.applyEditResult).not.toHaveBeenCalled();
+    const ignoredEdgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(
+      false,
+    );
+    try {
+      const ignoredStep = mock(() => ({ kind: "ignored" as const }));
+      const ignoredSetup = createKeyDownTestSetup({
+        key: "ArrowDown",
+        promptRecall: { step: ignoredStep },
+      });
+      expect(ignoredSetup.handled()).toBe(false);
+      expect(ignoredEdgeSpy).toHaveBeenCalledWith(expect.any(HTMLDivElement), "last");
+      expect(ignoredStep).toHaveBeenCalledWith({
+        direction: "newer",
+        draft: expect.any(Object),
+        caretOnEdgeLine: false,
+      });
+      expect(ignoredSetup.event.preventDefault).not.toHaveBeenCalled();
+      expect(ignoredSetup.applyEditResult).not.toHaveBeenCalled();
+    } finally {
+      ignoredEdgeSpy.mockRestore();
+    }
   });
 
   test.each<{ label: string; overrides: KeyDownTestSetupOverrides }>([
@@ -829,16 +838,20 @@ describe("agent-chat-composer-editor-keydown", () => {
       },
     },
   ])("skips prompt recall for $label", ({ overrides }) => {
-    const step = mock(() => ({ kind: "stay" as const }));
-    const setup = createKeyDownTestSetup({
-      key: "ArrowUp",
-      promptRecall: { step },
-      isCaretOnEdgeLine: () => true,
-      ...overrides,
-    });
+    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    try {
+      const step = mock(() => ({ kind: "stay" as const }));
+      const setup = createKeyDownTestSetup({
+        key: "ArrowUp",
+        promptRecall: { step },
+        ...overrides,
+      });
 
-    expect(setup.handled()).toBe(false);
-    expect(step).not.toHaveBeenCalled();
-    expect(setup.event.preventDefault).not.toHaveBeenCalled();
+      expect(setup.handled()).toBe(false);
+      expect(step).not.toHaveBeenCalled();
+      expect(setup.event.preventDefault).not.toHaveBeenCalled();
+    } finally {
+      edgeSpy.mockRestore();
+    }
   });
 });
