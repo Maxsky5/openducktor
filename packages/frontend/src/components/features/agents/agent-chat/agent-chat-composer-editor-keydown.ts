@@ -12,17 +12,20 @@ import {
   draftHasMeaningfulContent,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
+import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-selection";
 import type {
   ReferenceMenuState,
   SkillMenuState,
   SlashMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
-import type {
-  ActiveTextSelection,
-  ActiveTextSelectionRange,
-  TextSelectionTarget,
-  UseAgentChatComposerEditorSelectionResult,
+import {
+  type ActiveTextSelection,
+  type ActiveTextSelectionRange,
+  getLastTextSelectionTarget,
+  type TextSelectionTarget,
+  type UseAgentChatComposerEditorSelectionResult,
 } from "./use-agent-chat-composer-editor-selection";
 
 type KeyDownSelection = Pick<
@@ -77,6 +80,8 @@ type HandleComposerEditorKeyDownArgs = {
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
+  promptRecall?: AgentChatComposerPromptRecall | undefined;
+  isCaretOnEdgeLine?: (root: HTMLElement, edge: "first" | "last") => boolean;
 };
 
 const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
@@ -461,6 +466,67 @@ const removeSelectedTextRange = ({
   return true;
 };
 
+const handlePromptRecallKeyDown = ({
+  event,
+  root,
+  sourceDraft,
+  disabled,
+  referenceMenuState,
+  slashMenuState,
+  skillMenuState,
+  promptRecall,
+  isCaretOnEdgeLine,
+  applyEditResult,
+}: {
+  event: ComposerKeyboardEvent;
+  root: HTMLDivElement;
+  sourceDraft: AgentChatComposerDraft;
+  disabled: boolean;
+  referenceMenuState: ReferenceMenuState | null;
+  slashMenuState: SlashMenuState | null;
+  skillMenuState: SkillMenuState | null;
+  promptRecall: AgentChatComposerPromptRecall | undefined;
+  isCaretOnEdgeLine: (root: HTMLElement, edge: "first" | "last") => boolean;
+  applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
+}): boolean => {
+  if (
+    !promptRecall ||
+    disabled ||
+    referenceMenuState !== null ||
+    slashMenuState !== null ||
+    skillMenuState !== null ||
+    event.shiftKey ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+  ) {
+    return false;
+  }
+
+  const direction = event.key === "ArrowUp" ? "older" : "newer";
+  const edge = direction === "older" ? "first" : "last";
+  const step = promptRecall.step({
+    direction,
+    draft: sourceDraft,
+    caretOnEdgeLine: isCaretOnEdgeLine(root, edge),
+  });
+  if (step.kind === "ignored") {
+    return false;
+  }
+  if (step.kind === "stay") {
+    event.preventDefault();
+    return true;
+  }
+
+  event.preventDefault();
+  applyEditResult({
+    draft: step.draft,
+    focusTarget: getLastTextSelectionTarget(step.draft),
+  });
+  return true;
+};
+
 export const handleComposerEditorKeyDown = ({
   event,
   root,
@@ -494,6 +560,8 @@ export const handleComposerEditorKeyDown = ({
   selectSubagentReference,
   selectFileSearchResult,
   applyEditResult,
+  promptRecall,
+  isCaretOnEdgeLine = isComposerCaretOnEdgeLine,
 }: HandleComposerEditorKeyDownArgs): boolean => {
   // An input method editor owns keys while it composes text, including Enter.
   if (event.nativeEvent.isComposing) {
@@ -579,6 +647,23 @@ export const handleComposerEditorKeyDown = ({
   if (event.key === "Escape" && skillMenuState) {
     event.preventDefault();
     closeSkillMenu();
+    return true;
+  }
+
+  if (
+    handlePromptRecallKeyDown({
+      event,
+      root,
+      sourceDraft,
+      disabled,
+      referenceMenuState,
+      slashMenuState,
+      skillMenuState,
+      promptRecall,
+      isCaretOnEdgeLine,
+      applyEditResult,
+    })
+  ) {
     return true;
   }
 

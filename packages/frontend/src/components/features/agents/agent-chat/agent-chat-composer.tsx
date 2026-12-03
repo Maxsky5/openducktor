@@ -68,6 +68,8 @@ import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
 import { RuntimeHandoffCue } from "./agent-chat-runtime-handoff";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
+import { useAgentChatComposerPromptRecall } from "./use-agent-chat-prompt-recall";
 
 const MemoizedAgentChatComposerEditor = memo(AgentChatComposerEditor);
 
@@ -231,6 +233,10 @@ export function AgentChatComposer({
   const reportSendError = useCallback((failure: ComposerFailure): void => {
     toast.error(failure.title, { description: failure.message });
   }, []);
+  const promptRecall = useAgentChatComposerPromptRecall({
+    draft,
+    readConversationMessages: model.readConversationMessages,
+  });
   const handleSubmit = useAgentChatComposerSubmit({
     model,
     draftState: {
@@ -304,6 +310,7 @@ export function AgentChatComposer({
       onPickAttachments={openAttachmentPicker}
       onRemoveAttachment={handleRemoveAttachment}
       onSend={handleSubmit}
+      promptRecall={promptRecall}
       submitAction={submitComposerAction}
     />
   );
@@ -332,6 +339,7 @@ type AgentChatComposerFormViewProps = {
   onPickAttachments: () => void;
   onRemoveAttachment: (attachmentId: string) => void;
   onSend: (mode: AgentMessageSubmitMode) => Promise<void>;
+  promptRecall: AgentChatComposerPromptRecall | undefined;
   submitAction: () => void;
 };
 
@@ -563,6 +571,7 @@ function AgentChatComposerFormView({
   onPickAttachments,
   onRemoveAttachment,
   onSend,
+  promptRecall,
   submitAction,
 }: AgentChatComposerFormViewProps): ReactElement {
   const {
@@ -725,6 +734,7 @@ function AgentChatComposerFormView({
             onSend={onSend}
             primaryMode={primaryMode}
             catalog={editorCatalog}
+            promptRecall={promptRecall}
           />
 
           <SendNotice reason={sendBlockedReason} />

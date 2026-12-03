@@ -13,7 +13,6 @@ import { AgentChatImageGeneration } from "./agent-chat-image-generation";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { Brain, Cpu, FileX, Hammer, LoaderCircle } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
-import { readSentBrowserAnnotations } from "@/features/browser-annotations/browser-annotation-message";
 import { BrowserAnnotationMessageChips } from "@/features/browser-annotations/browser-annotation-message-chips";
 import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -38,12 +37,11 @@ import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
 import { renderUserMessageReferenceChip } from "./agent-chat-user-message-reference-chip";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
-import {
-  buildUserMessageContent,
-  readUserMessageText,
-  type UserAttachmentPart,
-  type UserMessageContentNode,
+import type {
+  UserAttachmentPart,
+  UserMessageContentNode,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
 import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
@@ -285,15 +283,11 @@ type UserMessageDisplay = {
 };
 
 const readUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
-  // Pending browser annotations go after the user text. The chat shows them as chips.
-  const sent = readSentBrowserAnnotations(readUserMessageText(message));
-  const { nodes, attachments, isUnread, originLabel } = buildUserMessageContent(
-    message,
-    sent?.textEnd ?? null,
-  );
+  const { nodes, annotations, attachments, isUnread, originLabel } =
+    readUserMessageDisplayContent(message);
   return {
     inline: renderUserMessageInlineContent(nodes),
-    annotations: sent ? <BrowserAnnotationMessageChips annotations={sent.annotations} /> : null,
+    annotations: annotations ? <BrowserAnnotationMessageChips annotations={annotations} /> : null,
     attachments,
     isUnread,
     originLabel,

@@ -3,7 +3,9 @@ import { renderHook } from "@testing-library/react";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { presentRegularToolCall } from "./agent-chat-test-fixtures";
+import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
+import { buildModelSelection, presentRegularToolCall } from "./agent-chat-test-fixtures";
+import type { AgentChatComposerConfig } from "./use-agent-chat-composer-model";
 import { invokeStopAgentSession, useAgentChatSurfaceModel } from "./use-agent-chat-surface-model";
 
 const sessionIdentity = (externalSessionId: string): AgentSessionIdentity => ({
@@ -114,6 +116,181 @@ describe("useAgentChatSurfaceModel", () => {
     expect(rendered.result.current.thread.isInteractionEnabled).toBe(true);
     expect(rendered.result.current.thread.canSubmitQuestionAnswers).toBe(true);
     expect(rendered.result.current.thread.canReplyToApprovals).toBe(true);
+    rendered.unmount();
+  });
+
+  test("exposes a stable conversation message getter on composer without rebuilding the composer model on transcript updates", () => {
+    const transcriptTarget = sessionIdentity("standalone-session");
+    const runtimePresentation = {
+      runtimeKind: "opencode" as const,
+      presentToolCall: presentRegularToolCall,
+      supportedApprovalReplyOutcomes: null,
+      supportsRunningCommandOutput: false,
+    };
+    const composerConfig: AgentChatComposerConfig = {
+      displayedSessionKey: "standalone-session",
+      selectedSession: transcriptTarget,
+      isSessionWorking: false,
+      isWaitingInput: false,
+      waitingInputPlaceholder: null,
+      steerBlockedReason: null,
+      runningTurnModel: null,
+      messageQueue: null,
+      goalRow: null,
+      goalRowScope: null,
+      backgroundTasks: null,
+      canStopSession: false,
+      isResumingSession: false,
+      stopAgentSession: async () => {},
+      isReadOnly: false,
+      readOnlyReason: null,
+      draftScope: { key: "standalone-session", persistence: null },
+      onSend: async () => true,
+      isSending: false,
+      isStarting: false,
+      contextUsage: null,
+      selectedModelSelection: buildModelSelection(),
+      speed: null,
+      isSelectionCatalogLoading: false,
+      supportsAttachments: false,
+      supportsSlashCommands: false,
+      supportsFileSearch: false,
+      supportsSkillReferences: false,
+      supportsSubagentReferences: false,
+      slashCommandCatalog: null,
+      slashCommands: [],
+      slashCommandsError: null,
+      isSlashCommandsLoading: false,
+      retrySlashCommands: null,
+      skillCatalog: null,
+      skills: [],
+      skillsError: null,
+      isSkillsLoading: false,
+      retrySkills: null,
+      subagentCatalog: null,
+      subagents: [],
+      subagentsError: null,
+      isSubagentsLoading: false,
+      retrySubagents: null,
+      onCatalogMenuOpen: () => {},
+      searchFiles: async () => [],
+      agentOptions: [],
+      modelPicker: {
+        runtimes: [],
+        value: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+        selectionPolicy: { kind: "editable" },
+        favoriteState: {
+          favorites: [],
+          isLoading: false,
+          readError: null,
+          isMutationPending: false,
+          mutationError: null,
+          canMutate: true,
+          toggleFavorite: () => {},
+          retryRead: () => {},
+          retryMutation: () => {},
+        },
+        onValueChange: () => {},
+        onOpenChange: () => {},
+      },
+      variantOptions: [],
+      onSelectAgent: () => {},
+      onSelectVariant: () => {},
+    };
+    const emptyTranscript: AgentChatTranscriptPresentation = {
+      kind: "empty",
+      session: null,
+      target: null,
+      repoPath: "/repo",
+      displayedSessionKey: null,
+      shouldResetWindow: false,
+      notice: null,
+    };
+    const firstMessage = {
+      id: "u-1",
+      role: "user" as const,
+      content: "First prompt",
+      timestamp: "2026-12-03T10:00:00.000Z",
+    };
+    const secondMessage = {
+      id: "u-2",
+      role: "user" as const,
+      content: "Second prompt",
+      timestamp: "2026-12-03T10:01:00.000Z",
+    };
+    const firstMessages = createSessionMessagesState(
+      transcriptTarget.externalSessionId,
+      [firstMessage],
+      1,
+    );
+    const secondMessages = createSessionMessagesState(
+      transcriptTarget.externalSessionId,
+      [firstMessage, secondMessage],
+      2,
+    );
+    const sessionTranscript = (
+      messages: typeof firstMessages,
+    ): AgentChatTranscriptPresentation => ({
+      kind: "session",
+      session: {
+        ...transcriptTarget,
+        activityState: null,
+        runtimeStatusMessage: null,
+        pendingQuestions: [],
+        messages,
+      },
+      target: transcriptTarget,
+      repoPath: "/repo",
+      displayedSessionKey: "standalone-session",
+      shouldResetWindow: false,
+      notice: null,
+    });
+    const chatSettings = createChatSettingsFixture();
+    const pendingQuestions = {
+      canSubmit: true,
+      isSubmittingByRequestId: {},
+      onSubmit: async () => {},
+    };
+    const approvals = {
+      canReply: true,
+      isSubmittingByRequestId: {},
+      errorByRequestId: {},
+      onReply: async () => {},
+    };
+
+    type SurfaceModelHookProps = { transcript: AgentChatTranscriptPresentation };
+    const rendered = renderHook<ReturnType<typeof useAgentChatSurfaceModel>, SurfaceModelHookProps>(
+      ({ transcript }) =>
+        useAgentChatSurfaceModel({
+          transcript,
+          chatSettings,
+          sessionAuxiliaryError: null,
+          interactionEnabled: true,
+          runtimePresentation,
+          emptyState: null,
+          pendingApprovalRequests: [],
+          pendingQuestionRequests: [],
+          todos: [],
+          pendingQuestions,
+          approvals,
+          composer: composerConfig,
+        }),
+      { initialProps: { transcript: emptyTranscript } },
+    );
+
+    const initialComposer = rendered.result.current.composer;
+    const readMessages = initialComposer?.readConversationMessages;
+    expect(readMessages).toBeFunction();
+    expect(readMessages?.()).toEqual([]);
+
+    rendered.rerender({ transcript: sessionTranscript(firstMessages) });
+    expect(rendered.result.current.composer).toBe(initialComposer);
+    expect(readMessages?.().map((message) => message.id)).toEqual(["u-1"]);
+
+    rendered.rerender({ transcript: sessionTranscript(secondMessages) });
+    expect(rendered.result.current.composer).toBe(initialComposer);
+    expect(readMessages?.().map((message) => message.id)).toEqual(["u-1", "u-2"]);
+
     rendered.unmount();
   });
 });

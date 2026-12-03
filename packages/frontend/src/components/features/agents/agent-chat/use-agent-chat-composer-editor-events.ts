@@ -20,8 +20,10 @@ import type {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import {
   getComposerContentRoot,
+  isComposerCaretOnEdgeLine,
   replaceComposerSelectionWithText,
 } from "./agent-chat-composer-selection";
 import {
@@ -180,6 +182,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
+  promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
 
 export const useAgentChatComposerEditorEvents = ({
@@ -214,6 +217,7 @@ export const useAgentChatComposerEditorEvents = ({
   selectSkillReference,
   selectSubagentReference,
   selectFileSearchResult,
+  promptRecall,
 }: UseAgentChatComposerEditorEventsArgs) => {
   const handleEditorInput = useCallback(
     (root: HTMLDivElement) => {
@@ -481,6 +485,8 @@ export const useAgentChatComposerEditorEvents = ({
         selectSubagentReference,
         selectFileSearchResult,
         applyEditResult,
+        promptRecall,
+        isCaretOnEdgeLine: isComposerCaretOnEdgeLine,
       });
     },
     [
@@ -504,6 +510,7 @@ export const useAgentChatComposerEditorEvents = ({
       moveActiveSkillIndex,
       primaryMode,
       onSend,
+      promptRecall,
       selectFileSearchResult,
       selectSlashCommand,
       selectSkillReference,

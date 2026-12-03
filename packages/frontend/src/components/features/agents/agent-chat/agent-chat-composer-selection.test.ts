@@ -1,5 +1,23 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as selectionModule from "./agent-chat-composer-selection";
+
+const rect = (top: number, height: number, width = 100): DOMRect =>
+  new DOMRect(0, top, width, height);
+
+const rectList = (rects: DOMRect[]): DOMRectList => {
+  const list: DOMRectList = {
+    length: rects.length,
+    item: (index: number) => rects[index] ?? null,
+    [Symbol.iterator]: () => rects[Symbol.iterator](),
+  };
+  for (let index = 0; index < rects.length; index += 1) {
+    const entry = rects[index];
+    if (entry) {
+      list[index] = entry;
+    }
+  }
+  return list;
+};
 
 const createSelectionHost = (): HTMLElement => {
   const root = document.createElement("div");
@@ -176,5 +194,113 @@ describe("agent-chat-composer-selection", () => {
     selectionModule.focusEditorEnd(editor);
 
     expect(document.activeElement).toBe(editor);
+  });
+
+  test("checks whether a collapsed caret sits on the first or last visual line", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-composer-content-root", "");
+    root.setAttribute("contenteditable", "true");
+    const segment = document.createElement("span");
+    segment.dataset.textSegmentId = "seg-1";
+    const textNode = document.createTextNode("line 1\nline 2\nline 3");
+    segment.append(textNode);
+    root.append(segment);
+    document.body.append(root);
+
+    const lineRects = [rect(12, 20), rect(36, 20), rect(60, 20)];
+    let activeCaretRect: DOMRect | null = lineRects[0] ?? null;
+
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      if (this.collapsed) {
+        return rectList(activeCaretRect ? [activeCaretRect] : []);
+      }
+      return rectList(lineRects);
+    });
+
+    try {
+      const selection = globalThis.getSelection?.();
+      if (!selection) throw new Error("Expected selection");
+
+      const caret = document.createRange();
+      caret.setStart(textNode, 0);
+      caret.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(caret);
+
+      // First visual line
+      activeCaretRect = rect(12, 20, 0);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+
+      // Middle visual line
+      activeCaretRect = rect(36, 20, 0);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+
+      // Last visual line (including a zero-width trailing blank line sentinel)
+      activeCaretRect = rect(60, 20, 0);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+
+      // Non-collapsed selection is never on an edge caret line
+      const expanded = document.createRange();
+      expanded.setStart(textNode, 0);
+      expanded.setEnd(textNode, 4);
+      selection.removeAllRanges();
+      selection.addRange(expanded);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+    } finally {
+      clientRectsSpy.mockRestore();
+    }
+  });
+
+  test("measures the holding text segment when a collapsed caret next to a chip has no range rect", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-composer-content-root", "");
+    root.setAttribute("contenteditable", "true");
+    const before = document.createElement("span");
+    before.dataset.textSegmentId = "before";
+    before.textContent = "Line 1\n";
+    const chip = document.createElement("span");
+    chip.dataset.chipSegmentId = "chip-1";
+    chip.setAttribute("contenteditable", "false");
+    const after = document.createElement("span");
+    after.dataset.textSegmentId = "after";
+    root.append(before, chip, after);
+    document.body.append(root);
+
+    let contentLineRects = [rect(10, 24)];
+    let afterRect = rect(22, 0, 1);
+
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      return this.collapsed ? rectList([]) : rectList(contentLineRects);
+    });
+    const rangeBoundSpy = spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() =>
+      rect(0, 0, 0),
+    );
+    const afterBoundSpy = spyOn(after, "getBoundingClientRect").mockImplementation(() => afterRect);
+
+    try {
+      selectionModule.setCaretOffsetWithinElement(after, 0);
+
+      // Single line ending with a taller 24px chip and a 0-height aligned empty span
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+
+      // Second line ending with a chip after text on line 1
+      contentLineRects = [rect(12, 20), rect(34, 24)];
+      afterRect = rect(46, 0, 1);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+    } finally {
+      clientRectsSpy.mockRestore();
+      rangeBoundSpy.mockRestore();
+      afterBoundSpy.mockRestore();
+    }
   });
 });

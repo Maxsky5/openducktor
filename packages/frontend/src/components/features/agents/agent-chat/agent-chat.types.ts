@@ -25,6 +25,7 @@ import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/mode
 import type { ComboboxOption } from "@/components/ui/combobox";
 import type {
   AgentApprovalRequest,
+  AgentChatMessage,
   AgentQuestionRequest,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -151,6 +152,8 @@ export type AgentChatComposerModel = {
   composerEditorRef: RefObject<HTMLDivElement | null>;
   onComposerEditorInput: () => void;
   scrollToBottomOnSendRef: MutableRefObject<(() => void) | null>;
+  /** Reads the messages that the chat shows now. Absent for a composer without a conversation. */
+  readConversationMessages?: () => readonly AgentChatMessage[];
 };
 
 export type AgentChatSurfaceModel = {

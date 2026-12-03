@@ -6,7 +6,10 @@ import type {
 } from "@openducktor/core";
 import { type MutableRefObject, type RefObject, useMemo } from "react";
 import type { ComboboxOption } from "@/components/ui/combobox";
-import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type {
+  AgentChatMessage,
+  AgentSessionIdentity,
+} from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -96,6 +99,7 @@ type UseAgentChatComposerModelArgs = {
   composerEditorRef: RefObject<HTMLDivElement | null>;
   resizeComposerEditor: () => void;
   scrollToBottomOnSendRef: MutableRefObject<(() => void) | null>;
+  readConversationMessages?: () => readonly AgentChatMessage[];
 };
 
 export function useAgentChatComposerModel({
@@ -105,6 +109,7 @@ export function useAgentChatComposerModel({
   composerEditorRef,
   resizeComposerEditor,
   scrollToBottomOnSendRef,
+  readConversationMessages,
 }: UseAgentChatComposerModelArgs): AgentChatComposerModel | undefined {
   return useMemo(() => {
     if (!composer) {
@@ -193,6 +198,9 @@ export function useAgentChatComposerModel({
     if (composer.supportsProfiles !== undefined) {
       model.supportsProfiles = composer.supportsProfiles;
     }
+    if (readConversationMessages) {
+      model.readConversationMessages = readConversationMessages;
+    }
     return model;
   }, [
     composer,
@@ -201,5 +209,6 @@ export function useAgentChatComposerModel({
     composerFormRef,
     resizeComposerEditor,
     scrollToBottomOnSendRef,
+    readConversationMessages,
   ]);
 }

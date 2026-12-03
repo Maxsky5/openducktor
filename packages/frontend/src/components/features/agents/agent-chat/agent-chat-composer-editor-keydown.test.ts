@@ -12,6 +12,7 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import type {
@@ -57,6 +58,8 @@ type KeyDownTestSetupOverrides = {
   selectComposerContents?: boolean;
   isComposerContentFullySelected?: boolean;
   applyEditResult?: boolean;
+  promptRecall?: AgentChatComposerPromptRecall;
+  isCaretOnEdgeLine?: (root: HTMLElement, edge: "first" | "last") => boolean;
 };
 
 const slashCommand: AgentSlashCommand = {
@@ -164,8 +167,8 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     applyEditResult,
     selectComposerContents,
     isComposerContentFullySelected,
-    handled: () =>
-      handleComposerEditorKeyDown({
+    handled: () => {
+      const args: Parameters<typeof handleComposerEditorKeyDown>[0] = {
         event,
         root,
         sourceDraft,
@@ -198,7 +201,15 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         selectSubagentReference,
         selectFileSearchResult,
         applyEditResult,
-      }),
+      };
+      if (overrides.promptRecall) {
+        args.promptRecall = overrides.promptRecall;
+      }
+      if (overrides.isCaretOnEdgeLine) {
+        args.isCaretOnEdgeLine = overrides.isCaretOnEdgeLine;
+      }
+      return handleComposerEditorKeyDown(args);
+    },
   };
 };
 
@@ -717,5 +728,117 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
     expect(setup.clearComposerContents).toHaveBeenCalledTimes(1);
     expect(setup.selection.resolveActiveTextSelection).not.toHaveBeenCalled();
+  });
+
+  test("applies a recalled draft with caret at the end of its last text segment", () => {
+    const file = buildFileSearchResult({ path: "src/app.ts", name: "app.ts" });
+    const recalledDraft: AgentChatComposerDraft = {
+      segments: [
+        createTextSegment("Review ", "text-1"),
+        createFileReferenceSegment(file, "file-1"),
+        createTextSegment("please", "text-2"),
+      ],
+      attachments: [],
+    };
+    const step = mock(() => ({ kind: "show" as const, draft: recalledDraft }));
+    const isCaretOnEdgeLine = mock(() => true);
+    const sourceDraft = createDraft("", "empty-1");
+    const setup = createKeyDownTestSetup({
+      key: "ArrowUp",
+      sourceDraft,
+      promptRecall: { step },
+      isCaretOnEdgeLine,
+    });
+
+    expect(setup.handled()).toBe(true);
+    expect(isCaretOnEdgeLine).toHaveBeenCalledWith(expect.any(HTMLDivElement), "first");
+    expect(step).toHaveBeenCalledWith({
+      direction: "older",
+      draft: sourceDraft,
+      caretOnEdgeLine: true,
+    });
+    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(setup.applyEditResult).toHaveBeenCalledWith({
+      draft: recalledDraft,
+      focusTarget: { segmentId: "text-2", offset: 6 },
+    });
+  });
+
+  test("prevents default on stay and leaves ignored recall steps to default navigation", () => {
+    const staySetup = createKeyDownTestSetup({
+      key: "ArrowUp",
+      promptRecall: { step: mock(() => ({ kind: "stay" as const })) },
+      isCaretOnEdgeLine: () => true,
+    });
+    expect(staySetup.handled()).toBe(true);
+    expect(staySetup.event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(staySetup.applyEditResult).not.toHaveBeenCalled();
+
+    const ignoredStep = mock(() => ({ kind: "ignored" as const }));
+    const isCaretOnEdgeLine = mock(() => false);
+    const ignoredSetup = createKeyDownTestSetup({
+      key: "ArrowDown",
+      promptRecall: { step: ignoredStep },
+      isCaretOnEdgeLine,
+    });
+    expect(ignoredSetup.handled()).toBe(false);
+    expect(isCaretOnEdgeLine).toHaveBeenCalledWith(expect.any(HTMLDivElement), "last");
+    expect(ignoredStep).toHaveBeenCalledWith({
+      direction: "newer",
+      draft: expect.any(Object),
+      caretOnEdgeLine: false,
+    });
+    expect(ignoredSetup.event.preventDefault).not.toHaveBeenCalled();
+    expect(ignoredSetup.applyEditResult).not.toHaveBeenCalled();
+  });
+
+  test.each<{ label: string; overrides: KeyDownTestSetupOverrides }>([
+    { label: "disabled composer", overrides: { disabled: true } },
+    { label: "shift modifier", overrides: { shiftKey: true } },
+    { label: "alt modifier", overrides: { altKey: true } },
+    { label: "ctrl modifier", overrides: { ctrlKey: true } },
+    { label: "meta modifier", overrides: { metaKey: true } },
+    { label: "IME composition", overrides: { isComposing: true } },
+    {
+      label: "open empty slash menu",
+      overrides: {
+        slashMenuState: { query: "none", textSegmentId: "segment-1", rangeStart: 0, rangeEnd: 5 },
+        filteredSlashCommands: [],
+      },
+    },
+    {
+      label: "open empty reference menu",
+      overrides: {
+        referenceMenuState: {
+          query: "none",
+          textSegmentId: "segment-1",
+          rangeStart: 0,
+          rangeEnd: 5,
+          results: [],
+          isLoading: false,
+          error: null,
+        },
+        referenceMenuItems: [],
+      },
+    },
+    {
+      label: "open empty skill menu",
+      overrides: {
+        skillMenuState: { query: "none", textSegmentId: "segment-1", rangeStart: 0, rangeEnd: 5 },
+        filteredSkills: [],
+      },
+    },
+  ])("skips prompt recall for $label", ({ overrides }) => {
+    const step = mock(() => ({ kind: "stay" as const }));
+    const setup = createKeyDownTestSetup({
+      key: "ArrowUp",
+      promptRecall: { step },
+      isCaretOnEdgeLine: () => true,
+      ...overrides,
+    });
+
+    expect(setup.handled()).toBe(false);
+    expect(step).not.toHaveBeenCalled();
+    expect(setup.event.preventDefault).not.toHaveBeenCalled();
   });
 });

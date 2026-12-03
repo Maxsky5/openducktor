@@ -1,9 +1,10 @@
 import type { ChatSettings } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentSessionTodoItem } from "@openducktor/core";
-import { useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { isAgentSessionActivityWorking } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type {
   AgentApprovalRequest,
+  AgentChatMessage,
   AgentQuestionRequest,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type {
@@ -26,6 +27,8 @@ import {
 } from "./use-agent-chat-thread-model";
 
 export { invokeStopAgentSession };
+
+const EMPTY_CONVERSATION_MESSAGES: readonly AgentChatMessage[] = [];
 
 type UseAgentChatSurfaceModelArgs = {
   modelCatalog?: AgentModelCatalog | null;
@@ -72,6 +75,15 @@ export function useAgentChatSurfaceModel({
       displayedSessionKey: transcript.displayedSessionKey,
     });
   const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
+  const transcriptRef = useRef(transcript);
+  useLayoutEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
+  const readConversationMessages = useCallback(
+    (): readonly AgentChatMessage[] =>
+      transcriptRef.current.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES,
+    [],
+  );
   const hasComposer = composer !== undefined;
   const composerIsStarting = composer?.isStarting ?? false;
   const composerIsSending = composer?.isSending ?? false;
@@ -93,6 +105,7 @@ export function useAgentChatSurfaceModel({
     composerEditorRef,
     resizeComposerEditor,
     scrollToBottomOnSendRef,
+    readConversationMessages,
   });
   const threadModel = useAgentChatThreadModel({
     modelCatalog: modelCatalog ?? null,

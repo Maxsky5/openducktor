@@ -49,6 +49,7 @@ import {
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME,
   getAgentChatSubagentReferenceIconMarkup,
 } from "./agent-chat-subagent-reference-chip-markup";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerEditor } from "./use-agent-chat-composer-editor";
 
 const escapeHtml = (value: string): string => {
@@ -394,6 +395,7 @@ type AgentChatComposerEditorProps = {
   primaryMode?: AgentMessageSubmitMode;
   onSend: (mode: AgentMessageSubmitMode) => void;
   catalog: AgentChatComposerEditorCatalog;
+  promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
 
 const retryWhenErrored = (error: string | null, retry: (() => void) | null): (() => void) | null =>
@@ -466,6 +468,7 @@ export function AgentChatComposerEditor({
   primaryMode = "default",
   onSend,
   catalog,
+  promptRecall,
 }: AgentChatComposerEditorProps): ReactElement {
   const {
     supportsSlashCommands,
@@ -492,6 +495,20 @@ export function AgentChatComposerEditor({
   const skillListboxId = useId();
   const [composerFileReferenceTooltip, setComposerFileReferenceTooltip] =
     useState<ComposerFileReferenceTooltipState | null>(null);
+  const draftSegments = draft.segments;
+
+  // Sync the editor DOM before pending focus runs so caret placement hits the new segments immediately.
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    if (!syncComposerDomInPlace(editor, draftSegments)) {
+      editor.innerHTML = buildComposerContentMarkup(draftSegments);
+    }
+    onEditorInput();
+  }, [draftSegments, editorRef, onEditorInput]);
+
   const {
     filteredSlashCommands,
     activeSlashIndex,
@@ -534,8 +551,8 @@ export function AgentChatComposerEditor({
     skills,
     subagents,
     searchFiles,
+    promptRecall,
   });
-  const draftSegments = draft.segments;
   const isReferenceMenuVisible =
     showReferenceMenu &&
     resolveAgentChatComposerReferenceMenuVisibility({
@@ -564,17 +581,6 @@ export function AgentChatComposerEditor({
     activeSkillIndex,
     filteredSkillCount: filteredSkills.length,
   });
-
-  useLayoutEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-    if (!syncComposerDomInPlace(editor, draftSegments)) {
-      editor.innerHTML = buildComposerContentMarkup(draftSegments);
-    }
-    onEditorInput();
-  }, [draftSegments, editorRef, onEditorInput]);
 
   useLayoutEffect(() => {
     if (!composerFileReferenceTooltip) {

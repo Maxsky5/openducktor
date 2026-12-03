@@ -1,4 +1,5 @@
 const EMPTY_TEXT_SEGMENT_SENTINEL = "\u200B";
+const LINE_EDGE_TOLERANCE_PX = 1;
 
 export const readEditableTextContent = (element: HTMLElement): string => {
   return (element.textContent ?? "").split(EMPTY_TEXT_SEGMENT_SENTINEL).join("");
@@ -140,6 +141,68 @@ export const getComposerContentRoot = (root: HTMLElement): HTMLElement | null =>
   }
 
   return root.querySelector<HTMLElement>("[data-composer-content-root]");
+};
+
+const hasRectHeight = (rect: DOMRect | undefined): rect is DOMRect =>
+  rect !== undefined && rect.height > 0;
+
+const hasMeasuredRect = (rect: DOMRect | undefined): rect is DOMRect =>
+  rect !== undefined && (rect.height > 0 || rect.width > 0);
+
+const readCaretRect = (caretRange: Range, contentRoot: HTMLElement): DOMRect | null => {
+  for (const rect of Array.from(caretRange.getClientRects())) {
+    if (hasRectHeight(rect)) {
+      return rect;
+    }
+  }
+
+  const boundingRect = caretRange.getBoundingClientRect();
+  if (hasRectHeight(boundingRect)) {
+    return boundingRect;
+  }
+
+  // An empty text segment next to a chip has no text node, so the collapsed caret has no rect.
+  const segmentElement = getClosestTextSegmentElement(caretRange.startContainer, contentRoot);
+  if (!segmentElement) {
+    return null;
+  }
+
+  const segmentRect = segmentElement.getBoundingClientRect();
+  return hasMeasuredRect(segmentRect) ? segmentRect : null;
+};
+
+/** Tells if a collapsed caret sits on the first or last visual line of the editor content. */
+export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "last"): boolean => {
+  const contentRoot = getComposerContentRoot(root);
+  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  if (!contentRoot || !selection || selection.rangeCount === 0 || !selection.isCollapsed) {
+    return false;
+  }
+
+  const caretRange = selection.getRangeAt(0);
+  if (
+    caretRange.startContainer !== contentRoot &&
+    !contentRoot.contains(caretRange.startContainer)
+  ) {
+    return false;
+  }
+
+  const caretRect = readCaretRect(caretRange, contentRoot);
+  if (!caretRect) {
+    return false;
+  }
+
+  const contentRange = contentRoot.ownerDocument.createRange();
+  contentRange.selectNodeContents(contentRoot);
+  const contentRects = Array.from(contentRange.getClientRects()).filter(hasRectHeight);
+  if (contentRects.length === 0) {
+    return false;
+  }
+
+  if (edge === "first") {
+    return !contentRects.some((rect) => rect.bottom <= caretRect.top + LINE_EDGE_TOLERANCE_PX);
+  }
+  return !contentRects.some((rect) => rect.top >= caretRect.bottom - LINE_EDGE_TOLERANCE_PX);
 };
 
 const createCollapsedRangeAtComposerEnd = (root: HTMLElement): Range | null => {
