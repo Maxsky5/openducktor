@@ -20,6 +20,32 @@ const rectList = (rects: DOMRect[]): DOMRectList => {
   return list;
 };
 
+const mountTextSegment = (text: string, segmentId: string) => {
+  const root = document.createElement("div");
+  root.setAttribute("data-composer-content-root", "");
+  root.setAttribute("contenteditable", "true");
+  const segment = document.createElement("span");
+  segment.dataset.textSegmentId = segmentId;
+  const textNode = document.createTextNode(text);
+  segment.append(textNode);
+  root.append(segment);
+  document.body.append(root);
+  return { root, segment, textNode };
+};
+
+const setTextRange = (textNode: Text, start: number, end = start): Selection => {
+  const selection = globalThis.getSelection?.();
+  if (!selection) {
+    throw new Error("Expected selection");
+  }
+  const range = document.createRange();
+  range.setStart(textNode, start);
+  range.setEnd(textNode, end);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return selection;
+};
+
 afterEach(() => {
   document.body.replaceChildren();
   const selection = globalThis.getSelection?.();
@@ -28,15 +54,7 @@ afterEach(() => {
 
 describe("agent-chat-composer-caret-line", () => {
   test("checks whether a collapsed caret sits on the first or last visual line", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-1";
-    const textNode = document.createTextNode("line 1\nline 2\nline 3");
-    segment.append(textNode);
-    root.append(segment);
-    document.body.append(root);
+    const { root, textNode } = mountTextSegment("line 1\nline 2\nline 3", "seg-1");
 
     const lineRects = [rect(12, 20), rect(36, 20), rect(60, 20)];
     let activeCaretRect: DOMRect | null = lineRects[0] ?? null;
@@ -51,14 +69,7 @@ describe("agent-chat-composer-caret-line", () => {
     });
 
     try {
-      const selection = globalThis.getSelection?.();
-      if (!selection) throw new Error("Expected selection");
-
-      const caret = document.createRange();
-      caret.setStart(textNode, 0);
-      caret.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(caret);
+      setTextRange(textNode, 0);
 
       // First visual line
       activeCaretRect = rect(12, 20, 0);
@@ -76,11 +87,7 @@ describe("agent-chat-composer-caret-line", () => {
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
 
       // Non-collapsed selection is never on an edge caret line
-      const expanded = document.createRange();
-      expanded.setStart(textNode, 0);
-      expanded.setEnd(textNode, 4);
-      selection.removeAllRanges();
-      selection.addRange(expanded);
+      setTextRange(textNode, 0, 4);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
     } finally {
@@ -136,15 +143,10 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("distinguishes both sides of the same soft-wrap offset via selection.modify and preserves caret affinity", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-wrap";
-    const textNode = document.createTextNode("alpha beta gamma delta epsilon zeta eta");
-    segment.append(textNode);
-    root.append(segment);
-    document.body.append(root);
+    const { root, textNode } = mountTextSegment(
+      "alpha beta gamma delta epsilon zeta eta",
+      "seg-wrap",
+    );
 
     const wrapOffset = 23;
     const line1Rect = rect(13, 17);
@@ -152,25 +154,7 @@ describe("agent-chat-composer-caret-line", () => {
     let affinity: "upstream" | "downstream" = "upstream";
     let addRangeCalls = 0;
 
-    const selection = globalThis.getSelection?.();
-    if (!selection) throw new Error("Expected selection");
-
-    const setCollapsed = (offset: number): void => {
-      const range = document.createRange();
-      range.setStart(textNode, offset);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-
-    const setRange = (start: number, end: number): void => {
-      const range = document.createRange();
-      range.setStart(textNode, start);
-      range.setEnd(textNode, end);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-
+    const selection = setTextRange(textNode, wrapOffset);
     const originalModify = selection.modify;
     const addRangeSpy = spyOn(selection, "addRange");
     const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
@@ -197,31 +181,31 @@ describe("agent-chat-composer-caret-line", () => {
       const current = selection.getRangeAt(0);
       if (alter === "extend" && direction === "backward") {
         if (current.startOffset === wrapOffset && affinity === "upstream") {
-          setRange(0, wrapOffset);
+          setTextRange(textNode, 0, wrapOffset);
         }
         return;
       }
       if (alter === "extend" && direction === "forward") {
         if (current.startOffset === wrapOffset && affinity === "downstream") {
-          setRange(wrapOffset, textNode.length);
+          setTextRange(textNode, wrapOffset, textNode.length);
         }
         return;
       }
       if (alter === "move" && direction === "forward") {
         affinity = "upstream";
-        setCollapsed(wrapOffset);
+        setTextRange(textNode, wrapOffset);
         return;
       }
       if (alter === "move" && direction === "backward") {
         affinity = "downstream";
-        setCollapsed(wrapOffset);
+        setTextRange(textNode, wrapOffset);
       }
     };
 
     try {
       // End of line 1 at wrapOffset (upstream affinity)
       affinity = "upstream";
-      setCollapsed(wrapOffset);
+      setTextRange(textNode, wrapOffset);
       addRangeCalls = addRangeSpy.mock.calls.length;
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
@@ -233,7 +217,7 @@ describe("agent-chat-composer-caret-line", () => {
 
       // Start of line 2 at the exact same wrapOffset (downstream affinity)
       affinity = "downstream";
-      setCollapsed(wrapOffset);
+      setTextRange(textNode, wrapOffset);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
       expect(affinity).toBe("downstream");
@@ -245,7 +229,7 @@ describe("agent-chat-composer-caret-line", () => {
       selection.modify = () => {
         modifyCalls += 1;
       };
-      setCollapsed(5);
+      setTextRange(textNode, 5);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(modifyCalls).toBe(0);
     } finally {
@@ -256,16 +240,8 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("probes soft wraps with forward-back line moves to preserve vertical column in two-line drafts", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-2line-wrap";
     const text = "hi Supercalifragilisticexpialidocious";
-    const textNode = document.createTextNode(text);
-    segment.append(textNode);
-    root.append(segment);
-    document.body.append(root);
+    const { root, textNode } = mountTextSegment(text, "seg-2line-wrap");
 
     const wrapOffset = text.indexOf("Super");
     const line1Rect = rect(13, 17);
@@ -274,17 +250,7 @@ describe("agent-chat-composer-caret-line", () => {
     let moveLastLineToEnd = true;
     const modifyCalls: Array<[string | undefined, string | undefined, string | undefined]> = [];
 
-    const selection = globalThis.getSelection?.();
-    if (!selection) throw new Error("Expected selection");
-
-    const setCollapsed = (offset: number): void => {
-      const range = document.createRange();
-      range.setStart(textNode, offset);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-
+    const selection = setTextRange(textNode, wrapOffset);
     const originalModify = selection.modify;
     const addRangeSpy = spyOn(selection, "addRange");
     const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
@@ -311,28 +277,28 @@ describe("agent-chat-composer-caret-line", () => {
       const currentOffset = selection.getRangeAt(0).startOffset;
       if (direction === "forward") {
         if (currentOffset === wrapOffset && affinity === "upstream") {
-          setCollapsed(23);
+          setTextRange(textNode, 23);
           return;
         }
         if (currentOffset === wrapOffset && affinity === "downstream" && moveLastLineToEnd) {
-          setCollapsed(text.length);
+          setTextRange(textNode, text.length);
         }
         return;
       }
       if (direction === "backward") {
         if (currentOffset === 23) {
           affinity = "upstream";
-          setCollapsed(wrapOffset);
+          setTextRange(textNode, wrapOffset);
           return;
         }
-        setCollapsed(0);
+        setTextRange(textNode, 0);
       }
     };
 
     try {
       // End of short line 1 at wrapOffset (upstream): forward to col 23 and back without lineboundary
       affinity = "upstream";
-      setCollapsed(wrapOffset);
+      setTextRange(textNode, wrapOffset);
       modifyCalls.length = 0;
       const addRangeBefore = addRangeSpy.mock.calls.length;
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
@@ -345,13 +311,13 @@ describe("agent-chat-composer-caret-line", () => {
       ]);
       expect(affinity).toBe("upstream");
       expect(selection.anchorOffset).toBe(wrapOffset);
-      // Only the 4 simulated setCollapsed calls inside selection.modify, no extra restore addRange.
+      // Only the 4 simulated setTextRange calls inside selection.modify, no extra restore addRange.
       expect(addRangeSpy.mock.calls.length - addRangeBefore).toBe(4);
 
       // Start of line 2 at wrapOffset (downstream), macOS behavior (forward moves to line end)
       affinity = "downstream";
       moveLastLineToEnd = true;
-      setCollapsed(wrapOffset);
+      setTextRange(textNode, wrapOffset);
       modifyCalls.length = 0;
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
@@ -366,7 +332,7 @@ describe("agent-chat-composer-caret-line", () => {
       // Start of line 2 at wrapOffset (downstream), non-macOS behavior (forward stays on last line)
       affinity = "downstream";
       moveLastLineToEnd = false;
-      setCollapsed(wrapOffset);
+      setTextRange(textNode, wrapOffset);
       modifyCalls.length = 0;
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
@@ -385,16 +351,10 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("falls back to lineboundary when a first-edge vertical probe lands on another soft-wrap boundary", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-nested-wrap";
-    const text = "alpha beta gamma delta epsilon zeta";
-    const textNode = document.createTextNode(text);
-    segment.append(textNode);
-    root.append(segment);
-    document.body.append(root);
+    const { root, textNode } = mountTextSegment(
+      "alpha beta gamma delta epsilon zeta",
+      "seg-nested-wrap",
+    );
 
     const wrap1 = 11;
     const wrap2 = 23;
@@ -403,17 +363,7 @@ describe("agent-chat-composer-caret-line", () => {
     const line3Rect = rect(61, 17);
     const modifyCalls: Array<[string | undefined, string | undefined, string | undefined]> = [];
 
-    const selection = globalThis.getSelection?.();
-    if (!selection) throw new Error("Expected selection");
-
-    const setRange = (start: number, end: number): void => {
-      const range = document.createRange();
-      range.setStart(textNode, start);
-      range.setEnd(textNode, end);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-
+    const selection = setTextRange(textNode, wrap1);
     const originalModify = selection.modify;
     const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
       this: Range,
@@ -438,23 +388,23 @@ describe("agent-chat-composer-caret-line", () => {
       if (granularity === "line") {
         if (direction === "forward") {
           // Moving down from start of line 2 (wrap1) lands on start of line 3 (wrap2).
-          setRange(wrap2, wrap2);
+          setTextRange(textNode, wrap2);
         } else if (direction === "backward") {
-          setRange(wrap1, wrap1);
+          setTextRange(textNode, wrap1);
         }
         return;
       }
       if (granularity === "lineboundary") {
         if (alter === "extend" && direction === "forward") {
-          setRange(wrap1, wrap2);
+          setTextRange(textNode, wrap1, wrap2);
         } else if (alter === "move" && direction === "backward") {
-          setRange(wrap1, wrap1);
+          setTextRange(textNode, wrap1);
         }
       }
     };
 
     try {
-      setRange(wrap1, wrap1);
+      setTextRange(textNode, wrap1);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(modifyCalls).toEqual([
         ["move", "forward", "line"],
@@ -472,15 +422,7 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("measures the newline character on a blank line when a collapsed caret reports no rect", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-blank";
-    const textNode = document.createTextNode("line1\n\nline3");
-    segment.append(textNode);
-    root.append(segment);
-    document.body.append(root);
+    const { root, segment, textNode } = mountTextSegment("line1\n\nline3", "seg-blank");
 
     const line1 = rect(13, 17);
     const line2 = rect(37, 17, 0);
@@ -508,13 +450,7 @@ describe("agent-chat-composer-caret-line", () => {
     );
 
     try {
-      const selection = globalThis.getSelection?.();
-      if (!selection) throw new Error("Expected selection");
-      const caret = document.createRange();
-      caret.setStart(textNode, 6);
-      caret.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(caret);
+      setTextRange(textNode, 6);
 
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);

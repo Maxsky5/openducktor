@@ -1,6 +1,6 @@
 import type { ChatSettings } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentSessionTodoItem } from "@openducktor/core";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, useLayoutEffect, useMemo, useRef } from "react";
 import { isAgentSessionActivityWorking } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type {
   AgentApprovalRequest,
@@ -29,6 +29,12 @@ import {
 export { invokeStopAgentSession };
 
 const EMPTY_CONVERSATION_MESSAGES: readonly AgentChatMessage[] = [];
+
+const createConversationMessagesReader = (
+  messagesRef: MutableRefObject<readonly AgentChatMessage[]>,
+): (() => readonly AgentChatMessage[]) => {
+  return () => messagesRef.current;
+};
 
 type UseAgentChatSurfaceModelArgs = {
   modelCatalog?: AgentModelCatalog | null;
@@ -75,15 +81,13 @@ export function useAgentChatSurfaceModel({
       displayedSessionKey: transcript.displayedSessionKey,
     });
   const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
-  const transcriptRef = useRef(transcript);
-  useLayoutEffect(() => {
-    transcriptRef.current = transcript;
-  }, [transcript]);
-  const readConversationMessages = useCallback(
-    (): readonly AgentChatMessage[] =>
-      transcriptRef.current.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES,
-    [],
+  const messagesRef = useRef<readonly AgentChatMessage[]>(
+    transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES,
   );
+  useLayoutEffect(() => {
+    messagesRef.current = transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES;
+  }, [transcript]);
+  const readConversationMessages = useMemo(() => createConversationMessagesReader(messagesRef), []);
   const hasComposer = composer !== undefined;
   const composerIsStarting = composer?.isStarting ?? false;
   const composerIsSending = composer?.isSending ?? false;

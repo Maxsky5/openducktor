@@ -4,7 +4,12 @@ import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
-import { buildModelSelection, presentRegularToolCall } from "./agent-chat-test-fixtures";
+import {
+  buildEmptyTranscript,
+  buildModelSelection,
+  buildSessionTranscript,
+  presentRegularToolCall,
+} from "./agent-chat-test-fixtures";
 import type { AgentChatComposerConfig } from "./use-agent-chat-composer-model";
 import { invokeStopAgentSession, useAgentChatSurfaceModel } from "./use-agent-chat-surface-model";
 
@@ -197,15 +202,7 @@ describe("useAgentChatSurfaceModel", () => {
       onSelectAgent: () => {},
       onSelectVariant: () => {},
     };
-    const emptyTranscript: AgentChatTranscriptPresentation = {
-      kind: "empty",
-      session: null,
-      target: null,
-      repoPath: "/repo",
-      displayedSessionKey: null,
-      shouldResetWindow: false,
-      notice: null,
-    };
+    const emptyTranscript = buildEmptyTranscript();
     const firstMessage = {
       id: "u-1",
       role: "user" as const,
@@ -228,23 +225,17 @@ describe("useAgentChatSurfaceModel", () => {
       [firstMessage, secondMessage],
       2,
     );
-    const sessionTranscript = (
-      messages: typeof firstMessages,
-    ): AgentChatTranscriptPresentation => ({
-      kind: "session",
-      session: {
-        ...transcriptTarget,
-        activityState: null,
-        runtimeStatusMessage: null,
-        pendingQuestions: [],
-        messages,
-      },
-      target: transcriptTarget,
-      repoPath: "/repo",
-      displayedSessionKey: "standalone-session",
-      shouldResetWindow: false,
-      notice: null,
-    });
+    const sessionTranscript = (messages: typeof firstMessages): AgentChatTranscriptPresentation =>
+      buildSessionTranscript(
+        {
+          ...transcriptTarget,
+          activityState: null,
+          runtimeStatusMessage: null,
+          pendingQuestions: [],
+          messages,
+        },
+        { displayedSessionKey: "standalone-session" },
+      );
     const chatSettings = createChatSettingsFixture();
     const pendingQuestions = {
       canSubmit: true,

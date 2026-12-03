@@ -1,159 +1,46 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   draftToSerializedText,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createRef } from "react";
 import type { AgentChatComposerModel } from "./agent-chat.types";
-import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
+import {
+  AgentChatComposer,
+  buildModel,
+  typeIntoComposer,
+} from "./agent-chat-composer-test-helpers";
 import * as caretLineModule from "./agent-chat-composer-caret-line";
 import {
   getCaretOffsetWithinElement,
-  setCaretOffsetWithinElement,
+  readEditableTextContent,
 } from "./agent-chat-composer-selection";
-import { buildModelSelection } from "./agent-chat-test-fixtures";
+
+const COMPACT_SLASH_COMMAND = {
+  id: "compact",
+  trigger: "compact",
+  title: "Compact",
+  description: "Compact session",
+  hints: [],
+};
 
 const buildComposerModel = (
   overrides: Partial<AgentChatComposerModel> = {},
 ): AgentChatComposerModel => ({
-  displayedSessionKey: "session-1",
-  isInteractionEnabled: true,
-  isReadOnly: false,
-  readOnlyReason: null,
-  steerBlockedReason: null,
-  runningTurnModel: null,
-  messageQueue: null,
-  goalRow: null,
-  goalRowScope: null,
-  backgroundTasks: null,
+  ...buildModel(),
   draftScope: {
     key: "session-1",
     persistence: null,
   },
-  onSend: async () => true,
-  isSending: false,
-  isStarting: false,
-  isSessionWorking: false,
-  isWaitingInput: false,
-  waitingInputPlaceholder: null,
-  selectedModelSelection: buildModelSelection(),
-  speed: null,
-  isSelectionCatalogLoading: false,
-  supportsAttachments: true,
-  supportsSlashCommands: true,
-  supportsFileSearch: true,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommandCatalog: {
-    commands: [
-      {
-        id: "compact",
-        trigger: "compact",
-        title: "Compact",
-        description: "Compact session",
-        hints: [],
-      },
-    ],
-  },
-  slashCommands: [
-    {
-      id: "compact",
-      trigger: "compact",
-      title: "Compact",
-      description: "Compact session",
-      hints: [],
-    },
-  ],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  skillCatalog: null,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagentCatalog: null,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: null,
-  retrySkills: null,
-  retrySubagents: null,
-  onCatalogMenuOpen: () => {},
-  searchFiles: async () => [],
-  agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
-  modelPicker: {
-    runtimes: [
-      {
-        descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-        isEnabledForFavorites: true,
-        resource: {
-          status: "ready",
-          catalog: {
-            runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-            models: [
-              {
-                id: "openai/gpt-5.3-codex",
-                providerId: "openai",
-                providerName: "OpenAI",
-                modelId: "gpt-5.3-codex",
-                modelName: "GPT-5.3 Codex",
-                variants: ["high"],
-              },
-            ],
-            defaultModelsByProvider: { openai: "gpt-5.3-codex" },
-          },
-        },
-      },
-    ],
-    value: {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5.3-codex",
-    },
-    selectionPolicy: { kind: "editable" },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
-    onValueChange: () => {},
-    onOpenChange: () => {},
-  },
-  variantOptions: [{ value: "high", label: "high" }],
-  onSelectAgent: () => {},
-  onSelectVariant: () => {},
-  accentColor: "#d97706",
-  contextUsage: null,
-  canStopSession: false,
-  isResumingSession: false,
-  onStopSession: () => {},
-  composerFormRef: createRef<HTMLFormElement>(),
-  composerEditorRef: createRef<HTMLDivElement>(),
-  onComposerEditorInput: () => {},
-  scrollToBottomOnSendRef: { current: null },
+  slashCommandCatalog: { commands: [COMPACT_SLASH_COMMAND] },
+  slashCommands: [COMPACT_SLASH_COMMAND],
   ...overrides,
 });
 
-const readEditorText = (editor: HTMLElement): string =>
-  (editor.textContent ?? "").replaceAll("\u200B", "");
-
 const typeInEditor = async (editor: HTMLElement, nextText: string): Promise<void> => {
-  const segment = editor.querySelector<HTMLElement>("[data-text-segment-id]");
-  if (!segment) {
-    throw new Error("Expected composer text segment");
-  }
   await act(async () => {
-    segment.textContent = nextText;
-    setCaretOffsetWithinElement(segment, nextText.length);
-    fireEvent.input(editor);
+    typeIntoComposer(editor, nextText);
   });
 };
 
@@ -193,7 +80,7 @@ describe("AgentChatComposer prompt recall", () => {
       await act(async () => {
         fireEvent.keyDown(editor, { key: "Enter" });
       });
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
 
       // Typing /compact opens the slash menu; Enter picks the command chip, then Enter sends it.
       await typeInEditor(editor, "/compact");
@@ -204,7 +91,7 @@ describe("AgentChatComposer prompt recall", () => {
       await act(async () => {
         fireEvent.keyDown(editor, { key: "Enter" });
       });
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
       expect(sentTexts).toEqual(["First prompt", "/compact"]);
 
       // Recall newest ("/compact") without opening the slash menu.
@@ -212,7 +99,7 @@ describe("AgentChatComposer prompt recall", () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
         fireEvent.keyUp(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("/compact");
+      expect(readEditableTextContent(editor)).toBe("/compact");
       expect(editor.getAttribute("aria-expanded")).toBe("false");
 
       // Caret sits at the end of the recalled prompt.
@@ -224,23 +111,23 @@ describe("AgentChatComposer prompt recall", () => {
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("First prompt");
+      expect(readEditableTextContent(editor)).toBe("First prompt");
 
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("First prompt");
+      expect(readEditableTextContent(editor)).toBe("First prompt");
 
       // Step forward with Down to "/compact", then to empty.
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowDown" });
       });
-      expect(readEditorText(editor)).toBe("/compact");
+      expect(readEditableTextContent(editor)).toBe("/compact");
 
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowDown" });
       });
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
 
       // Recall again, edit the recalled prompt, and verify it becomes a normal draft (Down no
       // longer clears it) before sending as a third message.
@@ -248,18 +135,18 @@ describe("AgentChatComposer prompt recall", () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
         fireEvent.keyDown(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("First prompt");
+      expect(readEditableTextContent(editor)).toBe("First prompt");
 
       await typeInEditor(editor, "First prompt edited");
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowDown" });
       });
-      expect(readEditorText(editor)).toBe("First prompt edited");
+      expect(readEditableTextContent(editor)).toBe("First prompt edited");
 
       await act(async () => {
         fireEvent.keyDown(editor, { key: "Enter" });
       });
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
       expect(sentTexts).toEqual(["First prompt", "/compact", "First prompt edited"]);
       expect(messages.map((message) => message.content)).toEqual([
         "First prompt",
@@ -303,20 +190,20 @@ describe("AgentChatComposer prompt recall", () => {
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("Session one prompt");
+      expect(readEditableTextContent(editor)).toBe("Session one prompt");
 
       // Switch to session 2, then return to session 1.
       view.rerender(<AgentChatComposer model={sessionTwoModel} />);
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
 
       view.rerender(<AgentChatComposer model={sessionOneModel} />);
-      expect(readEditorText(editor)).toBe("Session one prompt");
+      expect(readEditableTextContent(editor)).toBe("Session one prompt");
 
       // Pressing Down does not clear it because recall ended when the session changed.
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowDown" });
       });
-      expect(readEditorText(editor)).toBe("Session one prompt");
+      expect(readEditableTextContent(editor)).toBe("Session one prompt");
     } finally {
       view.unmount();
       edgeSpy.mockRestore();
@@ -330,7 +217,7 @@ describe("AgentChatComposer prompt recall", () => {
       await act(async () => {
         fireEvent.keyDown(editor, { key: "ArrowUp" });
       });
-      expect(readEditorText(editor)).toBe("");
+      expect(readEditableTextContent(editor)).toBe("");
     } finally {
       view.unmount();
     }

@@ -48,12 +48,15 @@ export const mapUserMessageToRecallDraft = (
   if (message.role !== "user") {
     return null;
   }
-  if (message.meta !== undefined && message.meta.kind !== "user") {
+  if (
+    message.meta !== undefined &&
+    (message.meta.kind !== "user" || message.meta.origin !== undefined)
+  ) {
     return null;
   }
 
-  const { nodes, originLabel } = readUserMessageDisplayContent(message);
-  if (originLabel !== null || !nodes || nodes.length === 0) {
+  const { nodes } = readUserMessageDisplayContent(message);
+  if (!nodes || nodes.length === 0) {
     return null;
   }
 
