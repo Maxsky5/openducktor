@@ -424,6 +424,207 @@ describe("agent-chat-composer-selection", () => {
     }
   });
 
+  test("probes ambiguous soft wraps with line moves when an outer line exists to preserve vertical column", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-composer-content-root", "");
+    root.setAttribute("contenteditable", "true");
+    const segment = document.createElement("span");
+    segment.dataset.textSegmentId = "seg-3line-wrap";
+    const text = "The quick brown fox jumps\nhi Supercalifragilisticexpialidocious";
+    const textNode = document.createTextNode(text);
+    segment.append(textNode);
+    root.append(segment);
+    document.body.append(root);
+
+    const line1End = text.indexOf("\n");
+    const wrapOffset = text.indexOf("Super");
+    const line1Rect = rect(13, 17);
+    const line2Rect = rect(37, 17);
+    const line3Rect = rect(61, 17);
+    let affinity: "upstream" | "downstream" = "upstream";
+    const modifyCalls: Array<[string | undefined, string | undefined, string | undefined]> = [];
+
+    const selection = globalThis.getSelection?.();
+    if (!selection) throw new Error("Expected selection");
+
+    const setCollapsed = (offset: number): void => {
+      const range = document.createRange();
+      range.setStart(textNode, offset);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    const originalModify = selection.modify;
+    const addRangeSpy = spyOn(selection, "addRange");
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      if (this.startContainer === root) {
+        return rectList([line1Rect, line2Rect, line3Rect]);
+      }
+      if (this.collapsed) {
+        if (this.startOffset <= line1End) return rectList([line1Rect]);
+        if (this.startOffset < wrapOffset) return rectList([line2Rect]);
+        if (this.startOffset === wrapOffset) return rectList([line2Rect, line3Rect]);
+        return rectList([line3Rect]);
+      }
+      if (this.endOffset <= line1End) return rectList([line1Rect]);
+      if (this.startOffset > line1End && this.endOffset <= wrapOffset) return rectList([line2Rect]);
+      if (this.startOffset >= wrapOffset) return rectList([line3Rect]);
+      return rectList([line1Rect, line2Rect, line3Rect]);
+    });
+
+    selection.modify = (alter?: string, direction?: string, granularity?: string) => {
+      modifyCalls.push([alter, direction, granularity]);
+      if (alter !== "move" || granularity !== "line") {
+        throw new Error(`Unexpected modify call: ${alter} ${direction} ${granularity}`);
+      }
+      const currentOffset = selection.getRangeAt(0).startOffset;
+      if (direction === "backward") {
+        if (currentOffset === wrapOffset && affinity === "upstream") {
+          setCollapsed(18);
+          return;
+        }
+        if (currentOffset === wrapOffset && affinity === "downstream") {
+          setCollapsed(line1End + 1);
+          return;
+        }
+      }
+      if (direction === "forward") {
+        if (currentOffset === 18) {
+          affinity = "upstream";
+          setCollapsed(wrapOffset);
+          return;
+        }
+        if (currentOffset === line1End + 1) {
+          affinity = "downstream";
+          setCollapsed(wrapOffset);
+        }
+      }
+    };
+
+    try {
+      // Penultimate line end at wrapOffset (upstream): moves up to line 1 and back without lineboundary
+      affinity = "upstream";
+      setCollapsed(wrapOffset);
+      modifyCalls.length = 0;
+      const addRangeBefore = addRangeSpy.mock.calls.length;
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+      expect(modifyCalls).toEqual([
+        ["move", "backward", "line"],
+        ["move", "forward", "line"],
+      ]);
+      expect(affinity).toBe("upstream");
+      expect(selection.anchorOffset).toBe(wrapOffset);
+      // Only the 2 simulated setCollapsed calls inside selection.modify, no extra restore addRange.
+      expect(addRangeSpy.mock.calls.length - addRangeBefore).toBe(2);
+
+      // Last line start at wrapOffset (downstream): moves up to line 2 and back without lineboundary
+      affinity = "downstream";
+      setCollapsed(wrapOffset);
+      modifyCalls.length = 0;
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+      expect(modifyCalls).toEqual([
+        ["move", "backward", "line"],
+        ["move", "forward", "line"],
+      ]);
+      expect(affinity).toBe("downstream");
+      expect(selection.anchorOffset).toBe(wrapOffset);
+    } finally {
+      selection.modify = originalModify;
+      addRangeSpy.mockRestore();
+      clientRectsSpy.mockRestore();
+    }
+  });
+
+  test("falls back to lineboundary when a vertical wrap probe lands on another soft-wrap boundary", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-composer-content-root", "");
+    root.setAttribute("contenteditable", "true");
+    const segment = document.createElement("span");
+    segment.dataset.textSegmentId = "seg-nested-wrap";
+    const text = "alpha beta gamma delta epsilon zeta";
+    const textNode = document.createTextNode(text);
+    segment.append(textNode);
+    root.append(segment);
+    document.body.append(root);
+
+    const wrap1 = 11;
+    const wrap2 = 23;
+    const line1Rect = rect(13, 17);
+    const line2Rect = rect(37, 17);
+    const line3Rect = rect(61, 17);
+    const modifyCalls: Array<[string | undefined, string | undefined, string | undefined]> = [];
+
+    const selection = globalThis.getSelection?.();
+    if (!selection) throw new Error("Expected selection");
+
+    const setRange = (start: number, end: number): void => {
+      const range = document.createRange();
+      range.setStart(textNode, start);
+      range.setEnd(textNode, end);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    const originalModify = selection.modify;
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      if (this.startContainer === root) {
+        return rectList([line1Rect, line2Rect, line3Rect]);
+      }
+      if (this.collapsed) {
+        // Both wrap offsets report the upper rect first, which would misclassify wrap1 without neighbor check.
+        if (this.startOffset === wrap1) return rectList([line1Rect, line2Rect]);
+        if (this.startOffset === wrap2) return rectList([line2Rect, line3Rect]);
+        return rectList([line2Rect]);
+      }
+      if (this.endOffset <= wrap1) return rectList([line1Rect]);
+      if (this.startOffset >= wrap1 && this.endOffset <= wrap2) return rectList([line2Rect]);
+      if (this.startOffset >= wrap2) return rectList([line3Rect]);
+      return rectList([line1Rect, line2Rect, line3Rect]);
+    });
+
+    selection.modify = (alter?: string, direction?: string, granularity?: string) => {
+      modifyCalls.push([alter, direction, granularity]);
+      if (granularity === "line") {
+        if (direction === "backward") {
+          // Moving up from start of line 3 (wrap2) lands on start of line 2 (wrap1).
+          setRange(wrap1, wrap1);
+        } else if (direction === "forward") {
+          setRange(wrap2, wrap2);
+        }
+        return;
+      }
+      if (granularity === "lineboundary") {
+        if (alter === "extend" && direction === "forward") {
+          setRange(wrap2, text.length);
+        } else if (alter === "move" && direction === "backward") {
+          setRange(wrap2, wrap2);
+        }
+      }
+    };
+
+    try {
+      setRange(wrap2, wrap2);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+      expect(modifyCalls).toEqual([
+        ["move", "backward", "line"],
+        ["move", "forward", "line"],
+        ["extend", "backward", "lineboundary"],
+        ["extend", "forward", "lineboundary"],
+        ["move", "backward", "lineboundary"],
+      ]);
+      expect(selection.isCollapsed).toBe(true);
+      expect(selection.anchorOffset).toBe(wrap2);
+    } finally {
+      selection.modify = originalModify;
+      clientRectsSpy.mockRestore();
+    }
+  });
+
   test("measures the newline character on a blank line when a collapsed caret reports no rect", () => {
     const root = document.createElement("div");
     root.setAttribute("data-composer-content-root", "");
