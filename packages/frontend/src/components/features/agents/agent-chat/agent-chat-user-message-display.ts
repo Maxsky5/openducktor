@@ -21,7 +21,6 @@ export type UserMessageDisplayContentResult = UserMessageContent & {
 export const readUserMessageDisplayContent = (
   message: AgentChatMessage,
 ): UserMessageDisplayContentResult => {
-  // Pending browser annotations go after the user text. The chat shows them as chips.
   const sent = readSentBrowserAnnotations(readUserMessageText(message));
   const content = buildUserMessageContent(message, sent?.textEnd ?? null);
   return {

@@ -35,6 +35,9 @@ const createSelectionRestore = (selection: Selection, caretRange: Range): Select
   };
 };
 
+const isNodeInsideRoot = (node: Node, root: HTMLElement): boolean =>
+  node === root || root.contains(node);
+
 const hasRectHeight = (rect: DOMRect | undefined): rect is DOMRect =>
   rect !== undefined && rect.height > 0;
 
@@ -86,10 +89,7 @@ const readExtendedLineRect = (
   }
 
   const range = selection.getRangeAt(0);
-  if (
-    range.commonAncestorContainer !== contentRoot &&
-    !contentRoot.contains(range.commonAncestorContainer)
-  ) {
+  if (!isNodeInsideRoot(range.commonAncestorContainer, contentRoot)) {
     return null;
   }
 
@@ -298,7 +298,10 @@ const probeVerticalWrapEdge = (
       const stayedAfterForward = isAtSavedPosition();
       selection.modify("move", "backward", "line");
       if (isAtSavedPosition()) {
-        return stayedAfterForward ? null : edge === "first";
+        if (stayedAfterForward) {
+          return null;
+        }
+        return edge === "first";
       }
       restoreExactRange();
       return edge === "last";
@@ -307,13 +310,10 @@ const probeVerticalWrapEdge = (
     // 3+-line `edge === "first"` wrap: at least one visual line exists below `afterRect`.
     const movedRange =
       selection.rangeCount > 0 && selection.isCollapsed ? selection.getRangeAt(0) : null;
-    const isInsideContent =
-      movedRange !== null &&
-      (movedRange.startContainer === contentRoot ||
-        contentRoot.contains(movedRange.startContainer));
-    const movedBelowAfter = isInsideContent
-      ? classifyMovedCaretBelowLine(movedRange, boundary.afterRect, contentRoot)
-      : null;
+    const movedBelowAfter =
+      movedRange !== null && isNodeInsideRoot(movedRange.startContainer, contentRoot)
+        ? classifyMovedCaretBelowLine(movedRange, boundary.afterRect, contentRoot)
+        : null;
 
     selection.modify("move", "backward", "line");
     if (!isAtSavedPosition()) {
@@ -379,10 +379,7 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
   }
 
   const caretRange = selection.getRangeAt(0);
-  if (
-    caretRange.startContainer !== contentRoot &&
-    !contentRoot.contains(caretRange.startContainer)
-  ) {
+  if (!isNodeInsideRoot(caretRange.startContainer, contentRoot)) {
     return false;
   }
 
