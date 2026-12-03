@@ -182,6 +182,81 @@ const readExtendedLineRect = (
   return edge === "end" ? (rects[rects.length - 1] ?? null) : (rects[0] ?? null);
 };
 
+const isRectOnEdge = (
+  caretRect: DOMRect,
+  contentRects: readonly DOMRect[],
+  edge: "first" | "last",
+): boolean => {
+  if (edge === "first") {
+    return !contentRects.some((rect) => rect.bottom <= caretRect.top + LINE_EDGE_TOLERANCE_PX);
+  }
+  return !contentRects.some((rect) => rect.top >= caretRect.bottom - LINE_EDGE_TOLERANCE_PX);
+};
+
+const readCharRect = (textNode: Text, offset: number, ownerDocument: Document): DOMRect | null => {
+  const charRange = ownerDocument.createRange();
+  charRange.setStart(textNode, offset);
+  charRange.setEnd(textNode, offset + 1);
+  return readFirstHeightRect(charRange.getClientRects());
+};
+
+const readAdjacentChipRect = (
+  textNode: Text,
+  side: "before" | "after",
+  contentRoot: HTMLElement,
+): DOMRect | null => {
+  const textSegment = getClosestTextSegmentElement(textNode, contentRoot);
+  if (!textSegment) {
+    return null;
+  }
+  const sibling =
+    side === "before" ? textSegment.previousElementSibling : textSegment.nextElementSibling;
+  if (!(sibling instanceof HTMLElement) || !isChipElement(sibling)) {
+    return null;
+  }
+  const rect = sibling.getBoundingClientRect();
+  return hasRectHeight(rect) ? rect : null;
+};
+
+// Detects when a caret offset straddles a soft wrap whose two sides disagree on `edge`.
+// Only that boundary needs Selection.modify; skipping it elsewhere preserves vertical goal column.
+const isAmbiguousSoftWrapBoundary = (
+  caretRange: Range,
+  contentRoot: HTMLElement,
+  contentRects: readonly DOMRect[],
+  edge: "first" | "last",
+): boolean => {
+  if (!(caretRange.startContainer instanceof Text)) {
+    return false;
+  }
+  const textNode = caretRange.startContainer;
+  const offset = caretRange.startOffset;
+  const text = textNode.data;
+  if (
+    (offset > 0 && text[offset - 1] === "\n") ||
+    (offset < text.length && text[offset] === "\n")
+  ) {
+    return false;
+  }
+
+  const ownerDocument = contentRoot.ownerDocument;
+  const beforeRect =
+    offset > 0
+      ? readCharRect(textNode, offset - 1, ownerDocument)
+      : readAdjacentChipRect(textNode, "before", contentRoot);
+  const afterRect =
+    offset < text.length
+      ? readCharRect(textNode, offset, ownerDocument)
+      : readAdjacentChipRect(textNode, "after", contentRoot);
+  if (!beforeRect || !afterRect) {
+    return false;
+  }
+
+  return (
+    isRectOnEdge(beforeRect, contentRects, edge) !== isRectOnEdge(afterRect, contentRects, edge)
+  );
+};
+
 // A soft-wrap offset belongs to both the end of one visual line and the start of the next.
 // Extend within the current visual line via Selection.modify so the browser's caret affinity
 // determines which line the caret occupies, then restore the exact position and affinity.
@@ -240,16 +315,7 @@ const readVisualLineCaretRect = (
   return null;
 };
 
-const readCaretRect = (
-  selection: Selection,
-  caretRange: Range,
-  contentRoot: HTMLElement,
-): DOMRect | null => {
-  const visualLineRect = readVisualLineCaretRect(selection, caretRange, contentRoot);
-  if (visualLineRect) {
-    return visualLineRect;
-  }
-
+const readCollapsedCaretRect = (caretRange: Range, contentRoot: HTMLElement): DOMRect | null => {
   const directRect = readFirstHeightRect(caretRange.getClientRects());
   if (directRect) {
     return directRect;
@@ -265,10 +331,11 @@ const readCaretRect = (
     caretRange.startContainer instanceof Text &&
     caretRange.startOffset < caretRange.startContainer.length
   ) {
-    const charRange = contentRoot.ownerDocument.createRange();
-    charRange.setStart(caretRange.startContainer, caretRange.startOffset);
-    charRange.setEnd(caretRange.startContainer, caretRange.startOffset + 1);
-    const charRect = readFirstHeightRect(charRange.getClientRects());
+    const charRect = readCharRect(
+      caretRange.startContainer,
+      caretRange.startOffset,
+      contentRoot.ownerDocument,
+    );
     if (charRect) {
       return charRect;
     }
@@ -304,11 +371,6 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
     return false;
   }
 
-  const caretRect = readCaretRect(selection, caretRange, contentRoot);
-  if (!caretRect) {
-    return false;
-  }
-
   const contentRange = contentRoot.ownerDocument.createRange();
   contentRange.selectNodeContents(contentRoot);
   const contentRects = Array.from(contentRange.getClientRects()).filter(hasRectHeight);
@@ -316,10 +378,17 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
     return false;
   }
 
-  if (edge === "first") {
-    return !contentRects.some((rect) => rect.bottom <= caretRect.top + LINE_EDGE_TOLERANCE_PX);
+  const caretRect =
+    selection.modify !== undefined &&
+    isAmbiguousSoftWrapBoundary(caretRange, contentRoot, contentRects, edge)
+      ? (readVisualLineCaretRect(selection, caretRange, contentRoot) ??
+        readCollapsedCaretRect(caretRange, contentRoot))
+      : readCollapsedCaretRect(caretRange, contentRoot);
+  if (!caretRect) {
+    return false;
   }
-  return !contentRects.some((rect) => rect.top >= caretRect.bottom - LINE_EDGE_TOLERANCE_PX);
+
+  return isRectOnEdge(caretRect, contentRects, edge);
 };
 
 const createCollapsedRangeAtComposerEnd = (root: HTMLElement): Range | null => {

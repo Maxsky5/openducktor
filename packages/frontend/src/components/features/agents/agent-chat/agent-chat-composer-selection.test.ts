@@ -408,6 +408,15 @@ describe("agent-chat-composer-selection", () => {
       expect(affinity).toBe("downstream");
       expect(selection.isCollapsed).toBe(true);
       expect(selection.anchorOffset).toBe(wrapOffset);
+
+      // An interior offset does not touch Selection.modify, preserving vertical navigation column.
+      let modifyCalls = 0;
+      selection.modify = () => {
+        modifyCalls += 1;
+      };
+      setCollapsed(5);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(modifyCalls).toBe(0);
     } finally {
       selection.modify = originalModify;
       addRangeSpy.mockRestore();

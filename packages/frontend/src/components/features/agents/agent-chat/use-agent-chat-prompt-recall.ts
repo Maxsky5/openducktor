@@ -37,11 +37,11 @@ export const useAgentChatComposerPromptRecall = ({
     }
 
     return {
-      step: ({ direction, draft: currentDraft, caretOnEdgeLine }) => {
+      step: ({ direction, draft: currentDraft, isCaretOnEdgeLine }) => {
         const transition = stepPromptRecall({
           direction,
           draft: currentDraft,
-          caretOnEdgeLine,
+          isCaretOnEdgeLine,
           position: positionRef.current,
           messages: readConversationMessages(),
         });

@@ -506,7 +506,7 @@ const handlePromptRecallKeyDown = ({
   const step = promptRecall.step({
     direction,
     draft: sourceDraft,
-    caretOnEdgeLine: isComposerCaretOnEdgeLine(root, edge),
+    isCaretOnEdgeLine: () => isComposerCaretOnEdgeLine(root, edge),
   });
   if (step.kind === "ignored") {
     return false;

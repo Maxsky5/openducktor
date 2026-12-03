@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
@@ -262,23 +262,37 @@ describe("agent-chat-prompt-recall", () => {
     ];
 
     const empty = createEmptyComposerDraft();
+    const unusedEdgeCheck = mock(() => true);
     expect(
       stepPromptRecall({
         direction: "newer",
         draft: empty,
-        caretOnEdgeLine: true,
+        isCaretOnEdgeLine: unusedEdgeCheck,
         position: null,
         messages,
       }),
     ).toEqual({ position: null, step: { kind: "ignored" } });
 
+    const normalDraft = { segments: [createTextSegment("line 1\na\nline 3")], attachments: [] };
+    expect(
+      stepPromptRecall({
+        direction: "older",
+        draft: normalDraft,
+        isCaretOnEdgeLine: unusedEdgeCheck,
+        position: null,
+        messages,
+      }),
+    ).toEqual({ position: null, step: { kind: "ignored" } });
+    expect(unusedEdgeCheck).not.toHaveBeenCalled();
+
     const firstUp = stepPromptRecall({
       direction: "older",
       draft: empty,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: unusedEdgeCheck,
       position: null,
       messages,
     });
+    expect(unusedEdgeCheck).not.toHaveBeenCalled();
     expect(firstUp.step.kind).toBe("show");
     expect(firstUp.position?.messageId).toBe("u-2");
     if (firstUp.step.kind !== "show") throw new Error("Expected show");
@@ -288,7 +302,7 @@ describe("agent-chat-prompt-recall", () => {
     const innerMove = stepPromptRecall({
       direction: "older",
       draft: firstUp.step.draft,
-      caretOnEdgeLine: false,
+      isCaretOnEdgeLine: () => false,
       position: firstUp.position,
       messages,
     });
@@ -297,7 +311,7 @@ describe("agent-chat-prompt-recall", () => {
     const secondUp = stepPromptRecall({
       direction: "older",
       draft: firstUp.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: firstUp.position,
       messages,
     });
@@ -309,7 +323,7 @@ describe("agent-chat-prompt-recall", () => {
     const oldestUp = stepPromptRecall({
       direction: "older",
       draft: secondUp.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: secondUp.position,
       messages,
     });
@@ -319,7 +333,7 @@ describe("agent-chat-prompt-recall", () => {
     const firstDown = stepPromptRecall({
       direction: "newer",
       draft: secondUp.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: secondUp.position,
       messages,
     });
@@ -330,7 +344,7 @@ describe("agent-chat-prompt-recall", () => {
     const secondDown = stepPromptRecall({
       direction: "newer",
       draft: firstDown.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: firstDown.position,
       messages,
     });
@@ -345,7 +359,7 @@ describe("agent-chat-prompt-recall", () => {
     const recalled = stepPromptRecall({
       direction: "older",
       draft: createEmptyComposerDraft(),
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: null,
       messages: initialMessages,
     });
@@ -356,7 +370,7 @@ describe("agent-chat-prompt-recall", () => {
     const stepToNewer = stepPromptRecall({
       direction: "newer",
       draft: recalled.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: recalled.position,
       messages: withNewer,
     });
@@ -367,7 +381,7 @@ describe("agent-chat-prompt-recall", () => {
     const stepToU1 = stepPromptRecall({
       direction: "older",
       draft: recalled.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: recalled.position,
       messages: withHandoff,
     });
@@ -377,7 +391,7 @@ describe("agent-chat-prompt-recall", () => {
     const stepToHandoff = stepPromptRecall({
       direction: "older",
       draft: stepToU1.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: stepToU1.position,
       messages: withHandoff,
     });
@@ -387,7 +401,7 @@ describe("agent-chat-prompt-recall", () => {
     const missingShown = stepPromptRecall({
       direction: "older",
       draft: recalled.step.draft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
       position: recalled.position,
       messages: [userMessage("u-1", "One")],
     });
@@ -443,7 +457,7 @@ describe("useAgentChatComposerPromptRecall", () => {
     const recalled = rendered.result.current?.step({
       direction: "older",
       draft: emptyDraft,
-      caretOnEdgeLine: true,
+      isCaretOnEdgeLine: () => true,
     });
     if (recalled?.kind !== "show") throw new Error("Expected recalled prompt");
     const recalledDraft = recalled.draft;
@@ -458,14 +472,14 @@ describe("useAgentChatComposerPromptRecall", () => {
       rendered.result.current?.step({
         direction: "older",
         draft: recalledDraft,
-        caretOnEdgeLine: true,
+        isCaretOnEdgeLine: () => true,
       }),
     ).toEqual({ kind: "ignored" });
     expect(
       rendered.result.current?.step({
         direction: "newer",
         draft: recalledDraft,
-        caretOnEdgeLine: true,
+        isCaretOnEdgeLine: () => true,
       }),
     ).toEqual({ kind: "ignored" });
 

@@ -32,7 +32,7 @@ export type AgentChatComposerPromptRecall = {
   step: (input: {
     direction: PromptRecallDirection;
     draft: AgentChatComposerDraft;
-    caretOnEdgeLine: boolean;
+    isCaretOnEdgeLine: () => boolean;
   }) => PromptRecallStep;
 };
 
@@ -100,13 +100,13 @@ const findRecallPrompt = (
 export const stepPromptRecall = ({
   direction,
   draft,
-  caretOnEdgeLine,
+  isCaretOnEdgeLine,
   position,
   messages,
 }: {
   direction: PromptRecallDirection;
   draft: AgentChatComposerDraft;
-  caretOnEdgeLine: boolean;
+  isCaretOnEdgeLine: () => boolean;
   position: PromptRecallPosition | null;
   messages: readonly AgentChatMessage[];
 }): PromptRecallTransition => {
@@ -125,7 +125,7 @@ export const stepPromptRecall = ({
     };
   }
 
-  if (!caretOnEdgeLine) {
+  if (!isCaretOnEdgeLine()) {
     return { position: activePosition, step: { kind: "ignored" } };
   }
 
