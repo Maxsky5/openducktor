@@ -1,6 +1,7 @@
 import {
   workflowLibraryInputSchemas,
   type WorkflowDocumentView,
+  type WorkflowDraftSaveResult,
   type WorkflowExport,
   type WorkflowImportPreview,
   type WorkflowLibrary,
@@ -70,7 +71,7 @@ export class HostWorkflowLibraryClient {
 
   workflowDraftSave(
     input: WorkflowLibraryInputs["workflow_draft_save"],
-  ): Promise<{ workflowId: string }> {
+  ): Promise<WorkflowDraftSaveResult> {
     return this.invokeFn("workflow_draft_save", inputs.workflow_draft_save.parse(input));
   }
 

@@ -41,6 +41,7 @@ export type {
 
 export * from "./ports/runtime-session-import";
 export type { ManagedMcpServer, ManagedMcpServerResolver } from "./ports/managed-mcp-server";
+export { toWorkflowsMcpEnvironment } from "./services/managed-mcp-server";
 
 export * from "./notifications/notification-occurrence";
 export * from "./notifications/notification-replay-reason";

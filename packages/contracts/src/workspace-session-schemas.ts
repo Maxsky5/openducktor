@@ -4,6 +4,7 @@ import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
 import { gitTargetBranchSchema } from "./git-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { WORKSPACE_SESSION_GENERATED_TITLE_LIMIT } from "./workspace-session-limits";
+import { BUILTIN_WORKSPACE_ROLE_ID_PREFIX } from "./workspace-session-builtin-roles";
 
 export {
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
@@ -80,10 +81,18 @@ export const customAgentRoleInputSchema = z.strictObject({
 });
 export type CustomAgentRoleInput = z.infer<typeof customAgentRoleInputSchema>;
 
-export const customAgentRoleSchema = customAgentRoleInputSchema.extend({ id: identitySchema });
+/** A user custom role. The `builtin:` ID prefix belongs to built-in roles. */
+export const customAgentRoleSchema = customAgentRoleInputSchema.extend({
+  id: identitySchema.refine((id) => !id.startsWith(BUILTIN_WORKSPACE_ROLE_ID_PREFIX), {
+    message: `A custom role ID cannot start with "${BUILTIN_WORKSPACE_ROLE_ID_PREFIX}".`,
+  }),
+});
 export type CustomAgentRole = z.infer<typeof customAgentRoleSchema>;
 
-export const workspaceSessionRoleSnapshotSchema = customAgentRoleSchema;
+/** The role of a Workspace Session when it started: a user custom role or a built-in role. */
+export const workspaceSessionRoleSnapshotSchema = customAgentRoleInputSchema.extend({
+  id: identitySchema,
+});
 export type WorkspaceSessionRoleSnapshot = z.infer<typeof workspaceSessionRoleSnapshotSchema>;
 
 export const workspaceSessionGeneratedTitleSchema = z

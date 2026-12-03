@@ -30,6 +30,12 @@ export const REMOTE_AGENT_ASSETS_CAPABILITY = "agent.assets.v1";
 export const REMOTE_BROWSER_VIEWPORT_CAPABILITY = "browser.viewport.v1";
 /** The host serves `repo_pull_requests_search`. */
 export const REMOTE_PULL_REQUEST_SEARCH_CAPABILITY = "git.pull_request_search.v1";
+/**
+ * The optional capability of a host that has the built-in Workflow designer role and reads
+ * `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. A client sends either only to such a host,
+ * because an older host rejects the unknown role ID and input fields.
+ */
+export const REMOTE_WORKFLOW_DESIGNER_CAPABILITY = "workflows.designer.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  agentSessionRepositoryScopeSchema,
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+} from "@openducktor/contracts";
+import {
   agentSessionScopesEqual,
   describeAgentSessionScope,
   resolveAgentSessionAssociationTransition,
+  toClientRepositoryScope,
 } from "./agent-session-scope";
 
 describe("Agent Session scope policy", () => {
@@ -101,5 +106,20 @@ describe("Agent Session scope policy", () => {
       previous: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
       incoming: { kind: "repository", workspaceId: "repo" },
     });
+  });
+
+  test("keeps the built-in role of a runtime scope out of the client scope", () => {
+    const clientScope = toClientRepositoryScope({
+      kind: "repository",
+      workspaceId: "repo",
+      title: "Designer",
+      builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+    });
+    expect(clientScope).toStrictEqual({
+      kind: "repository",
+      workspaceId: "repo",
+      title: "Designer",
+    });
+    expect(agentSessionRepositoryScopeSchema.parse(clientScope)).toEqual(clientScope);
   });
 });

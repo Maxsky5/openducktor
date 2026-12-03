@@ -32,26 +32,29 @@ export const workflowFactDefinitionSchema = z.discriminatedUnion("type", [
 ]);
 export type WorkflowFactDefinition = z.infer<typeof workflowFactDefinitionSchema>;
 
-export const workflowConditionSchema = z.union([
-  z.boolean(),
-  z.strictObject({ fact: workflowFactIdSchema, equals: workflowValueSchema }),
-  z.strictObject({ stateIn: z.array(workflowIdSchema) }),
-  z.strictObject({ artifact: workflowArtifactIdSchema, present: z.boolean() }),
-  z.strictObject({ artifact: workflowArtifactIdSchema, verdict: workflowIdSchema }),
-  z.strictObject({
-    get all(): z.ZodArray<typeof workflowConditionSchema> {
-      return z.array(workflowConditionSchema);
-    },
-  }),
-  z.strictObject({
-    get any(): z.ZodArray<typeof workflowConditionSchema> {
-      return z.array(workflowConditionSchema);
-    },
-  }),
-  z.strictObject({
-    get not(): typeof workflowConditionSchema {
-      return workflowConditionSchema;
-    },
-  }),
-]);
+export const workflowConditionSchema = z
+  .union([
+    z.boolean(),
+    z.strictObject({ fact: workflowFactIdSchema, equals: workflowValueSchema }),
+    z.strictObject({ stateIn: z.array(workflowIdSchema) }),
+    z.strictObject({ artifact: workflowArtifactIdSchema, present: z.boolean() }),
+    z.strictObject({ artifact: workflowArtifactIdSchema, verdict: workflowIdSchema }),
+    z.strictObject({
+      get all(): z.ZodArray<typeof workflowConditionSchema> {
+        return z.array(workflowConditionSchema);
+      },
+    }),
+    z.strictObject({
+      get any(): z.ZodArray<typeof workflowConditionSchema> {
+        return z.array(workflowConditionSchema);
+      },
+    }),
+    z.strictObject({
+      get not(): typeof workflowConditionSchema {
+        return workflowConditionSchema;
+      },
+    }),
+  ])
+  // A JSON Schema names the recursive definition with this ID.
+  .meta({ id: "condition" });
 export type WorkflowCondition = z.infer<typeof workflowConditionSchema>;

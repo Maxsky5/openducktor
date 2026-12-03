@@ -3,6 +3,7 @@ import type {
   HostCommandArgs,
   HostCommandName,
   HostCommandResult,
+  HostErrorDetails,
   HostInvokeFailure,
 } from "@openducktor/contracts";
 import type { z } from "zod";
@@ -15,6 +16,8 @@ export class HostInvokeError extends Error {
     readonly failure: HostInvokeFailure | null = null,
     cause?: unknown,
     readonly operationProgress?: FailedBackgroundOperation,
+    /** The structured details of an expected host error, such as a stale workflow draft. */
+    readonly details: HostErrorDetails | null = null,
   ) {
     super(message);
     this.name = "HostInvokeError";

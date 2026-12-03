@@ -7,7 +7,6 @@ import type {
   AgentGeneratedImageBatch,
   AgentGeneratedImageBatchResult,
   AgentGeneratedImageBatchInput,
-  AgentSessionAssociation,
   AgentSessionControlForkInput,
   AgentSessionForkPoint,
   AgentSessionResumeIntent,
@@ -21,6 +20,8 @@ import type {
   AgentSessionModelSettings,
   AgentSessionScope,
   AgentSessionWorkflowScope,
+  RuntimeSessionAssociation,
+  RuntimeSessionScope,
   AgentUserMessageDelivery,
   AgentSessionHistoryMessage as ContractsAgentSessionHistoryMessage,
   FileDiff,
@@ -67,9 +68,25 @@ export type {
   AgentSessionScope,
   AgentSessionUnboundAssociation,
   AgentSessionWorkflowScope,
+  RuntimeSessionAssociation,
+  RuntimeSessionRepositoryScope,
+  RuntimeSessionScope,
 } from "@openducktor/contracts";
 
-export type AgentSessionRef = SessionRef & { sessionScope?: AgentSessionScope | undefined };
+/**
+ * A host input with the session scope that the host gives a runtime. The host makes this scope
+ * from the saved session record, never from a client scope.
+ */
+export type WithRuntimeSessionScope<
+  Input extends { sessionScope?: AgentSessionScope | undefined },
+> = Input extends unknown
+  ? Omit<Input, "sessionScope"> &
+      (undefined extends Input["sessionScope"]
+        ? { sessionScope?: RuntimeSessionScope | undefined }
+        : { sessionScope: RuntimeSessionScope })
+  : never;
+
+export type AgentSessionRef = SessionRef & { sessionScope?: RuntimeSessionScope | undefined };
 export type WorkflowSessionRef = SessionRef & { sessionScope: AgentSessionWorkflowScope };
 export type {
   AgentSessionRuntimePolicy,
@@ -140,15 +157,18 @@ export const markAgentWorkIssued = (input: AgentWorkStartOptions & { repoPath: s
 export const markAgentWorkAccepted = (input: AgentWorkStartOptions & { repoPath: string }) =>
   input.onWorkAccepted?.();
 
-type PolicyBoundSessionControlRef = PolicyBoundSessionRef &
+/** A policy-bound session ref with the session scope that the host gives a runtime. */
+export type RuntimePolicyBoundSessionRef = WithRuntimeSessionScope<PolicyBoundSessionRef>;
+
+type PolicyBoundSessionControlRef = RuntimePolicyBoundSessionRef &
   AgentWorkStartOptions & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
   };
 
 export type StartAgentSessionInput = RuntimeWorkingDirectoryRef &
   AgentRuntimePolicyBinding &
   AgentWorkStartOptions & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
     systemPrompt: string;
     model?: AgentModelSelection;
   };
@@ -167,7 +187,7 @@ export type ForkAgentSessionInput = StartAgentSessionInput & {
 export type SendAgentUserMessageInput = SessionRef &
   AgentRuntimePolicyBinding &
   AgentWorkStartOptions & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
     systemPrompt?: string;
     parts: AgentUserMessagePart[];
     /**
@@ -196,8 +216,10 @@ export type UpdateAgentSessionModelInput = SessionRef &
 
 export type UpdateControlledAgentSessionModelInput = SessionRef &
   AgentWorkStartOptions & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
     model: AgentSessionModelSettings | null;
+    /** The current role prompt. The host sets it, for a runtime that attaches a cold session. */
+    systemPrompt?: string | undefined;
   };
 
 export type LoadAgentSessionHistoryInput =
@@ -208,7 +230,7 @@ export type LoadAgentSessionHistoryInput =
 export type LoadAgentSessionToolPartInput =
   import("@openducktor/contracts").AgentRuntimeLoadSessionToolPartInput;
 
-export type LoadAgentSessionTodosInput = PolicyBoundSessionRef;
+export type LoadAgentSessionTodosInput = RuntimePolicyBoundSessionRef;
 
 export type LoadAgentRuntimeCatalogInput =
   import("@openducktor/contracts").AgentRuntimeLoadCatalogInput;
@@ -262,13 +284,13 @@ export type AgentSessionRuntimeSnapshot =
       pendingQuestions: [];
     };
 
-export type ReplyApprovalInput = PolicyBoundSessionRef & {
+export type ReplyApprovalInput = RuntimePolicyBoundSessionRef & {
   requestId: RuntimePendingInputRequestId;
   outcome: RuntimeApprovalReplyOutcome;
   message?: string;
 };
 
-export type ReplyQuestionInput = PolicyBoundSessionRef & {
+export type ReplyQuestionInput = RuntimePolicyBoundSessionRef & {
   requestId: RuntimePendingInputRequestId;
   answers: string[][];
 };
@@ -281,7 +303,7 @@ export type AgentSessionSummary = {
   runtimeKind: RuntimeKind;
   workingDirectory: string;
   title?: string;
-  sessionAssociation: AgentSessionAssociation;
+  sessionAssociation: RuntimeSessionAssociation;
   startedAt: string;
   status: "starting" | "running" | "idle" | "error" | "stopped";
   firstTurnCompleted?: boolean;

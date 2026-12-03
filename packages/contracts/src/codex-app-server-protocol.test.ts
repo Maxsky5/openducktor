@@ -206,6 +206,25 @@ describe("Codex app-server protocol", () => {
     ).toThrow();
   });
 
+  test("reads the models that managed requirements send to automatic review", () => {
+    expect(
+      parseCodexAppServerRequestResult("configRequirements/read", {
+        supportsIndependentSpeedModes: true,
+        requirements: {
+          featureRequirements: null,
+          allowManagedHooksOnly: null,
+          autoReview: { requiredOnModels: ["gpt-protected"], ignoreRules: null },
+        },
+      }).requirements?.autoReview?.requiredOnModels,
+    ).toEqual(["gpt-protected"]);
+    // An older Codex sends no autoReview field.
+    expect(
+      parseCodexAppServerRequestResult("configRequirements/read", {
+        requirements: { featureRequirements: null },
+      }).requirements?.autoReview,
+    ).toBeUndefined();
+  });
+
   test("normalizes nullable Codex skill interface fields", () => {
     expect(
       parseCodexAppServerRequestResult("skills/list", {

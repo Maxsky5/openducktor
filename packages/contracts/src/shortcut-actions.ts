@@ -59,6 +59,7 @@ export const BUILTIN_SHORTCUT_ACTION_IDS = [
   "focus-task-search",
   "focus-composer",
   "bottom-panel",
+  "left-panel",
   "right-panel",
   "new-bottom-tab",
   "new-right-tab",

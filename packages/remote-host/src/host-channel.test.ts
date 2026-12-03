@@ -15,7 +15,12 @@ import { createNotificationStream } from "../../host/src/application/notificatio
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createHostChannelSession } from "@openducktor/host-client/channel";
 import { WebSocket } from "ws";
-import { createHostChannelSocketData, type HostChannelOptions } from "./host-channel";
+import { HostValidationError } from "../../host/src/effect/host-errors";
+import {
+  createHostChannelSocketData,
+  hostErrorResponse,
+  type HostChannelOptions,
+} from "./host-channel";
 import { hostWebSocketHandler, type HostWebSocketData } from "./host-websocket-handler";
 import { startNodeFetchServer } from "./node-fetch-server";
 import { createFakeChannelSocket, type FakeChannelSocket } from "./host-channel.test-support";
@@ -742,4 +747,11 @@ test("closes the channel when the admission signal aborts", () => {
   admission.abort();
 
   expect(socket.closes).toEqual([{ code: 1001, reason: "Remote connection ended." }]);
+});
+
+test("a host error response carries the details that clients act on", () => {
+  const details = { reason: "workflow_not_found" };
+  expect(
+    hostErrorResponse(new HostValidationError({ message: "Workflow is gone.", details })),
+  ).toEqual({ message: "Workflow is gone.", details });
 });

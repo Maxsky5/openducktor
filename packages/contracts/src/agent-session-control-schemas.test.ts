@@ -11,7 +11,9 @@ import {
   agentRepositorySessionStartInputSchema,
   agentWorkflowSessionStartInputSchema,
   agentWorkflowSessionForkInputSchema,
+  type AgentRepositorySessionStartInput,
 } from "./agent-session-control-schemas";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "./workspace-session-builtin-roles";
 
 const workflowScope = {
   kind: "workflow" as const,
@@ -137,6 +139,20 @@ describe("agent session control contracts", () => {
         workingDirectory: "/repo/task",
         sessionScope: workflowScope,
         systemPrompt: "Build the feature",
+      }).success,
+    ).toBe(false);
+    const builtinRoleScope: AgentRepositorySessionStartInput["sessionScope"] = {
+      ...repositoryScope,
+      // @ts-expect-error A client scope has no built-in role. Only the host sets it.
+      builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+    };
+    expect(
+      agentRepositorySessionStartInputSchema.safeParse({
+        repoPath: "/repo",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo",
+        sessionScope: builtinRoleScope,
+        systemPrompt: "Repository chat",
       }).success,
     ).toBe(false);
   });

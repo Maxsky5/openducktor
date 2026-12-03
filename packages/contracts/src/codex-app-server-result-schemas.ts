@@ -93,14 +93,19 @@ export type CodexAppServerConfigReadResponse = z.output<
 >;
 
 /**
- * The managed requirements. OpenDucktor reads the features that the policy pins, and whether only
- * managed hooks may run.
+ * The managed requirements. OpenDucktor reads the features that the policy pins, whether only
+ * managed hooks may run, and the models whose approvals Codex always sends to automatic review.
+ * An older Codex does not send `autoReview`.
  */
 const codexAppServerConfigRequirementsReadResponseSchema = z.object({
   requirements: z
     .object({
       featureRequirements: z.record(z.string(), z.boolean()).nullable().optional(),
       allowManagedHooksOnly: z.boolean().nullable().optional(),
+      autoReview: z
+        .object({ requiredOnModels: z.array(z.string()).nullable().optional() })
+        .nullable()
+        .optional(),
     })
     .nullable(),
 });

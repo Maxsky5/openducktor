@@ -2,6 +2,7 @@ import { z } from "zod";
 import { repoRuntimeRefSchema, runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
+import type { BuiltinWorkspaceSessionRoleId } from "./workspace-session-builtin-roles";
 
 const nonEmptyStringSchema = z.string().trim().min(1);
 
@@ -53,13 +54,21 @@ export const agentSessionScopeSchema = z.discriminatedUnion("kind", [
 ]);
 export type AgentSessionScope = z.infer<typeof agentSessionScopeSchema>;
 
-/** Task and workspace records supply this scope; do not store it separately. */
-export const agentSessionAuthorizedRootSchema = agentSessionLiveRefSchema
-  .extend({
-    sessionScope: agentSessionScopeSchema,
-  })
-  .strict();
-export type AgentSessionAuthorizedRoot = z.infer<typeof agentSessionAuthorizedRootSchema>;
+/**
+ * The scope of a Workspace Session that the host gives a runtime. The host reads `builtinRole`
+ * from the saved role snapshot. A client scope has no `builtinRole`, so a client cannot claim a
+ * built-in role. This scope never crosses the host boundary.
+ */
+export type RuntimeSessionRepositoryScope = AgentSessionRepositoryScope & {
+  readonly builtinRole?: BuiltinWorkspaceSessionRoleId;
+};
+/** The session scope that the host gives a runtime. */
+export type RuntimeSessionScope = AgentSessionWorkflowScope | RuntimeSessionRepositoryScope;
+
+/** Task and workspace records supply this root; do not store it separately. */
+export type AgentSessionAuthorizedRoot = AgentSessionLiveRef & {
+  sessionScope: RuntimeSessionScope;
+};
 
 export const agentSessionUnboundAssociationSchema = z
   .object({
@@ -74,6 +83,8 @@ export const agentSessionAssociationSchema = z.discriminatedUnion("kind", [
   agentSessionUnboundAssociationSchema,
 ]);
 export type AgentSessionAssociation = z.infer<typeof agentSessionAssociationSchema>;
+/** The association of a runtime session. It never crosses the host boundary. */
+export type RuntimeSessionAssociation = RuntimeSessionScope | AgentSessionUnboundAssociation;
 
 export const agentModelSelectionSchema = z
   .object({

@@ -164,6 +164,8 @@ export const workflowDocumentViewSchema = z.strictObject({
   /** The version that the view shows. Null for the built-in workflow and for a draft. */
   version: z.number().int().positive().nullable(),
   latestVersion: z.number().int().positive().nullable(),
+  /** The update time of the draft that the view shows. Null for a version or the built-in workflow. */
+  draftUpdatedAtMs: z.number().int().nonnegative().nullable().optional(),
   document: workflowDocumentSchema,
 });
 export type WorkflowDocumentView = z.infer<typeof workflowDocumentViewSchema>;
@@ -260,7 +262,12 @@ export const workflowImportPreviewSchema = z.discriminatedUnion("outcome", [
 export type WorkflowImportPreview = z.infer<typeof workflowImportPreviewSchema>;
 
 export const workflowPublishResultSchema = z.discriminatedUnion("outcome", [
-  z.strictObject({ outcome: z.literal("published"), version: z.number().int().positive() }),
+  z.strictObject({
+    outcome: z.literal("published"),
+    version: z.number().int().positive(),
+    /** The count of moved tasks. An older host omits it. */
+    movedCount: z.number().int().nonnegative().optional(),
+  }),
   z.strictObject({ outcome: z.literal("problems"), problems: z.array(workflowProblemSchema) }),
 ]);
 export type WorkflowPublishResult = z.infer<typeof workflowPublishResultSchema>;
@@ -302,6 +309,17 @@ export const workflowLibraryInputSchemas = {
   workflow_draft_save: z.strictObject({
     workflowId: workflowIdSchema,
     document: workflowDocumentSchema,
+    /**
+     * The update time of the draft that the writer read, or null when it read no draft. The host
+     * refuses the save when the stored draft differs. Omit it to save over any draft.
+     */
+    expectedDraftUpdatedAtMs: z.number().int().nonnegative().nullable().optional(),
+    /**
+     * The latest published version that the writer read, or null when it read no version. The host
+     * refuses the save when the stored latest version differs, because a publication deletes the
+     * draft. Omit it to save over any version.
+     */
+    expectedLatestVersion: z.number().int().positive().nullable().optional(),
   }),
   workflow_draft_discard: z.strictObject({ workflowId: workflowIdSchema }),
   workflow_publish: z.strictObject({
@@ -338,6 +356,14 @@ export type WorkflowLibraryInputs = {
 };
 
 export const workflowIdResultSchema = z.strictObject({ workflowId: workflowIdSchema });
+export const workflowDraftSaveResultSchema = z.strictObject({
+  workflowId: workflowIdSchema,
+  /** The update time of the saved draft. */
+  draftUpdatedAtMs: z.number().int().nonnegative().optional(),
+  /** The latest published version of the workflow when the draft saved, or null without one. */
+  latestVersion: z.number().int().positive().nullable().optional(),
+});
+export type WorkflowDraftSaveResult = z.infer<typeof workflowDraftSaveResultSchema>;
 export const workflowDraftDiscardResultSchema = z.strictObject({ workflowDeleted: z.boolean() });
 export const workflowTasksMoveResultSchema = z.strictObject({
   moved: z.number().int().nonnegative(),

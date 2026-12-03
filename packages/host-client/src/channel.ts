@@ -80,6 +80,7 @@ export const hostChannelInvokeError = (cause: unknown): Error => {
       cause.error.kind === "host" ? (cause.error.response.failure ?? null) : null,
       cause,
       cause.error.kind === "host" ? cause.error.response.operationProgress : undefined,
+      cause.error.kind === "host" ? (cause.error.response.details ?? null) : null,
     );
   // A mismatch with the host and a changed host are not a lost connection.
   return cause instanceof HostChannelProtocolError || cause instanceof HostInvocationEpochError

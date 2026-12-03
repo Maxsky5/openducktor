@@ -27,7 +27,6 @@ import {
   gitWorktreeStatusSchema,
   gitWorktreeStatusSnapshotSchema,
   gitWorktreeSummarySchema,
-  isOpencodeExposedOdtToolAlias,
   ODT_WORKFLOW_AGENT_TOOL_NAMES,
   OPENCODE_ODT_TOOL_ID_PREFIXES,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -943,10 +942,6 @@ describe("runtime schemas", () => {
       "openducktor_odt_read_task",
       "functions.openducktor_odt_read_task",
     ]);
-    expect(isOpencodeExposedOdtToolAlias("openducktor_odt_read_task")).toBe(true);
-    expect(isOpencodeExposedOdtToolAlias("functions.openducktor_odt_read_task")).toBe(true);
-    expect(isOpencodeExposedOdtToolAlias("customprefix_odt_read_task")).toBe(false);
-    expect(isOpencodeExposedOdtToolAlias("odt_read_task")).toBe(false);
   });
 
   test("OpenCode runtime descriptor aliases stay generated from canonical ODT tool names", () => {

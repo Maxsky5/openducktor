@@ -150,6 +150,7 @@ import { workflowLaunchResultSchema } from "./workflow-launch-schemas";
 import {
   workflowDocumentViewSchema,
   workflowDraftDiscardResultSchema,
+  workflowDraftSaveResultSchema,
   workflowExportSchema,
   workflowIdResultSchema,
   workflowImportPreviewSchema,
@@ -388,7 +389,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workflow_delete: voidResultSchema,
   workflow_document_get: workflowDocumentViewSchema,
   workflow_draft_discard: workflowDraftDiscardResultSchema,
-  workflow_draft_save: workflowIdResultSchema,
+  workflow_draft_save: workflowDraftSaveResultSchema,
   workflow_export: workflowExportSchema,
   workflow_import_commit: workflowIdResultSchema,
   workflow_import_preview: workflowImportPreviewSchema,

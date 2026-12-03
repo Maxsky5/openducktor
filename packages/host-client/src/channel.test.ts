@@ -21,6 +21,7 @@ import {
   type HostChannelHandlers,
 } from "./channel";
 import { HostUnreachableError } from "./host-unreachable-error";
+import { HostInvokeError } from "./invoke-utils";
 
 const boundary = { epoch: "00000000-0000-4000-8000-000000000002", sequence: 3 };
 const subscriptionId = "00000000-0000-4000-8000-000000000009";
@@ -73,6 +74,19 @@ describe("hostChannelInvokeError", () => {
       throw new Error("A changed host must refuse the request.");
     })();
     expect(hostChannelInvokeError(changedHost)).toBe(changedHost);
+  });
+
+  test("keeps the structured details of a host error", () => {
+    const details = { reason: "workflow_draft_stale", currentDraftUpdatedAtMs: 7 };
+    const error = hostChannelInvokeError(
+      new HostChannelRequestError({
+        kind: "host",
+        response: { message: "The draft is stale.", details },
+      }),
+    );
+    if (!(error instanceof HostInvokeError))
+      throw new Error("A host error must stay a host error.");
+    expect(error.details).toEqual(details);
   });
 });
 

@@ -13,6 +13,27 @@ import { taskMergeStatusSnapshotSchema } from "./task-merge-status-schemas";
 import { usageIndexProgressSchema } from "./usage-schemas";
 import { workspaceSessionSchema } from "./workspace-session-schemas";
 
+/**
+ * A change of the workflow library. `draft` changes only one draft. It names the workflow ID that
+ * the write addressed and the update time of the new draft. A write that renames the workflow
+ * keeps the ID from before the rename. `commit` changes anything else. An older host sends `{}`
+ * for each change.
+ */
+const workflowLibraryChangedPayloadSchema = z.union([
+  z.strictObject({ scope: z.literal("commit").optional() }),
+  z.strictObject({
+    scope: z.literal("draft"),
+    workflowId: z.string().min(1),
+    draftUpdatedAtMs: z.number().int().nonnegative(),
+  }),
+]);
+
+/** The draft write that a `draft` change of the workflow library names. */
+export type WorkflowDraftWrite = {
+  readonly workflowId: string;
+  readonly draftUpdatedAtMs: number;
+};
+
 export const HOST_EVENT_CHANNELS = [
   "openducktor://session-startup-progress",
   "openducktor://background-operation-progress",
@@ -52,10 +73,10 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
     channel: z.literal("openducktor://runtime-changed"),
     payload: hostRuntimeEventSchema,
   }),
-  /** A library commit other than a draft save: a publication, a move, an availability, or a role. */
+  /** A change of the workflow library: a draft write, a publication, a move, an availability, or a role. */
   z.strictObject({
     channel: z.literal("openducktor://workflow-library-changed"),
-    payload: z.strictObject({}),
+    payload: workflowLibraryChangedPayloadSchema,
   }),
   z.strictObject({
     channel: z.literal("openducktor://task-merge-status-updated"),
