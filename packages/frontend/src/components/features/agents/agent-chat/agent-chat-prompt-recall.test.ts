@@ -232,6 +232,26 @@ describe("agent-chat-prompt-recall", () => {
       mapUserMessageToRecallDraft(userMessage("ann-only", BROWSER_ANNOTATION_BLOCK)),
     ).toBeNull();
     expect(mapUserMessageToRecallDraft(userMessage("empty", ""))).toBeNull();
+    expect(mapUserMessageToRecallDraft(userMessage("whitespace-only", "   \n\t  "))).toBeNull();
+    expect(
+      mapUserMessageToRecallDraft(
+        userMessage("whitespace-with-att", "   ", {
+          kind: "user",
+          state: "read",
+          parts: [
+            {
+              kind: "attachment",
+              attachment: {
+                id: "att-ws",
+                path: "/tmp/image.png",
+                name: "image.png",
+                kind: "image",
+              },
+            },
+          ],
+        }),
+      ),
+    ).toBeNull();
   });
 
   test("steps backward through recallable prompts, stays at oldest, and steps forward to empty", () => {

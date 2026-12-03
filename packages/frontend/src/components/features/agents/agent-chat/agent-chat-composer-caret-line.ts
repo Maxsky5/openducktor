@@ -18,22 +18,26 @@ type SoftWrapBoundary = {
 
 type SelectionRestore = {
   isAtSavedPosition: () => boolean;
+  isBeforeSavedPosition: () => boolean;
   restoreExactRange: () => void;
 };
 
-const createSelectionRestore = (selection: Selection, caretRange: Range): SelectionRestore => {
-  const savedRange = caretRange.cloneRange();
-  return {
-    isAtSavedPosition: (): boolean =>
-      selection.isCollapsed &&
-      selection.anchorNode === savedRange.startContainer &&
-      selection.anchorOffset === savedRange.startOffset,
-    restoreExactRange: (): void => {
-      selection.removeAllRanges();
-      selection.addRange(savedRange);
-    },
-  };
-};
+type BoundaryProbeResult = { kind: "collapsed" } | { kind: "measured"; rect: DOMRect | null };
+
+const createSelectionRestore = (selection: Selection, savedRange: Range): SelectionRestore => ({
+  isAtSavedPosition: (): boolean =>
+    selection.isCollapsed &&
+    selection.anchorNode === savedRange.startContainer &&
+    selection.anchorOffset === savedRange.startOffset,
+  isBeforeSavedPosition: (): boolean =>
+    selection.rangeCount > 0 &&
+    selection.isCollapsed &&
+    selection.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, savedRange) < 0,
+  restoreExactRange: (): void => {
+    selection.removeAllRanges();
+    selection.addRange(savedRange.cloneRange());
+  },
+});
 
 const isNodeInsideRoot = (node: Node, root: HTMLElement): boolean =>
   node === root || root.contains(node);
@@ -44,8 +48,18 @@ const hasRectHeight = (rect: DOMRect | undefined): rect is DOMRect =>
 const hasMeasuredRect = (rect: DOMRect | undefined): rect is DOMRect =>
   rect !== undefined && (rect.height > 0 || rect.width > 0);
 
-const readFirstHeightRect = (rects: DOMRectList): DOMRect | null => {
-  for (let index = 0; index < rects.length; index += 1) {
+const readHeightRectEdge = (rects: DOMRectList, edge: "start" | "end"): DOMRect | null => {
+  if (edge === "start") {
+    for (let index = 0; index < rects.length; index += 1) {
+      const rect = rects[index];
+      if (hasRectHeight(rect)) {
+        return rect;
+      }
+    }
+    return null;
+  }
+
+  for (let index = rects.length - 1; index >= 0; index -= 1) {
     const rect = rects[index];
     if (hasRectHeight(rect)) {
       return rect;
@@ -93,17 +107,7 @@ const readExtendedLineRect = (
     return null;
   }
 
-  const rects = range.getClientRects();
-  if (edge === "start") {
-    return readFirstHeightRect(rects);
-  }
-  for (let index = rects.length - 1; index >= 0; index -= 1) {
-    const rect = rects[index];
-    if (hasRectHeight(rect)) {
-      return rect;
-    }
-  }
-  return null;
+  return readHeightRectEdge(range.getClientRects(), edge);
 };
 
 const isRectOnEdge = (
@@ -124,7 +128,34 @@ const readCharRect = (textNode: Text, offset: number, ownerDocument: Document): 
   const charRange = ownerDocument.createRange();
   charRange.setStart(textNode, offset);
   charRange.setEnd(textNode, offset + 1);
-  return readFirstHeightRect(charRange.getClientRects());
+  return readHeightRectEdge(charRange.getClientRects(), "start");
+};
+
+const readElementEdgeRect = (element: HTMLElement, edge: "start" | "end"): DOMRect | null => {
+  const clientRect = readHeightRectEdge(element.getClientRects(), edge);
+  if (clientRect) {
+    return clientRect;
+  }
+  const boundingRect = element.getBoundingClientRect();
+  return hasMeasuredRect(boundingRect) ? boundingRect : null;
+};
+
+const readRootChildCaretRect = (contentRoot: HTMLElement, childOffset: number): DOMRect | null => {
+  const nextChild = contentRoot.childNodes[childOffset];
+  if (nextChild instanceof HTMLElement) {
+    const rect = readElementEdgeRect(nextChild, "start");
+    if (rect) {
+      return rect;
+    }
+  }
+  const previousChild = childOffset > 0 ? contentRoot.childNodes[childOffset - 1] : undefined;
+  if (previousChild instanceof HTMLElement) {
+    const rect = readElementEdgeRect(previousChild, "end");
+    if (rect) {
+      return rect;
+    }
+  }
+  return null;
 };
 
 const readAdjacentChipRect = (
@@ -214,7 +245,7 @@ const readAmbiguousSoftWrapBoundary = (
 };
 
 const readCollapsedCaretRect = (caretRange: Range, contentRoot: HTMLElement): DOMRect | null => {
-  const directRect = readFirstHeightRect(caretRange.getClientRects());
+  const directRect = readHeightRectEdge(caretRange.getClientRects(), "start");
   if (directRect) {
     return directRect;
   }
@@ -239,7 +270,8 @@ const readCollapsedCaretRect = (caretRange: Range, contentRoot: HTMLElement): DO
     }
   }
 
-  // An empty text segment next to a chip has no text node, so the collapsed caret has no rect.
+  // Element-anchored carets (empty text segments next to chips, or directly on contentRoot)
+  // can report no range rect; fall back to the segment or adjacent child element rect.
   if (!(caretRange.startContainer instanceof Text)) {
     const segmentElement = getClosestTextSegmentElement(caretRange.startContainer, contentRoot);
     if (segmentElement) {
@@ -247,6 +279,9 @@ const readCollapsedCaretRect = (caretRange: Range, contentRoot: HTMLElement): DO
       if (hasMeasuredRect(segmentRect)) {
         return segmentRect;
       }
+    }
+    if (caretRange.startContainer === contentRoot) {
+      return readRootChildCaretRect(contentRoot, caretRange.startOffset);
     }
   }
 
@@ -277,13 +312,13 @@ const classifyMovedCaretBelowLine = (
 // without clearing the browser's preferred vertical navigation column (unlike lineboundary probes).
 const probeVerticalWrapEdge = (
   selection: Selection,
-  caretRange: Range,
+  restore: SelectionRestore,
   boundary: SoftWrapBoundary,
   bounds: ContentVerticalBounds,
   edge: "first" | "last",
   contentRoot: HTMLElement,
 ): boolean | null => {
-  const { isAtSavedPosition, restoreExactRange } = createSelectionRestore(selection, caretRange);
+  const { isAtSavedPosition, isBeforeSavedPosition, restoreExactRange } = restore;
   const afterIsLastLine = isRectOnEdge(boundary.afterRect, bounds, "last");
 
   try {
@@ -303,8 +338,9 @@ const probeVerticalWrapEdge = (
         }
         return edge === "first";
       }
+      const movedBeforeSaved = isBeforeSavedPosition();
       restoreExactRange();
-      return edge === "last";
+      return movedBeforeSaved ? edge === "last" : null;
     }
 
     // 3+-line `edge === "first"` wrap: at least one visual line exists below `afterRect`.
@@ -328,15 +364,15 @@ const probeVerticalWrapEdge = (
   }
 };
 
-// Fallback when a vertical line probe is inconclusive (nested wrap or stubbed line granularity).
+// Fallback when a vertical line probe is inconclusive (nested wrap or narrow-to-wide line wrap).
 // Extends within the current visual line via Selection.modify so caret affinity picks the side,
 // then restores the exact position and affinity.
 const readVisualLineCaretRect = (
   selection: Selection,
-  caretRange: Range,
+  restore: SelectionRestore,
   contentRoot: HTMLElement,
 ): DOMRect | null => {
-  const { isAtSavedPosition, restoreExactRange } = createSelectionRestore(selection, caretRange);
+  const { isAtSavedPosition, restoreExactRange } = restore;
   const restoreIfMoved = (): void => {
     if (!isAtSavedPosition()) {
       restoreExactRange();
@@ -346,24 +382,25 @@ const readVisualLineCaretRect = (
     extendDirection: "backward" | "forward",
     restoreDirection: "forward" | "backward",
     edge: "start" | "end",
-  ): DOMRect | null | undefined => {
+  ): BoundaryProbeResult => {
     selection.modify("extend", extendDirection, "lineboundary");
     if (selection.isCollapsed) {
       restoreIfMoved();
-      return undefined;
+      return { kind: "collapsed" };
     }
     const rect = readExtendedLineRect(selection, contentRoot, edge);
     selection.modify("move", restoreDirection, "lineboundary");
     restoreIfMoved();
-    return rect;
+    return { kind: "measured", rect };
   };
 
   try {
     const backward = probeBoundary("backward", "forward", "end");
-    if (backward !== undefined) {
-      return backward;
+    if (backward.kind === "measured") {
+      return backward.rect;
     }
-    return probeBoundary("forward", "backward", "start") ?? null;
+    const forward = probeBoundary("forward", "backward", "start");
+    return forward.kind === "measured" ? forward.rect : null;
   } catch {
     restoreExactRange();
     return null;
@@ -378,7 +415,7 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
     return false;
   }
 
-  const caretRange = selection.getRangeAt(0);
+  const caretRange = selection.getRangeAt(0).cloneRange();
   if (!isNodeInsideRoot(caretRange.startContainer, contentRoot)) {
     return false;
   }
@@ -389,12 +426,17 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
   }
 
   const isMultiline = bounds.minBottom <= bounds.maxTop + LINE_EDGE_TOLERANCE_PX;
-  if (isMultiline && selection.modify !== undefined) {
+  if (!isMultiline) {
+    return true;
+  }
+
+  if (selection.modify !== undefined) {
     const ambiguousBoundary = readAmbiguousSoftWrapBoundary(caretRange, contentRoot, bounds, edge);
     if (ambiguousBoundary) {
+      const restore = createSelectionRestore(selection, caretRange);
       const probedEdge = probeVerticalWrapEdge(
         selection,
-        caretRange,
+        restore,
         ambiguousBoundary,
         bounds,
         edge,
@@ -403,7 +445,7 @@ export const isComposerCaretOnEdgeLine = (root: HTMLElement, edge: "first" | "la
       if (probedEdge !== null) {
         return probedEdge;
       }
-      const visualRect = readVisualLineCaretRect(selection, caretRange, contentRoot);
+      const visualRect = readVisualLineCaretRect(selection, restore, contentRoot);
       if (visualRect) {
         return isRectOnEdge(visualRect, bounds, edge);
       }

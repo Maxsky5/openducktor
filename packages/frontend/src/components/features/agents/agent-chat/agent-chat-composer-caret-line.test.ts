@@ -460,4 +460,137 @@ describe("agent-chat-composer-caret-line", () => {
       segBoundSpy.mockRestore();
     }
   });
+
+  test("resolves element-anchored carets directly on contentRoot next to chips on single and multiline drafts", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-composer-content-root", "");
+    root.setAttribute("contenteditable", "true");
+    const before = document.createElement("span");
+    before.dataset.textSegmentId = "before";
+    before.textContent = "Line 1\n";
+    const chip = document.createElement("span");
+    chip.dataset.chipSegmentId = "chip-1";
+    chip.setAttribute("contenteditable", "false");
+    const after = document.createElement("span");
+    after.dataset.textSegmentId = "after";
+    root.append(before, chip, after);
+    document.body.append(root);
+
+    let contentLineRects = [rect(10, 24)];
+    const beforeClientRectsSpy = spyOn(before, "getClientRects").mockImplementation(() =>
+      rectList([rect(12, 20)]),
+    );
+    const chipClientRectsSpy = spyOn(chip, "getClientRects").mockImplementation(() =>
+      rectList([rect(34, 24)]),
+    );
+    const afterClientRectsSpy = spyOn(after, "getClientRects").mockImplementation(() =>
+      rectList([]),
+    );
+    const afterBoundSpy = spyOn(after, "getBoundingClientRect").mockImplementation(() =>
+      rect(46, 0, 1),
+    );
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      return this.collapsed ? rectList([]) : rectList(contentLineRects);
+    });
+    const rangeBoundSpy = spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() =>
+      rect(0, 0, 0),
+    );
+
+    const placeRootCaret = (offset: number): void => {
+      const selection = globalThis.getSelection?.();
+      if (!selection) throw new Error("Expected selection");
+      const range = document.createRange();
+      range.setStart(root, offset);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    try {
+      // Single-line content returns true immediately for a root-anchored caret.
+      placeRootCaret(1);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+
+      // Multiline content: root caret at index 0 is on line 1; index 1 (before chip) and index 3 (end) are on line 2.
+      contentLineRects = [rect(12, 20), rect(34, 24)];
+      placeRootCaret(0);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+
+      placeRootCaret(1);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+
+      placeRootCaret(3);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+    } finally {
+      beforeClientRectsSpy.mockRestore();
+      chipClientRectsSpy.mockRestore();
+      afterClientRectsSpy.mockRestore();
+      afterBoundSpy.mockRestore();
+      clientRectsSpy.mockRestore();
+      rangeBoundSpy.mockRestore();
+    }
+  });
+
+  test("falls back safely when a last-line probe does not land before savedRange and clones restored ranges", () => {
+    const text = "hi Supercalifragilisticexpialidocious";
+    const { root, textNode } = mountTextSegment(text, "seg-safe-fallback");
+    const wrapOffset = text.indexOf("Super");
+    const line1Rect = rect(13, 17);
+    const line2Rect = rect(37, 17);
+
+    const selection = setTextRange(textNode, wrapOffset);
+    const originalModify = selection.modify;
+    const originalAddRange = selection.addRange.bind(selection);
+    const addedRanges: Range[] = [];
+    const addRangeSpy = spyOn(selection, "addRange").mockImplementation((range: Range) => {
+      addedRanges.push(range);
+      originalAddRange(range);
+    });
+    const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+      this: Range,
+    ) {
+      if (this.startContainer === root) return rectList([line1Rect, line2Rect]);
+      if (this.collapsed) return rectList([line1Rect, line2Rect]);
+      if (this.endOffset <= wrapOffset) return rectList([line1Rect]);
+      if (this.startOffset >= wrapOffset) return rectList([line2Rect]);
+      return rectList([line1Rect, line2Rect]);
+    });
+
+    selection.modify = (alter?: string, direction?: string, granularity?: string) => {
+      if (granularity === "line") {
+        // Simulate an unexpected anchor shift after wrapOffset (not strictly before savedRange).
+        if (direction === "forward") setTextRange(textNode, 10);
+        if (direction === "backward") setTextRange(textNode, wrapOffset + 1);
+        return;
+      }
+      if (granularity === "lineboundary") {
+        // Mutate the previously added range in-place to simulate Gecko Range aliasing.
+        const lastAdded = addedRanges.at(-1);
+        if (alter === "extend" && direction === "backward") {
+          lastAdded?.setStart(textNode, 0);
+          setTextRange(textNode, 0, wrapOffset);
+        } else if (alter === "move" && direction === "forward") {
+          setTextRange(textNode, wrapOffset);
+        }
+      }
+    };
+
+    try {
+      setTextRange(textNode, wrapOffset);
+      // Should NOT misclassify as last line; falls back to lineboundary -> line 1 (false for "last").
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+      expect(selection.isCollapsed).toBe(true);
+      expect(selection.anchorOffset).toBe(wrapOffset);
+    } finally {
+      selection.modify = originalModify;
+      addRangeSpy.mockRestore();
+      clientRectsSpy.mockRestore();
+    }
+  });
 });

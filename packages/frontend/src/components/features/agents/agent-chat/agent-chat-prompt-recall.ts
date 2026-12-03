@@ -6,6 +6,7 @@ import {
   createSkillReferenceSegment,
   createSubagentReferenceSegment,
   createTextSegment,
+  draftHasMeaningfulContent,
   normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -78,7 +79,7 @@ export const mapUserMessageToRecallDraft = (
   });
 
   const draft = normalizeComposerDraft({ segments, attachments: [] });
-  return isComposerDraftEmpty(draft) ? null : draft;
+  return draftHasMeaningfulContent(draft) ? draft : null;
 };
 
 const findRecallPrompt = (
