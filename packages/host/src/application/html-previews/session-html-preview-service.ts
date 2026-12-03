@@ -60,7 +60,6 @@ export type CreateSessionHtmlPreviewServiceInput = {
   managedCallers: ManagedCallerResolver;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
   settingsConfig: Pick<SettingsConfigPort, "resolveConfiguredPath" | "defaultWorktreeBasePath">;
-  tempDir: string;
   createPreviewId?: () => string;
 };
 
@@ -70,7 +69,6 @@ export const createSessionHtmlPreviewService = ({
   managedCallers,
   workspaceSettingsService,
   settingsConfig,
-  tempDir,
   createPreviewId = () => crypto.randomUUID(),
 }: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => ({
   publish: ({ workspaceId, caller, title, source }) =>
@@ -80,11 +78,11 @@ export const createSessionHtmlPreviewService = ({
       const worktreeBase = repoConfig.worktreeBasePath
         ? settingsConfig.resolveConfiguredPath(repoConfig.worktreeBasePath)
         : settingsConfig.defaultWorktreeBasePath(repoConfig.workspaceId);
-      const allowedRoots = [repoConfig.repoPath, worktreeBase, tempDir];
+      const workspaceRoots = [repoConfig.repoPath, worktreeBase];
       const { html: rawHtml, baseDir } =
-        source.kind === "path" ? yield* filePort.readHtmlFile(source.path, allowedRoots) : source;
+        source.kind === "path" ? yield* filePort.readHtmlFile(source.path, workspaceRoots) : source;
       if (source.kind === "html" && baseDir !== undefined) {
-        yield* filePort.validateImageBaseDir(baseDir, allowedRoots);
+        yield* filePort.validateImageBaseDir(baseDir, workspaceRoots);
       }
 
       const viewportHeight = findHtmlPreviewViewportHeight(rawHtml);
@@ -97,7 +95,7 @@ export const createSessionHtmlPreviewService = ({
 
       const inlinedHtml = yield* inlineLocalHtmlPreviewImages(
         rawHtml,
-        allowedRoots,
+        workspaceRoots,
         filePort,
         baseDir,
       );

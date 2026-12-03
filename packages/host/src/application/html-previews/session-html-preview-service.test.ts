@@ -62,7 +62,6 @@ const createHarness = async (owner: RuntimeSessionOwner) => {
       resolveConfiguredPath: (value) => value,
       defaultWorktreeBasePath: () => worktreeBase,
     },
-    tempDir: tempRoot,
     createPreviewId: () => `11111111-1111-4111-8111-${String(++nextId).padStart(12, "0")}`,
   });
 
@@ -114,7 +113,7 @@ describe("createSessionHtmlPreviewService", () => {
     expect(afterRemove._tag).toBe("HostResourceError");
   });
 
-  test("publishes an HTML file from the workspace or worktree and inlines local PNG and SVG images while leaving script literals, quoted decoys, and root-relative URLs intact", async () => {
+  test("publishes an HTML file from the workspace or worktree and inlines local PNG and SVG images while leaving script literals, quoted decoys, and link URLs intact", async () => {
     const { service, repoDir, worktreeBase, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
@@ -135,7 +134,7 @@ describe("createSessionHtmlPreviewService", () => {
     const escapedAmpUrl = pathToFileURL(ampPngPath).href.replaceAll("&", "&amp;");
     await writeFile(
       htmlPath,
-      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="/assets/logo.png" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
+      `<!doctype html><html><head><link rel="icon" href="/favicon.ico" /><style>.hero{background:url("${pngPath}")}</style></head><body><div title='img src="file:///missing-decoy.png"' data-snippet='src="${pngPath}"'></div><img alt="x"src="${pngPath}" /><img src="${escapedAmpUrl}" /><img src="${pathToFileURL(svgPath).href}" /><script>const untouched = "${pngPath}";</script></body></html>`,
     );
 
     const published = await Effect.runPromise(
@@ -160,7 +159,6 @@ describe("createSessionHtmlPreviewService", () => {
     expect(loaded.html).not.toContain("&amp;b.png");
     expect(loaded.html).toContain('src="data:image/svg+xml;base64,');
     expect(loaded.html).toContain('href="/favicon.ico"');
-    expect(loaded.html).toContain('src="/assets/logo.png"');
     // Decoy text inside unrelated quoted attributes and script string literals must stay untouched.
     expect(loaded.html).toContain(`title='img src="file:///missing-decoy.png"'`);
     expect(loaded.html).toContain(`data-snippet='src="${pngPath}"'`);
@@ -206,8 +204,50 @@ describe("createSessionHtmlPreviewService", () => {
     },
   );
 
-  test("reports missing base directories and rejects relative image paths outside allowed roots", async () => {
-    const { service, tempRoot, outsideDir } = await createHarness({
+  // Agents keep work files where their instructions say, such as `~/Downloads/<lab>/`. The
+  // harness `outsideDir` stands for such a folder: it is outside the repository, the worktree
+  // base, and the temporary directory, and outside the blocked config directory.
+  test.each(["file path", "inline html with baseDir", "inline html with absolute image"] as const)(
+    "publishes a page with its local image from a folder outside the workspace roots (%s)",
+    async (input) => {
+      const { service, repoDir, outsideDir } = await createHarness({
+        kind: "task",
+        runtimeKind: "claude",
+        externalSessionId: "sess-1",
+        taskId: "task-1",
+        role: "build",
+      });
+      const imagePath = path.join(outsideDir, "rail-dark.png");
+      await writeFile(imagePath, ONE_PIXEL_PNG);
+      const htmlPath = path.join(outsideDir, "preview.html");
+      await writeFile(htmlPath, '<!doctype html><img src="rail-dark.png">');
+      const source =
+        input === "file path"
+          ? { kind: "path" as const, path: htmlPath }
+          : input === "inline html with baseDir"
+            ? { kind: "html" as const, html: '<img src="rail-dark.png">', baseDir: outsideDir }
+            : { kind: "html" as const, html: `<img src="${imagePath}">` };
+
+      const { htmlPreview } = await Effect.runPromise(
+        service.publish({
+          workspaceId: "ws-1",
+          caller: { runtime: "claude", runtimeSessionId: "sess-1" },
+          title: "Workflow rail by theme",
+          source,
+        }),
+      );
+      const loaded = await Effect.runPromise(
+        service.read({ workspaceId: "ws-1", repoPath: repoDir, previewId: htmlPreview.previewId }),
+      );
+
+      expect(loaded.html).toContain(
+        `src="data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}"`,
+      );
+    },
+  );
+
+  test("reports relative image paths without a base directory and missing base directories", async () => {
+    const { service, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
       externalSessionId: "chat-1",
@@ -225,15 +265,11 @@ describe("createSessionHtmlPreviewService", () => {
           }),
         ),
       );
-    await writeFile(path.join(outsideDir, "outside.png"), ONE_PIXEL_PNG);
     const withoutBase = await publish('<img src="before.png">');
     expect(withoutBase.message).toContain("before.png");
     expect(withoutBase.message).toContain("baseDir");
-    const escaped = await publish('<img src="../outside/outside.png">', tempRoot);
-    expect(escaped.message).toContain("../outside/outside.png");
-    expect(escaped.message).toContain("Could not inline");
-    const outsideBase = await publish('<img src="outside.png">', outsideDir);
-    expect(outsideBase).toMatchObject({ _tag: "HostValidationError", field: "baseDir" });
+    const missingBase = await publish('<img src="before.png">', path.join(tempRoot, "missing"));
+    expect(missingBase).toMatchObject({ _tag: "HostValidationError", field: "baseDir" });
   });
 
   test("keeps static image URLs that resolve against an HTTPS base", async () => {
@@ -244,8 +280,12 @@ describe("createSessionHtmlPreviewService", () => {
       sessionId: "chat-1",
       archived: false,
     });
-    const html =
-      '<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"></body></html>';
+    // A browser resolves a root-relative path against the HTTPS base, even when the path exists here.
+    const pngPath = path.join(repoDir, "chart.png");
+    await writeFile(pngPath, ONE_PIXEL_PNG);
+    // On Windows, a drive path is an explicit local path; the URL path keeps a leading slash.
+    const rootRelativePath = pathToFileURL(pngPath).pathname;
+    const html = `<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"><img src="${rootRelativePath}"></body></html>`;
     const { htmlPreview } = await Effect.runPromise(
       service.publish({
         workspaceId: "ws-1",
@@ -260,8 +300,8 @@ describe("createSessionHtmlPreviewService", () => {
     expect(loaded.html).toBe(html);
   });
 
-  test("rejects spoofed images, blocked configDir paths, out-of-workspace files, symlinks, hardlinks, non-HTML files, and viewport heights", async () => {
-    const { service, configDir, repoDir, outsideDir } = await createHarness({
+  test("rejects spoofed images, root-relative images, blocked configDir paths, symlinks, hardlinks, non-HTML files, and viewport heights", async () => {
+    const { service, configDir, repoDir } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
       externalSessionId: "chat-1",
@@ -278,13 +318,11 @@ describe("createSessionHtmlPreviewService", () => {
     const hardlinkPng = path.join(repoDir, "hard.png");
     await link(realPng, hardlinkPng);
 
-    const outsideHtml = path.join(outsideDir, "saved.html");
-    await writeFile(outsideHtml, "<!doctype html><p>outside</p>");
-    const outsidePng = path.join(outsideDir, "secret.png");
-    await writeFile(outsidePng, ONE_PIXEL_PNG);
-
     const blockedHtml = path.join(configDir, "secret.html");
     await writeFile(blockedHtml, "<!doctype html><p>secret</p>");
+    const missingRoot = `/odt-missing-${crypto.randomUUID()}`;
+    const blockedPng = path.join(configDir, "secret.png");
+    await writeFile(blockedPng, ONE_PIXEL_PNG);
 
     const realHtml = path.join(repoDir, "real.html");
     await writeFile(realHtml, "<!doctype html><p>ok</p>");
@@ -318,16 +356,8 @@ describe("createSessionHtmlPreviewService", () => {
           service.publish({
             workspaceId: "ws-1",
             caller,
-            title: "Outside HTML",
-            source: { kind: "path", path: outsideHtml },
-          }),
-        ),
-        Effect.flip(
-          service.publish({
-            workspaceId: "ws-1",
-            caller,
-            title: "Outside file:// image",
-            source: { kind: "html", html: `<img src="${pathToFileURL(outsidePng).href}" />` },
+            title: "Blocked file:// image",
+            source: { kind: "html", html: `<img src="${pathToFileURL(blockedPng).href}" />` },
           }),
         ),
         Effect.flip(
@@ -366,6 +396,18 @@ describe("createSessionHtmlPreviewService", () => {
           service.publish({
             workspaceId: "ws-1",
             caller,
+            // The preview frame has an opaque origin, so a root-relative URL can never load.
+            title: "Root-relative image",
+            source: {
+              kind: "html",
+              html: `<img src="${missingRoot}/logo.png"><img src="${missingRoot}/logo.png?v=1"><img src="${missingRoot}/logo">`,
+            },
+          }),
+        ),
+        Effect.flip(
+          service.publish({
+            workspaceId: "ws-1",
+            caller,
             title: "Tailwind vh",
             source: { kind: "html", html: '<div class="min-h-screen">tall</div>' },
           }),
@@ -386,16 +428,18 @@ describe("createSessionHtmlPreviewService", () => {
     ]);
     expect(errors[0]?.message).toContain("image format");
     expect(errors[1]?.message).toContain("config directory");
-    expect(errors[2]?.message).toContain("outside the workspace");
+    expect(errors[2]?.message).toContain("Could not inline local image");
     expect(errors[3]?.message).toContain("Could not inline local image");
-    expect(errors[4]?.message).toContain("Could not inline local image");
-    expect(errors[5]?.message).toContain("symlink");
-    expect(errors[6]?.message).toContain("hard-linked");
-    expect(errors[7]?.message).toContain("HTML document");
+    expect(errors[4]?.message).toContain("symlink");
+    expect(errors[5]?.message).toContain("hard-linked");
+    expect(errors[6]?.message).toContain("HTML document");
+    expect(errors[7]?.message).toContain("full HTTPS URL");
+    expect(errors[7]?.message).toContain(`${missingRoot}/logo.png?v=1`);
+    expect(errors[7]?.message).toContain(`${missingRoot}/logo. Make sure`);
     expect(errors[8]?.message).toContain("min-h-screen");
   });
 
-  test("classifies missing files and broken symlinks under symlinked allowed roots accurately", async () => {
+  test("blocks files reached through a symlink into the config directory and reports missing images", async () => {
     const { dir, configDir, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
@@ -403,24 +447,24 @@ describe("createSessionHtmlPreviewService", () => {
       sessionId: "chat-1",
       archived: false,
     });
-    // Simulates macOS `/var/folders/...` -> `/private/var/folders/...` where the allowed root
-    // passes through a symlinked directory.
-    const symlinkedTemp = path.join(dir, "temp-alias");
-    await symlink(tempRoot, symlinkedTemp);
-
+    const configAlias = path.join(dir, "config-alias");
+    await symlink(configDir, configAlias);
+    await writeFile(path.join(configDir, "secret.html"), "<!doctype html><p>secret</p>");
     const filePort = createNodeHtmlPreviewFilePort({ blockedRoots: [configDir] });
-    const missingHtml = path.join(symlinkedTemp, "missing.html");
-    const missingHtmlErr = await Effect.runPromise(
-      Effect.flip(filePort.readHtmlFile(missingHtml, [symlinkedTemp])),
-    );
-    expect(missingHtmlErr.message).toContain("not a readable HTML document");
-    expect(missingHtmlErr.message).not.toContain("outside the workspace");
 
-    const missingPng = path.join(symlinkedTemp, "missing.png");
-    const missingImageErr = await Effect.runPromise(
-      Effect.flip(
-        inlineLocalHtmlPreviewImages(`<img src="${missingPng}" />`, [symlinkedTemp], filePort),
+    const blockedHtml = await Effect.runPromise(
+      Effect.flip(filePort.readHtmlFile(path.join(configAlias, "secret.html"), [])),
+    );
+    expect(blockedHtml.message).toContain("config directory");
+    expect(
+      await Effect.runPromise(
+        filePort.readLocalImage(path.join(configAlias, "missing.png"), [], 1024),
       ),
+    ).toEqual({ kind: "blocked" });
+
+    const missingPng = path.join(tempRoot, "missing.png");
+    const missingImageErr = await Effect.runPromise(
+      Effect.flip(inlineLocalHtmlPreviewImages(`<img src="${missingPng}" />`, [], filePort)),
     );
     expect(missingImageErr.message).toContain("Could not inline local image");
     expect(missingImageErr.message).toContain(missingPng);
@@ -478,12 +522,8 @@ describe("createSessionHtmlPreviewService", () => {
     });
     const port: HtmlPreviewFilePort = {
       ...createNodeHtmlPreviewFilePort({ blockedRoots: [] }),
-      readLocalImage: (filePath) =>
-        Effect.succeed(
-          filePath === "/assets/logo.png"
-            ? { kind: "outside_allowed" }
-            : { kind: "ok", bytes: ONE_PIXEL_PNG, size: ONE_PIXEL_PNG.byteLength },
-        ),
+      readLocalImage: () =>
+        Effect.succeed({ kind: "ok", bytes: ONE_PIXEL_PNG, size: ONE_PIXEL_PNG.byteLength }),
     };
     const encoded = `<img src="data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}">`;
     const padding = " ".repeat(ODT_HTML_PREVIEW_MAX_STORED_BYTES - Buffer.byteLength(encoded));
@@ -500,13 +540,6 @@ describe("createSessionHtmlPreviewService", () => {
     const fitted = await Effect.runPromise(inline(comparison + comparisonPadding));
     expect(Buffer.byteLength(fitted)).toBe(2 * encoded.length + comparisonPadding.length);
     expect(fitted.startsWith(encoded + encoded)).toBe(true);
-    const rootRelative = '<img src="/assets/logo.png">';
-    const oversized = await Effect.runPromise(
-      Effect.flip(
-        inline(`<img src=" chart.png ">${padding.slice(rootRelative.length - 1)}${rootRelative}`),
-      ),
-    );
-    expect(oversized.message).toContain("exceed");
   });
 
   test("short-circuits before reading remaining images once the 25 MiB stored size budget is exceeded", async () => {

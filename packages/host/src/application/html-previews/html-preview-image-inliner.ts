@@ -13,9 +13,6 @@ import {
 
 const utf8Decoder = new TextDecoder("utf-8");
 
-const isExplicitLocalPath = (reference: string): boolean =>
-  /^file:\/\//i.test(reference) || /^[a-z]:[\\/]/i.test(reference);
-
 const formatMib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
@@ -98,13 +95,9 @@ const isImageBytes = (bytes: Uint8Array, ext: string): boolean => {
   return isPng || isJpeg || isGif || isIco || isBmp || isWebp || isAvif;
 };
 
-type LocalImageUses = Pick<LocalImageReference, "file" | "relative"> & {
-  count: number;
-  replacedBytes: number;
-};
+type LocalImageUses = Pick<LocalImageReference, "file" | "relative"> & { count: number };
 
 type PreparedLocalImage =
-  | { kind: "skip" }
   | { kind: "ok"; refPath: string; dataUri: string }
   | { kind: "invalid"; refPath: string };
 
@@ -117,7 +110,7 @@ const encodedDataUriByteLength = (mimeType: string, rawByteLength: number): numb
  */
 export const inlineLocalHtmlPreviewImages = (
   html: string,
-  allowedRoots: readonly string[],
+  workspaceRoots: readonly string[],
   filePort: HtmlPreviewFilePort,
   baseDir?: string,
 ): Effect.Effect<string, HostValidationError> =>
@@ -129,15 +122,10 @@ export const inlineLocalHtmlPreviewImages = (
     // Count the unchanged HTML first. Each image can then only add bytes to the preview.
     let projectedBytes = odtHtmlPreviewByteSize(html);
     for (const { start, end, reference, relative, file } of refs) {
-      const replacedBytes = odtHtmlPreviewByteSize(html.slice(start, end));
-      projectedBytes -= replacedBytes;
+      projectedBytes -= odtHtmlPreviewByteSize(html.slice(start, end));
       const image = images.get(reference);
-      if (image) {
-        image.count += 1;
-        image.replacedBytes += replacedBytes;
-      } else {
-        images.set(reference, { count: 1, relative, file, replacedBytes });
-      }
+      if (image) image.count += 1;
+      else images.set(reference, { count: 1, relative, file });
     }
 
     if (baseDir === undefined) {
@@ -156,10 +144,10 @@ export const inlineLocalHtmlPreviewImages = (
         message: `Inlining local images would exceed the ${formatMib(ODT_HTML_PREVIEW_MAX_STORED_BYTES)} preview size limit. Resize or compress the images and retry.`,
       });
 
-    const prepareOne = ([refPath, { count, file, relative, replacedBytes }]: [
-      string,
-      LocalImageUses,
-    ]): Effect.Effect<PreparedLocalImage, HostValidationError> =>
+    const prepareOne = ([refPath, { count, file }]: [string, LocalImageUses]): Effect.Effect<
+      PreparedLocalImage,
+      HostValidationError
+    > =>
       Effect.gen(function* () {
         if (projectedBytes > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
           return yield* sizeLimitExceeded();
@@ -170,17 +158,9 @@ export const inlineLocalHtmlPreviewImages = (
         }
         const opened = yield* filePort.readLocalImage(
           file.filePath,
-          allowedRoots,
+          workspaceRoots,
           ODT_HTML_PREVIEW_MAX_IMAGE_BYTES,
         );
-        // An absolute slash path outside the allowed roots can be a root-relative HTTPS URL.
-        if (opened.kind === "outside_allowed" && !relative && !isExplicitLocalPath(refPath)) {
-          projectedBytes += replacedBytes;
-          if (projectedBytes > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
-            return yield* sizeLimitExceeded();
-          }
-          return { kind: "skip" };
-        }
         if (opened.kind === "too_large") {
           return yield* new HostValidationError({
             field: "html",
@@ -220,7 +200,6 @@ export const inlineLocalHtmlPreviewImages = (
     const dataUris = new Map<string, string>();
     const invalidImages: string[] = [];
     for (const item of prepared) {
-      if (item.kind === "skip") continue;
       if (item.kind === "invalid") {
         invalidImages.push(item.refPath);
         continue;
@@ -231,7 +210,7 @@ export const inlineLocalHtmlPreviewImages = (
     if (invalidImages.length > 0) {
       return yield* new HostValidationError({
         field: "html",
-        message: `Could not inline local image(s): ${invalidImages.join(", ")}. Make sure each referenced path points to a readable image file inside the workspace, worktree, or temporary directory, or use an HTTPS URL or data: URI.`,
+        message: `Could not inline local image(s): ${invalidImages.join(", ")}. Make sure each referenced path points to a readable image file outside the OpenDucktor config directory, or use a full HTTPS URL or a data: URI.`,
       });
     }
 
