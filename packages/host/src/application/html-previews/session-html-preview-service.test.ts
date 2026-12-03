@@ -283,7 +283,9 @@ describe("createSessionHtmlPreviewService", () => {
     // A browser resolves a root-relative path against the HTTPS base, even when the path exists here.
     const pngPath = path.join(repoDir, "chart.png");
     await writeFile(pngPath, ONE_PIXEL_PNG);
-    const html = `<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"><img src="${pngPath}"></body></html>`;
+    // On Windows, a drive path is an explicit local path; the URL path keeps a leading slash.
+    const rootRelativePath = pathToFileURL(pngPath).pathname;
+    const html = `<!doctype html><html><head><base href="https://example.com/"></head><body><img src="chart.png"><img src="${rootRelativePath}"></body></html>`;
     const { htmlPreview } = await Effect.runPromise(
       service.publish({
         workspaceId: "ws-1",
@@ -318,6 +320,7 @@ describe("createSessionHtmlPreviewService", () => {
 
     const blockedHtml = path.join(configDir, "secret.html");
     await writeFile(blockedHtml, "<!doctype html><p>secret</p>");
+    const missingRoot = `/odt-missing-${crypto.randomUUID()}`;
     const blockedPng = path.join(configDir, "secret.png");
     await writeFile(blockedPng, ONE_PIXEL_PNG);
 
@@ -397,7 +400,7 @@ describe("createSessionHtmlPreviewService", () => {
             title: "Root-relative image",
             source: {
               kind: "html",
-              html: `<img src="/odt-missing-${crypto.randomUUID()}/logo.png">`,
+              html: `<img src="${missingRoot}/logo.png"><img src="${missingRoot}/logo.png?v=1"><img src="${missingRoot}/logo">`,
             },
           }),
         ),
@@ -431,6 +434,8 @@ describe("createSessionHtmlPreviewService", () => {
     expect(errors[5]?.message).toContain("hard-linked");
     expect(errors[6]?.message).toContain("HTML document");
     expect(errors[7]?.message).toContain("full HTTPS URL");
+    expect(errors[7]?.message).toContain(`${missingRoot}/logo.png?v=1`);
+    expect(errors[7]?.message).toContain(`${missingRoot}/logo. Make sure`);
     expect(errors[8]?.message).toContain("min-h-screen");
   });
 

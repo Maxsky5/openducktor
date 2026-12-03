@@ -139,7 +139,8 @@ export const scanLocalImageReferences = (
       resolved?.extension === ".avif" ? "image/avif" : imagePreviewMime(resolved?.extension ?? "");
     if (
       !mimeType &&
-      !(relative && imageSource) &&
+      // An <img> source with a local path can only load as an embedded image.
+      !imageSource &&
       !(resolved === null && UNRESOLVED_IMAGE_SUFFIX.test(reference))
     ) {
       return;
