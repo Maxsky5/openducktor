@@ -5,6 +5,10 @@ import {
   type AgentToolDenial,
   CLAUDE_RUNTIME_DESCRIPTOR,
   claudeToolName,
+  isOdtWorkflowDesignerApprovalToolName,
+  isOdtWorkflowDesignerToolName,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  parseOdtRuntimeToolId,
 } from "@openducktor/contracts";
 import type { AgentEvent, WorkflowRolePolicy } from "@openducktor/core";
 import {
@@ -217,6 +221,15 @@ export const authorizeClaudeToolUse = ({
   | Promise<ClaudeToolUseAuthorization> => {
   if (session.disabledTools?.has(claudeToolName(toolName))) {
     return { behavior: "deny", message: disabledToolReason(toolName) };
+  }
+  const workflowsTool = parseOdtRuntimeToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, toolName);
+  if (workflowsTool !== null) {
+    // The approval tools stay interactive, so the `permissions.ask` rules of the session make
+    // Claude ask the user.
+    const trusted =
+      isOdtWorkflowDesignerToolName(workflowsTool) &&
+      !isOdtWorkflowDesignerApprovalToolName(workflowsTool);
+    return { behavior: "allow", approval: trusted ? "trusted_odt" : "interactive", toolInput };
   }
   const effectiveToolInput = normalizeToolInputForSession(session, toolName, toolInput);
   if (isClaudeAskUserQuestionTool(toolName)) {

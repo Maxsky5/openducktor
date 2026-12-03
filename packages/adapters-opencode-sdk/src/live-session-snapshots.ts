@@ -3,14 +3,14 @@ import type { OpencodeSessionContextUsage } from "./opencode-session-runtime-sig
 import type {
   AgentEvent,
   AgentSessionRuntimeSnapshotSource,
-  AgentSessionAssociation,
+  RuntimeSessionAssociation,
 } from "@openducktor/core";
 
 export type OpencodeRuntimeSnapshotSource = AgentSessionRuntimeSnapshotSource & {
   repoPath: string;
   externalSessionId: string;
   workingDirectory: string;
-  sessionAssociation: AgentSessionAssociation;
+  sessionAssociation: RuntimeSessionAssociation;
   queuedMessages?: Extract<AgentEvent, { type: "user_message" }>[];
   contextUsage?: OpencodeSessionContextUsage | null;
   /** The goal that the read found. Absent: the server has no goals. `null`: no goal. */

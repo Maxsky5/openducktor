@@ -1,4 +1,5 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
+import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
@@ -34,6 +35,7 @@ const setup = async (
     createOpenCodeLiveSessionAdapterPreparer({
       createAgentAssets: testAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+      designerApprovals: createWorkflowDesignerApprovalLedger(),
       liveSessionLifecycle: {
         releaseRuntime: service.releaseRuntime,
         createRuntimeRegistration: service.createRuntimeRegistration,

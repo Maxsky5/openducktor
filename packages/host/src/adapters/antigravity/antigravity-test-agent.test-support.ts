@@ -3,6 +3,7 @@ import {
   agent,
   type ClientConnection,
   type LoadSessionRequest,
+  type McpServer,
   methods,
   type NewSessionRequest,
   PROTOCOL_VERSION,
@@ -14,19 +15,27 @@ import {
   type SessionUpdate,
   type SetSessionConfigOptionRequest,
 } from "@agentclientprotocol/sdk/unstable";
-import type {
-  AgentSessionLiveRef,
-  AgentTextGenerationInput,
-  AntigravityMode,
-  RuntimeApprovalReplyOutcome,
+import {
+  type AgentSessionLiveRef,
+  type AgentTextGenerationInput,
+  type AntigravityMode,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  type RuntimeApprovalReplyOutcome,
 } from "@openducktor/contracts";
-import type { AgentModelSelection, ManagedMcpServer } from "@openducktor/core";
+import type { AgentModelSelection } from "@openducktor/core";
+import {
+  createWorkflowsMcpReadiness,
+  type WorkflowsMcpReadiness,
+} from "../../application/mcp/workflows/workflows-mcp-readiness";
 import { createAntigravityClientApp } from "./antigravity-acp-process";
 import { AntigravityAgentConnection } from "./antigravity-agent-connection";
 import type { AntigravityLiveChange } from "./antigravity-live-change";
 import type { AntigravitySendInput } from "./antigravity-turn";
 import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "./antigravity-native-contract";
-import { findListedAntigravitySession } from "./antigravity-native-sessions";
+import {
+  type AntigravityMcpServerConfig,
+  findListedAntigravitySession,
+} from "./antigravity-native-sessions";
 import {
   type AntigravityReattachInput,
   AntigravitySessionController,
@@ -42,11 +51,23 @@ type OpenPrompt = {
   readonly respond: (response: PromptResponse | Error) => void;
 };
 
+/** The caller binding of the `openducktor_workflows` server of a session request. */
+export const workflowsServerBinding = (servers: McpServer[]): string | undefined => {
+  const server = servers.find(({ name }) => name === ODT_WORKFLOWS_MCP_SERVER_NAME);
+  return server && "env" in server
+    ? server.env.find(({ name }) => name === "ODT_RUNTIME_CALLER_BINDING_ID")?.value
+    : undefined;
+};
+
 /**
  * An in-process ACP agent that answers like Antigravity. A test drives each prompt: it sends
- * updates through `client` and answers the prompt with `respond`.
+ * updates through `client` and answers the prompt with `respond`. Like Antigravity, it starts the
+ * MCP servers of `session/new` and `session/load` before it answers, so an `openducktor_workflows`
+ * server reports connected to `readiness` unless `settings.workflowsServerStarts` is false.
  */
-export const createFakeAntigravityAgent = () => {
+export const createFakeAntigravityAgent = (
+  readiness?: Pick<WorkflowsMcpReadiness, "markReady">,
+) => {
   const created: NewSessionRequest[] = [];
   const loaded: LoadSessionRequest[] = [];
   const closed: string[] = [];
@@ -59,7 +80,11 @@ export const createFakeAntigravityAgent = () => {
   /** Config values that `session/set_config_option` refuses. */
   const refusedConfigValues = new Set(["unknown-model"]);
   /** `omitOpenConfigOptions` makes `session/new` answer without config options, as ACP allows. */
-  const settings = { omitOpenConfigOptions: false };
+  const settings = { omitOpenConfigOptions: false, workflowsServerStarts: true };
+  const startMcpServers = (servers: McpServer[]) => {
+    const binding = workflowsServerBinding(servers);
+    if (binding !== undefined && settings.workflowsServerStarts) readiness?.markReady(binding);
+  };
   /** Updates that the agent sends just after it answers `session/load`, as Antigravity does. */
   const updatesAfterLoad: SessionUpdate[] = [];
   /** Updates that the agent sends before it answers each `session/set_config_option`. */
@@ -109,6 +134,7 @@ export const createFakeAntigravityAgent = () => {
     }))
     .onRequest(methods.agent.session.new, async ({ params, client }) => {
       created.push(params);
+      startMcpServers(params.mcpServers);
       const sessionId = `session-${nextSessionId++}`;
       // Antigravity lists a session only after its first prompt.
       unprompted.set(sessionId, params.cwd);
@@ -122,6 +148,7 @@ export const createFakeAntigravityAgent = () => {
     })
     .onRequest(methods.agent.session.load, async ({ params, client }) => {
       loaded.push(params);
+      startMcpServers(params.mcpServers);
       for (const update of replays.get(params.sessionId) ?? []) {
         await client.notify(methods.client.session.update, { sessionId: params.sessionId, update });
       }
@@ -212,9 +239,16 @@ export const createFakeAntigravityAgent = () => {
   };
 };
 
-const managedMcpServer = (workspaceId: string): ManagedMcpServer => ({
+const managedMcpServer = (workspaceId: string): AntigravityMcpServerConfig => ({
   command: ["/bin/odt-mcp", "--stdio"],
-  environment: { ODT_WORKSPACE_ID: workspaceId, ODT_RUNTIME_KIND: "antigravity" },
+  environment: {
+    ODT_WORKSPACE_ID: workspaceId,
+    ODT_HOST_URL: "http://127.0.0.1:1",
+    ODT_HOST_TOKEN: "token",
+    ODT_FORBID_WORKSPACE_ID_INPUT: "true",
+    ODT_ALLOWED_TOOLS: "odt_read_task",
+    ODT_RUNTIME_KIND: "antigravity",
+  },
 });
 
 /**
@@ -226,7 +260,8 @@ export const createConnectedController = async (
     readonly now?: () => Date;
   } = {},
 ) => {
-  const fake = createFakeAntigravityAgent();
+  const readiness = createWorkflowsMcpReadiness();
+  const fake = createFakeAntigravityAgent(readiness);
   const changes: AntigravityLiveChange[] = [];
   const agentConnection = new AntigravityAgentConnection(options.now);
   const sessions = new AntigravitySessionRegistry();
@@ -241,6 +276,7 @@ export const createConnectedController = async (
     publish: async (change) => {
       changes.push(change);
     },
+    workflowsReadiness: readiness,
     ...(options.stopDeadlineMs !== undefined && { stopDeadlineMs: options.stopDeadlineMs }),
   });
   const connection: ClientConnection = createAntigravityClientApp(sessions.handlers).connect(
@@ -293,5 +329,5 @@ export const createConnectedController = async (
     resolveCallerBinding: (callerBindingId: string) =>
       sessions.resolveCallerBinding(callerBindingId),
   };
-  return { controller: runtime, fake, changes, connection };
+  return { controller: runtime, fake, changes, connection, readiness };
 };

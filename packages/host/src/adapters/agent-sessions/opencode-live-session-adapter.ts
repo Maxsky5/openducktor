@@ -20,13 +20,7 @@ import {
   type RuntimeInstanceSummary,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  type HostError,
-  type HostErrorDetails,
-  HostOperationError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { type HostError, HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import type {
   AgentSessionLiveAdapterChange,
   AgentSessionLiveAdapterMutation,
@@ -36,12 +30,18 @@ import type {
   PreparedRuntimeLiveSessionAdapter,
   RuntimeLiveSessionLifecyclePort,
 } from "../../ports/runtime-live-session-lifecycle-port";
-import { requireRuntime, toRuntimeSignalChanges } from "./opencode-live-session-normalization";
+import {
+  requireRuntime,
+  stateEffect,
+  toRuntimeSignalChanges,
+} from "./opencode-live-session-normalization";
 import { createOpenCodeAdapterRelease } from "./opencode-live-session-release";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 import { createOpenCodeSessionControlAdapter } from "./opencode-session-control-adapter";
 import { createSerialLane } from "../../effect/serial-gate";
 import type { OpenCodeAgentAssetFactory } from "../agent-assets/opencode-agent-asset-behavior";
+import type { WorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
+import { createOpenCodeDesignerApprovals } from "./opencode-approval-authorization";
 
 export type PreparedOpenCodeLiveSessionAdapter = Omit<
   PreparedRuntimeLiveSessionAdapter,
@@ -76,26 +76,15 @@ export type CreateOpenCodeLiveSessionAdapterPreparerInput = {
   readonly prepareRuntime: PrepareOpencodeSessionRuntime;
   readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   readonly createAgentAssets: OpenCodeAgentAssetFactory;
+  readonly designerApprovals: Pick<WorkflowDesignerApprovalLedger, "record" | "endSession">;
 };
-
-const stateEffect = <Value, Details extends object>(
-  operation: string,
-  run: () => Value,
-  details: HostErrorDetails<Details>,
-): Effect.Effect<Value, HostError> =>
-  Effect.try({
-    try: run,
-    catch: (cause) =>
-      cause instanceof HostValidationError
-        ? cause
-        : toHostOperationError(cause, operation, details),
-  });
 
 export const createOpenCodeLiveSessionAdapterPreparer = ({
   liveSessionLifecycle,
   prepareRuntime,
   resolveWorkflowRolePolicy,
   createAgentAssets,
+  designerApprovals,
 }: CreateOpenCodeLiveSessionAdapterPreparerInput): OpenCodeRuntimeSessionAdapterPreparer => {
   let nextOccurrence = 1;
   return (runtimeInput, observer, connection) =>
@@ -128,6 +117,8 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       const contextLoads = new Map<string, Promise<AgentSessionContextUsage | null>>();
       const catalogDirectories = new Map<string, Set<string>>();
       let released = false;
+      const approvals = createOpenCodeDesignerApprovals(designerApprovals);
+
       const requireActive = (): void => {
         if (released) {
           throw new HostOperationError({
@@ -159,6 +150,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         state,
         serializeRuntime,
         commit,
+        endDesignerApprovals: approvals.end,
       });
 
       const refreshSnapshots = (
@@ -187,6 +179,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       const handleSignal = (
         signal: OpencodeSessionRuntimeSignal,
       ): Effect.Effect<void, HostError> => {
+        approvals.observe(signal);
         switch (signal.type) {
           case "observation_reset":
             return serializeRuntime(
@@ -319,7 +312,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           released = true;
           contextLoads.clear();
           catalogDirectories.clear();
-          return state.release();
+          return approvals.release(state.release());
         },
         releaseNative: () => prepared.release(),
       });
@@ -404,8 +397,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
               "opencode-live-session.resolve-approval-route",
               () => {
                 const route = state.requirePendingRoute(input, input.requestId, "approval");
-                state.assertApprovalAllowed(route, input.outcome);
-                return route;
+                return { route, approvedTools: state.assertApprovalAllowed(route, input.outcome) };
               },
               {
                 runtimeId: runtime.runtimeId,
@@ -413,8 +405,9 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
                 requestId: input.requestId,
               },
             ).pipe(
-              Effect.flatMap((route) =>
-                Effect.tryPromise({
+              Effect.flatMap(({ route, approvedTools }) => {
+                const removeApprovals = approvals.record(route, approvedTools);
+                return Effect.tryPromise({
                   try: () => {
                     const request: Parameters<typeof prepared.connection.replyApproval>[0] = {
                       ref: route.ref,
@@ -433,14 +426,15 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
                       requestId: input.requestId,
                     }),
                 }).pipe(
+                  Effect.onError(() => Effect.sync(removeApprovals)),
                   Effect.flatMap(() =>
                     commit("opencode-live-session.commit-approval-reply", () => ({
                       value: undefined,
                       changes: state.completePendingReply(route),
                     })),
                   ),
-                ),
-              ),
+                );
+              }),
             ),
           ),
         replyQuestion: (input) =>

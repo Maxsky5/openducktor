@@ -7,7 +7,7 @@ import type {
   CodexImageGenerationPreparer,
 } from "@openducktor/adapters-codex-app-server";
 import type {
-  AgentSessionScope,
+  RuntimeSessionScope,
   CodexEffectivePolicy,
   RuntimeInstanceSummary,
 } from "@openducktor/contracts";
@@ -98,7 +98,7 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
   /** The Codex policy of a session. A workflow role that writes keeps workspace-write. */
   readonly resolveRuntimePolicy: (input: {
     repoPath: string;
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
     /** Null while a start or fork has no runtime identity yet. */
     externalSessionId: string | null;
   }) => Effect.Effect<CodexEffectivePolicy, HostError>;

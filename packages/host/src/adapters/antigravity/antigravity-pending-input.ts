@@ -8,10 +8,10 @@ import type {
   RequestPermissionResponse,
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
-import type {
-  AgentSessionLivePendingApprovalRequest,
-  AgentSessionLivePendingQuestionRequest,
-  RuntimeApprovalReplyOutcome,
+import {
+  type AgentSessionLivePendingApprovalRequest,
+  type AgentSessionLivePendingQuestionRequest,
+  type RuntimeApprovalReplyOutcome,
 } from "@openducktor/contracts";
 import {
   type AntigravityQuestionProperty,
@@ -24,12 +24,10 @@ import {
 const MUTATING_KINDS = new Set<ToolKind>(["edit", "delete", "move"]);
 const READ_ONLY_KINDS = new Set<ToolKind>(["read", "search", "think", "fetch"]);
 
-export type AntigravityApprovalMutation = NonNullable<
-  AgentSessionLivePendingApprovalRequest["mutation"]
->;
+type AntigravityApprovalMutation = NonNullable<AgentSessionLivePendingApprovalRequest["mutation"]>;
 
 /** The ACP tool kind tells whether a request can change files. Other kinds are unknown. */
-export const classifyAntigravityPermission = (
+const classifyAntigravityPermission = (
   request: RequestPermissionRequest,
 ): AntigravityApprovalMutation => {
   const kind = request.toolCall.kind ?? "other";
@@ -38,9 +36,34 @@ export const classifyAntigravityPermission = (
   return "unknown";
 };
 
-/** True for a call of a tool of the managed OpenDucktor MCP server of the session. */
-export const isManagedMcpPermission = (request: RequestPermissionRequest): boolean =>
-  readAntigravityMcpCall(request.toolCall)?.managed === true;
+type AntigravityPermissionDecision =
+  | { readonly kind: "allow" | "ask" }
+  | { readonly kind: "refuse"; readonly reason: string; readonly message: string };
+
+/**
+ * How a session answers a native permission request. Each OpenDucktor MCP server of the session
+ * registers only the tools of the session role, so its calls pass. The approval tools of
+ * `openducktor_workflows` always ask the user, also in `bypass-permissions`. A read-only role
+ * refuses file changes. `approvesRequests` approves the other requests, or they ask the user.
+ */
+export const decideAntigravityPermission = (
+  request: RequestPermissionRequest,
+  session: {
+    readonly readOnly: boolean;
+    readonly approvesRequests: boolean;
+  },
+): AntigravityPermissionDecision => {
+  const mcp = readAntigravityMcpCall(request.toolCall);
+  if (mcp?.managed) return { kind: mcp.requiresApproval ? "ask" : "allow" };
+  if (session.readOnly && classifyAntigravityPermission(request) === "mutating") {
+    return {
+      kind: "refuse",
+      reason: "read-only",
+      message: "OpenDucktor refused a file change, because this workflow role is read-only.",
+    };
+  }
+  return { kind: session.approvesRequests ? "allow" : "ask" };
+};
 
 /** The native option kind of each reply that OpenDucktor offers. */
 const optionKindForOutcome = (
@@ -84,7 +107,6 @@ export const toAntigravityApprovalRequest = (
   const paths = (toolCall.locations ?? []).map((location) => location.path);
   if (paths.length > 0) approval.affectedPaths = paths;
   if (mcp) {
-    // A global MCP approval names its server, tool, and arguments.
     approval.summary = `${mcp.serverName}: ${mcp.toolName}`;
     approval.tool = { name: `${mcp.serverName}.${mcp.toolName}` };
     if (mcp.args) approval.tool.input = mcp.args;

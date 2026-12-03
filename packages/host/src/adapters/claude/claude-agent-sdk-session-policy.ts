@@ -1,8 +1,12 @@
-import type { ClaudePolicyFields } from "@openducktor/contracts";
+import {
+  type ClaudePolicyFields,
+  isWorkflowDesignerSessionScope,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+} from "@openducktor/contracts";
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
-import { type AgentSessionScope, withAgentSessionTitle } from "@openducktor/core";
+import { type RuntimeSessionScope, withAgentSessionTitle } from "@openducktor/core";
 import { Effect } from "effect";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { INIT_TIMEOUT_MS, toClaudeServiceError, withTimeout } from "./claude-agent-sdk-utils";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
 import type {
@@ -12,9 +16,9 @@ import type {
 import type { ClaudeTranscriptReadOwner } from "./claude-transcript-read-owner";
 
 export const requireClaudeSessionScope = (
-  scope: AgentSessionScope | undefined,
+  scope: RuntimeSessionScope | undefined,
   action: string,
-): Effect.Effect<AgentSessionScope, HostValidationError> =>
+): Effect.Effect<RuntimeSessionScope, HostValidationError> =>
   scope
     ? Effect.succeed(scope)
     : Effect.fail(
@@ -82,7 +86,7 @@ export const loadClaudeSessionLaunchState = (
   });
 
 export const freshClaudeSessionLaunch = (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   externalSessionId: string,
 ): ClaudeSessionLaunchInput => ({
   externalSessionId,
@@ -91,7 +95,7 @@ export const freshClaudeSessionLaunch = (
 });
 
 export const resumedClaudeSessionLaunch = (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   externalSessionId: string,
 ): ClaudeSessionLaunchInput => ({
   externalSessionId,
@@ -110,7 +114,7 @@ export const resumedClaudeSessionLaunch = (
  * The working directory, role, model, system prompt, and session identity stay unchanged.
  */
 export const continuedClaudeSessionLaunch = (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   externalSessionId: string,
 ): ClaudeSessionLaunchInput => ({
   externalSessionId,
@@ -121,7 +125,7 @@ export const continuedClaudeSessionLaunch = (
 });
 
 export const forkedClaudeSessionLaunch = (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   externalSessionId: string,
   parentExternalSessionId: string,
 ): ClaudeSessionLaunchInput => ({
@@ -132,7 +136,7 @@ export const forkedClaudeSessionLaunch = (
 });
 
 export const forkedClaudeReplySessionLaunch = (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   externalSessionId: string,
   forkSourceWorkingDirectory: string,
 ): ClaudeSessionLaunchInput => ({
@@ -143,7 +147,7 @@ export const forkedClaudeReplySessionLaunch = (
 });
 
 export const requireClaudeOpenDucktorMcpForScope = async (
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
   query: Pick<Query, "mcpServerStatus">,
   input: { externalSessionId: string; runtimeId: string },
 ): Promise<void> => {
@@ -155,28 +159,61 @@ export const requireClaudeOpenDucktorMcpForScope = async (
     INIT_TIMEOUT_MS,
     `Timed out while checking the OpenDucktor MCP server for Claude session '${input.externalSessionId}'.`,
   );
-  const status = statuses.find((entry) => entry.name === "openducktor");
-  if (status?.status === "connected") {
-    return;
+  const serverNames = isWorkflowDesignerSessionScope(scope)
+    ? ["openducktor", ODT_WORKFLOWS_MCP_SERVER_NAME]
+    : ["openducktor"];
+  for (const serverName of serverNames) {
+    const status = statuses.find((entry) => entry.name === serverName);
+    if (status?.status === "connected") continue;
+    const statusDescription = status
+      ? `${status.status}${status.error ? ` (${status.error})` : ""}`
+      : "missing";
+    throw new HostOperationError({
+      operation: "claudeRuntime.requireOpenDucktorMcp",
+      message: `OpenDucktor MCP server '${serverName}' is not connected for repository Claude session '${input.externalSessionId}': ${statusDescription}.`,
+      details: {
+        externalSessionId: input.externalSessionId,
+        runtimeId: input.runtimeId,
+        mcpServer: serverName,
+        status: status?.status ?? "missing",
+      },
+    });
   }
-  const statusDescription = status
-    ? `${status.status}${status.error ? ` (${status.error})` : ""}`
-    : "missing";
-  throw new HostOperationError({
-    operation: "claudeRuntime.requireOpenDucktorMcp",
-    message: `OpenDucktor MCP server is not connected for repository Claude session '${input.externalSessionId}': ${statusDescription}.`,
-    details: {
-      externalSessionId: input.externalSessionId,
-      runtimeId: input.runtimeId,
-      mcpServer: "openducktor",
-      status: status?.status ?? "missing",
-    },
-  });
+};
+
+/**
+ * Makes Claude ask before each `openducktor_workflows` call that the session mode would approve.
+ * Claude applies this server override only in `bypassPermissions` and `auto` modes, so the
+ * `permissions.ask` rules of the session prompt there too. `dontAsk` mode and
+ * `permissions.denyInsteadOfPrompting` still deny the call.
+ */
+export const requireClaudeWorkflowsApprovalPrompts = async (
+  query: Pick<Query, "setMcpPermissionModeOverride">,
+  input: { externalSessionId: string; runtimeId: string },
+): Promise<void> => {
+  try {
+    await withTimeout(
+      query.setMcpPermissionModeOverride(ODT_WORKFLOWS_MCP_SERVER_NAME, "default"),
+      INIT_TIMEOUT_MS,
+      "Claude Code did not answer the MCP permission mode request.",
+    );
+  } catch (cause) {
+    throw new HostOperationError({
+      operation: "claudeRuntime.requireWorkflowsApproval",
+      message: `Claude Code cannot make Workflow designer session '${input.externalSessionId}' ask before it publishes or deletes workflows or changes shared roles: ${errorMessage(cause)}. Run \`claude update\`, then open the session again.`,
+      cause,
+      details: {
+        externalSessionId: input.externalSessionId,
+        runtimeId: input.runtimeId,
+        mcpServer: ODT_WORKFLOWS_MCP_SERVER_NAME,
+      },
+    });
+  }
 };
 
 const sessionPresentation = (
   action: "Continued" | "Forked" | "Resumed" | "Started",
-  scope: AgentSessionScope,
+  scope: RuntimeSessionScope,
 ) =>
   withAgentSessionTitle(
     {

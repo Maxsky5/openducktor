@@ -1,10 +1,14 @@
-import { CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  CODEX_RUNTIME_DESCRIPTOR,
+  isWorkflowDesignerSessionScope,
+} from "@openducktor/contracts";
 import type {
   AgentModelSelection,
-  AgentSessionAssociation,
+  RuntimeSessionAssociation,
   AgentSessionSummary,
   ForkAgentSessionInput,
-  PolicyBoundSessionRef,
+  RuntimePolicyBoundSessionRef,
   ResumeAgentSessionInput,
   StartAgentSessionInput,
 } from "@openducktor/core";
@@ -22,6 +26,10 @@ import {
 } from "./codex-app-server-threads";
 import { codexSessionRef } from "./codex-session-ref";
 import { requireCodexRuntimePolicy } from "./codex-session-policy";
+import {
+  codexAssociationPreservesNativeSettings,
+  codexSessionRuntimePolicy,
+} from "./codex-session-scope-policy";
 import { CODEX_MODEL_PROVIDER_ID, CODEX_STANDARD_SERVICE_TIER } from "./model-catalog";
 import type {
   CodexSessionState,
@@ -34,9 +42,9 @@ type SessionInput =
   | StartAgentSessionInput
   | ResumeAgentSessionInput
   | ForkAgentSessionInput
-  | PolicyBoundSessionRef;
+  | RuntimePolicyBoundSessionRef;
 
-const inputAssociation = (input: SessionInput): AgentSessionAssociation =>
+const inputAssociation = (input: SessionInput): RuntimeSessionAssociation =>
   input.sessionScope ?? { kind: "unbound" };
 
 const buildSessionState = (
@@ -53,7 +61,7 @@ const buildSessionState = (
     repoPath: input.repoPath,
     threadId: summary.externalSessionId,
     workingDirectory: input.workingDirectory,
-    runtimePolicy: input.runtimePolicy,
+    runtimePolicy: codexSessionRuntimePolicy(summary.sessionAssociation, input.runtimePolicy),
   };
 
   if (model) {
@@ -86,7 +94,7 @@ export const assertCodexSessionRef = (
 
 export const assertRuntimeContextCompatibleWithSession = (
   session: CodexSessionState,
-  input: PolicyBoundSessionRef,
+  input: RuntimePolicyBoundSessionRef,
   action = "apply runtime context",
   toConflictError?: (message: string) => Error,
 ): void => {
@@ -102,11 +110,16 @@ export const assertRuntimeContextCompatibleWithSession = (
 
 const applyRuntimeContextToSession = (
   session: CodexSessionState,
-  input: PolicyBoundSessionRef,
+  input: RuntimePolicyBoundSessionRef,
   action = "apply runtime context",
 ): void => {
   assertRuntimeContextCompatibleWithSession(session, input, action);
-  const sessionScope = input.sessionScope;
+  const registered = session.summary.sessionAssociation;
+  const sessionScope =
+    // Only the host grants a built-in role, so a later scope without it never removes it.
+    input.sessionScope?.kind === "repository" && isWorkflowDesignerSessionScope(registered)
+      ? { ...input.sessionScope, builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }
+      : input.sessionScope;
   if (sessionScope) {
     requireCodexRuntimePolicy(input.runtimePolicy, action);
     // A summary title comes from the runtime or from a successful title update.
@@ -115,9 +128,13 @@ const applyRuntimeContextToSession = (
       ...session.summary,
       sessionAssociation: sessionScope,
     };
-    if (sessionScope.kind === "workflow") session.preserveNativeSettings = false;
+    if (!codexAssociationPreservesNativeSettings(sessionScope))
+      session.preserveNativeSettings = false;
   }
-  session.runtimePolicy = input.runtimePolicy;
+  session.runtimePolicy = codexSessionRuntimePolicy(
+    session.summary.sessionAssociation,
+    input.runtimePolicy,
+  );
   if (input.systemPrompt !== undefined) {
     session.systemPrompt = input.systemPrompt;
   }
@@ -130,7 +147,7 @@ type ResolveCodexPolicyBoundSessionInput = {
   actions: { context: string; lookup: string };
   bindSession: () => Promise<CodexSessionState>;
   getSession: (externalSessionId: string) => CodexSessionState | undefined;
-  input: PolicyBoundSessionRef;
+  input: RuntimePolicyBoundSessionRef;
 };
 
 export function resolveCodexPolicyBoundSession(
@@ -213,7 +230,7 @@ export const sessionStateFromThreadFork = (
 };
 
 export const sessionStateFromExistingThread = (
-  input: PolicyBoundSessionRef,
+  input: RuntimePolicyBoundSessionRef,
   runtimeId: string,
   model: AgentModelSelection | undefined,
   response: CodexThreadResumeResult,
@@ -265,7 +282,7 @@ export const preserveRuntimeContextForExistingThread = (
 };
 
 const sessionStateFromThreadResumeResponse = (
-  input: ResumeAgentSessionInput | PolicyBoundSessionRef,
+  input: ResumeAgentSessionInput | RuntimePolicyBoundSessionRef,
   runtimeId: string,
   model: AgentModelSelection | undefined,
   response: CodexThreadResumeResult,

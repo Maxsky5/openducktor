@@ -15,7 +15,7 @@ import {
   agentJsonSchemaInstructions,
   isManualSessionCompactionSlashCommand,
   readAgentJsonAnswer,
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AgentSessionControlUpdateTitleInput,
   type AgentJsonGenerationInput,
   type AgentTextGenerationInput,
@@ -93,7 +93,7 @@ import type {
 
 export type OpenCodeSessionBinding = {
   ref: SessionRef;
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   detail: SessionInfo;
   prepared: boolean;
 };
@@ -102,13 +102,13 @@ export type OpenCodeControlHooks = {
   ensureMcp: (ref: {
     repoPath: string;
     workingDirectory: string;
-    sessionScope?: AgentSessionScope | undefined;
+    sessionScope?: RuntimeSessionScope | undefined;
   }) => Promise<void>;
   /** Installs the bridge again after OpenCode shut down the services of its directory. */
   restoreMcp: (ref: {
     repoPath: string;
     workingDirectory: string;
-    sessionScope?: AgentSessionScope | undefined;
+    sessionScope?: RuntimeSessionScope | undefined;
   }) => Promise<void>;
   /** Waits until the location of `generate.*` has loaded `model`. */
   awaitGenerationModel: (
@@ -165,7 +165,7 @@ export class OpencodeSdkAdapter {
   /** Writes the instructions of a root conversation before new work. A subagent has its own. */
   private async putRootInstructions(
     input: OperationIdentity & {
-      sessionScope: AgentSessionScope;
+      sessionScope: RuntimeSessionScope;
       systemPrompt?: string | undefined;
     },
     binding: OpenCodeSessionBinding,
@@ -271,7 +271,7 @@ export class OpencodeSdkAdapter {
 
   admit(
     ref: SessionRef,
-    scope: AgentSessionScope,
+    scope: RuntimeSessionScope,
     detail: SessionInfo,
     prepared = false,
   ): OpenCodeSessionBinding {

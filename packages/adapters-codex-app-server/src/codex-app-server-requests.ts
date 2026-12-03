@@ -5,6 +5,7 @@ import {
   type CodexAppServerRequestId,
   codexAppServerMcpServerElicitationRequestParamsSchema,
   isCodexAppServerCommandRequestMethod,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
   isCodexAppServerFileMutationRequestMethod,
   isCodexAppServerPermissionRequestMethod,
   type RuntimeApprovalReplyOutcome,
@@ -352,7 +353,11 @@ export const toMcpElicitationApprovalRequest = (
       title: toolTitle,
     },
     mutation: "unknown",
-    supportedReplyOutcomes: mcpToolApprovalSupportedReplyOutcomes(meta),
+    // A Workflow designer approval holds for one call only.
+    supportedReplyOutcomes:
+      params.serverName === ODT_WORKFLOWS_MCP_SERVER_NAME
+        ? ["approve_once", "reject"]
+        : mcpToolApprovalSupportedReplyOutcomes(meta),
     metadata: {
       serverName: params.serverName,
     },

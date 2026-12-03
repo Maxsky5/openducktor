@@ -31,7 +31,8 @@ export const prepareFixture = (
 ): Fixture => {
   const channel = eventChannel();
   const requests: NativeRequest[] = [];
-  const installed = new Set<string>();
+  /** The installed MCP servers of each directory. */
+  const installed = new Map<string, string[]>();
   const detail: SessionInfo = session();
   const handleRequest = (request: NativeRequest): Response | Promise<Response> => {
     requests.push(request);
@@ -45,12 +46,14 @@ export const prepareFixture = (
     if (url.pathname === "/api/mcp")
       return Response.json({
         location: { directory },
-        data: installed.has(directory)
-          ? [{ name: "openducktor", status: { status: "connected" } }]
-          : [],
+        data: (installed.get(directory) ?? []).map((name) => ({
+          name,
+          status: { status: "connected" },
+        })),
       });
-    if (url.pathname === "/api/experimental/mcp/openducktor") {
-      installed.add(directory);
+    const added = /^\/api\/experimental\/mcp\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (added) {
+      installed.set(directory, [...(installed.get(directory) ?? []), added]);
       return noContent();
     }
     if (

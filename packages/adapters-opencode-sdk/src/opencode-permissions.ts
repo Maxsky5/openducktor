@@ -2,9 +2,13 @@ import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { type OpenCodeClient, type PermissionRule, type SessionInfo } from "@opencode/client";
 import {
-  type AgentSessionScope,
+  type RuntimeSessionScope,
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  isWorkflowDesignerSessionScope,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
   type OpenCodeCreationSettings,
   OPENCODE_RUNTIME_DESCRIPTOR,
+  parseOdtRuntimeToolId,
 } from "@openducktor/contracts";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import { z } from "zod";
@@ -98,6 +102,21 @@ const readOwnership = (detail: SessionInfo, identity: OperationIdentity): Owners
   return parsed.data;
 };
 
+/**
+ * The policy that owns a span of session rules. Workflow designer rules have their own context, so
+ * a reattachment replaces only the spans of the same policy.
+ */
+const ownershipContext = (scope: RuntimeSessionScope): string => {
+  if (scope.kind === "workflow") return scope.role;
+  if (isWorkflowDesignerSessionScope(scope)) return BUILTIN_WORKFLOW_DESIGNER_ROLE_ID;
+  return "repository";
+};
+
+/** A rule that controls an OpenDucktor tool, so only OpenDucktor can own it. */
+const controlsOdtTool = (rule: PermissionRule): boolean =>
+  rule.action.includes("odt_") ||
+  parseOdtRuntimeToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, rule.action) !== null;
+
 export const forkNativePermissions = (
   detail: SessionInfo,
   identity: OperationIdentity,
@@ -107,7 +126,7 @@ export const forkNativePermissions = (
   if (
     ownership?.legacyAmbiguous ||
     ownership?.inheritancePending ||
-    (!ownership && native.some((rule) => rule.action.includes("odt_")))
+    (!ownership && native.some(controlsOdtTool))
   )
     throw ownershipFailure(identity, "Cannot prove which source permissions OpenDucktor owns.");
   const remaining = ownership
@@ -118,7 +137,7 @@ export const forkNativePermissions = (
           ),
       )
     : native;
-  if (remaining.some((rule) => rule.action.includes("odt_")))
+  if (remaining.some(controlsOdtTool))
     throw ownershipFailure(
       identity,
       "Workflow controls outside the ownership marker have an unknown origin.",
@@ -183,7 +202,7 @@ export const compileCreationSettings = async (
 export const installOpenCodePolicy = async (input: {
   client: OpenCodeClient;
   detail: SessionInfo;
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   /** The root session whose role policy the session uses. */
   policySessionId: string;
   repoPath: string;
@@ -204,7 +223,7 @@ export const installOpenCodePolicy = async (input: {
   let ownership: Ownership;
   if (creationSettings) {
     ownership = { version: 1, legacyAmbiguous: false, spans: [] };
-    const context = scope.kind === "workflow" ? scope.role : "repository";
+    const context = ownershipContext(scope);
     for (const [layer, rules] of [
       ["defaults", creationSettings.defaults],
       ["role", creationSettings.role],
@@ -226,10 +245,10 @@ export const installOpenCodePolicy = async (input: {
       ? parsed.data
       : {
           version: 1,
-          legacyAmbiguous: permissions.some((rule) => rule.action.includes("odt_")),
+          legacyAmbiguous: permissions.some(controlsOdtTool),
           spans: [],
         };
-    const context = scope.kind === "workflow" ? scope.role : "repository";
+    const context = ownershipContext(scope);
     // Replace only matching app-owned controls. Keep native rules, saved creation rules,
     // and unproven V1 markers, which still prevent an unsafe fork.
     const replaced = ownership.spans.filter(
@@ -276,7 +295,7 @@ export const putOpenCodeInstructions = async (input: {
   client: OpenCodeClient;
   identity: OperationIdentity;
   sessionID: string;
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   systemPrompt: string | undefined;
 }): Promise<void> => {
   const { client, identity, sessionID, scope, systemPrompt } = input;

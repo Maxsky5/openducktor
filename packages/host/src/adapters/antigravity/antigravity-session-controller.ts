@@ -4,17 +4,18 @@ import {
   methods,
   type SessionInfo,
 } from "@agentclientprotocol/sdk/unstable";
-import type {
-  AgentSessionLiveRef,
-  AgentSessionScope,
-  AgentSessionTranscriptEvent,
-  AntigravityMode,
+import {
+  type AgentSessionLiveRef,
+  type RuntimeSessionScope,
+  type AgentSessionTranscriptEvent,
+  type AntigravityMode,
+  isWorkflowDesignerSessionScope,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
 import type {
   AgentModelSelection,
   AgentSessionHistoryMessage,
   AgentSessionSummary,
-  ManagedMcpServer,
   WorkflowRolePolicyResolver,
 } from "@openducktor/core";
 import {
@@ -22,6 +23,10 @@ import {
   historyTail,
   withSystemPromptHistoryMessage,
 } from "../agent-sessions/system-prompt-history-message";
+import type {
+  WorkflowsMcpReadiness,
+  WorkflowsMcpReadinessWatch,
+} from "../../application/mcp/workflows/workflows-mcp-readiness";
 import type { AntigravityAgentConnection } from "./antigravity-agent-connection";
 import type { AntigravityLivePublisher } from "./antigravity-live-change";
 import {
@@ -30,7 +35,8 @@ import {
 } from "./antigravity-live-session";
 import { antigravitySystemPromptMeta } from "./antigravity-native-contract";
 import {
-  antigravityManagedMcpServer,
+  type AntigravityMcpServerConfig,
+  antigravityManagedMcpServers,
   replayAntigravitySession,
 } from "./antigravity-native-sessions";
 import { readAntigravityUserBlocks, toAntigravityUserMessage } from "./antigravity-prompt";
@@ -41,33 +47,43 @@ import { AntigravityTranscript } from "./antigravity-transcript";
 /** Stop waits this long for the runtime to end the turn. */
 const STOP_DEADLINE_MS = 10_000;
 
+/**
+ * A Workflow designer session waits this long for the connected call of its
+ * `openducktor_workflows` server after `session/new` or `session/load` returns. It is the MCP
+ * connect limit of the OpenCode bridge. It covers the process start, the 10 s bridge request limit
+ * of the ready call, and the MCP initialization.
+ */
+const WORKFLOWS_READY_DEADLINE_MS = 30_000;
+
 export type AntigravitySessionControllerOptions = {
   readonly connection: AntigravityAgentConnection;
   readonly sessions: AntigravitySessionRegistry;
   readonly attachmentStageDirectory: string;
   readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   readonly publish: AntigravityLivePublisher;
+  /** ACP reports no MCP server status, so a designer session waits for the connected call. */
+  readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
   readonly stopDeadlineMs?: number;
 };
 
 export type AntigravityStartInput = {
   readonly repoPath: string;
   readonly workingDirectory: string;
-  readonly sessionScope: AgentSessionScope;
+  readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt: string;
   readonly model?: AgentModelSelection | undefined;
-  readonly managedMcpServer: ManagedMcpServer;
+  readonly managedMcpServer: AntigravityMcpServerConfig;
   /** The session mode that the runtime setting gives the session scope. */
   readonly mode: AntigravityMode;
 };
 
 export type AntigravityReattachInput = AgentSessionLiveRef & {
-  readonly sessionScope: AgentSessionScope;
+  readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt?: string | undefined;
   readonly model?: AgentModelSelection | undefined;
   /** The listed entry. Antigravity does not list a session that got no message. */
   readonly nativeSession: SessionInfo | null;
-  readonly managedMcpServer: ManagedMcpServer;
+  readonly managedMcpServer: AntigravityMcpServerConfig;
   /** The session mode that the runtime setting gives the session scope. */
   readonly mode: AntigravityMode;
 };
@@ -101,7 +117,7 @@ export class AntigravitySessionController {
     );
   }
 
-  private isReadOnly(sessionScope: AgentSessionScope, externalSessionId: string): boolean {
+  private isReadOnly(sessionScope: RuntimeSessionScope, externalSessionId: string): boolean {
     return (
       sessionScope.kind === "workflow" &&
       this.options.resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).readOnly
@@ -134,15 +150,47 @@ export class AntigravitySessionController {
     callerBindingId: string,
     externalSessionId: string | null,
   ) {
-    return [
-      antigravityManagedMcpServer(
-        input.managedMcpServer,
-        input.sessionScope,
-        this.options.resolveWorkflowRolePolicy,
-        callerBindingId,
-        externalSessionId,
-      ),
-    ];
+    return antigravityManagedMcpServers(
+      input.managedMcpServer,
+      input.sessionScope,
+      this.options.resolveWorkflowRolePolicy,
+      callerBindingId,
+      externalSessionId,
+    );
+  }
+
+  /**
+   * Runs one session activation with a new caller binding. A Workflow designer activation watches
+   * its `openducktor_workflows` server before the request that gives the binding to Antigravity,
+   * so an early connected call counts. The watch ends with the activation.
+   */
+  private async activate<Result>(
+    sessionScope: RuntimeSessionScope,
+    run: (
+      callerBindingId: string,
+      workflowsServer: WorkflowsMcpReadinessWatch | undefined,
+    ) => Promise<Result>,
+  ): Promise<Result> {
+    const callerBindingId = randomUUID();
+    const workflowsServer = isWorkflowDesignerSessionScope(sessionScope)
+      ? this.options.workflowsReadiness.watch(callerBindingId)
+      : undefined;
+    try {
+      return await run(callerBindingId, workflowsServer);
+    } finally {
+      workflowsServer?.release();
+    }
+  }
+
+  /** Fails the setup when the `openducktor_workflows` server does not report ready in time. */
+  private async requireWorkflowsServer(
+    watch: WorkflowsMcpReadinessWatch | undefined,
+  ): Promise<void> {
+    if (!watch) return;
+    if (await watch.wait(WORKFLOWS_READY_DEADLINE_MS)) return;
+    throw new Error(
+      `The ${ODT_WORKFLOWS_MCP_SERVER_NAME} MCP server of this Workflow designer session did not start within ${WORKFLOWS_READY_DEADLINE_MS / 1000} seconds. Check the MCP bridge state in Diagnostics, and check that the @openducktor/mcp command runs. Then try again.`,
+    );
   }
 
   /**
@@ -172,44 +220,48 @@ export class AntigravitySessionController {
     return session.summary();
   }
 
-  async startSession(input: AntigravityStartInput): Promise<AgentSessionSummary> {
-    const agent = this.connection.agent();
-    const callerBindingId = randomUUID();
-    const { result: response, earlyUpdates } = await this.sessions.openNativeSession(
-      () =>
-        this.connection.request(() =>
-          agent.request(methods.agent.session.new, {
-            cwd: input.workingDirectory,
-            mcpServers: this.mcpServers(input, callerBindingId, null),
-            _meta: antigravitySystemPromptMeta(input.systemPrompt),
-          }),
-        ),
-      (result) => result.sessionId,
-    );
-    const ref: AgentSessionLiveRef = {
-      repoPath: input.repoPath,
-      runtimeKind: "antigravity",
-      workingDirectory: input.workingDirectory,
-      externalSessionId: response.sessionId,
-    };
-    const session = this.createSession({
-      ref,
-      sessionScope: input.sessionScope,
-      systemPrompt: input.systemPrompt,
-      title:
-        input.sessionScope.kind === "repository" && input.sessionScope.title
-          ? input.sessionScope.title
-          : response.sessionId,
-      startedAt: this.connection.now(),
-      callerBindingId,
-      mode: input.mode,
-    });
-    session.open(response.configOptions);
-    for (const notification of earlyUpdates) session.applyUpdate(notification.update);
-    return this.finishSetup(session, async () => {
-      await session.applyMode(response.configOptions);
-      await session.completeSetup(input.model, {
-        admittedRoot: { ...ref, sessionScope: input.sessionScope },
+  startSession(input: AntigravityStartInput): Promise<AgentSessionSummary> {
+    return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
+      const agent = this.connection.agent();
+      const { result: response, earlyUpdates } = await this.sessions.openNativeSession(
+        () =>
+          this.connection.request(() =>
+            agent.request(methods.agent.session.new, {
+              cwd: input.workingDirectory,
+              mcpServers: this.mcpServers(input, callerBindingId, null),
+              _meta: antigravitySystemPromptMeta(input.systemPrompt),
+            }),
+          ),
+        (result) => result.sessionId,
+      );
+      const ref: AgentSessionLiveRef = {
+        repoPath: input.repoPath,
+        runtimeKind: "antigravity",
+        workingDirectory: input.workingDirectory,
+        externalSessionId: response.sessionId,
+      };
+      const session = this.createSession({
+        ref,
+        sessionScope: input.sessionScope,
+        systemPrompt: input.systemPrompt,
+        title:
+          input.sessionScope.kind === "repository" && input.sessionScope.title
+            ? input.sessionScope.title
+            : response.sessionId,
+        startedAt: this.connection.now(),
+        callerBindingId,
+        mode: input.mode,
+      });
+      session.open(response.configOptions);
+      for (const notification of earlyUpdates) session.applyUpdate(notification.update);
+      return this.finishSetup(session, async () => {
+        await Promise.all([
+          this.requireWorkflowsServer(workflowsServer),
+          session.applyMode(response.configOptions),
+        ]);
+        await session.completeSetup(input.model, {
+          admittedRoot: { ...ref, sessionScope: input.sessionScope },
+        });
       });
     });
   }
@@ -220,45 +272,49 @@ export class AntigravitySessionController {
       this.sessions.assertNotHeldElsewhere(input);
       const existing = this.sessions.get(input.externalSessionId);
       if (existing && !existing.loading) return existing.summary();
-      const entry = input.nativeSession;
-      const callerBindingId = randomUUID();
-      const loadRequest: LoadSessionRequest = {
-        sessionId: input.externalSessionId,
-        cwd: input.workingDirectory,
-        mcpServers: this.mcpServers(input, callerBindingId, input.externalSessionId),
-      };
-      const systemPrompt = input.systemPrompt ?? "";
-      if (systemPrompt.trim()) loadRequest._meta = antigravitySystemPromptMeta(systemPrompt);
-      const session = this.createSession({
-        ref: {
-          repoPath: input.repoPath,
-          runtimeKind: "antigravity",
-          workingDirectory: input.workingDirectory,
-          externalSessionId: input.externalSessionId,
-        },
-        sessionScope: input.sessionScope,
-        systemPrompt,
-        title:
-          (input.sessionScope.kind === "repository" ? input.sessionScope.title : undefined) ??
-          entry?.title ??
-          input.externalSessionId,
-        startedAt: entry?.updatedAt ?? this.connection.now(),
-        callerBindingId,
-        mode: input.mode,
-      });
-      return this.finishSetup(session, async () => {
-        const agent = this.connection.agent();
-        // The loading session is registered, so its replay goes to it and nothing waits.
-        const { result: loaded } = await this.sessions.openNativeSession(
-          () =>
-            this.connection.request(() => agent.request(methods.agent.session.load, loadRequest)),
-          () => input.externalSessionId,
-        );
-        session.open(loaded.configOptions);
-        session.finishReplay();
-        await session.applyMode(loaded.configOptions);
-        // The session stays in setup until its saved model applies, so no update publishes it.
-        await session.completeSetup(input.model, { provenance: "baseline" });
+      return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
+        const entry = input.nativeSession;
+        const loadRequest: LoadSessionRequest = {
+          sessionId: input.externalSessionId,
+          cwd: input.workingDirectory,
+          mcpServers: this.mcpServers(input, callerBindingId, input.externalSessionId),
+        };
+        const systemPrompt = input.systemPrompt ?? "";
+        if (systemPrompt.trim()) loadRequest._meta = antigravitySystemPromptMeta(systemPrompt);
+        const session = this.createSession({
+          ref: {
+            repoPath: input.repoPath,
+            runtimeKind: "antigravity",
+            workingDirectory: input.workingDirectory,
+            externalSessionId: input.externalSessionId,
+          },
+          sessionScope: input.sessionScope,
+          systemPrompt,
+          title:
+            (input.sessionScope.kind === "repository" ? input.sessionScope.title : undefined) ??
+            entry?.title ??
+            input.externalSessionId,
+          startedAt: entry?.updatedAt ?? this.connection.now(),
+          callerBindingId,
+          mode: input.mode,
+        });
+        return this.finishSetup(session, async () => {
+          const agent = this.connection.agent();
+          // The loading session is registered, so its replay goes to it and nothing waits.
+          const { result: loaded } = await this.sessions.openNativeSession(
+            () =>
+              this.connection.request(() => agent.request(methods.agent.session.load, loadRequest)),
+            () => input.externalSessionId,
+          );
+          session.open(loaded.configOptions);
+          session.finishReplay();
+          await Promise.all([
+            this.requireWorkflowsServer(workflowsServer),
+            session.applyMode(loaded.configOptions),
+          ]);
+          // The session stays in setup until its saved model applies, so no update publishes it.
+          await session.completeSetup(input.model, { provenance: "baseline" });
+        });
       });
     });
   }

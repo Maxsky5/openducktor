@@ -248,7 +248,10 @@ export type CodexAppServerClient = {
 type CodexAppServerAdapterBaseOptions = {
   /** The one Codex runtime this adapter instance controls. */
   runtime: BoundRuntimeRoute;
-  /** Resolves the managed MCP server sent with every thread start, resume, and fork. */
+  /**
+   * Resolves the managed MCP server sent with every thread start, resume, and fork. A Workflow
+   * designer thread also gets `openducktor_workflows` from it.
+   */
   resolveManagedMcpServer: ManagedMcpServerResolver;
   /** Compares native and saved directory paths without changing the saved session identity. */
   directoriesMatch: (left: string, right: string) => Promise<boolean>;

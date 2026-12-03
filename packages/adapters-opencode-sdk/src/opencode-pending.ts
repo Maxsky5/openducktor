@@ -1,6 +1,11 @@
 import type { FormInfo, OpenCodeClient, PermissionRequest } from "@opencode/client";
 import type { AgentPendingApprovalRequest, AgentPendingQuestionRequest } from "@openducktor/core";
-import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
+import {
+  agentToolDataSchema,
+  isOdtWorkflowDesignerApprovalToolName,
+  parseOdtWorkflowsToolId,
+  type RuntimeApprovalReplyOutcome,
+} from "@openducktor/contracts";
 import { classifyOpenCodeApprovalMutation } from "./opencode-approval-classifier";
 import { z } from "zod";
 
@@ -10,6 +15,12 @@ export const projectApproval = (
 ): AgentPendingApprovalRequest => {
   const command = z.string().safeParse(request.metadata?.command).data;
   const tool = z.string().safeParse(request.metadata?.tool).data;
+  const workflowsTool = parseOdtWorkflowsToolId(request.action);
+  // An approval tool of the Workflow designer asks each time. A saved project grant would settle
+  // its `ask` rule (`packages/core/src/permission.ts`), so the request offers none.
+  const savable =
+    Boolean(request.save?.length) &&
+    (workflowsTool === null || !isOdtWorkflowDesignerApprovalToolName(workflowsTool));
   const approval: AgentPendingApprovalRequest = {
     requestId: request.id,
     requestType: "permission_grant",
@@ -23,7 +34,7 @@ export const projectApproval = (
       command,
       toolName: tool,
     }),
-    supportedReplyOutcomes: request.save?.length
+    supportedReplyOutcomes: savable
       ? ["approve_once", "approve_always", "reject"]
       : ["approve_once", "reject"],
   };
@@ -32,7 +43,12 @@ export const projectApproval = (
   approval.rejectGroupId = `${request.sessionID}:${request.source?.messageID ?? "no-step"}`;
   if (command) approval.command = { command };
   if (tool) approval.tool = { name: tool };
-  if (request.save?.length)
+  // OpenCode sends the arguments of an MCP tool as `metadata.input` (`packages/core/src/tool/mcp.ts`).
+  if (workflowsTool) {
+    const input = agentToolDataSchema.safeParse(request.metadata?.input).data;
+    approval.tool = input ? { name: request.action, input } : { name: request.action };
+  }
+  if (savable && request.save)
     approval.persistentGrant = {
       scope: "project",
       projectDirectory,

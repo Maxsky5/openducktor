@@ -1,7 +1,7 @@
 import type {
   AgentSessionControlSendInput,
   AgentSessionControlForkInput,
-  AgentSessionScope,
+  RuntimeSessionScope,
 } from "@openducktor/contracts";
 import type { AgentRuntimePolicyBinding } from "@openducktor/core";
 import { toAgentUserMessagePart } from "./agent-user-message-part";
@@ -17,7 +17,7 @@ export const toCodexForkRequest = ({
   ...requiredInput
 }: AgentSessionControlForkInput &
   Extract<AgentRuntimePolicyBinding, { runtimeKind: "codex" }> & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
   }): Parameters<CodexSessionController["forkSession"]>[0] => {
   const request: Parameters<CodexSessionController["forkSession"]>[0] = requiredInput;
   if (model !== undefined) request.model = model;
@@ -36,7 +36,7 @@ export const toCodexSendRequest = ({
   ...requiredInput
 }: AgentSessionControlSendInput &
   Extract<AgentRuntimePolicyBinding, { runtimeKind: "codex" }> & {
-    sessionScope: AgentSessionScope;
+    sessionScope: RuntimeSessionScope;
   }): CodexSendRequest => {
   const request: CodexSendRequest = {
     ...requiredInput,

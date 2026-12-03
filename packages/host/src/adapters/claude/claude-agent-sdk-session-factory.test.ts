@@ -1,6 +1,10 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as realClaudeSdk from "@anthropic-ai/claude-agent-sdk";
+import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
@@ -100,9 +104,10 @@ describe("createClaudeAgentSdkSession", () => {
       ).rejects.toMatchObject({
         operation: "claudeRuntime.requireOpenDucktorMcp",
         message:
-          "OpenDucktor MCP server is not connected for repository Claude session 'session-repository': failed (bridge unavailable).",
+          "OpenDucktor MCP server 'openducktor' is not connected for repository Claude session 'session-repository': failed (bridge unavailable).",
       });
       expect(sessionStore.get("session-repository")).toBeUndefined();
+      expect(fakeQuery.setMcpPermissionModeOverride).not.toHaveBeenCalled();
     } finally {
       streamFinished.resolve();
       querySpy.mockRestore();
@@ -1180,4 +1185,151 @@ describe("createClaudeAgentSdkSession", () => {
       }
     },
   );
+});
+
+describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
+  const startDesignerSession = async (query: Partial<realClaudeSdk.Query>) => {
+    const streamFinished = Promise.withResolvers<void>();
+    const fakeQuery = createClaudeQueryFixture({
+      close: () => streamFinished.resolve(),
+      return: async () => {
+        streamFinished.resolve();
+        return { done: true, value: undefined } as const;
+      },
+      async *[Symbol.asyncIterator]() {
+        await streamFinished.promise;
+        yield* [];
+      },
+      ...query,
+    });
+    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
+    const sessionStore = createClaudeAgentSdkSessionStore();
+    const onWorkAccepted = mock(() => {});
+    try {
+      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
+      const started = createClaudeAgentSdkSession({
+        emit: () => {},
+        input: {
+          repoPath: process.cwd(),
+          runtimeKind: "claude",
+          workingDirectory: process.cwd(),
+          runtimePolicy: { kind: "claude" },
+          sessionScope: {
+            kind: "repository",
+            workspaceId: "workspace-1",
+            builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+          },
+          systemPrompt: "Design OpenDucktor workflows",
+          onWorkAccepted,
+        },
+        initialTodos: [],
+        now: () => "2026-12-02T10:00:00.000Z",
+        randomId: () => "id",
+        resolvedDependencies: {
+          claudeExecutablePath: process.execPath,
+          mcpBridgeConnection: {
+            workspaceId: "workspace-1",
+            hostUrl: "http://127.0.0.1:1",
+            hostToken: "bridge-secret-value",
+          },
+          mcpCommand: [process.execPath],
+        },
+        runtimeId: "runtime-1",
+        serviceInput: {
+          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+          claudeExecutablePath: process.execPath,
+          launchPolicy: { resolve: () => Effect.succeed({}) },
+          onBackgroundFailure: () => Effect.void,
+          resolveMcpBridgeConnection: () => Effect.die("unused"),
+          runtimeDistribution: createArtifactRuntimeDistribution({
+            mcpLauncher: { kind: "executable", executablePath: process.execPath },
+          }),
+          sessionStore,
+          toolDiscovery: createToolDiscovery(),
+        },
+        sessionInput: {
+          externalSessionId: "designer-session",
+          options: { sessionId: "designer-session" },
+          startedMessage: "Started repository session",
+        },
+        sessionStore,
+      });
+      const [result] = await Promise.allSettled([started]);
+      return { onWorkAccepted, result, sessionStore };
+    } finally {
+      streamFinished.resolve();
+      querySpy.mockRestore();
+    }
+  };
+  const connected = [
+    { name: "openducktor", status: "connected" },
+    { name: ODT_WORKFLOWS_MCP_SERVER_NAME, status: "connected" },
+  ] as const;
+
+  test("makes Claude ask for workflows tools before startup admits work", async () => {
+    const setMcpPermissionModeOverride = mock(
+      async (_serverName: string, _mode: "default" | "auto" | null) => ({}),
+    );
+    const started = await startDesignerSession({
+      setMcpPermissionModeOverride,
+      mcpServerStatus: async () => connected.map((status) => ({ ...status })),
+    });
+
+    expect(started.result).toMatchObject({
+      status: "fulfilled",
+      value: { externalSessionId: "designer-session" },
+    });
+    expect(setMcpPermissionModeOverride).toHaveBeenCalledTimes(1);
+    expect(setMcpPermissionModeOverride).toHaveBeenCalledWith(
+      ODT_WORKFLOWS_MCP_SERVER_NAME,
+      "default",
+    );
+    expect(started.onWorkAccepted).toHaveBeenCalledTimes(1);
+    started.sessionStore.get("designer-session")?.abortController.abort();
+  });
+
+  test("fails startup and settles the session when Claude Code cannot require approval", async () => {
+    const started = await startDesignerSession({
+      setMcpPermissionModeOverride: async () => {
+        throw new Error("Unsupported control request subtype: set_mcp_permission_mode_override");
+      },
+      mcpServerStatus: async () => connected.map((status) => ({ ...status })),
+    });
+
+    expect(started.result).toMatchObject({
+      status: "rejected",
+      reason: {
+        operation: "claudeRuntime.requireWorkflowsApproval",
+        message: expect.stringContaining(
+          "Unsupported control request subtype: set_mcp_permission_mode_override. Run `claude update`, then open the session again.",
+        ),
+      },
+    });
+    expect(started.onWorkAccepted).not.toHaveBeenCalled();
+    expect(started.sessionStore.get("designer-session")).toBeUndefined();
+  });
+
+  test("fails startup when the workflows server is not connected", async () => {
+    const started = await startDesignerSession({
+      setMcpPermissionModeOverride: async () => ({}),
+      mcpServerStatus: async () => [
+        { name: "openducktor", status: "connected" },
+        {
+          name: ODT_WORKFLOWS_MCP_SERVER_NAME,
+          status: "failed",
+          error: "workflows bridge unavailable",
+        },
+      ],
+    });
+
+    expect(started.result).toMatchObject({
+      status: "rejected",
+      reason: {
+        operation: "claudeRuntime.requireOpenDucktorMcp",
+        message: `OpenDucktor MCP server '${ODT_WORKFLOWS_MCP_SERVER_NAME}' is not connected for repository Claude session 'designer-session': failed (workflows bridge unavailable).`,
+        details: { mcpServer: ODT_WORKFLOWS_MCP_SERVER_NAME, status: "failed" },
+      },
+    });
+    expect(started.sessionStore.get("designer-session")).toBeUndefined();
+  });
 });

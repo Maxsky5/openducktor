@@ -7,7 +7,14 @@ import {
   type Options,
   resolveSettings,
 } from "@anthropic-ai/claude-agent-sdk";
-import { type ClaudePolicyFields, CLAUDE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  type ClaudePolicyFields,
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  isWorkflowDesignerSessionScope,
+  ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  toClaudeOdtToolId,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { sanitizeChildProcessEnvironment } from "../../infrastructure/process/process-environment";
@@ -30,7 +37,7 @@ import type {
   ClaudeSessionInput,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
-import type { WorkflowRolePolicy } from "@openducktor/core";
+import { toWorkflowsMcpEnvironment, type WorkflowRolePolicy } from "@openducktor/core";
 import { claudeWorkflowScope } from "./claude-agent-sdk-utils";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
 import { getDisabledTools } from "./claude-tool-availability";
@@ -70,6 +77,12 @@ type BuildClaudeAgentSdkOptionsInput = {
 };
 
 const CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV = "ODT_HOST_TOKEN_FILE";
+
+/** Claude asks the user before each call of these tools, also when a user rule allows it. */
+const CLAUDE_WORKFLOW_DESIGNER_ASK_RULES = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES.map((tool) =>
+  toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, tool),
+);
+
 const buildClaudeOpenDucktorRuntimePrompt = (workingDirectory: string): string =>
   `OpenDucktor starts this Claude Code session with cwd set to ${workingDirectory}. Use relative paths and do not prefix Bash commands with cd ${workingDirectory}; only change directories when that is the actual task.`;
 
@@ -131,6 +144,7 @@ export const buildClaudeAgentSdkOptions = async ({
           ...workflowScope,
           externalSessionId: session.externalSessionId,
         });
+  const workflowDesigner = isWorkflowDesignerSessionScope(input.sessionScope);
   session.disabledTools = getDisabledTools(claudePolicy?.toolAvailability);
   const [mcpServers, resolvedSettings] = await Promise.all([
     buildClaudeMcpServers({
@@ -138,6 +152,7 @@ export const buildClaudeAgentSdkOptions = async ({
       serviceInput,
       session,
       rolePolicy,
+      workflowDesigner,
     }),
     resolveSettings({ cwd: input.workingDirectory }),
   ]);
@@ -193,6 +208,9 @@ export const buildClaudeAgentSdkOptions = async ({
       type: "preset",
       preset: "claude_code",
       append: systemPrompt,
+      // Claude renders the current built-in instructions for each request. It does not reuse the
+      // prompt that it recorded on the first request.
+      ...(workflowDesigner && { snapshot: false }),
     },
     canUseTool: createClaudeCanUseTool({ session, rolePolicy, now, randomId, emit }),
     onUserDialog: createClaudeUserDialogHandler({
@@ -210,13 +228,15 @@ export const buildClaudeAgentSdkOptions = async ({
     // that has no `command_lifecycle` frames, and it marks a steered message read.
     extraArgs: { "replay-user-messages": null },
   };
+  // A Workflow designer session renders its prompt fresh, so it always sends the current one.
   if (
-    preserveNativeSettings ||
-    (sessionOptions.resume &&
-      !sessionOptions.forkSession &&
-      !("parentExternalSessionId" in input) &&
-      input.sessionScope?.kind === "repository" &&
-      !("systemPrompt" in input && input.systemPrompt))
+    !workflowDesigner &&
+    (preserveNativeSettings ||
+      (sessionOptions.resume &&
+        !sessionOptions.forkSession &&
+        !("parentExternalSessionId" in input) &&
+        input.sessionScope?.kind === "repository" &&
+        !("systemPrompt" in input && input.systemPrompt)))
   ) {
     delete options.systemPrompt;
   }
@@ -244,6 +264,11 @@ export const buildClaudeAgentSdkOptions = async ({
       const rules = overlay.permissions[action];
       if (rules !== undefined) permissions[action] = rules;
     }
+    settings.permissions = permissions;
+  }
+  if (workflowDesigner) {
+    const permissions = settings.permissions ?? {};
+    permissions.ask = [...(permissions.ask ?? []), ...CLAUDE_WORKFLOW_DESIGNER_ASK_RULES];
     settings.permissions = permissions;
   }
   if (model) settings.fastMode = toClaudeFastMode(model);
@@ -282,6 +307,9 @@ export const buildClaudeAgentSdkOptions = async ({
 
 const applyClaudeCodeExecutablePath = (options: Options, executablePath: string): void => {
   options.pathToClaudeCodeExecutable = executablePath;
+  // The installed Claude Code can be older than the SDK's bundled one and then cannot read MCP
+  // servers from the initialize request. The server environments hold no host token.
+  options.mcpServersDelivery = "argv";
 };
 
 const buildClaudeMcpServers = async ({
@@ -289,11 +317,13 @@ const buildClaudeMcpServers = async ({
   serviceInput,
   session,
   rolePolicy,
+  workflowDesigner,
 }: {
   resolvedDependencies: ClaudeAgentSdkOptionsDependencies;
   serviceInput: CreateClaudeAgentSdkServiceInput;
   session: ClaudeSessionContext;
   rolePolicy: WorkflowRolePolicy | null;
+  workflowDesigner: boolean;
 }): Promise<Record<string, McpServerConfig>> => {
   const [command, ...args] = resolvedDependencies.mcpCommand;
   if (!command) {
@@ -319,18 +349,26 @@ const buildClaudeMcpServers = async ({
     externalSessionId: session.externalSessionId,
     signal: session.abortController.signal,
   });
+  // New, resumed, and forked sessions all know their ID before the query starts.
+  const sessionEnvironment = {
+    [OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV]: session.externalSessionId,
+    [CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV]: hostTokenFile,
+  };
+  const openducktor = {
+    type: "stdio",
+    command,
+    args,
+    env: { ...publicBridgeEnvironment, ...sessionEnvironment },
+    alwaysLoad: true,
+  } satisfies McpServerConfig;
+  if (!workflowDesigner) return { openducktor };
+  const { ODT_HOST_TOKEN: _, ...publicWorkflowsEnvironment } =
+    toWorkflowsMcpEnvironment(baseBridgeEnvironment);
   return {
-    openducktor: {
-      type: "stdio",
-      command,
-      args,
-      env: {
-        ...publicBridgeEnvironment,
-        // New, resumed, and forked sessions all know their ID before the query starts.
-        [OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV]: session.externalSessionId,
-        [CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV]: hostTokenFile,
-      },
-      alwaysLoad: true,
+    openducktor,
+    [ODT_WORKFLOWS_MCP_SERVER_NAME]: {
+      ...openducktor,
+      env: { ...publicWorkflowsEnvironment, ...sessionEnvironment },
     },
   };
 };

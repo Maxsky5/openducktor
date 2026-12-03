@@ -1,4 +1,5 @@
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { isWorkflowDesignerSessionScope } from "@openducktor/contracts";
 import {
   type AgentSessionSummary,
   type AgentSessionTodoItem,
@@ -20,6 +21,7 @@ import { toSessionError } from "./claude-agent-sdk-session-lifecycle";
 import {
   type ClaudeSessionLaunchInput,
   requireClaudeOpenDucktorMcpForScope,
+  requireClaudeWorkflowsApprovalPrompts,
 } from "./claude-agent-sdk-session-policy";
 import { createClaudeSessionSummary } from "./claude-agent-sdk-session-shape";
 import type {
@@ -180,6 +182,12 @@ export const createClaudeAgentSdkSession = async ({
       resolvedDependencies.claudeExecutablePath,
     );
     if (compatibilityError) throw compatibilityError;
+    if (isWorkflowDesignerSessionScope(input.sessionScope)) {
+      await requireClaudeWorkflowsApprovalPrompts(sdkQuery, {
+        externalSessionId: session.externalSessionId,
+        runtimeId,
+      });
+    }
     startupValidation.resolve(true);
     if (!isContinuation) input.onWorkAccepted?.();
     await requireClaudeOpenDucktorMcpForScope(input.sessionScope, sdkQuery, {

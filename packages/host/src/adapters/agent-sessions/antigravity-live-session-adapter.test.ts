@@ -17,6 +17,7 @@ import { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-s
 import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "../antigravity/antigravity-native-contract";
 import { createFakeAntigravityAgent } from "../antigravity/antigravity-test-agent.test-support";
 import { createAntigravityLiveSessionAdapterPreparer } from "./antigravity-live-session-adapter";
+import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 
 const runtime: RuntimeInstanceSummary = {
   kind: "antigravity",
@@ -71,6 +72,7 @@ const prepareAdapter = async ({
         }),
       resolveSessionMode: () => Effect.sync(() => setting.mode),
       resolveWorkflowRolePolicy: () => ({ tools: [], readOnly: false }),
+      workflowsReadiness: createWorkflowsMcpReadiness(),
       directoriesMatch: (left, right) => Effect.succeed(left === right),
       attachmentStageDirectory: "/tmp/openducktor-local-attachments",
       createFileSearch: () => ({

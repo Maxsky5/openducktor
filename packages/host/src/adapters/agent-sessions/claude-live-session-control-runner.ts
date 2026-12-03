@@ -1,6 +1,6 @@
 import type {
   AgentSessionControlSummary,
-  AgentSessionScope,
+  RuntimeSessionScope,
   AgentSessionLiveRef,
 } from "@openducktor/contracts";
 import type { AgentSessionSummary, AgentSessionTitleUpdateResult } from "@openducktor/core";
@@ -21,7 +21,7 @@ import type {
 } from "../../ports/agent-session-live-adapter-port";
 
 type SummaryOptions = {
-  readonly sessionScope?: AgentSessionScope;
+  readonly sessionScope?: RuntimeSessionScope;
   readonly parentExternalSessionId?: string;
   readonly keepActivity?: boolean;
   readonly provenance?: AgentSessionLiveAdapterChange["provenance"];

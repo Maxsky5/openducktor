@@ -10,6 +10,7 @@ import {
   goalCommandStartsWork,
   markAgentWorkIssued,
   markAgentWorkAccepted,
+  toClientRepositoryScope,
 } from "@openducktor/core";
 import { listCodexSessionMetadataPage, getCodexSessionMetadata } from "./codex-session-metadata";
 import type { RuntimeSessionImportSource } from "@openducktor/core";
@@ -53,6 +54,7 @@ import {
   type CodexAppServerThreadResumeParams,
   agentSessionLiveSnapshotSchema,
   isAgentSessionTranscriptEventType,
+  isWorkflowDesignerSessionScope,
   CODEX_RUNTIME_DESCRIPTOR,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type RuntimeDescriptor,
@@ -85,7 +87,7 @@ import type {
   LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionTodosInput,
-  PolicyBoundSessionRef,
+  RuntimePolicyBoundSessionRef,
   ReadSessionRuntimeSnapshotInput,
   ReplyApprovalInput,
   ReplyQuestionInput,
@@ -164,6 +166,10 @@ import {
   resolveCodexSessionScopePolicy,
 } from "./codex-session-scope-policy";
 import { type CodexThreadConfig, resolveCodexThreadConfig } from "./codex-managed-mcp";
+import {
+  requireCodexWorkflowDesignerModelReview,
+  reviewedThreadClient,
+} from "./codex-workflow-designer-review";
 import { codexIsolationProblem, codexTextGenerationConfig } from "./codex-text-generation-config";
 import {
   CodexSubagentLinkState,
@@ -446,6 +452,7 @@ export class CodexAppServerAdapter
       subagents: this.subagents,
       prepareRuntime: (runtimeId) => this.prepareRuntime(runtimeId),
       threadConfig: (repoPath, sessionPolicy) => this.threadConfig(repoPath, sessionPolicy),
+      sessionClient: (client, sessionPolicy) => this.sessionClient(client, sessionPolicy),
       clearThreadInventory: (runtimeId) => this.clearThreadInventory(runtimeId),
       resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
     });
@@ -520,17 +527,44 @@ export class CodexAppServerAdapter
     return respondServerRequest;
   }
 
-  /** Binds the managed MCP server of the session's workspace to one thread request. */
+  /** Binds the managed MCP servers of the session workspace to one thread request. */
   private threadConfig(
     repoPath: string,
-    sessionPolicy: Pick<CodexSessionScopePolicy, "enabledTools" | "sessionScope">,
+    sessionPolicy: Pick<
+      CodexSessionScopePolicy,
+      "enabledTools" | "sessionScope" | "workflowDesigner"
+    >,
   ): Promise<CodexThreadConfig> {
     return resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
       repoPath,
       sessionPolicy.enabledTools,
       sessionPolicy.sessionScope.workspaceId,
+      sessionPolicy.workflowDesigner,
     );
+  }
+
+  /**
+   * The client of a session under `sessionPolicy`. A Workflow designer thread must keep user
+   * review. A thread that does not keep it leaves the local sessions.
+   */
+  private sessionClient(
+    client: CodexAppServerClient,
+    sessionPolicy: Pick<CodexSessionScopePolicy, "workflowDesigner">,
+  ): CodexAppServerClient {
+    return reviewedThreadClient(client, sessionPolicy, (threadId) => {
+      if (this.localSessions.has(threadId)) this.localSessions.release(threadId);
+    });
+  }
+
+  /** Resolves the runtime client of a session under `sessionPolicy`. */
+  private async resolveSessionClient(
+    input: Parameters<CodexRuntimeClientResolver["resolve"]>[0],
+    sessionPolicy: Pick<CodexSessionScopePolicy, "workflowDesigner">,
+    action: string,
+  ): Promise<{ runtimeId: string; client: CodexAppServerClient }> {
+    const { runtimeId, client } = await this.runtimeClients.resolve(input, action);
+    return { runtimeId, client: this.sessionClient(client, sessionPolicy) };
   }
 
   private clearThreadInventory(runtimeId: string): void {
@@ -559,7 +593,11 @@ export class CodexAppServerAdapter
       this.options.resolveWorkflowRolePolicy,
     );
     const model = requireModelSelection(input.model);
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "start session");
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "start session",
+    );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
     const transportModel = toTransportModelSelection(model);
@@ -641,12 +679,16 @@ export class CodexAppServerAdapter
       }
     }
     if (
-      sessionPolicy.kind === "repository" &&
+      sessionPolicy.preserveNativeSettings &&
       !input.systemPrompt &&
       (!current || current.preserveNativeSettings)
     ) {
       if (current) {
-        const { client, runtimeId } = await this.runtimeClients.resolve(input, "resume session");
+        const { client, runtimeId } = await this.resolveSessionClient(
+          input,
+          sessionPolicy,
+          "resume session",
+        );
         await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
         const config = await this.threadConfig(input.repoPath, sessionPolicy);
         assertAgentWorkStartCurrent(input);
@@ -709,7 +751,11 @@ export class CodexAppServerAdapter
       return session;
     }
     const model = requireModelSelection(input.model);
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "resume session");
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "resume session",
+    );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
     const policy = sessionPolicy.runtimePolicy;
@@ -791,7 +837,11 @@ export class CodexAppServerAdapter
       );
     }
     const model = requireModelSelection(input.model);
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "continue Codex turn");
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "continue Codex turn",
+    );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
 
@@ -886,7 +936,8 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const preserveNativeSettings = current?.preserveNativeSettings === true;
+    const preserveNativeSettings =
+      sessionPolicy.preserveNativeSettings && current?.preserveNativeSettings === true;
     // Preserved native settings keep the thread policy, but the managed MCP server is always bound.
     const config = await this.threadConfig(input.repoPath, sessionPolicy);
     const threadResumeInput: CodexAppServerThreadResumeParams = preserveNativeSettings
@@ -949,7 +1000,11 @@ export class CodexAppServerAdapter
       this.options.resolveWorkflowRolePolicy,
     );
     const model = requireModelSelection(input.model);
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "fork session");
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "fork session",
+    );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
     const source = input.forkPoint
@@ -1534,7 +1589,7 @@ export class CodexAppServerAdapter
   }
 
   async loadSessionContextUsage(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
   ): Promise<CodexSessionContextUsage | null> {
     assertCodexRuntimePolicyBinding(input, "load Codex session context usage");
     const session = this.policyBoundSession(
@@ -1653,7 +1708,7 @@ export class CodexAppServerAdapter
 
   private querySession(
     input: SessionRef & {
-      sessionScope?: import("@openducktor/contracts").AgentSessionScope | undefined;
+      sessionScope?: import("@openducktor/contracts").RuntimeSessionScope | undefined;
     },
     runtimeId: string,
   ): CodexSessionState | undefined {
@@ -1697,7 +1752,9 @@ export class CodexAppServerAdapter
     );
   }
 
-  async openExistingSession(input: PolicyBoundSessionRef): Promise<RuntimeSessionImportSource> {
+  async openExistingSession(
+    input: RuntimePolicyBoundSessionRef,
+  ): Promise<RuntimeSessionImportSource> {
     const { metadata, session } = await this.resumeExistingThread(input);
     return {
       metadata,
@@ -1708,38 +1765,48 @@ export class CodexAppServerAdapter
     };
   }
 
-  private async resumeExistingThread(input: PolicyBoundSessionRef) {
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "open existing session");
-    const metadata = await getCodexSessionMetadata(client, input, this.options.directoriesMatch);
-    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+  private async resumeExistingThread(input: RuntimePolicyBoundSessionRef) {
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
       input.externalSessionId,
       "open existing Codex session",
       this.options.resolveWorkflowRolePolicy,
     );
-    const config = await this.threadConfig(input.repoPath, sessionPolicy);
-    assertAgentWorkStartCurrent(input);
-    markAgentWorkIssued(input);
-    const response = await client.threadResume({
-      config,
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "open existing session",
+    );
+    const metadata = await getCodexSessionMetadata(client, input, this.options.directoriesMatch);
+    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+    const threadResumeInput: CodexAppServerThreadResumeParams = {
+      config: await this.threadConfig(input.repoPath, sessionPolicy),
       threadId: input.externalSessionId,
       excludeTurns: true,
-    });
+    };
+    if (!sessionPolicy.preserveNativeSettings) {
+      Object.assign(threadResumeInput, codexTransportPolicy(sessionPolicy.runtimePolicy));
+      threadResumeInput.cwd = input.workingDirectory;
+      if ("systemPrompt" in input && input.systemPrompt)
+        threadResumeInput.developerInstructions = input.systemPrompt;
+    }
+    assertAgentWorkStartCurrent(input);
+    markAgentWorkIssued(input);
+    const response = await client.threadResume(threadResumeInput);
     if (
       response.thread.id !== input.externalSessionId ||
       !(await this.options.directoriesMatch(response.cwd, input.workingDirectory))
     )
       throw new Error("Codex resumed a different conversation or directory.");
     const session = sessionStateFromExistingThread(input, runtimeId, undefined, response);
-    session.preserveNativeSettings = true;
+    session.preserveNativeSettings = sessionPolicy.preserveNativeSettings;
     session.summary = { ...session.summary, title: metadata.title ?? input.externalSessionId };
     return { client, metadata, response, session };
   }
 
   async updateSessionModel(
     input: UpdateAgentSessionModelInput,
-    binding?: PolicyBoundSessionRef,
+    binding?: RuntimePolicyBoundSessionRef,
   ): Promise<void> {
     if (!this.localSessions.get(input.externalSessionId) && binding) {
       const guardedBinding = {
@@ -1754,7 +1821,15 @@ export class CodexAppServerAdapter
     if (!session) throw new Error(`Unknown Codex session '${input.externalSessionId}'.`);
     if (input.model) {
       const client = this.runtimeClients.clientForRuntime(session.runtimeId);
-      await this.models.validate(client, session.runtimeId, input.model);
+      await Promise.all([
+        this.models.validate(client, session.runtimeId, input.model),
+        isWorkflowDesignerSessionScope(session.summary.sessionAssociation)
+          ? requireCodexWorkflowDesignerModelReview(
+              client,
+              toTransportModelSelection(input.model).model,
+            )
+          : undefined,
+      ]);
     }
     assertAgentWorkStartCurrent(input);
     if (this.localSessions.get(input.externalSessionId) !== session)
@@ -1787,17 +1862,17 @@ export class CodexAppServerAdapter
   }
 
   private policyBoundSession(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
     actions: { context: string; lookup: string },
     bindMissing: true,
   ): CodexSessionState | Promise<CodexSessionState>;
   private policyBoundSession(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
     actions: { context: string; lookup: string },
     bindMissing: false,
   ): CodexSessionState | undefined | Promise<CodexSessionState>;
   private policyBoundSession(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
     actions: { context: string; lookup: string },
     bindMissing: boolean,
   ): CodexSessionState | undefined | Promise<CodexSessionState> {
@@ -1819,33 +1894,39 @@ export class CodexAppServerAdapter
       : resolveCodexPolicyBoundSession({ ...resolution, bindMissing: false });
   }
 
-  private async ensureSessionState(input: PolicyBoundSessionRef): Promise<AgentSessionSummary> {
+  private async ensureSessionState(
+    input: RuntimePolicyBoundSessionRef,
+  ): Promise<AgentSessionSummary> {
     assertCodexRuntimePolicyBinding(input, "ensure Codex session state");
-    const { client, runtimeId } = await this.runtimeClients.resolve(input, "ensure session state");
-    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    const model = "model" in input ? (input.model ?? undefined) : undefined;
-    if (model) {
-      await this.models.validate(client, runtimeId, model);
-    }
-
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
       input.externalSessionId,
       "ensure Codex session state",
       this.options.resolveWorkflowRolePolicy,
     );
+    const { client, runtimeId } = await this.resolveSessionClient(
+      input,
+      sessionPolicy,
+      "ensure session state",
+    );
+    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+    const model = "model" in input ? (input.model ?? undefined) : undefined;
+    if (model) {
+      await this.models.validate(client, runtimeId, model);
+    }
+
     const policy = sessionPolicy.runtimePolicy;
     const config = await this.threadConfig(input.repoPath, sessionPolicy);
-    const threadResumeInput: CodexAppServerThreadResumeParams =
-      sessionPolicy.kind === "repository"
-        ? { config, threadId: input.externalSessionId, excludeTurns: true }
-        : {
-            ...codexTransportPolicy(policy),
-            config,
-            threadId: input.externalSessionId,
-            cwd: input.workingDirectory,
-            excludeTurns: true,
-          };
+    const { preserveNativeSettings } = sessionPolicy;
+    const threadResumeInput: CodexAppServerThreadResumeParams = preserveNativeSettings
+      ? { config, threadId: input.externalSessionId, excludeTurns: true }
+      : {
+          ...codexTransportPolicy(policy),
+          config,
+          threadId: input.externalSessionId,
+          cwd: input.workingDirectory,
+          excludeTurns: true,
+        };
     if ("systemPrompt" in input && input.systemPrompt) {
       threadResumeInput.developerInstructions = input.systemPrompt;
     }
@@ -1857,7 +1938,7 @@ export class CodexAppServerAdapter
     const response = await client.threadResume(threadResumeInput);
     const session = sessionStateFromExistingThread(input, runtimeId, model, response);
     if (sessionPolicy.kind === "repository") {
-      session.preserveNativeSettings = true;
+      session.preserveNativeSettings = preserveNativeSettings;
       await this.applyRepositoryTitle(input, session, sessionPolicy.title, {
         tolerateFailure: true,
       });
@@ -1893,7 +1974,7 @@ export class CodexAppServerAdapter
   }
 
   private async applyRepositoryTitle(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
     session: CodexSessionState,
     repositoryTitle: string | undefined,
     options: { tolerateFailure?: boolean } = {},
@@ -2318,7 +2399,7 @@ export class CodexAppServerAdapter
       contextUsage: this.runtimeEvents.latestContextUsage(session.runtimeId, session.threadId),
     };
     if (session.summary.sessionAssociation.kind === "repository") {
-      snapshot.repositoryScope = session.summary.sessionAssociation;
+      snapshot.repositoryScope = toClientRepositoryScope(session.summary.sessionAssociation);
     }
     if (route) {
       snapshot.parentExternalSessionId = route.parentExternalSessionId;
@@ -2416,7 +2497,7 @@ export class CodexAppServerAdapter
       contextUsage,
     };
     if (parentSession.summary.sessionAssociation.kind === "repository") {
-      snapshot.repositoryScope = parentSession.summary.sessionAssociation;
+      snapshot.repositoryScope = toClientRepositoryScope(parentSession.summary.sessionAssociation);
     }
     const deniedActions = this.runtimeEvents.deniedActions.snapshotEntries(
       parentSession.runtimeId,
@@ -2429,7 +2510,7 @@ export class CodexAppServerAdapter
   }
 
   async subscribeEvents(
-    input: PolicyBoundSessionRef,
+    input: RuntimePolicyBoundSessionRef,
     listener: (event: AgentEvent) => void,
   ): Promise<EventUnsubscribe> {
     assertCodexRuntimePolicyBinding(input, "subscribe Codex session events");
@@ -2480,7 +2561,9 @@ export class CodexAppServerAdapter
     return session instanceof Promise ? session.then(subscribe) : subscribe(session);
   }
 
-  private async prepareLiveSessionSubscription(input: PolicyBoundSessionRef): Promise<string> {
+  private async prepareLiveSessionSubscription(
+    input: RuntimePolicyBoundSessionRef,
+  ): Promise<string> {
     const { client, runtimeId } = await this.runtimeClients.resolve(
       input,
       "subscribe session events",

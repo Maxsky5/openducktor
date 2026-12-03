@@ -5,7 +5,7 @@ import {
   type LoadAgentSessionDiffInput,
   type LoadAgentSessionHistoryInput,
   type LoadAgentSessionTodosInput,
-  type PolicyBoundSessionRef,
+  type RuntimePolicyBoundSessionRef,
   type ReadSessionRuntimeSnapshotInput,
   type ResumeAgentSessionInput,
   requireSessionWorkingDirectory,
@@ -20,7 +20,7 @@ type RuntimeClientInput =
   | LoadAgentRuntimeCatalogInput
   | StartAgentSessionInput
   | ResumeAgentSessionInput
-  | PolicyBoundSessionRef
+  | RuntimePolicyBoundSessionRef
   | ForkAgentSessionInput
   | ListSessionRuntimeSnapshotsInput
   | ReadSessionRuntimeSnapshotInput

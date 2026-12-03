@@ -7,7 +7,11 @@ import {
   agentSessionTranscriptEventSchema,
   isAgentSessionTranscriptEventType,
 } from "@openducktor/contracts";
-import type { AgentEvent, AgentSessionSummary } from "@openducktor/core";
+import {
+  type AgentEvent,
+  type AgentSessionSummary,
+  toClientRepositoryScope,
+} from "@openducktor/core";
 import type {
   AgentSessionLiveAdapterChange,
   AgentSessionLiveAdapterMutation,
@@ -101,7 +105,7 @@ export const createClaudeLiveSessionState = () => {
       contextUsage: null,
     };
     if (session.summary.sessionAssociation.kind === "repository") {
-      snapshot.repositoryScope = session.summary.sessionAssociation;
+      snapshot.repositoryScope = toClientRepositoryScope(session.summary.sessionAssociation);
     }
     if (isRoot && session.foregroundTurnActive !== undefined) {
       snapshot.foregroundTurnActive = session.foregroundTurnActive;
@@ -466,7 +470,7 @@ export const createClaudeLiveSessionState = () => {
           nextSnapshot.statusUnavailableReason = current.statusUnavailableReason;
       }
       if (summary.sessionAssociation.kind === "repository") {
-        nextSnapshot.repositoryScope = summary.sessionAssociation;
+        nextSnapshot.repositoryScope = toClientRepositoryScope(summary.sessionAssociation);
       }
       if (current?.policyNotice) {
         nextSnapshot.policyNotice = current.policyNotice;
