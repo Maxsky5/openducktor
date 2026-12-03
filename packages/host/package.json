@@ -43,7 +43,7 @@
     "diff": "9.0.0",
     "drizzle-orm": "0.45.4",
     "effect": "4.1.7",
-    "entities": "7.0.1",
+    "entities": "9.0.0",
     "file-type": "^22.3.0",
     "playwright-core": "1.65.1",
     "remark-gfm": "^4.0.1",
