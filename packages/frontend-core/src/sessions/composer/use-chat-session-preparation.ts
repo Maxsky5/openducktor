@@ -14,9 +14,15 @@ type Attempt = {
   key: string;
   enabled: boolean;
   prepare: () => Promise<void>;
+  identity: AgentSessionIdentity | null;
   token: object;
   closed: boolean;
   result: { error: string | null } | null;
+  /**
+   * The failure of the previous attempt for the same session, such as at a new visit. It shows
+   * until this attempt settles, so the failure does not hide and come back.
+   */
+  retriedError: string | null;
 };
 
 export function useChatSessionPreparation({
@@ -46,12 +52,24 @@ export function useChatSessionPreparation({
     readPrepared,
     readPrepared,
   );
-  const [attempt, setAttempt] = useState(() => createAttempt(targetKey, enabled, prepare));
+  const [storedAttempt, setAttempt] = useState(() =>
+    createAttempt({ key: targetKey, enabled, prepare, identity, retriedError: null }),
+  );
   const pendingPreparation = useRef<{ token: object; promise: Promise<void> } | null>(null);
   const changed =
-    attempt.key !== targetKey || attempt.enabled !== enabled || attempt.prepare !== prepare;
+    storedAttempt.key !== targetKey ||
+    storedAttempt.enabled !== enabled ||
+    storedAttempt.prepare !== prepare;
+  let attempt = storedAttempt;
   // Reset during render so a new target cannot use the previous target's ready state.
-  if (changed) setAttempt(createAttempt(targetKey, enabled, prepare));
+  if (changed) {
+    const retriedError =
+      storedAttempt.enabled && enabled && storedAttempt.identity === identity
+        ? (storedAttempt.result?.error ?? storedAttempt.retriedError)
+        : null;
+    attempt = createAttempt({ key: targetKey, enabled, prepare, identity, retriedError });
+    setAttempt(attempt);
+  }
   const { token } = attempt;
   useEffect(() => {
     if (!enabled || !identity) return;
@@ -92,30 +110,31 @@ export function useChatSessionPreparation({
     () =>
       enabled && prepared
         ? { ready: true, error: null }
-        : preparationResult(enabled && !changed ? attempt : null, presence),
-    [attempt, changed, enabled, presence, prepared],
+        : preparationResult(enabled ? attempt : null, presence),
+    [attempt, enabled, presence, prepared],
   );
 }
 
-const createAttempt = (key: string, enabled: boolean, prepare: () => Promise<void>): Attempt => ({
-  key,
-  enabled,
-  prepare,
-  token: {},
-  closed: false,
-  result: null,
-});
+const createAttempt = (
+  fields: Pick<Attempt, "key" | "enabled" | "prepare" | "identity" | "retriedError">,
+): Attempt => ({ ...fields, token: {}, closed: false, result: null });
 
 function closeAttempt(current: Attempt, key: string, prepare: () => Promise<void>): Attempt {
   if (current.key !== key || current.prepare !== prepare || !current.enabled) return current;
   if (current.result && current.result.error !== null) return current;
   if (current.result === null) return { ...current, closed: true };
-  return createAttempt(key, true, prepare);
+  return createAttempt({
+    key,
+    enabled: true,
+    prepare,
+    identity: current.identity,
+    retriedError: null,
+  });
 }
 
 function preparationResult(attempt: Attempt | null, presence: string) {
   const result = attempt?.result;
-  let error = result?.error ?? null;
+  let error = result ? result.error : (attempt?.retriedError ?? null);
   if (result && error === null && (attempt?.closed || presence === "absent"))
     error = "The session closed during preparation. Reopen it.";
   return { ready: result != null && error === null, error };
