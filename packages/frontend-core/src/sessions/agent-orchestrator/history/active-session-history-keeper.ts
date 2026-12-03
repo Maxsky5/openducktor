@@ -1,8 +1,6 @@
 import type { RuntimeKind } from "@openducktor/contracts";
-import { useCallback, useEffect } from "react";
-import { useRuntimeAvailabilityContext } from "../../../app-state/app-state-contexts";
-import { deriveRuntimeReadiness } from "../../../lib/runtime-readiness";
-import { useHostRuntimeStatusContext } from "../../session-contexts";
+import { useEffect } from "react";
+import { useIsRuntimeReady } from "../../../lib/use-runtime-readiness";
 import {
   getAgentSessionActivityStateFromSession,
   isAgentSessionActivityActive,
@@ -14,7 +12,7 @@ import {
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { getSessionMessageAt, getSessionMessageCount } from "../support/messages";
 import { runOrchestratorTask } from "../support/async-side-effects";
-import { isFreshCodexSessionAwaitingKickoff } from "../support/fresh-codex-session";
+import { needsSessionHistoryRead } from "./session-history-load-policy";
 import { hasLoadedSessionHistory } from "../transcript/session-transcript-content";
 
 /**
@@ -68,10 +66,8 @@ export const pickNextKeptHistory = (
   attempted: ReadonlySet<string> = new Set(),
 ): AgentSessionState | null => {
   const needsRead = (session: AgentSessionState): boolean =>
-    (session.historyLoadState === "not_requested" || session.historyLoadState === "stale") &&
-    session.historyLoadFailure == null &&
+    needsSessionHistoryRead(session) &&
     !attempted.has(agentSessionIdentityKey(session)) &&
-    !isFreshCodexSessionAwaitingKickoff(session) &&
     isRuntimeReady(session.runtimeKind);
   const active = listActiveRootSessions(sessions).slice(0, KEPT_RECENT_TRANSCRIPTS).find(needsRead);
   if (active) return active;
@@ -140,21 +136,7 @@ export const useActiveSessionHistoryKeeper = ({
   loadHistory: ((identity: AgentSessionIdentity) => Promise<AgentSessionState | null>) | null;
   enabled: boolean;
 }): void => {
-  const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext();
-  const runtimeStatus = useHostRuntimeStatusContext();
-  const isRuntimeReady = useCallback(
-    (runtimeKind: RuntimeKind) =>
-      deriveRuntimeReadiness({
-        hasWorkspace: true,
-        runtimeDefinitions: allRuntimeDefinitions,
-        isLoadingRuntimeDefinitions,
-        runtimeDefinitionsError,
-        runtimeStatus,
-        runtimeTarget: { kind: "runtime", runtimeKind },
-      }).state === "ready",
-    [allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError, runtimeStatus],
-  );
+  const isRuntimeReady = useIsRuntimeReady();
   useEffect(() => {
     if (!enabled || !sessionStore || !loadHistory) return;
     return startActiveSessionHistoryKeeper({ sessionStore, loadHistory, isRuntimeReady });

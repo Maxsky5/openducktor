@@ -1,6 +1,7 @@
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import {
   createContext,
+  use,
   useCallback,
   useEffect,
   useId,
@@ -14,10 +15,14 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useSetSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import {
+  readSessionEntryIdentity,
+  type SessionNavigationEntry,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSessionPresent } from "./session-navigation-presence-context";
 import { SessionPreviewContent } from "./session-preview-content";
 import { SessionEntryMenu } from "./session-entry-menu";
+import { SessionHistoryPreloadContext } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-preload-context";
 
 type PreviewController = {
   activeKey: string | null;
@@ -25,6 +30,10 @@ type PreviewController = {
   close: (key: string) => void;
   pin: (key: string) => void;
 };
+
+/** The pointer rests on an entry this long before its session history loads. */
+const PRELOAD_DELAY_MS = 80;
+
 const PreviewContext = createContext<PreviewController | null>(null);
 
 /** Only one rich preview mounts at a time. An answer stays open until explicitly dismissed. */
@@ -65,11 +74,23 @@ export function SessionEntryPreview({
     close: closePreview,
     pin: pinPreview,
   } = useRequiredContext(PreviewContext, "SessionEntryPreview");
+  const preload = use(SessionHistoryPreloadContext);
   const isPresent = useSessionPresent();
   const [menuOpen, setMenuOpen] = useState(false);
   const setUnread = useSetSessionUnread();
   const open = isPresent && !menuOpen && activeKey === entry.key;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const preloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPreload = useCallback(() => {
+    if (preloadTimer.current !== null) clearTimeout(preloadTimer.current);
+    preloadTimer.current = null;
+  }, []);
+  // The entry on screen already loads its session.
+  const preloadEntry = () => {
+    if (!preload || isVisible) return;
+    const identity = readSessionEntryIdentity(entry);
+    if (identity) preload(identity);
+  };
   const anchor = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const interacting = useRef(false);
@@ -88,9 +109,10 @@ export function SessionEntryPreview({
   useEffect(
     () => () => {
       clearTimer();
+      clearPreload();
       closePreview(entry.key);
     },
-    [clearTimer, closePreview, entry.key],
+    [clearPreload, clearTimer, closePreview, entry.key],
   );
   useEffect(() => {
     if (!isPresent) close();
@@ -137,19 +159,28 @@ export function SessionEntryPreview({
           aria-controls={open ? `${titleId}-preview` : undefined}
           onPointerEnter={(event) => {
             if (event.pointerType === "touch" || !isPresent || menuOpen) return;
+            clearPreload();
+            preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
             clearTimer();
             timer.current = setTimeout(() => {
               keyboard.current = false;
               openPreview(entry.key);
             }, 180);
           }}
-          onPointerLeave={scheduleClose}
+          onPointerLeave={() => {
+            clearPreload();
+            scheduleClose();
+          }}
           onFocus={() => {
             if (suppressFocus.current) {
               suppressFocus.current = false;
               return;
             }
-            if (isPresent && !menuOpen) openPreview(entry.key, true);
+            if (isPresent && !menuOpen) {
+              openPreview(entry.key, true);
+              clearPreload();
+              preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
+            }
           }}
           onBlur={(event) => {
             if (

@@ -20,6 +20,8 @@ import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runt
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { SessionHistoryPreloadContext } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-preload-context";
 import {
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
@@ -129,6 +131,7 @@ const mountSidebar = (
   sessions: AgentSessionLiveSnapshot[],
   entry: SessionNavigationEntry = fixtureEntry(),
   runtimeStatus: HostRuntimeStatusContextValue = createHostRuntimeStatusContextValue(),
+  preload: ((identity: AgentSessionIdentity) => void) | null = null,
 ) => {
   let listener: ((envelope: AgentSessionLiveEnvelope) => void) | undefined;
   const observe = mock(
@@ -170,11 +173,13 @@ const mountSidebar = (
                   <SessionSelectionProvider
                     selection={{ entryKey: other.key, visibleKey: other.key }}
                   >
-                    <SessionNavigationList
-                      model={navigationModel({ needs_you: [entry], recent: [other] })}
-                      onOpen={onOpen}
-                      onRetry={() => {}}
-                    />
+                    <SessionHistoryPreloadContext value={preload}>
+                      <SessionNavigationList
+                        model={navigationModel({ needs_you: [entry], recent: [other] })}
+                        onOpen={onOpen}
+                        onRetry={() => {}}
+                      />
+                    </SessionHistoryPreloadContext>
                   </SessionSelectionProvider>
                 </SessionReadStateProvider>
               </VisibleSessionTargetProvider>
@@ -198,6 +203,35 @@ const openPreview = async (row: HTMLElement) => {
 };
 
 describe("Sidebar session previews", () => {
+  test("loads the history of a session that the pointer or the focus rests on, not of one it crosses", () => {
+    jest.useFakeTimers();
+    try {
+      const preload = mock((_identity: AgentSessionIdentity) => {});
+      const { row } = mountSidebar([session()], fixtureEntry(), undefined, preload);
+
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      act(() => jest.advanceTimersByTime(40));
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+      act(() => jest.advanceTimersByTime(200));
+      expect(preload).not.toHaveBeenCalled();
+
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      act(() => jest.advanceTimersByTime(80));
+      expect(preload).toHaveBeenCalledTimes(1);
+      expect(preload).toHaveBeenCalledWith(ref);
+
+      // Keyboard focus waits the same time, so a pass with Tab starts no read.
+      fireEvent.pointerLeave(row, { pointerType: "mouse" });
+      fireEvent.focus(row);
+      act(() => jest.advanceTimersByTime(40));
+      expect(preload).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(40));
+      expect(preload).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("resolves model aliases for the preview's own runtime and worktree, and reuses the catalog on reopen", async () => {
     const entry = fixtureEntry();
     if (entry.context.kind !== "task") throw new Error("Expected a task entry.");

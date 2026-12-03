@@ -170,6 +170,16 @@ export type SessionNavigationModel = {
   taskBlocks: TaskBlockSnapshot[];
 };
 
+/** The saved session of an entry, or null for a task without a session or a draft. */
+export const readSessionEntryIdentity = (
+  entry: Pick<SessionNavigationEntry, "target" | "context">,
+): AgentSessionIdentity | null => {
+  if (entry.target.kind === "task_session") return entry.target.identity;
+  return entry.context.kind === "workspace"
+    ? workspaceSessionIdentity(entry.context.session)
+    : null;
+};
+
 export const SESSION_NAVIGATION_GROUP_ORDER: readonly SessionNavigationGroupId[] = [
   "needs_you",
   "running",
