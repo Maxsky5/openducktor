@@ -46,7 +46,13 @@ afterEach(async () => {
     consoleError?.mockRestore();
     consoleError = undefined;
   }
+  mock.restore();
 });
+
+/** The client logs a failed upload or connection. A test that expects the failure hides that log. */
+const hideFailureLog = (): void => {
+  spyOn(console, "error").mockImplementation(() => {});
+};
 
 /** The default stager fails, as an upload to an unreachable host does. */
 const failingStager: AttachmentStager = async (file) => {
@@ -232,6 +238,7 @@ const setupDraftLossPairing = async (kind: "added" | "selected" | "moved") => {
   f.owner.start();
   const previous = activeSession(f.owner);
   await waitForStatus(previous, "connected");
+  hideFailureLog();
   seedChatDraft(previous, "notes.pdf");
   return { ...f, previous, endpoint };
 };
@@ -300,6 +307,7 @@ describe("host session owner", () => {
     const { owner, host, hostStores, appStore } = setup();
     owner.start();
     host.setAdmission({ kind: "unreachable" });
+    hideFailureLog();
     const failure = await owner.addHost("http://100.64.0.7:14328").catch((cause) => cause);
     expect(failure).toBeInstanceOf(AddHostError);
     expect(failure.failure?.code).toBe("unavailable");
@@ -312,6 +320,7 @@ describe("host session owner", () => {
   test("shows the host reason when remote control is disabled", async () => {
     const { owner, host } = setup();
     owner.start();
+    hideFailureLog();
     host.setAdmission({
       kind: "refuse",
       status: 503,
@@ -443,6 +452,7 @@ describe("host session owner", () => {
     });
     owner.start();
     const connected = owner.getState();
+    hideFailureLog();
     seedChatDraft(activeSession(owner), "notes.pdf");
 
     const failure = await owner.enterDemo().catch((cause) => cause);
