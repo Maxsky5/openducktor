@@ -217,11 +217,15 @@ describe("session panel layout store", () => {
   test("reports each restore failure cause once for the connection", () => {
     const owners = [taskOwner(), taskOwner()];
     for (const owner of owners) storage.setItem(sessionPanelLayoutStorageKey(owner), "{}");
-    const consoleError = spyOn(console, "error");
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
       expect(store.readPanels(owners[0]!)).toEqual({ right: null, bottom: "default" });
       expect(store.takeReadError(owners[0]!)).not.toBeNull();
       expect(store.takeReadError(owners[1]!)).toBeNull();
+      expect(consoleError).toHaveBeenCalledWith(
+        "[session-panels] Failed to read the saved panel layout.",
+        expect.objectContaining({ owner: owners[0] }),
+      );
     } finally {
       consoleError.mockRestore();
     }
@@ -334,7 +338,7 @@ describe("session panel layout store", () => {
         ...layout,
         panels: { ...layout.panels, right: [{ id: kind, kind }] },
       }));
-    const consoleError = spyOn(console, "error");
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
       await withMockedToast(async ({ toastErrorMock }) => {
         selectTool("diffs");
@@ -442,7 +446,7 @@ describe("session panel layout store", () => {
       },
     });
     const prune = () => blockedStore.prune({ kind: "workspaces", ids: new Set() });
-    const consoleError = spyOn(console, "error");
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
       await withMockedToast(async ({ toastErrorMock }) => {
         prune();

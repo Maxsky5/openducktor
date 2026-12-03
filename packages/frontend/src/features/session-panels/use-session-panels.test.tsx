@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type RepoAction } from "@openducktor/contracts";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
@@ -447,34 +447,43 @@ describe("useSessionPanels", () => {
   });
 
   test("tells the user once when it cannot restore a saved layout", async () => {
-    await withMockedToast(async ({ toastErrorMock }) => {
-      const owner = newTaskOwner();
-      testConnection().storage.setItem(
-        sessionPanelLayoutStorageKey(owner),
-        JSON.stringify({
-          version: 2,
-          panels: { right: [], bottom: [{ kind: "browser", tabId: "not-a-tab-id" }] },
-          closedKinds: [],
-          selectedRight: {},
-          selectedBottom: null,
-        }),
-      );
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await withMockedToast(async ({ toastErrorMock }) => {
+        const owner = newTaskOwner();
+        testConnection().storage.setItem(
+          sessionPanelLayoutStorageKey(owner),
+          JSON.stringify({
+            version: 2,
+            panels: { right: [], bottom: [{ kind: "browser", tabId: "not-a-tab-id" }] },
+            closedKinds: [],
+            selectedRight: {},
+            selectedBottom: null,
+          }),
+        );
 
-      const view = renderPanels(owner, {});
-      expect(view.result.current.right.tabs.map((tab) => tab.kind)).toEqual([
-        "document",
-        "diffs",
-        "files",
-      ]);
-      expect(view.result.current.bottom.tabs).toEqual([]);
+        const view = renderPanels(owner, {});
+        expect(view.result.current.right.tabs.map((tab) => tab.kind)).toEqual([
+          "document",
+          "diffs",
+          "files",
+        ]);
+        expect(view.result.current.bottom.tabs).toEqual([]);
 
-      view.unmount();
-      renderPanels(owner, {});
-      expect(toastErrorMock).toHaveBeenCalledTimes(1);
-      expect(toastErrorMock).toHaveBeenCalledWith("Could not restore the saved panels", {
-        description: expect.stringContaining("The default panels are shown."),
+        view.unmount();
+        renderPanels(owner, {});
+        expect(toastErrorMock).toHaveBeenCalledTimes(1);
+        expect(toastErrorMock).toHaveBeenCalledWith("Could not restore the saved panels", {
+          description: expect.stringContaining("The default panels are shown."),
+        });
+        expect(consoleError).toHaveBeenCalledWith(
+          "[session-panels] Failed to read the saved panel layout.",
+          expect.objectContaining({ owner }),
+        );
       });
-    });
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
