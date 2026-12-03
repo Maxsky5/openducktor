@@ -426,9 +426,13 @@ describe("diagrams", () => {
     expect(alert.textContent).toContain("Edit the Mermaid source to fix the diagram.");
   });
 
-  test("keeps a Mermaid fence as code in a lightweight preview", () => {
+  test("keeps a Mermaid fence as code in a lightweight preview", async () => {
     const view = render(<MarkdownRenderer markdown={FLOWCHART} lightweight />);
 
+    // The highlighter loads when a view first shows code. Wait for it, so it lands in the test.
+    await waitFor(() =>
+      expect(view.container.querySelector('code span[style*="light-dark("]')).not.toBeNull(),
+    );
     expect(view.container.querySelector("svg.pele")).toBeNull();
     expect(view.container.querySelector("code")?.textContent).toContain("flowchart LR");
   });

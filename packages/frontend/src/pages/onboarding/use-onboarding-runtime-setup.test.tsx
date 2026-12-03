@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { HostClient } from "@openducktor/host-client";
+import { notifyManager } from "@tanstack/react-query";
 import {
   runtimeDiscoveryQueryOptions,
   runtimeQueryKeys,
@@ -139,8 +140,9 @@ describe("useOnboardingRuntimeSetup", () => {
     const runtimes = DEFAULT_AGENT_RUNTIMES;
     const snapshot = createSettingsSnapshotFixture({ agentRuntimes: runtimes });
     let attempts = 0;
+    const validation = Promise.withResolvers<RuntimeExecutableCheck>();
     const client: Partial<HostClient> = {};
-    client.runtimeExecutablesCheck = mock(async () => createCheck(runtimes));
+    client.runtimeExecutablesCheck = mock(async () => validation.promise);
     client.runtimeDefinitionsList = mock(async () => runtimeDefinitions);
     client.workspaceGetSettingsSnapshot = mock(async () => {
       attempts += 1;
@@ -163,6 +165,11 @@ describe("useOnboardingRuntimeSetup", () => {
 
     await waitFor(() => expect(attempts).toBe(2));
     await screen.findByRole("heading", { name: "OpenCode" });
+    // The executable check ends after the retried read, so no wait above ends while it lands.
+    await act(async () => {
+      validation.resolve(createCheck(runtimes));
+    });
+    await within(opencodeSection()).findByText("OpenCode executable is invalid.");
     await waitFor(() =>
       expect(screen.getByRole<HTMLButtonElement>("button", { name: /Continue/ }).disabled).toBe(
         false,
@@ -174,8 +181,9 @@ describe("useOnboardingRuntimeSetup", () => {
     const runtimes = DEFAULT_AGENT_RUNTIMES;
     const snapshot = createSettingsSnapshotFixture({ agentRuntimes: runtimes });
     let attempts = 0;
+    const validation = Promise.withResolvers<RuntimeExecutableCheck>();
     const client: Partial<HostClient> = {};
-    client.runtimeExecutablesCheck = mock(async () => createCheck(runtimes));
+    client.runtimeExecutablesCheck = mock(async () => validation.promise);
     client.workspaceGetSettingsSnapshot = mock(async () => snapshot);
     client.runtimeDefinitionsList = mock(async () => {
       attempts += 1;
@@ -197,6 +205,11 @@ describe("useOnboardingRuntimeSetup", () => {
 
     await waitFor(() => expect(attempts).toBe(2));
     await screen.findByRole("heading", { name: "OpenCode" });
+    // The executable check ends after the retried read, so no wait above ends while it lands.
+    await act(async () => {
+      validation.resolve(createCheck(runtimes));
+    });
+    await within(opencodeSection()).findByText("OpenCode executable is invalid.");
     await waitFor(() =>
       expect(screen.getByRole<HTMLButtonElement>("button", { name: /Continue/ }).disabled).toBe(
         false,
@@ -406,6 +419,10 @@ describe("useOnboardingRuntimeSetup", () => {
       const failure = new Error("Disabled Claude validation failed");
       await act(async () => claudeValidation.reject(failure));
       expect(queryClient.getQueryState(claudeCheck)?.error).toBe(failure);
+      // The query tells the page in a timer. Let the failure reach the page before the checks below.
+      await act(async () => {
+        await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+      });
       expect(continueButton.disabled).toBe(false);
       expect(screen.queryByText(failure.message)).toBeNull();
     } finally {

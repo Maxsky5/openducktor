@@ -569,6 +569,23 @@ function renderSessions(
   };
 }
 
+/**
+ * Lets each running read settle and render inside act. A rendered result can start more reads, so
+ * this repeats until no read runs. Use it instead of a wait that can end while a read runs. Happy
+ * DOM runs all due zero-delay timers in one batch. When a Query notification shares the batch with
+ * the last timer of a Testing Library wait, React renders it after the wait restores the act
+ * environment.
+ */
+async function settleReads(queryClient: QueryClient): Promise<void> {
+  while (queryClient.isFetching() > 0) {
+    await act(async () => {
+      const reads = queryClient.getQueryCache().findAll({ fetchStatus: "fetching" });
+      await Promise.allSettled(reads.map((read) => read.promise));
+      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+    });
+  }
+}
+
 async function renderLoadedSessionRoute(
   reads: Pick<HostClient, "workspaceSessionListActive" | "workspaceGetSettingsSnapshot">,
   url = "/chats",
@@ -1222,14 +1239,16 @@ test("the right panel uses the saved state of the chat", async () => {
   createSessionPanelLayoutStore(hostStorage).setRightOpen(owner, false);
   const hostClient: Partial<HostClient> = {
     workspaceSessionListActive: async () => [sessionRecord("First")],
-    workspaceGetSettingsSnapshot: () => new Promise(() => {}),
+    workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
   };
   const view = renderSessions(hostClient, "First", "/chats", workspaceId);
   try {
-    await view.findByRole("button", { name: "Show right panel" });
+    // The chat starts its own reads when it shows, and a click on the panel starts more.
+    await settleReads(view.queryClient);
     expect(view.queryByRole("tablist", { name: "Right panel tabs" })).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Show right panel" }));
-    await view.findByRole("tablist", { name: "Right panel tabs" });
+    await settleReads(view.queryClient);
+    expect(view.getByRole("tablist", { name: "Right panel tabs" })).toBeTruthy();
     expect(createSessionPanelLayoutStore(hostStorage).readPanels(owner).right).toBe(true);
   } finally {
     view.unmount();
@@ -1922,6 +1941,7 @@ test("late save callback from an earlier draft does not redirect away from the c
     </>,
   );
   try {
+    await settleReads(view.queryClient);
     fireEvent.click(view.getByRole("button", { name: "Open draft A" }));
     await waitFor(() => expect(view.getByTestId("active-draft").textContent).toBe(draftAId));
     const draftACallback = capturedCallbacks.get(draftAId);
@@ -2039,6 +2059,7 @@ test("StrictMode initial mount keeps an untouched draft alive without creating r
     { viaSessionsPage: true, strictMode: true },
   );
   try {
+    await settleReads(view.queryClient);
     fireEvent.click(view.getByRole("button", { name: "Open untouched draft" }));
     await waitFor(() => expect(view.getByTestId("strict-draft").textContent).toBe(initialDraftId));
     await act(async () => {
@@ -2115,6 +2136,7 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
     { viaSessionsPage: true, workspaces: [alpha, beta] },
   );
   try {
+    await settleReads(view.queryClient);
     fireEvent.click(view.getByRole("button", { name: "Open alpha draft" }));
     await waitFor(() =>
       expect(view.getByTestId("draft-workspace").textContent).toBe(

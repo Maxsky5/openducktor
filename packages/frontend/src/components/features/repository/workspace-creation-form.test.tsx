@@ -824,7 +824,11 @@ describe("workspace creation", () => {
     ).toBeTruthy();
 
     // Submitting sends both the proposed default model and the chosen naming model.
-    fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+    // A browser focuses the action on mouse down, and the focus closes the open picker.
+    const openRepository = screen.getByRole("button", { name: "Open repository" });
+    act(() => openRepository.focus());
+    expect(screen.queryByRole("button", { name: "Select Opus 4.8 model" })).toBeNull();
+    fireEvent.click(openRepository);
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     // The focused button opens its tooltip, which places itself after the submit.
     await act(async () => {});
