@@ -46,6 +46,8 @@ export function TaskExecutionFileCodeView({
       themeType: theme,
       overflow: "wrap",
       disableFileHeader: true,
+      // A file can turn editable later. The edit mode then reuses the rendered lines.
+      useTokenTransformer: true,
       itemMetrics: {
         lineHeight: LINE_HEIGHT,
         spacing: PADDING,

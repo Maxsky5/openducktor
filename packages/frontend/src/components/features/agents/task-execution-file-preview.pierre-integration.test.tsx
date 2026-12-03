@@ -79,7 +79,7 @@ function PierreSaveContinuityHarness({ onAttach }: PierreSaveContinuityHarnessPr
       <EditProvider createEditor={createPierreEditor}>
         <CodeView
           items={items}
-          options={{ disableFileHeader: true }}
+          options={{ disableFileHeader: true, useTokenTransformer: true }}
           editorOptions={editorOptions}
           onItemEditChange={handleEditChange}
           disableWorkerPool
