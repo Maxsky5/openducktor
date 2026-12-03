@@ -19,7 +19,10 @@ import {
 import { agentRuntimeSettings } from "./sqlite-runtime-settings-schema";
 import type { SqliteHostDatabaseProvider } from "./sqlite-task-repository-context";
 import { mapSqliteTaskStoreAdapterError } from "./sqlite-task-store-errors";
-import { createWorkflowLibraryReads } from "./sqlite-workflow-library-reads";
+import {
+  createStoredColumnMemo,
+  createWorkflowLibraryReads,
+} from "./sqlite-workflow-library-reads";
 import {
   workflowAvailability,
   workflowAvailabilityWorkspaces,
@@ -325,21 +328,25 @@ export const createSqliteWorkflowLibraryStore = ({
   withHostDatabase: SqliteHostDatabaseProvider;
   databasePath: string;
   cache: TaskWorkflowVersionCache;
-}): WorkflowLibraryStorePort => ({
-  read: (operation, use) =>
-    withHostDatabase(operation, (session) =>
-      session.readTransaction(operation, (transaction) =>
-        use(createWorkflowLibraryReads(withQueryErrors(transaction, databasePath))),
+}): WorkflowLibraryStorePort => {
+  // Each edit reads every latest version and role, so the store parses each stored row once.
+  const memo = createStoredColumnMemo();
+  return {
+    read: (operation, use) =>
+      withHostDatabase(operation, (session) =>
+        session.readTransaction(operation, (transaction) =>
+          use(createWorkflowLibraryReads(withQueryErrors(transaction, databasePath), memo)),
+        ),
       ),
-    ),
-  transact: (operation, use) =>
-    withHostDatabase(operation, (session) =>
-      session.transaction(operation, (transaction) => {
-        const checked = withQueryErrors(transaction, databasePath);
-        return use({
-          ...createWorkflowLibraryReads(checked),
-          ...createWrites(checked, cache),
-        } satisfies WorkflowLibraryTransaction);
-      }),
-    ),
-});
+    transact: (operation, use) =>
+      withHostDatabase(operation, (session) =>
+        session.transaction(operation, (transaction) => {
+          const checked = withQueryErrors(transaction, databasePath);
+          return use({
+            ...createWorkflowLibraryReads(checked, memo),
+            ...createWrites(checked, cache),
+          } satisfies WorkflowLibraryTransaction);
+        }),
+      ),
+  };
+};

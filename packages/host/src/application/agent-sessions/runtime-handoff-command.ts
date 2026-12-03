@@ -6,12 +6,17 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   AgentSessionScope,
+  RuntimeSessionScope,
   AgentSessionUserMessagePart,
   HandoffContextPrefix,
   HandoffLink,
   HandoffNativeSession,
 } from "@openducktor/contracts";
-import { agentSessionRefsEqual, findCatalogModel } from "@openducktor/core";
+import {
+  agentSessionRefsEqual,
+  findCatalogModel,
+  type WithRuntimeSessionScope,
+} from "@openducktor/core";
 import { Effect } from "effect";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
@@ -50,7 +55,7 @@ import {
 } from "./runtime-handoff-settlement";
 
 export type RuntimeHandoffOwner = {
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   prepareSend: Effect.Effect<string, HostError>;
   requireWritable: Effect.Effect<void, HostError>;
   links: HandoffLink[];
@@ -189,7 +194,7 @@ export const createRuntimeHandoffCommands = (deps: {
       attempt.result.handoff.destination = destination;
       yield* deps.requireDestinationAdmission(target.runtimeKind);
       const started = yield* deps.creation.startSession({ ...target, model: destination });
-      const staged: AgentMessageTarget = {
+      const staged: WithRuntimeSessionScope<AgentMessageTarget> = {
         repoPath: source.repoPath,
         workingDirectory: started.workingDirectory,
         runtimeKind: started.runtimeKind,

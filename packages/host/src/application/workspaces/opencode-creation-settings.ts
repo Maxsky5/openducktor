@@ -1,4 +1,4 @@
-import type { AgentSessionScope, OpenCodeCreationSettings } from "@openducktor/contracts";
+import type { RuntimeSessionScope, OpenCodeCreationSettings } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { OpenCodeCreationSettingsPort } from "../../ports/opencode-creation-settings-port";
@@ -7,7 +7,7 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 export const createOpenCodeCreationSettings = (
   config: SettingsConfigPort,
 ): OpenCodeCreationSettingsPort => ({
-  resolve: (scope: AgentSessionScope) =>
+  resolve: (scope: RuntimeSessionScope) =>
     config.readGlobalConfig().pipe(
       Effect.mapError(
         (cause) =>

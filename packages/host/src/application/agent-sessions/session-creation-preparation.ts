@@ -5,6 +5,7 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import type { createSessionOperationOwner } from "./session-operation-owner";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
+import { savedRootScope } from "./session-saved-scope";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 
 export const createSessionCreationPreparation = ({
@@ -73,7 +74,7 @@ export const createSessionCreationPreparation = ({
       );
       const sourceSettings = yield* policyFor(root.sessionScope).prepareForkSource(source);
       const systemPrompt = yield* turnPreparation.context(destination);
-      const prepared = { ...input };
+      const prepared = { ...input, sessionScope: savedRootScope(input.sessionScope, root) };
       if (root.sessionScope.kind === "repository") {
         if (sourceSettings.systemPrompt === undefined)
           return yield* new HostValidationError({

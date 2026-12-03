@@ -6,6 +6,7 @@ import {
   type ReadOpencodeDirectory,
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
+import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { createTaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { HostOperationError } from "../../effect/host-errors";
 import { createFixedRuntimeSettingsConfig } from "../../test-support/runtime-settings-config";
@@ -36,6 +37,7 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
   );
   try {
     createOpenCodeRuntimeComposition({
+      designerApprovals: createWorkflowDesignerApprovalLedger(),
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       launchDirectory: "/repo",
       liveSessionLifecycle: {

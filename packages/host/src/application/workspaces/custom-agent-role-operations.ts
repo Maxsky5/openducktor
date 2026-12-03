@@ -1,4 +1,8 @@
-import { customAgentRoleInputSchema, type CustomAgentRoleInput } from "@openducktor/contracts";
+import {
+  BUILTIN_WORKSPACE_ROLE_ID_PREFIX,
+  customAgentRoleInputSchema,
+  type CustomAgentRoleInput,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
@@ -12,11 +16,26 @@ type CustomAgentRoleOperations = Pick<
   | "deleteCustomAgentRole"
 >;
 
+/** The error of a custom role edit that names a built-in role ID, or null for a custom role ID. */
+export const builtinCustomAgentRoleIdError = (id: string): HostValidationError | null =>
+  id.startsWith(BUILTIN_WORKSPACE_ROLE_ID_PREFIX)
+    ? new HostValidationError({
+        field: "id",
+        message: `"${id}" is a built-in role. You cannot change or delete a built-in role. Select a custom role.`,
+      })
+    : null;
+
+const requireCustomAgentRoleId = (id: string) => {
+  const error = builtinCustomAgentRoleIdError(id);
+  return error ? Effect.fail(error) : Effect.void;
+};
+
 export const createCustomAgentRoleOperations = (
   settingsConfig: SettingsConfigPort,
 ): CustomAgentRoleOperations => {
   const saveRole = (id: string | null, input: CustomAgentRoleInput) =>
     Effect.gen(function* () {
+      if (id !== null) yield* requireCustomAgentRoleId(id);
       const parsed = yield* Effect.try({
         try: () => customAgentRoleInputSchema.parse(input),
         catch: (cause) =>
@@ -60,6 +79,7 @@ export const createCustomAgentRoleOperations = (
     updateCustomAgentRole: (id, input) => saveRole(id, input),
     deleteCustomAgentRole: (id) =>
       Effect.gen(function* () {
+        yield* requireCustomAgentRoleId(id);
         yield* settingsConfig.updateConfig((config) => {
           if (!config.customAgentRoles.some((role) => role.id === id))
             throw new HostValidationError({

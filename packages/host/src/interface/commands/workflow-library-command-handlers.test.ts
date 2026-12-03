@@ -35,13 +35,39 @@ describe("workflow library command handlers", () => {
   test("passes the parsed input to the service", async () => {
     const received: unknown[] = [];
     const handlers = handlersWith({
-      create: (input) => Effect.sync(() => (received.push(input), { workflowId: "flow" })),
+      create: (input) =>
+        Effect.sync(
+          () => (received.push(input), { workflowId: "flow", name: "Flow", problems: [] }),
+        ),
     });
 
     expect(await Effect.runPromise(handlers.workflow_create({ name: "  Flow " }))).toEqual({
       workflowId: "flow",
     });
     expect(received).toEqual([{ name: "Flow" }]);
+  });
+
+  test("sets the availability or the default with one field each", async () => {
+    const received: unknown[] = [];
+    const handlers = handlersWith({
+      setAvailabilityAndDefault: (input) =>
+        Effect.sync(
+          () => (received.push(input), { availability: { mode: "all" as const }, isDefault: true }),
+        ),
+    });
+
+    expect(
+      await Effect.runPromise(
+        handlers.workflow_availability_set({ workflowId: "flow", availability: { mode: "all" } }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await Effect.runPromise(handlers.workflow_default_set({ workflowId: "flow" })),
+    ).toBeUndefined();
+    expect(received).toEqual([
+      { workflowId: "flow", availability: { mode: "all" } },
+      { workflowId: "flow", makeDefault: true },
+    ]);
   });
 
   test("rejects input that does not match the command schema", async () => {

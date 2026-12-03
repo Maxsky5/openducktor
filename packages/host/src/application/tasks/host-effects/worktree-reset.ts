@@ -2,6 +2,7 @@ import { backgroundStep } from "../../operation-progress/background-operation-pr
 import { mapTaskMutationProgressErrors } from "../task-error-mapping";
 import { loadTaskSessions } from "../support/task-sessions";
 import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { worktreeResetArtifacts } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { workflowArtifactChange } from "../artifact-changes";
 import {
@@ -66,9 +67,8 @@ export const createWorktreeResetEffect = ({
       const hasAffectedSessions = currentSessions.some((session) =>
         effect.clearsSessionsOf.includes(session.role),
       );
-      const hasReviewArtifacts = workflow.reviewArtifactCodes.some(
-        (code) => current.artifactSummary[code]?.present,
-      );
+      const resetArtifacts = worktreeResetArtifacts(workflow, current.artifactSummary);
+      const hasReviewArtifacts = resetArtifacts.present.length > 0;
       yield* planTaskResetSteps(current, [
         hasAffectedSessions && { id: "session-records", label: "Unlink affected sessions" },
         hasReviewArtifacts && { id: "artifacts", label: "Clear review artifacts" },
@@ -171,11 +171,11 @@ export const createWorktreeResetEffect = ({
           storeDependencies.clearWorkflowArtifacts({
             ...input,
             repoPath: effectiveRepoPath,
-            codes: workflow.reviewArtifactCodes,
+            codes: resetArtifacts.codes,
           }),
           () => hasReviewArtifacts && {},
         );
-        for (const code of workflow.reviewArtifactCodes)
+        for (const code of resetArtifacts.codes)
           artifactChanges.push(workflowArtifactChange(taskId, code, true));
         if (hasReviewArtifacts)
           cleanupProgress.completedSteps.push("Cleared the review artifacts.");

@@ -37,6 +37,9 @@ import { createHostOperationWorkers } from "../../effect/host-operation-workers"
 import { composeRuntimeHandoff, digestHandoffPrefix } from "./node-runtime-handoff";
 import { projectSavedHandoffHistory } from "../../application/agent-sessions/runtime-handoff-history";
 import type { WorkspaceSessionUpdatedPublisher } from "../../application/workspaces/workspace-session-persistence-callbacks";
+import type { HostEventBusPort } from "../../events/host-event-bus";
+import type { WorkflowLibraryStorePort } from "../../ports/workflow-library-store-port";
+import { createNodeWorkflowLibraryService } from "./node-workflow-library-composition";
 
 type TaskServiceInput = Omit<
   Parameters<typeof createTaskServiceWithMutationProgress>[0],
@@ -60,7 +63,6 @@ type TaskServiceInput = Omit<
 export const createNodeTaskSessionServices = ({
   taskServiceInput,
   eventServiceInput,
-  publishMergeStatus,
   remoteFetch,
   agentSessionLiveStateService,
   canonicalizeRepoPath,
@@ -78,8 +80,12 @@ export const createNodeTaskSessionServices = ({
   prepareRolePolicy,
   resolveWorkflowRolePolicy,
   workspaceWorkflows,
+  workflowLibraryStore,
+  eventBus,
 }: {
   workspaceWorkflows: import("../../ports/task-workflow-port").WorkspaceWorkflowPort;
+  workflowLibraryStore: WorkflowLibraryStorePort;
+  eventBus: HostEventBusPort | undefined;
   prepareRolePolicy: PrepareRolePolicy;
   resolveWorkflowRolePolicy: import("@openducktor/core").WorkflowRolePolicyResolver;
   taskServiceInput: TaskServiceInput;
@@ -87,7 +93,6 @@ export const createNodeTaskSessionServices = ({
     Parameters<typeof createNodeTaskEventServices>[0],
     "baseTaskService" | "taskWorkflows" | "mergeDetection" | "settingsConfig"
   >;
-  publishMergeStatus: CreateTaskMergeDetectionServiceInput["publish"];
   remoteFetch: CreateTaskMergeDetectionServiceInput["remoteFetch"];
   agentSessionLiveStateService: AgentSessionLiveStateService;
   canonicalizeRepoPath: CanonicalizeRepoPath;
@@ -163,7 +168,8 @@ export const createNodeTaskSessionServices = ({
     remoteFetch,
     settingsConfig: taskServiceInput.settingsConfig,
     workspaceSettingsService: taskServiceInput.workspaceSettingsService,
-    publish: publishMergeStatus,
+    publish: (snapshot) =>
+      eventBus?.publish({ channel: "openducktor://task-merge-status-updated", payload: snapshot }),
     logger: eventServiceInput.lifecycleLogger,
   });
   const eventServices = createNodeTaskEventServices({
@@ -383,5 +389,15 @@ export const createNodeTaskSessionServices = ({
     workflowReads: createWorkflowReads(workspaceWorkflows),
     agentRuntimeQueries,
     approvalPolicy,
+    // The library reads running task sessions and publishes moved tasks. The library commands
+    // and the `openducktor_workflows` bridge share it.
+    workflowLibrary: createNodeWorkflowLibraryService({
+      store: workflowLibraryStore,
+      eventBus,
+      live: agentSessionLiveStateService,
+      readSessionRootRefs: readSavedRoots,
+      settings: taskServiceInput.workspaceSettingsService,
+      taskSync: eventServices.taskSyncService,
+    }),
   };
 };

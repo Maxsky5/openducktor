@@ -1,7 +1,7 @@
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
 import { describe, expect, test } from "bun:test";
-import { globalConfigSchema } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, globalConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
@@ -85,6 +85,28 @@ describe("global Custom Agent Roles", () => {
       "not found",
     );
     expect(config().customAgentRoles).toEqual([]);
+  });
+
+  test("rejects a built-in role ID in role edits and settings saves and lists only user roles", async () => {
+    const { service, config } = setup();
+    const user = await Effect.runPromise(
+      service.createCustomAgentRole({ name: "Workflow designer", systemPrompt: "Mine." }),
+    );
+    const before = structuredClone(config());
+    const id = BUILTIN_WORKFLOW_DESIGNER_ROLE_ID;
+    const rejected = [
+      service.updateCustomAgentRole(id, { name: "Designer", systemPrompt: "Changed." }),
+      service.deleteCustomAgentRole(id),
+      saveSettingsSnapshot(service, { customAgentRoles: { update: { [id]: { name: "X" } } } }),
+      saveSettingsSnapshot(service, { customAgentRoles: { remove: [id] } }),
+    ];
+    for (const effect of rejected)
+      await expect(Effect.runPromise(effect)).rejects.toThrow(`"${id}" is a built-in role.`);
+    expect(config()).toEqual(before);
+    expect(await Effect.runPromise(service.listCustomAgentRoles())).toEqual([user]);
+    expect((await Effect.runPromise(service.getSettingsSnapshot())).customAgentRoles).toEqual([
+      user,
+    ]);
   });
 
   test("serializes role and settings writes without losing either change", async () => {

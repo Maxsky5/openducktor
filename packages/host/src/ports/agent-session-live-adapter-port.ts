@@ -1,4 +1,8 @@
-import type { AgentSessionGoalCommand, AgentWorkStartOptions } from "@openducktor/core";
+import type {
+  AgentSessionGoalCommand,
+  AgentWorkStartOptions,
+  WithRuntimeSessionScope,
+} from "@openducktor/core";
 import type { AgentGeneratedImageReadInput } from "@openducktor/contracts";
 import type { AgentGeneratedImageSource } from "@openducktor/core";
 import type {
@@ -50,7 +54,7 @@ export type AgentSessionSendOptions = {
 
 /** One native goal action for a session. */
 export type AgentSessionControlGoalInput = AgentSessionLiveRef & {
-  readonly sessionScope: import("@openducktor/contracts").AgentSessionScope;
+  readonly sessionScope: import("@openducktor/contracts").RuntimeSessionScope;
   readonly command: AgentSessionGoalCommand;
   /** New-turn context for `set`. An adapter that writes context before a turn uses it. */
   readonly systemPrompt?: string | undefined;
@@ -188,7 +192,7 @@ type AgentSessionLiveAdapterBase = {
     ref: AgentSessionLiveRef,
   ) => Effect.Effect<AgentSessionLiveReadResult, HostError>;
   readonly loadContext: (
-    input: AgentSessionLiveLoadContextInput,
+    input: WithRuntimeSessionScope<AgentSessionLiveLoadContextInput>,
   ) => Effect.Effect<AgentSessionContextUsage | null, HostError>;
   readonly loadSessionDiff?: (
     input: AgentSessionLiveLoadDiffInput,
@@ -198,7 +202,7 @@ type AgentSessionLiveAdapterBase = {
     options?: ApprovalReplyOptions,
   ) => Effect.Effect<void, HostError>;
   readonly replyQuestion: (
-    input: AgentSessionLiveReplyQuestionInput,
+    input: WithRuntimeSessionScope<AgentSessionLiveReplyQuestionInput>,
   ) => Effect.Effect<void, HostError>;
   /** Returns terminal transcript updates under the lifecycle lock, without re-entering it. */
   readonly settleRuntimeTranscript?: () => Effect.Effect<
@@ -210,7 +214,7 @@ type AgentSessionLiveAdapterBase = {
 };
 
 export type AgentSessionControlContinueInterruptedTurnInput = Omit<
-  AgentSessionControlResumeInput,
+  WithRuntimeSessionScope<AgentSessionControlResumeInput>,
   "resumeMode"
 >;
 
@@ -221,19 +225,19 @@ export type AgentSessionTitleUpdateOutcome =
 
 export type AgentSessionControlAdapterPort = {
   readonly startSession: (
-    input: AgentSessionControlStartInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlStartInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly resumeSession: (
-    input: AgentSessionControlResumeInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly continueInterruptedTurn: (
     input: AgentSessionControlContinueInterruptedTurnInput & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly forkSession: (
-    input: AgentSessionControlForkInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly sendUserMessage: (
-    input: AgentSessionControlSendInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlSendInput> & AgentWorkStartOptions,
     options?: AgentSessionSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   /**
@@ -246,7 +250,7 @@ export type AgentSessionControlAdapterPort = {
     options?: Pick<AgentSessionSendOptions, "assertCurrent" | "onSent">,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   readonly updateSessionModel: (
-    input: AgentSessionControlUpdateModelInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlUpdateModelInput> & AgentWorkStartOptions,
   ) => Effect.Effect<void, HostError>;
   readonly updateSessionTitle: (
     input: AgentSessionControlUpdateTitleInput,

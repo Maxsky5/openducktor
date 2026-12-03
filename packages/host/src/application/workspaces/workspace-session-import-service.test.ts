@@ -652,6 +652,7 @@ describe("import admission from the live catalog", () => {
     kind: "workspace",
     sessionId: "other-session",
     archived: false,
+    roleSnapshotId: null,
   };
 
   test("discovery hides a conversation that another workspace of the repository owns", async () => {

@@ -45,6 +45,7 @@ const workspaceOwner = (externalSessionId: string, archived = false) =>
     kind: "workspace",
     sessionId: "chat-1",
     archived,
+    roleSnapshotId: null,
     runtimeKind: "opencode",
     externalSessionId,
   }) satisfies WorkspaceRuntimeSessionOwner;

@@ -1,4 +1,5 @@
 import {
+  ODT_MCP_SERVER_MODE_ENV,
   ODT_MCP_TOOL_NAMES,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
@@ -44,6 +45,7 @@ export const withoutOpenDucktorMcpEnvironment = (
   }
   delete env[OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV];
   delete env[OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV];
+  delete env[ODT_MCP_SERVER_MODE_ENV];
   return env;
 };
 

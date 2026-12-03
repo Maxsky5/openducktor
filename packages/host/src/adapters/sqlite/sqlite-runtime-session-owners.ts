@@ -45,6 +45,7 @@ export const listRuntimeSessionOwners = (
               ownerId: workspaceSessions.id,
               archived: sql<boolean>`${workspaceSessions.archivedAt} is not null`.mapWith(Boolean),
               role: sql<string | null>`null`,
+              roleSnapshotId: workspaceSessions.roleSnapshotId,
             })
             .from(workspaceSessions)
             .where(
@@ -67,6 +68,7 @@ export const listRuntimeSessionOwners = (
               ownerId: taskSessions.taskId,
               archived: sql<boolean>`0`.mapWith(Boolean),
               role: taskSessions.role,
+              roleSnapshotId: sql<string | null>`null`,
             })
             .from(taskSessions)
             .where(
@@ -85,6 +87,7 @@ export const listRuntimeSessionOwners = (
               ownerId: workspaceSessions.id,
               archived: sql<boolean>`${workspaceSessions.archivedAt} is not null`.mapWith(Boolean),
               role: sql<string | null>`null`,
+              roleSnapshotId: workspaceSessions.roleSnapshotId,
             })
             .from(runtimeHandoffs)
             .innerJoin(
@@ -114,7 +117,12 @@ export const listRuntimeSessionOwners = (
         runtimeKind,
         externalSessionId: row.externalSessionId,
         ...(row.role === null
-          ? { kind: "workspace", sessionId: row.ownerId, archived: row.archived }
+          ? {
+              kind: "workspace",
+              sessionId: row.ownerId,
+              archived: row.archived,
+              roleSnapshotId: row.roleSnapshotId,
+            }
           : { kind: "task", taskId: row.ownerId, role: row.role }),
       });
     }

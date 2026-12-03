@@ -14,10 +14,13 @@ import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-s
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
 import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type AgentSessionControlStartInput,
   type AgentSessionControlForkInput,
+  type AgentSessionControlResumeInput,
   type AgentSessionLiveReadResult,
   type AgentSessionModelSelection,
   type GitTargetBranch,
@@ -1319,6 +1322,66 @@ describe("host-owned Workspace Session lifecycle", () => {
       h.service.start({ workspaceId: "fairnest", sessionId: created.session.id }),
     );
     expect(h.starts[0]?.systemPrompt).toBe("");
+  });
+
+  test("starts, reattaches, and forks a Workflow designer session with the current built-in prompt", async () => {
+    const h = setup();
+    const savedRole = {
+      id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      name: "Workflow designer",
+      systemPrompt: "Older built-in instructions.",
+    };
+    h.roles.push(savedRole);
+    const resumes: AgentSessionControlResumeInput[] = [];
+    const forks: AgentSessionControlForkInput[] = [];
+    const service = createService({
+      ...h.dependencies,
+      live: {
+        ...h.dependencies.live,
+        resumeSession: (request) => {
+          resumes.push(request);
+          return h.dependencies.live.resumeSession(request);
+        },
+        forkSession: (request) =>
+          Effect.sync(() => {
+            forks.push(request);
+            return {
+              externalSessionId: "fork-native",
+              runtimeKind: request.runtimeKind,
+              workingDirectory: request.workingDirectory,
+              startedAt: "2026-10-22T12:00:00Z",
+              status: "idle" as const,
+            };
+          }),
+      },
+    });
+    const created = await Effect.runPromise(
+      service.create({ ...input(), customAgentRoleId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }),
+    );
+    const ref = { workspaceId: "fairnest", sessionId: created.session.id };
+    await Effect.runPromise(service.start(ref));
+    await Effect.runPromise(service.start(ref));
+    h.state.observation = "running";
+    const fork = await Effect.runPromise(
+      service.fork({
+        ...ref,
+        forkPoint: { messageId: "completed-reply" },
+        destination: { kind: "same_folder" },
+      }),
+    );
+    const designer = {
+      sessionScope: expect.objectContaining({
+        kind: "repository",
+        workspaceId: "fairnest",
+        builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      }),
+      systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+    };
+    expect(h.starts).toEqual([expect.objectContaining(designer)]);
+    expect(resumes).toEqual([expect.objectContaining(designer)]);
+    expect(forks).toEqual([expect.objectContaining(designer)]);
+    expect(fork.record.roleSnapshot).toEqual(savedRole);
+    expect((await Effect.runPromise(service.get(ref))).roleSnapshot).toEqual(savedRole);
   });
 
   const recordStartup = () => {

@@ -24,6 +24,10 @@ import type { createAgentRuntimeQueryService } from "../../application/runtimes/
 import type { WorkspaceSessionUpdatedPublisher } from "../../application/workspaces/workspace-session-persistence-callbacks";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import { runtimeQueryError } from "../../ports/runtime-query-error";
+import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
 import type { PrepareRolePolicy } from "../../application/agent-sessions/task-session-operations";
 
 type CommandDependencies = Parameters<typeof createRuntimeHandoffCommands>[0];
@@ -32,7 +36,13 @@ export const digestHandoffPrefix = (bytes: Uint8Array) =>
 
 export const stagedHandoffOwners = (
   sessions:
-    | ReturnType<typeof import("./node-task-session-services").createNodeTaskSessionServices>
+    | {
+        agentSessionCommandService: {
+          handoff?:
+            | Pick<ReturnType<typeof createRuntimeHandoffCommands>, "stagedOwners">
+            | undefined;
+        };
+      }
     | undefined,
   workspaceId: string,
 ): import("../../ports/workspace-session-store-port").RuntimeSessionOwner[] =>
@@ -42,7 +52,16 @@ export const stagedHandoffOwners = (
       runtimeKind: target.runtimeKind,
       externalSessionId: target.externalSessionId,
       ...(chat.kind === "workspace_session"
-        ? { kind: "workspace" as const, sessionId: chat.sessionId, archived: false }
+        ? {
+            kind: "workspace" as const,
+            sessionId: chat.sessionId,
+            archived: false,
+            // The owner scope of a chat handoff carries its built-in role.
+            roleSnapshotId:
+              target.sessionScope.kind === "repository"
+                ? (target.sessionScope.builtinRole ?? null)
+                : null,
+          }
         : { kind: "task" as const, taskId: chat.taskId, role: chat.role }),
     }));
 
@@ -190,15 +209,14 @@ export const composeRuntimeHandoff = (deps: {
                 });
             });
             const title = record.manualTitle ?? record.generatedTitle;
-            const scope: Extract<AgentSessionScope, { kind: "repository" }> = {
-              kind: "repository",
-              workspaceId: chat.workspaceId,
-            };
-            if (title) scope.title = title;
             return {
-              scope,
+              scope: repositoryScopeForSession(
+                chat.workspaceId,
+                record.roleSnapshot?.id,
+                title || null,
+              ),
               requireWritable,
-              prepareSend: Effect.succeed(record.roleSnapshot?.systemPrompt ?? ""),
+              prepareSend: Effect.succeed(resolveWorkspaceSessionSystemPrompt(record.roleSnapshot)),
               active: {
                 runtimeKind: record.runtimeKind,
                 workingDirectory: record.executionTarget.workingDirectory,

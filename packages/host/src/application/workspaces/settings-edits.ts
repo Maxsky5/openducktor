@@ -9,6 +9,7 @@ import {
   type SettingsSnapshotSaveInput,
 } from "@openducktor/contracts";
 import { ensureRepoPathAvailable } from "./workspace-settings-model";
+import { builtinCustomAgentRoleIdError } from "./custom-agent-role-operations";
 import { configValidationError } from "../../config/config-validation-message";
 import { HostValidationError } from "../../effect/host-errors";
 
@@ -47,6 +48,15 @@ export const applySettingsEdits = (
         patch.repoPath,
         id,
       );
+    }
+    const roleEdits = input.customAgentRoles;
+    for (const id of [
+      ...(roleEdits?.create ?? []).map((role) => role.id),
+      ...Object.keys(roleEdits?.update ?? {}),
+      ...(roleEdits?.remove ?? []),
+    ]) {
+      const error = builtinCustomAgentRoleIdError(id);
+      if (error) throw error;
     }
     candidate.customAgentRoles = applyCustomAgentRoleEdits(
       current.customAgentRoles,

@@ -5,7 +5,8 @@ import { createTaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-s
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { AgentSessionLiveRef, WorkspaceSession } from "@openducktor/contracts";
 import { workspaceSessionStartResultSchema } from "@openducktor/contracts";
-import { hostInvokeFailureSchema } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, hostInvokeFailureSchema } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
 import { OpenCodeOperationError } from "@openducktor/adapters-opencode-sdk";
 import { Deferred, Effect } from "effect";
 import {
@@ -258,6 +259,54 @@ describe("Workspace Session persistence through the shared command module", () =
       }),
     );
     expect(h.inputs[0]?.sessionScope).toEqual({ kind: "repository", workspaceId: "fairnest" });
+  });
+
+  test("runs a Workflow designer session with the current built-in prompt and its scope", async () => {
+    const savedRole = {
+      id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      name: "Workflow designer",
+      systemPrompt: "Older built-in instructions.",
+    };
+    const h = await createPersistenceHarness(database, "opencode", false, undefined, savedRole);
+    const sessionScope = { kind: "repository", workspaceId: "fairnest" } as const;
+    await Effect.runPromise(
+      h.live.resumeSession({ resumeMode: "reattach", ...h.ref, sessionScope }),
+    );
+    await h.send("Add a state");
+    const designerScope = { ...sessionScope, builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID };
+    expect(h.inputs).toHaveLength(2);
+    for (const input of h.inputs)
+      expect(input).toMatchObject({
+        sessionScope: designerScope,
+        systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+      });
+    expect(
+      await Effect.runPromise(h.persistence.prepareForkSource({ ...h.ref, sessionScope })),
+    ).toMatchObject({ systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt });
+    expect((await h.get()).roleSnapshot).toEqual(savedRole);
+  });
+
+  test("gives a model update the saved designer scope and the current built-in prompt", async () => {
+    const h = await createPersistenceHarness(database, "claude", false, undefined, {
+      id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      name: "Workflow designer",
+      systemPrompt: "Older built-in instructions.",
+    });
+    const prepared = await Effect.runPromise(
+      h.persistence.prepareModelUpdate({
+        ...h.ref,
+        sessionScope: { kind: "repository", workspaceId: "fairnest" },
+        model: { providerId: "claude", modelId: "claude-opus-4-6" },
+      }),
+    );
+    expect(prepared.input).toMatchObject({
+      sessionScope: {
+        kind: "repository",
+        workspaceId: "fairnest",
+        builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      },
+      systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+    });
   });
 
   test("renames the runtime session when the first accepted message sets the generated title", async () => {

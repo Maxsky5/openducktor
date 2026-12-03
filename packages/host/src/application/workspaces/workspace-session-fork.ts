@@ -25,6 +25,10 @@ import {
 } from "../../effect/host-errors";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
+import {
   createWorkspaceSessionRecordReader,
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
@@ -81,7 +85,10 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
         runtimeKind: initial.session.runtimeKind,
         workingDirectory: initial.session.executionTarget.workingDirectory,
         externalSessionId: initial.session.externalSessionId,
-        sessionScope: { kind: "repository" as const, workspaceId: input.workspaceId },
+        sessionScope: repositoryScopeForSession(
+          input.workspaceId,
+          initial.session.roleSnapshot?.id,
+        ),
       };
       return yield* deps.runForkSourceOperation(
         sourceRef,
@@ -221,11 +228,12 @@ const forkAndSave = (
           workingDirectory: input.target.workingDirectory,
           parentExternalSessionId: input.parentExternalSessionId,
           forkPoint: input.forkPoint,
-          sessionScope:
-            manualTitle === null
-              ? { kind: "repository", workspaceId: input.workspaceId }
-              : { kind: "repository", workspaceId: input.workspaceId, title: manualTitle },
-          systemPrompt: input.source.roleSnapshot?.systemPrompt ?? "",
+          sessionScope: repositoryScopeForSession(
+            input.workspaceId,
+            input.source.roleSnapshot?.id,
+            manualTitle,
+          ),
+          systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
           model: input.model,
         }),
       );

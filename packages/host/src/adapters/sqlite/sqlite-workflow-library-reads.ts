@@ -1,6 +1,8 @@
 import {
+  type AgentRoleDefinition,
   agentRoleDefinitionSchema,
   workflowDocumentSchema,
+  type WorkflowVersionDocument,
   workflowVersionDocumentSchema,
 } from "@openducktor/contracts";
 import { and, asc, count, eq, exists, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
@@ -53,12 +55,63 @@ const parseStored = <Output>(
     catch: (cause) => corruptRow(field, details, errorMessage(cause), cause),
   });
 
-/** Parses a stored version row. */
-export const storedVersionOf = (row: typeof workflowVersions.$inferSelect) =>
-  parseStored(workflowVersionDocumentSchema, row.documentJson, "workflow version", {
-    workflow: row.workflowId,
-    version: row.version,
-  }).pipe(
+type ParsedColumn<Output> = { readonly text: string; readonly value: Output };
+
+/**
+ * The parsed JSON columns of one store: versions by workflow ID then version, and roles by role
+ * ID. A hit needs the same stored text, so a row that a delete frees and a later write takes
+ * parses again. A full read of the roles or of the latest versions drops the entries of deleted
+ * roles and workflows, so the memo holds no more than the database after that read.
+ */
+export type StoredColumnMemo = {
+  readonly versions: Map<string, Map<number, ParsedColumn<WorkflowVersionDocument>>>;
+  readonly roles: Map<string, ParsedColumn<AgentRoleDefinition>>;
+};
+
+export const createStoredColumnMemo = (): StoredColumnMemo => ({
+  versions: new Map(),
+  roles: new Map(),
+});
+
+/** The parsed column from the memo when its text is the same, else the parse, which it keeps. */
+const parseOnce = <Key, Output, Failure>(
+  memo: Map<Key, ParsedColumn<Output>> | undefined,
+  key: Key,
+  text: string,
+  parse: Effect.Effect<Output, Failure>,
+) => {
+  const kept = memo?.get(key);
+  if (kept?.text === text) return Effect.succeed(kept.value);
+  return parse.pipe(Effect.tap((value) => Effect.sync(() => memo?.set(key, { text, value }))));
+};
+
+/** Drops the memo entries whose key the database no longer holds. */
+const dropOthers = (memo: Map<string, unknown>, kept: ReadonlySet<string>) => {
+  for (const key of memo.keys()) if (!kept.has(key)) memo.delete(key);
+};
+
+const versionsOfWorkflow = (memo: StoredColumnMemo, workflowId: string) => {
+  const versions: Map<number, ParsedColumn<WorkflowVersionDocument>> = memo.versions.get(
+    workflowId,
+  ) ?? new Map();
+  memo.versions.set(workflowId, versions);
+  return versions;
+};
+
+/** Parses a stored version row, through the memo when one is given. */
+const parseVersion = (
+  row: typeof workflowVersions.$inferSelect,
+  memo: StoredColumnMemo | undefined,
+) =>
+  parseOnce(
+    memo && versionsOfWorkflow(memo, row.workflowId),
+    row.version,
+    row.documentJson,
+    parseStored(workflowVersionDocumentSchema, row.documentJson, "workflow version", {
+      workflow: row.workflowId,
+      version: row.version,
+    }),
+  ).pipe(
     Effect.map((document): StoredWorkflowVersion => ({
       workflowId: row.workflowId,
       version: row.version,
@@ -66,6 +119,9 @@ export const storedVersionOf = (row: typeof workflowVersions.$inferSelect) =>
       document,
     })),
   );
+
+export const storedVersionOf = (row: typeof workflowVersions.$inferSelect) =>
+  parseVersion(row, undefined);
 
 const storedDraftOf = (row: typeof workflowDrafts.$inferSelect) =>
   parseStored(workflowDocumentSchema, row.documentJson, "workflow draft", {
@@ -78,18 +134,25 @@ const storedDraftOf = (row: typeof workflowDrafts.$inferSelect) =>
     })),
   );
 
-/** Every custom role, ordered by role ID. */
-export const readCustomRoles = (session: HostDatabaseSession) =>
+/** Every custom role, ordered by role ID, through the memo when one is given. */
+export const readCustomRoles = (session: HostDatabaseSession, memo?: StoredColumnMemo) =>
   Effect.gen(function* () {
     const rows = yield* session.execute(
       (db) => db.select().from(workflowRoles).orderBy(asc(workflowRoles.roleId)),
       "workflowLibrary.roles",
     );
-    return yield* Effect.forEach(rows, (row) =>
-      parseStored(agentRoleDefinitionSchema, row.definitionJson, "workflow role", {
-        role: row.roleId,
-      }).pipe(Effect.map((role): StoredWorkflowRole => ({ role, updatedAtMs: row.updatedAtMs }))),
+    const roles = yield* Effect.forEach(rows, (row) =>
+      parseOnce(
+        memo?.roles,
+        row.roleId,
+        row.definitionJson,
+        parseStored(agentRoleDefinitionSchema, row.definitionJson, "workflow role", {
+          role: row.roleId,
+        }),
+      ).pipe(Effect.map((role): StoredWorkflowRole => ({ role, updatedAtMs: row.updatedAtMs }))),
     );
+    if (memo) dropOthers(memo.roles, new Set(rows.map(({ roleId }) => roleId)));
+    return roles;
   });
 
 /** Whether a `workflow_versions` row is the latest version of its workflow. */
@@ -99,7 +162,7 @@ export const isLatestVersion = eq(
 );
 
 /** The latest version of each custom workflow, ordered by workflow ID. */
-const readLatestVersions = (session: HostDatabaseSession) =>
+const readLatestVersions = (session: HostDatabaseSession, memo: StoredColumnMemo) =>
   Effect.gen(function* () {
     const rows = yield* session.execute(
       (db) =>
@@ -110,7 +173,10 @@ const readLatestVersions = (session: HostDatabaseSession) =>
           .orderBy(asc(workflowVersions.workflowId)),
       "workflowLibrary.latestVersions",
     );
-    return yield* Effect.forEach(rows, storedVersionOf);
+    const versions = yield* Effect.forEach(rows, (row) => parseVersion(row, memo));
+    // Each workflow with a version has a latest version, so the others have no version to keep.
+    dropOthers(memo.versions, new Set(rows.map(({ workflowId }) => workflowId)));
+    return versions;
   });
 
 /** The availability rules with their workspaces, ordered by workflow ID. */
@@ -216,7 +282,10 @@ const selectWorkflowTasks = (session: HostDatabaseSession, label: string, ...whe
 const bindsRole = (documentJson: AnySQLiteColumn, roleId: string) =>
   sql`exists (select 1 from json_each(${documentJson}, '$.definition.roles') where json_extract(value, '$.id') = ${roleId})`;
 
-export const createWorkflowLibraryReads = (session: HostDatabaseSession): WorkflowLibraryReads => ({
+export const createWorkflowLibraryReads = (
+  session: HostDatabaseSession,
+  memo: StoredColumnMemo,
+): WorkflowLibraryReads => ({
   workflows: () => readWorkflowRows(session),
   workflow: (workflowId) =>
     readWorkflowRows(session, workflowId).pipe(Effect.map((rows) => rows[0] ?? null)),
@@ -275,10 +344,10 @@ export const createWorkflowLibraryReads = (session: HostDatabaseSession): Workfl
             ),
         "workflowLibrary.version",
       );
-      return rows[0] ? yield* storedVersionOf(rows[0]) : null;
+      return rows[0] ? yield* parseVersion(rows[0], memo) : null;
     }),
-  latestVersions: () => readLatestVersions(session),
-  roles: () => readCustomRoles(session),
+  latestVersions: () => readLatestVersions(session, memo),
+  roles: () => readCustomRoles(session, memo),
   availability: () => readAvailability(session),
   defaultWorkflowId: () => readDefaultWorkflowId(session),
   workspaceIds: () =>

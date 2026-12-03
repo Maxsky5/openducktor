@@ -1,5 +1,6 @@
 import type {
   AgentSessionModelSelection,
+  RuntimeSessionRepositoryScope,
   GitTargetBranch,
   RuntimeKind,
   WorkspaceSession,
@@ -23,7 +24,16 @@ export type RuntimeSessionOwner = {
   runtimeKind: RuntimeKind;
   externalSessionId: string;
 } & (
-  | { kind: "workspace"; sessionId: string; archived: boolean }
+  | {
+      kind: "workspace";
+      sessionId: string;
+      archived: boolean;
+      /**
+       * The saved role snapshot ID, or null without a role. A staged runtime handoff knows only
+       * a built-in role ID, from its session scope, and reads null for a user custom role.
+       */
+      roleSnapshotId: string | null;
+    }
   | { kind: "task"; taskId: string; role: string }
 );
 
@@ -45,7 +55,7 @@ export type RuntimeSessionMatch = WorkspaceSessionStoreScope & { session: Worksp
 /** A native conversation that an active chat or an open task owns. */
 export type LiveSessionRoot = {
   sessionScope:
-    | { kind: "repository"; workspaceId: string }
+    | RuntimeSessionRepositoryScope
     | { kind: "workflow"; workspaceId: string; taskId: string; role: string };
   runtimeKind: RuntimeKind;
   externalSessionId: string;

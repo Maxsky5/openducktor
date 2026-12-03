@@ -17,6 +17,10 @@ import {
 } from "./workspace-session-record-reader";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
+import {
   validateWorkspaceSessionTarget,
   type WorkspaceSessionTargetValidationDependencies,
 } from "./workspace-session-target";
@@ -102,16 +106,16 @@ const runStartAndBind = (
       }
       return yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          const startTitle = runtimeTitle(session);
           const startInput: AgentSessionControlStartInput & AgentWorkStartOptions = {
             repoPath: ref.repoPath,
             runtimeKind: session.runtimeKind,
             workingDirectory: session.executionTarget.workingDirectory,
-            sessionScope:
-              startTitle === null
-                ? { kind: "repository", workspaceId: ref.workspaceId }
-                : { kind: "repository", workspaceId: ref.workspaceId, title: startTitle },
-            systemPrompt: session.roleSnapshot?.systemPrompt ?? "",
+            sessionScope: repositoryScopeForSession(
+              ref.workspaceId,
+              session.roleSnapshot?.id,
+              runtimeTitle(session),
+            ),
+            systemPrompt: resolveWorkspaceSessionSystemPrompt(session.roleSnapshot),
           };
           if (options?.workStartGuard) {
             startInput.workStartGuard = options.workStartGuard;

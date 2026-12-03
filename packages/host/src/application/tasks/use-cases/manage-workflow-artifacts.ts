@@ -1,5 +1,10 @@
 import type { TaskChangeSet, TaskMetadataArtifact } from "@openducktor/contracts";
-import type { TaskWorkflow, TaskWorkflowArtifact } from "@openducktor/workflows";
+import {
+  checkArtifactVerdict,
+  roleWritesArtifact,
+  type TaskWorkflow,
+  type TaskWorkflowArtifact,
+} from "@openducktor/workflows";
 import { Effect, Result } from "effect";
 import {
   HostValidationError,
@@ -35,38 +40,28 @@ const requireVerdict = (
   verdict: string | undefined,
   submit: boolean,
 ) => {
-  if (artifact.kind !== "review") {
-    return verdict === undefined
-      ? Result.succeed(undefined)
-      : Result.fail(
-          new HostValidationError({
-            field: "verdict",
-            message: `${artifact.label} has no verdicts. Save it without a verdict.`,
-          }),
-        );
-  }
-  const declared = artifact.verdicts.find((candidate) => candidate.id === verdict);
-  return declared && submit
-    ? Result.succeed(declared)
-    : Result.fail(
-        new HostValidationError({
-          field: "verdict",
-          message: `Submit the ${artifact.label} with one verdict: ${artifact.verdicts.map(({ id }) => id).join(" or ")}.`,
-        }),
-      );
+  const checked = checkArtifactVerdict(artifact, verdict, submit);
+  if (checked.kind === "valid") return Result.succeed(checked.verdict);
+  return Result.fail(
+    new HostValidationError({
+      field: "verdict",
+      message:
+        checked.kind === "document_has_no_verdicts"
+          ? `${artifact.label} has no verdicts. Save it without a verdict.`
+          : `Submit the ${artifact.label} with one verdict: ${checked.verdicts.join(" or ")}.`,
+    }),
+  );
 };
 
 /** A session saves only the workflow artifacts that its role writes. A person saves any of them. */
-const requireRoleWrites = (workflow: TaskWorkflow, code: string, updatedBy: string) =>
-  updatedBy === "user" ||
-  (workflow.hasRole(updatedBy) && workflow.role(updatedBy).writes.includes(code))
-    ? Effect.void
-    : Effect.fail(
-        new HostValidationError({
-          field: "code",
-          message: `The ${updatedBy} role cannot write the ${code} workflow artifact.`,
-        }),
-      );
+const canWrite = (workflow: TaskWorkflow, code: string, updatedBy: string) =>
+  updatedBy === "user" || roleWritesArtifact(workflow, updatedBy, code);
+
+const cannotWrite = (code: string, updatedBy: string) =>
+  new HostValidationError({
+    field: "code",
+    message: `The ${updatedBy} role cannot write the ${code} workflow artifact.`,
+  });
 
 export const createWorkflowArtifactUseCases = ({
   taskStore,
@@ -87,7 +82,7 @@ export const createWorkflowArtifactUseCases = ({
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       const artifact = yield* requireWorkflowArtifact(workflow, code);
-      yield* requireRoleWrites(workflow, code, updatedBy);
+      if (!canWrite(workflow, code, updatedBy)) return yield* cannotWrite(code, updatedBy);
       const verdict = yield* Effect.fromResult(requireVerdict(artifact, input.verdict, submit));
       // A submit can send a workflow event, which an unpublished direct merge blocks.
       const { directMerge } = submit
@@ -104,18 +99,8 @@ export const createWorkflowArtifactUseCases = ({
         decide: (current: TaskRecord) => {
           const workflow = taskWorkflows.forTask(current);
           const artifact = workflow.artifact(code);
-          if (
-            !artifact ||
-            (updatedBy !== "user" &&
-              (!workflow.hasRole(updatedBy) || !workflow.role(updatedBy).writes.includes(code)))
-          ) {
-            return Result.fail(
-              new HostValidationError({
-                field: "code",
-                message: `The ${updatedBy} role cannot write the ${code} workflow artifact.`,
-              }),
-            );
-          }
+          if (!artifact || !canWrite(workflow, code, updatedBy))
+            return Result.fail(cannotWrite(code, updatedBy));
           const checkedVerdict = requireVerdict(artifact, input.verdict, submit);
           if (checkedVerdict._tag === "Failure") return Result.fail(checkedVerdict.failure);
           const eventId = submit

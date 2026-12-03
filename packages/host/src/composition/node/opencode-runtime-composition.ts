@@ -10,6 +10,7 @@ import {
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect, Exit } from "effect";
 import { createOpenCodeLiveSessionAdapterPreparer } from "../../adapters/agent-sessions/opencode-live-session-adapter";
+import type { WorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import type { OpenDucktorMcpServerConfigResolver } from "../../adapters/mcp/openducktor-mcp-server-config";
 import { createOpenCodeRuntimeStarter } from "../../adapters/opencode/opencode-runtime-starter";
 import { resolveOpenCodeGlobalConfigDirectory } from "../../adapters/opencode/opencode-standalone-process";
@@ -26,6 +27,8 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 
 export type CreateOpenCodeRuntimeCompositionInput = {
+  /** Receives the one-time approvals of Workflow designer approval tools. The MCP bridge reads them. */
+  designerApprovals: WorkflowDesignerApprovalLedger;
   /** Process working directory of the shared OpenCode server, such as the user home directory. */
   launchDirectory: string;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
@@ -43,6 +46,7 @@ type OpenCodeRuntimeComposition = {
 };
 
 export const createOpenCodeRuntimeComposition = ({
+  designerApprovals,
   launchDirectory,
   liveSessionLifecycle,
   readEnv,
@@ -115,6 +119,7 @@ export const createOpenCodeRuntimeComposition = ({
         }),
       liveSessionLifecycle,
       resolveWorkflowRolePolicy,
+      designerApprovals,
       prepareRuntime: createPrepareOpencodeSessionRuntime({
         readDirectory,
         resolveCreationSettings: (scope) => Effect.runPromise(creationSettings.resolve(scope)),

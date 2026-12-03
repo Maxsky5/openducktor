@@ -1,12 +1,15 @@
 import {
   TASK_CLOSED_STATE,
+  type AgentRoleDefinition,
   type WorkflowAvailability,
   type WorkflowDocument,
   type WorkflowDocumentDefinition,
   type WorkflowDocumentView,
+  type WorkflowDraftComparison,
   type WorkflowExport,
   type WorkflowImportPreview,
   type WorkflowLibrary,
+  type WorkflowProblem,
   type WorkflowRoleImpact,
   type WorkflowTaskGroup,
   type WorkflowTaskMoveGroup,
@@ -18,16 +21,22 @@ import {
   BUILTIN_WORKFLOW_ID,
   builtinWorkflowDocument,
   checkWorkflowDocument,
+  compareWorkflowDocuments,
   specPlanBuildWorkflow,
   versionToDocument,
   withBuiltinSharedFields,
 } from "@openducktor/workflows";
 import { Effect } from "effect";
+import type { WorkflowLibraryReads } from "../../ports/workflow-library-store-port";
+import { roleCatalogOf } from "../tasks/task-workflows";
 import { exportWorkflowFile, parseWorkflowFile } from "./workflow-file-codec";
 import { previewWorkflowImport } from "./workflow-import-plan";
 import {
   builtinName,
   checkContext,
+  checkInputsKey,
+  type DraftCheckCache,
+  draftCheckKey,
   draftCounts,
   importHostState,
   type Inputs,
@@ -36,8 +45,10 @@ import {
   libraryStateOf,
   nameOf,
   overviewOf,
+  readCheckContext,
   readMoveTarget,
   requireCustomWorkflow,
+  requireDraft,
   requireLatestVersion,
   requireVersion,
   type Result,
@@ -45,17 +56,75 @@ import {
 } from "./workflow-library-support";
 import { taskMoveGroups } from "./workflow-task-moves";
 
-/** The library reads. They change nothing. */
-export const createWorkflowLibraryQueries = ({
-  store,
-  runningTaskSessions,
-}: WorkflowLibraryServiceDeps) => {
-  /**
-   * The draft check counts of each workflow, with the key of the draft and check inputs that gave
-   * them. A list checks again only a draft whose key changed.
-   */
-  const draftChecks = new Map<string, { key: string; counts: ReturnType<typeof draftCounts> }>();
+/** The draft, a version, or the built-in document of a workflow. */
+const readDocumentView = (reads: WorkflowLibraryReads, input: Inputs["workflow_document_get"]) =>
+  Effect.gen(function* () {
+    if (input.workflowId === BUILTIN_WORKFLOW_ID) {
+      if (input.version !== undefined)
+        return yield* invalid(
+          `The built-in workflow "${builtinName}" has no versions. Open it without a version.`,
+        );
+      const view: WorkflowDocumentView = {
+        workflowId: BUILTIN_WORKFLOW_ID,
+        source: "builtin",
+        kind: "version",
+        version: null,
+        latestVersion: null,
+        draftUpdatedAtMs: null,
+        document: builtinWorkflowDocument(),
+      };
+      return { view, row: null };
+    }
+    const row = yield* requireCustomWorkflow(reads, input.workflowId);
+    const base = {
+      workflowId: row.workflowId,
+      source: "custom" as const,
+      latestVersion: row.latestVersion,
+    };
+    if (input.version === undefined) {
+      const draft = yield* reads.draft(row.workflowId);
+      if (draft) {
+        const view: WorkflowDocumentView = {
+          ...base,
+          kind: "draft",
+          version: null,
+          draftUpdatedAtMs: draft.updatedAtMs,
+          document: draft.document,
+        };
+        return { view, row };
+      }
+    }
+    const version =
+      input.version === undefined
+        ? yield* requireLatestVersion(reads, row)
+        : yield* requireVersion(reads, row.workflowId, input.version);
+    const view: WorkflowDocumentView = {
+      ...base,
+      kind: "version",
+      version: version.version,
+      draftUpdatedAtMs: null,
+      document: versionToDocument(version.document),
+    };
+    return { view, row };
+  });
 
+/** The published versions of a custom workflow, oldest first. */
+const readVersionSummaries = (reads: WorkflowLibraryReads, workflowId: string) =>
+  reads.versions(workflowId).pipe(
+    Effect.map((summaries) =>
+      summaries.map(({ version, publishedAtMs, taskCount }) => ({
+        version,
+        publishedAt: new Date(publishedAtMs).toISOString(),
+        taskCount,
+      })),
+    ),
+  );
+
+/** The library reads. They change nothing. */
+export const createWorkflowLibraryQueries = (
+  { store, runningTaskSessions }: WorkflowLibraryServiceDeps,
+  draftChecks: DraftCheckCache,
+) => {
   const library = (): Result<WorkflowLibrary> =>
     store.read("workflow-library.list", (reads) =>
       Effect.gen(function* () {
@@ -69,22 +138,9 @@ export const createWorkflowLibraryQueries = ({
             reads.defaultWorkflowId(),
           ]);
         const draftById = new Map(drafts.map((draft) => [draft.workflowId, draft.document]));
-        // Every input of a draft check other than the draft: workflow IDs, versions, and roles.
-        const checkInputs = JSON.stringify([
-          workflows.map(({ workflowId, latestVersion, deletedAtMs }) => [
-            workflowId,
-            latestVersion,
-            deletedAtMs,
-          ]),
-          latestVersions.map(({ workflowId, version, publishedAtMs }) => [
-            workflowId,
-            version,
-            publishedAtMs,
-          ]),
-          roles.map(({ role, updatedAtMs }) => [role.id, updatedAtMs]),
-        ]);
+        const inputsKey = checkInputsKey(workflows, latestVersions, roles);
         const checkDraft = (row: (typeof workflows)[number], draft: WorkflowDocument) => {
-          const key = `${row.draftUpdatedAtMs}:${checkInputs}`;
+          const key = draftCheckKey(row.draftUpdatedAtMs, inputsKey);
           const kept = draftChecks.get(row.workflowId);
           if (kept?.key === key) return kept.counts;
           const counts = draftCounts(
@@ -176,56 +232,100 @@ export const createWorkflowLibraryQueries = ({
 
   const document = (input: Inputs["workflow_document_get"]): Result<WorkflowDocumentView> =>
     store.read("workflow-library.document", (reads) =>
+      readDocumentView(reads, input).pipe(Effect.map(({ view }) => view)),
+    );
+
+  /** A document view and the host role catalog, in one read. */
+  const documentWithRoles = (
+    input: Inputs["workflow_document_get"],
+  ): Result<{ view: WorkflowDocumentView; roles: AgentRoleDefinition[] }> =>
+    store.read("workflow-library.document-roles", (reads) =>
       Effect.gen(function* () {
-        if (input.workflowId === BUILTIN_WORKFLOW_ID) {
-          if (input.version !== undefined)
-            return yield* invalid(
-              `The built-in workflow "${builtinName}" has no versions. Open it without a version.`,
-            );
-          return {
-            workflowId: BUILTIN_WORKFLOW_ID,
-            source: "builtin" as const,
-            kind: "version" as const,
-            version: null,
-            latestVersion: null,
-            document: builtinWorkflowDocument(),
-          };
-        }
-        const row = yield* requireCustomWorkflow(reads, input.workflowId);
-        const view = {
-          workflowId: row.workflowId,
-          source: "custom" as const,
-          latestVersion: row.latestVersion,
-        };
-        if (input.version === undefined) {
-          const draft = yield* reads.draft(row.workflowId);
-          if (draft)
-            return { ...view, kind: "draft" as const, version: null, document: draft.document };
-        }
-        const version =
-          input.version === undefined
-            ? yield* requireLatestVersion(reads, row)
-            : yield* requireVersion(reads, row.workflowId, input.version);
+        const { view } = yield* readDocumentView(reads, input);
+        const roles = yield* reads.roles();
+        return { view, roles: roleCatalogOf(roles.map(({ role }) => role)) };
+      }),
+    );
+
+  /**
+   * A document view, its problems against the current host state, whether the workflow has a
+   * draft, and the versions of a custom workflow, in one read.
+   */
+  const documentWithProblems = (
+    input: Inputs["workflow_document_get"],
+  ): Result<{
+    view: WorkflowDocumentView;
+    problems: WorkflowProblem[];
+    hasDraft: boolean;
+    versions: WorkflowVersionSummary[];
+  }> =>
+    store.read("workflow-library.document-check", (reads) =>
+      Effect.gen(function* () {
+        const { view, row } = yield* readDocumentView(reads, input);
+        const context = row
+          ? yield* readCheckContext(reads, row)
+          : {
+              ...(yield* readCheckContext(reads, {
+                workflowId: BUILTIN_WORKFLOW_ID,
+                latestVersion: null,
+              })),
+              // The built-in workflow owns its ID.
+              takenWorkflowIds: new Set<string>(),
+            };
         return {
-          ...view,
-          kind: "version" as const,
-          version: version.version,
-          document: versionToDocument(version.document),
+          view,
+          problems: checkWorkflowDocument(view.document, context),
+          hasDraft: row !== null && row.draftUpdatedAtMs !== null,
+          versions: row ? yield* readVersionSummaries(reads, row.workflowId) : [],
         };
       }),
     );
 
+  /**
+   * The draft of a custom workflow compared with its latest version, the problems of the draft
+   * against the current host state, and the tasks that can move to the draft, in one read. It fails
+   * when the workflow has no draft.
+   */
+  const compareDraft = (input: {
+    readonly workflowId: string;
+  }): Result<{
+    comparison: WorkflowDraftComparison;
+    problems: WorkflowProblem[];
+    taskMoves: WorkflowTaskMoveGroup[];
+  }> =>
+    Effect.gen(function* () {
+      const running = yield* runningTaskSessions();
+      return yield* store.read("workflow-library.draft-compare", (reads) =>
+        Effect.gen(function* () {
+          const row = yield* requireCustomWorkflow(reads, input.workflowId);
+          const draft = yield* requireDraft(reads, row);
+          const latest =
+            row.latestVersion === null ? null : yield* requireLatestVersion(reads, row);
+          // The draft publishes as the next version.
+          const tasks = yield* reads.tasksBelowVersion(
+            row.workflowId,
+            (row.latestVersion ?? 0) + 1,
+          );
+          return {
+            comparison: compareWorkflowDocuments(draft.document, latest?.document ?? null),
+            problems: checkWorkflowDocument(draft.document, yield* readCheckContext(reads, row)),
+            taskMoves: taskMoveGroups(tasks, draft.document.definition, running),
+          };
+        }),
+      );
+    });
+
+  /** The host role catalog: the built-in roles, then the custom roles. */
+  const roleCatalog = (): Result<AgentRoleDefinition[]> =>
+    store.read("workflow-library.role-catalog", (reads) =>
+      reads.roles().pipe(Effect.map((roles) => roleCatalogOf(roles.map(({ role }) => role)))),
+    );
+
   const versions = (input: Inputs["workflow_versions_list"]): Result<WorkflowVersionSummary[]> =>
     store.read("workflow-library.versions", (reads) =>
-      Effect.gen(function* () {
-        const row = yield* requireCustomWorkflow(reads, input.workflowId);
-        const summaries = yield* reads.versions(row.workflowId);
-        return summaries.map(({ version, publishedAtMs, taskCount }) => ({
-          version,
-          publishedAt: new Date(publishedAtMs).toISOString(),
-          taskCount,
-        }));
-      }),
+      requireCustomWorkflow(reads, input.workflowId).pipe(
+        Effect.flatMap((row) => readVersionSummaries(reads, row.workflowId)),
+      ),
     );
 
   /**
@@ -341,6 +441,10 @@ export const createWorkflowLibraryQueries = ({
   return {
     library,
     document,
+    documentWithRoles,
+    documentWithProblems,
+    compareDraft,
+    roleCatalog,
     versions,
     taskUse,
     taskMoves,

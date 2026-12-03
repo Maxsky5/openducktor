@@ -2,6 +2,7 @@ import {
   type FreeTaskArtifact,
   type McpTaskArtifact,
   type OdtToolName,
+  type OdtWorkflowDesignerToolName,
   type PublicTask,
   type PublicWorkflowArtifactStates,
   type TaskCard,
@@ -227,7 +228,7 @@ export const parseToolInput = <Output>(
   });
 
 export const parseResponse = <A, O>(
-  toolName: OdtToolName,
+  toolName: OdtToolName | OdtWorkflowDesignerToolName,
   parser: ResponseParser<A>,
   output: O,
 ): Effect.Effect<A, HostValidationError<{ operation: string }>> =>

@@ -1,3 +1,4 @@
+import type { WorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 import {
   type AntigravityRuntimeConfig,
   resolveAntigravitySessionMode,
@@ -36,6 +37,7 @@ export const createAntigravityRuntimeComposition = ({
   resolveMcpServerConfig,
   resolveWorkflowRolePolicy,
   toolDiscovery,
+  workflowsReadiness,
 }: {
   attachmentStageDirectory: string;
   clientVersion: string | undefined;
@@ -47,6 +49,8 @@ export const createAntigravityRuntimeComposition = ({
   readRuntimeSettings: () => Effect.Effect<AntigravityRuntimeConfig, HostError>;
   resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  /** The `openducktor_workflows` ready calls that a Workflow designer session waits for. */
+  workflowsReadiness: WorkflowsMcpReadiness;
   toolDiscovery: ToolDiscoveryPort;
 }): AntigravityRuntimeComposition => {
   const runtimeSessions = new AntigravityRuntimeSessions();
@@ -71,6 +75,7 @@ export const createAntigravityRuntimeComposition = ({
         ),
       resolveWorkflowRolePolicy,
       runtimeSessions,
+      workflowsReadiness,
     }),
     readEnv,
     toolDiscovery,

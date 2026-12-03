@@ -8,7 +8,11 @@ import type {
   HandoffLink,
   WorkflowFailure,
 } from "@openducktor/contracts";
-import { agentSessionRefsEqual, agentSessionScopesEqual } from "@openducktor/core";
+import {
+  agentSessionRefsEqual,
+  agentSessionScopesEqual,
+  type WithRuntimeSessionScope,
+} from "@openducktor/core";
 import { Clock, Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import {
@@ -19,7 +23,7 @@ import {
 
 export type PendingHandoff = {
   result: HandoffSendResult;
-  staged?: AgentMessageTarget;
+  staged?: WithRuntimeSessionScope<AgentMessageTarget>;
   admissionId?: string;
   observedAdmission?: true;
   receipt?: HandoffContextPrefix | null;
@@ -52,7 +56,7 @@ export const releaseStagedHandoff = (
 };
 
 const matchesStagedDestination = (
-  staged: AgentMessageTarget | undefined,
+  staged: WithRuntimeSessionScope<AgentMessageTarget> | undefined,
   ref: AgentSessionLiveRef,
   scope: AgentSessionScope | undefined,
 ): boolean =>

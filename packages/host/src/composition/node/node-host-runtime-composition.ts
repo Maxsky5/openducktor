@@ -35,6 +35,8 @@ import { resolveClaudeMcpBridgeConnection } from "./claude-mcp-bridge-connection
 import { createAntigravityRuntimeComposition } from "./antigravity-runtime-composition";
 import { createClaudeRuntimeComposition } from "./claude-runtime-composition";
 import type { NodeHostDefaultPorts } from "./node-host-default-ports";
+import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
+import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 import { createOpenCodeRuntimeComposition } from "./opencode-runtime-composition";
 import { createRuntimeStatusPublisher } from "./runtime-lifecycle-publisher";
 import { guardRuntimeStart } from "./user-path-guards";
@@ -146,7 +148,12 @@ export const createNodeHostRuntimeComposition = ({
     readEnv,
   };
   if (clientVersion) codexStarterInput.clientVersion = clientVersion;
+  // OpenCode approval replies record into it. The MCP bridge consumes it.
+  const designerApprovals = createWorkflowDesignerApprovalLedger();
+  // The MCP bridge records `openducktor_workflows` ready calls. Antigravity waits for them.
+  const workflowsReadiness = createWorkflowsMcpReadiness();
   const opencodeRuntime = createOpenCodeRuntimeComposition({
+    designerApprovals,
     launchDirectory,
     liveSessionLifecycle: liveState,
     readEnv,
@@ -157,6 +164,7 @@ export const createNodeHostRuntimeComposition = ({
     toolDiscovery,
   });
   const antigravityRuntime = createAntigravityRuntimeComposition({
+    workflowsReadiness,
     attachmentStageDirectory: defaultPorts.localAttachments.stageDirectory(),
     clientVersion,
     directoriesMatch,
@@ -242,5 +250,10 @@ export const createNodeHostRuntimeComposition = ({
     orchestrator,
     settingsService: workspaceSettingsService,
   });
-  return { hostInstanceId, hostRuntimeService, registry: createRuntimeRegistryPort(orchestrator) };
+  return {
+    workflowsBridge: { designerApprovals, workflowsReadiness },
+    hostInstanceId,
+    hostRuntimeService,
+    registry: createRuntimeRegistryPort(orchestrator),
+  };
 };

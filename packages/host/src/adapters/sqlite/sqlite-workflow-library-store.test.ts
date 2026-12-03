@@ -292,6 +292,34 @@ describe("workflow library store", () => {
     await saveEditor("write");
     expect(overrides()).toEqual({ editor: { model: "gpt" } });
   });
+
+  test("parses each stored version and role once, and parses a changed row again", async () => {
+    await run(publishReviewWorkflow(library, [1, 2]));
+    const readParsed = () =>
+      run(
+        library.read("test.read", (store) =>
+          Effect.all({
+            latest: store.latestVersions(),
+            first: store.version("review", 1),
+            roles: store.roles(),
+          }),
+        ),
+      );
+    const before = await readParsed();
+    const after = await readParsed();
+    expect(after.latest[0]!.document).toBe(before.latest[0]!.document);
+    expect(after.first!.document).toBe(before.first!.document);
+    expect(after.roles[0]!.role).toBe(before.roles[0]!.role);
+
+    const roleId = before.roles[0]!.role.id;
+    sql(
+      "update workflow_roles set definition_json = json_set(definition_json, '$.label', 'Renamed') where role_id = ?",
+      roleId,
+    );
+    const changed = await readParsed();
+    expect(changed.roles[0]!.role.label).toBe("Renamed");
+    expect(changed.latest[0]!.document).toBe(before.latest[0]!.document);
+  });
 });
 
 describe("version cache on task reads", () => {

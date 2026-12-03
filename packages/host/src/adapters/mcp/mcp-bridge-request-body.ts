@@ -1,3 +1,4 @@
+import { ODT_WORKFLOW_DESIGNER_EDIT_TOOL_NAMES } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { IncomingMessage } from "node:http";
 import type { JSONType } from "zod";
@@ -7,10 +8,16 @@ import { parseJson } from "../../effect/json";
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 const HTML_PREVIEW_MAX_BODY_BYTES = 2 * 1024 * 1024;
 const ARTIFACT_MAX_BODY_BYTES = 16 * 1024 * 1024;
+/** A workflow edit batch or a full prompt template can be large. */
+const WORKFLOW_EDIT_MAX_BODY_BYTES = 2 * 1024 * 1024;
+const WORKFLOW_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set(
+  ODT_WORKFLOW_DESIGNER_EDIT_TOOL_NAMES,
+);
 
 const maxBodyBytesForCommand = (command: string): number => {
   if (command === "odt_set_task_artifact") return ARTIFACT_MAX_BODY_BYTES;
   if (command === "odt_publish_html") return HTML_PREVIEW_MAX_BODY_BYTES;
+  if (WORKFLOW_EDIT_TOOL_NAMES.has(command)) return WORKFLOW_EDIT_MAX_BODY_BYTES;
   return DEFAULT_MAX_BODY_BYTES;
 };
 
