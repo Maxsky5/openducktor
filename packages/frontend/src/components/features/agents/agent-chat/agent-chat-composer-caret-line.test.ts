@@ -422,23 +422,27 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("measures the newline character on a blank line when a collapsed caret reports no rect", () => {
-    const { root, segment, textNode } = mountTextSegment("line1\n\nline3", "seg-blank");
+    const { root, segment, textNode } = mountTextSegment("\nline2\n\nline4", "seg-blank");
 
-    const line1 = rect(13, 17);
-    const line2 = rect(37, 17, 0);
-    const line3 = rect(61, 17);
+    const line1 = rect(13, 17, 0);
+    const line2 = rect(37, 17);
+    const line3 = rect(61, 17, 0);
+    const line4 = rect(85, 17);
 
     const clientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(function (
       this: Range,
     ) {
       if (this.startContainer === root) {
-        return rectList([line1, line2, line3]);
+        return rectList([line1, line2, line3, line4]);
       }
       if (this.collapsed) {
         return rectList([]);
       }
-      if (this.startContainer === textNode && this.startOffset === 6 && this.endOffset === 7) {
-        return rectList([line2]);
+      if (this.startContainer === textNode && this.startOffset === 0 && this.endOffset === 1) {
+        return rectList([line1]);
+      }
+      if (this.startContainer === textNode && this.startOffset === 7 && this.endOffset === 8) {
+        return rectList([line3]);
       }
       return rectList([]);
     });
@@ -446,17 +450,77 @@ describe("agent-chat-composer-caret-line", () => {
       rect(0, 0, 0),
     );
     const segBoundSpy = spyOn(segment, "getBoundingClientRect").mockImplementation(() =>
-      rect(13, 65),
+      rect(13, 89),
     );
 
     try {
-      setTextRange(textNode, 6);
+      // Leading blank line: positive edge check ensures the newline char fallback actually ran.
+      setTextRange(textNode, 0);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
 
+      // Middle blank line: negative check for both edges.
+      setTextRange(textNode, 7);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
     } finally {
       clientRectsSpy.mockRestore();
       rangeBoundSpy.mockRestore();
+      segBoundSpy.mockRestore();
+    }
+  });
+
+  test("uses the edge line fragment rect for element-anchored carets on a wrapped text segment", () => {
+    const { root, segment } = mountTextSegment(
+      "first wrapped line second wrapped line",
+      "seg-wrap",
+    );
+
+    const firstLine = rect(13, 20, 120);
+    const lastLine = rect(37, 20, 110);
+    const rangeClientRectsSpy = spyOn(Range.prototype, "getClientRects").mockImplementation(
+      function (this: Range) {
+        if (this.startContainer === root) {
+          return rectList([firstLine, lastLine]);
+        }
+        return rectList([]);
+      },
+    );
+    const rangeBoundSpy = spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() =>
+      rect(0, 0, 0),
+    );
+    const segClientRectsSpy = spyOn(segment, "getClientRects").mockImplementation(() =>
+      rectList([firstLine, lastLine]),
+    );
+    const segBoundSpy = spyOn(segment, "getBoundingClientRect").mockImplementation(() =>
+      rect(13, 44, 120),
+    );
+
+    try {
+      const selection = globalThis.getSelection?.();
+      if (!selection) {
+        throw new Error("Expected selection");
+      }
+
+      const startRange = document.createRange();
+      startRange.setStart(segment, 0);
+      startRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(startRange);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+
+      const endRange = document.createRange();
+      endRange.setStart(segment, segment.childNodes.length);
+      endRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(endRange);
+      expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+    } finally {
+      rangeClientRectsSpy.mockRestore();
+      rangeBoundSpy.mockRestore();
+      segClientRectsSpy.mockRestore();
       segBoundSpy.mockRestore();
     }
   });

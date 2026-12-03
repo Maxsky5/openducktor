@@ -275,8 +275,12 @@ const readCollapsedCaretRect = (caretRange: Range, contentRoot: HTMLElement): DO
   if (!(caretRange.startContainer instanceof Text)) {
     const segmentElement = getClosestTextSegmentElement(caretRange.startContainer, contentRoot);
     if (segmentElement) {
-      const segmentRect = segmentElement.getBoundingClientRect();
-      if (hasMeasuredRect(segmentRect)) {
+      const segmentEdge =
+        caretRange.startContainer === segmentElement && caretRange.startOffset === 0
+          ? "start"
+          : "end";
+      const segmentRect = readElementEdgeRect(segmentElement, segmentEdge);
+      if (segmentRect) {
         return segmentRect;
       }
     }

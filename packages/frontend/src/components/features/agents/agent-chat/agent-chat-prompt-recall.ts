@@ -19,7 +19,7 @@ export type PromptRecallPosition = {
   draft: AgentChatComposerDraft;
 };
 
-export type PromptRecallStep =
+type PromptRecallStep =
   | { kind: "ignored" }
   | { kind: "stay" }
   | { kind: "show"; draft: AgentChatComposerDraft };
