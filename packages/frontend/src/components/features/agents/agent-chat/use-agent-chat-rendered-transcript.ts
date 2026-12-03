@@ -35,14 +35,14 @@ import {
   useToolRunFolds,
 } from "./agent-chat-tool-run-folds";
 import { REVEAL_ELEMENT_EVENT } from "@/lib/reveal-element";
+import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
+import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
+import { useAgentChatTranscriptReveal } from "./use-agent-chat-transcript-reveal";
 
-const TRANSCRIPT_MODEL_PENDING_NOTICE: NonNullable<AgentChatTranscriptPresentation["notice"]> =
-  Object.freeze({
-    kind: "session_loading",
-    severity: "loading",
-    title: "Loading session",
-    description: "Loading the selected conversation.",
-  });
+/** What the transcript shows: its content with its notice, or its skeleton while it waits. */
+export type AgentChatTranscriptView =
+  | { kind: "content"; notice: AgentChatTranscriptPresentation["notice"] }
+  | { kind: "skeleton"; label: string };
 
 export type AgentChatRenderedTurn = {
   key: string;
@@ -193,7 +193,7 @@ type UseAgentChatRenderedTranscriptResult = {
   turnsClipRef: RefObject<HTMLDivElement | null>;
   turnsRef: RefObject<HTMLDivElement | null>;
   renderedTurns: AgentChatRenderedTurn[];
-  transcriptNotice: AgentChatTranscriptPresentation["notice"];
+  view: AgentChatTranscriptView;
   isNearBottom: boolean;
   isNearTop: boolean;
   scrollToBottom: () => void;
@@ -215,14 +215,30 @@ export function useAgentChatRenderedTranscript({
   const messagesContentRef = useRef<HTMLDivElement | null>(null);
   const turnsClipRef = useRef<HTMLDivElement | null>(null);
   const turnsRef = useRef<HTMLDivElement | null>(null);
-  const { transcriptState: transcriptModelState, isTranscriptModelMissing } =
-    useAgentChatTranscriptModel({
-      session,
-      showThinkingMessages,
-    });
+  const {
+    transcriptState: transcriptModelState,
+    hasRowsForActiveSession,
+    isTranscriptModelMissing,
+  } = useAgentChatTranscriptModel({
+    session,
+    showThinkingMessages,
+  });
+  const { view: loadView, revealedAt } = useTranscriptLoadPhase({
+    loadKey: displayedSessionKey,
+    wait: readTranscriptWait({
+      notice,
+      hasRows: hasRowsForActiveSession,
+      rowsBuilding: isTranscriptModelMissing,
+      // Each load state of the desktop transcript comes with its load notice.
+      transcriptLoading: false,
+    }),
+  });
+  // The notice shows with the content. A load shows its wait instead.
+  const view = useMemo<AgentChatTranscriptView>(
+    () => (loadView.kind === "content" ? { kind: "content", notice } : loadView),
+    [loadView, notice],
+  );
   const effectiveShouldResetTranscriptWindow = shouldResetWindow || isTranscriptModelMissing;
-  const effectiveTranscriptNotice =
-    notice ?? (isTranscriptModelMissing ? TRANSCRIPT_MODEL_PENDING_NOTICE : null);
   // Each tool run is one row of the row window, so the rows after a long run stay in reach.
   const classify = useToolRunClassifier(runtimePresentation);
   const windowRows = useMemo(
@@ -334,12 +350,15 @@ export function useAgentChatRenderedTranscript({
     scrollToBottomOnSendRef.current = scrollToBottom;
   }, [scrollToBottom, scrollToBottomOnSendRef]);
 
+  // Runs after the window effects, so the reveal reads the rows where the load placed them.
+  useAgentChatTranscriptReveal({ revealedAt, messagesContainerRef });
+
   return {
     messagesContentRef,
     turnsClipRef,
     turnsRef,
     renderedTurns,
-    transcriptNotice: effectiveTranscriptNotice,
+    view,
     isNearBottom,
     isNearTop,
     scrollToBottom,

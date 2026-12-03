@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { act, createElement, createRef, Profiler } from "react";
+import { Activity, act, createElement, createRef, Profiler } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
@@ -1031,7 +1031,7 @@ describe("AgentChatThread", () => {
     expect(html).toContain("border-left-color:#123456");
   });
 
-  test("shows the loader before rendering an attachment transcript after session switch", async () => {
+  test("shows the late loader before rendering an attachment transcript after session switch", async () => {
     await withAnimationFrameTestDriver(async (animationFrameDriver) => {
       const attachmentMessages = Array.from({ length: 140 }, (_, index) =>
         buildMessage(
@@ -1094,7 +1094,7 @@ describe("AgentChatThread", () => {
         }),
       );
 
-      expect(rendered.queryByText("Loading session")).not.toBeNull();
+      expect(rendered.queryByRole("status", { name: "Loading session" })).not.toBeNull();
       expect(rendered.queryByText("Attachment message 140")).toBeNull();
 
       await animationFrameDriver.flushFrames();
@@ -1161,6 +1161,7 @@ describe("AgentChatThread", () => {
       await animationFrameDriver.flushTimers();
       await rendered.findByText("Small transcript");
 
+      const animate = spyOn(HTMLElement.prototype, "animate");
       rendered.rerender(
         createElement(AgentChatThread, {
           model: {
@@ -1175,8 +1176,11 @@ describe("AgentChatThread", () => {
         }),
       );
 
-      expect(rendered.queryByText("Loading session")).toBeNull();
+      expect(rendered.queryByRole("status", { name: "Loading session" })).toBeNull();
       expect(rendered.queryByText("Turn 18 reply 18")).not.toBeNull();
+      // Rows that the transcript has at once show without motion.
+      expect(animate).not.toHaveBeenCalled();
+      animate.mockRestore();
       const immediateRowCount = rendered.container.querySelectorAll("[data-row-key]").length;
       expect(immediateRowCount).toBeGreaterThan(0);
       // Keep the session switch within the budget of 60 mounted rows.
@@ -1438,7 +1442,7 @@ describe("AgentChatThread", () => {
     rendered.unmount();
   });
 
-  test("shows loading overlay while transcript is pending", () => {
+  test("shows the skeleton of a pending transcript late, so a fast load shows none", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatThread, {
         model: {
@@ -1456,16 +1460,115 @@ describe("AgentChatThread", () => {
       }),
     );
 
-    expect(html).toContain("Loading session");
-    expect(html).toContain("Preparing the selected session view.");
+    // The skeleton renders at once, and its style keeps it hidden for its delay.
+    expect(html).toMatch(
+      /role="status"[^>]*aria-label="Loading session"[^>]*class="[^"]*\bfade-in-late\b/,
+    );
   });
 
-  test("hides transcript rows while same-session history is loading", () => {
+  test("shows the load notice of a session without messages instead of a skeleton", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatThread, {
         model: {
           ...buildBaseModel(),
+          transcript: buildSessionTranscript(
+            buildSession({ externalSessionId: "session-without-messages", messages: [] }),
+            {
+              notice: {
+                kind: "runtime_waiting",
+                severity: "loading",
+                title: "Runtime is starting",
+                description: "Waiting for runtime and MCP health before loading this session.",
+              },
+            },
+          ),
+        },
+      }),
+    );
+
+    // The session has its rows: none. So its notice shows, and no skeleton waits for rows.
+    expect(html).toContain("Waiting for runtime and MCP health before loading this session.");
+    expect(html).not.toContain('role="status"');
+  });
+
+  test("shows the notice of a load that fails at once, without the skeleton", async () => {
+    const loadingModel = (notice: AgentChatTranscriptNotice) =>
+      createElement(AgentChatThread, {
+        model: {
+          ...buildBaseModel(),
           transcript: buildEmptyTranscript({
+            displayedSessionKey: "session-failed-load",
+            shouldResetWindow: true,
+            notice,
+          }),
+        },
+      });
+    const rendered = render(
+      loadingModel({
+        kind: "session_loading",
+        severity: "loading",
+        title: "Loading session",
+        description: "Loading the selected conversation.",
+      }),
+    );
+    expect(await rendered.findByRole("status", { name: "Loading session" })).toBeTruthy();
+
+    rendered.rerender(
+      loadingModel({
+        kind: "session_failed",
+        severity: "error",
+        title: "Failed to load session",
+        description: "History unavailable",
+      }),
+    );
+
+    expect(rendered.queryByRole("status", { name: "Loading session" })).toBeNull();
+    expect(rendered.getByText("Failed to load session")).toBeTruthy();
+    rendered.unmount();
+  });
+
+  test("shows the skeleton of a load, reveals the rows once, and shows them at once on return", async () => {
+    const session = buildSession({
+      externalSessionId: "session-slow-load",
+      messages: [
+        buildMessage("user", "Hello", { id: "user-hello" }),
+        buildMessage("assistant", "Hi", { id: "assistant-hi" }),
+      ],
+    });
+    const displayedSessionKey = agentSessionIdentityKey(session);
+    setGlobalWindow(window);
+    const animated: { row: string | null; keyframes: Parameters<HTMLElement["animate"]>[0] }[] = [];
+    const runAnimation = HTMLElement.prototype.animate;
+    const animate = spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+      this: HTMLElement,
+      ...args: Parameters<HTMLElement["animate"]>
+    ) {
+      animated.push({ row: this.getAttribute("data-row-key"), keyframes: args[0] });
+      return runAnimation.apply(this, args);
+    });
+    // Happy DOM has no layout. The view is 400 px tall, and each row is 50 px tall in it, so no
+    // row splits.
+    const bounds = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.hasAttribute("data-row-key") ? 50 : 400;
+        return DOMRect.fromRect({ x: 0, y: 0, width: 400, height });
+      },
+    );
+    // A kept session sits in a hidden `<Activity>`, as in the thread panes and session views.
+    const thread = (
+      transcript: AgentChatThreadModelInput["transcript"],
+      mode: "visible" | "hidden",
+    ) =>
+      createElement(Activity, {
+        mode,
+        children: createElement(AgentChatThread, { model: { ...buildBaseModel(), transcript } }),
+      });
+    const loaded = buildSessionTranscript(session, { displayedSessionKey });
+    try {
+      const rendered = render(
+        thread(
+          buildEmptyTranscript({
+            displayedSessionKey,
             shouldResetWindow: true,
             notice: {
               kind: "session_loading",
@@ -1474,13 +1577,142 @@ describe("AgentChatThread", () => {
               description: "Loading the selected conversation.",
             },
           }),
-        },
-      }),
-    );
+          "visible",
+        ),
+      );
+      expect(rendered.getByRole("status", { name: "Loading session" })).toBeTruthy();
+      // Only assistive technology reads the label.
+      expect(rendered.queryByText("Loading session")).toBeNull();
 
-    expect(html).toContain("Loading session");
-    expect(html).toContain("Loading the selected conversation.");
-    expect(html).not.toContain("Old cached message");
+      rendered.rerender(thread(loaded, "visible"));
+      expect(await rendered.findByText("Hello")).toBeTruthy();
+      expect(rendered.queryByRole("status", { name: "Loading session" })).toBeNull();
+      // The latest row comes first, and the motion moves only opacity and transform.
+      expect(animated.map((entry) => entry.row)).toEqual([
+        expect.stringMatching(/assistant-hi:0$/),
+        expect.stringMatching(/assistant-hi:0:duration$/),
+        expect.stringMatching(/user-hello:0$/),
+      ]);
+      for (const { keyframes } of animated) {
+        expect(Array.isArray(keyframes)).toBe(true);
+        for (const frame of Array.isArray(keyframes) ? keyframes : []) {
+          expect(Object.keys(frame).sort()).toEqual(["opacity", "transform"]);
+        }
+      }
+
+      // A return to the kept session shows its rows at once, without the reveal again.
+      const revealCount = animated.length;
+      rendered.rerender(thread(loaded, "hidden"));
+      rendered.rerender(thread(loaded, "visible"));
+      await act(async () => {});
+      expect(rendered.getByText("Hello")).toBeTruthy();
+      expect(animated).toHaveLength(revealCount);
+
+      // A load that ends while the session is hidden shows its rows at once when it shows.
+      const later = buildSession({
+        externalSessionId: "session-hidden-load",
+        messages: [buildMessage("assistant", "Done while hidden", { id: "assistant-hidden" })],
+      });
+      const laterKey = agentSessionIdentityKey(later);
+      rendered.rerender(
+        thread(
+          buildEmptyTranscript({
+            displayedSessionKey: laterKey,
+            shouldResetWindow: true,
+            notice: {
+              kind: "session_loading",
+              severity: "loading",
+              title: "Loading session",
+              description: "Loading the selected conversation.",
+            },
+          }),
+          "hidden",
+        ),
+      );
+      rendered.rerender(
+        thread(buildSessionTranscript(later, { displayedSessionKey: laterKey }), "hidden"),
+      );
+      await act(async () => {});
+      rendered.rerender(
+        thread(buildSessionTranscript(later, { displayedSessionKey: laterKey }), "visible"),
+      );
+      expect(await rendered.findByText("Done while hidden")).toBeTruthy();
+      expect(animated).toHaveLength(revealCount);
+      rendered.unmount();
+    } finally {
+      animate.mockRestore();
+      bounds.mockRestore();
+    }
+  });
+
+  test("reveals a tall message by its blocks, from the bottom up", async () => {
+    const session = buildSession({
+      externalSessionId: "session-tall-answer",
+      messages: [
+        buildMessage("assistant", "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.", {
+          id: "assistant-tall",
+          meta: { kind: "assistant", isFinal: true },
+        }),
+      ],
+    });
+    const displayedSessionKey = agentSessionIdentityKey(session);
+    setGlobalWindow(window);
+    const animated: HTMLElement[] = [];
+    const runAnimation = HTMLElement.prototype.animate;
+    const animate = spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+      this: HTMLElement,
+      ...args: Parameters<HTMLElement["animate"]>
+    ) {
+      animated.push(this);
+      return runAnimation.apply(this, args);
+    });
+    // Happy DOM has no layout: each element takes the whole 400 px view, so the message splits.
+    const bounds = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 400 }),
+    );
+    try {
+      const rendered = render(
+        createElement(AgentChatThread, {
+          model: {
+            ...buildBaseModel(),
+            transcript: buildEmptyTranscript({
+              displayedSessionKey,
+              shouldResetWindow: true,
+              notice: {
+                kind: "session_loading",
+                severity: "loading",
+                title: "Loading session",
+                description: "Loading the selected conversation.",
+              },
+            }),
+          },
+        }),
+      );
+      rendered.rerender(
+        createElement(AgentChatThread, {
+          model: {
+            ...buildBaseModel(),
+            transcript: buildSessionTranscript(session, { displayedSessionKey }),
+          },
+        }),
+      );
+      await rendered.findByText("Third paragraph.");
+
+      const paragraphs = animated.filter((element) => element.tagName === "P");
+      expect(paragraphs.map((element) => element.textContent)).toEqual([
+        "Third paragraph.",
+        "Second paragraph.",
+        "First paragraph.",
+      ]);
+      // No part moves inside another part that moves.
+      for (const element of animated) {
+        expect(animated.some((other) => other !== element && other.contains(element))).toBe(false);
+      }
+      rendered.unmount();
+    } finally {
+      animate.mockRestore();
+      bounds.mockRestore();
+    }
   });
 
   test("keeps the tool details open while same-session history load appends messages", async () => {

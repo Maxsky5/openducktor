@@ -56,6 +56,7 @@ import {
 import { useRowState, useTranscriptRowsContext } from "./use-transcript-rows";
 import { TranscriptRowsProvider } from "./transcript-rows-context";
 import { createVisibleRowsStore } from "./transcript-visibility";
+import { TranscriptRevealContext } from "./transcript-reveal";
 
 export type TranscriptListProps = {
   rows: readonly AgentChatTranscriptRow[];
@@ -67,6 +68,8 @@ export type TranscriptListProps = {
   subagentPendingCountBySessionKey: Readonly<Record<string, number>>;
   onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
   latestSignal: JumpToLatestSignal;
+  /** The time when the rows came after a wait, or null. The rows that mount just after reveal. */
+  revealedAt: number | null;
 };
 
 /** A list that waits mounts in idle time, so it does not slow the transcript down. */
@@ -105,6 +108,7 @@ export function TranscriptList({
   subagentPendingCountBySessionKey,
   onOpenSubagent,
   latestSignal,
+  revealedAt,
 }: TranscriptListProps): ReactElement {
   const { fontScale } = useWindowDimensions();
   const paragraphKey = Platform.OS === "ios" ? fontScale : undefined;
@@ -341,23 +345,30 @@ export function TranscriptList({
             <TranscriptNoticeContext value={notice}>
               {TRANSCRIPT_LIST_SLOTS.map((slot) =>
                 ready.has(slot) ? (
-                  <TranscriptChatList
+                  // Only the latest lists open on screen at their latest row, where the reveal
+                  // starts.
+                  <TranscriptRevealContext
                     key={slot}
-                    kind={SLOT_KIND[slot]}
-                    rows={slotRows[slot]}
-                    shown={slot === shownSlot}
-                    listRef={refs[slot]}
-                    itemsRef={itemRefs[slot]}
-                    rowState={rowState}
-                    presentToolCall={presentToolCall}
-                    onOpenSubagent={onOpenSubagent}
-                    openFullView={openFullView}
-                    onPlace={placeHandlers[slot]}
-                    onRest={onRest}
-                    onTopRow={onTopRow}
-                    accessibilityActions={TRANSCRIPT_ACTIONS}
-                    onAccessibilityAction={jumps.onAccessibilityAction}
-                  />
+                    value={SLOT_KIND[slot] === "latest" ? revealedAt : null}
+                  >
+                    <TranscriptChatList
+                      key={slot}
+                      kind={SLOT_KIND[slot]}
+                      rows={slotRows[slot]}
+                      shown={slot === shownSlot}
+                      listRef={refs[slot]}
+                      itemsRef={itemRefs[slot]}
+                      rowState={rowState}
+                      presentToolCall={presentToolCall}
+                      onOpenSubagent={onOpenSubagent}
+                      openFullView={openFullView}
+                      onPlace={placeHandlers[slot]}
+                      onRest={onRest}
+                      onTopRow={onTopRow}
+                      accessibilityActions={TRANSCRIPT_ACTIONS}
+                      onAccessibilityAction={jumps.onAccessibilityAction}
+                    />
+                  </TranscriptRevealContext>
                 ) : null,
               )}
             </TranscriptNoticeContext>

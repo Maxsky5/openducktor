@@ -323,8 +323,8 @@ describe("GitHistoryView", () => {
     await screen.findByText("Subject c3");
     // The row of an old commit keeps its element, and only the new commit fades in.
     expect(rowOf("Subject c2")).toBe(shownRow);
-    expect(rowOf("Subject c3")?.className).toContain("history-row-enter");
-    expect(rowOf("Subject c2")?.className).not.toContain("history-row-enter");
+    expect(rowOf("Subject c3")?.className).toContain("fade-in");
+    expect(rowOf("Subject c2")?.className).not.toContain("fade-in");
     view.unmount();
     queryClient.clear();
   });

@@ -176,7 +176,7 @@ export function useSessionTranscriptSurfaceModel({
     modelCatalog: modelCatalog.catalog,
     transcript,
     chatSettings,
-    sessionAuxiliaryError: transcriptSurfaceState.loadError,
+    sessionAuxiliaryError: transcriptSurfaceState.auxiliaryError,
     interactionEnabled: chatReadiness.interactionEnabled,
     runtimePresentation,
     emptyState: transcriptSurfaceState.emptyState,
@@ -187,8 +187,5 @@ export function useSessionTranscriptSurfaceModel({
     approvals: transcriptInteractions.approvals,
   });
 
-  return {
-    model,
-    isPreparing: chatReadiness.transcriptNotice?.severity === "loading",
-  };
+  return model;
 }

@@ -15,7 +15,7 @@ import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import { LoaderSpinner } from "@/ui/loader-spinner";
-import { type AppTheme, monoWeight, motion, sansWeight } from "@/theme/tokens";
+import { type AppTheme, FADE_IN, monoWeight, motion, sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -59,12 +59,6 @@ const REVEAL: CSSStyle<ViewStyle> = {
   animationTimingFunction: motion.easeOut,
 };
 
-const REVEAL_REDUCED: CSSStyle<ViewStyle> = {
-  animationName: { from: { opacity: 0 }, to: { opacity: 1 } },
-  animationDuration: motion.fast,
-  animationTimingFunction: motion.easeOut,
-};
-
 /** Content that a press opened. It fades in only after a press, never when a row mounts. */
 export function Reveal({
   animate,
@@ -72,7 +66,7 @@ export function Reveal({
   children,
 }: PropsWithChildren<{ animate: boolean; style?: StyleProp<ViewStyle> }>): ReactElement {
   const reducedMotion = useReducedMotion();
-  const motionStyle = animate ? (reducedMotion ? REVEAL_REDUCED : REVEAL) : null;
+  const motionStyle = animate ? (reducedMotion ? FADE_IN : REVEAL) : null;
   return <Animated.View style={[style, motionStyle]}>{children}</Animated.View>;
 }
 

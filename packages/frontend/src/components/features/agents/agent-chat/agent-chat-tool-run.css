@@ -19,7 +19,7 @@
 
 /* A part of a call that changes, such as the command that the agent finished writing. */
 .tool-line-swap-in {
-  animation: tool-line-swap-in 180ms var(--motion-ease-out);
+  animation: fade-in 180ms var(--motion-ease-out);
 }
 
 /* The icon of a call that changes its state. */
@@ -38,12 +38,6 @@
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-
-@keyframes tool-line-swap-in {
-  from {
-    opacity: 0;
   }
 }
 

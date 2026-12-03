@@ -1,6 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactElement } from "react";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
-import { DialogLoadingContext } from "@/components/ui/dialog-loading-context";
+import { useLayoutEffect, useRef, type ReactElement } from "react";
 import {
   Dialog,
   DialogBody,
@@ -10,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { DiffWorkerProvider } from "@/contexts/DiffWorkerProvider";
+import { focusDialogContent } from "@/lib/focus-dialog-content";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { UseTaskExecutionFilePreviewControllerResult } from "../file-preview/use-task-execution-file-preview-controller";
 import { TaskExecutionSelectedFilePreview } from "../task-execution-file-preview";
@@ -49,6 +48,9 @@ export function AgentSessionTranscriptDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex h-[min(88vh,960px)] max-w-[min(96vw,1100px)] flex-col gap-0 overflow-hidden p-0"
+        // The transcript mounts with the dialog. The dialog takes focus itself, so the first row
+        // control, such as a copy button, does not take focus and open its tooltip.
+        onOpenAutoFocus={focusDialogContent}
         onEscapeKeyDown={(event) => {
           if (!preview.model.selectedFile) return;
           event.preventDefault();
@@ -57,6 +59,8 @@ export function AgentSessionTranscriptDialog({
       >
         {target ? (
           <TranscriptContent
+            // Another session gets its own content, with its own reads and its own focus return.
+            key={agentSessionIdentityKey(target)}
             preview={preview}
             workspaceRepoPath={workspaceRepoPath}
             target={target}
@@ -80,13 +84,12 @@ function TranscriptContent({
   description,
   onFileSaved,
 }: TranscriptContentProps): ReactElement {
-  const { model, isPreparing } = useSessionTranscriptSurfaceModel({
+  // The transcript shows its own load: a skeleton after a short delay, then its rows.
+  const model = useSessionTranscriptSurfaceModel({
     isOpen: true,
     workspaceRepoPath,
     target,
   });
-  const loading = useMinimumLoader(isPreparing);
-  const preparation = useMemo(() => ({ loading, label: "Loading transcript…" }), [loading]);
   const linkRef = useRef<HTMLElement | null>(null);
   const hasPreview = preview.model.selectedFile !== null;
   useLayoutEffect(() => {
@@ -104,51 +107,47 @@ function TranscriptContent({
     <>
       <TranscriptHeader title={resolvedTitle} description={description} />
 
-      <DialogLoadingContext value={preparation}>
-        <DialogBody className="relative flex min-h-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1">
-            <div
-              className="h-full min-h-0 bg-background"
-              style={{ visibility: hasPreview ? "hidden" : undefined }}
-              inert={hasPreview}
+      <DialogBody className="relative flex min-h-0 flex-1 flex-col">
+        <div className="relative min-h-0 flex-1">
+          <div
+            className="h-full min-h-0 bg-background"
+            style={{ visibility: hasPreview ? "hidden" : undefined }}
+            inert={hasPreview}
+          >
+            <ChatFileLinkProvider
+              owner={{
+                workspaceId:
+                  target.sessionScope?.kind === "workflow" ? target.sessionScope.workspaceId : null,
+                repoPath: workspaceRepoPath,
+                taskId:
+                  target.sessionScope?.kind === "workflow" ? target.sessionScope.taskId : null,
+                workingDirectory: target.workingDirectory,
+                ownerKey: agentSessionIdentityKey(target),
+                onSelectFile: (file, trigger) => {
+                  linkRef.current = trigger;
+                  preview.onSelectFile(file);
+                },
+              }}
             >
-              <ChatFileLinkProvider
-                owner={{
-                  workspaceId:
-                    target.sessionScope?.kind === "workflow"
-                      ? target.sessionScope.workspaceId
-                      : null,
-                  repoPath: workspaceRepoPath,
-                  taskId:
-                    target.sessionScope?.kind === "workflow" ? target.sessionScope.taskId : null,
-                  workingDirectory: target.workingDirectory,
-                  ownerKey: agentSessionIdentityKey(target),
-                  onSelectFile: (file, trigger) => {
-                    linkRef.current = trigger;
-                    preview.onSelectFile(file);
-                  },
-                }}
-              >
-                <AgentChatSurface model={model} />
-              </ChatFileLinkProvider>
-            </div>
-            {hasPreview ? (
-              <DiffWorkerProvider>
-                <div className="absolute inset-0 min-h-0 bg-background">
-                  <TaskExecutionSelectedFilePreview
-                    key={preview.model.previewSessionKey}
-                    model={preview.model}
-                    onFileSaved={() => {
-                      if (workspaceRepoPath && target.sessionScope?.kind === "workflow")
-                        onFileSaved(workspaceRepoPath, target.sessionScope.taskId);
-                    }}
-                  />
-                </div>
-              </DiffWorkerProvider>
-            ) : null}
+              <AgentChatSurface model={model} />
+            </ChatFileLinkProvider>
           </div>
-        </DialogBody>
-      </DialogLoadingContext>
+          {hasPreview ? (
+            <DiffWorkerProvider>
+              <div className="absolute inset-0 min-h-0 bg-background">
+                <TaskExecutionSelectedFilePreview
+                  key={preview.model.previewSessionKey}
+                  model={preview.model}
+                  onFileSaved={() => {
+                    if (workspaceRepoPath && target.sessionScope?.kind === "workflow")
+                      onFileSaved(workspaceRepoPath, target.sessionScope.taskId);
+                  }}
+                />
+              </div>
+            </DiffWorkerProvider>
+          ) : null}
+        </div>
+      </DialogBody>
     </>
   );
 }

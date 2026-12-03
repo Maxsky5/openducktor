@@ -1,5 +1,4 @@
 import { Activity, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { MAX_CACHED_TRANSCRIPTS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
 import { useRegisterNotificationTranscript } from "@/features/notifications/notification-attention-context";
 import { AgentChatThread } from "./agent-chat-thread";
@@ -16,10 +15,10 @@ export function AgentChatThreads({
   model: AgentChatThreadModel;
   visitKey: number;
 }) {
-  const session = model.transcript.session;
+  // The pane of a session that loads stays the pane of its rows, so the load shows in one place.
   const key =
     model.threadKey ??
-    JSON.stringify([model.transcript.repoPath, session ? agentSessionIdentityKey(session) : null]);
+    JSON.stringify([model.transcript.repoPath, model.transcript.displayedSessionKey]);
   // Keep only inactive sessions in state. Storing the active session's latest committed model in a
   // ref avoids a render-time state update on every streaming token of the active thread.
   const [state, setState] = useState<ThreadState>(() => ({ activeKey: key, retained: [] }));

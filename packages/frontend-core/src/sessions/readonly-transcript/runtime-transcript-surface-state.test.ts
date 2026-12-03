@@ -30,6 +30,24 @@ describe("deriveRuntimeTranscriptSurfaceState", () => {
     });
   });
 
+  test("leaves a failed history read to the transcript notice", () => {
+    expect(
+      deriveRuntimeTranscriptSurfaceState({
+        ...baseInput,
+        transcriptState: { kind: "failed", message: "history unavailable" },
+      }).auxiliaryError,
+    ).toBeNull();
+  });
+
+  test("reports a settings read failure beside the transcript", () => {
+    expect(
+      deriveRuntimeTranscriptSurfaceState({
+        ...baseInput,
+        chatSettingsError: new Error("settings unavailable"),
+      }).auxiliaryError,
+    ).toBe("Failed to load session settings: settings unavailable");
+  });
+
   test("does not turn loading transcripts into unavailable conversations", () => {
     expect(
       deriveRuntimeTranscriptSurfaceState({
