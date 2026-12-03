@@ -1,5 +1,9 @@
+import "../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import { QueryObserver, type QueryKey } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
+import { ClientConnectionProvider } from "../connection/client-connection-react";
 import type { WorkflowLibraryChangeListener } from "../connection/host-connection";
 import { connectionReconnectedEvent } from "../recovery/connection-control-events";
 import {
@@ -12,7 +16,12 @@ import {
 } from "../test-support/test-client-connection";
 import { autopilotQueryKeys } from "./autopilot";
 import { taskQueryKeys } from "./tasks";
-import { observeWorkflowLibraryChanges } from "./workflow-library-changes";
+import {
+  observeWorkflowLibraryChanges,
+  recordOwnWorkflowDraftSave,
+  useWorkflowLibraryChanges,
+  type WorkflowLibraryChange,
+} from "./workflow-library-changes";
 import { workflowLibraryQueryKeys } from "./workflow-library";
 import {
   workflowCatalogQueryOptions,
@@ -73,25 +82,85 @@ const setup = async () => {
 };
 
 describe("workflow library changes", () => {
-  test("a library event marks the workflow, library, and settings reads stale and reads the observed ones", async () => {
+  // An older host sends no scope. Both forms mean a commit.
+  test.each([
+    ["a commit event", { scope: "commit" } as const],
+    ["an event without a scope", {}],
+  ])(
+    "%s marks the workflow, library, and settings reads stale and reads the observed ones",
+    async (_label, event) => {
+      const h = await setup();
+      const observer = new QueryObserver(h.queryClient, workspaceWorkflowQueryOptions(scope));
+      const unsubscribe = observer.subscribe(() => {});
+      try {
+        expect(h.reads).toEqual({ catalog: 1, context: 1 });
+        await h.emit(event);
+        // The board observes its workspace read, which reads the stale catalog too.
+        expect(h.reads).toEqual({ catalog: 2, context: 2 });
+        expect(h.stale(workflowQueryKeys.catalog)).toBe(false);
+        expect(h.stale(workflowQueryKeys.workspace(scope))).toBe(false);
+        expect(h.stale(libraryKey)).toBe(true);
+        expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(true);
+        expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(true);
+        expect(h.stale(autopilotQueryKeys.settings())).toBe(true);
+        // Task cards resolve again against the new catalog, so role changes reach them.
+        expect(h.stale(taskQueryKeys.repoData(scope))).toBe(true);
+      } finally {
+        unsubscribe();
+        h.stop();
+        await h.connection.dispose();
+      }
+    },
+  );
+
+  test("a draft write marks the list and the draft reads of its workflow stale", async () => {
     const h = await setup();
-    const observer = new QueryObserver(h.queryClient, workspaceWorkflowQueryOptions(scope));
-    const unsubscribe = observer.subscribe(() => {});
+    const draftKeys = [
+      workflowLibraryQueryKeys.list,
+      workflowLibraryQueryKeys.document("alpha", null),
+      workflowLibraryQueryKeys.taskMoves("alpha", "draft"),
+    ];
+    for (const key of draftKeys) h.queryClient.setQueryData(key, {});
     try {
-      expect(h.reads).toEqual({ catalog: 1, context: 1 });
-      await h.emit({});
-      // The board observes its workspace read, which reads the stale catalog too.
-      expect(h.reads).toEqual({ catalog: 2, context: 2 });
+      await h.emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 20 });
+      for (const key of draftKeys) expect(h.stale(key)).toBe(true);
+      expect(h.stale(libraryKey)).toBe(false);
       expect(h.stale(workflowQueryKeys.catalog)).toBe(false);
       expect(h.stale(workflowQueryKeys.workspace(scope))).toBe(false);
-      expect(h.stale(libraryKey)).toBe(true);
-      expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(true);
-      expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(true);
-      expect(h.stale(autopilotQueryKeys.settings())).toBe(true);
-      // Task cards resolve again against the new catalog, so role changes reach them.
-      expect(h.stale(taskQueryKeys.repoData(scope))).toBe(true);
+      expect(h.stale(taskQueryKeys.repoData(scope))).toBe(false);
+      expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(false);
+      expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(false);
+      expect(h.stale(autopilotQueryKeys.settings())).toBe(false);
+      expect(h.reads).toEqual({ catalog: 1, context: 1 });
     } finally {
-      unsubscribe();
+      h.stop();
+      await h.connection.dispose();
+    }
+  });
+
+  test("the echo of an own draft save marks nothing stale, also before the save result", async () => {
+    const h = await setup();
+    h.queryClient.setQueryData(workflowLibraryQueryKeys.list, {});
+    const saved = { workflowId: "alpha", draftUpdatedAtMs: 20 };
+    try {
+      await recordOwnWorkflowDraftSave(h.queryClient, "alpha", Promise.resolve(saved));
+      await h.emit({ scope: "draft", ...saved });
+      expect(h.stale(workflowLibraryQueryKeys.list)).toBe(false);
+
+      let finish = (_result: typeof saved): void => {};
+      const running = new Promise<typeof saved>((resolve) => {
+        finish = resolve;
+      });
+      void recordOwnWorkflowDraftSave(h.queryClient, "alpha", running);
+      const echo = h.emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 30 });
+      finish({ workflowId: "alpha", draftUpdatedAtMs: 30 });
+      await echo;
+      expect(h.stale(workflowLibraryQueryKeys.list)).toBe(false);
+
+      // The echo of a recorded save comes once. A later write with the same time is another one.
+      await h.emit({ scope: "draft", ...saved });
+      expect(h.stale(workflowLibraryQueryKeys.list)).toBe(true);
+    } finally {
       h.stop();
       await h.connection.dispose();
     }
@@ -108,6 +177,45 @@ describe("workflow library changes", () => {
       expect(h.stale(workflowQueryKeys.catalog)).toBe(false);
       expect(h.stale(workflowQueryKeys.workspace(scope))).toBe(false);
       expect(h.reads).toEqual({ catalog: 1, context: 1 });
+    } finally {
+      h.stop();
+      await h.connection.dispose();
+    }
+  });
+
+  test("an open view gets each change until it unmounts", async () => {
+    const h = await setup();
+    const changes: WorkflowLibraryChange[] = [];
+    let listeners = 0;
+    let emit: WorkflowLibraryChangeListener = () => {};
+    h.connection.host.subscribeWorkflowLibraryChanges = async (listener) => {
+      listeners += 1;
+      emit = listener;
+      return () => {
+        listeners -= 1;
+      };
+    };
+    try {
+      const view = renderHook(
+        () => useWorkflowLibraryChanges((change) => void changes.push(change)),
+        {
+          wrapper: ({ children }: PropsWithChildren) =>
+            createElement(ClientConnectionProvider, { connection: h.connection }, children),
+        },
+      );
+      await Promise.resolve();
+      await emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 20 });
+      await emit({});
+      await emit(connectionReconnectedEvent(true, { hostChanged: false, missedEventNames: [] }));
+      await emit(connectionReconnectedEvent(false, { hostChanged: false, missedEventNames: [] }));
+      expect(changes).toEqual([
+        { kind: "draft", write: { workflowId: "alpha", draftUpdatedAtMs: 20 } },
+        { kind: "commit" },
+        { kind: "missed" },
+      ]);
+      expect(listeners).toBe(1);
+      view.unmount();
+      expect(listeners).toBe(0);
     } finally {
       h.stop();
       await h.connection.dispose();

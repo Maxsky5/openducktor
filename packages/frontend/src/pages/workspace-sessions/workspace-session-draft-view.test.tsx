@@ -215,12 +215,19 @@ test("omits manual Name input, keeps composer clean across location changes, and
     fireEvent.click(await view.findByText("Existing worktree"));
     expect(view.queryByText("Select an existing worktree.")).toBeNull();
 
-    const roleButton = await view.findByRole("button", { name: "Custom role" });
+    const roleButton = await view.findByRole("button", { name: "Role" });
     await waitFor(() => {
       expect(roleButton.hasAttribute("disabled")).toBe(false);
     });
     fireEvent.click(roleButton);
     expect(await view.findByRole("button", { name: "Manage roles…" })).toBeDefined();
+    const builtinRole = view.getByRole("option", { name: /Workflow designer/ });
+    expect(builtinRole.textContent).toContain("Built-in");
+    expect(view.getByRole("option", { name: /Architect/ }).textContent).not.toContain("Built-in");
+    fireEvent.click(builtinRole);
+    expect(
+      h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)?.options.customAgentRoleId,
+    ).toBe("builtin:workflow-designer");
   } finally {
     view.unmount();
     await h.connection.dispose();

@@ -1,4 +1,7 @@
-import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
+import {
+  odtWorkflowDesignerApprovalText,
+  type RuntimeApprovalReplyOutcome,
+} from "@openducktor/contracts";
 import { pendingInputIdentity } from "../../lib/pending-input-identity";
 import type { AgentApprovalRequest } from "../../types/agent-orchestrator";
 
@@ -81,9 +84,17 @@ export const hasApprovalRequestContent = (request: AgentApprovalRequest): boolea
     request.affectedPaths?.length,
   );
 
+/**
+ * The title and the effect of an approval of a Workflow designer tool, or null for another
+ * request. A card shows them in place of the native names, paths, and runtime summary.
+ */
+export const workflowDesignerApproval = (request: Pick<AgentApprovalRequest, "tool" | "action">) =>
+  odtWorkflowDesignerApprovalText(request.tool?.name ?? request.action?.name ?? "");
+
 /** The one-line description of a collapsed request. */
 export const approvalRequestDescription = (request: AgentApprovalRequest): string | undefined =>
   [
+    workflowDesignerApproval(request)?.title,
     request.title,
     request.summary,
     request.command?.command,

@@ -117,6 +117,12 @@ describe("tool presentation", () => {
       expect(card({})).toMatchObject({ title: "Tool Name", iconKind: "git-pull-request" });
     });
 
+    test("takes the icon of the editor part that a Workflow designer call changes", () => {
+      expect(
+        card({ tool: "mcp__openducktor_workflows__odt_edit_workflow_transitions" }, null),
+      ).toMatchObject({ title: "Tool Name", iconKind: "transitions" });
+    });
+
     test("shows nothing of its own for another tool", () => {
       for (const odtTool of ["odt_update_task", null] as const) {
         expect(

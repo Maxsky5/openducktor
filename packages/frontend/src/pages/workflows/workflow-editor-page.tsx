@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useEditorSession } from "@/features/workflows/editor/use-editor-session";
 import { EditorSkeleton } from "@/features/workflows/editor/editor-skeleton";
+import { editorLibraryOf } from "@/features/workflows/editor/model/editor-derivation";
 import { WorkflowEditor } from "@/features/workflows/editor/workflow-editor";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
 
@@ -44,7 +45,7 @@ function OpenWorkflowEditor({
   const { session, error, reload } = useEditorSession(workflowId, routeVersion);
   const catalogQuery = useQuery(workflowCatalogQueryOptions());
   // The workflow list reads the same library, so the editor finds it cached.
-  const libraryQuery = useQuery(workflowLibraryQueryOptions());
+  const libraryQuery = useQuery({ ...workflowLibraryQueryOptions(), select: editorLibraryOf });
   const failure = error ?? catalogQuery.error ?? libraryQuery.error;
   if (!session && failure)
     return (

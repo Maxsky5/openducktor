@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { newWorkflowDocument } from "@openducktor/workflows";
-import { addEvent, addState } from "../model/create-elements";
-import { eventNames } from "../model/document-elements";
-import { updateDefinition, updateElement } from "../model/document-edits";
+import {
+  addEvent,
+  addState,
+  eventNames,
+  newWorkflowDocument,
+  updateDefinition,
+  updateElement,
+} from "@openducktor/workflows";
 import { elementOptions } from "./element-options";
 
 const triageDocument = () => {

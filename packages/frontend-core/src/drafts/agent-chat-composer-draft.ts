@@ -22,6 +22,7 @@ import {
 } from "../terminals/terminal-excerpt";
 
 export type { TerminalExcerpt } from "../terminals/terminal-excerpt";
+import { stripWorkflowEditorContextFromParts } from "../sessions/messages/workflow-editor-context-parts";
 
 export type AgentChatComposerTextSegment = {
   id: string;
@@ -846,10 +847,14 @@ const textToComposerSegments = (text: string): AgentChatComposerSegment[] =>
         ),
   );
 
-/** Builds an editable draft from message parts. Attachments keep their staged paths. */
+/**
+ * Builds an editable draft from message parts. Attachments keep their staged paths. The draft
+ * leaves out the open workflow that the workflow editor chat adds after the text.
+ */
 export const userMessagePartsToComposerDraft = (
-  parts: readonly AgentSessionUserMessagePart[],
+  messageParts: readonly AgentSessionUserMessagePart[],
 ): AgentChatComposerDraft => {
+  const parts = stripWorkflowEditorContextFromParts(messageParts);
   const segments = parts.flatMap((part): AgentChatComposerSegment[] => {
     switch (part.kind) {
       case "text":

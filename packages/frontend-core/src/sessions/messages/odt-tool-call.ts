@@ -1,6 +1,9 @@
 import {
+  isOdtWorkflowDesignerToolName,
   ODT_TOOL_NAMES,
   type OdtToolName,
+  type OdtWorkflowDesignerToolName,
+  parseOdtWorkflowsToolId,
   type PullRequest,
   pullRequestSchema,
   toClaudeOdtToolAliases,
@@ -8,6 +11,7 @@ import {
 } from "@openducktor/contracts";
 import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
+import type { DesignerToolIconKind } from "./designer-tool-call";
 import { readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase } from "./tool-lifecycle";
 import { parseToolOutput } from "./tool-output-utils";
@@ -25,8 +29,18 @@ const ODT_TOOL_BY_ALIAS: ReadonlyMap<string, OdtToolName> = new Map(
 export const readOdtToolName = (tool: string): OdtToolName | null =>
   ODT_TOOL_BY_ALIAS.get(tool.trim().toLowerCase()) ?? null;
 
+/**
+ * The tool of the `openducktor_workflows` server that a call names, in any runtime form, or null
+ * for another tool. The canonical name, such as `odt_read_workflow`, also matches, because a
+ * runtime adapter can report the tool by it.
+ */
+export const readOdtWorkflowsToolCallName = (tool: string): OdtWorkflowDesignerToolName | null => {
+  const name = tool.trim().toLowerCase();
+  return isOdtWorkflowDesignerToolName(name) ? name : parseOdtWorkflowsToolId(name);
+};
+
 /** The icon of an ODT tool card. Each client draws it with its own icon set. */
-export type OdtToolIconKind = "workflow" | "git-pull-request";
+export type OdtToolIconKind = "git-pull-request" | DesignerToolIconKind;
 
 /** What the card of an ODT tool reads from its call. */
 type OdtToolCardContent = {

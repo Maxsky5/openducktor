@@ -14,6 +14,7 @@ import {
   approvalToolInputText,
   hasApprovalRequestContent,
   resolveApprovalReplyOutcomes,
+  workflowDesignerApproval,
 } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { PENDING_INPUT_LABELS } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 import { RequestCardHeader } from "./request-card-header";
@@ -136,6 +137,10 @@ function ApprovalDetails({
     JSON.stringify([rule.action, rule.resource]),
   );
   const toolInputText = approvalToolInputText(request);
+  // A Workflow designer approval shows its effect in place of the native names and paths.
+  const designer = workflowDesignerApproval(request);
+  const title = designer?.title ?? request.title;
+  const summary = designer?.summary ?? request.summary;
 
   return (
     <div className="space-y-1">
@@ -157,12 +162,10 @@ function ApprovalDetails({
           ))}
         </ul>
       ) : null}
-      {request.title ? (
-        <p className="text-sm font-medium text-foreground">{request.title}</p>
-      ) : null}
-      {request.summary ? <p className="text-xs text-foreground">{request.summary}</p> : null}
+      {title ? <p className="text-sm font-medium text-foreground">{title}</p> : null}
+      {summary ? <p className="text-xs text-foreground">{summary}</p> : null}
       {request.details ? <p className="text-xs text-muted-foreground">{request.details}</p> : null}
-      {request.affectedPaths?.length ? (
+      {!designer && request.affectedPaths?.length ? (
         <div className="space-y-1">
           <p className="text-xs text-foreground">Affected paths:</p>
           <div className="max-h-24 overflow-auto rounded-md border border-border bg-muted p-2">
@@ -179,10 +182,12 @@ function ApprovalDetails({
       {request.command ? (
         <p className="text-xs text-foreground">Command: {request.command.command}</p>
       ) : null}
-      {request.action ? (
+      {!designer && request.action ? (
         <p className="text-xs text-foreground">Action: {request.action.name}</p>
       ) : null}
-      {request.tool ? <p className="text-xs text-foreground">Tool: {request.tool.name}</p> : null}
+      {!designer && request.tool ? (
+        <p className="text-xs text-foreground">Tool: {request.tool.name}</p>
+      ) : null}
       {toolInputText ? (
         <div className="space-y-1">
           <p className="text-xs text-foreground">Tool input:</p>

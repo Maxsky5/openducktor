@@ -231,6 +231,39 @@ describe("groupToolRuns", () => {
     });
   });
 
+  test("puts the Workflow designer tools that read in runs, and leaves the changes alone", () => {
+    const read = toolRow("read", {
+      tool: "mcp__openducktor_workflows__odt_read_workflow",
+      toolType: "generic",
+      input: { workflowId: "bug-fix" },
+    });
+    const rows = [
+      read,
+      toolRow("list", { tool: "openducktor_workflows_odt_list_workflows", toolType: "generic" }),
+      toolRow("simulate", {
+        tool: "openducktor_workflows.odt_simulate_workflow_task",
+        toolType: "generic",
+      }),
+      toolRow("edit", {
+        tool: "mcp__openducktor_workflows__odt_edit_workflow_states",
+        toolType: "generic",
+      }),
+      toolRow("publish", {
+        tool: "mcp_openducktor_workflows_odt_publish_workflow",
+        toolType: "generic",
+      }),
+    ];
+
+    expect(segmentsOf(rows).map((segment) => segment.kind)).toEqual(["tool_run", "row", "row"]);
+    expect(runOf(rows).summary).toMatchObject({ callCount: 3, kindCounts: { tool: 3 } });
+    if (!isToolRunRow(read, classify)) throw new Error("Expected a tool run row.");
+    expect(readToolRunCallLine(read, presentToolCall, null)).toMatchObject({
+      kind: "call",
+      name: "Read Workflow",
+      summary: "bug-fix",
+    });
+  });
+
   test("puts file edits in runs, and gives their path and changes", () => {
     const edit = toolRow("edit", {
       tool: "edit",

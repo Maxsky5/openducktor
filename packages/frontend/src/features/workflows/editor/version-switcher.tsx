@@ -78,6 +78,7 @@ export function VersionSwitcher({
   routeVersion,
   latestVersion,
   hasDraft,
+  className,
 }: {
   workflowId: string;
   status: StatusText;
@@ -86,6 +87,7 @@ export function VersionSwitcher({
   latestVersion: number;
   /** Whether the workflow has unpublished changes. */
   hasDraft: boolean;
+  className?: string;
 }): ReactElement {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -102,6 +104,7 @@ export function VersionSwitcher({
           className={cn(
             STATUS_PILL_CLASS,
             "cursor-pointer pr-2 transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-accent-foreground",
+            className,
           )}
           // The menu lists the versions at once when the pointer reached the button first.
           onPointerEnter={() => void queryClient.prefetchQuery(versionsOptions)}

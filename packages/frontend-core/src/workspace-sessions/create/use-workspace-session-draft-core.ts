@@ -1,18 +1,21 @@
-import type {
-  CustomAgentRole,
-  GitBranch,
-  GitTargetBranch,
-  RepoConfig,
-  ReusablePrompt,
-  WorkspaceSession,
-  WorkspaceSessionLocation,
-  WorkspaceSessionWorktreeInput,
-  WorkspaceSessionWorktreesListResult,
+import {
+  type AgentSessionModelSelection,
+  type CustomAgentRole,
+  type GitBranch,
+  type GitTargetBranch,
+  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
+  type RepoConfig,
+  type ReusablePrompt,
+  type WorkspaceSession,
+  type WorkspaceSessionLocation,
+  type WorkspaceSessionWorktreeInput,
+  type WorkspaceSessionWorktreesListResult,
 } from "@openducktor/contracts";
-import type { AgentDeliveryAvailability, AgentModelSelection } from "@openducktor/core";
+import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/core";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { useHostCapability } from "../../connection/use-host-capability";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type {
   WorkspaceSessionDraft,
@@ -41,6 +44,7 @@ import {
   useDraftStartupAttempt,
 } from "../../sessions/startup/use-startup-attempts";
 import {
+  type SubmitWorkspaceSessionDraftArgs,
   submitWorkspaceSessionDraft,
   type WorkspaceSessionDraftLaunchOutcome,
 } from "./launch-workspace-session-draft";
@@ -48,6 +52,7 @@ import { useWorkspaceSessionCreateModel } from "./use-workspace-session-create-m
 import {
   type DraftQueryReadState,
   validateWorkspaceSessionDraft,
+  type WorkspaceSessionDraftChoices,
   type WorkspaceSessionDraftFieldErrors,
 } from "./workspace-session-draft-validation";
 import {
@@ -56,22 +61,14 @@ import {
   workspaceSessionValidationError,
   worktreeFolderName,
 } from "./workspace-session-worktree-rules";
-
-/** The role choice that creates a chat without a Custom Agent Role. */
-export const NO_CUSTOM_AGENT_ROLE = "none";
+import {
+  type DraftRoleChoice,
+  NO_CUSTOM_AGENT_ROLE,
+  projectRoleChoices,
+  selectedWorkspaceSessionRoleName,
+} from "./workspace-session-role-choices";
 
 const EMPTY_PROMPTS: ReusablePrompt[] = [];
-
-/** Reads the repository config, whose Default Model seeds the model of a new chat. */
-export function useWorkspaceSessionCreateDefaults(workspaceId: string) {
-  const repoConfig = useQuery(repoConfigQueryOptions(workspaceId));
-  const defaultModelSelection = useMemo(
-    () =>
-      repoConfig.data ? repoDefaultModelSelectionFor(toRepoSettingsInput(repoConfig.data)) : null,
-    [repoConfig.data],
-  );
-  return { repoConfig, defaultModelSelection };
-}
 
 function useDraftQueryReadState<Data>(query: UseQueryResult<Data>): DraftQueryReadState<Data> {
   const { isPending, isError, error, data } = query;
@@ -101,13 +98,6 @@ export const resolveDraftReadOnlyReason = ({
 };
 
 export type DraftDiscardPolicy = "blocked" | "immediate" | "confirm";
-
-export type DraftRoleChoice = {
-  value: string;
-  label: string;
-  description?: string;
-  disabled?: boolean;
-};
 
 export type DraftExistingWorktreeChoice = {
   value: string;
@@ -167,30 +157,6 @@ export type WorkspaceSessionDraftSubmitInput = {
   onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
 };
 
-const projectRoleChoices = (
-  roles: UseQueryResult<CustomAgentRole[]>,
-  selectedRoleId: string | null,
-): DraftRoleChoice[] | undefined => {
-  if (!roles.data) return undefined;
-  const choices: DraftRoleChoice[] = [
-    { value: NO_CUSTOM_AGENT_ROLE, label: "No role" },
-    ...roles.data.map((role) => ({ value: role.id, label: role.name })),
-  ];
-  if (
-    selectedRoleId !== null &&
-    !roles.isPending &&
-    !choices.some((choice) => choice.value === selectedRoleId)
-  ) {
-    choices.push({
-      value: selectedRoleId,
-      label: "Unavailable role",
-      description: "No longer exists",
-      disabled: true,
-    });
-  }
-  return choices;
-};
-
 const projectExistingWorktreeChoices = (
   worktrees: UseQueryResult<WorkspaceSessionWorktreesListResult>,
   selectedDirectory: string | null,
@@ -228,6 +194,7 @@ function useDraftOptionsModel({
   effectiveTargetBranch,
   fieldErrors,
   setPreSaveError,
+  includeBuiltinRoles,
 }: {
   draftId: string;
   options: WorkspaceSessionDraftOptions;
@@ -238,6 +205,7 @@ function useDraftOptionsModel({
   effectiveTargetBranch: GitTargetBranch | null;
   fieldErrors: WorkspaceSessionDraftFieldErrors;
   setPreSaveError: (error: Error | null) => void;
+  includeBuiltinRoles: boolean;
 }): WorkspaceSessionDraftOptionsModel {
   const { drafts } = useClientConnection();
   const draftStore = drafts.newWorkspaceSessions;
@@ -292,15 +260,15 @@ function useDraftOptionsModel({
     [branches.data, defaultTargetBranch, effectiveTargetBranch, options.location],
   );
   const roleChoices = useMemo(
-    () => projectRoleChoices(roles, options.customAgentRoleId),
-    [options.customAgentRoleId, roles],
+    () => projectRoleChoices(roles, options.customAgentRoleId, { includeBuiltinRoles }),
+    [includeBuiltinRoles, options.customAgentRoleId, roles],
   );
   const selectedRoleName = useMemo(
     () =>
-      options.customAgentRoleId !== null
-        ? (roles.data?.find((role) => role.id === options.customAgentRoleId)?.name ?? null)
-        : null,
-    [options.customAgentRoleId, roles.data],
+      selectedWorkspaceSessionRoleName(roles.data, options.customAgentRoleId, {
+        includeBuiltinRoles,
+      }),
+    [includeBuiltinRoles, options.customAgentRoleId, roles.data],
   );
   const existingWorktreeChoices = useMemo(
     () => projectExistingWorktreeChoices(worktrees, options.existingWorktreeDirectory),
@@ -362,64 +330,229 @@ function useDraftOptionsModel({
   );
 }
 
-function useDraftActions({
+type DraftModelReadinessResolver = (input: {
+  model: ReturnType<typeof useWorkspaceSessionCreateModel>;
+  defaultModelSelection: AgentModelSelection | null;
+  repoConfig: UseQueryResult<RepoConfig>;
+}) => WorkspaceSessionDraftModelReadiness;
+
+function resolvePromptWorkingDirectory(
+  options: WorkspaceSessionDraftOptions,
+  repoPath: string,
+): string {
+  return options.location === "existing_worktree" && options.existingWorktreeDirectory
+    ? options.existingWorktreeDirectory
+    : repoPath;
+}
+
+function useDraftStartupState(
+  draftId: string | null,
+  isLaunching: boolean,
+): WorkspaceSessionDraftStartupState {
+  const startupAttempt = useDraftStartupAttempt(draftId);
+  const hasAttempt = startupAttempt !== null;
+  const isAttemptPending = startupAttempt !== null && startupIsPending(startupAttempt);
+  const isStarting = isAttemptPending || isLaunching;
+  const showingTranscript = isStarting || hasAttempt;
+  return useMemo(
+    () => ({
+      attempt: startupAttempt,
+      attemptId: startupAttempt?.id ?? null,
+      hasAttempt,
+      isAttemptPending,
+      isStarting,
+      showingTranscript,
+      readOnlyReason: resolveDraftReadOnlyReason({ isStarting, hasActiveAttempt: hasAttempt }),
+      submittedComposer: startupAttempt?.submittedComposer ?? null,
+    }),
+    [hasAttempt, isAttemptPending, isStarting, showingTranscript, startupAttempt],
+  );
+}
+
+/** A pre-save error, which a move to another workspace hides. */
+function useWorkspacePreSaveError(workspaceId: string) {
+  const [state, setState] = useState<{ workspaceId: string; error: Error } | null>(null);
+  const preSaveError = state?.workspaceId === workspaceId ? state.error : null;
+  const setPreSaveError = useCallback(
+    (error: Error | null) => {
+      setState(error ? { workspaceId, error } : null);
+    },
+    [workspaceId],
+  );
+  return { preSaveError, setPreSaveError };
+}
+
+/**
+ * The launch of a new session draft: its model, runtime readiness, prompt catalogs, check, startup
+ * status, and first send. The New Workspace Session draft and the Workflow designer chat use it.
+ */
+export function useNewSessionDraftLaunch({
   workspaceId,
-  draft,
-  isStarting,
-  reusablePrompts,
-  selectedModelEntry,
-  supportsAttachments,
-  goals,
-  validation,
-  setPreSaveError,
-  setIsLaunching,
+  repoPath,
+  draftId,
+  launchDraftId,
+  composer,
+  choices,
+  selectedModel,
+  onSelectModel,
+  isHostConnected = true,
+  resolveModelReadiness,
+  isDraftAlive,
+  decorateParts,
 }: {
   workspaceId: string;
-  draft: WorkspaceSessionDraft;
-  isStarting: boolean;
-  reusablePrompts: ReusablePrompt[];
-  selectedModelEntry: ReturnType<typeof useWorkspaceSessionCreateModel>["selectedModelEntry"];
-  supportsAttachments: boolean;
-  goals: AgentDeliveryAvailability | null;
-  validation: ReturnType<typeof validateWorkspaceSessionDraft>;
-  setPreSaveError: (error: Error | null) => void;
-  setIsLaunching: (launching: boolean) => void;
+  repoPath: string;
+  /** The ID of the draft, or null before the first send of a draft that makes its ID then. */
+  draftId: string | null;
+  /** The draft ID of a launch. A draft without an ID makes it here. */
+  launchDraftId: () => string;
+  composer: AgentChatComposerDraft;
+  choices: WorkspaceSessionDraftChoices;
+  /** The model that the user chose. Null uses the default model of the workspace. */
+  selectedModel: AgentSessionModelSelection | null;
+  onSelectModel: (selection: AgentSessionModelSelection | null) => void;
+  isHostConnected?: boolean;
+  resolveModelReadiness?: DraftModelReadinessResolver | undefined;
+  /** Whether the draft still exists. A draft that the user can discard during its launch gives it. */
+  isDraftAlive?: () => boolean;
+  /** Changes the first message parts before the launch. */
+  decorateParts?: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
 }) {
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
-  const draftStore = connection.drafts.newWorkspaceSessions;
-  const draftId = draft.id;
+  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
+  const { options } = choices;
 
-  const validationRef = useRef(validation);
+  const [isLaunching, setIsLaunching] = useState(false);
+  const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
+
+  const settings = useQuery(settingsSnapshotQueryOptions());
+  const reusablePrompts = settings.data?.reusablePrompts ?? EMPTY_PROMPTS;
+  const repoConfig = useQuery(repoConfigQueryOptions(workspaceId));
+  const defaultModelSelection = useMemo(
+    () =>
+      repoConfig.data ? repoDefaultModelSelectionFor(toRepoSettingsInput(repoConfig.data)) : null,
+    [repoConfig.data],
+  );
+
+  const handleModelSelectionChange = useCallback(
+    (selection: AgentModelSelection | null) => {
+      setPreSaveError(null);
+      onSelectModel(
+        selection?.runtimeKind ? { ...selection, runtimeKind: selection.runtimeKind } : null,
+      );
+    },
+    [onSelectModel, setPreSaveError],
+  );
+  const modelControl = useMemo(
+    () => ({ selection: selectedModel, onSelectionChange: handleModelSelectionChange }),
+    [handleModelSelectionChange, selectedModel],
+  );
+  const model = useWorkspaceSessionCreateModel(repoPath, defaultModelSelection, modelControl);
+  const modelReadiness: WorkspaceSessionDraftModelReadiness = resolveModelReadiness
+    ? resolveModelReadiness({ model, defaultModelSelection, repoConfig })
+    : { available: Boolean(model.selectedModelEntry), isLoading: model.isLoading, error: null };
+
+  const runtimeReadiness = useRuntimeReadiness({
+    hasWorkspace: true,
+    runtimeTarget: model.runtimeKind
+      ? runtimeReadinessTargetForRuntime(model.runtimeKind)
+      : { kind: "resolving" },
+  });
+
+  const promptInput = useSessionPromptInput({
+    repoPath,
+    runtimeKind: model.runtimeKind,
+    workingDirectory: resolvePromptWorkingDirectory(options, repoPath),
+    identity: null,
+    runtimeReadinessState: runtimeReadiness.state,
+    reusablePrompts,
+  });
+
+  const hostValidationError =
+    options.location === "local_worktree" ? workspaceSessionValidationError(preSaveError) : null;
+  const runtimeSelectionError =
+    modelReadiness.error ??
+    (runtimeReadiness.state === "blocked"
+      ? (runtimeReadiness.message ?? "The selected runtime is unavailable.")
+      : null);
+  const isConnected = isHostConnected && runtimeReadiness.state !== "blocked";
+  const connectionBlockedReason = isHostConnected
+    ? runtimeReadiness.message
+    : "Wait for the host connection before starting a session.";
+
+  const repoConfigState = useDraftQueryReadState(repoConfig);
+  const { goals } = promptInput;
+  const validation = useMemo(
+    () =>
+      validateWorkspaceSessionDraft({
+        ...choices,
+        workspaceId,
+        repoPath,
+        isConnected,
+        connectionBlockedReason,
+        composer,
+        repoConfig: repoConfigState,
+        includeBuiltinRoles,
+        effectiveSelection: model.selection,
+        selectedModelAvailable: modelReadiness.available,
+        isModelCatalogLoading: modelReadiness.isLoading,
+        runtimeSelectionError,
+        hostValidationError,
+        goals,
+      }),
+    [
+      choices,
+      composer,
+      connectionBlockedReason,
+      goals,
+      hostValidationError,
+      includeBuiltinRoles,
+      isConnected,
+      model.selection,
+      modelReadiness.available,
+      modelReadiness.isLoading,
+      repoConfigState,
+      repoPath,
+      runtimeSelectionError,
+      workspaceId,
+    ],
+  );
+
+  const startup = useDraftStartupState(draftId, isLaunching);
+
+  // The send reads the latest check, as a click can come before the render of a new check.
+  const latest = useRef({ validation, isStarting: startup.isStarting });
   useLayoutEffect(() => {
-    validationRef.current = validation;
-  }, [validation]);
-
+    latest.current = { validation, isStarting: startup.isStarting };
+  }, [validation, startup.isStarting]);
+  const { selectedModelEntry } = model;
+  const { supportsAttachments } = promptInput.support;
   const submit = useCallback(
     async ({
       submittedComposer,
       onSavedRecord,
       onBoundRecord,
     }: WorkspaceSessionDraftSubmitInput): Promise<WorkspaceSessionDraftLaunchOutcome | null> => {
-      const currentValidation = validationRef.current;
-      if (isStarting || !currentValidation.canSubmit) return null;
+      const current = latest.current;
+      if (current.isStarting || !current.validation.canSubmit) return null;
       setPreSaveError(null);
       setIsLaunching(true);
       try {
-        const submitArgs: Parameters<typeof submitWorkspaceSessionDraft>[0] = {
+        const submitArgs: SubmitWorkspaceSessionDraftArgs = {
           connection,
           sessions,
-          draftId,
+          draftId: launchDraftId(),
           submittedComposer,
           reusablePrompts,
           modelDescriptor: selectedModelEntry,
           supportsAttachments,
           goals,
-          buildLaunchRequest: currentValidation.buildLaunchRequest,
-          onPreSaveError: (error) => {
-            setPreSaveError(error);
-          },
+          buildLaunchRequest: current.validation.buildLaunchRequest,
+          onPreSaveError: setPreSaveError,
         };
+        if (isDraftAlive) submitArgs.isDraftAlive = isDraftAlive;
+        if (decorateParts) submitArgs.decorateParts = decorateParts;
         if (onSavedRecord) submitArgs.onSavedRecord = onSavedRecord;
         if (onBoundRecord) submitArgs.onBoundRecord = onBoundRecord;
         return await submitWorkspaceSessionDraft(submitArgs);
@@ -429,17 +562,48 @@ function useDraftActions({
     },
     [
       connection,
-      draftId,
+      decorateParts,
       goals,
-      isStarting,
+      isDraftAlive,
+      launchDraftId,
       reusablePrompts,
       selectedModelEntry,
       sessions,
-      setIsLaunching,
       setPreSaveError,
       supportsAttachments,
     ],
   );
+
+  return {
+    repoConfig,
+    defaultModelSelection,
+    model,
+    promptInput,
+    validation,
+    startup,
+    submit,
+    preSaveError,
+    setPreSaveError,
+    hostValidationError,
+  };
+}
+
+function useDraftActions({
+  workspaceId,
+  draft,
+  isStarting,
+  submit,
+  setPreSaveError,
+}: {
+  workspaceId: string;
+  draft: WorkspaceSessionDraft;
+  isStarting: boolean;
+  submit: ReturnType<typeof useNewSessionDraftLaunch>["submit"];
+  setPreSaveError: (error: Error | null) => void;
+}) {
+  const connection = useClientConnection();
+  const draftStore = connection.drafts.newWorkspaceSessions;
+  const draftId = draft.id;
 
   const switchWorkspace = useCallback(
     (nextWorkspaceId: string) => {
@@ -476,90 +640,10 @@ function useDraftActions({
   );
 }
 
-function resolvePromptWorkingDirectory(
-  options: WorkspaceSessionDraftOptions,
-  repoPath: string,
-): string {
-  return options.location === "existing_worktree" && options.existingWorktreeDirectory
-    ? options.existingWorktreeDirectory
-    : repoPath;
-}
-
-function resolveDraftModelReadiness(
-  model: ReturnType<typeof useWorkspaceSessionCreateModel>,
-  defaultModelSelection: AgentModelSelection | null,
-  repoConfig: UseQueryResult<RepoConfig>,
-  resolveModelReadiness?: (input: {
-    model: ReturnType<typeof useWorkspaceSessionCreateModel>;
-    defaultModelSelection: AgentModelSelection | null;
-    repoConfig: UseQueryResult<RepoConfig>;
-  }) => WorkspaceSessionDraftModelReadiness,
-): WorkspaceSessionDraftModelReadiness {
-  if (resolveModelReadiness) {
-    return resolveModelReadiness({ model, defaultModelSelection, repoConfig });
-  }
-  return {
-    available: Boolean(model.selectedModelEntry),
-    isLoading: model.isLoading,
-    error: null,
-  };
-}
-
-function resolveRuntimeValidationInputs({
-  options,
-  preSaveError,
-  modelReadinessError,
-  runtimeReadiness,
-  isHostConnected,
-}: {
-  options: WorkspaceSessionDraftOptions;
-  preSaveError: Error | null;
-  modelReadinessError: string | null;
-  runtimeReadiness: ReturnType<typeof useRuntimeReadiness>;
-  isHostConnected: boolean;
-}) {
-  const hostValidationError =
-    options.location === "local_worktree" ? workspaceSessionValidationError(preSaveError) : null;
-  const runtimeSelectionError =
-    modelReadinessError ??
-    (runtimeReadiness.state === "blocked"
-      ? (runtimeReadiness.message ?? "The selected runtime is unavailable.")
-      : null);
-  const isConnected = isHostConnected && runtimeReadiness.state !== "blocked";
-  const connectionBlockedReason = isHostConnected
-    ? runtimeReadiness.message
-    : "Wait for the host connection before starting a session.";
-  return { hostValidationError, runtimeSelectionError, isConnected, connectionBlockedReason };
-}
-
-function useDraftStartupState(
-  draftId: string,
-  isLaunching: boolean,
-): WorkspaceSessionDraftStartupState {
-  const startupAttempt = useDraftStartupAttempt(draftId);
-  const hasAttempt = startupAttempt !== null;
-  const isAttemptPending = startupAttempt !== null && startupIsPending(startupAttempt);
-  const isStarting = isAttemptPending || isLaunching;
-  const showingTranscript = isStarting || hasAttempt;
-  return useMemo(
-    () => ({
-      attempt: startupAttempt,
-      attemptId: startupAttempt?.id ?? null,
-      hasAttempt,
-      isAttemptPending,
-      isStarting,
-      showingTranscript,
-      readOnlyReason: resolveDraftReadOnlyReason({ isStarting, hasActiveAttempt: hasAttempt }),
-      submittedComposer: startupAttempt?.submittedComposer ?? null,
-    }),
-    [hasAttempt, isAttemptPending, isStarting, showingTranscript, startupAttempt],
-  );
-}
-
 /**
  * Deep shared controller for a new workspace session draft across desktop and mobile.
- * Owns option queries, model selection, runtime readiness, prompt catalogs, option projections,
- * validation, startup status, workspace switching, and draft submission.
+ * Adds the option queries, option projections, and workspace switching of the draft store to the
+ * draft launch.
  */
 export function useWorkspaceSessionDraftCore({
   workspaceId,
@@ -574,185 +658,91 @@ export function useWorkspaceSessionDraftCore({
   draft: WorkspaceSessionDraft;
   composer?: AgentChatComposerDraft;
   isHostConnected?: boolean;
-  resolveModelReadiness?: (input: {
-    model: ReturnType<typeof useWorkspaceSessionCreateModel>;
-    defaultModelSelection: AgentModelSelection | null;
-    repoConfig: UseQueryResult<RepoConfig>;
-  }) => WorkspaceSessionDraftModelReadiness;
+  resolveModelReadiness?: DraftModelReadinessResolver;
 }) {
-  const { drafts } = useClientConnection();
-  const draftStore = drafts.newWorkspaceSessions;
+  const connection = useClientConnection();
+  const draftStore = connection.drafts.newWorkspaceSessions;
+  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const draftId = draft.id;
-  const activeComposer = composer ?? draft.composer;
+  const { options } = draft;
 
-  const [isLaunching, setIsLaunching] = useState(false);
-  const [preSaveErrorState, setPreSaveErrorState] = useState<{
-    workspaceId: string;
-    error: Error;
-  } | null>(null);
-  const preSaveError =
-    preSaveErrorState?.workspaceId === workspaceId ? preSaveErrorState.error : null;
-  const setPreSaveError = useCallback(
-    (error: Error | null) => {
-      setPreSaveErrorState(error ? { workspaceId, error } : null);
-    },
-    [workspaceId],
-  );
-
-  const settings = useQuery(settingsSnapshotQueryOptions());
-  const reusablePrompts = settings.data?.reusablePrompts ?? EMPTY_PROMPTS;
-  const { repoConfig, defaultModelSelection } = useWorkspaceSessionCreateDefaults(workspaceId);
   const roles = useQuery(customAgentRolesQueryOptions());
   const branches = useQuery(repoBranchesQueryOptions(repoPath));
   const worktrees = useQuery({
     ...workspaceSessionWorktreesQueryOptions(workspaceId),
-    enabled: draft.options.location === "existing_worktree",
+    enabled: options.location === "existing_worktree",
   });
+  const rolesState = useDraftQueryReadState(roles);
+  const branchesState = useDraftQueryReadState(branches);
+  const worktreesState = useDraftQueryReadState(worktrees);
+  const choices = useMemo(
+    () => ({ options, roles: rolesState, branches: branchesState, worktrees: worktreesState }),
+    [branchesState, options, rolesState, worktreesState],
+  );
 
-  const handleModelSelectionChange = useCallback(
-    (selection: AgentModelSelection | null) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, {
-        selectedModel: selection?.runtimeKind
-          ? { ...selection, runtimeKind: selection.runtimeKind }
-          : null,
-      });
+  const handleSelectModel = useCallback(
+    (selectedModel: AgentSessionModelSelection | null) => {
+      draftStore.updateOptions(draftId, { selectedModel });
     },
-    [draftId, draftStore, setPreSaveError],
+    [draftId, draftStore],
   );
-  const modelControl = useMemo(
-    () => ({
-      selection: draft.options.selectedModel,
-      onSelectionChange: handleModelSelectionChange,
-    }),
-    [draft.options.selectedModel, handleModelSelectionChange],
+  const launchDraftId = useCallback(() => draftId, [draftId]);
+  const isDraftAlive = useCallback(
+    () => draftStore.getDraft(draftId) !== null,
+    [draftId, draftStore],
   );
-  const model = useWorkspaceSessionCreateModel(repoPath, defaultModelSelection, modelControl);
-  const modelReadiness = resolveDraftModelReadiness(
-    model,
-    defaultModelSelection,
-    repoConfig,
+  const launch = useNewSessionDraftLaunch({
+    workspaceId,
+    repoPath,
+    draftId,
+    launchDraftId,
+    composer: composer ?? draft.composer,
+    choices,
+    selectedModel: options.selectedModel,
+    onSelectModel: handleSelectModel,
+    isHostConnected,
     resolveModelReadiness,
-  );
+    isDraftAlive,
+  });
+  const { validation, startup, setPreSaveError } = launch;
 
   const composerPersistence = useMemo(
     () => draftStore.composerPersistence(draftId),
     [draftId, draftStore],
   );
 
-  const runtimeReadiness = useRuntimeReadiness({
-    hasWorkspace: true,
-    runtimeTarget: model.runtimeKind
-      ? runtimeReadinessTargetForRuntime(model.runtimeKind)
-      : { kind: "resolving" },
-  });
-
-  const { options } = draft;
-  const promptInput = useSessionPromptInput({
-    repoPath,
-    runtimeKind: model.runtimeKind,
-    workingDirectory: resolvePromptWorkingDirectory(options, repoPath),
-    identity: null,
-    runtimeReadinessState: runtimeReadiness.state,
-    reusablePrompts,
-  });
-
-  const { hostValidationError, runtimeSelectionError, isConnected, connectionBlockedReason } =
-    resolveRuntimeValidationInputs({
-      options,
-      preSaveError,
-      modelReadinessError: modelReadiness.error,
-      runtimeReadiness,
-      isHostConnected,
-    });
-
-  const repoConfigState = useDraftQueryReadState(repoConfig);
-  const rolesState = useDraftQueryReadState(roles);
-  const branchesState = useDraftQueryReadState(branches);
-  const worktreesState = useDraftQueryReadState(worktrees);
-
-  const validation = useMemo(
-    () =>
-      validateWorkspaceSessionDraft({
-        workspaceId,
-        repoPath,
-        isConnected,
-        connectionBlockedReason,
-        options,
-        composer: activeComposer,
-        repoConfig: repoConfigState,
-        roles: rolesState,
-        branches: branchesState,
-        worktrees: worktreesState,
-        effectiveSelection: model.selection,
-        selectedModelAvailable: modelReadiness.available,
-        isModelCatalogLoading: modelReadiness.isLoading,
-        runtimeSelectionError,
-        hostValidationError,
-        goals: promptInput.goals,
-      }),
-    [
-      activeComposer,
-      branchesState,
-      connectionBlockedReason,
-      hostValidationError,
-      isConnected,
-      model.selection,
-      modelReadiness.available,
-      modelReadiness.isLoading,
-      options,
-      promptInput.goals,
-      repoConfigState,
-      repoPath,
-      rolesState,
-      runtimeSelectionError,
-      workspaceId,
-      worktreesState,
-    ],
-  );
-
-  const startup = useDraftStartupState(draftId, isLaunching);
-
   const optionsModel = useDraftOptionsModel({
     draftId,
     options,
-    repoConfig,
+    repoConfig: launch.repoConfig,
     roles,
     branches,
     worktrees,
     effectiveTargetBranch: validation.effectiveTargetBranch,
     fieldErrors: validation.fieldErrors,
     setPreSaveError,
+    includeBuiltinRoles,
   });
 
   const actions = useDraftActions({
     workspaceId,
     draft,
     isStarting: startup.isStarting,
-    reusablePrompts,
-    selectedModelEntry: model.selectedModelEntry,
-    supportsAttachments: promptInput.support.supportsAttachments,
-    goals: promptInput.goals,
-    validation,
+    submit: launch.submit,
     setPreSaveError,
-    setIsLaunching,
   });
 
   return {
-    settings,
-    reusablePrompts,
-    defaultModelSelection,
-    model,
-    modelReadiness,
+    defaultModelSelection: launch.defaultModelSelection,
+    model: launch.model,
     composerPersistence,
-    runtimeReadiness,
-    promptInput,
+    promptInput: launch.promptInput,
     validation,
     optionsModel,
     startup,
     actions,
-    preSaveError,
+    preSaveError: launch.preSaveError,
     setPreSaveError,
-    hostValidationError,
+    hostValidationError: launch.hostValidationError,
   };
 }

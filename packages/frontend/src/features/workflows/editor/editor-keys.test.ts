@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { elementKey, newWorkflowDocument } from "@openducktor/workflows";
+import { addEvent, addState, elementKey, newWorkflowDocument } from "@openducktor/workflows";
 import { clearSelectionOnKey, deleteSelectedOnKey, deleteSelectionOnKey } from "./editor-keys";
-import { addEvent, addState } from "./model/create-elements";
 import { createEditorStore } from "./model/editor-store";
 
 const DESIGN_REVIEW = elementKey("state", "design_review");

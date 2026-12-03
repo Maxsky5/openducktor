@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
-import { elementKey, newWorkflowDocument, workflowReferenceIndex } from "@openducktor/workflows";
+import {
+  addAction,
+  addEvent,
+  addState,
+  elementKey,
+  newWorkflowDocument,
+  updateDefinition,
+  updateElement,
+  workflowReferenceIndex,
+} from "@openducktor/workflows";
 import { canvasHighlight, canvasLinks, deriveCanvasGraph, foldedLinks } from "./canvas-graph";
-import { autoLayout, missingPositions, placeNewState } from "./canvas-layout";
-import { addAction, addEvent, addState } from "./create-elements";
-import { updateDefinition, updateElement } from "./document-edits";
+import { autoLayout, placeNewState } from "./canvas-layout";
 
 /** open -> build -> review, with events that share box pairs. */
 const reviewDocument = (): WorkflowDocument => {
@@ -282,6 +289,25 @@ describe("canvas layout", () => {
     expect(positions.review!.y).toBeGreaterThan(positions.build!.y);
   });
 
+  test("a transition from every state, such as Cancel, makes no state a side trip", () => {
+    let document = newWorkflowDocument("flow", "Flow");
+    for (const label of ["Build", "Review"]) document = addState(document, label).document;
+    document = addEvent(document, "open", "build", "start").document;
+    document = addEvent(document, "build", "review", "submit").document;
+    document = addEvent(document, "review", "build", "reject").document;
+    document = addEvent(document, "review", "closed", "approve").document;
+    document = addEvent(document, "open", "closed", "cancel").document;
+    document = updateElement(document, "event", "cancel", (event) => ({
+      ...event,
+      from: ["open", "build", "review"],
+    }));
+    const positions = autoLayout(document.definition);
+    // Review sends tasks back to Build, but only Cancel skips past it, so it stays in the column.
+    for (const id of ["open", "build", "review", "closed"])
+      expect(positions[id]!.x).toBe(positions.open!.x);
+    expect(positions.review!.y).toBeGreaterThan(positions.build!.y);
+  });
+
   test("a new box takes the place of Done while Done is the lowest box, and Done moves down", () => {
     expect(placeNewState({ open: { x: 0, y: 0 }, closed: { x: 0, y: 136 } }, "triage")).toEqual({
       triage: { x: 0, y: 136 },
@@ -290,16 +316,6 @@ describe("canvas layout", () => {
     expect(placeNewState({ open: { x: 0, y: 300 }, closed: { x: 0, y: 136 } }, "triage")).toEqual({
       triage: { x: 0, y: 440 },
     });
-  });
-
-  test("the opening layout places only the states without a saved position", () => {
-    const document = newWorkflowDocument("flow", "Flow");
-    expect(Object.keys(missingPositions(document.definition, document.layout)).sort()).toEqual([
-      "closed",
-      "open",
-    ]);
-    const placed = { states: { open: { x: 5, y: 5 }, closed: { x: 5, y: 300 } } };
-    expect(missingPositions(document.definition, placed)).toEqual({});
   });
 
   test("50 states and 200 events derive the graph quickly", () => {

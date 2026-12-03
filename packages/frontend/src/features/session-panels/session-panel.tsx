@@ -32,6 +32,11 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
+import {
+  PANEL_TAB_TRIGGER_CLASS_NAME,
+  PANEL_TABS_LIST_CLASS_NAME,
+  panelTabClassName,
+} from "@/components/ui/panel-tabs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { horizontalTabSortTransition } from "@/components/ui/use-horizontal-sortable-tabs";
@@ -459,7 +464,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
         >
           <TabsList
             aria-label={`${panelName[0]?.toUpperCase()}${panelName.slice(1)} tabs`}
-            className="h-7 w-max justify-start gap-1 rounded-none bg-transparent px-0.5 py-0"
+            className={PANEL_TABS_LIST_CLASS_NAME}
           >
             {model.tabs.map((tab, index) => (
               <SessionPanelTab
@@ -638,13 +643,11 @@ function SessionPanelTab({
           data-selected={isSelected ? "true" : "false"}
           data-dragging={isDragging ? "true" : "false"}
           className={cn(
-            "group relative inline-flex h-7 min-w-0 shrink-0 touch-none select-none items-center rounded-md transition-colors",
+            panelTabClassName(isSelected),
+            "touch-none",
             // The label of a tab for one item, such as a command, is narrower, so the kind tabs
             // beside it keep their labels.
             view?.label ? "max-w-40" : "max-w-48",
-            isSelected
-              ? "bg-muted text-foreground ring-1 ring-border ring-inset dark:bg-selected-surface dark:ring-0"
-              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
             isDragging && "opacity-0",
           )}
           style={{
@@ -777,7 +780,7 @@ function SessionPanelTabTrigger({
           value={entryId}
           {...tabLinkIds(idBase, entryId).trigger}
           aria-label={showsPromptMark ? `${ariaLabel}, ${PROMPTS_DESCRIPTION}` : ariaLabel}
-          className="h-7 min-w-0 flex-1 justify-start gap-1.5 rounded-md border-0 bg-transparent py-0 pr-7 pl-2 text-xs font-medium text-inherit shadow-none outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-transparent data-[state=active]:bg-transparent data-[state=active]:text-inherit data-[state=active]:shadow-none"
+          className={cn(PANEL_TAB_TRIGGER_CLASS_NAME, "pr-7")}
         >
           <PanelTabIcon presentation={presentation} showsPromptMark={showsPromptMark}>
             {view?.indicator}

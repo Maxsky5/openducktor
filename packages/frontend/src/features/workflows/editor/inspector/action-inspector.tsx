@@ -7,9 +7,7 @@ import {
   type WorkflowLabelVariant,
 } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import { elementIds } from "../model/document-elements";
-import { withOptional } from "../model/document-edits";
-import { withActionKind } from "../model/create-elements";
+import { elementIds, withActionKind, withOptional } from "@openducktor/workflows";
 import { ConditionField } from "./condition-builder";
 import { iconOptions, vocabularyOptions } from "./element-options";
 import { CheckboxGroupField } from "./choice-fields";

@@ -1,5 +1,5 @@
 import type { WorkflowLibraryRole, WorkflowRoleDefinition } from "@openducktor/contracts";
-import { elementKey } from "@openducktor/workflows";
+import { elementKey, eventNames, withOptional } from "@openducktor/workflows";
 import {
   ArrowRight,
   Bot,
@@ -14,8 +14,6 @@ import {
 } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { cn } from "@/lib/utils";
-import { eventNames } from "../model/document-elements";
-import { withOptional } from "../model/document-edits";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { FILE_ACCESS_OPTIONS, TOOL_GROUPS, TOOL_LABELS } from "../../roles/role-tools";
 import { FIELD_LABEL_CLASS } from "./field-shell";

@@ -1,4 +1,6 @@
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { describe, expect, test } from "bun:test";
 import { sessionHeaderText } from "./session-header-text";
 
@@ -42,6 +44,24 @@ describe("sessionHeaderText", () => {
     expect(text.title).toBe("Subagent activity");
     expect(text.details[0]).toBe("Read only");
     expect(text.accessibilityLabel).toContain("Subagent session, read only");
+  });
+
+  test.each([
+    [BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, "Workflow designer", "Built-in role: Workflow designer"],
+    ["role-1", "Workflow designer", "Custom role: Workflow designer"],
+  ])("a chat with role %s names the kind of its role to a screen reader", (id, name, spoken) => {
+    const text = sessionHeaderText({
+      ...base,
+      owner: {
+        kind: "chat",
+        record: workspaceSessionRecord("chat-1", {
+          roleSnapshot: { id, name, systemPrompt: "Instructions" },
+        }),
+      },
+      readOnly: false,
+    });
+    expect(text.details[0]).toBe(name);
+    expect(text.accessibilityLabel).toBe(`Chat chat-1, Session, ${spoken}, Claude`);
   });
 
   test("a session without an owner has no role", () => {

@@ -16,6 +16,14 @@ export type DraftAutosave = {
   flush(): void;
   /** Saves the document of the failed save again. */
   retry(): void;
+  /**
+   * Stops new saves, such as while the host has a newer draft. A running save ends. Edits wait
+   * until `resume`.
+   */
+  pause(): void;
+  resume(): void;
+  /** Drops the waiting edits and the failed save, such as after a reload from the host. */
+  reset(): void;
 };
 
 /** The pause after the last edit before the save starts. */
@@ -28,12 +36,16 @@ export const AUTOSAVE_DELAY_MS = 400;
 export const createDraftAutosave = ({
   save,
   onStatus,
+  onInFlight,
 }: {
   save: (document: WorkflowDocument) => Promise<void>;
   onStatus: (status: SaveStatus) => void;
+  /** Tells when a host save starts and when the last running save ends. */
+  onInFlight: (inFlight: boolean) => void;
 }): DraftAutosave => {
   let status: SaveStatus["status"] = "saved";
   let running = false;
+  let paused = false;
   let waiting: WorkflowDocument | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queued: WorkflowDocument | null = null;
@@ -44,17 +56,19 @@ export const createDraftAutosave = ({
     onStatus(next);
   };
 
+  const clearTimer = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+
   const run = (document: WorkflowDocument): void => {
+    if (!running) onInFlight(true);
     running = true;
     failed = null;
     if (status !== "saving") report({ status: "saving" });
     save(document).then(
-      () => {
-        running = false;
-        next({ status: "saved" });
-      },
+      () => next({ status: "saved" }),
       (cause: unknown) => {
-        running = false;
         if (queued === null) failed = document;
         next({ status: "failed", message: errorMessage(cause) });
       },
@@ -64,14 +78,21 @@ export const createDraftAutosave = ({
   const next = (settled: SaveStatus): void => {
     const document = queued;
     queued = null;
-    if (document) run(document);
+    if (document && !paused) {
+      run(document);
+      return;
+    }
+    // A paused editor keeps the queued edit until it resumes.
+    if (document) waiting = document;
+    running = false;
+    onInFlight(false);
     // A waiting edit keeps Saving until its own save ends.
-    else if (waiting === null) report(settled);
+    if (waiting === null) report(settled);
   };
 
   const flush = (): void => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
+    clearTimer();
+    if (paused) return;
     const document = waiting;
     waiting = null;
     if (!document) return;
@@ -83,12 +104,27 @@ export const createDraftAutosave = ({
     push: (document) => {
       waiting = document;
       if (status !== "saving") report({ status: "saving" });
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(flush, AUTOSAVE_DELAY_MS);
+      clearTimer();
+      if (!paused) timer = setTimeout(flush, AUTOSAVE_DELAY_MS);
     },
     flush,
     retry: () => {
-      if (!running && failed) run(failed);
+      if (!running && !paused && failed) run(failed);
+    },
+    pause: () => {
+      paused = true;
+      clearTimer();
+    },
+    resume: () => {
+      paused = false;
+      if (waiting !== null) timer = setTimeout(flush, AUTOSAVE_DELAY_MS);
+    },
+    reset: () => {
+      clearTimer();
+      waiting = null;
+      queued = null;
+      failed = null;
+      if (!running) report({ status: "saved" });
     },
   };
 };

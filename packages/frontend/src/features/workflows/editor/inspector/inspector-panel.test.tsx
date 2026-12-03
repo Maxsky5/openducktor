@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { type WorkflowDocument, workflowLibraryRoleSchema } from "@openducktor/contracts";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { elementKey, newWorkflowDocument, type WorkflowElementKey } from "@openducktor/workflows";
+import {
+  addAction,
+  addEvent,
+  addState,
+  bindRole,
+  elementKey,
+  newWorkflowDocument,
+  updateElement,
+  type WorkflowElementKey,
+} from "@openducktor/workflows";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
-import { addAction, addEvent, addState } from "../model/create-elements";
-import { updateElement, bindRole } from "../model/document-edits";
 import type { EditorCheckContext } from "../model/editor-derivation";
 import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore, type EditorStore } from "../model/editor-store";

@@ -13,6 +13,7 @@ import { UnsavedDraftGuard } from "./unsaved-draft-guard";
 const renderEditorRoute = () => {
   let failSave: (cause: Error) => void = () => {};
   let finishSave: () => void = () => {};
+  let saves = 0;
   const store = createEditorStore(
     {
       workflowId: "flow",
@@ -24,6 +25,7 @@ const renderEditorRoute = () => {
     {
       saveDraft: () =>
         new Promise((resolve, reject) => {
+          saves += 1;
           failSave = reject;
           finishSave = () => resolve({ workflowId: "flow" });
         }),
@@ -54,8 +56,17 @@ const renderEditorRoute = () => {
     store,
     failSave: (cause: Error) => failSave(cause),
     finishSave: () => finishSave(),
+    saves: () => saves,
   };
 };
+
+const editLabel = (store: ReturnType<typeof renderEditorRoute>["store"]) =>
+  act(() =>
+    store.getState().change((document) => ({
+      ...document,
+      definition: { ...document.definition, label: "Renamed" },
+    })),
+  );
 
 test("asks before leaving while a draft save failed, and leaves on confirm", async () => {
   const warnings: string[] = [];
@@ -100,6 +111,30 @@ test("waits for the last edit to save, then leaves without a question", async ()
   expect(screen.queryByRole("alertdialog")).toBeNull();
   await act(async () => finishSave());
   expect(await screen.findByText("Kanban")).toBeTruthy();
+});
+
+test("asks before leaving during a conflict and never saves over the newer draft", async () => {
+  const { store, saves } = renderEditorRoute();
+  editLabel(store);
+  act(() => store.getState().showSyncNotice({ kind: "conflict" }));
+
+  fireEvent.click(screen.getByText("Open Kanban"));
+  expect(await screen.findByText(/A newer draft is on the host\./)).toBeTruthy();
+  expect(screen.getByText("Editor")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+  expect(await screen.findByText("Kanban")).toBeTruthy();
+  expect(saves()).toBe(0);
+});
+
+test("leaves at once when the workflow is no longer on the host", async () => {
+  const { store, saves } = renderEditorRoute();
+  editLabel(store);
+  act(() => store.getState().showSyncNotice({ kind: "missing" }));
+
+  fireEvent.click(screen.getByText("Open Kanban"));
+  expect(await screen.findByText("Kanban")).toBeTruthy();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(saves()).toBe(0);
 });
 
 test("leaves without a question when every change is saved", async () => {

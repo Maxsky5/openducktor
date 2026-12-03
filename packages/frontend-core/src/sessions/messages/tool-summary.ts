@@ -6,7 +6,8 @@ import { extractPathFromInput, readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
 import { relativizeDisplayPath, relativizeSearchSummary } from "./tool-path-utils";
 import { compactText, stripToolPrefix } from "./tool-text-utils";
-import { ODT_TOOL_CARDS, readOdtToolName } from "./odt-tool-call";
+import { readDesignerToolSummary } from "./designer-tool-call";
+import { ODT_TOOL_CARDS, readOdtToolName, readOdtWorkflowsToolCallName } from "./odt-tool-call";
 import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
 
@@ -230,6 +231,9 @@ export const buildToolSummary = (
   }
   if (odtTool !== null && ODT_TOOL_CARDS.has(odtTool)) return "";
   if (lifecyclePhase === "preparing") return "";
+  // A Workflow designer call names the workflow or role that it acts on, and what it changed.
+  const designerTool = readOdtWorkflowsToolCallName(lowerTool);
+  if (designerTool !== null) return readDesignerToolSummary(designerTool, meta);
   if (toolType === "question") return summarizeQuestions(meta);
   const fileEditData =
     toolType === "file_edit" ? extractAllFileEditData(meta, workingDirectory) : [];

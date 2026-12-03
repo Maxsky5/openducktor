@@ -4,7 +4,7 @@ import { type ReactElement, type ReactNode, useId, useRef } from "react";
 import { CONTENT_MENU_CLASS, LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { Combobox, type ComboboxGroup, type ComboboxOption } from "@/components/ui/combobox";
 import { MoveButtons, RemoveButton } from "../list-row-buttons";
-import { moveInList } from "../model/document-edits";
+import { moveInList } from "@openducktor/workflows";
 import { FieldShell, type FieldOption, QUIET_CONTROL_CLASS } from "./field-shell";
 import { fieldPathAttribute, useInspector } from "./inspector-context";
 import { useFocusAfterRemove } from "./use-focus-after-remove";

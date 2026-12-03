@@ -1,10 +1,8 @@
 import type { WorkflowLaunchActionDefinition } from "@openducktor/contracts";
-import { elementKey } from "@openducktor/workflows";
+import { elementIds, elementKey, withOptional } from "@openducktor/workflows";
 import { ArrowRight } from "lucide-react";
 import type { ReactElement } from "react";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
-import { elementIds } from "../model/document-elements";
-import { withOptional } from "../model/document-edits";
 import { ConditionField } from "./condition-builder";
 import { START_MODE_OPTIONS, vocabularyOptions } from "./element-options";
 import { CheckboxGroupField, SwitchField } from "./choice-fields";

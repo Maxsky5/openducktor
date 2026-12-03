@@ -1,5 +1,14 @@
 import type { WorkflowDocument } from "@openducktor/contracts";
-import { elementKey, parseElementKey, type WorkflowElementKey } from "@openducktor/workflows";
+import {
+  buttonsOfEvent,
+  elementExists,
+  elementKey,
+  elementKindLabel,
+  elementName,
+  eventsOfState,
+  parseElementKey,
+  type WorkflowElementKey,
+} from "@openducktor/workflows";
 import { CircleMinus, type LucideIcon, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import {
@@ -8,8 +17,6 @@ import {
   ConfirmSubject,
 } from "@/components/features/confirm/confirm-dialog";
 import { useEditor, useEditorState } from "./editor-context";
-import { elementExists, elementKindLabel, elementName } from "./model/document-elements";
-import { buttonsOfEvent, eventsOfState } from "./model/document-edits";
 
 /** The names of what goes with a deleted element: the buttons of a transition, the transitions of a state. */
 const goesWith = (

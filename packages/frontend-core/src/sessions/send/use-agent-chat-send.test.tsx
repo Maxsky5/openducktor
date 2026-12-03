@@ -1,6 +1,10 @@
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import { type AgentMessageQueueAction, GOAL_SLASH_COMMAND } from "@openducktor/contracts";
+import {
+  type AgentMessageQueueAction,
+  appendWorkflowEditorContext,
+  GOAL_SLASH_COMMAND,
+} from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import type { AgentModelCatalog } from "@openducktor/core";
@@ -199,6 +203,72 @@ describe("useAgentChatSend", () => {
     }
   });
 
+  test("keeps the open workflow of a workflow editor chat message after an edit", async () => {
+    const context = {
+      workflowId: "bug-fix",
+      name: "Bug fix",
+      source: "custom" as const,
+      hasDraft: true,
+      version: null,
+    };
+    const text = appendWorkflowEditorContext("follow-up", context);
+    const submissionId = `submission-${text}`;
+    const { view, queues, manageAgentMessageQueue } = renderChatSend();
+    try {
+      act(() =>
+        queues.apply(
+          createAgentMessageQueueSnapshot({
+            target: {
+              repoPath: "/repo",
+              ...SESSION,
+              sessionScope: { kind: "repository", workspaceId: "workspace-1" },
+            },
+            texts: [text],
+          }),
+        ),
+      );
+      const messageQueue = view.result.current.messageQueue;
+      if (!messageQueue) throw new Error("Expected a queue model for the session.");
+      await messageQueue.onSaveEdit({ submissionId, editId: "edit-1" }, textDraft("Edited"));
+
+      expect(manageAgentMessageQueue.mock.calls[0]?.[1]).toEqual({
+        kind: "save_edit",
+        submissionId,
+        editId: "edit-1",
+        parts: [{ kind: "text", text: appendWorkflowEditorContext("Edited", context) }],
+      });
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("saves an edit of the workflow editor chat with the workflow that is open now", async () => {
+    const { view, queues, manageAgentMessageQueue } = renderChatSend({
+      decorateParts: (parts) => [...parts, { kind: "text", text: "<open workflow>" }],
+    });
+    try {
+      act(() => queues.apply(queuedFollowUp()));
+      const messageQueue = view.result.current.messageQueue;
+      if (!messageQueue) throw new Error("Expected a queue model for the session.");
+      await messageQueue.onSaveEdit(
+        { submissionId: "submission-follow-up", editId: "edit-1" },
+        textDraft("Edited"),
+      );
+
+      expect(manageAgentMessageQueue.mock.calls[0]?.[1]).toEqual({
+        kind: "save_edit",
+        submissionId: "submission-follow-up",
+        editId: "edit-1",
+        parts: [
+          { kind: "text", text: "Edited" },
+          { kind: "text", text: "<open workflow>" },
+        ],
+      });
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("checks an edited attachment against the current session model", async () => {
     const captured = renderChatSend({}, { stageAttachment: stageBriefOnHost });
     const textOnly = renderChatSend(
@@ -323,6 +393,24 @@ describe("useAgentChatSend", () => {
             [{ kind: "text", text: "Second" }],
             { mode: "steer", assertCanSubmit: expect.any(Function) },
           ],
+        ]);
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("sends the parts that the chat decorates", async () => {
+      const { view, sendAgentMessage } = renderChatSend({
+        decorateParts: (parts) => [...parts, { kind: "text", text: "<open workflow>" }],
+      });
+      try {
+        await act(async () => {
+          expect(await view.result.current.onSend(textDraft("Add QA"), "default")).toBe(true);
+        });
+
+        expect(sendAgentMessage.mock.calls[0]?.[1]).toEqual([
+          { kind: "text", text: "Add QA" },
+          { kind: "text", text: "<open workflow>" },
         ]);
       } finally {
         view.unmount();

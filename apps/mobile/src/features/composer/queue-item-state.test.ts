@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentQueuedMessage } from "@openducktor/contracts";
+import { type AgentQueuedMessage, appendWorkflowEditorContext } from "@openducktor/contracts";
 import { BLOCKED_ON_INPUT_REASON, type AgentModelAttachmentSupport } from "@openducktor/core";
 import { userMessagePartsToComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { resolveAttachmentPickers } from "./composer-attachments";
@@ -9,6 +9,14 @@ import {
   queueCardLabel,
   resolveQueuedMessageEditState,
 } from "./queue-item-state";
+
+const WORKFLOW_CONTEXT = {
+  workflowId: "bug-fix",
+  name: "Bug fix",
+  source: "custom" as const,
+  hasDraft: true,
+  version: null,
+};
 
 const base = {
   submissionId: "submission-1",
@@ -47,6 +55,20 @@ describe("buildQueueItemView", () => {
       canSteer: true,
       canEdit: true,
       canRemove: true,
+    });
+  });
+
+  test("shows a workflow editor chat message without its open workflow", () => {
+    const message: AgentQueuedMessage = {
+      ...entry(),
+      parts: [
+        { kind: "text", text: appendWorkflowEditorContext("Add a QA state", WORKFLOW_CONTEXT) },
+      ],
+    };
+
+    expect(view(message)).toMatchObject({
+      preview: "Add a QA state",
+      parts: [{ kind: "text", text: "Add a QA state" }],
     });
   });
 

@@ -1,4 +1,6 @@
+import { stripWorkflowEditorContext } from "@openducktor/contracts";
 import type { AgentEvent } from "@openducktor/core";
+import { stripWorkflowEditorContextFromParts } from "../../messages/workflow-editor-context-parts";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 
 /** A user message in any state, `pending` included: the transcript shows each one. */
@@ -6,7 +8,8 @@ type UserMessageEvent = Extract<AgentEvent, { type: "user_message" }>;
 
 const toUserMessageMeta = (event: UserMessageEvent) => {
   const model = event.model;
-  const parts = Array.isArray(event.parts) ? event.parts : [];
+  // The transcript leaves out the open workflow that the workflow editor chat adds.
+  const parts = Array.isArray(event.parts) ? stripWorkflowEditorContextFromParts(event.parts) : [];
   const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }> = {
     kind: "user",
     state: event.state,
@@ -37,7 +40,7 @@ export const toUserChatMessage = (
 ): AgentChatMessage & { role: "user" } => ({
   id: event.messageId,
   role: "user",
-  content: event.message,
+  content: stripWorkflowEditorContext(event.message),
   timestamp: event.timestamp,
   meta: toUserMessageMeta(event),
 });

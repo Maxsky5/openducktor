@@ -2,8 +2,7 @@ import { CheckCheck, CircleCheck, CircleX } from "lucide-react";
 import type { WorkflowArtifactDefinition, WorkflowArtifactVerdict } from "@openducktor/contracts";
 
 import type { ReactElement } from "react";
-import { elementIds, eventRouteLabel } from "../model/document-elements";
-import { addVerdict, withOptional } from "../model/document-edits";
+import { addVerdict, elementIds, eventRouteLabel, withOptional } from "@openducktor/workflows";
 import { SwitchField } from "./choice-fields";
 import { ItemList } from "./item-list";
 import { SelectField } from "./reference-fields";

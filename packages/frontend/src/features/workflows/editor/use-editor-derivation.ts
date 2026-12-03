@@ -1,4 +1,3 @@
-import type { WorkflowLibrary } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { CompiledWorkflowCatalog } from "@openducktor/workflows";
 import { useMemo } from "react";
@@ -6,6 +5,7 @@ import { useStore } from "zustand";
 import {
   deriveEditorView,
   type EditorCheckContext,
+  type EditorLibrary,
   type EditorView,
   editorCheckContext,
 } from "./model/editor-derivation";
@@ -52,7 +52,7 @@ export const createViewOf = (
 export const useEditorDerivation = (
   store: EditorStore,
   catalog: CompiledWorkflowCatalog,
-  library: WorkflowLibrary,
+  library: EditorLibrary,
   published: boolean,
 ): EditorDerivation => {
   const workflowId = useStore(store, (state) => state.workflowId);

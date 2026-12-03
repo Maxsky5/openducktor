@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveSnapshot,
@@ -421,11 +422,17 @@ describe("Sidebar session previews", () => {
   });
 
   test.each([
-    ["local_repo_root", "Code reviewer"],
-    ["local_worktree", null],
+    ["local_repo_root", { id: "reviewer", name: "Code reviewer" }, "Custom role", "Built-in role"],
+    [
+      "local_repo_root",
+      { id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, name: "Workflow designer" },
+      "Built-in role",
+      "Custom role",
+    ],
+    ["local_worktree", null, "Custom role", "Built-in role"],
   ] as const)(
-    "shows the %s working directory and saved custom role in a workspace preview",
-    async (kind, roleName) => {
+    "shows the %s working directory and saved role %o in a workspace preview",
+    async (kind, savedRole, roleLabel, otherRoleLabel) => {
       const entry = workspaceSessionEntry("workspace-chat", {
         workspace: betaWorkspace,
         title: "Ship sign in",
@@ -443,14 +450,15 @@ describe("Sidebar session previews", () => {
                 branchName: "chat",
                 worktreeState: "present",
               },
-        roleSnapshot: roleName
-          ? { id: "reviewer", name: roleName, systemPrompt: "Private role instructions" }
+        roleSnapshot: savedRole
+          ? { ...savedRole, systemPrompt: "Private role instructions" }
           : null,
       };
       const { row } = mountSidebar([session()], entry);
       const preview = await openPreview(row);
-      const role = within(preview).queryByLabelText("Custom role");
-      expect(role?.textContent ?? null).toBe(roleName);
+      const role = within(preview).queryByLabelText(roleLabel);
+      expect(role?.textContent ?? null).toBe(savedRole?.name ?? null);
+      expect(within(preview).queryByLabelText(otherRoleLabel)).toBeNull();
       expect(within(preview).getByLabelText("Working directory").textContent).toBe(
         entry.context.session.executionTarget.workingDirectory,
       );

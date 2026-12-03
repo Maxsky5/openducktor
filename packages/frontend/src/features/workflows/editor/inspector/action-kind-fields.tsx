@@ -1,9 +1,8 @@
 import type { WorkflowActionDefinition } from "@openducktor/contracts";
-import { elementKey } from "@openducktor/workflows";
+import { addStep, elementKey, stepOfLaunch, withOptional } from "@openducktor/workflows";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import type { ReactElement } from "react";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
-import { addStep, stepOfLaunch, withOptional } from "../model/document-edits";
 import { useInspector } from "./inspector-context";
 import { IdListField, SelectField } from "./reference-fields";
 import { useElementEdit } from "./use-element-edit";

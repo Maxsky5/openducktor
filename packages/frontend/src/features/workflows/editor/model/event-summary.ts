@@ -1,5 +1,5 @@
 import type { WorkflowDocumentDefinition } from "@openducktor/contracts";
-import { type EventSender, eventSenders } from "./event-senders";
+import { type EventSender, eventSenders } from "@openducktor/workflows";
 
 type EventDefinition = WorkflowDocumentDefinition["events"][number];
 

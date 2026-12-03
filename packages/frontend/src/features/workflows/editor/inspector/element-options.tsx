@@ -5,15 +5,13 @@ import {
   type WorkflowDocument,
   type WorkflowLibraryRole,
 } from "@openducktor/contracts";
-import { columnOrder } from "@openducktor/workflows";
+import { columnOrder, eventNames, eventRouteLabel, newStepRole } from "@openducktor/workflows";
 import { Bot, ClipboardCheck, FileText, type LucideIcon, MoveRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 import { cn } from "@/lib/utils";
 import { toneAccentClass } from "../../state-tone";
 import { KIND_ICON_CLASSES, type KindColor } from "../kind-styles";
-import { newStepRole } from "../model/document-edits";
-import { eventNames, eventRouteLabel } from "../model/document-elements";
 import { Dot } from "../panels/outline-group";
 import type { FieldOption } from "./field-shell";
 

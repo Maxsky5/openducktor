@@ -9,6 +9,7 @@ import {
   approvalToolInputText,
   hasApprovalRequestContent,
   resolveApprovalReplyOutcomes,
+  workflowDesignerApproval,
 } from "./agent-session-approval-card-model";
 
 const approval = (overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalRequest => ({
@@ -71,6 +72,16 @@ describe("approval request content", () => {
     );
     expect(approvalRequestDescription(approval({ affectedPaths: ["src/a.ts"] }))).toBe("src/a.ts");
     expect(approvalRequestDescription(approval())).toBeUndefined();
+  });
+
+  test("names a Workflow designer approval by its effect, not its native tool ID", () => {
+    const request = approval({
+      title: "Approve openducktor_workflows_odt_publish_workflow",
+      action: { name: "openducktor_workflows_odt_publish_workflow" },
+    });
+    expect(workflowDesignerApproval(request)?.title).toBe("Publish workflow");
+    expect(approvalRequestDescription(request)).toBe("Publish workflow");
+    expect(workflowDesignerApproval(approval({ tool: { name: "edit" } }))).toBeNull();
   });
 
   test("shows no card for a request without content", () => {

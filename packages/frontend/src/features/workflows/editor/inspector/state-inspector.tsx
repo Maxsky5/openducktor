@@ -11,14 +11,16 @@ import {
 import {
   builtinNotificationDefault,
   builtinSharedState,
+  elementIds,
   idFromLabel,
+  isCoreState,
+  newStateNotification,
+  withOptional,
 } from "@openducktor/workflows";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useEditor } from "../editor-context";
 import { type ReactElement, useRef } from "react";
-import { elementIds } from "../model/document-elements";
-import { isCoreState, withOptional } from "../model/document-edits";
 import { vocabularyOptions } from "./element-options";
 import { OptionalBooleanField, SwitchField, ToneField } from "./choice-fields";
 import { MoreRules } from "./more-rules";
@@ -34,17 +36,6 @@ const NOTIFICATION_PREFIX = "workflow.";
 const SOUND_OPTIONS = vocabularyOptions(["inherit", "none", ...NOTIFICATION_CUE_VALUES], {
   inherit: "Use the app setting",
   none: "No sound",
-});
-
-const newNotification = (state: WorkflowStateDefinition): WorkflowStateNotification => ({
-  kind: `${NOTIFICATION_PREFIX}${state.id}`,
-  defaultSetting: { enabled: true, target: "both", sound: "inherit" },
-  label: state.label || state.id,
-  description: `A task moves to ${state.label || state.id}.`,
-  title: state.label || state.id,
-  body: "{{task.title}}",
-  status: state.label || state.id,
-  route: "kanban",
 });
 
 const notificationKindProblem = (text: string): string | undefined =>
@@ -230,7 +221,7 @@ function StateNotification({ state }: { state: WorkflowStateDefinition }): React
               withOptional(
                 current,
                 "notification",
-                on ? (lastNotification.current ?? newNotification(current)) : undefined,
+                on ? (lastNotification.current ?? newStateNotification(current)) : undefined,
               ),
             );
           }}

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { builtinWorkflowDocument, BUILTIN_ROLES } from "@openducktor/workflows";
+import { BUILTIN_ROLES, builtinWorkflowDocument, eventSenders } from "@openducktor/workflows";
 import { BuilderRoleIcon, QaRoleIcon, WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
-import { eventSenders } from "./model/event-senders";
 import { roleIconsOf, senderLook } from "./sender-icon";
 
 const roleIcons = roleIconsOf(

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { newWorkflowDocument } from "@openducktor/workflows";
-import { addState } from "./create-elements";
+import { addState, newWorkflowDocument } from "@openducktor/workflows";
 import { conditionOfKind, conditionSentence } from "./conditions";
 
 const definition = addState(newWorkflowDocument("flow", "Flow"), "Review").document.definition;

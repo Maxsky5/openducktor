@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { elementKey } from "@openducktor/workflows";
+import { elementKey, type EventSender } from "@openducktor/workflows";
 import type { EventEdgeData } from "../model/canvas-graph";
-import type { EventSender } from "../model/event-senders";
 import {
   edgeLabelText,
   LABEL_MIN_ZOOM,

@@ -28,6 +28,7 @@ import {
 } from "./agent-chat-send-draft";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { assertGoalCommandAllowed, promoteTypedGoalCommand } from "../goals/goal-send-rules";
+import { restoreWorkflowEditorContext } from "../messages/workflow-editor-context-parts";
 
 export type AgentChatResolvedTarget =
   | {
@@ -81,6 +82,11 @@ type UseAgentChatSendArgs = {
   sendAgentMessage: AgentOperationsContextValue["sendAgentMessage"];
   target: AgentChatSendTarget;
   handoff?: AgentChatSend["handoff"];
+  /**
+   * Changes the parts of each message that the user sends or edits, before the send. The workflow
+   * editor chat adds the open workflow here.
+   */
+  decorateParts?: ((parts: AgentUserMessagePart[]) => AgentUserMessagePart[]) | undefined;
 };
 
 const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
@@ -103,6 +109,7 @@ export function useAgentChatSend({
   sendAgentMessage,
   target,
   handoff,
+  decorateParts,
 }: UseAgentChatSendArgs): AgentChatSend {
   const { stageAttachment } = useClientConnection();
   const stageSendAttachment = useMemo(
@@ -166,10 +173,21 @@ export function useAgentChatSend({
             "The edited message is empty or has content that this session cannot send.",
           );
         }
-        await manageAgentMessageQueue(identity, { kind: "save_edit", submissionId, editId, parts });
+        // The editor leaves out the open workflow of a workflow editor chat message. An edit in
+        // the workflow editor chat adds the workflow that is open now. An edit in another chat
+        // keeps the original one, so the agent still knows which workflow the user had open.
+        await manageAgentMessageQueue(identity, {
+          kind: "save_edit",
+          submissionId,
+          editId,
+          parts: decorateParts
+            ? decorateParts(parts)
+            : restoreWorkflowEditorContext(entry.parts, parts),
+        });
       },
     };
   }, [
+    decorateParts,
     goalsAvailable,
     manageAgentMessageQueue,
     selectedModelDescriptor,
@@ -195,7 +213,7 @@ export function useAgentChatSend({
       if (!isCurrentRecipient()) return false;
       const activity = target.activity.begin(target.activityKey);
       try {
-        const parts = await resolveAgentChatSendDraftParts({
+        const resolvedParts = await resolveAgentChatSendDraftParts({
           draft: goalsAvailable ? promoteTypedGoalCommand(draft) : draft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
@@ -205,7 +223,8 @@ export function useAgentChatSend({
           supportsAttachments: handoff?.selection?.supportsAttachments ?? supportsAttachments,
           stageAttachment: stageSendAttachment,
         });
-        if (!parts || !isCurrentRecipient()) return false;
+        if (!resolvedParts || !isCurrentRecipient()) return false;
+        const parts = decorateParts ? decorateParts(resolvedParts) : resolvedParts;
         if (handoff?.selection) return await handoff.send(parts);
         // Without a session, the target refuses a system command with its own reason.
         if (identity) assertGoalCommandAllowed(parts, runtimeDescriptor, runtimeVersion);
@@ -233,6 +252,7 @@ export function useAgentChatSend({
       }
     },
     [
+      decorateParts,
       goalsAvailable,
       hasActiveForegroundTurn,
       identity,

@@ -1,11 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkflowCondition, WorkflowDocument } from "@openducktor/contracts";
-import { newWorkflowDocument } from "@openducktor/workflows";
+import { addArtifact, addState, newWorkflowDocument } from "@openducktor/workflows";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { conditionKindBlocker, conditionOfKind, conditionKind } from "../model/conditions";
-import { addState } from "../model/create-elements";
-import { addArtifact } from "../model/document-edits";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConditionEditor, ConditionField } from "./condition-builder";
 import { elementOptions } from "./element-options";

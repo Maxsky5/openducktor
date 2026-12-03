@@ -1,7 +1,7 @@
-import { elementKey } from "@openducktor/workflows";
+import { elementKey, isDeletable } from "@openducktor/workflows";
 import { useEffect } from "react";
 import { hasOpenDialog } from "@/components/ui/open-dialogs";
-import { isDeletable } from "./model/document-edits";
+import { isEditorChatTarget } from "./chat/editor-side-panel-context";
 import type { EditorStore } from "./model/editor-store";
 
 /** A text field keeps its own keys, such as undo and Backspace. */
@@ -54,10 +54,11 @@ export const deleteSelectedOnKey = (event: EditorKey, store: EditorStore): void 
   store.getState().requestRemove(selection.key);
 };
 
-/** Undo, redo, Escape, and Delete while no text field has the focus. */
+/** Undo, redo, Escape, and Delete while no text field and no chat control has the focus. */
 export const useEditorKeys = (store: EditorStore): void => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditorChatTarget(event.target)) return;
       // A focused button's tooltip takes Escape first. The details still close on that Escape.
       const tooltipTookEscape =
         event.key === "Escape" && document.querySelector('[data-slot="tooltip-content"]') !== null;

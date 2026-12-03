@@ -24,6 +24,7 @@ import {
   workspaceSessionTitle,
   workspaceSessionWorkingDirectory,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { WorkspaceSessionRenameDialog } from "./workspace-session-rename-dialog";
 
@@ -125,7 +126,7 @@ export function WorkspaceSessionHeader({
                 <TooltipTrigger asChild>
                   <span
                     role="img"
-                    aria-label="Custom role"
+                    aria-label={workspaceSessionRoleKindLabel(record.roleSnapshot)}
                     tabIndex={0}
                     className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

@@ -9,9 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { addBoardButton } from "../model/create-elements";
-import { bindRole, updateElement, withOptional } from "../model/document-edits";
-import { eventSenders, SENDER_KIND_TEXT, senderText } from "../model/event-senders";
+import {
+  addBoardButton,
+  bindRole,
+  eventSenders,
+  SENDER_KIND_TEXT,
+  senderText,
+  updateElement,
+  withOptional,
+} from "@openducktor/workflows";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { IconTile } from "../kind-theme";
 import { roleIconsOf, senderLook } from "../sender-icon";

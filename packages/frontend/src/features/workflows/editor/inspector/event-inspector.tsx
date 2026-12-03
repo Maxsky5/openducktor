@@ -3,7 +3,7 @@ import {
   type WorkflowEventGuard,
   type WorkflowEventOutcome,
 } from "@openducktor/contracts";
-import { idFromLabel } from "@openducktor/workflows";
+import { elementIds, eventNames, idFromLabel, withOptional } from "@openducktor/workflows";
 import {
   Bot,
   Columns3,
@@ -19,8 +19,6 @@ import {
 import { type ReactElement, useId, useRef } from "react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { elementIds, eventNames } from "../model/document-elements";
-import { withOptional } from "../model/document-edits";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { ConditionField } from "./condition-builder";
 import { EventSendersField } from "./event-senders-field";

@@ -28,6 +28,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -38,6 +39,7 @@ import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/ses
 import type { QueuedMessageActionRun } from "@openducktor/frontend-core/sessions/send/use-queued-message-action-runs";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
+import { stripWorkflowEditorContextFromParts } from "@openducktor/frontend-core/sessions/messages/workflow-editor-context-parts";
 import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
@@ -204,6 +206,7 @@ function QueuedMessageCard({
 }): ReactElement {
   const { presenceProps } = useCssPresence();
   const attachmentCount = entry.parts.filter((part) => part.kind === "attachment").length;
+  const parts = useMemo(() => stripWorkflowEditorContextFromParts(entry.parts), [entry.parts]);
   return (
     <li
       {...presenceProps}
@@ -219,7 +222,7 @@ function QueuedMessageCard({
           <span className="flex h-5 shrink-0 items-center">
             <QueuedMessageGlyph entry={entry} isPaused={isPaused} />
           </span>
-          <QueuedMessageBody parts={entry.parts} showsFull={showsFull} />
+          <QueuedMessageBody parts={parts} showsFull={showsFull} />
           {attachmentCount > 0 && !showsFull ? (
             <span
               className="inline-flex h-5 shrink-0 items-center gap-0.5 text-[11px]"

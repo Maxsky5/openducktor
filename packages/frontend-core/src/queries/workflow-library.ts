@@ -3,8 +3,9 @@ import { connectionHost } from "../connection/client-connection";
 
 /**
  * The reads of the workflow library. The `openducktor://workflow-library-changed` event
- * invalidates every key under `workflowLibraryQueryKeys.all`. A draft save sends no event, so the
- * library list and the document reads go stale at once and read again on each view.
+ * invalidates every key under `workflowLibraryQueryKeys.all`. A draft event invalidates only the
+ * list and the draft reads of its workflow. Task counts change without a library event, so some
+ * reads go stale at once and read again on each view.
  */
 export const workflowLibraryQueryKeys = {
   all: ["workflow-library"] as const,
@@ -24,7 +25,7 @@ export const workflowLibraryQueryOptions = () =>
   queryOptions({
     queryKey: workflowLibraryQueryKeys.list,
     queryFn: ({ client }) => connectionHost(client).workflowLibraryList(),
-    // Draft problem counts change without an event, so each view reads the list again.
+    // Each view reads the list again.
     staleTime: 0,
   });
 

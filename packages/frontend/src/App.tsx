@@ -18,6 +18,7 @@ import {
 } from "@/components/layout/workspace-preview-transition-guard";
 import { AppToaster } from "@/components/layout/app-toaster";
 import { EditorSkeleton } from "@/features/workflows/editor/editor-skeleton";
+import { WorkflowEditorLayout } from "@/features/workflows/editor/chat/workflow-editor-layout";
 import {
   AGENT_ASSETS_PATH,
   loadedPage,
@@ -123,14 +124,17 @@ const routes = createRoutesFromElements(
       />
       <Route path={USAGE_PATH} element={withRouteFallback(<UsagePage />, <UsageRouteFallback />)} />
       <Route path="/workflows" element={<WorkflowsPage />} />
-      <Route
-        path="/workflows/:workflowId"
-        element={withRouteFallback(<WorkflowEditorPage />, <EditorSkeleton />)}
-      />
-      <Route
-        path="/workflows/:workflowId/versions/:version"
-        element={withRouteFallback(<WorkflowEditorPage />, <EditorSkeleton />)}
-      />
+      {/* One layout for both editor routes keeps the chat panel live across workflows. */}
+      <Route element={<WorkflowEditorLayout />}>
+        <Route
+          path="/workflows/:workflowId"
+          element={withRouteFallback(<WorkflowEditorPage />, <EditorSkeleton />)}
+        />
+        <Route
+          path="/workflows/:workflowId/versions/:version"
+          element={withRouteFallback(<WorkflowEditorPage />, <EditorSkeleton />)}
+        />
+      </Route>
       <Route
         path="/planner"
         element={<Navigate to="/sessions?kind=task&agent=planner" replace />}

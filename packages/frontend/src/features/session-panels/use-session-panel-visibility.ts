@@ -6,7 +6,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  nextPresence,
+  type PanelMotion,
+  type PanelPresence,
+  settledPresence,
+} from "./panel-presence";
 import type { PanelId } from "./panel-tab-kinds";
+
+export type { PanelMotion, PanelPresence } from "./panel-presence";
 import {
   type BottomPanelFacts,
   bottomStateAfterChoice,
@@ -24,15 +32,6 @@ import {
   type SessionPanelsOpenState,
   useSessionPanelLayoutStore,
 } from "./session-panel-layout-store";
-
-/** `slide` moves a panel in and out like a sheet. `instant` shows or hides it at once. */
-export type PanelMotion = "slide" | "instant";
-
-/**
- * How a panel shows on the page. An opening or closing panel slides, and the page tells the
- * controller when the slide ends.
- */
-export type PanelPresence = "opening" | "open" | "closing" | "closed";
 
 type PanelPresences = Record<PanelId, PanelPresence>;
 type PanelMotions = Record<PanelId, PanelMotion>;
@@ -71,25 +70,6 @@ const initialOwnerViewState = (ownerKey: string | null, slideRightIn: boolean): 
   motion: { right: slideRightIn ? "slide" : "instant", bottom: "instant" },
   presence: { right: "closed", bottom: "closed" },
 });
-
-const nextPresence = (
-  current: PanelPresence,
-  isOpen: boolean,
-  motion: PanelMotion,
-): PanelPresence => {
-  if (isOpen) {
-    if (current === "open" || current === "opening") return current;
-    return motion === "slide" ? "opening" : "open";
-  }
-  if (current === "closed" || current === "closing") return current;
-  return motion === "slide" ? "closing" : "closed";
-};
-
-const settledPresence = (presence: PanelPresence): PanelPresence => {
-  if (presence === "opening") return "open";
-  if (presence === "closing") return "closed";
-  return presence;
-};
 
 /**
  * Follows the visibility of each panel. A bottom panel that hides by itself slides out. A hidden

@@ -1,5 +1,5 @@
 import type { WorkflowLibraryEntry, WorkflowTaskRef } from "@openducktor/contracts";
-import { builtinSharedState, formatProblemPath } from "@openducktor/workflows";
+import { builtinSharedState, formatProblemPath, isCoreState } from "@openducktor/workflows";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Columns3, Globe, Upload } from "lucide-react";
@@ -7,7 +7,6 @@ import type { ReactElement } from "react";
 import { useWorkspaceState } from "@/state";
 import { availabilitySummary, availableTo } from "../../library/workflow-availability";
 import { useEditorState, useEditorView } from "../editor-context";
-import { isCoreState } from "../model/document-edits";
 import { ProblemText } from "../problem-text";
 import { TaskMovesDialog } from "./task-moves-dialog";
 

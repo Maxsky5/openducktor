@@ -1,13 +1,6 @@
-import {
-  type LucideIcon,
-  PanelBottomClose,
-  PanelBottomOpen,
-  PanelRightClose,
-  PanelRightOpen,
-} from "lucide-react";
 import { type ReactElement, useMemo } from "react";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { PanelToggleButton, panelToggleView } from "@/components/ui/panel-toggle-button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { SessionPanelsModel } from "@/features/session-panels";
@@ -79,64 +72,5 @@ export function SessionViewControls({ bottom, right }: SessionViewControlsProps)
         ) : null}
       </div>
     </TooltipProvider>
-  );
-}
-
-type PanelToggleView = { label: string; icon: LucideIcon };
-
-const PANEL_ICONS = {
-  bottom: { show: PanelBottomOpen, hide: PanelBottomClose },
-  right: { show: PanelRightOpen, hide: PanelRightClose },
-} as const;
-
-/** A toggle hides an open panel and shows a closed one. */
-const panelToggleView = (panel: "bottom" | "right", isOpen: boolean): PanelToggleView => ({
-  label: `${isOpen ? "Hide" : "Show"} ${panel} panel`,
-  icon: isOpen ? PANEL_ICONS[panel].hide : PANEL_ICONS[panel].show,
-});
-
-function PanelToggleButton({
-  label,
-  icon: Icon,
-  isOpen,
-  disabled,
-  shortcut,
-  onToggle,
-}: {
-  label: string;
-  icon: LucideIcon;
-  isOpen: boolean;
-  disabled: boolean;
-  shortcut: string | null;
-  onToggle: () => void;
-}): ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="size-7 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:text-foreground"
-            aria-label={label}
-            aria-pressed={isOpen}
-            disabled={disabled}
-            onClick={onToggle}
-          >
-            <Icon className="size-4" aria-hidden="true" />
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        {label}
-        {shortcut ? (
-          <>
-            {" "}
-            <span className="ml-1 font-mono text-xs opacity-75">{shortcut}</span>
-          </>
-        ) : null}
-      </TooltipContent>
-    </Tooltip>
   );
 }

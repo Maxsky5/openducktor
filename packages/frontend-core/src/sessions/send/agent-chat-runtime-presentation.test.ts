@@ -168,6 +168,23 @@ describe("resolveAgentChatRuntimePresentation", () => {
     });
   });
 
+  test("presents a Workflow designer tool that reads as regular and one that changes as workflow", () => {
+    const presentation = resolveAgentChatRuntimePresentation({
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+      runtimeKind: "opencode",
+    });
+
+    expect(presentation.presentToolCall("openducktor_workflows_odt_read_workflow")).toEqual({
+      kind: "regular",
+      displayName: "Read Workflow",
+    });
+    expect(presentation.presentToolCall("openducktor_workflows_odt_publish_workflow")).toEqual({
+      kind: "workflow",
+      displayName: "Publish Workflow",
+      odtTool: null,
+    });
+  });
+
   test("keeps approval outcomes absent when the runtime definition is unavailable", () => {
     const presentation = resolveAgentChatRuntimePresentation({
       runtimeDefinitions: [],

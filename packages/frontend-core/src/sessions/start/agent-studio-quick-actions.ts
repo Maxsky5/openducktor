@@ -199,7 +199,7 @@ export const buildAgentStudioQuickActions = (
     else if (placement === "leading") leading.push(option);
     else trailing.push(option);
   }
-  const launchOrder = taskWorkflow.launchOrder(task);
+  const launchOrder = taskWorkflow.launchOrder(task, task.pullRequest !== undefined);
   // Among the starts that the launch order of the workflow does not rank, the current work comes
   // first: a start that the board offers now, then a start of a step that is not complete, then the
   // starts of complete steps. So the primary action matches the board without a launch order.

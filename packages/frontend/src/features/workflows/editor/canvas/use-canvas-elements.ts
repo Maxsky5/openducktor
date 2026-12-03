@@ -1,4 +1,4 @@
-import { elementKey } from "@openducktor/workflows";
+import { elementExists, elementKey } from "@openducktor/workflows";
 import { MarkerType, type XYPosition } from "@xyflow/react";
 import { useCallback, useMemo, useState } from "react";
 import { useEditor, useEditorState, useEditorView } from "../editor-context";
@@ -9,7 +9,6 @@ import {
   canvasHighlight,
   foldedLinks,
 } from "../model/canvas-graph";
-import { elementExists } from "../model/document-elements";
 import { STATE_BOX_HEIGHT, STATE_BOX_WIDTH } from "../model/canvas-layout";
 import { contentBounds } from "./canvas-viewport";
 import type { Box } from "./canvas-geometry";

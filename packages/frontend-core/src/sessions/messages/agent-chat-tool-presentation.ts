@@ -24,7 +24,12 @@ import {
 import { isShellCommandCall } from "./shell-command-call";
 import { extractPathFromInput } from "./tool-input-utils";
 import { relativizeDisplayPath, relativizeDisplayPathsInValue } from "./tool-path-utils";
-import { ODT_TOOL_CARDS, type OdtToolIconKind } from "./odt-tool-call";
+import { designerToolIconKind } from "./designer-tool-call";
+import {
+  ODT_TOOL_CARDS,
+  type OdtToolIconKind,
+  readOdtWorkflowsToolCallName,
+} from "./odt-tool-call";
 import { readArtifactToolCall } from "./artifact-tool-call";
 import type { AgentChatToolCallPresentation } from "../send/agent-chat.types";
 import { readToolCallError, type ToolCallError } from "./tool-call-error";
@@ -80,9 +85,10 @@ export const readWorkflowToolCard = ({
 }: WorkflowToolCardInput): WorkflowToolCard => {
   const odtCard = odtTool === null ? undefined : ODT_TOOL_CARDS.get(odtTool);
   const content = odtCard?.read(meta);
+  const designerTool = readOdtWorkflowsToolCallName(meta.tool);
   return {
     title: content?.title ?? displayName,
-    iconKind: odtCard?.iconKind ?? null,
+    iconKind: odtCard?.iconKind ?? (designerTool ? designerToolIconKind(designerTool) : null),
     pullRequest: content?.pullRequest ?? null,
     error: readToolCallError(meta),
     note: content?.note ?? null,

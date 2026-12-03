@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { newWorkflowDocument } from "@openducktor/workflows";
-import { addAction, addEvent } from "./create-elements";
-import { updateElement } from "./document-edits";
+import { addAction, addEvent, newWorkflowDocument, updateElement } from "@openducktor/workflows";
 import { eventSummary } from "./event-summary";
 
 const document = () => {

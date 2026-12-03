@@ -1,5 +1,7 @@
 import {
+  type BuiltinWorkspaceSessionRoleId,
   effectiveWorkspaceSessionTargetBranch,
+  isBuiltinWorkspaceSessionRoleId,
   type CustomAgentRole,
   type GitBranch,
   type GitTargetBranch,
@@ -17,7 +19,10 @@ import type {
   AgentUserMessagePart,
 } from "@openducktor/core";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
-import type { WorkspaceSessionDraftOptions } from "../../drafts/new-workspace-session-draft-store";
+import {
+  DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS,
+  type WorkspaceSessionDraftOptions,
+} from "../../drafts/new-workspace-session-draft-store";
 import { newSessionDraftBlockedReason } from "../../sessions/composer/system-slash-command-guard";
 import {
   existingBranchError,
@@ -26,6 +31,7 @@ import {
   worktreeNameError,
   type WorkspaceSessionWorktreeFieldError,
 } from "./workspace-session-worktree-rules";
+import { isAvailableBuiltinRoleId } from "./workspace-session-role-choices";
 
 export type DraftQueryReadState<Data> = {
   isPending: boolean;
@@ -56,6 +62,8 @@ export type WorkspaceSessionDraftValidationInput = {
   composer: AgentChatComposerDraft;
   repoConfig: DraftQueryReadState<{ defaultTargetBranch: GitTargetBranch }>;
   roles: DraftQueryReadState<readonly CustomAgentRole[]>;
+  /** True when the host can run built-in roles, as the `workflows.designer.v1` capability tells. */
+  includeBuiltinRoles: boolean;
   branches: DraftQueryReadState<readonly GitBranch[]>;
   worktrees: DraftQueryReadState<WorkspaceSessionWorktreesListResult>;
   effectiveSelection: AgentModelSelection | null;
@@ -96,6 +104,7 @@ export function validateWorkspaceSessionDraft(
     composer,
     repoConfig,
     roles,
+    includeBuiltinRoles,
     branches,
     worktrees,
     effectiveSelection,
@@ -135,7 +144,11 @@ export function validateWorkspaceSessionDraft(
   }
 
   let roleError: string | null = null;
-  if (roles.isError) {
+  const selectedRoleId = options.customAgentRoleId;
+  if (selectedRoleId !== null && isBuiltinWorkspaceSessionRoleId(selectedRoleId)) {
+    if (!isAvailableBuiltinRoleId(selectedRoleId, { includeBuiltinRoles }))
+      roleError = "This host cannot run built-in roles. Update the host, or choose another role.";
+  } else if (roles.isError) {
     roleError = roles.errorMessage ?? "Could not load custom agent roles.";
   } else if (
     options.customAgentRoleId !== null &&
@@ -316,6 +329,39 @@ export function validateWorkspaceSessionDraft(
     sendBlockedReason,
     canSubmit,
     buildLaunchRequest,
+  };
+}
+
+/** The options of a draft, with the reads that their check needs. */
+export type WorkspaceSessionDraftChoices = Pick<
+  WorkspaceSessionDraftValidationInput,
+  "options" | "roles" | "branches" | "worktrees"
+>;
+
+const READ_NOT_NEEDED: DraftQueryReadState<never> = {
+  isPending: false,
+  isError: false,
+  errorMessage: null,
+  data: undefined,
+};
+
+/**
+ * The choices of a draft that starts at the repository root with one fixed built-in role, such as
+ * a Workflow designer chat. A built-in role needs no custom role read, and the repository root
+ * needs no branch or worktree read.
+ */
+export function repoRootRoleDraftChoices(
+  roleId: BuiltinWorkspaceSessionRoleId,
+): WorkspaceSessionDraftChoices {
+  return {
+    options: {
+      ...DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS,
+      location: "local_repo_root",
+      customAgentRoleId: roleId,
+    },
+    roles: READ_NOT_NEEDED,
+    branches: READ_NOT_NEEDED,
+    worktrees: READ_NOT_NEEDED,
   };
 }
 

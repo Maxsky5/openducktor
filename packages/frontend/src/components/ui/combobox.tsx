@@ -56,6 +56,8 @@ type ComboboxProps = {
   matchAllSearchTerms?: boolean;
   searchable?: boolean;
   popoverSide?: "top" | "bottom";
+  /** The edge of the trigger that the list lines up with. */
+  popoverAlign?: "start" | "center" | "end";
   popoverAvoidCollisions?: boolean;
   onOpenChange?: (open: boolean) => void;
   open?: boolean;
@@ -281,6 +283,7 @@ export function Combobox({
   matchAllSearchTerms = false,
   searchable = true,
   popoverSide = "bottom",
+  popoverAlign = "start",
   popoverAvoidCollisions = true,
   onOpenChange,
   open: controlledOpen,
@@ -409,6 +412,7 @@ export function Combobox({
         aria-labelledby={triggerAriaLabelledBy}
         portalContainer={portalContainer}
         side={popoverSide}
+        align={popoverAlign}
         avoidCollisions={popoverAvoidCollisions}
         className={cn(
           // A closing list lets clicks through, so a quick click on the next control is not lost.

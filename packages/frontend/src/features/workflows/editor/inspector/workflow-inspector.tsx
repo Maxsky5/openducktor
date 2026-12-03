@@ -11,10 +11,11 @@ import { cn } from "@/lib/utils";
 import {
   BUILTIN_ISSUE_TYPES,
   ISSUE_TYPE_ORDER,
+  setDefaultIssueType,
   setIssueTypeSupported,
   updateDefinition,
   withOptional,
-} from "../model/document-edits";
+} from "@openducktor/workflows";
 import { fieldCoalesceKey, useInspector } from "./inspector-context";
 import { ChipsField } from "./toggle-chips";
 import { iconOptions, vocabularyOptions } from "./element-options";
@@ -124,13 +125,7 @@ export function WorkflowInspector(): ReactElement {
             icon: <IssueTypeIcon issueType={issueType} />,
           }))}
           onChange={(defaultIssueType) =>
-            editDefinition((value) =>
-              withOptional(
-                value,
-                "defaultIssueType",
-                defaultIssueType === value.issueTypes[0]?.id ? undefined : defaultIssueType,
-              ),
-            )
+            change((current) => setDefaultIssueType(current, defaultIssueType ?? null))
           }
         />
       </InspectorSection>

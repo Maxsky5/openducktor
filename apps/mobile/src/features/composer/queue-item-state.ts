@@ -10,6 +10,7 @@ import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
+import { stripWorkflowEditorContextFromParts } from "@openducktor/frontend-core/sessions/messages/workflow-editor-context-parts";
 import { composerDraftPreview } from "./composer-segments";
 
 /** What one Message Queue card shows and which actions it offers. */
@@ -99,7 +100,7 @@ export const buildQueueItemView = (
   return {
     submissionId: entry.submissionId,
     state: entry.state,
-    parts: entry.parts,
+    parts: stripWorkflowEditorContextFromParts(entry.parts),
     preview: composerDraftPreview(draft),
     attachmentNames: (draft.attachments ?? []).map((attachment) => attachment.name),
     statusLabel: STATUS_LABELS[entry.state],

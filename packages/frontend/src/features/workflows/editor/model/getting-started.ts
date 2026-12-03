@@ -1,5 +1,5 @@
 import { TASK_CLOSED_STATE, type WorkflowDocumentDefinition } from "@openducktor/contracts";
-import { eventSenders } from "./event-senders";
+import { eventSenders } from "@openducktor/workflows";
 
 /** One step from a blank workflow to a published one, and whether the workflow already did it. */
 export type GettingStartedStep = {

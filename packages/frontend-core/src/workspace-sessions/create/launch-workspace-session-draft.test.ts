@@ -115,6 +115,30 @@ describe("launchWorkspaceSessionDraft", () => {
     expect(boundRecords).toEqual([record.id]);
   });
 
+  test("a discarded draft does not start", async () => {
+    const requests: WorkspaceSessionLaunchRequest[] = [];
+    const connection = createTestClientConnection({
+      client: {
+        workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
+          requests.push(request);
+          throw new Error("The launch must not run.");
+        },
+      },
+    });
+
+    const outcome = await launchWorkspaceSessionDraft({
+      connection,
+      sessions: createAgentSessionsStore(),
+      draftId: "discarded",
+      submittedComposer: composerWithText("Hello world"),
+      request: launchRequest("discarded"),
+      isDraftAlive: () => false,
+    });
+
+    expect(outcome.error?.message).toBe("This draft was discarded before the session started.");
+    expect(requests).toEqual([]);
+  });
+
   test("pre-save failure keeps draft editable with Edit choices and Retry actions", async () => {
     let calls = 0;
     const record = savedRecord();
@@ -464,5 +488,55 @@ describe("submitWorkspaceSessionDraft", () => {
 
     await expect(submission).rejects.toThrow("Goals need Codex 0.166.0 or later.");
     expect(requests).toEqual([]);
+  });
+});
+
+describe("submitWorkspaceSessionDraft without a draft check", () => {
+  test("starts a chat whose draft the caller keeps, with the parts that it decorates", async () => {
+    const requests: WorkspaceSessionLaunchRequest[] = [];
+    const record = savedRecord();
+    const connection = createTestClientConnection({
+      client: {
+        workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
+          requests.push(request);
+          return {
+            workspaceId: WORKSPACE_ID,
+            repoPath: REPO_PATH,
+            status: "completed",
+            sessionId: record.id,
+            record,
+            session: runtimeSession,
+          };
+        },
+      },
+    });
+    createStartupLiveSourceFake(connection.queryClient);
+    const saved: string[] = [];
+
+    const outcome = await submitWorkspaceSessionDraft({
+      connection,
+      sessions: createAgentSessionsStore(),
+      draftId: "editor-chat-1",
+      submittedComposer: composerWithText("Add a QA state"),
+      reusablePrompts: [],
+      modelDescriptor: null,
+      supportsAttachments: false,
+      goals: null,
+      buildLaunchRequest: ({ draftId, parts }) => ({ ...launchRequest(draftId), parts }),
+      decorateParts: (parts) => [...parts, { kind: "text", text: "<open workflow>" }],
+      onSavedRecord: (savedSession) => saved.push(savedSession.id),
+    });
+
+    expect(outcome?.error).toBeNull();
+    expect(requests.map(({ draftId, parts }) => ({ draftId, parts }))).toEqual([
+      {
+        draftId: "editor-chat-1",
+        parts: [
+          { kind: "text", text: "Add a QA state" },
+          { kind: "text", text: "<open workflow>" },
+        ],
+      },
+    ]);
+    expect(saved).toEqual(["saved-1"]);
   });
 });

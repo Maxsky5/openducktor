@@ -2,6 +2,7 @@ import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/cont
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
 import { agentModelInfoParts } from "@openducktor/frontend-core/lib/agent-model-presentation";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import type { ResolvedTaskCard } from "@openducktor/workflows";
 import type { SessionOwner } from "../session-target";
 
@@ -28,6 +29,12 @@ const roleLabel = (
   if (owner.kind === "task") return task?.taskWorkflow.catalogRole(owner.role)?.label ?? null;
   if (owner.kind === "chat") return owner.record.roleSnapshot?.name ?? "Session";
   return readOnly ? "Read only" : null;
+};
+
+/** What a screen reader hears for the role: a chat role says if it is built-in or custom. */
+const roleAccessibilityLabel = (owner: SessionOwner, label: string): string => {
+  const snapshot = owner.kind === "chat" ? owner.record.roleSnapshot : null;
+  return snapshot ? `${workspaceSessionRoleKindLabel(snapshot)}: ${label}` : label;
 };
 
 /** A chat shows its name, and a task session the task title once the task loads. */
@@ -67,14 +74,17 @@ export const sessionHeaderText = ({
   const modelLabel = selectedModel
     ? agentModelInfoParts(selectedModel, modelCatalog).join(" · ") || null
     : null;
-  const details = [
-    roleLabel(owner, readOnly, task),
-    RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label,
+  const role = roleLabel(owner, readOnly, task);
+  const runtime = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
+  const details = [role, runtime, modelLabel].filter((part) => part !== null);
+  const spokenDetails = [
+    role === null ? null : roleAccessibilityLabel(owner, role),
+    runtime,
     modelLabel,
   ].filter((part) => part !== null);
   return {
     title,
     details,
-    accessibilityLabel: [title, ownerKindLabel(owner, readOnly), ...details].join(", "),
+    accessibilityLabel: [title, ownerKindLabel(owner, readOnly), ...spokenDetails].join(", "),
   };
 };

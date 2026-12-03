@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { newWorkflowDocument } from "@openducktor/workflows";
-import { addAction, addEvent, addState } from "./create-elements";
-import { updateElement } from "./document-edits";
+import {
+  addAction,
+  addEvent,
+  addState,
+  newWorkflowDocument,
+  updateElement,
+} from "@openducktor/workflows";
 import { deriveEditorView, type EditorCheckContext } from "./editor-derivation";
 
 const CONTEXT: EditorCheckContext = {

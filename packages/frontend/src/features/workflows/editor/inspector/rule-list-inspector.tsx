@@ -1,8 +1,7 @@
 import { ListOrdered } from "lucide-react";
 import type { WorkflowActionRule, WorkflowLaunchOrderRule } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import type { RuleListKind } from "../model/document-elements";
-import { updateDefinition, withOptional } from "../model/document-edits";
+import { type RuleListKind, updateDefinition, withOptional } from "@openducktor/workflows";
 import { ConditionField } from "./condition-builder";
 import { OptionalBooleanField } from "./choice-fields";
 import { ItemList } from "./item-list";

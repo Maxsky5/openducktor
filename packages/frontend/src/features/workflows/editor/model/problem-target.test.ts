@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { builtinWorkflowDocument, elementKey, formatProblemPath } from "@openducktor/workflows";
-import { problemTarget, PROMPTS_KEY, WORKFLOW_KEY } from "./document-elements";
+import {
+  builtinWorkflowDocument,
+  elementKey,
+  formatProblemPath,
+  problemTarget,
+  PROMPTS_KEY,
+  WORKFLOW_KEY,
+} from "@openducktor/workflows";
 import { findField } from "./field-focus";
 
 const document = builtinWorkflowDocument();

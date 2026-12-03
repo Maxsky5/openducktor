@@ -2,6 +2,7 @@ import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
 import {
   approvalRequestDescription,
   approvalToolInputText,
+  workflowDesignerApproval,
 } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { PENDING_INPUT_LABELS } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 import { buildContentEntries } from "@openducktor/frontend-core/sessions/transcript/agent-chat-content-keys";
@@ -114,20 +115,24 @@ function ApprovalDetails({
 }): ReactElement {
   const mutation = approvalMutationLabel(request.mutation);
   const toolInput = approvalToolInputText(request);
-  const paths = request.affectedPaths ?? [];
-  const { action, tool } = request;
+  // A Workflow designer approval shows its effect in place of the native names and paths.
+  const designer = workflowDesignerApproval(request);
+  const title = designer?.title ?? request.title;
+  const summary = designer?.summary ?? request.summary;
+  const paths = designer ? [] : (request.affectedPaths ?? []);
+  const { action, tool } = designer ? {} : request;
   return (
     <View style={styles.details}>
       <ApprovalGrant request={request} rejectScope={rejectScope} />
-      {request.title ? (
+      {title ? (
         <Text selectable style={styles.title}>
-          {request.title}
+          {title}
         </Text>
       ) : null}
       {mutation ? <Text style={[styles.line, styles.muted]}>{mutation}</Text> : null}
-      {request.summary ? (
+      {summary ? (
         <Text selectable style={styles.line}>
-          {request.summary}
+          {summary}
         </Text>
       ) : null}
       {request.details ? (

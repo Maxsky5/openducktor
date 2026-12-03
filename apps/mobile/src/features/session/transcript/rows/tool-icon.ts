@@ -2,9 +2,23 @@ import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agen
 import type { OdtToolIconKind } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
 import type { IconName } from "@/ui/icon";
 
+/** The desktop icons: a Workflow designer card takes the icon of its editor part. */
 const ODT_TOOL_ICONS = {
-  workflow: "workflow",
   "git-pull-request": "git-pull-request",
+  workflow: "workflow",
+  "workflow-settings": "settings-2",
+  states: "columns-3",
+  transitions: "spline",
+  buttons: "mouse-pointer-click",
+  steps: "list-checks",
+  artifacts: "file-text",
+  roles: "bot",
+  autopilot: "radio",
+  prompt: "message-square-text",
+  publish: "upload",
+  delete: "trash-2",
+  discard: "undo-2",
+  availability: "globe",
 } as const satisfies Record<OdtToolIconKind, IconName>;
 
 /**
