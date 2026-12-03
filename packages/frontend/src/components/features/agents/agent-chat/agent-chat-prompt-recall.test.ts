@@ -413,6 +413,7 @@ describe("useAgentChatComposerPromptRecall", () => {
   test("returns undefined without a conversation reader and keeps one identity while it stays stable", () => {
     const readConversationMessages = (): readonly AgentChatMessage[] => [userMessage("u-1", "One")];
     type PromptRecallHookProps = {
+      sessionKey: string | null;
       draft: AgentChatComposerDraft;
       reader: (() => readonly AgentChatMessage[]) | undefined;
     };
@@ -420,10 +421,11 @@ describe("useAgentChatComposerPromptRecall", () => {
       ReturnType<typeof useAgentChatComposerPromptRecall>,
       PromptRecallHookProps
     >(
-      ({ draft, reader }) =>
-        useAgentChatComposerPromptRecall({ draft, readConversationMessages: reader }),
+      ({ sessionKey, draft, reader }) =>
+        useAgentChatComposerPromptRecall({ sessionKey, draft, readConversationMessages: reader }),
       {
         initialProps: {
+          sessionKey: "session-1",
           draft: createEmptyComposerDraft(),
           reader: undefined,
         },
@@ -431,11 +433,16 @@ describe("useAgentChatComposerPromptRecall", () => {
     );
     expect(rendered.result.current).toBeUndefined();
 
-    rendered.rerender({ draft: createEmptyComposerDraft(), reader: readConversationMessages });
+    rendered.rerender({
+      sessionKey: "session-1",
+      draft: createEmptyComposerDraft(),
+      reader: readConversationMessages,
+    });
     const firstHandle = rendered.result.current;
     expect(firstHandle).toBeDefined();
 
     rendered.rerender({
+      sessionKey: "session-2",
       draft: { segments: [createTextSegment("edited")], attachments: [] },
       reader: readConversationMessages,
     });
@@ -443,15 +450,15 @@ describe("useAgentChatComposerPromptRecall", () => {
     rendered.unmount();
   });
 
-  test("ends recall permanently when another draft renders, even if a failed send restores the exact same draft object", () => {
+  test("ends recall permanently when another draft renders or the session changes", () => {
     const messages = [userMessage("u-1", "First"), userMessage("u-2", "Second")];
     const readConversationMessages = (): readonly AgentChatMessage[] => messages;
     const emptyDraft = createEmptyComposerDraft();
 
     const rendered = renderHook(
-      ({ draft }: { draft: AgentChatComposerDraft }) =>
-        useAgentChatComposerPromptRecall({ draft, readConversationMessages }),
-      { initialProps: { draft: emptyDraft } },
+      ({ sessionKey, draft }: { sessionKey: string | null; draft: AgentChatComposerDraft }) =>
+        useAgentChatComposerPromptRecall({ sessionKey, draft, readConversationMessages }),
+      { initialProps: { sessionKey: "session-1", draft: emptyDraft } },
     );
 
     const recalled = rendered.result.current?.step({
@@ -464,9 +471,9 @@ describe("useAgentChatComposerPromptRecall", () => {
 
     // Commit recalled draft, then simulate a send clearing to empty and a failed send restoring
     // the exact same draft object.
-    rendered.rerender({ draft: recalledDraft });
-    rendered.rerender({ draft: createEmptyComposerDraft() });
-    rendered.rerender({ draft: recalledDraft });
+    rendered.rerender({ sessionKey: "session-1", draft: recalledDraft });
+    rendered.rerender({ sessionKey: "session-1", draft: createEmptyComposerDraft() });
+    rendered.rerender({ sessionKey: "session-1", draft: recalledDraft });
 
     expect(
       rendered.result.current?.step({
@@ -479,6 +486,24 @@ describe("useAgentChatComposerPromptRecall", () => {
       rendered.result.current?.step({
         direction: "newer",
         draft: recalledDraft,
+        isCaretOnEdgeLine: () => true,
+      }),
+    ).toEqual({ kind: "ignored" });
+
+    // Switching sessions clears recall even if the exact same draft reference renders.
+    const recalledAgain = rendered.result.current?.step({
+      direction: "older",
+      draft: emptyDraft,
+      isCaretOnEdgeLine: () => true,
+    });
+    if (recalledAgain?.kind !== "show") throw new Error("Expected second recalled prompt");
+    rendered.rerender({ sessionKey: "session-1", draft: recalledAgain.draft });
+    rendered.rerender({ sessionKey: "session-2", draft: recalledAgain.draft });
+
+    expect(
+      rendered.result.current?.step({
+        direction: "newer",
+        draft: recalledAgain.draft,
         isCaretOnEdgeLine: () => true,
       }),
     ).toEqual({ kind: "ignored" });

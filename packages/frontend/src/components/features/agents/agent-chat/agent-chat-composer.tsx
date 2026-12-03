@@ -234,6 +234,7 @@ export function AgentChatComposer({
     toast.error(failure.title, { description: failure.message });
   }, []);
   const promptRecall = useAgentChatComposerPromptRecall({
+    sessionKey: displayedSessionKey,
     draft,
     readConversationMessages: model.readConversationMessages,
   });

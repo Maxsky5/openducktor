@@ -9,7 +9,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
-import * as selectionModule from "./agent-chat-composer-selection";
+import * as caretLineModule from "./agent-chat-composer-caret-line";
+import {
+  getCaretOffsetWithinElement,
+  setCaretOffsetWithinElement,
+} from "./agent-chat-composer-selection";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
 
 const buildComposerModel = (
@@ -148,7 +152,7 @@ const typeInEditor = async (editor: HTMLElement, nextText: string): Promise<void
   }
   await act(async () => {
     segment.textContent = nextText;
-    selectionModule.setCaretOffsetWithinElement(segment, nextText.length);
+    setCaretOffsetWithinElement(segment, nextText.length);
     fireEvent.input(editor);
   });
 };
@@ -156,7 +160,7 @@ const typeInEditor = async (editor: HTMLElement, nextText: string): Promise<void
 describe("AgentChatComposer prompt recall", () => {
   test("sends two prompts, recalls both in order, moves forward, edits one, and sends it without altering earlier messages", async () => {
     // Happy DOM has no visual layout engine; assume single-line edge caret for this flow.
-    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    const edgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     const messages: AgentChatMessage[] = [];
     const sentTexts: string[] = [];
 
@@ -214,7 +218,7 @@ describe("AgentChatComposer prompt recall", () => {
       // Caret sits at the end of the recalled prompt.
       const recalledSegment = editor.querySelector<HTMLElement>("[data-text-segment-id]");
       expect(recalledSegment).not.toBeNull();
-      expect(selectionModule.getCaretOffsetWithinElement(recalledSegment!)).toBe("/compact".length);
+      expect(getCaretOffsetWithinElement(recalledSegment!)).toBe("/compact".length);
 
       // Step older to "First prompt", and confirm another Up stays there.
       await act(async () => {
@@ -269,7 +273,7 @@ describe("AgentChatComposer prompt recall", () => {
   });
 
   test("ends recall on session switch and keeps the recalled text as a normal draft on return", async () => {
-    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    const edgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     const sessionOneMessages: AgentChatMessage[] = [
       {
         id: "s1-u1",

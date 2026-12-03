@@ -13,7 +13,7 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
-import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-selection";
+import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-caret-line";
 import type {
   ReferenceMenuState,
   SkillMenuState,

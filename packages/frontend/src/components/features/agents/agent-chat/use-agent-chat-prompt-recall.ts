@@ -13,9 +13,11 @@ import {
  * or undefined when the composer has no conversation.
  */
 export const useAgentChatComposerPromptRecall = ({
+  sessionKey,
   draft,
   readConversationMessages,
 }: {
+  sessionKey: string | null;
   draft: AgentChatComposerDraft;
   readConversationMessages: (() => readonly AgentChatMessage[]) | undefined;
 }): AgentChatComposerPromptRecall | undefined => {
@@ -29,7 +31,7 @@ export const useAgentChatComposerPromptRecall = ({
 
   useLayoutEffect(() => {
     positionRef.current = null;
-  }, [readConversationMessages]);
+  }, [sessionKey, readConversationMessages]);
 
   return useMemo(() => {
     if (!readConversationMessages) {

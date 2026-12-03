@@ -12,7 +12,7 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
-import * as selectionModule from "./agent-chat-composer-selection";
+import * as caretLineModule from "./agent-chat-composer-caret-line";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
@@ -747,7 +747,7 @@ describe("agent-chat-composer-editor-keydown", () => {
         return { kind: "show" as const, draft: recalledDraft };
       },
     );
-    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    const edgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     const sourceDraft = createDraft("", "empty-1");
     const setup = createKeyDownTestSetup({
       key: "ArrowUp",
@@ -774,7 +774,7 @@ describe("agent-chat-composer-editor-keydown", () => {
   });
 
   test("defers caret measurement until promptRecall asks for it and leaves ignored steps to default navigation", () => {
-    const stayEdgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    const stayEdgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     try {
       const staySetup = createKeyDownTestSetup({
         key: "ArrowUp",
@@ -788,7 +788,7 @@ describe("agent-chat-composer-editor-keydown", () => {
       stayEdgeSpy.mockRestore();
     }
 
-    const ignoredEdgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(
+    const ignoredEdgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(
       false,
     );
     try {
@@ -857,7 +857,7 @@ describe("agent-chat-composer-editor-keydown", () => {
       },
     },
   ])("skips prompt recall for $label", ({ overrides }) => {
-    const edgeSpy = spyOn(selectionModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
+    const edgeSpy = spyOn(caretLineModule, "isComposerCaretOnEdgeLine").mockReturnValue(true);
     try {
       const step = mock(() => ({ kind: "stay" as const }));
       const setup = createKeyDownTestSetup({
