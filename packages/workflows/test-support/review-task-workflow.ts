@@ -1,4 +1,10 @@
-import type { AgentRoleDefinition, WorkflowDefinition } from "@openducktor/contracts";
+import {
+  workflowDocumentSchema,
+  type AgentRoleDefinition,
+  type WorkflowDefinition,
+  type WorkflowDocument,
+} from "@openducktor/contracts";
+import { documentPrompt } from "../src/library/documents";
 import { createTaskWorkflow, type TaskWorkflow } from "../src/task-workflow/task-workflow";
 import type { PromptPurpose, PromptTemplate } from "../src/task-workflow/task-prompts";
 
@@ -359,3 +365,18 @@ export const reviewTaskPromptTemplates: readonly PromptTemplate[] = [
 
 export const createReviewTaskWorkflow = (): TaskWorkflow =>
   createTaskWorkflow(reviewTaskDefinition(), reviewTaskPromptTemplates, reviewTaskRoles);
+
+/** The review workflow as an editor document, such as a draft. */
+export const reviewTaskDocument = (): WorkflowDocument => {
+  const {
+    schemaVersion: _schemaVersion,
+    revision: _revision,
+    facts: _facts,
+    ...definition
+  } = reviewTaskDefinition();
+  return workflowDocumentSchema.parse({
+    definition,
+    prompts: reviewTaskPromptTemplates.map(documentPrompt),
+    layout: { states: {} },
+  });
+};

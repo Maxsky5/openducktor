@@ -191,7 +191,7 @@ export type TaskWorkflow = {
     surface: LaunchSurface,
   ): TaskWorkflowLaunchAction[];
   /** The explicit launch order for the task, or an empty list to keep declaration order. */
-  launchOrder(task: TaskCardFacts & Pick<TaskCard, "pullRequest">): readonly string[];
+  launchOrder(task: TaskCardFacts, hasPullRequest: boolean): readonly string[];
   selectLaunchAction(task: TaskCardFacts, launchActionIds: readonly string[]): string | null;
   stepLaunchAction(task: TaskCardFacts, stepId: string): string;
   actionLaunchAction(task: TaskCardFacts, actionId: string): string;
@@ -495,9 +495,8 @@ export const createTaskWorkflow = (
         available.has(stepId) && show(input) ? [launch] : [],
       );
     },
-    launchOrder: (task) => {
+    launchOrder: (task, hasPullRequest) => {
       const input = inputs.fromTaskCard(task);
-      const hasPullRequest = Boolean(task.pullRequest);
       return (
         launchOrderRules.find(
           (rule) =>

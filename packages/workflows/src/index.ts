@@ -30,6 +30,12 @@ export {
   type TransitionCause,
 } from "./task-workflow/task-workflow";
 export type { TaskFacts } from "./task-workflow/task-input";
+export {
+  agentEventDenial,
+  checkArtifactVerdict,
+  roleWritesArtifact,
+  worktreeResetArtifacts,
+} from "./task-workflow/task-rules";
 export { BASE_PROMPT_PLACEHOLDERS, requirePullRequestTarget } from "./task-workflow/task-prompts";
 export { launchGoalObjective } from "./task-workflow/launch-goal";
 export { goalTaskMaterial } from "./task-workflow/goal-writer";
@@ -79,8 +85,10 @@ export * from "./kanban-board";
 export * from "./library/builtin-shared-fields";
 export * from "./library/column-order";
 export * from "./library/checks";
+export * from "./library/compare-documents";
 export * from "./library/documents";
 export * from "./library/references";
+export * from "./library/simulate-task";
 export {
   createProblemSink,
   firstError,
@@ -93,3 +101,39 @@ export {
   REQUIRED_BASE_PROMPTS,
   workflowPromptPlaceholders,
 } from "./task-workflow/task-prompts";
+export * from "./authoring/document-elements";
+export * from "./authoring/document-edits";
+export * from "./authoring/create-elements";
+export * from "./authoring/event-routes";
+export * from "./authoring/event-senders";
+export {
+  type WorkflowDraftEditContext,
+  type WorkflowDraftEditOutcome,
+  withFields,
+} from "./authoring/draft-edit-batch";
+export { editWorkflowStates, type WorkflowStatesEdit } from "./authoring/edit-states";
+export {
+  editWorkflowTransitions,
+  type WorkflowTransitionsEdit,
+} from "./authoring/edit-transitions";
+export { editWorkflowButtons, type WorkflowButtonsEdit } from "./authoring/edit-buttons";
+export { editWorkflowSteps, type WorkflowStepsEdit } from "./authoring/edit-steps";
+export { editWorkflowArtifacts, type WorkflowArtifactsEdit } from "./authoring/edit-artifacts";
+export { editWorkflowRoles, type WorkflowRolesEdit } from "./authoring/edit-roles";
+export { editWorkflowAutopilot, type WorkflowAutopilotEdit } from "./authoring/edit-autopilot";
+export {
+  updateWorkflowMetadata,
+  type WorkflowMetadataEdit,
+  type WorkflowMetadataEditContext,
+} from "./authoring/update-workflow-metadata";
+export {
+  editWorkflowPrompt,
+  promptSummary,
+  type WorkflowPromptEdit,
+} from "./authoring/edit-workflow-prompt";
+export {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE,
+  BUILTIN_WORKSPACE_SESSION_ROLES,
+  type BuiltinWorkspaceSessionRole,
+  resolveBuiltinWorkspaceSessionRole,
+} from "./workspace-roles/builtin-workspace-roles";

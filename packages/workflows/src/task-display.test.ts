@@ -163,7 +163,9 @@ describe("definition display fields", () => {
 
   test("launch order rules match the pull request presence", () => {
     const withoutPullRequest = createTaskCardFixture({ status: "human_review" });
-    expect(withoutPullRequest.taskWorkflow.launchOrder(withoutPullRequest)[0]).toBe("pull_request");
+    expect(withoutPullRequest.taskWorkflow.launchOrder(withoutPullRequest, false)[0]).toBe(
+      "pull_request",
+    );
     const withPullRequest = createTaskCardFixture({
       status: "human_review",
       pullRequest: {
@@ -176,11 +178,11 @@ describe("definition display fields", () => {
         lastSyncedAt: "2026-01-01T00:00:00.000Z",
       },
     });
-    expect(withPullRequest.taskWorkflow.launchOrder(withPullRequest)[0]).toBe(
+    expect(withPullRequest.taskWorkflow.launchOrder(withPullRequest, true)[0]).toBe(
       "build_after_human_request_changes",
     );
     const open = createTaskCardFixture({ status: "open" });
-    expect(open.taskWorkflow.launchOrder(open)).toEqual([]);
+    expect(open.taskWorkflow.launchOrder(open, false)).toEqual([]);
   });
 
   test("surface launches need an available owning step", () => {
