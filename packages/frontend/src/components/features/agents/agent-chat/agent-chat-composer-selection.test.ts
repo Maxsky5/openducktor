@@ -424,24 +424,23 @@ describe("agent-chat-composer-selection", () => {
     }
   });
 
-  test("probes ambiguous soft wraps with line moves when an outer line exists to preserve vertical column", () => {
+  test("probes soft wraps with forward-back line moves to preserve vertical column in two-line drafts", () => {
     const root = document.createElement("div");
     root.setAttribute("data-composer-content-root", "");
     root.setAttribute("contenteditable", "true");
     const segment = document.createElement("span");
-    segment.dataset.textSegmentId = "seg-3line-wrap";
-    const text = "The quick brown fox jumps\nhi Supercalifragilisticexpialidocious";
+    segment.dataset.textSegmentId = "seg-2line-wrap";
+    const text = "hi Supercalifragilisticexpialidocious";
     const textNode = document.createTextNode(text);
     segment.append(textNode);
     root.append(segment);
     document.body.append(root);
 
-    const line1End = text.indexOf("\n");
     const wrapOffset = text.indexOf("Super");
     const line1Rect = rect(13, 17);
     const line2Rect = rect(37, 17);
-    const line3Rect = rect(61, 17);
     let affinity: "upstream" | "downstream" = "upstream";
+    let moveLastLineToEnd = true;
     const modifyCalls: Array<[string | undefined, string | undefined, string | undefined]> = [];
 
     const selection = globalThis.getSelection?.();
@@ -461,18 +460,16 @@ describe("agent-chat-composer-selection", () => {
       this: Range,
     ) {
       if (this.startContainer === root) {
-        return rectList([line1Rect, line2Rect, line3Rect]);
+        return rectList([line1Rect, line2Rect]);
       }
       if (this.collapsed) {
-        if (this.startOffset <= line1End) return rectList([line1Rect]);
-        if (this.startOffset < wrapOffset) return rectList([line2Rect]);
-        if (this.startOffset === wrapOffset) return rectList([line2Rect, line3Rect]);
-        return rectList([line3Rect]);
+        if (this.startOffset < wrapOffset) return rectList([line1Rect]);
+        if (this.startOffset === wrapOffset) return rectList([line1Rect, line2Rect]);
+        return rectList([line2Rect]);
       }
-      if (this.endOffset <= line1End) return rectList([line1Rect]);
-      if (this.startOffset > line1End && this.endOffset <= wrapOffset) return rectList([line2Rect]);
-      if (this.startOffset >= wrapOffset) return rectList([line3Rect]);
-      return rectList([line1Rect, line2Rect, line3Rect]);
+      if (this.endOffset <= wrapOffset) return rectList([line1Rect]);
+      if (this.startOffset >= wrapOffset) return rectList([line2Rect]);
+      return rectList([line1Rect, line2Rect]);
     });
 
     selection.modify = (alter?: string, direction?: string, granularity?: string) => {
@@ -481,55 +478,73 @@ describe("agent-chat-composer-selection", () => {
         throw new Error(`Unexpected modify call: ${alter} ${direction} ${granularity}`);
       }
       const currentOffset = selection.getRangeAt(0).startOffset;
-      if (direction === "backward") {
-        if (currentOffset === wrapOffset && affinity === "upstream") {
-          setCollapsed(18);
-          return;
-        }
-        if (currentOffset === wrapOffset && affinity === "downstream") {
-          setCollapsed(line1End + 1);
-          return;
-        }
-      }
       if (direction === "forward") {
-        if (currentOffset === 18) {
+        if (currentOffset === wrapOffset && affinity === "upstream") {
+          setCollapsed(23);
+          return;
+        }
+        if (currentOffset === wrapOffset && affinity === "downstream" && moveLastLineToEnd) {
+          setCollapsed(text.length);
+        }
+        return;
+      }
+      if (direction === "backward") {
+        if (currentOffset === 23) {
           affinity = "upstream";
           setCollapsed(wrapOffset);
           return;
         }
-        if (currentOffset === line1End + 1) {
-          affinity = "downstream";
-          setCollapsed(wrapOffset);
-        }
+        setCollapsed(0);
       }
     };
 
     try {
-      // Penultimate line end at wrapOffset (upstream): moves up to line 1 and back without lineboundary
+      // End of short line 1 at wrapOffset (upstream): forward to col 23 and back without lineboundary
       affinity = "upstream";
       setCollapsed(wrapOffset);
       modifyCalls.length = 0;
       const addRangeBefore = addRangeSpy.mock.calls.length;
       expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(false);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(modifyCalls).toEqual([
+        ["move", "forward", "line"],
         ["move", "backward", "line"],
         ["move", "forward", "line"],
+        ["move", "backward", "line"],
       ]);
       expect(affinity).toBe("upstream");
       expect(selection.anchorOffset).toBe(wrapOffset);
-      // Only the 2 simulated setCollapsed calls inside selection.modify, no extra restore addRange.
-      expect(addRangeSpy.mock.calls.length - addRangeBefore).toBe(2);
+      // Only the 4 simulated setCollapsed calls inside selection.modify, no extra restore addRange.
+      expect(addRangeSpy.mock.calls.length - addRangeBefore).toBe(4);
 
-      // Last line start at wrapOffset (downstream): moves up to line 2 and back without lineboundary
+      // Start of line 2 at wrapOffset (downstream), macOS behavior (forward moves to line end)
       affinity = "downstream";
+      moveLastLineToEnd = true;
       setCollapsed(wrapOffset);
       modifyCalls.length = 0;
       expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(modifyCalls).toEqual([
+        ["move", "forward", "line"],
         ["move", "backward", "line"],
         ["move", "forward", "line"],
+        ["move", "backward", "line"],
       ]);
-      expect(affinity).toBe("downstream");
+      expect(selection.anchorOffset).toBe(wrapOffset);
+
+      // Start of line 2 at wrapOffset (downstream), non-macOS behavior (forward stays on last line)
+      affinity = "downstream";
+      moveLastLineToEnd = false;
+      setCollapsed(wrapOffset);
+      modifyCalls.length = 0;
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
+      expect(modifyCalls).toEqual([
+        ["move", "forward", "line"],
+        ["move", "backward", "line"],
+        ["move", "forward", "line"],
+        ["move", "backward", "line"],
+      ]);
       expect(selection.anchorOffset).toBe(wrapOffset);
     } finally {
       selection.modify = originalModify;
@@ -538,7 +553,7 @@ describe("agent-chat-composer-selection", () => {
     }
   });
 
-  test("falls back to lineboundary when a vertical wrap probe lands on another soft-wrap boundary", () => {
+  test("falls back to lineboundary when a first-edge vertical probe lands on another soft-wrap boundary", () => {
     const root = document.createElement("div");
     root.setAttribute("data-composer-content-root", "");
     root.setAttribute("contenteditable", "true");
@@ -576,7 +591,7 @@ describe("agent-chat-composer-selection", () => {
         return rectList([line1Rect, line2Rect, line3Rect]);
       }
       if (this.collapsed) {
-        // Both wrap offsets report the upper rect first, which would misclassify wrap1 without neighbor check.
+        // Both wrap offsets report the upper rect first, which would misclassify wrap2 without neighbor check.
         if (this.startOffset === wrap1) return rectList([line1Rect, line2Rect]);
         if (this.startOffset === wrap2) return rectList([line2Rect, line3Rect]);
         return rectList([line2Rect]);
@@ -590,35 +605,35 @@ describe("agent-chat-composer-selection", () => {
     selection.modify = (alter?: string, direction?: string, granularity?: string) => {
       modifyCalls.push([alter, direction, granularity]);
       if (granularity === "line") {
-        if (direction === "backward") {
-          // Moving up from start of line 3 (wrap2) lands on start of line 2 (wrap1).
-          setRange(wrap1, wrap1);
-        } else if (direction === "forward") {
+        if (direction === "forward") {
+          // Moving down from start of line 2 (wrap1) lands on start of line 3 (wrap2).
           setRange(wrap2, wrap2);
+        } else if (direction === "backward") {
+          setRange(wrap1, wrap1);
         }
         return;
       }
       if (granularity === "lineboundary") {
         if (alter === "extend" && direction === "forward") {
-          setRange(wrap2, text.length);
+          setRange(wrap1, wrap2);
         } else if (alter === "move" && direction === "backward") {
-          setRange(wrap2, wrap2);
+          setRange(wrap1, wrap1);
         }
       }
     };
 
     try {
-      setRange(wrap2, wrap2);
-      expect(selectionModule.isComposerCaretOnEdgeLine(root, "last")).toBe(true);
+      setRange(wrap1, wrap1);
+      expect(selectionModule.isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(modifyCalls).toEqual([
-        ["move", "backward", "line"],
         ["move", "forward", "line"],
+        ["move", "backward", "line"],
         ["extend", "backward", "lineboundary"],
         ["extend", "forward", "lineboundary"],
         ["move", "backward", "lineboundary"],
       ]);
       expect(selection.isCollapsed).toBe(true);
-      expect(selection.anchorOffset).toBe(wrap2);
+      expect(selection.anchorOffset).toBe(wrap1);
     } finally {
       selection.modify = originalModify;
       clientRectsSpy.mockRestore();

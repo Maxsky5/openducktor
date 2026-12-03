@@ -223,11 +223,8 @@ type SoftWrapBoundary = {
   afterRect: DOMRect;
 };
 
-const isRectPastLine = (rect: DOMRect, refRect: DOMRect, direction: "above" | "below"): boolean => {
-  return direction === "above"
-    ? rect.bottom <= refRect.top + LINE_EDGE_TOLERANCE_PX
-    : rect.top >= refRect.bottom - LINE_EDGE_TOLERANCE_PX;
-};
+const isRectBelowLine = (rect: DOMRect, refRect: DOMRect): boolean =>
+  rect.top >= refRect.bottom - LINE_EDGE_TOLERANCE_PX;
 
 const readSoftWrapNeighborRects = (
   caretRange: Range,
@@ -280,17 +277,15 @@ const readAmbiguousSoftWrapBoundary = (
     : null;
 };
 
-const classifyMovedCaretPastLine = (
+const classifyMovedCaretBelowLine = (
   movedRange: Range,
   refRect: DOMRect,
-  direction: "above" | "below",
   contentRoot: HTMLElement,
 ): boolean | null => {
   const neighbors = readSoftWrapNeighborRects(movedRange, contentRoot);
   if (
     neighbors &&
-    isRectPastLine(neighbors.beforeRect, refRect, direction) !==
-      isRectPastLine(neighbors.afterRect, refRect, direction)
+    isRectBelowLine(neighbors.beforeRect, refRect) !== isRectBelowLine(neighbors.afterRect, refRect)
   ) {
     return null;
   }
@@ -299,12 +294,11 @@ const classifyMovedCaretPastLine = (
   if (!movedRect) {
     return null;
   }
-  return isRectPastLine(movedRect, refRect, direction);
+  return isRectBelowLine(movedRect, refRect);
 };
 
-// When another visual line exists on the opposite side of an ambiguous soft wrap, moving one
-// visual line away and back distinguishes both sides of the wrap offset without clearing the
-// browser's preferred vertical navigation column (unlike lineboundary probes).
+// Moves one visual line forward and back to distinguish both sides of an ambiguous soft wrap
+// without clearing the browser's preferred vertical navigation column (unlike lineboundary probes).
 const probeVerticalWrapEdge = (
   selection: Selection,
   caretRange: Range,
@@ -314,14 +308,6 @@ const probeVerticalWrapEdge = (
   contentRoot: HTMLElement,
 ): boolean | null => {
   if (selection.modify === undefined) {
-    return null;
-  }
-
-  const hasOuterLine =
-    edge === "last"
-      ? !isRectOnEdge(boundary.beforeRect, contentRects, "first")
-      : !isRectOnEdge(boundary.afterRect, contentRects, "last");
-  if (!hasOuterLine) {
     return null;
   }
 
@@ -335,30 +321,44 @@ const probeVerticalWrapEdge = (
     selection.addRange(savedRange);
   };
 
-  const probeDirection = edge === "last" ? "backward" : "forward";
-  const returnDirection = edge === "last" ? "forward" : "backward";
-  const refRect = edge === "last" ? boundary.beforeRect : boundary.afterRect;
-  const pastDirection = edge === "last" ? "above" : "below";
+  const afterIsLastLine = isRectOnEdge(boundary.afterRect, contentRects, "last");
 
   try {
-    selection.modify("move", probeDirection, "line");
+    selection.modify("move", "forward", "line");
+
+    if (afterIsLastLine) {
+      // Covers every `edge === "last"` wrap (2+ lines) and 2-line `edge === "first"` wraps.
+      // From `beforeRect` (upstream), forward moves onto the last line and backward returns to
+      // `savedRange` with the preferred vertical column intact. From `afterRect` (downstream on
+      // the last line), forward stays on or hits the end of the last line with x = 0 and backward
+      // lands at the start of `beforeRect`, strictly before `savedRange`.
+      const stayedAfterForward = isAtSavedPosition();
+      selection.modify("move", "backward", "line");
+      if (isAtSavedPosition()) {
+        return stayedAfterForward ? null : edge === "first";
+      }
+      restoreExactRange();
+      return edge === "last";
+    }
+
+    // 3+-line `edge === "first"` wrap: at least one visual line exists below `afterRect`.
     const movedRange =
       selection.rangeCount > 0 && selection.isCollapsed ? selection.getRangeAt(0) : null;
     const isInsideContent =
       movedRange !== null &&
       (movedRange.startContainer === contentRoot ||
         contentRoot.contains(movedRange.startContainer));
-    const movedPastRef = isInsideContent
-      ? classifyMovedCaretPastLine(movedRange, refRect, pastDirection, contentRoot)
+    const movedBelowAfter = isInsideContent
+      ? classifyMovedCaretBelowLine(movedRange, boundary.afterRect, contentRoot)
       : null;
 
-    selection.modify("move", returnDirection, "line");
+    selection.modify("move", "backward", "line");
     if (!isAtSavedPosition()) {
       restoreExactRange();
       return null;
     }
 
-    return movedPastRef === null ? null : !movedPastRef;
+    return movedBelowAfter === null ? null : !movedBelowAfter;
   } catch {
     restoreExactRange();
     return null;
