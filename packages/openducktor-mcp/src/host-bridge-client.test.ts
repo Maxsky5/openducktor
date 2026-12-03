@@ -3,6 +3,7 @@ import {
   ODT_BROWSER_BRIDGE_TIMEOUT_MS,
   ODT_TOOL_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
+  ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { OdtHostBridgeClient } from "./host-bridge-client";
@@ -88,6 +89,31 @@ describe("OdtHostBridgeClient", () => {
           "x-openducktor-app-token": "host-token",
         },
         body: "{}",
+      },
+    ]);
+  });
+
+  test("workflows ready sends no caller, and workflows connected sends the caller binding", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      requests.push({ url: String(input), body: JSON.parse(z.string().parse(init?.body)) });
+      return String(input).endsWith("/odt_workflows_mcp_ready")
+        ? jsonResponse({
+            bridgeVersion: ODT_MCP_BRIDGE_VERSION,
+            toolNames: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES],
+          })
+        : jsonResponse({ ok: true });
+    };
+    const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
+
+    await client.workflowsReady();
+    await client.workflowsConnected({ runtime: "antigravity", callerBindingId: "binding-1" });
+
+    expect(requests).toEqual([
+      { url: "http://127.0.0.1:14327/invoke/odt_workflows_mcp_ready", body: {} },
+      {
+        url: "http://127.0.0.1:14327/invoke/odt_workflows_mcp_connected",
+        body: { caller: { runtime: "antigravity", callerBindingId: "binding-1" } },
       },
     ]);
   });

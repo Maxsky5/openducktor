@@ -1,6 +1,6 @@
 import { mcpBridgeDiscoveryFileSchema, type OdtHostBridgeReady } from "@openducktor/contracts";
 import { readFile } from "node:fs/promises";
-import { type RuntimeCallerResolver, readRuntimeCallerResolver } from "./runtime-caller";
+import { type RuntimeCallerResolver, readRuntimeCaller } from "./runtime-caller";
 import { OdtHostBridgeClient } from "./host-bridge-client";
 import { normalizeOptionalInput, resolveMcpBridgeDiscoveryPath } from "./path-utils";
 import { z } from "zod";
@@ -198,20 +198,42 @@ const discoverHostConnection = async (
   }
 };
 
+const readDirectHostToken = (context: Pick<OdtStoreContext, "hostToken">): string | undefined =>
+  normalizeOptionalInput(context.hostToken) ?? normalizeOptionalInput(process.env[HOST_TOKEN_ENV]);
+
+export const readConfiguredWorkspaceId = (
+  context: Pick<OdtStoreContext, "workspaceId">,
+): string | undefined =>
+  normalizeOptionalInput(context.workspaceId) ??
+  normalizeOptionalInput(process.env.ODT_WORKSPACE_ID);
+
+export const readConfiguredHostUrl = (
+  context: Pick<OdtStoreContext, "hostUrl">,
+): string | undefined =>
+  normalizeOptionalInput(context.hostUrl) ?? normalizeOptionalInput(process.env.ODT_HOST_URL);
+
+/** The host token from the context, `ODT_HOST_TOKEN`, or the file of `ODT_HOST_TOKEN_FILE`. */
+export const readConfiguredHostToken = async (
+  context: Pick<OdtStoreContext, "hostToken">,
+): Promise<string | undefined> => {
+  const hostTokenFile = normalizeOptionalInput(process.env[HOST_TOKEN_FILE_ENV]);
+  return (
+    readDirectHostToken(context) ??
+    (hostTokenFile ? await readHostTokenFromFile(hostTokenFile) : undefined)
+  );
+};
+
 export const resolveStoreContext = async (context: OdtStoreContext): Promise<OdtStoreOptions> => {
-  const workspaceId =
-    normalizeOptionalInput(context.workspaceId) ??
-    normalizeOptionalInput(process.env.ODT_WORKSPACE_ID);
+  const workspaceId = readConfiguredWorkspaceId(context);
   const forbidWorkspaceIdInput =
     context.forbidWorkspaceIdInput ?? readBooleanEnv(FORBID_WORKSPACE_ID_INPUT_ENV);
-  const resolveCaller = readRuntimeCallerResolver();
+  const resolveCaller = readRuntimeCaller()?.resolveCaller;
 
-  const explicitHostUrl =
-    normalizeOptionalInput(context.hostUrl) ?? normalizeOptionalInput(process.env.ODT_HOST_URL);
+  const explicitHostUrl = readConfiguredHostUrl(context);
   const hostTokenFile = normalizeOptionalInput(process.env[HOST_TOKEN_FILE_ENV]);
+  // Without a token file, the bridge requests start before this function first waits.
   let resolvedHostToken =
-    normalizeOptionalInput(context.hostToken) ??
-    normalizeOptionalInput(process.env[HOST_TOKEN_ENV]) ??
+    readDirectHostToken(context) ??
     (hostTokenFile ? await readHostTokenFromFile(hostTokenFile) : undefined);
   let hostUrl: string;
   let ready: OdtHostBridgeReady;
