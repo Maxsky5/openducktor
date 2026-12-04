@@ -23,6 +23,7 @@ import {
   normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
+import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
 import { type ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import { useAgentChatComposerEditorEvents } from "./use-agent-chat-composer-editor-events";
@@ -49,6 +50,7 @@ type UseAgentChatComposerEditorArgs = {
   skills: AgentSkillReference[];
   subagents: AgentSubagentReference[];
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
+  promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
 
 type UseAgentChatComposerEditorResult = {
@@ -95,6 +97,7 @@ export const useAgentChatComposerEditor = ({
   skills,
   subagents,
   searchFiles,
+  promptRecall,
 }: UseAgentChatComposerEditorArgs): UseAgentChatComposerEditorResult => {
   const latestDraftRef = useRef(draft);
 
@@ -376,6 +379,7 @@ export const useAgentChatComposerEditor = ({
     selectSkillReference,
     selectSubagentReference,
     selectFileSearchResult,
+    promptRecall,
   });
 
   const focusLastTextSegment = useCallback(() => {

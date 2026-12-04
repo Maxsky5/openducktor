@@ -25,14 +25,15 @@ const focusEditableTarget = (element: HTMLElement): void => {
   focusTarget.focus();
 };
 
-const isChipElement = (element: Element | null): boolean => {
+export const isComposerChipElement = (element: Element | null): boolean => {
   return element instanceof HTMLElement && element.hasAttribute("data-chip-segment-id");
 };
 
 const isEmptyTextSegmentNextToChip = (element: HTMLElement): boolean => {
   return (
     (element.textContent ?? "").length === 0 &&
-    (isChipElement(element.previousElementSibling) || isChipElement(element.nextElementSibling))
+    (isComposerChipElement(element.previousElementSibling) ||
+      isComposerChipElement(element.nextElementSibling))
   );
 };
 
