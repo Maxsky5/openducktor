@@ -101,6 +101,25 @@ describe("file tree", () => {
     expect(searchFileRows(index, "  ", "")).toEqual([]);
   });
 
+  test("uses exact paths to resolve case ties in folders and search", () => {
+    const caseVariants = buildFileTreeIndex([
+      file("src/alpha.ts"),
+      file("src/Alpha.ts"),
+      file("Src/alpha.ts"),
+      directory("src/Zulu"),
+    ]);
+    expect(names(directoryRows(caseVariants, ""))).toEqual(["Src/", "src/"]);
+    expect(names(directoryRows(caseVariants, "src"))).toEqual(["Zulu/", "Alpha.ts", "alpha.ts"]);
+    expect(searchFileRows(caseVariants, "ALPHA", "").map((row) => row.path)).toEqual([
+      "Src/alpha.ts",
+      "src/Alpha.ts",
+      "src/alpha.ts",
+    ]);
+    expect(searchFileRows(caseVariants, "ALPHA", "Src").map((row) => row.path)).toEqual([
+      "Src/alpha.ts",
+    ]);
+  });
+
   test("builds the tree once for each read", () => {
     expect(fileTreeIndex(entries)).toBe(fileTreeIndex(entries));
   });

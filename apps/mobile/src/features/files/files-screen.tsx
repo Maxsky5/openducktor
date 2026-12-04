@@ -137,7 +137,7 @@ function FilesContent({ owner, directory }: { owner: WorkOwner; directory: strin
           accessibilityLabel={isFetching ? "Refreshing files" : "Refresh files"}
           onPress={refresh}
           command
-          disabled={isFetching || workingDirectory === null}
+          disabled={isFetching || workingDirectory === null || workingDirectoryPending}
         />
       ),
     };
@@ -151,7 +151,16 @@ function FilesContent({ owner, directory }: { owner: WorkOwner; directory: strin
       };
     }
     return next;
-  }, [directory, isFetching, loaded, refresh, searchOptions, searchPlaceholder, workingDirectory]);
+  }, [
+    directory,
+    isFetching,
+    loaded,
+    refresh,
+    searchOptions,
+    searchPlaceholder,
+    workingDirectory,
+    workingDirectoryPending,
+  ]);
   const renderItem = useCallback<ListRenderItem<FileTreeRow>>(
     ({ item }) => (
       <FileTreeRowView

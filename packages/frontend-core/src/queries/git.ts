@@ -299,11 +299,12 @@ export const localChangesQueryOptions = (
 ) =>
   queryOptions<GitLocalChanges, Error, GitLocalChanges, QueryKey>({
     queryKey: gitQueryKeys.localChanges(repoPath, workingDir, branchKey),
-    queryFn: ({ client }): Promise<GitLocalChanges> =>
+    queryFn: ({ client, signal }): Promise<GitLocalChanges> =>
       connectionHost(client).gitGetLocalChanges(
         repoPath,
         workingDir ?? undefined,
         workspaceReadContext(client, workingDir ?? repoPath),
+        signal,
       ),
     staleTime: WORKTREE_STATUS_STALE_TIME_MS,
   });

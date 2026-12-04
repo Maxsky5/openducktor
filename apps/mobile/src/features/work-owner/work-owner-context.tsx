@@ -33,6 +33,7 @@ import {
 } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRoute } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -75,7 +76,7 @@ type WorkOwnerGit = {
   contextMode: TaskGitContextMode;
   /** The task worktree or chat directory, or null while it is unknown. */
   workingDirectory: string | null;
-  /** True while the task worktree or the chat branch resolves, before files can read. */
+  /** True while the directory or its checkout resolves, before the file tree can read. */
   workingDirectoryPending: boolean;
   /** Why Git and files cannot read the directory, or null when they can or it still resolves. */
   workingDirectoryUnavailableReason: string | null;
@@ -247,7 +248,8 @@ const useTaskWorkGit = ({
     isWorktreeResolving: worktree.isResolving,
     worktreeError: worktree.error,
   });
-  const worktreePending = fileRoot.rootPath === null && worktree.isResolving;
+  const workingDirectoryPending =
+    fileRoot.rootPath === null ? worktree.isResolving : !panel.branchSettled;
   const fileTreeTargetBranch = resolveTaskExecutionFileExplorerTargetBranch({
     contextMode: "worktree",
     targetBranch: diffData.comparisonReference ?? null,
@@ -255,7 +257,7 @@ const useTaskWorkGit = ({
     hasLoadedRepositoryStatus: diffData.loadedScopesByScope.uncommitted,
     targetBranchValidationError: targetBranchState.validationError,
   });
-  return { panel, fileRoot, worktreePending, fileTreeTargetBranch };
+  return { panel, fileRoot, workingDirectoryPending, fileTreeTargetBranch };
 };
 
 /**
@@ -293,15 +295,16 @@ function TaskOwnerSource({
   diffs,
   children,
 }: PropsWithChildren<{ ownerRef: TaskOwnerRef; diffs: boolean }>) {
+  const { isPreloaded } = useRoute();
   const showsDiffs = useScreenInView() && diffs;
   const { resolution, repoPath, retry } = useTaskOwnerResolution(ownerRef);
   const resolved = resolution.status === "ready" ? resolution.owner : null;
   const task = resolved?.task ?? null;
-  const { panel, fileRoot, worktreePending, fileTreeTargetBranch } = useTaskWorkGit({
+  const { panel, fileRoot, workingDirectoryPending, fileTreeTargetBranch } = useTaskWorkGit({
     ownerRef,
     repoPath,
     task,
-    commentOwner: resolved?.commentOwner ?? null,
+    commentOwner: isPreloaded ? null : (resolved?.commentOwner ?? null),
     showsDiffs,
   });
   const { diffData, worktree } = panel;
@@ -375,8 +378,10 @@ function TaskOwnerSource({
           diffData,
           contextMode: "worktree",
           workingDirectory: fileRoot.rootPath,
-          workingDirectoryPending: worktreePending,
-          workingDirectoryUnavailableReason: worktreePending ? null : fileRoot.unavailableReason,
+          workingDirectoryPending,
+          workingDirectoryUnavailableReason: workingDirectoryPending
+            ? null
+            : fileRoot.unavailableReason,
           currentBranch: panel.currentBranch,
           targetBranch: diffData.targetBranch,
           comparisonChoice,
@@ -401,7 +406,7 @@ function TaskOwnerSource({
     resolution,
     resolved,
     retry,
-    worktreePending,
+    workingDirectoryPending,
   ]);
   return <WorkOwnerContext value={state}>{children}</WorkOwnerContext>;
 }

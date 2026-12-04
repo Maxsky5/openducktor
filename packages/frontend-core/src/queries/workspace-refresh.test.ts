@@ -444,17 +444,18 @@ describe("workspace file refresh Query ownership", () => {
     const options = { ...workspaceFileTreeQueryOptions("/repo", null), staleTime: 0 };
     try {
       await queryClient.fetchQuery(options);
+      const directory = { ...entry("Zulu"), kind: "directory", size: null, mtimeMs: null } as const;
       response = {
         kind: "patch",
         rootPath: "/repo",
         context,
         base: { viewId: "view", revision: 0 },
         cursor: { viewId: "view", revision: 1 },
-        upserts: [entry("file.txt", "modified"), entry("new.txt")],
+        upserts: [entry("new.txt"), entry("file.txt", "modified"), directory],
         removals: ["other.txt"],
       };
       const patched = await queryClient.fetchQuery(options);
-      expect(patched.entries).toEqual([entry("file.txt", "modified"), entry("new.txt")]);
+      expect(patched.entries).toEqual([directory, entry("file.txt", "modified"), entry("new.txt")]);
       expect(inputs[1]?.mode).toBe("incremental");
       const cachedEntries = queryClient.getQueryData<WorkspaceFileTreeView>(
         options.queryKey,
@@ -487,6 +488,33 @@ describe("workspace file refresh Query ownership", () => {
       expect(inputs.at(-1)?.refreshId).not.toBe(inputs.at(-2)?.refreshId);
       expect(recovered.entries).toEqual(snapshot.entries);
       expect(queryClient.getQueryState(options.queryKey)?.status).toBe("success");
+    } finally {
+      queryClient.clear();
+    }
+  });
+
+  test("orders the patched tree when the snapshot is out of order for the client", async () => {
+    const alpha = entry("alpha.txt");
+    const zulu = entry("zulu.txt");
+    const added = entry("beta.txt");
+    const queryClient = connect(async (input) =>
+      input.mode === "full"
+        ? { ...snapshot, entries: [zulu, alpha] }
+        : {
+            kind: "patch",
+            rootPath: snapshot.rootPath,
+            context,
+            base: input.base,
+            cursor: { viewId: "view", revision: 1 },
+            upserts: [added],
+            removals: [],
+          },
+    );
+    const options = workspaceFileTreeQueryOptions("/repo");
+    try {
+      await queryClient.fetchQuery(options);
+      const patched = await queryClient.fetchQuery(options);
+      expect(patched.entries).toEqual([alpha, added, zulu]);
     } finally {
       queryClient.clear();
     }

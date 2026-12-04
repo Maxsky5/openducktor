@@ -3,6 +3,7 @@ import type {
   WorkspaceFileScope,
   WorkspaceFileTreeContext,
   WorkspaceFileTreeCursor,
+  WorkspaceFileTreeEntry,
   WorkspaceFileTreeRefreshInput,
   WorkspaceFileTreeRefreshResult,
   DirectoryListing,
@@ -312,10 +313,40 @@ const applyRefresh = (
       upserts.delete(entry.path);
       return replacement ?? entry;
     });
-  entries.push(...upserts.values());
-  entries.sort((a, b) => {
+  return {
+    rootPath: result.rootPath,
+    context: result.context,
+    cursor: result.cursor,
+    entries: orderPatchedEntries(entries, [...upserts.values()]),
+  };
+};
+
+const orderPatchedEntries = (
+  entries: readonly WorkspaceFileTreeEntry[],
+  additions: WorkspaceFileTreeEntry[],
+): WorkspaceFileTreeEntry[] => {
+  // The device locale can change between patches. Reuse the collator within this patch.
+  // react-doctor-disable-next-line react-doctor/js-hoist-intl
+  const comparePath = new Intl.Collator().compare;
+  const compare = (a: WorkspaceFileTreeEntry, b: WorkspaceFileTreeEntry): number => {
     if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
-    return a.path.toLowerCase().localeCompare(b.path.toLowerCase()) || a.path.localeCompare(b.path);
-  });
-  return { rootPath: result.rootPath, context: result.context, cursor: result.cursor, entries };
+    return comparePath(a.path.toLowerCase(), b.path.toLowerCase()) || comparePath(a.path, b.path);
+  };
+  additions.sort(compare);
+  const merged: WorkspaceFileTreeEntry[] = [];
+  let previous: WorkspaceFileTreeEntry | undefined;
+  let next = 0;
+  let addition = additions[next];
+  for (const entry of entries) {
+    // A snapshot can use the host's locale. A replacement can also change the entry kind.
+    if (previous && compare(previous, entry) > 0) return entries.concat(additions).sort(compare);
+    while (addition && compare(addition, entry) < 0) {
+      merged.push(addition);
+      next += 1;
+      addition = additions[next];
+    }
+    merged.push(entry);
+    previous = entry;
+  }
+  return merged.concat(additions.slice(next));
 };

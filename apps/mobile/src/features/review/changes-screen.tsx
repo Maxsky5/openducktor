@@ -91,7 +91,9 @@ export function ChangesScreen(): ReactElement {
   const focus = useMemo(() => readChangesFocus(scope, file), [file, scope]);
   return (
     <WorkOwnerScreen title="Changes" diffs>
-      {(owner) => <ChangesContent owner={owner} focus={focus} />}
+      {(owner) => (
+        <ChangesContent key={JSON.stringify([owner.ref, focus])} owner={owner} focus={focus} />
+      )}
     </WorkOwnerScreen>
   );
 }

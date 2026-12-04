@@ -1,6 +1,6 @@
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import type { GitLocalChanges, GitWorktreeStatus } from "@openducktor/contracts";
+import type { GitLocalChanges, GitReadContext, GitWorktreeStatus } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../../test-support/testing-library-fake-timers";
@@ -39,7 +39,12 @@ const input: GitPanelReadsInput = {
 
 const renderReads = (
   client: {
-    gitGetLocalChanges: (repoPath: string, workingDir?: string) => Promise<GitLocalChanges>;
+    gitGetLocalChanges: (
+      repoPath: string,
+      workingDir?: string,
+      readContext?: GitReadContext,
+      signal?: AbortSignal,
+    ) => Promise<GitLocalChanges>;
     gitGetWorktreeStatus?: (repoPath: string, targetBranch: string) => Promise<GitWorktreeStatus>;
   },
   initialProps: GitPanelReadsInput = input,
@@ -141,19 +146,32 @@ test("a return to a context shows its cached result without a new read", async (
   }
 });
 
-test("a context change cancels its unfinished read, so a return reads again", async () => {
+test("a context change aborts its unfinished host read, so a return reads again", async () => {
   let release!: () => void;
   const firstRead = new Promise<void>((resolve) => (release = resolve));
   let reads = 0;
-  const readLocal = mock(async (_repoPath: string, workingDir?: string) => {
-    reads += 1;
-    if (reads === 1) await firstRead;
-    return toLocalChanges(status(`${workingDir}/file.ts`, "uncommitted"));
-  });
+  const readLocal = mock(
+    async (
+      _repoPath: string,
+      workingDir?: string,
+      _readContext?: GitReadContext,
+      signal?: AbortSignal,
+    ) => {
+      reads += 1;
+      if (reads === 1) {
+        await firstRead;
+        signal?.throwIfAborted();
+      }
+      return toLocalChanges(status(`${workingDir}/file.ts`, "uncommitted"));
+    },
+  );
   const { hook, queryClient } = renderReads({ gitGetLocalChanges: readLocal });
   try {
     await waitFor(() => expect(readLocal).toHaveBeenCalledTimes(1));
+    const signal = readLocal.mock.calls[0]?.[3];
+    expect(signal?.aborted).toBe(false);
     hook.rerender({ ...input, workingDir: "/repo/other" });
+    expect(signal?.aborted).toBe(true);
     await waitFor(() => expect(hook.result.current.loadedScopesByScope.uncommitted).toBe(true));
     release();
 

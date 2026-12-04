@@ -61,6 +61,8 @@ export type TaskGitPanel = {
   /** The task worktree path that the host returned, before the session path replaces it. */
   queriedWorktreePath: string | null;
   currentBranch: GitCurrentBranch | null;
+  /** True after the checkout read succeeds or fails. */
+  branchSettled: boolean;
   diffData: DiffDataState;
   comparison: ReturnType<typeof useSessionComparison>;
   /** Refreshes the shown Git context. A caller can add its own file reads. */
@@ -111,13 +113,15 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       targetState: targetBranchState,
       branchKey: input.repositoryBranchKey,
     });
+  const canReadDiff = !worktree.shouldBlockDiffLoading;
+  const isWaitingForCheckout = canReadDiff && directory !== null && !branchSettled;
   const reads = useGitPanelReads({
     repoPath,
     workingDir: worktree.path,
     comparisonReference: comparison.resolvedTarget,
     cacheKey: comparison.cacheKey,
     checkoutIdentity: checkoutReadIdentity(currentBranch),
-    enabled: !worktree.shouldBlockDiffLoading,
+    enabled: canReadDiff && !isWaitingForCheckout,
   });
   const comparisonView = useComparisonView(reads, comparison, {
     repoPath,
@@ -128,9 +132,9 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
   const diffData = useMemo(
     () => ({
       ...comparisonView,
-      isLoading: comparisonView.isLoading || worktree.isResolving,
+      isLoading: comparisonView.isLoading || worktree.isResolving || isWaitingForCheckout,
     }),
-    [comparisonView, worktree.isResolving],
+    [comparisonView, isWaitingForCheckout, worktree.isResolving],
   );
   // A Refresh, its pending state, and its failure belong to the session, directory, chosen
   // target, and checkout.
@@ -143,7 +147,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     ]),
     branchKey: JSON.stringify(currentBranch),
     visible: input.isEnabled,
-    ready: !worktree.shouldBlockDiffLoading && branchSettled,
+    ready: canReadDiff && branchSettled,
     prepare: worktree.error ? worktree.retry : retryDefault,
     steps: {
       readBranch,
@@ -165,6 +169,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       worktree,
       queriedWorktreePath: queriedPath,
       currentBranch,
+      branchSettled,
       diffData,
       comparison,
       refresh: gitRefresh.refresh,
@@ -172,6 +177,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       applyLocalChanges: reads.applyLocalChanges,
     }),
     [
+      branchSettled,
       comparison,
       currentBranch,
       diffData,
