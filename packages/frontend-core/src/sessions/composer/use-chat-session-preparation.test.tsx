@@ -183,6 +183,42 @@ test("a new visit blocks the first render until the session is prepared again", 
   }
 });
 
+test("a new visit keeps the failure of the session on screen until its retry settles", async () => {
+  const { wrapper } = setup();
+  const retry = Promise.withResolvers<void>();
+  const prepare = mock(() =>
+    prepare.mock.calls.length === 1
+      ? Promise.reject(new Error("Earlier operation is uncertain"))
+      : retry.promise,
+  );
+  const errors: (string | null)[] = [];
+  const view = renderHook(
+    ({ targetKey }) => {
+      const result = useChatSessionPreparation({ identity, targetKey, enabled: true, prepare });
+      errors.push(result.error);
+      return result;
+    },
+    { initialProps: { targetKey: "A:1" }, wrapper },
+  );
+  try {
+    await act(async () => {});
+    errors.length = 0;
+    view.rerender({ targetKey: "A:2" });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(errors).toEqual(errors.map(() => "Earlier operation is uncertain"));
+    expect(view.result.current.ready).toBe(false);
+    await act(async () => retry.resolve());
+    expect(view.result.current).toEqual({ ready: true, error: null });
+
+    // The retry cleared the failure, so the next visit does not bring it back.
+    errors.length = 0;
+    view.rerender({ targetKey: "A:3" });
+    expect(errors).toEqual(errors.map(() => null));
+  } finally {
+    view.unmount();
+  }
+});
+
 test("losing runtime readiness blocks Send and starts a fresh preparation after recovery", async () => {
   const { wrapper } = setup();
   const next = Promise.withResolvers<void>();

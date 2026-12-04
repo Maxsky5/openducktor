@@ -37,6 +37,7 @@ import {
 } from "react-native";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import Animated, {
+  type CSSStyle,
   Easing,
   type LayoutAnimation,
   type LayoutAnimationsValues,
@@ -58,6 +59,7 @@ import {
   useFoldMotion,
 } from "./transcript-fold-motion";
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
+import { useCellReveal } from "./transcript-reveal";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
 import { messageParts } from "./transcript-message-parts";
 import {
@@ -141,6 +143,7 @@ function TranscriptCell({
   const fold = useFoldMotion();
   const reducedMotion = useReducedMotion();
   const motion = reducedMotion ? null : fold;
+  const reveal = useCellReveal(index, reducedMotion);
   const offset = cellStartOffset(motion, index);
   // The start offset mounts with the new layout as a plain style, so Fabric shows both in one
   // frame. In the next phase, the offset goes back to zero and the layout animation glides the
@@ -163,6 +166,7 @@ function TranscriptCell({
         start={start}
         glides={motion?.phase === "run" && offset !== 0}
         opaque={motion !== null && isBelowPivot(motion, index)}
+        reveal={reveal}
         cellIndex={indexRef}
       >
         {children}
@@ -178,6 +182,8 @@ type CellSurfaceProps = {
   start: ViewStyle | null;
   glides: boolean;
   opaque: boolean;
+  /** The motion of a cell that mounts while the transcript reveals its loaded rows. */
+  reveal: CSSStyle<ViewStyle> | null;
   cellIndex: CellIndex;
   children?: ReactNode;
 };
@@ -191,12 +197,13 @@ const CellSurface = memo(
     start,
     glides,
     opaque,
+    reveal,
     cellIndex,
     children,
   }: CellSurfaceProps): ReactElement {
     return (
       <Animated.View
-        style={[opaque ? cellStyles.surface : null, start]}
+        style={[opaque ? cellStyles.surface : null, start, reveal]}
         {...(glides ? GLIDE_HOME : NO_GLIDE)}
       >
         <CellIndexProvider value={cellIndex}>{children}</CellIndexProvider>
@@ -207,6 +214,7 @@ const CellSurface = memo(
     left.start === right.start &&
     left.glides === right.glides &&
     left.opaque === right.opaque &&
+    left.reveal === right.reveal &&
     left.cellIndex === right.cellIndex &&
     haveSameElements(left.children, right.children),
 );

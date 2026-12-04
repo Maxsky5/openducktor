@@ -1,4 +1,5 @@
 import { type PropsWithChildren, type ReactElement, useMemo } from "react";
+import { SessionHistoryPreloadProvider } from "./providers/session-history-preload-provider";
 import type { RemoteAccessBridge } from "@openducktor/contracts";
 import type {
   DocumentStateContextValue,
@@ -81,15 +82,17 @@ export function AppStateProvider({ children }: PropsWithChildren): ReactElement 
                   <WorkspaceActivityProvider>
                     <NotificationProvider>
                       <AgentStudioStateProvider agentEngine={agentEngine}>
-                        <AppLifecycleStateProvider>
-                          <TerminalActivityProvider>
-                            <AutopilotProvider>
-                              <ManualPullRequestSyncProvider>
-                                <ManualMergeCheckProvider>{children}</ManualMergeCheckProvider>
-                              </ManualPullRequestSyncProvider>
-                            </AutopilotProvider>
-                          </TerminalActivityProvider>
-                        </AppLifecycleStateProvider>
+                        <SessionHistoryPreloadProvider>
+                          <AppLifecycleStateProvider>
+                            <TerminalActivityProvider>
+                              <AutopilotProvider>
+                                <ManualPullRequestSyncProvider>
+                                  <ManualMergeCheckProvider>{children}</ManualMergeCheckProvider>
+                                </ManualPullRequestSyncProvider>
+                              </AutopilotProvider>
+                            </TerminalActivityProvider>
+                          </AppLifecycleStateProvider>
+                        </SessionHistoryPreloadProvider>
                       </AgentStudioStateProvider>
                     </NotificationProvider>
                   </WorkspaceActivityProvider>

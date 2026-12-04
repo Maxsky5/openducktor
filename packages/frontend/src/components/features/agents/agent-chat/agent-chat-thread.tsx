@@ -25,6 +25,10 @@ import type { AgentChatThreadModel } from "./agent-chat.types";
 import type { AgentChatUserMessageAnchor } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { useAgentChatSettings } from "./agent-chat-settings-context";
 import { AgentChatTurnGroup } from "./agent-chat-turn-group";
+import {
+  AgentChatTranscriptSkeleton,
+  LeavingAgentChatTranscriptSkeleton,
+} from "./agent-chat-transcript-skeleton";
 import { AgentChatToolDetailsBeside } from "./agent-chat-tool-details-panel";
 import {
   createToolDetailsStore,
@@ -51,6 +55,7 @@ import { ScrollToBottomButton } from "./scroll-to-bottom-button";
 import { ScrollToTopButton } from "./scroll-to-top-button";
 import {
   type AgentChatRenderedTurn,
+  type AgentChatTranscriptView,
   useAgentChatRenderedTranscript,
 } from "./use-agent-chat-rendered-transcript";
 import type { AgentChatTranscriptNavigation } from "./use-agent-chat-transcript-navigation";
@@ -106,7 +111,7 @@ export function AgentChatThread({
     turnsClipRef,
     turnsRef,
     renderedTurns,
-    transcriptNotice: renderedTranscriptNotice,
+    view: transcriptView,
     isNearBottom,
     isNearTop,
     scrollToBottom,
@@ -166,7 +171,7 @@ export function AgentChatThread({
                         turnsClipRef={turnsClipRef}
                         turnsRef={turnsRef}
                         renderedTurns={renderedTurns}
-                        transcriptNotice={renderedTranscriptNotice}
+                        view={transcriptView}
                         userMessageAnchors={userMessageAnchors}
                         navigation={navigation}
                       />
@@ -305,7 +310,7 @@ type AgentChatTranscriptProps = {
   turnsClipRef: RefObject<HTMLDivElement | null>;
   turnsRef: RefObject<HTMLDivElement | null>;
   renderedTurns: AgentChatRenderedTurn[];
-  transcriptNotice: AgentChatThreadModel["transcript"]["notice"];
+  view: AgentChatTranscriptView;
   runtimePresentation: AgentChatThreadModel["runtimePresentation"];
   userMessageAnchors: AgentChatUserMessageAnchor[];
   navigation: AgentChatTranscriptNavigation;
@@ -336,7 +341,7 @@ const AgentChatTranscriptNotice = memo(function AgentChatTranscriptNotice({
           )}
         >
           {isLoadingNotice ? (
-            <LoaderCircle className="size-4 animate-spin" />
+            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
           ) : (
             <AlertTriangle className="size-4" />
           )}
@@ -369,7 +374,12 @@ const AgentChatTranscriptNotice = memo(function AgentChatTranscriptNotice({
             disabled={action.disabled}
             onClick={action.onAction}
           >
-            <RefreshCcw className={cn("size-3.5", action.isPending ? "animate-spin" : "")} />
+            <RefreshCcw
+              className={cn(
+                "size-3.5",
+                action.isPending ? "animate-spin motion-reduce:animate-none" : "",
+              )}
+            />
             {action.label}
           </Button>
         ) : null}
@@ -417,7 +427,7 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
   turnsClipRef,
   turnsRef,
   renderedTurns,
-  transcriptNotice,
+  view,
   runtimePresentation,
   userMessageAnchors,
   navigation,
@@ -428,41 +438,29 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
 
   return (
     <div ref={setFrame} className="relative flex min-h-0 flex-1 flex-col">
+      {/* Before the rows, so the rows that come in paint above the skeleton that leaves. */}
+      <LeavingAgentChatTranscriptSkeleton view={view} />
       <div
         ref={messagesContainerRef}
         className="agent-chat-scroll-region hide-scrollbar relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-4"
         // The gutter keeps the resting ticks clear of the messages.
         style={minimapRailMaxHeight === null ? undefined : { paddingLeft: MINIMAP_GUTTER_PX }}
       >
-        <div ref={messagesContentRef}>
+        {/* A skeleton fills the transcript and clips its turns, so it never scrolls. */}
+        <div
+          ref={messagesContentRef}
+          className={view.kind === "skeleton" ? "flex h-full flex-col" : undefined}
+        >
           {topContent}
-          {transcriptNotice ? <AgentChatTranscriptNotice notice={transcriptNotice} /> : null}
-          {!transcriptNotice && emptyState ? (
-            <div className="space-y-3 rounded-lg border border-dashed border-input bg-card p-4 text-sm text-muted-foreground">
-              <p>{emptyState.title}</p>
-              {emptyState.actionLabel && emptyState.onAction ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    !isInteractionEnabled ||
-                    isStarting ||
-                    isSending ||
-                    emptyState.actionDisabled ||
-                    emptyState.isActionPending
-                  }
-                  onClick={emptyState.onAction}
-                >
-                  {emptyState.isActionPending ? (
-                    <LoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="size-3.5" />
-                  )}
-                  {emptyState.actionLabel}
-                </Button>
-              ) : null}
-            </div>
+          {view.kind === "content" && view.notice ? (
+            <AgentChatTranscriptNotice notice={view.notice} />
+          ) : null}
+          {view.kind === "skeleton" ? <AgentChatTranscriptSkeleton label={view.label} /> : null}
+          {view.kind === "content" && !view.notice && emptyState ? (
+            <AgentChatTranscriptEmptyState
+              emptyState={emptyState}
+              disabled={!isInteractionEnabled || isStarting || isSending}
+            />
           ) : null}
 
           <div ref={turnsClipRef}>
@@ -497,6 +495,37 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
     </div>
   );
 });
+
+/** The note of a transcript without a session, with its action, such as a kickoff. */
+function AgentChatTranscriptEmptyState({
+  emptyState,
+  disabled,
+}: {
+  emptyState: NonNullable<AgentChatThreadModel["emptyState"]>;
+  disabled: boolean;
+}): ReactElement {
+  return (
+    <div className="space-y-3 rounded-lg border border-dashed border-input bg-card p-4 text-sm text-muted-foreground">
+      <p>{emptyState.title}</p>
+      {emptyState.actionLabel && emptyState.onAction ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || emptyState.actionDisabled || emptyState.isActionPending}
+          onClick={emptyState.onAction}
+        >
+          {emptyState.isActionPending ? (
+            <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Sparkles className="size-3.5" />
+          )}
+          {emptyState.actionLabel}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 const AgentChatBottomStack = memo(function AgentChatBottomStack({
   sessionKey,

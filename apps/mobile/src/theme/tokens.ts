@@ -190,6 +190,21 @@ export const SKELETON_PULSE: CSSStyle<ViewStyle> = {
   animationTimingFunction: "ease-in-out",
 };
 
+/** A short fade in, for content that comes in, as the desktop `fade-in`. */
+export const FADE_IN: CSSStyle<ViewStyle> = {
+  animationName: { from: { opacity: 0 } },
+  animationDuration: motion.fast,
+  animationTimingFunction: motion.easeOut,
+};
+
+/** A quick fade out, for a placeholder that leaves as its content comes in. */
+export const FADE_OUT: CSSStyle<ViewStyle> = {
+  animationName: { to: { opacity: 0 } },
+  animationDuration: 150,
+  animationTimingFunction: motion.easeOut,
+  animationFillMode: "forwards",
+};
+
 /** Fades in after a short delay, so a fast load shows no placeholder flash. */
 export const DELAYED_FADE_IN: CSSStyle<ViewStyle> = {
   animationName: { from: { opacity: 0 }, to: { opacity: 1 } },

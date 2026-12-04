@@ -25,7 +25,7 @@ import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimat
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
-import { type AppTheme, monoWeight, motion, sansWeight } from "@/theme/tokens";
+import { type AppTheme, FADE_IN, monoWeight, motion, sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { useValueAtMount } from "@/ui/use-value-at-mount";
 import { Text } from "@/ui/text";
@@ -205,13 +205,6 @@ const LINE_ENTER: CSSStyle<ViewStyle> = {
   animationTimingFunction: motion.easeOut,
 };
 
-/** The desktop `tool-line-swap-in`: a part of a call that changes its state fades in. */
-const SWAP_IN: CSSStyle<ViewStyle> = {
-  animationName: { from: { opacity: 0 } },
-  animationDuration: 180,
-  animationTimingFunction: motion.easeOut,
-};
-
 /**
  * A part that fades in when the value changes after the part mounted. A new value mounts the part
  * again, so a part that does not fade in is a plain view, which costs less to mount.
@@ -224,7 +217,7 @@ function SwapIn({
   const reducedMotion = useReducedMotion();
   const mountValue = useValueAtMount(value);
   return value !== mountValue && !reducedMotion ? (
-    <Animated.View key={value} style={[style, SWAP_IN]}>
+    <Animated.View key={value} style={[style, FADE_IN]}>
       {children}
     </Animated.View>
   ) : (
@@ -354,7 +347,7 @@ function CallErrorLine({ errorPreview }: { errorPreview: string | null }): React
   const mountHadError = useValueAtMount(errorPreview !== null);
   if (!errorPreview) return null;
   return (
-    <Animated.View style={[styles.errorLine, !mountHadError && !reducedMotion ? SWAP_IN : null]}>
+    <Animated.View style={[styles.errorLine, !mountHadError && !reducedMotion ? FADE_IN : null]}>
       <Text numberOfLines={1} style={[styles.errorPreview, { color: desktop.destructiveMuted }]}>
         {errorPreview}
       </Text>

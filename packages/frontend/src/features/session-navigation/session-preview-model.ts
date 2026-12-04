@@ -21,8 +21,10 @@ import {
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { compareAgentSessionRecency } from "@openducktor/frontend-core/lib/agent-session-options";
 import { buildWorkflowRail } from "@openducktor/frontend-core/tasks/presentation/workflow-rail";
-import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import {
+  readSessionEntryIdentity,
+  type SessionNavigationEntry,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import type {
   AgentApprovalRequest,
   AgentQuestionRequest,
@@ -59,9 +61,7 @@ export const buildSessionPreviewModel = (
       roleTargets: new Map(),
     };
   }
-  let identity: AgentSessionIdentity | null = null;
-  if (target.kind === "task_session") identity = target.identity;
-  else if (context.kind === "workspace") identity = workspaceSessionIdentity(context.session);
+  const identity = readSessionEntryIdentity(entry);
   const key = identity ? agentSessionIdentityKey(identity) : null;
   const live = key ? projection?.sessions.get(key)?.preview : undefined;
   const record =

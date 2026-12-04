@@ -47,7 +47,7 @@ import {
   type SessionTarget,
 } from "./session-target";
 import { SessionView } from "./session-view";
-import { TranscriptSkeleton } from "./transcript/transcript-skeleton";
+import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
 import { shallowEqual, useSessionSelector } from "./use-session-selector";
 import { useSessionPreparation } from "./use-session-preparation";
 
@@ -88,7 +88,7 @@ function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement 
     return (
       <Screen>
         <Stack.Screen options={{ title: SESSION_TITLE }} />
-        {isLoading ? <TranscriptSkeleton label="Loading workspaces" /> : null}
+        {isLoading ? <PendingTranscriptSkeleton label="Loading workspaces" /> : null}
         {!isLoading && error ? (
           <ErrorState title="Workspaces did not load" message={error} onRetry={refreshWorkspaces} />
         ) : null}
@@ -106,7 +106,7 @@ function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement 
     return (
       <Screen>
         <Stack.Screen options={{ title: SESSION_TITLE }} />
-        <TranscriptSkeleton label={`Opening ${workspace.workspaceName}`} />
+        <PendingTranscriptSkeleton label={`Opening ${workspace.workspaceName}`} />
       </Screen>
     );
   }
@@ -356,7 +356,7 @@ function SessionResolutionState({
           onRetry={resolution.canRetry ? onRetry : undefined}
         />
       ) : (
-        <TranscriptSkeleton
+        <PendingTranscriptSkeleton
           label={resolution.status === "loading" ? resolution.label : "Loading"}
         />
       )}

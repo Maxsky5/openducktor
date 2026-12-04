@@ -7,6 +7,33 @@
   --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* An element that comes in fades in, such as a new History commit or a transcript skeleton. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * A loading state, such as a skeleton, stays hidden for 400 ms, then fades in. A load that ends
+ * sooner shows no loading state, so it does not flash. It costs no script: the element renders at
+ * once and the browser runs the delay. With reduced motion, it waits too, then shows without a
+ * fade.
+ */
+@utility fade-in-late {
+  animation: fade-in 300ms var(--motion-ease-out) 400ms both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 1ms;
+  }
+}
+
+/* A placeholder that leaves fades out, such as a transcript skeleton behind the rows that replace it. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes trace-shimmer {
   from {
     background-position: 200% 0;

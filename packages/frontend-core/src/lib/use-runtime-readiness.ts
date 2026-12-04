@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import type { RuntimeKind } from "@openducktor/contracts";
 import {
   allRuntimeReadinessTarget,
   deriveRuntimeReadiness,
@@ -39,4 +41,23 @@ export function useRuntimeReadiness({
     isLoadingChecks: runtimeStatus.isRefreshing,
     refreshChecks: runtimeStatus.refresh,
   };
+}
+
+/** A function that tells whether a runtime is ready for agent sessions now. */
+export function useIsRuntimeReady(): (runtimeKind: RuntimeKind) => boolean {
+  const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
+    useRuntimeAvailabilityContext();
+  const runtimeStatus = useHostRuntimeStatusContext();
+  return useCallback(
+    (runtimeKind: RuntimeKind) =>
+      deriveRuntimeReadiness({
+        hasWorkspace: true,
+        runtimeDefinitions: allRuntimeDefinitions,
+        isLoadingRuntimeDefinitions,
+        runtimeDefinitionsError,
+        runtimeStatus,
+        runtimeTarget: { kind: "runtime", runtimeKind },
+      }).state === "ready",
+    [allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError, runtimeStatus],
+  );
 }

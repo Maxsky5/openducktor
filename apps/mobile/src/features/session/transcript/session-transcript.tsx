@@ -4,9 +4,11 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
+import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
+import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useDevicePreferences } from "@/app-shell/app-services";
 import { useSessionTarget } from "@/features/session/session-target";
@@ -16,7 +18,17 @@ import { createDisclosureStore, DisclosureStoreProvider } from "./rows/disclosur
 import { TranscriptList } from "./transcript-list";
 import { EmptyTranscript, TranscriptNotice, TranscriptStartupTrace } from "./transcript-notice";
 import { mobileTranscriptRows } from "./transcript-row-type";
+import { selectTranscriptBody, type TranscriptBody } from "./transcript-body";
 import { TranscriptSkeleton } from "./transcript-skeleton";
+import { useTranscriptSkeletonExit } from "@openducktor/frontend-core/sessions/transcript/use-transcript-skeleton-exit";
+import { useReducedMotion } from "react-native-reanimated";
+import { DELAYED_FADE_IN, FADE_OUT } from "@/theme/tokens";
+
+/** A skeleton shows in full after the delay and the fade of `DELAYED_FADE_IN`. */
+const SKELETON_SHOWN_MS =
+  Number(DELAYED_FADE_IN.animationDelay) + Number(DELAYED_FADE_IN.animationDuration);
+/** The fade out of a leaving skeleton, `FADE_OUT`, and one frame to spare. */
+const SKELETON_EXIT_MS = Number(FADE_OUT.animationDuration) + 20;
 
 export type SessionTranscriptProps = {
   /** The transcript to show, or null while it loads or after it failed. */
@@ -37,7 +49,8 @@ export type SessionTranscriptProps = {
 /**
  * The transcript of the open session. Only the open session builds rows. A new session opens
  * at the latest message, the list follows live content at the bottom, and it keeps its place
- * when the reader scrolls up.
+ * when the reader scrolls up. Rows that the transcript has show at once. Rows that it waits for
+ * come in with motion, after a skeleton when the wait is long.
  */
 export const SessionTranscript = memo(function SessionTranscript({
   transcriptSession,
@@ -51,43 +64,85 @@ export const SessionTranscript = memo(function SessionTranscript({
 }: SessionTranscriptProps): ReactElement {
   const { sessionKey } = useSessionTarget();
   const showReasoning = useDevicePreferences((state) => state.preferences.showReasoning);
-  const { transcriptState, hasRowsForActiveSession } = useAgentChatTranscriptModel({
-    session: transcriptSession,
-    showThinkingMessages: showReasoning,
-  });
+  const { transcriptState, hasRowsForActiveSession, isTranscriptModelMissing } =
+    useAgentChatTranscriptModel({
+      session: transcriptSession,
+      showThinkingMessages: showReasoning,
+    });
   const rows = useMemo(() => mobileTranscriptRows(transcriptState.rows), [transcriptState.rows]);
   // The reader's open and closed parts of this screen, which outlive the reused row views.
   const [disclosures] = useState(createDisclosureStore);
+  const { view, revealedAt } = useTranscriptLoadPhase({
+    loadKey: sessionKey,
+    wait: readTranscriptWait({
+      notice,
+      hasRows: hasRowsForActiveSession,
+      rowsBuilding: isTranscriptModelMissing,
+      transcriptLoading: isLoading,
+    }),
+  });
+  const body = selectTranscriptBody({
+    view,
+    session: transcriptSession,
+    notice,
+    rowCount: rows.length,
+  });
+  const exitingSkeletonLabel = useTranscriptSkeletonExit({
+    skeletonLabel: body.kind === "skeleton" ? body.label : null,
+    rowsShow: body.kind === "list",
+    shownMs: SKELETON_SHOWN_MS,
+    exitMs: SKELETON_EXIT_MS,
+    reducedMotion: useReducedMotion(),
+  });
   return (
     <DisclosureStoreProvider value={disclosures}>
-      {transcriptSession === null ? (
-        <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
-          <TranscriptStatus notice={notice} isLoading={isLoading} />
-        </EmptyOrLoadingWithStartup>
-      ) : !hasRowsForActiveSession ? (
-        <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
-          <TranscriptSkeleton label="Loading session" />
-        </EmptyOrLoadingWithStartup>
-      ) : rows.length === 0 ? (
-        <EmptyTranscriptScroll notice={notice} startupAttemptId={startupAttemptId} />
-      ) : (
-        <TranscriptList
-          // A new session mounts a new list, so it opens at its latest message.
-          key={sessionKey}
-          rows={rows}
-          activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-          messagesVersion={transcriptSession.messages.version}
-          notice={notice}
-          startupAttemptId={startupAttemptId}
-          presentToolCall={runtimePresentation.presentToolCall}
-          subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
-          onOpenSubagent={onOpenSubagent}
-          latestSignal={latestSignal}
-        />
-      )}
+      <View style={styles.fill}>
+        {/* Before the rows, so the rows that come in draw above the skeleton that leaves. */}
+        {exitingSkeletonLabel === null ? null : (
+          <TranscriptSkeleton label={exitingSkeletonLabel} exits />
+        )}
+        {body.kind === "list" ? (
+          <TranscriptList
+            // A new session mounts a new list, so it opens at its latest message.
+            key={sessionKey}
+            rows={rows}
+            activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
+            messagesVersion={body.session.messages.version}
+            notice={notice}
+            startupAttemptId={startupAttemptId}
+            presentToolCall={runtimePresentation.presentToolCall}
+            subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
+            onOpenSubagent={onOpenSubagent}
+            latestSignal={latestSignal}
+            revealedAt={revealedAt}
+          />
+        ) : body.kind === "emptySession" ? (
+          <EmptyTranscriptScroll notice={notice} startupAttemptId={startupAttemptId} />
+        ) : (
+          <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
+            <TranscriptWithoutRows body={body} />
+          </EmptyOrLoadingWithStartup>
+        )}
+      </View>
     </DisclosureStoreProvider>
   );
 });
+
+/** The transcript while it has no rows to show: its wait, its notice, or its empty note. */
+function TranscriptWithoutRows({
+  body,
+}: {
+  body: Exclude<TranscriptBody<unknown>, { kind: "list" } | { kind: "emptySession" }>;
+}): ReactElement {
+  switch (body.kind) {
+    case "skeleton":
+      return <TranscriptSkeleton label={body.label} />;
+    case "notice":
+      return <TranscriptNotice notice={body.notice} />;
+    case "emptyNote":
+      return <EmptyTranscript />;
+  }
+}
 
 function TranscriptEmptyScroll({
   startupAttemptId,
@@ -136,27 +191,6 @@ function EmptyOrLoadingWithStartup({
   return (
     <TranscriptEmptyScroll startupAttemptId={startupAttemptId}>{children}</TranscriptEmptyScroll>
   );
-}
-
-/** The notices that load the transcript itself. They show its skeleton. */
-const TRANSCRIPT_LOAD_NOTICES: ReadonlySet<AgentChatTranscriptNotice["kind"]> = new Set([
-  "runtime_waiting",
-  "session_loading",
-]);
-
-/** The state of a transcript that has no rows to show yet. */
-function TranscriptStatus({
-  notice,
-  isLoading,
-}: {
-  notice: AgentChatTranscriptNotice | null;
-  isLoading: boolean;
-}): ReactElement {
-  if (notice && TRANSCRIPT_LOAD_NOTICES.has(notice.kind))
-    return <TranscriptSkeleton label={notice.title} />;
-  if (notice) return <TranscriptNotice notice={notice} />;
-  if (isLoading) return <TranscriptSkeleton label="Loading session" />;
-  return <EmptyTranscript />;
 }
 
 const styles = StyleSheet.create({

@@ -1,6 +1,17 @@
 import type { SessionHistoryFailure } from "@openducktor/contracts";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { hasLoadedSessionHistory } from "../transcript/session-transcript-content";
+import { isFreshCodexSessionAwaitingKickoff } from "../support/fresh-codex-session";
+
+/**
+ * Whether a history read of the session can run without the user: its history was not read or is
+ * stale, no read failed, and it is not a fresh Codex session that waits for its kickoff. A failed
+ * read waits for the user, who opens the session or selects Retry.
+ */
+export const needsSessionHistoryRead = (session: AgentSessionState): boolean =>
+  (session.historyLoadState === "not_requested" || session.historyLoadState === "stale") &&
+  session.historyLoadFailure == null &&
+  !isFreshCodexSessionAwaitingKickoff(session);
 
 export const claimSessionHistoryLoad = (session: AgentSessionState): AgentSessionState | null => {
   if (

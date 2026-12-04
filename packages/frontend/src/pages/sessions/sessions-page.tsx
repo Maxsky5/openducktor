@@ -89,7 +89,10 @@ export function SessionsPage(): ReactElement {
 function SessionsStatus({ children }: { children: string }): ReactElement {
   return (
     <div className="flex h-full min-h-0 items-center justify-center bg-card p-6">
-      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <p
+        className="fade-in-late flex items-center gap-2 text-sm text-muted-foreground"
+        role="status"
+      >
         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
         {children}
       </p>

@@ -7,7 +7,11 @@ import type { AgentChatEmptyStateModel } from "../send/agent-chat.types";
 import { errorMessageFromUnknown } from "./runtime-transcript-error";
 
 type RuntimeTranscriptSurfaceState = {
-  loadError: string | null;
+  /**
+   * An error that the transcript notice does not show, such as a settings read failure. A failed
+   * history read shows only in the notice, with its Retry.
+   */
+  auxiliaryError: string | null;
   emptyState: AgentChatEmptyStateModel | null;
 };
 
@@ -16,21 +20,15 @@ type RuntimeTranscriptSurfaceStateInput = {
   chatSettingsError: unknown;
 };
 
-const deriveLoadError = ({
-  transcriptState,
+const deriveSettingsError = ({
   chatSettingsError,
-}: Pick<RuntimeTranscriptSurfaceStateInput, "transcriptState" | "chatSettingsError">):
-  | string
-  | null => {
-  if (chatSettingsError) {
-    return `Failed to load session settings: ${errorMessageFromUnknown(
-      chatSettingsError,
-      "Settings read failed.",
-    )}`;
-  }
-
-  return transcriptState.kind === "failed" ? transcriptState.message : null;
-};
+}: Pick<RuntimeTranscriptSurfaceStateInput, "chatSettingsError">): string | null =>
+  chatSettingsError
+    ? `Failed to load session settings: ${errorMessageFromUnknown(
+        chatSettingsError,
+        "Settings read failed.",
+      )}`
+    : null;
 
 const toUnavailableConversationEmptyState = ({
   transcriptState,
@@ -60,10 +58,9 @@ export const deriveRuntimeTranscriptSurfaceState = ({
   transcriptState,
   chatSettingsError,
 }: RuntimeTranscriptSurfaceStateInput): RuntimeTranscriptSurfaceState => {
-  const loadError = deriveLoadError({
-    transcriptState,
-    chatSettingsError,
-  });
+  const settingsError = deriveSettingsError({ chatSettingsError });
+  const loadError =
+    settingsError ?? (transcriptState.kind === "failed" ? transcriptState.message : null);
   const isTranscriptLoading = isAgentSessionTranscriptLoading(transcriptState);
   const isTranscriptVisible = isAgentSessionTranscriptVisible(transcriptState);
   const emptyState =
@@ -75,7 +72,7 @@ export const deriveRuntimeTranscriptSurfaceState = ({
       : null;
 
   return {
-    loadError,
+    auxiliaryError: settingsError,
     emptyState,
   };
 };

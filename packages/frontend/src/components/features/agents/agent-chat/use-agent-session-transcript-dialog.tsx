@@ -26,10 +26,6 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
   const activeWorkspace = useActiveWorkspace();
   const workspaceRepoPath = activeWorkspace?.repoPath ?? null;
   const [request, setRequest] = useState<OpenAgentSessionTranscriptRequest | null>(null);
-  const [contentRequest, setContentRequest] = useState<OpenAgentSessionTranscriptRequest | null>(
-    null,
-  );
-  const contentFrameRef = useRef<number | null>(null);
   const fileSaveHandlerRef = useRef<((repoPath: string, taskId: string) => void) | null>(null);
   const registerFileSaveHandler = useCallback<
     AgentSessionTranscriptDialogContextValue["registerFileSaveHandler"]
@@ -44,44 +40,20 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
   }, []);
   const open = request !== null;
 
-  const cancelContentFrame = useCallback(() => {
-    if (contentFrameRef.current === null) {
-      return;
-    }
-
-    globalThis.cancelAnimationFrame(contentFrameRef.current);
-    contentFrameRef.current = null;
-  }, []);
-
+  // The transcript mounts with the dialog, so a transcript that has its rows shows them at once.
   const openSessionTranscript = useCallback(
     (nextRequest: OpenAgentSessionTranscriptRequest) => {
-      requestContextTransition(() => {
-        cancelContentFrame();
-        setContentRequest(null);
-        setRequest(nextRequest);
-
-        contentFrameRef.current = globalThis.requestAnimationFrame(() => {
-          contentFrameRef.current = globalThis.requestAnimationFrame(() => {
-            contentFrameRef.current = null;
-            setContentRequest(nextRequest);
-          });
-        });
-      });
+      requestContextTransition(() => setRequest(nextRequest));
     },
-    [cancelContentFrame, requestContextTransition],
+    [requestContextTransition],
   );
 
-  const reset = useCallback(() => {
-    cancelContentFrame();
-    setContentRequest(null);
-    setRequest(null);
-  }, [cancelContentFrame]);
+  const reset = useCallback(() => setRequest(null), []);
 
   const closeSessionTranscript = useCallback(() => {
     requestContextTransition(reset);
   }, [reset, requestContextTransition]);
 
-  useEffect(() => cancelContentFrame, [cancelContentFrame]);
   const previousRepoRef = useRef(workspaceRepoPath);
   useEffect(() => {
     if (previousRepoRef.current === workspaceRepoPath) return;
@@ -105,7 +77,7 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
         preview={preview}
         onFileSaved={onFileSaved}
         workspaceRepoPath={workspaceRepoPath}
-        target={contentRequest?.target ?? null}
+        target={request?.target ?? null}
         open={open}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
