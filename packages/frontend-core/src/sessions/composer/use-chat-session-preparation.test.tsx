@@ -209,6 +209,11 @@ test("a new visit keeps the failure of the session on screen until its retry set
     expect(view.result.current.ready).toBe(false);
     await act(async () => retry.resolve());
     expect(view.result.current).toEqual({ ready: true, error: null });
+
+    // The retry cleared the failure, so the next visit does not bring it back.
+    errors.length = 0;
+    view.rerender({ targetKey: "A:3" });
+    expect(errors).toEqual(errors.map(() => null));
   } finally {
     view.unmount();
   }

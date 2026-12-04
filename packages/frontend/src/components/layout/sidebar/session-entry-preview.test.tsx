@@ -227,6 +227,14 @@ describe("Sidebar session previews", () => {
       expect(preload).toHaveBeenCalledTimes(1);
       act(() => jest.advanceTimersByTime(40));
       expect(preload).toHaveBeenCalledTimes(2);
+
+      // Focus that moves on before the delay ends starts no read.
+      fireEvent.blur(row);
+      fireEvent.focus(row);
+      act(() => jest.advanceTimersByTime(40));
+      fireEvent.blur(row, { relatedTarget: document.body });
+      act(() => jest.advanceTimersByTime(80));
+      expect(preload).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }

@@ -186,8 +186,10 @@ export function SessionEntryPreview({
             if (
               !(event.relatedTarget instanceof Node) ||
               !content.current?.contains(event.relatedTarget)
-            )
+            ) {
+              clearPreload();
               scheduleClose();
+            }
           }}
           onKeyDown={(event) => {
             if (menuOpen) return;

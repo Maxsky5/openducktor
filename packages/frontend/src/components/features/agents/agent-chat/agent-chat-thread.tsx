@@ -27,11 +27,8 @@ import { useAgentChatSettings } from "./agent-chat-settings-context";
 import { AgentChatTurnGroup } from "./agent-chat-turn-group";
 import {
   AgentChatTranscriptSkeleton,
-  TRANSCRIPT_SKELETON_EXIT_MS,
-  TRANSCRIPT_SKELETON_SHOWN_MS,
+  LeavingAgentChatTranscriptSkeleton,
 } from "./agent-chat-transcript-skeleton";
-import { useTranscriptSkeletonExit } from "@openducktor/frontend-core/sessions/transcript/use-transcript-skeleton-exit";
-import { prefersReducedMotion } from "@/components/ui/motion";
 import { AgentChatToolDetailsBeside } from "./agent-chat-tool-details-panel";
 import {
   createToolDetailsStore,
@@ -438,20 +435,11 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
   // The frame holds the scroll container and the minimap rail, which stays outside the container.
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const minimapRailMaxHeight = useMinimapRailHeight(frame, userMessageAnchors.length);
-  const exitingSkeletonLabel = useTranscriptSkeletonExit({
-    skeletonLabel: view.kind === "skeleton" ? view.label : null,
-    rowsShow: view.kind === "content" && view.notice?.severity !== "error",
-    shownMs: TRANSCRIPT_SKELETON_SHOWN_MS,
-    exitMs: TRANSCRIPT_SKELETON_EXIT_MS,
-    reducedMotion: prefersReducedMotion(),
-  });
 
   return (
     <div ref={setFrame} className="relative flex min-h-0 flex-1 flex-col">
       {/* Before the rows, so the rows that come in paint above the skeleton that leaves. */}
-      {exitingSkeletonLabel === null ? null : (
-        <AgentChatTranscriptSkeleton label={exitingSkeletonLabel} exits />
-      )}
+      <LeavingAgentChatTranscriptSkeleton view={view} />
       <div
         ref={messagesContainerRef}
         className="agent-chat-scroll-region hide-scrollbar relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-4"

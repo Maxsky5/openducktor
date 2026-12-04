@@ -1,10 +1,13 @@
 import { memo, type ReactElement } from "react";
+import { useTranscriptSkeletonExit } from "@openducktor/frontend-core/sessions/transcript/use-transcript-skeleton-exit";
+import { prefersReducedMotion } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
+import type { AgentChatTranscriptView } from "./use-agent-chat-rendered-transcript";
 
 /** A skeleton shows in full after the delay and the fade of `fade-in-late`. */
-export const TRANSCRIPT_SKELETON_SHOWN_MS = 700;
+const TRANSCRIPT_SKELETON_SHOWN_MS = 700;
 /** The fade out of a leaving skeleton, `fade-out` for 220 ms, and one frame to spare. */
-export const TRANSCRIPT_SKELETON_EXIT_MS = 240;
+const TRANSCRIPT_SKELETON_EXIT_MS = 240;
 
 /**
  * The widths of the placeholder turns, from the oldest to the latest: a user message, tool rows,
@@ -72,3 +75,22 @@ export const AgentChatTranscriptSkeleton = memo(function AgentChatTranscriptSkel
     </div>
   );
 });
+
+/**
+ * The skeleton that leaves behind the rows that replace it, while it fades out, or nothing
+ * (`useTranscriptSkeletonExit`). It goes before the rows, so the rows paint above it.
+ */
+export function LeavingAgentChatTranscriptSkeleton({
+  view,
+}: {
+  view: AgentChatTranscriptView;
+}): ReactElement | null {
+  const label = useTranscriptSkeletonExit({
+    skeletonLabel: view.kind === "skeleton" ? view.label : null,
+    rowsShow: view.kind === "content" && view.notice?.severity !== "error",
+    shownMs: TRANSCRIPT_SKELETON_SHOWN_MS,
+    exitMs: TRANSCRIPT_SKELETON_EXIT_MS,
+    reducedMotion: prefersReducedMotion(),
+  });
+  return label === null ? null : <AgentChatTranscriptSkeleton label={label} exits />;
+}

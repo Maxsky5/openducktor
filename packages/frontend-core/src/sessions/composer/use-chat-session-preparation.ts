@@ -65,7 +65,7 @@ export function useChatSessionPreparation({
   if (changed) {
     const retriedError =
       storedAttempt.enabled && enabled && storedAttempt.identity === identity
-        ? (storedAttempt.result?.error ?? storedAttempt.retriedError)
+        ? readLastError(storedAttempt)
         : null;
     attempt = createAttempt({ key: targetKey, enabled, prepare, identity, retriedError });
     setAttempt(attempt);
@@ -114,6 +114,10 @@ export function useChatSessionPreparation({
     [attempt, enabled, presence, prepared],
   );
 }
+
+/** The failure of an attempt that settled, or else the failure that it retries. */
+const readLastError = (attempt: Attempt): string | null =>
+  attempt.result ? attempt.result.error : attempt.retriedError;
 
 const createAttempt = (
   fields: Pick<Attempt, "key" | "enabled" | "prepare" | "identity" | "retriedError">,
