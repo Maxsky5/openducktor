@@ -1,10 +1,11 @@
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { useRouter } from "expo-router";
-import { memo, type ReactElement } from "react";
-import { View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { memo, type ReactElement, useCallback, useMemo, useRef } from "react";
+import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { AndroidTapButton } from "@/ui/android-tap-button";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -18,24 +19,18 @@ function WorkRow({
   value,
   first,
   onPress,
+  androidDirectTap = false,
 }: {
   title: string;
   icon: IconName;
   value?: string | null | undefined;
   first: boolean;
   onPress: () => void;
+  androidDirectTap?: boolean;
 }): ReactElement {
   const theme = useAppTheme();
-  return (
-    <Touchable
-      feedback="highlight"
-      onPress={onPress}
-      radius={theme.radius.sm}
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${title}, ${value}` : title}
-      accessibilityHint={`Opens the ${title} view of the task.`}
-      style={styles.row}
-    >
+  const contents = (
+    <>
       {first ? null : <View style={styles.separator} />}
       <View style={styles.tile}>
         <Icon name={icon} size={16} colorValue={theme.desktop.foreground} />
@@ -49,6 +44,22 @@ function WorkRow({
         </Text>
       ) : null}
       <Icon name="chevron-right" size={15} colorValue={theme.desktop.mutedForeground} />
+    </>
+  );
+  const control = {
+    onPress,
+    accessibilityRole: "button",
+    accessibilityLabel: value ? `${title}, ${value}` : title,
+    accessibilityHint: `Opens the ${title} view of the task.`,
+    style: styles.row,
+  } as const;
+  return Platform.OS === "android" && androidDirectTap ? (
+    <AndroidTapButton {...control} feedback="opacity">
+      {contents}
+    </AndroidTapButton>
+  ) : (
+    <Touchable {...control} feedback="highlight" radius={theme.radius.sm}>
+      {contents}
     </Touchable>
   );
 }
@@ -62,14 +73,33 @@ export const TaskWorkLinks = memo(function TaskWorkLinks({
   task,
   collapsed,
   onToggle,
+  prepareWorktreeCheckout,
 }: {
   workspaceId: string;
   task: TaskCard;
   collapsed: boolean;
   onToggle: () => void;
+  prepareWorktreeCheckout: () => void;
 }): ReactElement {
   const router = useRouter();
-  const owner = { workspaceId, taskId: task.id };
+  const taskId = task.id;
+  const owner = useMemo(() => ({ workspaceId, taskId }), [workspaceId, taskId]);
+  const pendingChangesPreload = useRef<typeof owner | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android" || collapsed || pendingChangesPreload.current !== owner) return;
+      const handle = requestIdleCallback(() => {
+        pendingChangesPreload.current = null;
+        router.prefetch(routes.changes(owner));
+      });
+      return () => cancelIdleCallback(handle);
+    }, [collapsed, owner, router]),
+  );
+  const openWorktreeView = (view: "changes" | "files") => {
+    if (Platform.OS === "android" && view === "changes") pendingChangesPreload.current = owner;
+    prepareWorktreeCheckout();
+    router.push(routes[view](owner));
+  };
   return (
     <DetailsCard title="Work" icon="wrench" collapsed={collapsed} onToggle={onToggle}>
       <View style={styles.list}>
@@ -77,13 +107,15 @@ export const TaskWorkLinks = memo(function TaskWorkLinks({
           first
           title="Changes"
           icon="file-diff"
-          onPress={() => router.push(routes.changes(owner))}
+          onPress={() => openWorktreeView("changes")}
+          androidDirectTap
         />
         <WorkRow
           first={false}
           title="Files"
           icon="folder-tree"
-          onPress={() => router.push(routes.files(owner))}
+          onPress={() => openWorktreeView("files")}
+          androidDirectTap
         />
         <WorkRow
           first={false}

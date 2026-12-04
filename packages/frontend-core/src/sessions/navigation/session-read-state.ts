@@ -77,10 +77,10 @@ export const useSetSessionUnreadKey = (): ((key: string, unread: boolean) => voi
 };
 
 /** Watch task metadata even when the sidebar has no row for the task. */
-export const useWatchSessionBlockers = (model: SessionNavigationModel): void => {
+export const useWatchSessionBlockers = ({ taskBlocks }: SessionNavigationModel): void => {
   const store = useRequiredContext(SessionReadStateContext, "useWatchSessionBlockers");
   useEffect(() => {
-    for (const snapshot of model.taskBlocks) {
+    for (const snapshot of taskBlocks) {
       store.observeTaskBlocks(
         snapshot.workspaceId,
         snapshot.tasks.map(({ taskId, blocked, target }) => ({
@@ -90,5 +90,5 @@ export const useWatchSessionBlockers = (model: SessionNavigationModel): void => 
         })),
       );
     }
-  }, [model, store]);
+  }, [store, taskBlocks]);
 };

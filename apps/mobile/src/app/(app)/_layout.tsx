@@ -103,7 +103,7 @@ export default function AppLayout(): ReactElement {
     Platform.OS === "ios" && reducedMotion ? undefined : detailScreenAnimations;
   const taskScreenOptions =
     Platform.OS === "ios" && detailScreenOptions
-      ? { ...detailScreenOptions, animationDuration: 90 }
+      ? { ...detailScreenOptions, animationDuration: 60, animationMatchesGesture: true }
       : detailScreenOptions;
   const sessionScreenOptions =
     Platform.OS === "ios" && detailScreenOptions

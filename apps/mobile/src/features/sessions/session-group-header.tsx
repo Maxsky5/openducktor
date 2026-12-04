@@ -7,7 +7,7 @@ import { CollapseChevron } from "@/ui/collapse-chevron";
 import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
-import { Touchable } from "@/ui/touchable";
+import { SessionListPress } from "./session-list-press";
 import type { DesktopColorName } from "./session-list-model";
 
 /** The desktop group icons and colors (`SESSION_GROUP_ICON_CLASSES`, `SESSION_GROUP_COUNT_CLASSES`). */
@@ -61,8 +61,8 @@ export const SessionGroupHeader = memo(function SessionGroupHeader({
   const group = GROUP_STYLE[groupId];
   return (
     <View style={styles.cell}>
-      <Touchable
-        feedback="highlight"
+      <SessionListPress
+        highlight={{ background: theme.colors.chipFill, pressed: theme.colors.fillStrong }}
         radius={theme.radius.md}
         onPress={() => {
           haptics.selection();
@@ -81,7 +81,7 @@ export const SessionGroupHeader = memo(function SessionGroupHeader({
           </Text>
         </View>
         <CollapseChevron collapsed={collapsed} colorValue={theme.desktop.sidebarMutedForeground} />
-      </Touchable>
+      </SessionListPress>
     </View>
   );
 });
@@ -101,7 +101,7 @@ export function SessionGroupHeaderPlaceholder({
   const group = GROUP_STYLE[groupId];
   return (
     <View style={styles.cell}>
-      <View style={styles.bar}>
+      <View style={[styles.bar, styles.barFill]}>
         <Icon name={group.icon} size={16} colorValue={theme.desktop[group.iconColor]} />
         <Text style={styles.label}>{label}</Text>
         <View style={[styles.count, styles.countPlaceholder]} />
@@ -125,6 +125,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.md,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
+  },
+  barFill: {
     backgroundColor: theme.colors.chipFill,
   },
   label: {

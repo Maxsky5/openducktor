@@ -1,5 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
-import { expect, jest, mock, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type IssueItemsListInput,
@@ -50,7 +50,7 @@ function cacheProvider(connection: ClientConnection) {
 }
 
 for (const cachedProvider of [false, true]) {
-  test(`prepares the provider and first issue list together, cached provider=${cachedProvider}`, async () => {
+  test(`shows the first issue page as soon as it loads, cached provider=${cachedProvider}`, async () => {
     const providerRead = Promise.withResolvers<RepositoryGitProviderContext>();
     const listRead = Promise.withResolvers<IssueItemsListResult>();
     const list = mock(() => listRead.promise);
@@ -63,7 +63,6 @@ for (const cachedProvider of [false, true]) {
     if (cachedProvider) {
       cacheProvider(connection);
     }
-    const startedAt = Date.now();
     const view = renderReads(connection);
     try {
       expect(view.result.current.loading).toBe(true);
@@ -76,9 +75,6 @@ for (const cachedProvider of [false, true]) {
       await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
       await act(async () => listRead.resolve(page));
       await waitFor(() => expect(view.result.current.query.data).toEqual(page));
-      act(() => jest.advanceTimersByTime(startedAt + 499 - Date.now()));
-      expect(view.result.current.loading).toBe(true);
-      act(() => jest.advanceTimersByTime(1));
       expect(view.result.current.loading).toBe(false);
     } finally {
       view.unmount();
@@ -117,8 +113,7 @@ test("a provider read failure stays actionable and retry prepares the first list
     expect(view.result.current.loading).toBe(true);
     await act(async () => listRead.resolve(page));
     await waitFor(() => expect(view.result.current.query.data).toEqual(page));
-    expect(view.result.current.loading).toBe(true);
-    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    expect(view.result.current.loading).toBe(false);
   } finally {
     view.unmount();
     connection.queryClient.clear();

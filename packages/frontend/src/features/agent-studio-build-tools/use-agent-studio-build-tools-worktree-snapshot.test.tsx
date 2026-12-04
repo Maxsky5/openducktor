@@ -846,7 +846,12 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       });
       expect(harness.getLatest().openInTarget.path).toBe("/repo/.worktrees/task-24");
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith("/repo", "/repo/.worktrees/task-24", undefined);
+      expect(readLocalChanges).toHaveBeenCalledWith(
+        "/repo",
+        "/repo/.worktrees/task-24",
+        undefined,
+        expect.any(AbortSignal),
+      );
     } finally {
       await harness.unmount();
     }
@@ -887,7 +892,12 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         disabledReason: null,
       });
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith("/repo", "/repo/.worktrees/task-24", undefined);
+      expect(readLocalChanges).toHaveBeenCalledWith(
+        "/repo",
+        "/repo/.worktrees/task-24",
+        undefined,
+        expect.any(AbortSignal),
+      );
     } finally {
       await harness.unmount();
     }
@@ -1076,7 +1086,12 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         shouldBlockDiffLoading: false,
       });
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith("/repo", "/repo/.worktrees/task-25", undefined);
+      expect(readLocalChanges).toHaveBeenCalledWith(
+        "/repo",
+        "/repo/.worktrees/task-25",
+        undefined,
+        expect.any(AbortSignal),
+      );
 
       didResolveTaskWorktreeFetch = true;
       taskWorktreeFetch.resolve({ workingDirectory: "/repo/.worktrees/task-25" });
@@ -1168,6 +1183,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
           "/repo",
           "/repo/.worktrees/task-24",
           undefined,
+          expect.any(AbortSignal),
         );
       } finally {
         await harness.unmount();

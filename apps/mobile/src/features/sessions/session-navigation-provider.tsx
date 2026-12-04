@@ -7,6 +7,7 @@ import {
   type SessionNavigationModelResult,
   useSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-model";
+import { useNavigation } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -17,7 +18,7 @@ import {
 } from "react";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { usePublishNeedsYouCount } from "./needs-you-count";
-import { sessionsNeedsYouCount } from "./session-list-model";
+import { isSessionNavigationLoading, sessionsNeedsYouCount } from "./session-list-model";
 
 /** The desktop session list scope: the selected workspace, or every open workspace. */
 export type SessionScope = "current" | "all";
@@ -43,22 +44,27 @@ const SessionGroupingContext = createContext<SessionGrouping | null>(null);
  * the always-visible desktop sidebar does.
  */
 export function SessionNavigationProvider({ children }: PropsWithChildren): ReactElement {
+  const { isFocused } = useNavigation();
   const { workspaces, isLoading: workspacesLoading } = useMobileWorkspaces();
   const grouping = useSessionGrouping();
   // The grouping switch shows a change at once. The model that it groups builds again with the
   // list, at background priority.
   const listGrouping = useDeferredValue(grouping.grouping);
-  const { model, retrySource, refresh } = useSessionNavigationModel(workspaces, listGrouping);
+  const { model, retrySource, refresh } = useSessionNavigationModel(workspaces, listGrouping, {
+    deferTaskSessionResults: true,
+    prioritizeTaskSessionReads: isFocused,
+  });
   useWatchSessionBlockers(model);
   const workspaceCount = workspaces.length;
   const value = useMemo(
     () => ({ model, retrySource, refresh, workspacesLoading, workspaceCount }),
     [model, refresh, retrySource, workspaceCount, workspacesLoading],
   );
-  // A live change renders the list and the badge at background priority. React splits the list
-  // render around touches and frames, so the screen in front stays smooth and the list stays
-  // current under it, also during a swipe back.
-  const shown = useDeferredValue(value);
+  // Show the first usable model as soon as its reads finish. Defer live changes so list and badge
+  // updates give way to touches and frames, including during a swipe back.
+  const deferred = useDeferredValue(value);
+  const shown =
+    deferred.workspacesLoading || isSessionNavigationLoading(deferred.model) ? value : deferred;
   usePublishNeedsYouCount(sessionsNeedsYouCount(shown.model));
   return (
     <SessionGroupingContext value={grouping}>

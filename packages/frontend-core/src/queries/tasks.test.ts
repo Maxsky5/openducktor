@@ -1,4 +1,5 @@
 import { isCancelledError } from "@tanstack/react-query";
+import { createHostClient } from "@openducktor/host-client";
 import { builtinWorkspaceWorkflowFixture } from "../test-support/workflow-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { createWireTaskCardFixture } from "../test-support/shared-test-fixtures";
@@ -23,7 +24,7 @@ describe("tasks query options", () => {
     async ({ options, command }) => {
       const task = createWireTaskCardFixture({ id: "task-1", title: "Task" });
       const rows = Promise.withResolvers<(typeof task)[]>();
-      const read = mock(() => rows.promise);
+      const read = mock((_requestedScope: typeof scope) => rows.promise);
       const board = mock(async () => builtinWorkspaceWorkflowFixture);
       const connection = createTestClientConnection({
         client: { [command]: read, workspaceWorkflowGet: board },
@@ -33,7 +34,7 @@ describe("tasks query options", () => {
         expect(board).toHaveBeenCalledTimes(1);
         rows.resolve([task]);
         const result = await pending;
-        expect(read).toHaveBeenCalledWith(scope);
+        expect(read.mock.calls.map(([requestedScope]) => requestedScope)).toEqual([scope]);
         expect(result.tasks).toHaveLength(1);
         expect(result.tasks[0]).toMatchObject({ id: task.id, workflow: task.workflow });
         expect(result.tasks[0]?.taskWorkflow.reference).toEqual(task.workflow);
@@ -101,9 +102,15 @@ describe("tasks query options", () => {
     }
   });
 
-  test("does not cache a task read that completes after cancellation", async () => {
+  test("aborts a cancelled board request and discards a late reply", async () => {
     const rows = Promise.withResolvers<ReturnType<typeof createWireTaskCardFixture>[]>();
-    const connection = createTestClientConnection({ client: { tasksList: () => rows.promise } });
+    const onAbort = mock(() => {});
+    const host = createHostClient(async (command, _args, schema, options) => {
+      expect(command).toBe("tasks_list");
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
+      return schema.parse(await rows.promise);
+    });
+    const connection = createTestClientConnection({ client: { tasksList: host.tasksList } });
     const queryClient = connection.queryClient;
     try {
       const pending = queryClient
@@ -112,6 +119,7 @@ describe("tasks query options", () => {
       await queryClient.cancelQueries({ queryKey: taskQueryKeys.repoData(scope) });
       rows.resolve([createWireTaskCardFixture()]);
       expect(isCancelledError(await pending)).toBe(true);
+      expect(onAbort).toHaveBeenCalledTimes(1);
       expect(queryClient.getQueryData(taskQueryKeys.repoData(scope))).toBeUndefined();
     } finally {
       rows.resolve([]);

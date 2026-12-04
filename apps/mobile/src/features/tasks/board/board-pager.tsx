@@ -25,6 +25,7 @@ import Animated, {
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { haptics } from "@/ui/haptics";
+import { SkeletonFrame } from "@/ui/placeholders";
 import {
   BoardColumnList,
   type BoardColumnListProps,
@@ -54,6 +55,7 @@ export function BoardPager({
   selectedId,
   onSelect,
   toolbar,
+  loading = false,
   ...listProps
 }: BoardPagerProps): ReactElement {
   const theme = useAppTheme();
@@ -70,7 +72,7 @@ export function BoardPager({
   const pageWidth = useSharedValue(windowWidth);
   // The page that the pager shows, so a swipe does not scroll the pager again.
   const shownIndex = useRef(selectedIndex);
-  const mountedLanes = useMountedLanes(columns, selectedIndex);
+  const mountedLanes = useMountedLanes(columns, selectedIndex, !loading);
   const washes = useMemo(
     () => columns.map((column) => laneColors(theme, column.tone).wash),
     [columns, theme],
@@ -79,8 +81,8 @@ export function BoardPager({
   useEffect(() => {
     if (width === 0 || shownIndex.current === selectedIndex) return;
     shownIndex.current = selectedIndex;
-    pager.current?.scrollTo({ x: selectedIndex * width, animated: true });
-  }, [pager, selectedIndex, width]);
+    pager.current?.scrollTo({ x: selectedIndex * width, animated: !loading });
+  }, [loading, pager, selectedIndex, width]);
 
   const onScroll = useAnimatedScrollHandler((event) => {
     scrollX.set(event.contentOffset.x);
@@ -125,6 +127,7 @@ export function BoardPager({
     <View style={styles.root}>
       <BoardLaneSwitcher
         columns={columns}
+        loading={loading}
         selectedIndex={selectedIndex}
         scrollX={scrollX}
         pageWidth={pageWidth}
@@ -140,11 +143,17 @@ export function BoardPager({
           scrollX.set(selectedIndex * next);
         }}
       >
-        {width > 0 ? (
+        {loading && columns.length === 0 ? (
+          <SkeletonFrame label="Loading tasks">
+            <BoardColumnPlaceholder />
+          </SkeletonFrame>
+        ) : null}
+        {width > 0 && columns.length > 0 ? (
           <Animated.ScrollView
             ref={pager}
             horizontal
             pagingEnabled
+            scrollEnabled={!loading}
             showsHorizontalScrollIndicator={false}
             contentOffset={{ x: selectedIndex * width, y: 0 }}
             onScroll={onScroll}
@@ -160,10 +169,11 @@ export function BoardPager({
                   <BoardColumnList
                     column={column}
                     active={index === selectedIndex}
+                    loading={loading}
                     {...listProps}
                   />
                 ) : (
-                  <BoardColumnPlaceholder />
+                  <BoardColumnPlaceholder oneRow={Math.abs(index - selectedIndex) > 1} />
                 )}
               </View>
             ))}

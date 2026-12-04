@@ -23,13 +23,13 @@ export type BoardColumn = {
 };
 
 type BuildBoardColumnsInput = {
-  /** The columns of the tasks that the search and filters keep, in desktop order. */
+  /** All board tasks, in their display order within each column. */
   columns: readonly KanbanColumn[];
+  /** The tasks to keep when the search or a filter is active. */
+  matchingTasks?: readonly TaskCard[] | undefined;
   emptyColumnDisplay: KanbanEmptyColumnDisplay;
   /** How many days the host keeps Done tasks on the board. Zero hides them. */
   doneVisibleDays: number;
-  /** True when the search or a filter hides tasks. */
-  filterActive: boolean;
   creationStateId?: string | null;
 };
 
@@ -45,10 +45,10 @@ const emptyMessage = (
   column: KanbanColumn,
   {
     doneVisibleDays,
-    filterActive,
-  }: Pick<BuildBoardColumnsInput, "doneVisibleDays" | "filterActive">,
+    matchingTasks,
+  }: Pick<BuildBoardColumnsInput, "doneVisibleDays" | "matchingTasks">,
 ): string | null => {
-  if (filterActive) return "No task in this lane matches the search and filters.";
+  if (matchingTasks) return "No task in this lane matches the search and filters.";
   if (column.id === TASK_CLOSED_STATE) return doneEmptyMessage(doneVisibleDays);
   return null;
 };
@@ -58,9 +58,13 @@ const emptyMessage = (
  * hide. The host keeps Done tasks for its Done visibility setting, so the Done column shows only
  * the tasks that the host returns.
  */
-export const buildBoardColumns = (input: BuildBoardColumnsInput): BoardColumn[] =>
-  input.columns.flatMap((column) => {
-    const empty = column.tasks.length === 0;
+export const buildBoardColumns = (input: BuildBoardColumnsInput): BoardColumn[] => {
+  const matchingIds = input.matchingTasks && new Set(input.matchingTasks.map((task) => task.id));
+  return input.columns.flatMap((column) => {
+    const tasks = matchingIds
+      ? column.tasks.filter((task) => matchingIds.has(task.id))
+      : column.tasks;
+    const empty = tasks.length === 0;
     if (empty && input.emptyColumnDisplay === "hidden") return [];
     return [
       {
@@ -70,12 +74,13 @@ export const buildBoardColumns = (input: BuildBoardColumnsInput): BoardColumn[] 
         closed: column.id === TASK_CLOSED_STATE,
         acceptsNewTask: column.id === input.creationStateId,
         tone: column.tone,
-        tasks: column.tasks,
+        tasks,
         collapsed: empty && input.emptyColumnDisplay === "collapsed",
         emptyMessage: empty ? emptyMessage(column, input) : null,
       },
     ];
   });
+};
 
 /** The column to show on a phone: the chosen one while it is visible, else the first one. */
 export const resolveSelectedColumnId = (

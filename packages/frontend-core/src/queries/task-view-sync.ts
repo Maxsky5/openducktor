@@ -583,7 +583,14 @@ export const createTaskViewSync = ({
           ...cachedRepoPaths(artifactQueries),
         ].filter((repoPath) => !openRepoPathSet.has(workspaceScopeKey(repoPath))),
       );
-      await refreshWorkflowMetadata(queryClient);
+      // On first connect the snapshot can arrive before any workspace or workflow read. The
+      // first board read loads its workflow metadata when the workspace becomes available.
+      if (
+        openRepos.length > 0 ||
+        queryClient.getQueryCache().find({ queryKey: workflowQueryKeys.all, exact: false })
+      ) {
+        await refreshWorkflowMetadata(queryClient);
+      }
       const [results] = await Promise.all([
         Promise.allSettled(
           openRepos.map(({ request, observedDocuments }) => reloadRepo(request, observedDocuments)),

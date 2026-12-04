@@ -26,20 +26,19 @@ const NO_SESSIONS: AgentSessionRecord[] = [];
 
 /**
  * The data of the Kanban board of the selected workspace: the host settings, the tasks, the
- * search and filters, and the saved sessions of each task. A failed settings read hides the
- * tasks, because the board cannot apply the Kanban settings without it.
+ * search and filters. A failed settings read hides the tasks, because the board cannot apply the
+ * Kanban settings without it.
  */
-export function useKanbanBoardData({
+export function useKanbanBoardTasks({
   workspaceId,
   repoPath,
 }: {
   workspaceId: string | null;
   repoPath: string | null;
 }) {
-  const queryClient = useQueryClient();
   const { tasks, isForegroundLoadingTasks } = useRequiredContext(
     TasksStateContext,
-    "useKanbanBoardData",
+    "useKanbanBoardTasks",
   );
   const workflowQuery = useQuery(
     optionalWorkspaceWorkflowQueryOptions(
@@ -51,7 +50,6 @@ export function useKanbanBoardData({
   const workflowError = workflowQuery.error;
   const kanbanTasks =
     repoPath && workspace && !workflowError && !settingsQuery.isError ? tasks : NO_TASKS;
-  const taskIds = useMemo(() => kanbanTasks.map((task) => task.id), [kanbanTasks]);
   const mixedBoard = useMemo((): MixedBoard | null => {
     if (!workspace) return null;
     const workflowIds = new Set(kanbanTasks.map((task) => task.workflow.id));
@@ -92,17 +90,6 @@ export function useKanbanBoardData({
     kanbanTasks,
     issueTypeOptions,
   );
-  const sessionLists = useAgentSessionLists({
-    workspaceId,
-    repoPath,
-    taskIds,
-    enabled: repoPath !== null && taskIds.length > 0,
-    queryClient,
-  });
-  const historicalSessionsByTaskId = useMemo(
-    () => new Map(taskIds.map((taskId) => [taskId, sessionLists.data[taskId] ?? NO_SESSIONS])),
-    [sessionLists.data, taskIds],
-  );
   const isLoadingTasks =
     !workflowError &&
     isKanbanForegroundLoading({
@@ -126,8 +113,27 @@ export function useKanbanBoardData({
     /** The tasks that the search and filters keep. */
     matchingTasks,
     mixedBoard,
-    historicalSessionsByTaskId,
-    historicalSessionsError: sessionLists.error,
     isLoadingTasks,
   };
+}
+
+/** Reads the board and the saved sessions of all of its cards. */
+export function useKanbanBoardData(scope: Parameters<typeof useKanbanBoardTasks>[0]) {
+  const board = useKanbanBoardTasks(scope);
+  const { workspaceId, repoPath } = scope;
+  const { kanbanTasks } = board;
+  const queryClient = useQueryClient();
+  const taskIds = useMemo(() => kanbanTasks.map((task) => task.id), [kanbanTasks]);
+  const sessionLists = useAgentSessionLists({
+    workspaceId,
+    repoPath,
+    taskIds,
+    enabled: repoPath !== null && taskIds.length > 0,
+    queryClient,
+  });
+  const historicalSessionsByTaskId = useMemo(
+    () => new Map(taskIds.map((taskId) => [taskId, sessionLists.data[taskId] ?? NO_SESSIONS])),
+    [sessionLists.data, taskIds],
+  );
+  return { ...board, historicalSessionsByTaskId, historicalSessionsError: sessionLists.error };
 }

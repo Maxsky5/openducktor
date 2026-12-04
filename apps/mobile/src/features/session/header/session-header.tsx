@@ -10,8 +10,8 @@ import {
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 
 import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
-import { type ReactElement, useCallback, useMemo, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type ReactElement, use, useCallback, useMemo, useState } from "react";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
 import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
@@ -20,8 +20,11 @@ import { routes, SINGLE_SHEET, switchedSessionParams } from "@/navigation/routes
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
-import type { IconName } from "@/ui/icon";
+import { AndroidTapButton } from "@/ui/android-tap-button";
+import { haptics } from "@/ui/haptics";
+import { Icon, type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { MenuTriggerContext } from "@/ui/menu-trigger-context";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
 import { type SubagentRow, subagentsMenuDetail } from "../panels/subagent-rows";
@@ -186,7 +189,7 @@ const useTaskSessionMenus = ({
   const router = useRouter();
   const { repoPath, identity } = target;
   const { workspaceId } = target.workspace;
-  const { groups, summaries } = useTaskSessionGroups({ workspaceId, repoPath }, taskId);
+  const { groups, summaries } = useTaskSessionGroups({ workspaceId, repoPath }, task);
   const now = useMinuteClock();
   const currentKey = agentSessionIdentityKey(identity);
   const historyItems = useMemo(
@@ -346,7 +349,7 @@ export function SessionHeader({
         ) : null}
         {menuItems.length > 0 ? (
           <ActionMenu title={menuTitle} items={menuItems} onSelect={selectMenuItem}>
-            <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />
+            <SessionActionsTrigger />
           </ActionMenu>
         ) : null}
       </View>
@@ -411,6 +414,40 @@ function HeaderMenu({
   );
 }
 
+function AndroidSessionActionsTrigger(): ReactElement {
+  const menu = use(MenuTriggerContext);
+  const press = () => {
+    haptics.selection();
+    menu?.open();
+  };
+  return (
+    <AndroidTapButton
+      feedback="opacity"
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel="Session actions"
+      onPress={press}
+      style={styles.actionsTrigger}
+    >
+      <Icon name="more" size={22} color="label" />
+    </AndroidTapButton>
+  );
+}
+
+function SessionActionsTrigger(): ReactElement {
+  return Platform.OS === "android" ? (
+    <AndroidSessionActionsTrigger />
+  ) : (
+    <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
   actions: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  actionsTrigger: {
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: theme.touchTarget - 4,
+    minHeight: theme.touchTarget - 4,
+  },
 }));

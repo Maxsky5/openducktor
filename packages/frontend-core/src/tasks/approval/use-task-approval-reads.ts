@@ -1,4 +1,3 @@
-import { useMinimumLoader } from "../../lib/use-minimum-loader";
 import { useTaskApprovalImpact, useTaskCloseReadsPending } from "../details/use-task-close-impact";
 import type { TaskApprovalModalModel } from "./task-approval-types";
 import { useTaskApprovalMergeCheck } from "./use-task-approval-merge-check";
@@ -14,9 +13,6 @@ export function useTaskApprovalReads(model: TaskApprovalModalModel) {
   });
   const readsPending = useTaskCloseReadsPending(impact.close, model.removeWorktree);
   const mergeCheck = useTaskApprovalMergeCheck(model.taskId);
-  // A loader that shows stays at least 500 ms, so a fast read does not flash it.
-  const isPreparing = useMinimumLoader(
-    (model.stage === "approval" && model.isLoading) || readsPending,
-  );
+  const isPreparing = (model.stage === "approval" && model.isLoading) || readsPending;
   return { impact, isPreparing, mergeCheck };
 }

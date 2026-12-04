@@ -3,16 +3,12 @@ import {
   useAutoCloseFailures,
   useMergedTaskTargets,
 } from "@openducktor/frontend-core/tasks/board/use-merged-task-targets";
-import {
-  DEFAULT_KANBAN_SETTINGS,
-  type AgentSessionRecord,
-  type WorkspaceRecord,
-} from "@openducktor/contracts";
+import { DEFAULT_KANBAN_SETTINGS, type WorkspaceRecord } from "@openducktor/contracts";
 import {
   TasksStateContext,
   useRequiredContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
 import { repoTaskDataQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { useAgentSessionSummaries } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import {
@@ -27,19 +23,17 @@ import type {
 } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
 import type { KanbanBoardFilterModel } from "@openducktor/frontend-core/tasks/board/use-kanban-board-filter-model";
 import { useKanbanBoardColumns } from "@openducktor/frontend-core/tasks/board/use-kanban-board-columns";
-import { useKanbanBoardData } from "@openducktor/frontend-core/tasks/board/use-kanban-board-data";
-import { useQuery } from "@tanstack/react-query";
+import { useKanbanBoardTasks } from "@openducktor/frontend-core/tasks/board/use-kanban-board-data";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type BoardColumn, buildBoardColumns } from "./board-columns";
 import { resolveTaskBoardState, type TaskBoardState } from "./task-board-state";
 
-const EMPTY_HISTORY: AgentSessionRecord[] = [];
 const EMPTY_SESSIONS: KanbanTaskSession[] = [];
 
 /** The session data of one card. Each card reads only its own entries. */
 export type BoardSessionLookup = {
   sessionsOf: (taskId: string) => KanbanTaskSession[];
-  historyOf: (taskId: string) => AgentSessionRecord[];
   activeContextOf: (taskId: string) => ActiveTaskSessionContext | undefined;
   activityOf: (taskId: string) => KanbanTaskActivityState;
   /** The target that the task branch is merged into. The card then proposes Close Task. */
@@ -57,23 +51,23 @@ export type TaskBoard = {
   columns: BoardColumn[];
   filter: KanbanBoardFilterModel;
   sessions: BoardSessionLookup;
-  /** The saved session history could not load. Cards then show only live sessions. */
-  historyError: string | null;
   refresh: () => Promise<void>;
 };
 
 /**
  * The board of the selected workspace: the task list that the task stream keeps current, the host
- * Kanban settings, the search and filters, and the live and saved sessions of each task. It reads
+ * Kanban settings, the search and filters, and the live sessions of each task. It reads
  * the board data with the desktop rules.
  */
 export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
+  const queryClient = useQueryClient();
   const { refreshTasks } = useRequiredContext(TasksStateContext, "useTaskBoard");
-  const board = useKanbanBoardData({
-    workspaceId: workspace.workspaceId,
-    repoPath: workspace.repoPath,
+  const { workspaceId, repoPath } = workspace;
+  const board = useKanbanBoardTasks({
+    workspaceId,
+    repoPath,
   });
-  const { settingsQuery, filter, matchingTasks, historicalSessionsByTaskId } = board;
+  const { settingsQuery, filter, matchingTasks } = board;
   const { refetch: refetchSettings } = settingsQuery;
   // Observe the task list read of the task owner without starting another read.
   const taskRead = useQuery({
@@ -103,7 +97,7 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
     [taskSessionsByTaskId],
   );
   const { columns: kanbanColumns, taskActivityStateByTaskId } = useKanbanBoardColumns(
-    matchingTasks,
+    board.kanbanTasks,
     taskSessionsByTaskId,
     board.boardDefinition,
   );
@@ -114,10 +108,10 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
     () =>
       buildBoardColumns({
         columns: kanbanColumns,
+        matchingTasks: filter.isActive ? matchingTasks : undefined,
         creationStateId: board.creationStateId,
         emptyColumnDisplay: board.emptyColumnDisplay,
         doneVisibleDays,
-        filterActive: filter.isActive,
       }),
     [
       board.creationStateId,
@@ -125,13 +119,13 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
       doneVisibleDays,
       filter.isActive,
       kanbanColumns,
+      matchingTasks,
     ],
   );
 
   const sessions = useMemo<BoardSessionLookup>(
     () => ({
       sessionsOf: (taskId) => taskSessionsByTaskId.get(taskId) ?? EMPTY_SESSIONS,
-      historyOf: (taskId) => historicalSessionsByTaskId.get(taskId) ?? EMPTY_HISTORY,
       activeContextOf: (taskId) => activeContextByTaskId.get(taskId),
       activityOf: (taskId) => getRequiredTaskActivityState(taskActivityStateByTaskId, taskId),
       mergedTargetOf: (taskId) => mergedTargetByTaskId.get(taskId),
@@ -141,7 +135,6 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
       mergedTargetByTaskId,
       autoCloseFailureByTaskId,
       activeContextByTaskId,
-      historicalSessionsByTaskId,
       taskActivityStateByTaskId,
       taskSessionsByTaskId,
     ],
@@ -156,7 +149,12 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshTasks(), refetchSettings()]);
-  }, [refreshTasks, refetchSettings]);
+    await queryClient.refetchQueries({
+      queryKey: agentSessionQueryKeys.repoLists({ workspaceId, repoPath }),
+      type: "active",
+      predicate: ({ state }) => state.status === "error",
+    });
+  }, [queryClient, refreshTasks, refetchSettings, repoPath, workspaceId]);
 
   return {
     state,
@@ -165,9 +163,6 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
     columns,
     filter,
     sessions,
-    historyError: board.historicalSessionsError
-      ? errorMessage(board.historicalSessionsError)
-      : null,
     refresh,
   };
 }

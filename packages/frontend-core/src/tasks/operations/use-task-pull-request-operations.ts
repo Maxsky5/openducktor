@@ -1,6 +1,6 @@
 import { connectionOf } from "../../connection/client-connection";
 import type { HostClient } from "@openducktor/host-client";
-import { useQueryClient } from "@tanstack/react-query";
+import { matchQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import type { ClientFeedback } from "../../platform/client-feedback";
@@ -152,7 +152,7 @@ export function useTaskPullRequestOperations({
       if (
         event.type === "updated" &&
         event.action.type === "success" &&
-        event.query === cache.find({ queryKey, exact: true })
+        matchQuery({ queryKey, exact: true }, event.query)
       )
         dropClosed();
     });

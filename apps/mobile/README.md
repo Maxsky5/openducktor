@@ -60,7 +60,7 @@ flowchart TD
 - Toasts show near the top of the screen, below the tallest top bar of a screen or a sheet, so they never cover Back, Close, or a header menu. On Android, a React Native `Modal` is its own window and covers the root view, so each `Modal` renders `ModalFeedbackHost` last in its gesture root. The newest open modal then shows the toasts.
 - Route sheets use `SheetScreen`, because Android form sheets have no navigation bar.
 - A compact sheet that fits its content turns off the native resize animation on Android. The comment of `compactSheetOptions` in `src/navigation/sheet-options.ts` gives the reason.
-- A route sheet closes through its `useNavigation` object. This sends the action to the native navigator without the state queue of the global router. A guarded form calls the release function of `usePreventRemove` before it closes. Full-height Android forms use the native 150 ms fade. Other route sheets keep their native detents and swipe gestures.
+- A route sheet closes through its `useNavigation` object. This sends the action to the native navigator without the state queue of the global router. A guarded form calls the release function of `usePreventRemove` before it closes. Full-height Android forms open at full opacity and use a 20 ms native fade on exit. Other route sheets keep their native detents and swipe gestures.
 - Give a view that has only layout styles `collapsable={false}` when a save that closes its screen changes a style that stops flattening, such as a dimmed `opacity`. Fabric flattens a view that has only layout styles. When that style comes or goes, Fabric creates or removes the view and moves its children. On Android, react-native-screens can hold the views of a closing screen before an earlier commit mounts, and a moved view then stops the app ([react-native-screens#5202](https://github.com/software-mansion/react-native-screens/issues/5202)). See the form body in `src/features/tasks/edit/task-editor-sheet.tsx`.
 - Cancel on the last open step of a workflow sheet closes the route at once, as Back does. The unmount drops the step state. If Cancel closes the step state first, the sheet shows a frame without its form and closes one effect later. `src/features/workflow/sheet-cancel.ts` names the steps that close through their model.
 - `InPlaceSheet` and `ConfirmDialogHost` use `ModalWindow`. On Android, it fades on the UI thread and keeps the window and its content until the exit ends. A caller that must unmount the sheet waits for `onDismiss`. iOS keeps its native presentation. A closed model picker builds no catalog rows before its first open.
@@ -74,7 +74,7 @@ flowchart TD
 - `useWideLayout` is true only on a window with room in both directions, such as a tablet. A phone in landscape uses the low window layouts above, not the two-pane tablet layouts.
 - Every copy action uses `useClipboardCopy` of `src/platform/use-clipboard-copy.ts`. Android 13 and later shows its own preview of the copied content, so a copy there shows no success toast. A failed copy always shows its reason.
 - The app draws edge to edge. A scroll view that ends at the bottom edge of a pushed screen pads its end with `useScreenEndSpace` of `src/ui/screen.tsx`, so its last rows scroll clear of the Android navigation buttons. A tab screen uses `useTabBarSpace`.
-- Stack headers are opaque by default, so fixed controls and composite screens stay below them. A root screen with a collapsing large title opts into a transparent header and gives its scroll view `contentInsetAdjustmentBehavior="automatic"`. Tasks and Sessions use a stable native search button on iOS so a growing search field cannot cover fixed controls. Files places its iOS search field in the scrolling list header. `useHeaderSearchOptions` disables toolbar integration so the custom bottom navigation cannot cover search.
+- Stack headers are opaque by default, so fixed controls and composite screens stay below them. A root screen with a collapsing large title opts into a transparent header and gives its scroll view `contentInsetAdjustmentBehavior="automatic"`. Tasks uses a stable native search button on iOS so a growing search field cannot cover fixed controls. Sessions keeps its iOS search field below the native header and above the list. The field shows its outline at touch-down and takes focus in place. Files places its iOS search field in the scrolling list header. `useHeaderSearchOptions` disables toolbar integration so the custom bottom navigation cannot cover search.
 - Tasks uses its workspace picker as the native header on both platforms, with no extra page title or workspace row. Task-card actions center their wrapped rows within their minimum height.
 - Empty and error content stays in the screen's bounded scroll view so text and actions remain reachable at large text sizes.
 - Pending requests and the composer share one bounded input scroll view. The transcript keeps its own virtualized list, and the input scroll reveals focused fields within the keyboard viewport.
@@ -350,6 +350,10 @@ An Android keyboard can use its native full-screen editor in landscape; the chec
 It leaves the automation session open for inspection and restores light appearance, normal text, and portrait orientation on exit.
 After review, run `agent-device close --session <name>`.
 The ordinary Bun suites exclude `native-tests`, since they do not load React Native components.
+
+### Files search focus on iOS
+
+Open a loaded folder in Files with an empty search. Run `bash native-tests/files-search-focus.sh <agent-device-session>` from `apps/mobile`. The test clears the search and types again without tapping the field.
 
 ## Release
 

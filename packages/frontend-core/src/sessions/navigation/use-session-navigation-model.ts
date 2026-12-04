@@ -67,10 +67,14 @@ export type SessionNavigationModelResult = {
 export function useSessionNavigationModel(
   workspaces: readonly SessionNavigationWorkspace[],
   grouping: SidebarSessionGrouping,
-  options?: { includeUntouchedDraftId?: string | null },
+  options?: {
+    includeUntouchedDraftId?: string | null;
+    deferTaskSessionResults?: boolean;
+    prioritizeTaskSessionReads?: () => boolean;
+  },
 ): SessionNavigationModelResult {
   const queryClient = useQueryClient();
-  const { drafts, feedback } = useClientConnection();
+  const { drafts, feedback, host } = useClientConnection();
   const includeUntouchedDraftId = options?.includeUntouchedDraftId ?? null;
   const allNewSessionDrafts = useVisibleNewWorkspaceSessionDrafts(
     drafts.newWorkspaceSessions,
@@ -105,7 +109,10 @@ export function useSessionNavigationModel(
     targets: listTargets,
     enabled: true,
     queryClient,
+    readPort: host.client,
     combine: combineTaskSessionReads,
+    deferResults: options?.deferTaskSessionResults ?? false,
+    prioritizeInitialRead: options?.prioritizeTaskSessionReads,
   });
 
   const live = useWorkspaceSessionLiveSnapshot();

@@ -95,7 +95,7 @@ function WorkflowRailSteps({
 }): ReactElement {
   const theme = useAppTheme();
   const router = useRouter();
-  const { groups } = useTaskSessionGroups({ workspaceId, repoPath }, task.id);
+  const { groups } = useTaskSessionGroups({ workspaceId, repoPath }, task);
   const steps = useMemo(() => taskWorkflowSteps(task, groups), [groups, task]);
   const { fontScale } = useWindowDimensions();
   const enlarged = fontScale > 1;

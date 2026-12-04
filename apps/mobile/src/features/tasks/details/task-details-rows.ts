@@ -11,6 +11,12 @@ export type DetailsRow =
   | { kind: "sessions"; key: "sessions" }
   | { kind: "work"; key: "work" }
   | { kind: "metadata"; key: "metadata" }
+  | {
+      kind: "description_card";
+      key: string;
+      header: Extract<DocumentRow, { kind: "doc_header" }>;
+      paragraph: Extract<DocumentRow, { kind: "doc_block" }>;
+    }
   | DocumentRow;
 
 export const detailsRowKey = (row: DetailsRow): string => row.key;
@@ -19,26 +25,40 @@ export const detailsRowType = (row: DetailsRow): string =>
 
 /**
  * The rows of the task details: the summary, unless a low window shows it in its own pane, the
- * notices, the description, the sessions, the work views, and the metadata at the end. A closed description keeps only its header row.
+ * notices, the description, the sessions, the work views, and the metadata at the end. Android
+ * can draw a one-paragraph description as one card with a stable key when it opens or closes.
  */
 export const buildTaskDetailsRows = ({
   summaryInList,
   descriptionRows,
   collapsed,
+  combineSingleParagraph = false,
 }: {
   summaryInList: boolean;
   descriptionRows: readonly DocumentRow[];
   collapsed: ReadonlySet<DetailsSectionKey>;
-}): DetailsRow[] => [
-  ...(summaryInList ? [{ kind: "summary", key: "summary" } as const] : []),
-  { kind: "notices", key: "notices" },
-  ...(collapsed.has("description")
-    ? descriptionRows.filter((row) => row.kind === "doc_header")
-    : descriptionRows),
-  { kind: "sessions", key: "sessions" },
-  { kind: "work", key: "work" },
-  { kind: "metadata", key: "metadata" },
-];
+  combineSingleParagraph?: boolean;
+}): DetailsRow[] => {
+  const [header, paragraph] = descriptionRows;
+  const description: readonly DetailsRow[] =
+    combineSingleParagraph &&
+    descriptionRows.length === 2 &&
+    header?.kind === "doc_header" &&
+    paragraph?.kind === "doc_block" &&
+    paragraph.block.node.type === "paragraph"
+      ? [{ kind: "description_card", key: header.key, header, paragraph }]
+      : collapsed.has("description")
+        ? descriptionRows.filter((row) => row.kind === "doc_header")
+        : descriptionRows;
+  return [
+    ...(summaryInList ? [{ kind: "summary", key: "summary" } as const] : []),
+    { kind: "notices", key: "notices" },
+    ...description,
+    { kind: "sessions", key: "sessions" },
+    { kind: "work", key: "work" },
+    { kind: "metadata", key: "metadata" },
+  ];
+};
 
 const NO_SECTIONS: ReadonlySet<DetailsSectionKey> = new Set();
 

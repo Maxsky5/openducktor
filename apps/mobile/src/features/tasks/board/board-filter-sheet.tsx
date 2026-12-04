@@ -124,6 +124,8 @@ export function BoardFilterSheet({
     <InPlaceSheet
       visible={visible}
       title="Filter tasks"
+      opensImmediately
+      separateIOSWindow
       onClose={() => {
         setLabelQuery("");
         onClose();
