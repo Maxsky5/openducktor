@@ -1,7 +1,7 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { Asset } from "expo-asset";
-import { File } from "expo-file-system";
 import { useEffect, useEffectEvent, useState } from "react";
+import { localFiles } from "@/platform/local-file-system";
 
 /**
  * A built isolated page. `asset` is the Metro asset of `assets/pages/<name>.html`, such as
@@ -17,7 +17,7 @@ const loaded = new Map<string, string>();
 const readPage = async (page: IsolatedPage): Promise<string> => {
   const asset = await Asset.fromModule(page.asset).downloadAsync();
   if (asset.localUri === null) throw new Error("The page file has no local copy.");
-  return new File(asset.localUri).text();
+  return localFiles.readText(asset.localUri);
 };
 
 /**

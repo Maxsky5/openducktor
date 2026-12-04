@@ -1,11 +1,12 @@
 import { useFocusEffect } from "expo-router";
 import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
-import { type LayoutChangeEvent, View } from "react-native";
+import { type LayoutChangeEvent, Platform, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
   type SharedValue,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withRepeat,
@@ -20,26 +21,29 @@ const TURN_MS = 3000;
 /** The length of one segment of the ray. Short segments follow the rounded corners closely. */
 const SEGMENT_LENGTH = 6;
 const MAX_SEGMENTS = 32;
+const ANDROID_RAY_UPDATES_PER_SECOND = 30;
 
 type Size = { width: number; height: number };
 
 /**
  * The desktop `BorderRay`: a light that runs around a card while an agent works, such as the
  * composer card or a board card with a running session. The ray is a chain of short round
- * segments that follow the edge. Only their transforms change on each frame, on the UI thread,
- * so the ray draws no picture again. It runs only while its screen has focus. With reduced
- * motion, the ray stays still, as on desktop.
+ * segments that follow the edge. Only their transforms change, on the UI thread,
+ * so the ray draws no picture again. It runs only while its screen has focus. The ray stays
+ * still when paused or when the system requests reduced motion.
  *
  * A blur stops the ray and a focus starts it again, with no render.
  */
 export const BorderRay = memo(function BorderRay({
   color,
   radius,
+  paused = false,
   turnMs = TURN_MS,
   strokeWidth = STROKE_WIDTH,
 }: {
   color: string;
   radius: number;
+  paused?: boolean;
   turnMs?: number | undefined;
   strokeWidth?: number | undefined;
 }): ReactElement {
@@ -64,6 +68,7 @@ export const BorderRay = memo(function BorderRay({
         <RaySegments
           path={rayPath(size, radius)}
           color={color}
+          paused={paused}
           turnMs={turnMs}
           strokeWidth={strokeWidth}
         />
@@ -75,22 +80,32 @@ export const BorderRay = memo(function BorderRay({
 function RaySegments({
   path,
   color,
+  paused,
   turnMs,
   strokeWidth,
 }: {
   path: RayPath;
   color: string;
+  paused: boolean;
   turnMs: number;
   strokeWidth: number;
 }): ReactElement {
-  const reducedMotion = useReducedMotion();
+  const still = useReducedMotion() || paused;
   const head = useSharedValue(0);
+  const steps = Math.max(1, Math.round((turnMs / 1000) * ANDROID_RAY_UPDATES_PER_SECOND));
+  const distancePerUpdate = Platform.OS === "android" ? path.perimeter / steps : null;
+  const drawnHead = useDerivedValue(() => {
+    const position = head.get();
+    return distancePerUpdate === null
+      ? position
+      : Math.floor(position / distancePerUpdate) * distancePerUpdate;
+  });
   useFocusEffect(
     useCallback(() => {
       // The ray starts again at the start of the edge. Reading where it stopped would make the
       // JavaScript thread wait for the UI thread, which is busy while a sheet closes.
       head.set(0);
-      if (reducedMotion) return;
+      if (still) return;
       head.set(
         withRepeat(
           withTiming(path.perimeter, { duration: turnMs, easing: Easing.linear }),
@@ -99,7 +114,7 @@ function RaySegments({
         ),
       );
       return () => cancelAnimation(head);
-    }, [head, path.perimeter, reducedMotion, turnMs]),
+    }, [head, path.perimeter, still, turnMs]),
   );
   const count = Math.min(MAX_SEGMENTS, Math.max(1, Math.ceil(path.rayLength / SEGMENT_LENGTH)));
   const step = path.rayLength / count;
@@ -109,7 +124,7 @@ function RaySegments({
       {segments.map((index) => (
         <RaySegment
           key={index}
-          head={head}
+          head={drawnHead}
           path={path}
           // Each segment covers its step and reaches half a stroke into its neighbors, so the
           // segments meet as one line.

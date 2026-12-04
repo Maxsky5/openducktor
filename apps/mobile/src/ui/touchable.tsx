@@ -11,7 +11,6 @@ import { Touchable as GestureTouchable } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 import { createUnistylesElement, StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { motion } from "@/theme/tokens";
 import { haptics } from "./haptics";
 import { MenuTriggerContext } from "./menu-trigger-context";
 
@@ -55,8 +54,8 @@ export type TouchableProps = Pick<
 const LONG_PRESS = 420;
 /** The opacity of a disabled control. */
 const DISABLED_OPACITY = 0.5;
-/** The press animation: in with the press duration, out a little slower. */
-const PRESS_DURATION = { tap: { in: motion.press, out: 240 }, hover: { in: 0, out: 0 } } as const;
+/** Show the pressed state at once. Ease back after release. */
+const PRESS_DURATION = { tap: { in: 0, out: 240 }, hover: { in: 0, out: 0 } } as const;
 
 const roundings = new Map<number, ViewStyle>();
 /** One style object for each corner radius, so the style of a control keeps its identity. */

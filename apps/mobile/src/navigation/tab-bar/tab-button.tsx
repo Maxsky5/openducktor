@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { memo, type ReactElement } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -10,9 +10,10 @@ import Animated, {
 import { StyleSheet } from "react-native-unistyles";
 import { useNeedsYouCount } from "@/features/sessions/needs-you-count";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { AndroidTapButton } from "@/ui/android-tap-button";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
-import { Touchable } from "@/ui/touchable";
+import { Touchable, type TouchableProps } from "@/ui/touchable";
 import { needsYouBadgeText, needsYouSpokenText } from "./needs-you";
 
 type TabMeta = { label: string; icon: IconName };
@@ -99,6 +100,23 @@ type TabButtonProps = {
   onPressTab: (routeKey: string) => void;
 };
 
+type TabTouchProps = Pick<
+  TouchableProps,
+  | "accessibilityRole"
+  | "accessibilityLabel"
+  | "accessibilityValue"
+  | "accessibilityState"
+  | "containerStyle"
+  | "style"
+  | "children"
+> & { onPress: () => void };
+
+function AndroidTabTouch(props: TabTouchProps): ReactElement {
+  return <AndroidTapButton {...props} feedback="scale" />;
+}
+
+const TabTouch = Platform.OS === "android" ? AndroidTabTouch : Touchable;
+
 const TabButton = memo(function TabButton({
   label,
   icon,
@@ -126,7 +144,7 @@ const TabButton = memo(function TabButton({
           <View style={rail ? styles.railIndicator : styles.indicator} />
         </View>
       ) : null}
-      <Touchable
+      <TabTouch
         feedback="scale"
         onPress={() => onPressTab(routeKey)}
         accessibilityRole="tab"
@@ -159,7 +177,7 @@ const TabButton = memo(function TabButton({
             {label}
           </Text>
         </View>
-      </Touchable>
+      </TabTouch>
     </Animated.View>
   );
 });

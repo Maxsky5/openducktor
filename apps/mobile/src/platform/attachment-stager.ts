@@ -1,7 +1,7 @@
 import type { AttachmentStager } from "@openducktor/frontend-core/platform/device-file";
 import type { HostClient } from "@openducktor/host-client";
-import { File } from "expo-file-system";
 import { pickedFileUri } from "./device-files";
+import { localFiles } from "./local-file-system";
 
 type StageLocalAttachmentInput = Parameters<HostClient["workspaceStageLocalAttachment"]>[0];
 
@@ -16,7 +16,7 @@ export const createAttachmentStager =
     if (!uri) {
       throw new Error(`${file.name} is no longer available on this device. Attach the file again.`);
     }
-    const base64Data = await new File(uri).base64();
+    const base64Data = await localFiles.readBase64(uri);
     const input: StageLocalAttachmentInput = {
       name: file.name,
       base64Data,
@@ -34,5 +34,5 @@ export const readPickedFileBase64 = async (
   if (!uri) {
     throw new Error(`${file.name} is no longer available on this device. Pick the image again.`);
   }
-  return new File(uri).base64();
+  return localFiles.readBase64(uri);
 };

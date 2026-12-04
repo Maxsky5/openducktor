@@ -173,6 +173,7 @@ const config: ExpoConfig = {
     ["expo-build-properties", { android: { extraProguardRules: ANDROID_PROGUARD_RULES } }],
     "./plugins/with-android-network-security.js",
     ["./plugins/with-android-theme-colors.js", NATIVE_COLORS],
+    "./plugins/with-android-stack-fades.js",
     "./plugins/with-android-release-signing.js",
     "./plugins/with-android-workspace-bundle-inputs.js",
     "./plugins/with-ios-release-signing.js",

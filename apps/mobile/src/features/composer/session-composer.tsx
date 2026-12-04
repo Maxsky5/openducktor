@@ -63,8 +63,9 @@ const sendLabelFor = (mode: AgentMessageSubmitMode, isWorking: boolean): string 
  * edge, the background tasks and the goal of the session, then a card with the queue pause, the
  * pending review comments, the attachments, the field with its chips, and a bar with attach,
  * model, effort, context use, Stop, and Send. A light runs
- * around the card while the agent works. The draft stays editable while the host is not
- * connected. Send, steer, queue actions, and pickers wait for the connection.
+ * around the card while the agent works and holds still when the field has focus. The draft
+ * stays editable while the host is not connected. Send, steer, queue actions, and pickers wait
+ * for the connection.
  *
  * The session view lifts the composer with the keyboard. The composer keeps the bottom safe area
  * while the keyboard is closed and gives it up as the keyboard opens, frame by frame.
@@ -95,7 +96,13 @@ function resolveAttachmentCapabilities(composer: SessionComposerModel) {
   };
 }
 
-function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): ReactElement {
+function ComposerCardHeader({
+  composer,
+  focused,
+}: {
+  composer: SessionComposerModel;
+  focused: boolean;
+}): ReactElement {
   const theme = useAppTheme();
   const { target, delivery } = composer;
   const pendingComments = composer.reviewComments.pendingSendItems;
@@ -105,6 +112,7 @@ function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): R
         <BorderRay
           color={runtimeAccentColor(theme, target.identity.runtimeKind)}
           radius={COMPOSER_CARD_RADIUS}
+          paused={focused}
         />
       ) : null}
       {delivery.messageQueue ? <QueuePauseNotice model={delivery.messageQueue} /> : null}
@@ -225,7 +233,7 @@ function SessionComposerView({
         {composer.goalRow ? <GoalRow model={composer.goalRow} commandsOpen={commandsOpen} /> : null}
         <ComposerCard
           cardState={cardState}
-          header={<ComposerCardHeader composer={composer} />}
+          header={<ComposerCardHeader composer={composer} focused={interactions.focused} />}
           attachments={draft.attachments ?? []}
           attachmentErrors={policy.attachmentErrors}
           editable={editable}

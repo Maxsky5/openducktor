@@ -4,7 +4,7 @@ import {
   isCloseBlocked,
   useTaskCloseChoice,
   useTaskCloseImpact,
-  useTaskCloseLoader,
+  useTaskCloseReadsPending,
 } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
 import {
   formatMergedAt,
@@ -58,7 +58,7 @@ export function MergedPullRequestConfirm({
     task: { id: taskId, title: taskTitle ?? "" },
     enabled: visible,
   });
-  const isPreparing = useTaskCloseLoader(impact, removeWorktree);
+  const isPreparing = useTaskCloseReadsPending(impact, removeWorktree);
   return (
     <TaskConfirmFrame
       visible={visible}

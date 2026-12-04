@@ -1,4 +1,5 @@
 import { useNavigationState, useRoute } from "expo-router/react-navigation";
+import { createContext } from "react";
 import { Platform } from "react-native";
 import type { ScreenStackProps } from "react-native-screens";
 
@@ -7,6 +8,12 @@ type StackNativeProps = Partial<Omit<ScreenStackProps, "children">>;
 const everyScreen = (): boolean => true;
 const NO_SWIPE: StackNativeProps = {};
 const SWIPE: StackNativeProps = { goBackGesture: "swipeRight" };
+
+export const AttachedBackContext = createContext<{
+  topKey: string;
+  belowKey: string;
+  dismiss: (topKey: string) => boolean;
+} | null>(null);
 
 /**
  * The swipe back of a stack on Android, for its `unstable_nativeProps`. iOS has its own

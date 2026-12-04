@@ -101,7 +101,7 @@ export function ComposerCard({
   >;
   placeholder: string;
   accessibilityHint: string | null;
-  sendBlockedReason: string | null;
+  sendBlockedReason?: string | null;
   controls: ReactNode;
 }): ReactElement {
   return (

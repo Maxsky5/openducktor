@@ -9,7 +9,7 @@ import {
 import { scheduleOnRN } from "react-native-worklets";
 import { haptics } from "@/ui/haptics";
 
-const OPEN = { duration: 420, dampingRatio: 0.72 } as const;
+const OPEN = { duration: 180, dampingRatio: 0.72 } as const;
 const CLOSE = { duration: 160 } as const;
 
 export type CreateFanState = {

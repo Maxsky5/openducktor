@@ -1,5 +1,4 @@
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { Platform, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,6 +32,10 @@ export type InPlaceSheetProps = PropsWithChildren<{
   padded?: boolean | undefined;
   /** `surface` for a picker list on the desktop popover color. The default is the grouped color. */
   background?: "grouped" | "surface" | undefined;
+  /** Presents the native iOS sheet immediately. Dismissal still uses the native slide. */
+  opensImmediately?: boolean | undefined;
+  /** Lets the screen below an iOS sheet navigate during dismissal. */
+  separateIOSWindow?: boolean | undefined;
   /** The sheet finished opening. Android opens the keyboard for a field only after this. */
   onShow?: (() => void) | undefined;
   /** The native window and its closing content have left the screen. */
@@ -58,6 +61,8 @@ export function InPlaceSheet({
   scrolls = true,
   padded = true,
   background = "grouped",
+  opensImmediately = false,
+  separateIOSWindow,
   onShow,
   onDismiss,
   loading = false,
@@ -65,15 +70,15 @@ export function InPlaceSheet({
   children,
 }: InPlaceSheetProps): ReactElement {
   const ios = Platform.OS === "ios";
-  const isLoading = useMinimumLoader(loading, visible);
-  const showCloseControl = closeControl || isLoading;
+  const showCloseControl = closeControl || loading;
   // A closed sheet renders with its screen, so it picks plain style entries instead of a
   // stylesheet variant, which runs native code on each render.
   const backgroundStyle = background === "surface" ? styles.surface : styles.grouped;
   return (
     <ModalWindow
       visible={visible}
-      animationType="slide"
+      separateIOSWindow={separateIOSWindow}
+      animationType={ios && visible && opensImmediately ? "none" : "slide"}
       presentationStyle={ios ? "pageSheet" : "fullScreen"}
       transparent={!ios}
       onShow={onShow}
@@ -104,7 +109,7 @@ export function InPlaceSheet({
               automaticOffset
               style={styles.body}
             >
-              <ModalLoadingContent loading={isLoading} label={loadingLabel}>
+              <ModalLoadingContent loading={loading} label={loadingLabel}>
                 {scrolls ? (
                   <ScrollView
                     style={styles.body}

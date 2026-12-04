@@ -1,6 +1,5 @@
 import { type NativeStackNavigationOptions, Stack, useNavigation } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import {
   type ComponentRef,
   type PropsWithChildren,
@@ -46,7 +45,7 @@ export type SheetScreenProps = PropsWithChildren<{
    * are full-screen dialogs on Android, without a handle.
    */
   draggable?: boolean | undefined;
-  /** Preparation reads. The frame reveals the form and its actions together after 500 ms. */
+  /** Preparation reads. The frame reveals the form and its actions when the reads end. */
   loading?: boolean | undefined;
   loadingLabel?: string | undefined;
 }>;
@@ -102,7 +101,6 @@ export function SheetScreen({
   const focused = useIsFocused();
   const feedback = useFeedbackStore();
   useLayoutEffect(() => (focused ? feedback.coverStartup() : undefined), [feedback, focused]);
-  const isLoading = useMinimumLoader(loading);
   // The close control calls the latest handler, so the screen options change only when the
   // header shows something new. Each new options object renders the whole navigator again.
   const closeHandler = useRef(onClose);
@@ -123,7 +121,7 @@ export function SheetScreen({
     () => ({ close, closable, claimFooter }),
     [claimFooter, closable, close],
   );
-  const headerClose = footers === 0 || isLoading;
+  const headerClose = footers === 0 || loading;
   // Android draws this header itself. A footer claim must not update the whole native navigator.
   const nativeHeaderClose = Platform.OS === "ios" && headerClose;
   const options = useMemo<NativeStackNavigationOptions>(() => {
@@ -162,7 +160,7 @@ export function SheetScreen({
   const content = (
     <>
       {intro ? <View style={styles.intro}>{intro}</View> : null}
-      <ModalLoadingContent loading={isLoading} label={loadingLabel}>
+      <ModalLoadingContent loading={loading} label={loadingLabel}>
         {children}
       </ModalLoadingContent>
     </>

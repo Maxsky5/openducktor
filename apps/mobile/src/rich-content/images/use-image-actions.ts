@@ -1,8 +1,8 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useCallback, useState } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
+import { localFiles } from "@/platform/local-file-system";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 
 export type ImageAction = "share" | "copy";
@@ -48,7 +48,7 @@ export const useImageActions = () => {
   const copy = useCallback(
     async (uri: string): Promise<void> => {
       setAction("copy");
-      await copyImage(() => new File(uri).base64(), {
+      await copyImage(() => localFiles.readBase64(uri), {
         copied: "Image copied.",
         failed: "The image was not copied.",
       });
