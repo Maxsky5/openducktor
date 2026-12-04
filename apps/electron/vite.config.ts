@@ -69,7 +69,7 @@ export default defineConfig({
         replacement: path.join(packagesRoot, "host-client/src/index.ts"),
       },
       {
-        find: "@openducktor/contracts",
+        find: /^@openducktor\/contracts$/,
         replacement: path.join(packagesRoot, "contracts/src/index.ts"),
       },
       {

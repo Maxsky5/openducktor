@@ -14,6 +14,8 @@ export const REMOTE_BASELINE_CAPABILITIES = [
  * only from such a host, because an older host rejects the unknown input field.
  */
 export const REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY = "history.tool_details.v1";
+/** A client can receive a task list with shared workflow projections. */
+export const REMOTE_COMPACT_TASK_LIST_CAPABILITY = "tasks.shared_workflow.v1";
 /**
  * The optional capability of a host that stores published session HTML previews and serves
  * `session_html_preview_read`.

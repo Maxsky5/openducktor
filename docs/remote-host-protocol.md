@@ -295,7 +295,7 @@ The host compresses frames of 1 KiB or more when the client negotiated `permessa
 
 A client can stop waiting for a request with an `AbortSignal`, for example at a diagnostics deadline. The client drops the request at once, holds no connection for it, and sends `{ "type": "cancel", "id": ... }`. The host interrupts a running command of `HOST_READ_COMMAND_NAMES`, which runs its cleanup, and sends no answer. A closed socket also interrupts its running reads. A command that can change host state keeps running after a cancel or a socket loss, because an interrupted change can leave partial state. The diagnostics checks `path_check`, `git_check`, and `task_store_check` refresh or prepare host state, so they also keep running.
 
-## Reply size and compact history
+## Reply size and compact reads
 
 A remote host refuses a command reply that is larger than 32 MiB, `REMOTE_MAX_REPLY_BYTES`, with `reply_too_large`. A refused reply to a read fails only that read with `RemoteReplyTooLargeError`, which has the code `consumer_overflow`. A refused reply to a mutation fails with `outcome_unknown`, because the host ran the mutation. The connection stays connected, and the client sends neither command again. Reconnect recovery treats this error as an error of its read, not as a lost connection, so the read's view shows it. This does not apply to the recovery steps that must finish before the connection is ready, such as the live session attach and the task stream setup. An oversized reply in one of these steps still fails the connection attempt. The local web runner has no reply limit. File reads over HTTP keep the 32 MiB client limit.
 
@@ -311,6 +311,8 @@ The host keeps these parts and fields whole:
 When the user opens a cut detail, the client reads the full part with `agent_runtime_load_session_tool_part`. Its input is the policy-bound session reference with `partId` and `callId`. The host reads the full history and returns the matching part. A part that is no longer in the history fails with `invalid_input`.
 
 The remote client asks for compact history only from a host with `history.tool_details.v1`. It adds `toolDetails` to each history read when it sends the read on such an admission. An older host does not know the field, so the client reads full history from it. Local history stays complete.
+
+A client can list `tasks.shared_workflow.v1` in its optional capabilities. On that admission, the host can send the `tasks_list` result as `{ projections, tasks }` when the table reduces the result size. Each projection contains `workflow`, `workflowSteps`, `availableActions`, and `agentWorkflows`. Each task carries the other task-card fields and a zero-based `projection` index. The client validates these fields and reconstructs complete task cards in the same order. Clients that omit the capability receive the task-card array. Clients that request it accept both formats.
 
 ## Portable client and recovery
 

@@ -75,27 +75,27 @@ export const artifactSummariesByTaskId = (
     const requested = [...summaries].flatMap(([taskId, summary]) =>
       Object.keys(summary).map((code) => [taskId, code] as const),
     );
-    for (const batch of sqliteBatches(requested, 2, 1)) {
-      const pairs = batch.map(([taskId, code]) => sql`(${taskId}, ${code})`);
-      const rows = yield* session.execute(
-        (database) =>
-          database
-            .select({
-              code: taskArtifacts.code,
-              taskId: taskArtifacts.taskId,
-              updatedAt: taskArtifacts.updatedAt,
-              verdict: taskArtifacts.verdict,
-            })
-            .from(sql`(values ${sql.join(pairs, sql`, `)}) as requested`)
-            .innerJoin(taskArtifacts, latestRequestedArtifact(workspaceId)),
-        "sqliteTaskStore.artifactSummariesByTaskId.selectLatestArtifacts",
-      );
-      for (const row of rows) {
-        const state: TaskArtifactState = { present: true, updatedAt: toIso(row.updatedAt) };
-        if (row.verdict !== null && declaresVerdict(workflowsByTaskId.get(row.taskId), row))
-          state.verdict = row.verdict;
-        summaries.get(row.taskId)![row.code] = state;
-      }
+    if (requested.length === 0) return summaries;
+    const rows = yield* session.execute(
+      (database) =>
+        database
+          .select({
+            code: taskArtifacts.code,
+            taskId: taskArtifacts.taskId,
+            updatedAt: taskArtifacts.updatedAt,
+            verdict: taskArtifacts.verdict,
+          })
+          .from(sql`(select json_extract(value, '$[0]') as column1,
+            json_extract(value, '$[1]') as column2
+            from json_each(${JSON.stringify(requested)})) as requested`)
+          .innerJoin(taskArtifacts, latestRequestedArtifact(workspaceId)),
+      "sqliteTaskStore.artifactSummariesByTaskId.selectLatestArtifacts",
+    );
+    for (const row of rows) {
+      const state: TaskArtifactState = { present: true, updatedAt: toIso(row.updatedAt) };
+      if (row.verdict !== null && declaresVerdict(workflowsByTaskId.get(row.taskId), row))
+        state.verdict = row.verdict;
+      summaries.get(row.taskId)![row.code] = state;
     }
     return summaries;
   });

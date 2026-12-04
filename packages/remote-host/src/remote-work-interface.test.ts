@@ -14,6 +14,7 @@ import { setImmediate } from "node:timers/promises";
 import os from "node:os";
 import {
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   HOST_CHANNEL_SUBPROTOCOL,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
@@ -25,8 +26,10 @@ import {
   decodeTerminalProtocolFrame,
   decodeTerminalListSummary,
   remoteNegotiationResultSchema,
+  decodedCompactTaskListSchema,
   REMOTE_PROTOCOL_VERSION,
   type RemoteConnectionRequest,
+  type TaskCard,
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { createTaskEventStream } from "../../host/src/events/task-event-stream";
@@ -53,7 +56,7 @@ const hello: RemoteConnectionRequest = {
   optionalCapabilities: ["future.optional"],
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
-const fixture = async (barrier?: MutationBarrier) => {
+const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
   const terminal = await makeService();
   const notifications = createNotificationStream();
   const eventBus = new BufferedHostEventBus({ report: () => {} });
@@ -62,6 +65,7 @@ const fixture = async (barrier?: MutationBarrier) => {
     handlers: {
       system_get_platform: () => Effect.succeed("linux"),
       system_list_open_in_tools: () => Effect.succeed([{ toolId: "zed" }]),
+      tasks_list: () => Effect.succeed(cards),
       set_theme: (args) =>
         Effect.promise(async () => {
           barrier?.started();
@@ -438,6 +442,64 @@ test("remote Open In discovery stays empty while local discovery lists host tool
     expect(invoke).toHaveBeenCalledTimes(1);
   } finally {
     invoke.mockRestore();
+    await f.close();
+  }
+});
+
+test("task lists share workflow projections only on admissions that ask for them", async () => {
+  const task: TaskCard = {
+    id: "task-1",
+    title: "First task",
+    description: "Description",
+    status: "open",
+    priority: 2,
+    issueType: "feature",
+    removeWorktreeOnClose: null,
+    labels: ["priority"],
+    artifactSummary: {},
+    createdAt: "2026-11-28T00:00:00.000Z",
+    updatedAt: "2026-11-28T00:00:00.000Z",
+    workflow: { id: "ship-feature", revision: 1 },
+    workflowSteps: [{ id: "review", required: true, available: true, completed: false }],
+    availableActions: ["request_review"],
+    agentWorkflows: {
+      reviewer: { required: true, canSkip: false, available: true, completed: false },
+    },
+  };
+  const cards = [
+    task,
+    { ...task, id: "task-2", workflow: { id: "ship-maintenance", revision: 2 } },
+    { ...task, id: "task-3", title: "Third task" },
+  ];
+  const f = await fixture(undefined, cards);
+  try {
+    for (const optionalCapabilities of [[], [REMOTE_COMPACT_TASK_LIST_CAPABILITY]]) {
+      const { result } = await f.negotiate({ ...hello, optionalCapabilities });
+      const channel = await f.channel(result.connectionId);
+      try {
+        const reply = await channel.request({
+          method: "invoke",
+          command: "tasks_list",
+          args: { workspaceId: "workspace-1", repoPath: "/repo" },
+        });
+        expect(reply.header.type).toBe("result");
+        const body = reply.body ?? "";
+        const payload: unknown = JSON.parse(body);
+        if (optionalCapabilities.length) {
+          expect(payload).toMatchObject({
+            projections: [{ workflow: task.workflow }, { workflow: cards[1]?.workflow }],
+            tasks: [{ projection: 0 }, { projection: 1 }, { projection: 0 }],
+          });
+          expect(Buffer.byteLength(body)).toBeLessThan(Buffer.byteLength(JSON.stringify(cards)));
+          expect(decodedCompactTaskListSchema.parse(payload)).toEqual(cards);
+        } else {
+          expect(payload).toEqual(cards);
+        }
+      } finally {
+        await channel.close();
+      }
+    }
+  } finally {
     await f.close();
   }
 });

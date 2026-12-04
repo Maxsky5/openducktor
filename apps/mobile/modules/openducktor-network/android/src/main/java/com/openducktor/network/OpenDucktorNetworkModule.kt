@@ -11,12 +11,13 @@ class OpenDucktorNetworkModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("OpenDucktorNetwork")
+    Events("socketEvent")
 
     OnCreate {
       // A terminal upgrade that answers with a redirect must fail, as it does on iOS.
       WebSocketModule.setCustomClientBuilder(
         CustomClientBuilder { builder ->
-          builder.followRedirects(false).followSslRedirects(false)
+          builder.followRedirects(false).followSslRedirects(false).connectionPool(client.connectionPool)
         }
       )
     }
@@ -39,6 +40,18 @@ class OpenDucktorNetworkModule : Module() {
 
     Function("cancel") { requestId: String ->
       client.cancel(requestId)
+    }
+
+    Function("openSocket") { id: String, url: String, protocols: List<String>, headers: Map<String, String> ->
+      client.openSocket(id, url, protocols, headers) { event -> sendEvent("socketEvent", event) }
+    }
+
+    Function("sendSocket") { id: String, bytes: ByteArray ->
+      client.sendSocket(id, bytes)
+    }
+
+    Function("closeSocket") { id: String ->
+      client.closeSocket(id)
     }
   }
 }

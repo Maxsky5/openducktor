@@ -40,8 +40,12 @@ export class WorkspaceTreeIndex<A extends { path: string }> {
 }
 export const parentPath = (path: string): string =>
   path.slice(0, Math.max(0, path.lastIndexOf("/")));
-export const inRegion = (path: string, region: string): boolean =>
-  path === region || path.startsWith(`${region}/`);
+export const inRegion = (path: string, regions: ReadonlySet<string>): boolean => {
+  for (let candidate = path; candidate; candidate = parentPath(candidate)) {
+    if (regions.has(candidate)) return true;
+  }
+  return false;
+};
 /** Keep only top paths: reading a parent also reads its children. */
 export const topPaths = (paths: Set<string>): string[] => {
   const result: string[] = [];

@@ -33,12 +33,13 @@ test("host recovery refetches active host reads and skips reads marked to skip i
   }
 });
 
-test("recovery reads again a query whose first read waits for the reconnect", async () => {
+test.each([false, true])("recovery replaces a waiting read (listener: %s)", async (refresh) => {
   const queryClient = new QueryClient();
+  const queryKey = ["first-read"];
   let calls = 0;
   let releaseWaitingRead = (): void => {};
   const stop = new QueryObserver(queryClient, {
-    queryKey: ["first-read"],
+    queryKey,
     queryFn: () => {
       calls += 1;
       // The first read started while the host was away, so it waits for the end of recovery.
@@ -50,15 +51,26 @@ test("recovery reads again a query whose first read waits for the reconnect", as
     },
     staleTime: Infinity,
   }).subscribe(() => {});
+  const listeners = refresh ? [() => queryClient.invalidateQueries({ queryKey })] : [];
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    await synchronizeConnectionState(queryClient, [], true, {
+    const recovery = synchronizeConnectionState(queryClient, listeners, true, {
       hostChanged: false,
       missedEventNames: [],
     });
+    await Promise.race([
+      recovery,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("Recovery is waiting for the first read.")),
+          250,
+        );
+      }),
+    ]);
 
-    expect(calls).toBe(2);
-    expect(queryClient.getQueryData(["first-read"])).toBe("recovered");
+    expect(queryClient.getQueryData(queryKey)).toBe("recovered");
   } finally {
+    clearTimeout(timeout);
     releaseWaitingRead();
     stop();
     queryClient.clear();

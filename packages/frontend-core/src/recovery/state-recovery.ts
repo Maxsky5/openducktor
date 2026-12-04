@@ -17,6 +17,14 @@ export const synchronizeConnectionState = async (
   missedEvents: boolean,
   coverage: ReconnectionCoverage,
 ): Promise<void> => {
+  // A first read can wait for recovery to finish. Cancel it before listeners or the final
+  // refetch join that read and wait for recovery to finish too.
+  await queryClient.cancelQueries({
+    predicate: (query) =>
+      hostQueries.predicate(query) &&
+      query.state.data === undefined &&
+      query.state.fetchStatus === "fetching",
+  });
   const recoveries: Promise<void>[] = [];
   const event = connectionReconnectedEvent(missedEvents, coverage);
   for (const listener of listeners) {
@@ -28,14 +36,6 @@ export const synchronizeConnectionState = async (
   }
   await Promise.all(recoveries);
   await queryClient.invalidateQueries({ ...hostQueries, refetchType: "none" });
-  // A read that started while the host was away waits for this barrier. A refetch of a query
-  // without data joins that read instead of starting another, so cancel it first.
-  await queryClient.cancelQueries({
-    predicate: (query) =>
-      hostQueries.predicate(query) &&
-      query.state.data === undefined &&
-      query.state.fetchStatus === "fetching",
-  });
   const started = Date.now();
   await queryClient.refetchQueries({ ...hostQueries, type: "active" });
   // A read that the host answers with an error shows that error in its own view. Only a lost

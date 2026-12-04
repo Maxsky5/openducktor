@@ -11,11 +11,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Headers
-import okhttp3.ConnectionPool
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
@@ -52,14 +53,15 @@ internal class NetworkClient {
   private val io = CoroutineScope(SupervisorJob() + ioExecutor.asCoroutineDispatcher())
   private val requests = ConcurrentHashMap<String, NetworkRequest>()
 
+  // Drop idle connections before the host does. OkHttp cannot retry a command with a one-shot body.
+  val connectionPool = ConnectionPool(5, 4, TimeUnit.SECONDS)
+
   // A fresh client: React Native's shared client has a cookie jar and can have a cache.
   // Platform trust only: no custom trust manager, pinning, or hostname verifier.
   private val http = OkHttpClient.Builder()
     .followRedirects(false)
     .followSslRedirects(false)
-    // OkHttp never resends a one-shot body, so a command on an idle connection that the host already
-    // closed fails. Node closes idle connections after 5 seconds, so the pool drops them after 4 seconds.
-    .connectionPool(ConnectionPool(5, 4, TimeUnit.SECONDS))
+    .connectionPool(connectionPool)
     .cookieJar(CookieJar.NO_COOKIES)
     .connectTimeout(10, TimeUnit.SECONDS)
     // Live host traffic uses the host channel WebSocket, so a response that sends nothing for this
@@ -67,10 +69,32 @@ internal class NetworkClient {
     .readTimeout(30, TimeUnit.SECONDS)
     .build()
 
+  // OkHttp matches the protocol list before reusing a connection. Cleartext requests already use
+  // HTTP/1.1, so give them the list that the WebSocket upgrade uses.
+  private val cleartextHttp = http.newBuilder()
+    .protocols(listOf(Protocol.HTTP_1_1))
+    .build()
+
+  private val sockets = NetworkSockets(http.newBuilder().readTimeout(0, TimeUnit.SECONDS).build(), control)
+
+  fun openSocket(id: String, url: String, protocols: List<String>, headers: Map<String, String>, emit: (Map<String, Any>) -> Unit) {
+    control.launch { sockets.open(id, url, protocols, headers, emit) }
+  }
+
+  fun sendSocket(id: String, bytes: ByteArray) {
+    control.launch { sockets.send(id, bytes) }
+  }
+
+  fun closeSocket(id: String) {
+    control.launch { sockets.close(id) }
+  }
+
   /** Runs on [control]. */
   fun start(requestId: String, method: String, url: String, headers: Map<String, String>, body: String?, promise: Promise) {
     val call = try {
-      http.newCall(buildRequest(method, url, headers, body))
+      val request = buildRequest(method, url, headers, body)
+      val client = if (request.url.isHttps) http else cleartextHttp
+      client.newCall(request)
     } catch (error: IllegalArgumentException) {
       promise.reject(networkException(NetworkErrorCode.NETWORK, error.message ?: error.toString()))
       return
@@ -133,6 +157,7 @@ internal class NetworkClient {
   /** The close task runs after the queued calls and settles each pending read. Then both pools stop. */
   fun close() {
     control.launch {
+      sockets.invalidate()
       for (request in requests.values) {
         request.call.cancel()
         request.pendingRead?.reject(canceledException())

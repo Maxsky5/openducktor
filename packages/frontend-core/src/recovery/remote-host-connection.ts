@@ -1,15 +1,15 @@
 import { clearUsageReports, refreshUsageReports } from "../queries/usage";
 import { refreshWorkflowMetadata, workflowQueryKeys } from "../queries/workflows";
+import type { AgentSessionLiveAttachInput, HostEventEnvelope } from "@openducktor/contracts";
 import {
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_AGENT_ASSETS_CAPABILITY,
+  REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
-  type AgentSessionLiveAttachInput,
-  type HostEventEnvelope,
   type RemoteClientKind,
-} from "@openducktor/contracts";
+} from "@openducktor/contracts/remote-host";
 import {
   createAgentSessionLiveAttachment,
   HostUnreachableError,
@@ -73,6 +73,7 @@ const remoteClientHello = (version: string) => ({
   // Without compact history, the client reads full history, as an older host rejects the request.
   optionalCapabilities: [
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
+    REMOTE_COMPACT_TASK_LIST_CAPABILITY,
     REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
     REMOTE_AGENT_ASSETS_CAPABILITY,
   ],
@@ -201,12 +202,14 @@ export const createRemoteHostConnection = ({
     // pause of the same host keeps it.
     if (isRemotePairingFailure(state.failure?.code)) void clearUsageReports(queryClient);
     if (state.status === "disconnected" || state.status === "failed" || state.status === "idle") {
-      // A typed cause lets notification coordination wait quietly for a lost connection.
-      notifications.fail(
-        state.failure
-          ? new RemoteConnectionError(state.failure)
-          : new HostUnreachableError(new Error("The remote connection was lost.")),
-      );
+      if (notifications.hasListeners()) {
+        // A typed cause lets notification coordination wait quietly for a lost connection.
+        notifications.fail(
+          state.failure
+            ? new RemoteConnectionError(state.failure)
+            : new HostUnreachableError(new Error("The remote connection was lost.")),
+        );
+      }
       taskOwners.invalidate();
       for (const owner of live) owner.attachment.suspend();
       for (const listener of controls)
