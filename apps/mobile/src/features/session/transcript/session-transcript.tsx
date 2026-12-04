@@ -3,6 +3,7 @@ import type {
   AgentChatTranscriptNotice,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
+import type { ScheduleTranscriptChunk } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-build";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
 import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
 import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
@@ -29,6 +30,11 @@ const SKELETON_SHOWN_MS =
   Number(DELAYED_FADE_IN.animationDelay) + Number(DELAYED_FADE_IN.animationDuration);
 /** The fade out of a leaving skeleton, `FADE_OUT`, and one frame to spare. */
 const SKELETON_EXIT_MS = Number(FADE_OUT.animationDuration) + 20;
+
+const scheduleBuildChunk: ScheduleTranscriptChunk = (run) => {
+  const handle = requestIdleCallback((deadline) => run(() => deadline.timeRemaining() <= 0));
+  return () => cancelIdleCallback(handle);
+};
 
 export type SessionTranscriptProps = {
   /** The transcript to show, or null while it loads or after it failed. */
@@ -68,6 +74,7 @@ export const SessionTranscript = memo(function SessionTranscript({
     useAgentChatTranscriptModel({
       session: transcriptSession,
       showThinkingMessages: showReasoning,
+      scheduleBuildChunk,
     });
   const rows = useMemo(() => mobileTranscriptRows(transcriptState.rows), [transcriptState.rows]);
   // The reader's open and closed parts of this screen, which outlive the reused row views.

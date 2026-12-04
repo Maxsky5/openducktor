@@ -196,6 +196,8 @@ export const historyToChatMessages = (
   const next: AgentChatMessage[] = [];
   let userAnchorAtMs: number | undefined;
   let previousAssistantCompletedAtMs: number | undefined;
+  let latestHistoryTimestampMs = -Infinity;
+  let firstPossibleActivityIndex = 0;
 
   for (const message of history) {
     const userDisplayParts = message.role === "user" ? (message.displayParts ?? []) : [];
@@ -205,14 +207,18 @@ export const historyToChatMessages = (
       message.role === "assistant" && message.questionRequest !== undefined;
     const isFinalAssistantMessage =
       message.role === "assistant" && isFinalAssistantHistoryMessage(message);
-    const completedAtMs = Date.parse(message.timestamp);
+    const timestampMs = Date.parse(message.timestamp);
     const activityStartedAtMs =
-      isFinalAssistantMessage && message.durationMs === undefined && !Number.isNaN(completedAtMs)
+      isFinalAssistantMessage &&
+      message.durationMs === undefined &&
+      !message.timestampIsApproximate &&
+      !Number.isNaN(timestampMs)
         ? mergeTurnActivityTimestamp(
             readAssistantActivityStartedAtMsFromMessages({
               messages: next,
+              startIndex: firstPossibleActivityIndex,
               previousAssistantCompletedAtMs,
-              completedAtMs,
+              completedAtMs: timestampMs,
             }),
             readAssistantActivityStartedAtMsFromParts(message.parts),
           )
@@ -251,7 +257,10 @@ export const historyToChatMessages = (
       const partMessage = historyPartToChatMessage(message, part);
       if (partMessage) {
         if (isSubagentMessage(partMessage)) {
-          appendHistorySubagentMessage(next, partMessage);
+          const changedIndex = appendHistorySubagentMessage(next, partMessage);
+          if (changedIndex !== undefined) {
+            firstPossibleActivityIndex = Math.min(firstPossibleActivityIndex, changedIndex);
+          }
           continue;
         }
         next.push(partMessage);
@@ -262,13 +271,13 @@ export const historyToChatMessages = (
     // An approximate time is the time of the history read, so it gives no turn duration.
     if (
       isFinalAssistantMessage &&
-      !Number.isNaN(completedAtMs) &&
+      !Number.isNaN(timestampMs) &&
       (message.durationMs !== undefined || !message.timestampIsApproximate)
     ) {
       if (message.durationMs !== undefined) {
         assistantDurationMs = message.durationMs;
       } else {
-        const durationInput: AssistantTurnDurationInput = { completedAtMs };
+        const durationInput: AssistantTurnDurationInput = { completedAtMs: timestampMs };
         if (activityStartedAtMs !== undefined) {
           durationInput.activityStartedAtMs = activityStartedAtMs;
         }
@@ -367,13 +376,16 @@ export const historyToChatMessages = (
         buildSessionErrorNoticeMessage(message.timestamp, message.error, message.messageId),
       );
 
-    if (message.role === "user" && (content.length > 0 || userDisplayParts.length > 0)) {
-      const parsed = Date.parse(message.timestamp);
-      userAnchorAtMs = Number.isNaN(parsed) ? userAnchorAtMs : parsed;
-    }
-
-    if (isFinalAssistantMessage && !Number.isNaN(completedAtMs)) {
-      previousAssistantCompletedAtMs = completedAtMs;
+    if (!Number.isNaN(timestampMs)) {
+      latestHistoryTimestampMs = Math.max(latestHistoryTimestampMs, timestampMs);
+      if (message.role === "user" && (content.length > 0 || userDisplayParts.length > 0)) {
+        userAnchorAtMs = timestampMs;
+      }
+      if (isFinalAssistantMessage) {
+        previousAssistantCompletedAtMs = timestampMs;
+        // Skip the prefix only if all its timestamps are outside the next turn's window.
+        firstPossibleActivityIndex = timestampMs === latestHistoryTimestampMs ? next.length : 0;
+      }
     }
   }
 

@@ -58,6 +58,7 @@ export type MarkdownRenderContext = {
   /** Task images that an editor staged and the host has not saved yet: asset ID to device file. */
   readonly stagedImages: ReadonlyMap<string, string> | null;
   readonly selectable: boolean;
+  readonly streaming: boolean;
   /** The visibility of the list row, or null for a text that is always in view. */
   readonly visibility: MarkdownVisibility | null;
 };

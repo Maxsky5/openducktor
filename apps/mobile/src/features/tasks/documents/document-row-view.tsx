@@ -1,7 +1,13 @@
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { MarkdownBlockView } from "@/rich-content/markdown/markdown-view";
+import { readMarkdownChunk } from "@/rich-content/markdown/markdown-document";
+import {
+  type MarkdownBlock,
+  type MarkdownDefinitions,
+  MarkdownBlockView,
+  type TaskImageContext,
+} from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Badge } from "@/ui/badge";
 import { CollapseChevron } from "@/ui/collapse-chevron";
@@ -19,10 +25,12 @@ import type { DocumentRow } from "./document-rows";
  */
 export const DocumentRowView = memo(function DocumentRowView({
   row,
+  paragraph,
   collapsed,
   onToggle,
 }: {
   row: DocumentRow;
+  paragraph?: Extract<DocumentRow, { kind: "doc_block" }>;
   collapsed: boolean;
   onToggle: () => void;
 }): ReactElement {
@@ -31,8 +39,7 @@ export const DocumentRowView = memo(function DocumentRowView({
     case "doc_header":
       return (
         <View style={styles.column}>
-          {/* The card top clips the highlight of the press to its rounded corners. */}
-          <View style={collapsed ? styles.closedCardHeader : styles.cardHeader}>
+          <View style={collapsed || paragraph ? styles.wholeCard : styles.cardHeader}>
             <Touchable
               feedback="highlight"
               onPress={() => {
@@ -57,6 +64,16 @@ export const DocumentRowView = memo(function DocumentRowView({
               {row.badge ? <Badge label={row.badge.label} tone={row.badge.tone} /> : null}
               <CollapseChevron collapsed={collapsed} colorValue={theme.desktop.mutedForeground} />
             </Touchable>
+            {paragraph && !collapsed ? (
+              <View style={styles.singleParagraph}>
+                <MarkdownBlockView
+                  block={paragraph.block}
+                  definitions={paragraph.definitions}
+                  imageContext={paragraph.imageContext}
+                  selectable
+                />
+              </View>
+            ) : null}
           </View>
         </View>
       );
@@ -78,26 +95,67 @@ export const DocumentRowView = memo(function DocumentRowView({
       );
     case "doc_block":
       return (
-        <View style={styles.column}>
-          <View
-            style={[
-              styles.block,
-              row.first && styles.firstBlock,
-              row.last && styles.lastBlock,
-              !row.first && row.block.node.type === "heading" && styles.heading,
-            ]}
-          >
-            <MarkdownBlockView
-              block={row.block}
-              definitions={row.definitions}
-              imageContext={row.imageContext}
-              selectable
-            />
-          </View>
-        </View>
+        <DescriptionBlock
+          block={row.block}
+          definitions={row.definitions}
+          imageContext={row.imageContext}
+          first={row.first}
+          last={row.last}
+        />
       );
+    case "doc_chunk": {
+      const document = readMarkdownChunk(row.chunk, row.revision, !row.last);
+      return (
+        <>
+          {document.blocks.map((block, index) => (
+            <DescriptionBlock
+              key={block.key}
+              block={block}
+              definitions={document.definitions}
+              imageContext={row.imageContext}
+              first={row.first && index === 0}
+              last={row.last && index === document.blocks.length - 1}
+            />
+          ))}
+        </>
+      );
+    }
   }
 });
+
+function DescriptionBlock({
+  block,
+  definitions,
+  imageContext,
+  first,
+  last,
+}: {
+  block: MarkdownBlock;
+  definitions: MarkdownDefinitions;
+  imageContext: TaskImageContext | null;
+  first: boolean;
+  last: boolean;
+}): ReactElement {
+  return (
+    <View style={styles.column}>
+      <View
+        style={[
+          styles.block,
+          first && styles.firstBlock,
+          last && styles.lastBlock,
+          !first && block.node.type === "heading" && styles.heading,
+        ]}
+      >
+        <MarkdownBlockView
+          block={block}
+          definitions={definitions}
+          imageContext={imageContext}
+          selectable
+        />
+      </View>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   column: { width: "100%", paddingHorizontal: theme.layout.screenPadding },
@@ -135,9 +193,8 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.border,
     backgroundColor: theme.desktop.card,
   },
-  // A closed card is its header alone. It has its own whole style: Unistyles drops a radius that
-  // a style array gains later.
-  closedCardHeader: {
+  // A single paragraph shares the header's rounded surface. Longer content keeps its own rows.
+  wholeCard: {
     overflow: "hidden",
     marginTop: theme.space.md,
     borderWidth: 1,
@@ -179,6 +236,11 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomLeftRadius: theme.radius.lg,
     borderBottomRightRadius: theme.radius.lg,
     borderCurve: "continuous",
+  },
+  singleParagraph: {
+    paddingHorizontal: theme.space.lg,
+    paddingTop: theme.space.xs,
+    paddingBottom: 14,
   },
   heading: { paddingTop: theme.space.lg },
 }));

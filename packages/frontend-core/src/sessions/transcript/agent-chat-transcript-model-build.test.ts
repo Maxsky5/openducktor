@@ -3,7 +3,11 @@ import { buildMessage, buildSession } from "../../test-support/agent-chat-transc
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
-import { updateTranscriptModelAtOnce } from "./agent-chat-transcript-model-build";
+import {
+  buildTranscriptModelInChunks,
+  type ScheduleTranscriptChunk,
+  updateTranscriptModelAtOnce,
+} from "./agent-chat-transcript-model-build";
 import {
   type AgentChatTranscriptModel,
   createAgentChatTranscriptModelBuilder,
@@ -73,6 +77,35 @@ const replaceAt = (items: AgentChatMessage[], index: number): AgentChatMessage[]
     itemIndex === index ? { ...item, content: `${item.content} changed` } : item,
   );
 
+test("a transcript build yields to input and publishes the complete model when it resumes", () => {
+  const scheduled: Parameters<ScheduleTranscriptChunk>[0][] = [];
+  const schedule: ScheduleTranscriptChunk = (run) => {
+    scheduled.push(run);
+    return () => {
+      scheduled.splice(scheduled.indexOf(run), 1);
+    };
+  };
+  const session = transcript(base, 1);
+  const published: AgentChatTranscriptModel[] = [];
+  const stop = buildTranscriptModelInChunks({
+    session,
+    showThinkingMessages: true,
+    previous: null,
+    schedule,
+    onComplete: (model) => published.push(model),
+  });
+  try {
+    scheduled.shift()!(() => true);
+    expect(published).toHaveLength(0);
+    expect(scheduled).toHaveLength(1);
+
+    while (scheduled.length > 0) scheduled.shift()!(() => false);
+    expect(published.map(renderedRows)).toEqual([renderedRows(fullModel(session, true))]);
+  } finally {
+    stop();
+  }
+});
+
 describe("updateTranscriptModelAtOnce", () => {
   test.each([
     ["a tool call at the end changes", replaceAt(base, 5)],
@@ -95,6 +128,27 @@ describe("updateTranscriptModelAtOnce", () => {
       expect(model).not.toBeNull();
       expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, showThinkingMessages)));
     }
+  });
+
+  test.each([
+    ["receives more text", "Partial answer", false],
+    ["finishes with a duration", "Complete answer", true],
+    ["clears its text", "", false],
+  ])("matches a full build when the streaming answer %s", (_label, content, isFinal) => {
+    const assistant = (text: string, complete: boolean) =>
+      buildMessage("assistant", text, {
+        id: "live-answer",
+        meta: { kind: "assistant", isFinal: complete, durationMs: 650 },
+      });
+    const prefix = base.slice(0, -1);
+    const previous = cached(transcript([...prefix, assistant("Partial", false)], 1), true);
+    const next = transcript([...prefix, assistant(content, isFinal)], 2);
+    const model = updateTranscriptModelAtOnce({
+      session: next,
+      showThinkingMessages: true,
+      previous,
+    });
+    expect(model).toEqual(fullModel(next, true));
   });
 
   test.each([

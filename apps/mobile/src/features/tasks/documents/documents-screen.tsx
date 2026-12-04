@@ -1,10 +1,13 @@
 import { type NativeStackNavigationOptions, Stack, useLocalSearchParams } from "expo-router";
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import type { ListRenderItem } from "@shopify/flash-list";
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
+import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
+import type { MarkdownChunkRow } from "@/rich-content/markdown/markdown-chunks";
 import { MarkdownBlockView } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -15,16 +18,20 @@ import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useScreenEndSpace } from "@/ui/screen";
 import { EmptyState } from "@/ui/states";
+import { FlashList } from "@/ui/flash-list";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useAnnounce } from "@/ui/use-announce";
-import type { DocumentSource, HostDocumentKey } from "./document-rows";
+import type { HostDocumentKey } from "./document-rows";
 import {
   type DocumentBlockRow,
   type DocumentPanelState,
+  documentCopyText,
   documentPanelState,
   documentMenuItems,
   formatDocumentUpdatedAt,
+  type ReadableDocument,
+  type WorkflowDocumentSource,
 } from "./documents-panel-model";
 import { useTaskDocumentSources } from "./use-task-document-sources";
 
@@ -87,7 +94,6 @@ function TaskDocuments({
   task: NonNullable<WorkOwner["task"]>;
 }): ReactElement {
   const theme = useAppTheme();
-  const { copyText } = useClipboardCopy();
   const { sources, reload } = useTaskDocumentSources({
     task,
     workspaceId: owner.workspace.workspaceId,
@@ -100,14 +106,10 @@ function TaskDocuments({
   const source = selected ? sources.get(selected) : undefined;
   const state = useMemo(() => (source ? documentPanelState(source) : null), [source]);
   const title = source?.title ?? "Document";
-  const markdown = state?.kind === "ready" ? state.markdown : null;
+  const readable = state?.kind === "ready" || state?.kind === "chunked" ? state : null;
   // Selectable text tracks its place on each frame, so a document turns it on only on request.
   const [selecting, setSelecting] = useState(false);
   const toggleSelecting = useCallback(() => setSelecting((current) => !current), []);
-  const copy = useCallback(() => {
-    if (markdown === null) return;
-    void copyText(markdown, { copied: `${title} copied.`, failed: "The document was not copied." });
-  }, [copyText, markdown, title]);
   const options = useMemo(() => {
     const surface = { backgroundColor: theme.desktop.card };
     const next: NativeStackNavigationOptions = {
@@ -115,7 +117,7 @@ function TaskDocuments({
       headerStyle: surface,
       contentStyle: surface,
     };
-    if (markdown !== null) {
+    if (readable !== null) {
       next.headerRight = () => (
         <View style={styles.headerActions}>
           <IconButton
@@ -124,12 +126,12 @@ function TaskDocuments({
             selected={selecting}
             onPress={toggleSelecting}
           />
-          <IconButton icon="copy" accessibilityLabel={`Copy the ${title}`} onPress={copy} />
+          <CopyDocumentButton key={selected} title={title} document={readable} />
         </View>
       );
     }
     return next;
-  }, [copy, markdown, selecting, theme.desktop.card, title, toggleSelecting]);
+  }, [readable, selected, selecting, theme.desktop.card, title, toggleSelecting]);
 
   if (!selected || !source || !state)
     return (
@@ -168,6 +170,48 @@ function TaskDocuments({
   );
 }
 
+function CopyDocumentButton({
+  title,
+  document,
+}: {
+  title: string;
+  document: ReadableDocument;
+}): ReactElement {
+  const { copyText, copyPreparedText } = useClipboardCopy();
+  const activeCopy = useRef<AbortController | null>(null);
+  const [copying, setCopying] = useState(false);
+  useEffect(() => () => activeCopy.current?.abort(), []);
+
+  const copy = (): void => {
+    const notice = { copied: `${title} copied.`, failed: "The document was not copied." };
+    if (document.kind === "ready") {
+      void copyText(document.markdown, notice);
+      return;
+    }
+    if (activeCopy.current) return;
+    const operation = new AbortController();
+    activeCopy.current = operation;
+    setCopying(true);
+    void copyPreparedText(
+      () => documentCopyText(document, operation.signal),
+      notice,
+      operation.signal,
+    ).finally(() => {
+      activeCopy.current = null;
+      if (!operation.signal.aborted) setCopying(false);
+    });
+  };
+
+  return (
+    <IconButton
+      icon={copying ? "hourglass" : "copy"}
+      accessibilityLabel={copying ? `Preparing to copy the ${title}` : `Copy the ${title}`}
+      disabled={copying}
+      onPress={copy}
+    />
+  );
+}
+
 /** The document picker and the date of the last change, as the desktop panel header. */
 function DocumentBar({
   selected,
@@ -177,8 +221,8 @@ function DocumentBar({
 }: {
   selected: HostDocumentKey;
   onSelect: (document: HostDocumentKey) => void;
-  sources: ReadonlyMap<HostDocumentKey, DocumentSource>;
-  badge: DocumentSource["badge"];
+  sources: ReadonlyMap<HostDocumentKey, WorkflowDocumentSource>;
+  badge: WorkflowDocumentSource["badge"];
 }): ReactElement {
   const theme = useAppTheme();
   const title = sources.get(selected)!.title;
@@ -279,8 +323,9 @@ function DocumentBody({
         </View>
       );
     case "ready":
+    case "chunked":
       // Another document mounts a new page, which renders from its first block again.
-      return <DocumentPage key={document} rows={state.rows} selectable={selectable} />;
+      return <DocumentPage key={document} document={state} selectable={selectable} />;
   }
 }
 
@@ -301,20 +346,18 @@ const useProgressiveCount = (total: number): number => {
 };
 
 /**
- * The Markdown blocks of one document in a scroll view. Every block stays mounted while the
- * reader scrolls: a scroll then runs on the UI thread alone, with no block that renders or mounts
- * as it comes into view. The blocks render over the first frames. A task stream update of the
- * document gives the page new rows.
+ * Long documents that split render and parse their chunks near the viewport. Other documents
+ * mount their blocks over several frames, then scroll on the UI thread.
  *
  * On Android, each selectable text finds its place in the window on every frame. While the
  * reader selects text, the blocks out of view leave the native view tree, so only the blocks in
  * view pay that cost.
  */
 function DocumentPage({
-  rows,
+  document,
   selectable,
 }: {
-  rows: DocumentBlockRow[];
+  document: ReadableDocument;
   selectable: boolean;
 }): ReactElement {
   const theme = useAppTheme();
@@ -326,27 +369,55 @@ function DocumentPage({
     onFrameLayout,
     onScroll: onViewportScroll,
   } = useListViewport();
-  const shown = useProgressiveCount(rows.length);
+  const shown = useProgressiveCount(document.kind === "ready" ? document.rows.length : 0);
+  const revision = document.kind === "chunked" ? document.revision : "";
+  const renderChunk = useCallback<ListRenderItem<MarkdownChunkRow>>(
+    ({ item }) => (
+      <MarkdownChunkView
+        row={item}
+        revision={revision}
+        selectable={selectable}
+        styleForGap={styles.block}
+      />
+    ),
+    [revision, selectable],
+  );
+  const contentStyle = [styles.content, { paddingBottom: endSpace }];
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <ScrollView
-          removeClippedSubviews={selectable}
-          onScroll={onViewportScroll}
-          scrollEventThrottle={32}
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[styles.content, { paddingBottom: endSpace }]}
-        >
-          {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
-          {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-          {rows.slice(0, shown).map((row) => (
-            <DocumentBlock key={row.key} row={row} selectable={selectable} />
-          ))}
-        </ScrollView>
+        {document.kind === "chunked" ? (
+          <FlashList
+            data={document.rows}
+            renderItem={renderChunk}
+            keyExtractor={documentChunkKey}
+            extraData={renderChunk}
+            onScroll={onViewportScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={contentStyle}
+          />
+        ) : (
+          <ScrollView
+            removeClippedSubviews={selectable}
+            onScroll={onViewportScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={contentStyle}
+          >
+            {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
+            {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
+            {document.rows.slice(0, shown).map((row) => (
+              <DocumentBlock key={row.key} row={row} selectable={selectable} />
+            ))}
+          </ScrollView>
+        )}
       </View>
     </ViewportProvider>
   );
 }
+
+const documentChunkKey = (row: MarkdownChunkRow): string => String(row.chunk.start);
 
 const DocumentBlock = memo(function DocumentBlock({
   row,
@@ -357,12 +428,7 @@ const DocumentBlock = memo(function DocumentBlock({
 }) {
   return (
     <View style={styles.block(row.gap)}>
-      <MarkdownBlockView
-        block={row.block}
-        definitions={row.definitions}
-        imageContext={row.imageContext}
-        selectable={selectable}
-      />
+      <MarkdownBlockView block={row.block} definitions={row.definitions} selectable={selectable} />
     </View>
   );
 });

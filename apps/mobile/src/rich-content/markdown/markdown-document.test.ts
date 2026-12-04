@@ -21,6 +21,35 @@ const types = (markdown: string): string[] =>
   parseMarkdownDocument(markdown, null).blocks.map((block) => block.node.type);
 
 describe("parseMarkdownDocument", () => {
+  test("keeps the text and source positions as a long paragraph gains prose and a list", () => {
+    const prose = `The editor's new view (with 2 panels) is ready! `.repeat(100);
+    const first = parseMarkdownDocument(`# Progress\r\n\r\n${prose}`, null);
+    const tail = `${prose}The next step is ready.  `;
+    const document = parseMarkdownDocument(`# Progress\r\n\r\n${tail}`, first);
+    expect(document.blocks[0]).toBe(first.blocks[0]);
+    expect(document.blocks[1]).toMatchObject({
+      start: "# Progress\r\n\r\n".length,
+      source: tail,
+      node: markdownParser.fromMarkdown(tail).children[0],
+    });
+
+    const withList = `${tail}\n\n- Check the *preview*.\n- Save the changes.`;
+    const next = parseMarkdownDocument(`# Progress\r\n\r\n${withList}`, document);
+    expect(next.blocks[0]).toBe(first.blocks[0]);
+    expect(next.blocks.slice(1).map((block) => block.node)).toEqual(
+      markdownParser.fromMarkdown(withList).children,
+    );
+  });
+
+  test("keeps autolinks when a long plain reply gains a web address", () => {
+    const first = parseMarkdownDocument("The preview is ready. ".repeat(200), null);
+    const next = parseMarkdownDocument(`${first.markdown}WWW.example.com.`, first);
+    expect(next.blocks[0]?.node).toMatchObject({
+      type: "paragraph",
+      children: [expect.anything(), { type: "link", url: "http://WWW.example.com" }, {}],
+    });
+  });
+
   test("splits the text into top-level blocks with their source", () => {
     const document = parseMarkdownDocument("# Title\n\nSome *text*.\n\n- a\n- b\n", null);
     expect(document.blocks.map((block) => [block.node.type, block.source, block.start])).toEqual([
@@ -31,16 +60,23 @@ describe("parseMarkdownDocument", () => {
     expect(document.blocks.map((block) => block.key)).toEqual(["0", "9", "23"]);
   });
 
-  test("parses only the last block again while text streams", () => {
-    const first = parseMarkdownDocument("Intro paragraph.\n\nSecond one.\n\nThird", null);
+  test.each([
+    ["another paragraph", "Second paragraph."],
+    ["an ordered list", "1. First item\n2. Second item"],
+  ])("parses only the streamed paragraph after %s", (_, precedingBlock) => {
+    const prefix = `Intro paragraph.\n\n${precedingBlock}\n\n`;
+    const first = parseMarkdownDocument(`${prefix}Reply`, null);
     const spy = parsedTexts();
     restoreSpy = spy.restore;
-    const next = parseMarkdownDocument(`${first.markdown} grows`, first);
-    expect(spy.texts()).toEqual(["Third grows"]);
+    const next = parseMarkdownDocument(`${prefix}Reply grows`, first);
+    expect(spy.texts()).toEqual(["Reply grows"]);
     expect(next.blocks[0]).toBe(first.blocks[0]);
     expect(next.blocks[1]).toBe(first.blocks[1]);
-    expect(next.blocks[2]?.source).toBe("Third grows");
-    expect(next.blocks[2]?.start).toBe(first.blocks[2]?.start);
+    expect(next.blocks[2]).toMatchObject({
+      source: "Reply grows",
+      start: prefix.length,
+      node: { type: "paragraph", children: [{ type: "text", value: "Reply grows" }] },
+    });
   });
 
   test("keeps the block object when streamed whitespace leaves it unchanged", () => {
@@ -171,24 +207,59 @@ describe("parseMarkdownDocument", () => {
     expect(closed.blocks.map((block) => block.streaming)).toEqual([false, false]);
     expect(closed.blocks[0]).toBe(open.blocks[0]);
   });
+
+  test.each(["```", "~~~"])(
+    "keeps long code and source positions as a %s fence closes",
+    (fence) => {
+      const prefix = "# Progress\n\n";
+      const opening = `${fence}typescript\n${'\tconst label = "🦆";  \n'.repeat(125)}`;
+      const open = parseMarkdownDocument(prefix + opening, null);
+      const body = `${opening}\nlastLine()`;
+      let previous = open;
+
+      for (const tail of [body, `${body}\n${fence.slice(0, 2)}`, `${body}\n${fence}`]) {
+        const document = parseMarkdownDocument(prefix + tail, previous);
+        expect(document.blocks[0]).toBe(open.blocks[0]);
+        expect(document.blocks[1]).toMatchObject({
+          node: markdownParser.fromMarkdown(tail).children[0],
+          source: tail,
+          start: prefix.length,
+          streaming: !tail.endsWith(fence),
+        });
+        previous = document;
+      }
+
+      const closed = `${body}\n  ${fence}${fence[0]}\t \n\n> The **next** step.\n\nOther text.`;
+      const document = parseMarkdownDocument(prefix + closed, open);
+      expect(document.blocks[0]).toBe(open.blocks[0]);
+      expect(document.blocks.slice(1).map((block) => block.node)).toEqual(
+        markdownParser.fromMarkdown(closed).children,
+      );
+      expect(document.blocks.slice(1).map((block) => block.source)).toEqual([
+        closed.slice(0, closed.indexOf("\n\n>")),
+        "> The **next** step.",
+        "Other text.",
+      ]);
+    },
+  );
 });
 
 describe("readMarkdownDocument", () => {
   test("returns the cached parse for the same revision and text", () => {
-    const first = readMarkdownDocument("Cached *text*.", "message-1:1", null);
-    expect(readMarkdownDocument("Cached *text*.", "message-1:1", null)).toBe(first);
+    const first = readMarkdownDocument("Cached *text*.", "message-1:1");
+    expect(readMarkdownDocument("Cached *text*.", "message-1:1")).toBe(first);
   });
 
   test("parses the next text of a revision from its cached document", () => {
-    const first = readMarkdownDocument("Alpha.\n\nBeta", "message-2", null);
-    const next = readMarkdownDocument("Alpha.\n\nBeta gamma", "message-2", null);
+    const first = readMarkdownDocument("Alpha.\n\nBeta", "message-2");
+    const next = readMarkdownDocument("Alpha.\n\nBeta gamma", "message-2");
     expect(next.blocks[0]).toBe(first.blocks[0]);
     expect(next.blocks[1]?.source).toBe("Beta gamma");
   });
 
   test("keys a text without a revision by its content", () => {
-    const first = readMarkdownDocument("No revision.", undefined, null);
-    expect(readMarkdownDocument("No revision.", undefined, null)).toBe(first);
-    expect(readMarkdownDocument("Other text.", undefined, null)).not.toBe(first);
+    const first = readMarkdownDocument("No revision.", undefined);
+    expect(readMarkdownDocument("No revision.", undefined)).toBe(first);
+    expect(readMarkdownDocument("Other text.", undefined)).not.toBe(first);
   });
 });

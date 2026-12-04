@@ -14,7 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useSessionTarget } from "@/features/session/session-target";
+import { useSessionOpened, useSessionTarget } from "@/features/session/session-target";
 import { routes, SINGLE_SHEET } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { NativeParagraphKeyContext } from "@/ui/use-native-paragraph-key";
@@ -257,13 +257,16 @@ export function TranscriptList({
     },
     [prepare],
   );
+  const sessionOpened = useSessionOpened();
+  useEffect(() => {
+    if (sessionOpened) prepareInIdleTime("firstA");
+  }, [prepareInIdleTime, sessionOpened]);
   useEffect(() => {
     const pending = idleCallbacks.current;
-    prepareInIdleTime("firstA");
     return () => {
       for (const handle of pending.values()) cancelIdleCallback(handle);
     };
-  }, [prepareInIdleTime]);
+  }, []);
 
   const show = useCallback(
     (kind: TranscriptListKind) => {

@@ -1,10 +1,25 @@
+import {
+  type MarkdownChunkRow,
+  markdownChunkRows,
+  VIEWPORT_MARKDOWN_CHUNK_SIZE,
+} from "@/rich-content/markdown/markdown-chunks";
+import {
+  readMarkdownChunk,
+  readMarkdownDocument,
+  splitCompleteMarkdown,
+} from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
-import type {
-  MarkdownBlock,
-  MarkdownDefinitions,
-  TaskImageContext,
-} from "@/rich-content/markdown/markdown-view";
-import { buildDocumentRows, type DocumentSource } from "./document-rows";
+import type { MarkdownBlock, MarkdownDefinitions } from "@/rich-content/markdown/markdown-view";
+import type { DocumentSource } from "./document-rows";
+
+export type WorkflowDocumentSource = Omit<
+  DocumentSource,
+  "blocks" | "definitions" | "imageContext"
+> & {
+  /** Null until the host has loaded the document. */
+  markdown: string | null;
+  revision: string;
+};
 
 const MONTHS = [
   "Jan",
@@ -42,7 +57,6 @@ export type DocumentBlockRow = {
   key: string;
   block: MarkdownBlock;
   definitions: MarkdownDefinitions;
-  imageContext: TaskImageContext | null;
   /** The collapsed desktop margin between this block and the block above it. */
   gap: number;
 };
@@ -57,36 +71,62 @@ export type DocumentPanelState =
       rows: DocumentBlockRow[];
       /** The Markdown of the document for Copy, one blank line between top-level blocks. */
       markdown: string;
-    };
-
-/** The body state of one document, from the same rows as the task details documents. */
-export const documentPanelState = (source: DocumentSource): DocumentPanelState => {
-  const rows: DocumentBlockRow[] = [];
-  let previous: MarkdownBlock | undefined;
-  for (const row of buildDocumentRows([source])) {
-    if (row.kind === "doc_state") {
-      if (row.state === "loading") return { kind: "loading" };
-      if (row.state === "error") return { kind: "error", message: row.message };
-      return { kind: "empty" };
     }
-    if (row.kind !== "doc_block") continue;
-    rows.push({
-      key: row.key,
-      block: row.block,
-      definitions: row.definitions,
-      imageContext: row.imageContext,
-      gap: markdownBlockGap(previous, row.block, "document"),
-    });
-    previous = row.block;
+  | { kind: "chunked"; rows: MarkdownChunkRow[]; revision: string };
+
+export type ReadableDocument = Extract<DocumentPanelState, { kind: "ready" | "chunked" }>;
+
+/** Parse the selected document when it is ready to show. */
+export const documentPanelState = (source: WorkflowDocumentSource): DocumentPanelState => {
+  if (source.error) return { kind: "error", message: source.error };
+  if (!source.exists) return { kind: "empty" };
+  if (source.markdown === null || source.isLoading) return { kind: "loading" };
+  if (source.markdown.length > VIEWPORT_MARKDOWN_CHUNK_SIZE) {
+    const chunks = splitCompleteMarkdown(source.markdown, source.revision);
+    if (chunks.length > 1) {
+      return { kind: "chunked", rows: markdownChunkRows(chunks), revision: source.revision };
+    }
   }
+  const { blocks, definitions } = readMarkdownDocument(source.markdown, source.revision);
+  if (blocks.length === 0) return { kind: "empty" };
   return {
     kind: "ready",
-    rows,
-    markdown: rows.map((row) => row.block.source).join("\n\n"),
+    rows: blocks.map((block, index) => ({
+      key: `${source.key}:${block.key}`,
+      block,
+      definitions,
+      gap: markdownBlockGap(blocks[index - 1], block, "document"),
+    })),
+    markdown: blocks.map((block) => block.source).join("\n\n"),
   };
 };
 
-export const documentMenuItems = (sources: ReadonlyMap<string, DocumentSource>, selected: string) =>
+const COPY_PARSE_BUDGET_MS = 4;
+
+/** Copy the same Markdown blocks as a full parse, with time for input between batches. */
+export async function documentCopyText(
+  document: ReadableDocument,
+  signal: AbortSignal,
+): Promise<string> {
+  if (document.kind === "ready") return document.markdown;
+  const blockSources: string[] = [];
+  let until = 0;
+  for (const { chunk, hasFollowingBlocks } of document.rows) {
+    if (Date.now() >= until) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      signal.throwIfAborted();
+      until = Date.now() + COPY_PARSE_BUDGET_MS;
+    }
+    const parsed = readMarkdownChunk(chunk, document.revision, hasFollowingBlocks);
+    for (const block of parsed.blocks) blockSources.push(block.source);
+  }
+  return blockSources.join("\n\n");
+}
+
+export const documentMenuItems = (
+  sources: ReadonlyMap<string, WorkflowDocumentSource>,
+  selected: string,
+) =>
   Array.from(sources.values(), (source) => ({
     id: source.key,
     title: source.title,

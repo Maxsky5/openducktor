@@ -23,6 +23,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   rowKey,
   previousMarkdown,
   previousRevision,
+  streaming,
   variant,
   muted,
   italic,
@@ -34,6 +35,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   /** The text of the part before this one, and its parse cache key. */
   previousMarkdown?: string | undefined;
   previousRevision?: string | undefined;
+  streaming?: boolean | undefined;
 }): ReactElement {
   const { visibleRows, onFileLinkPress, imageContext } = useTranscriptRows();
   const visibility = useMemo(() => rowVisibility(visibleRows, rowKey), [rowKey, visibleRows]);
@@ -43,7 +45,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
     previousMarkdown === undefined || first === undefined
       ? 0
       : markdownBlockGap(
-          readMarkdownDocument(previousMarkdown, previousRevision, null).blocks.at(-1),
+          readMarkdownDocument(previousMarkdown, previousRevision).blocks.at(-1),
           first,
           variant ?? "document",
         );
@@ -53,6 +55,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
       onFileLinkPress={onFileLinkPress}
       imageContext={imageContext}
       selectable
+      streaming={streaming}
       visibility={visibility}
       variant={variant}
       muted={muted}

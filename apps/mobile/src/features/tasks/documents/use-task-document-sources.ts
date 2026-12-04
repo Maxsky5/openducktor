@@ -1,23 +1,35 @@
-import { readMarkdownDocument } from "@/rich-content/markdown/markdown-document";
+import {
+  readMarkdownDocument,
+  splitCompleteMarkdown,
+} from "@/rich-content/markdown/markdown-document";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { TASK_DOCUMENT_SECTION_COPY } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
 import { useTaskDocuments } from "@openducktor/frontend-core/tasks/details/use-task-documents";
 import { useCallback, useMemo } from "react";
-import { useMarkdownBlocks } from "@/rich-content/markdown/markdown-view";
+import { VIEWPORT_MARKDOWN_CHUNK_SIZE } from "@/rich-content/markdown/markdown-chunks";
 import { taskDescriptionForReading } from "../presentation/task-document-paint";
-import type { DocumentSource, HostDocumentKey } from "./document-rows";
+import type { ChunkedDocumentSource, DocumentSource, HostDocumentKey } from "./document-rows";
+import type { WorkflowDocumentSource } from "./documents-panel-model";
 
-/** The description of a task, parsed into Markdown blocks. It needs no host read. */
+/** The task record has the description. Long descriptions can parse as the list needs them. */
 export function useTaskDescriptionSource(
   task: TaskCard,
   workspaceId: string,
   repoPath: string,
-): DocumentSource {
+): DocumentSource | ChunkedDocumentSource {
   const description = useMemo(
     () => taskDescriptionForReading(task.description),
     [task.description],
   );
-  const document = useMarkdownBlocks(description, `${task.id}:description:${task.updatedAt}`);
+  const revision = `${workspaceId}:${task.id}:description`;
+  const content = useMemo(() => {
+    if (description.length > VIEWPORT_MARKDOWN_CHUNK_SIZE) {
+      const chunks = splitCompleteMarkdown(description, revision);
+      if (chunks.length > 1) return { chunks, revision };
+    }
+    const { blocks, definitions } = readMarkdownDocument(description, revision);
+    return { blocks, definitions };
+  }, [description, revision]);
   const providerId = task.sourceIssue?.providerId ?? null;
   const imageContext = useMemo(
     () => ({
@@ -27,7 +39,7 @@ export function useTaskDescriptionSource(
     }),
     [providerId, repoPath, task.id, workspaceId],
   );
-  return useMemo<DocumentSource>(
+  return useMemo<DocumentSource | ChunkedDocumentSource>(
     () => ({
       key: "description",
       ...TASK_DOCUMENT_SECTION_COPY.description,
@@ -35,23 +47,21 @@ export function useTaskDescriptionSource(
       exists: description.trim().length > 0,
       isLoading: false,
       error: null,
-      blocks: document.blocks,
-      definitions: document.definitions,
+      ...content,
       imageContext,
       badge: null,
     }),
-    [description, document, imageContext],
+    [content, description, imageContext],
   );
 }
 
 export type TaskDocumentSources = {
-  sources: ReadonlyMap<HostDocumentKey, DocumentSource>;
+  sources: ReadonlyMap<HostDocumentKey, WorkflowDocumentSource>;
   reload: (key: HostDocumentKey) => void;
 };
 
 /**
- * The Spec Document, Implementation Plan, and latest QA report of a task, parsed into Markdown
- * blocks. The host reads all three at once, so a change of document shows at once.
+ * The host reads the workflow documents together. The panel parses the selected document.
  */
 export function useTaskDocumentSources({
   task,
@@ -63,16 +73,11 @@ export function useTaskDocumentSources({
   repoPath: string;
 }): TaskDocumentSources {
   const { documents, reloadDocument } = useTaskDocuments(task, true, { workspaceId, repoPath });
-  const sources = useMemo<ReadonlyMap<string, DocumentSource>>(
+  const sources = useMemo<ReadonlyMap<string, WorkflowDocumentSource>>(
     () =>
       new Map(
         task.taskWorkflow.definition.artifacts.map((artifact) => {
           const payload = documents[artifact.id]!;
-          const parsed = readMarkdownDocument(
-            payload.markdown,
-            `${repoPath}:${task.id}:${artifact.id}:${payload.updatedAt ?? ""}`,
-            null,
-          );
           const summary = task.artifactSummary[artifact.id];
           const verdict =
             artifact.kind === "review"
@@ -88,9 +93,8 @@ export function useTaskDocumentSources({
               exists: summary?.present === true || payload.markdown.length > 0,
               isLoading: payload.isLoading,
               error: payload.error,
-              blocks: payload.loaded ? parsed.blocks : null,
-              definitions: parsed.definitions,
-              imageContext: null,
+              markdown: payload.loaded ? payload.markdown : null,
+              revision: `${repoPath}:${task.id}:${artifact.id}:${payload.updatedAt ?? ""}`,
               badge: verdict
                 ? { label: verdict.label, tone: verdict.passes ? "success" : "destructive" }
                 : null,

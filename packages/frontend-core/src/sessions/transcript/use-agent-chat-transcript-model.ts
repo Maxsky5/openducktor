@@ -25,6 +25,7 @@ import { withClaudeSkillMentions } from "./claude-skill-mentions";
 import {
   buildTranscriptModelInChunks,
   MAX_SYNC_MESSAGES,
+  type ScheduleTranscriptChunk,
   updateTranscriptModelAtOnce,
 } from "./agent-chat-transcript-model-build";
 import {
@@ -58,9 +59,11 @@ export type TranscriptModelState = AgentChatTranscriptModel & {
 export const useAgentChatTranscriptModel = ({
   session,
   showThinkingMessages,
+  scheduleBuildChunk,
 }: {
   session: AgentChatTranscriptSession | null;
   showThinkingMessages: boolean;
+  scheduleBuildChunk?: ScheduleTranscriptChunk | undefined;
 }) => {
   const sessionStore = useContext(AgentSessionsContext);
   const keeper = useContext(AgentChatTranscriptCacheContext);
@@ -150,6 +153,7 @@ export const useAgentChatTranscriptModel = ({
       session: currentSession,
       showThinkingMessages,
       previous: currentCacheLookup.latest,
+      schedule: scheduleBuildChunk,
       onComplete: (transcriptModel) => {
         if ((sessionStore?.getSessionSource(currentSession)?.lifetime ?? null) !== lifetime) return;
         writeTranscriptModelCacheEntry({
@@ -163,7 +167,7 @@ export const useAgentChatTranscriptModel = ({
         publishCacheWrite();
       },
     });
-  }, [buildKey, cache, lifetime, showThinkingMessages, sessionStore]);
+  }, [buildKey, cache, lifetime, showThinkingMessages, sessionStore, scheduleBuildChunk]);
 
   return {
     transcriptState,

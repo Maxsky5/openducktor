@@ -108,7 +108,7 @@ export function NativeBlock({
 
 /** One flow node. Each block component picks its own styles for the appearance. */
 function FlowBlock({ node }: { node: FlowContent }): ReactElement | null {
-  const { appearance } = useMarkdownContext();
+  const { appearance, streaming } = useMarkdownContext();
   const openFence = use(OpenFenceContext);
   switch (node.type) {
     case "paragraph":
@@ -129,6 +129,7 @@ function FlowBlock({ node }: { node: FlowContent }): ReactElement | null {
           code={node.value}
           language={node.lang ?? null}
           plain={node === openFence || !appearance.highlightCode}
+          streaming={streaming && node === openFence}
           variant={appearance.variant}
         />
       );

@@ -1,10 +1,11 @@
 import { Fragment, memo, type ReactElement, useCallback, useMemo } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, type TextStyle, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
 import { Touchable } from "@/ui/touchable";
+import { streamedCodeSections } from "./code-sections";
 import { OneCodeTokens } from "./code-tokens";
 import { highlightOneLines } from "./highlight";
 import { ONE_THEME_COLORS } from "./one-theme";
@@ -18,6 +19,8 @@ export type CodeBlockProps = {
   copyable?: boolean | undefined;
   /** Shows the code without highlighting, as the desktop chat and a fence that still streams. */
   plain?: boolean | undefined;
+  /** True while an assistant reply still writes this fence. */
+  streaming?: boolean | undefined;
   /** `compact` is the smaller code of the desktop `compact` Markdown variant. */
   variant?: "document" | "compact" | undefined;
 };
@@ -27,9 +30,9 @@ export type CodeBlockProps = {
  * is the desktop chat `pre > code` in the foreground color. Highlighted code is the desktop
  * `markdown-syntax-block.tsx` in the One Light and One Dark themes. The box scrolls sideways.
  * The phone has no hover or easy selection, so a slim top bar holds the language and a copy
- * button; a button over the code would hide the end of the first line. All lines render in one
- * `Text`, which costs less than one view per line. For a long file, use `CodeLineRow` rows of
- * `features/files/code-line-row.tsx` in a list.
+ * button; a button over the code would hide the end of the first line. On Android, a large open
+ * fence uses separate text views while it grows, so the existing lines keep their native
+ * layout. The completed code uses one text view for selection across all lines.
  */
 export const CodeBlock = memo(function CodeBlock({
   code,
@@ -37,6 +40,7 @@ export const CodeBlock = memo(function CodeBlock({
   showLineNumbers = false,
   copyable = true,
   plain = false,
+  streaming = false,
   variant = "document",
 }: CodeBlockProps): ReactElement {
   const theme = useAppTheme();
@@ -58,6 +62,13 @@ export const CodeBlock = memo(function CodeBlock({
     const lineCount = highlighted?.lineCount ?? code.split("\n").length;
     return Array.from({ length: lineCount }, (_, index) => String(index + 1)).join("\n");
   }, [code, highlighted, showLineNumbers]);
+  const sections = useMemo(
+    () =>
+      Platform.OS === "android" && streaming && plain && !showLineNumbers
+        ? streamedCodeSections(code)
+        : null,
+    [code, plain, showLineNumbers, streaming],
+  );
   const copy = useCallback(() => {
     void copyText(code, { copied: "Code copied.", failed: "The code was not copied." });
   }, [code, copyText]);
@@ -120,21 +131,43 @@ export const CodeBlock = memo(function CodeBlock({
           style={styles.scroll}
           showsHorizontalScrollIndicator={false}
         >
-          <Text style={[styles.code, look]} selectable>
-            {lines === null
-              ? code
-              : lines.map((tokens, index) => (
-                  // Lines keep their order, so the index is a stable key.
-                  // react-doctor-disable-next-line react-doctor/no-array-index-as-key
-                  <Fragment key={index}>
-                    {index > 0 ? "\n" : null}
-                    <OneCodeTokens tokens={tokens} />
-                  </Fragment>
-                ))}
-          </Text>
+          {sections ? (
+            <View>
+              {sections.map(({ start, text }) => (
+                <PlainCodeSection key={start} text={text} look={look} />
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.code, look]} selectable>
+              {lines === null
+                ? code
+                : lines.map((tokens, index) => (
+                    // Lines keep their order, so the index is a stable key.
+                    // react-doctor-disable-next-line react-doctor/no-array-index-as-key
+                    <Fragment key={index}>
+                      {index > 0 ? "\n" : null}
+                      <OneCodeTokens tokens={tokens} />
+                    </Fragment>
+                  ))}
+            </Text>
+          )}
         </ScrollView>
       </View>
     </View>
+  );
+});
+
+const PlainCodeSection = memo(function PlainCodeSection({
+  text,
+  look,
+}: {
+  text: string;
+  look: TextStyle;
+}): ReactElement {
+  return (
+    <Text style={[styles.code, look, styles.section]} selectable>
+      {text || " "}
+    </Text>
   );
 });
 
@@ -152,6 +185,7 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
   },
   body: { flexDirection: "row" },
+  section: { includeFontPadding: false },
   scroll: { flexGrow: 1 },
   // Plain code has the 0.875rem padding of the desktop chat block. Highlighted code has the
   // 0.75rem by 0.875rem padding of the desktop syntax block.
