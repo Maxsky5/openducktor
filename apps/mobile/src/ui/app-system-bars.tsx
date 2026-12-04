@@ -16,12 +16,6 @@ const NAVIGATION_BARS = {
 } as const;
 
 /**
- * The Android navigation buttons stay hidden, so the tab bar and the screens take their space. A
- * swipe from the bottom edge shows them for a moment, over the screen.
- */
-const HIDDEN_BARS = { navigationBar: true } as const;
-
-/**
  * The system bar `icons`: `light` over a dark screen, `dark` over a light screen. The last mounted
  * entry wins, as with `SystemBars`.
  *
@@ -32,7 +26,7 @@ export function AppSystemBars({ icons }: { icons: "light" | "dark" }): ReactElem
   return (
     <>
       <StatusBar barStyle={icons === "light" ? "light-content" : "dark-content"} animated />
-      <SystemBars style={NAVIGATION_BARS[icons]} hidden={HIDDEN_BARS} />
+      <SystemBars style={NAVIGATION_BARS[icons]} />
     </>
   );
 }

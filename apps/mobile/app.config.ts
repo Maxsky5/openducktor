@@ -117,8 +117,8 @@ const config: ExpoConfig = {
     // The app colors come from the Unistyles theme, so a color scheme change needs no render of
     // every screen.
     ["expo-router", { adaptiveColors: false }],
-    // The Android navigation buttons stay hidden (`AppSystemBars`). A swipe shows them over the
-    // tab bar, so they need no contrast scrim. `SystemBars` sets their color from the app theme.
+    // The app draws behind the Android navigation bar. `SystemBars` sets the icon color from the
+    // app theme.
     [
       "react-native-edge-to-edge",
       { android: { parentTheme: "Default", enforceNavigationBarContrast: false } },
