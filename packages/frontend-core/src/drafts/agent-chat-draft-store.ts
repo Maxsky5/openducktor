@@ -52,6 +52,15 @@ export type AgentChatDraftStore = {
     taskId: string | null,
     draft: AgentChatComposerDraft,
   ): number;
+  /**
+   * Reads the latest draft, applies an update, and saves it when the updater returns a new draft
+   * object. Returns `false` when the updater returns `null` or the unchanged draft reference.
+   */
+  update(
+    identity: AgentChatDraftIdentity,
+    taskId: string | null,
+    updater: (current: AgentChatComposerDraft) => AgentChatComposerDraft | null,
+  ): boolean;
   readVersion(identity: AgentChatDraftIdentity): number | null;
   subscribeChanged(identity: AgentChatDraftIdentity, onChange: () => void): () => void;
   subscribeCleared(identity: AgentChatDraftIdentity, onClear: () => void): () => void;
@@ -441,37 +450,55 @@ export const createAgentChatDraftStore = ({
     throw new Error(`Could not save ${drafts}. ${reason}`, { cause: first.saveError });
   };
 
+  const hydrate = (
+    identity: AgentChatDraftIdentity,
+    taskId: string | null,
+  ): AgentChatComposerDraft => {
+    const existing = readEntry(identity);
+    if (existing) {
+      existing.taskId = taskId;
+      return existing.draft;
+    }
+
+    cleanupExpiredOnce();
+
+    let draft = createEmptyComposerDraft();
+    try {
+      const result = readAgentChatDraftFromStorage({ storage, identity, now: now() });
+      if (result.status === "restored") {
+        draft = result.value.draft;
+      }
+    } catch (error) {
+      reportPersistenceError(error);
+    }
+
+    const entry = createEntry(identity, taskId, draft);
+    draftEntries.set(toAgentChatDraftStorageKey(identity), entry);
+    return draft;
+  };
+
+  const set = (
+    identity: AgentChatDraftIdentity,
+    taskId: string | null,
+    draft: AgentChatComposerDraft,
+  ): number => {
+    const entry = upsertEntry(identity, taskId, draft);
+    entry.version += 1;
+    entry.userVersion = ++userVersion;
+    scheduleEntryFlush(entry);
+    changeListeners.get(toAgentChatDraftStorageKey(identity))?.forEach((listener) => listener());
+    return entry.userVersion;
+  };
+
   return {
-    hydrate: (identity, taskId) => {
-      const existing = readEntry(identity);
-      if (existing) {
-        existing.taskId = taskId;
-        return existing.draft;
-      }
-
-      cleanupExpiredOnce();
-
-      let draft = createEmptyComposerDraft();
-      try {
-        const result = readAgentChatDraftFromStorage({ storage, identity, now: now() });
-        if (result.status === "restored") {
-          draft = result.value.draft;
-        }
-      } catch (error) {
-        reportPersistenceError(error);
-      }
-
-      const entry = createEntry(identity, taskId, draft);
-      draftEntries.set(toAgentChatDraftStorageKey(identity), entry);
-      return draft;
-    },
-    set: (identity, taskId, draft) => {
-      const entry = upsertEntry(identity, taskId, draft);
-      entry.version += 1;
-      entry.userVersion = ++userVersion;
-      scheduleEntryFlush(entry);
-      changeListeners.get(toAgentChatDraftStorageKey(identity))?.forEach((listener) => listener());
-      return entry.userVersion;
+    hydrate,
+    set,
+    update: (identity, taskId, updater) => {
+      const current = hydrate(identity, taskId);
+      const next = updater(current);
+      if (!next || next === current) return false;
+      set(identity, taskId, next);
+      return true;
     },
     readVersion: (identity) => readEntry(identity)?.userVersion ?? null,
     subscribeChanged: (identity, onChange) => {

@@ -11,6 +11,7 @@ import {
   type AgentChatComposerSegment,
   normalizeComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
+import { formatTerminalExcerptMessage } from "../../terminals/terminal-excerpt";
 
 const REUSABLE_PROMPT_COMMAND_ID_PREFIX = "reusable-prompt:";
 
@@ -47,7 +48,7 @@ const isMeaningfulSegment = (segment: AgentChatComposerSegment): boolean => {
 
 const expandReusablePromptContent = (content: string, argumentText: string): string => {
   if (content.includes(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER)) {
-    return content.replaceAll(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER, argumentText);
+    return content.replaceAll(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER, () => argumentText);
   }
   if (argumentText.length === 0) {
     return content;
@@ -95,21 +96,24 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     throw new Error("Reusable prompt slash commands must be the first message item.");
   }
 
-  const trailingTextParts: string[] = [];
-  for (const segment of normalizedDraft.segments.slice(slashSegmentIndex + 1)) {
-    if (segment.kind === "file_reference") {
-      throw new Error("Remove file references before sending a reusable prompt slash command.");
+  const trailingSegments = normalizedDraft.segments.slice(slashSegmentIndex + 1);
+  for (const segment of trailingSegments) {
+    switch (segment.kind) {
+      case "text":
+        break;
+      case "file_reference":
+        throw new Error("Remove file references before sending a reusable prompt slash command.");
+      case "skill_mention":
+        throw new Error("Remove skill references before sending a reusable prompt slash command.");
+      case "subagent_reference":
+        throw new Error(
+          "Remove subagent references before sending a reusable prompt slash command.",
+        );
+      case "slash_command":
+        throw new Error("Reusable prompt messages must contain exactly one slash command.");
+      case "terminal_excerpt":
+        break;
     }
-    if (segment.kind === "skill_mention") {
-      throw new Error("Remove skill references before sending a reusable prompt slash command.");
-    }
-    if (segment.kind === "subagent_reference") {
-      throw new Error("Remove subagent references before sending a reusable prompt slash command.");
-    }
-    if (segment.kind === "slash_command") {
-      throw new Error("Reusable prompt messages must contain exactly one slash command.");
-    }
-    trailingTextParts.push(segment.text);
   }
 
   const promptId = readReusablePromptId(customSlashSegment.command);
@@ -120,7 +124,15 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     );
   }
 
-  const text = expandReusablePromptContent(prompt.content, trailingTextParts.join("").trim());
+  const argumentText = trailingSegments
+    .map((segment) => {
+      if (segment.kind === "text") return segment.text;
+      if (segment.kind === "terminal_excerpt") return formatTerminalExcerptMessage(segment.excerpt);
+      return "";
+    })
+    .join("")
+    .trim();
+  const text = expandReusablePromptContent(prompt.content, argumentText);
   if (text.trim().length === 0) {
     throw new Error(
       "Reusable prompt produced an empty message. Add command text or edit the prompt content.",

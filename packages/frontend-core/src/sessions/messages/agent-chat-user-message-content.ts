@@ -4,6 +4,11 @@ import {
 } from "@openducktor/contracts";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import {
+  formatTerminalExcerptSource,
+  splitTextWithTerminalExcerpts,
+  type TerminalExcerpt,
+} from "../../terminals/terminal-excerpt";
 import { awaitsRuntime } from "./user-message-state";
 
 const USER_MESSAGE_REFERENCE_KINDS = [
@@ -41,7 +46,42 @@ export type UserAttachmentPart = Extract<AgentUserMessageDisplayPart, { kind: "a
 export type UserMessageContentNode =
   | { kind: "text"; key: string; text: string }
   | { kind: "reference"; key: string; part: DisplayReferencePart }
-  | { kind: "goal_command"; key: string };
+  | { kind: "goal_command"; key: string }
+  | { kind: "terminal_excerpt"; key: string; excerpt: TerminalExcerpt };
+
+const withTerminalExcerptNodes = (
+  nodes: UserMessageContentNode[] | null,
+): UserMessageContentNode[] | null => {
+  if (!nodes) return null;
+  const expanded: UserMessageContentNode[] = [];
+  for (const node of nodes) {
+    if (node.kind !== "text") {
+      expanded.push(node);
+      continue;
+    }
+    const parts = splitTextWithTerminalExcerpts(node.text);
+    if (parts.length === 1 && parts[0]?.kind === "text") {
+      expanded.push(node);
+      continue;
+    }
+    let textOffset = 0;
+    let excerptCount = 0;
+    for (const part of parts) {
+      if (part.kind === "text") {
+        expanded.push({ kind: "text", key: `${node.key}-t-${textOffset}`, text: part.text });
+        textOffset += part.text.length;
+      } else {
+        excerptCount += 1;
+        expanded.push({
+          kind: "terminal_excerpt",
+          key: `${node.key}-ex-${excerptCount}`,
+          excerpt: part.excerpt,
+        });
+      }
+    }
+  }
+  return expanded.length > 0 ? expanded : null;
+};
 
 /**
  * Every runtime reports a `/goal` message as text, live and in history, so the chat finds the
@@ -248,10 +288,12 @@ export const buildUserMessageContent = (
   const text = readRenderableText(allParts, message.content);
   const parts = textEnd === null ? allParts : withVisibleTextEndingAt(allParts, textEnd);
   return {
-    nodes: withGoalCommandNode(
-      buildUserMessageContentNodes(
-        textEnd === null ? text : text.slice(0, textEnd).trimEnd(),
-        parts,
+    nodes: withTerminalExcerptNodes(
+      withGoalCommandNode(
+        buildUserMessageContentNodes(
+          textEnd === null ? text : text.slice(0, textEnd).trimEnd(),
+          parts,
+        ),
       ),
     ),
     attachments: allParts.filter(isAttachmentPart),
@@ -268,7 +310,10 @@ const USER_MESSAGE_SUMMARY_MAX_LENGTH = 120;
  */
 export const readUserMessageSummary = (message: AgentChatMessage): string => {
   const parts = readUserMessageParts(message);
-  const firstLine = readRenderableText(parts, message.content)
+  const readable = splitTextWithTerminalExcerpts(readRenderableText(parts, message.content))
+    .map((part) => (part.kind === "text" ? part.text : formatTerminalExcerptSource(part.excerpt)))
+    .join("");
+  const firstLine = readable
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line.length > 0);

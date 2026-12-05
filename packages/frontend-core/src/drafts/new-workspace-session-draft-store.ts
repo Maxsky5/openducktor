@@ -142,7 +142,7 @@ const stripWorkspaceScopedReferences = (composer: AgentChatComposerDraft) => {
     return true;
   });
   return {
-    composer: normalizeComposerDraft({ segments, attachments: composer.attachments ?? [] }),
+    composer: normalizeComposerDraft({ ...composer, segments }),
     removedReferenceCount,
   };
 };
