@@ -162,6 +162,19 @@ describe("Antigravity agent assets", () => {
     });
   });
 
+  test("shows a subagent with disabled: true as off", async () => {
+    const { config, port, roots } = await setup();
+    await write(
+      join(config, "agents", "rev.md"),
+      "---\nname: rev\ndescription: Off\ndisabled: true\n---\nReview it.\n",
+    );
+
+    expect(active(await run(port.list(roots)), "rev")).toMatchObject({
+      enabled: false,
+      actions: { toggle: false },
+    });
+  });
+
   test("turns an MCP server off and on with disabled and keeps the other bytes", async () => {
     const { config, port, roots } = await setup();
     const file = join(config, "mcp_config.json");

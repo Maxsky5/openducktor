@@ -1,5 +1,5 @@
 import type { AgentAssetOptionValue } from "@openducktor/contracts";
-import { type ReactElement, useId } from "react";
+import { type ReactElement, useId, useState } from "react";
 import { Combobox, type ComboboxGroup, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -88,6 +88,103 @@ const BOOLEAN_CHOICES: ComboboxOption[] = [
   { value: "false", label: "Off", secondaryLabel: "false" },
 ];
 
+/**
+ * The text of a field whose text can differ from its value while the user types, as `1.` or
+ * `a, `. A value that changes from outside, as on a Reset, replaces the text.
+ */
+const useValueText = (
+  value: AgentAssetOptionValue | undefined,
+  format: (value: AgentAssetOptionValue | undefined) => string,
+  parse: (text: string) => AgentAssetOptionValue | undefined,
+) => {
+  const [text, setText] = useState(() => format(value));
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    if (format(parse(text)) !== format(value)) setText(format(value));
+  }
+  return [text, setText] as const;
+};
+
+const numberText = (value: AgentAssetOptionValue | undefined) =>
+  value === undefined ? "" : String(value);
+const numberOf = (text: string) => {
+  const next = Number(text);
+  return text === "" || !Number.isFinite(next) ? undefined : next;
+};
+const listTextOf = (value: AgentAssetOptionValue | undefined) =>
+  value === undefined ? "" : listText(value);
+const listOf = (text: string) => {
+  const items = listFromText(text);
+  return items.length > 0 ? items : undefined;
+};
+
+function NumberControl({
+  value,
+  unit,
+  onChange,
+  ...common
+}: InputCommon & {
+  value: AgentAssetOptionValue | undefined;
+  unit: string | undefined;
+  onChange: OptionChange;
+}): ReactElement {
+  const [text, setText] = useValueText(value, numberText, numberOf);
+  return (
+    <div className="relative">
+      <Input
+        {...common}
+        type="number"
+        className={unit ? `${INPUT_CLASS_NAME} pr-12` : INPUT_CLASS_NAME}
+        value={text}
+        onChange={(event) => {
+          const next = event.target.value;
+          setText(next);
+          // A text that is not a number yet, such as `-`, keeps the value.
+          if (next === "" || numberOf(next) !== undefined) onChange(numberOf(next));
+        }}
+      />
+      {unit ? (
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+          {unit}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function ListControl({
+  value,
+  onChange,
+  ...common
+}: InputCommon & {
+  value: AgentAssetOptionValue | undefined;
+  onChange: OptionChange;
+}): ReactElement {
+  const [text, setText] = useValueText(value, listTextOf, listOf);
+  return (
+    <Textarea
+      {...common}
+      rows={1}
+      className={cn(INPUT_CLASS_NAME, "field-sizing-content min-h-9 max-h-32 resize-none py-2")}
+      placeholder={`${common.placeholder} · comma-separated`}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(listOf(event.target.value));
+      }}
+    />
+  );
+}
+
+type InputCommon = {
+  disabled: boolean;
+  "aria-labelledby": string;
+  "aria-describedby": string;
+  className: string;
+  placeholder: string;
+};
+
 /** A text field, with the default as its placeholder and the unit of a number at its end. */
 function TextControl({
   field,
@@ -101,7 +198,7 @@ function TextControl({
   const listId = useId();
   const { unit } = field;
   const placeholder = fallback ? `Default (${fallback})` : "Default";
-  const common = {
+  const common: InputCommon = {
     disabled,
     "aria-labelledby": labelId,
     "aria-describedby": descriptionId,
@@ -109,41 +206,10 @@ function TextControl({
     placeholder,
   };
   if (field.type === "number") {
-    return (
-      <div className="relative">
-        <Input
-          {...common}
-          type="number"
-          className={unit ? `${INPUT_CLASS_NAME} pr-12` : INPUT_CLASS_NAME}
-          defaultValue={value === undefined ? "" : String(value)}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            if (event.target.value === "") onChange(undefined);
-            else if (Number.isFinite(next)) onChange(next);
-          }}
-        />
-        {unit ? (
-          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-            {unit}
-          </span>
-        ) : null}
-      </div>
-    );
+    return <NumberControl {...common} value={value} unit={unit} onChange={onChange} />;
   }
   if (field.type === "string_list") {
-    return (
-      <Textarea
-        {...common}
-        rows={1}
-        className={cn(INPUT_CLASS_NAME, "field-sizing-content min-h-9 max-h-32 resize-none py-2")}
-        placeholder={`${placeholder} · comma-separated`}
-        defaultValue={value === undefined ? "" : listText(value)}
-        onChange={(event) => {
-          const items = listFromText(event.target.value);
-          onChange(items.length > 0 ? items : undefined);
-        }}
-      />
-    );
+    return <ListControl {...common} value={value} onChange={onChange} />;
   }
   return (
     <>

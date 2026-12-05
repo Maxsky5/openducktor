@@ -256,6 +256,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
                   nativeText: write.nativeText,
                   options: write.options,
                   model: write.model,
+                  sourceFile: write.sourceFile,
                 });
                 if (write.previous && write.previous.name !== name) {
                   for (const { runtimeKind, record } of write.copies) {

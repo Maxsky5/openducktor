@@ -6,7 +6,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createFormState } from "./agent-asset-form-model";
-import { type FormPage, FormSidebar, formPages } from "./agent-asset-form-sidebar";
+import { type FormPage, formPages } from "./agent-asset-form-pages";
+import { FormSidebar } from "./agent-asset-form-sidebar";
 import { RuntimePage } from "./agent-asset-runtime-page";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
 import { useAgentAssetForm } from "./use-agent-asset-form";
@@ -61,6 +62,8 @@ const targets = agentAssetTargets([
         description: "Short text.",
         label: "Short description (SKILL.md)",
       }),
+      field({ key: "max-turns", type: "number", description: "Stops after this number of turns." }),
+      field({ key: "tools", type: "string_list", description: "Names the tools." }),
     ]),
   },
   {
@@ -152,5 +155,26 @@ describe("runtime pages", () => {
     expect(options()).toEqual({ "metadata.short-description": "Reviews" });
     fireEvent.change(shortDescription, { target: { value: "" } });
     expect(options()).toEqual({});
+  });
+
+  test("Reset empties a number and a list control", () => {
+    renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    const turns = screen.getByRole("spinbutton", { name: "Max turns" });
+    const tools = screen.getByRole("textbox", { name: "Tools" });
+    if (!(turns instanceof HTMLInputElement) || !(tools instanceof HTMLTextAreaElement)) {
+      throw new Error("Expected an input and a text area.");
+    }
+    fireEvent.change(turns, { target: { value: "5" } });
+    fireEvent.change(tools, { target: { value: "Bash, " } });
+    expect(options()).toEqual({ "max-turns": 5, tools: ["Bash"] });
+    expect(tools.value).toBe("Bash, ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset Max turns to the default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset Tools to the default" }));
+
+    expect(options()).toEqual({});
+    expect(turns.value).toBe("");
+    expect(tools.value).toBe("");
   });
 });

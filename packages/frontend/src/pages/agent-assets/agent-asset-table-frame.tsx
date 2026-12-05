@@ -1,16 +1,11 @@
 import type { AgentAssetKind, RuntimeKind } from "@openducktor/contracts";
 import { Loader2 } from "lucide-react";
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { runtimeLabel } from "./agent-asset-labels";
-
-export const GRID = "grid gap-x-3";
-
-export const gridColumns = (runtimes: readonly RuntimeKind[]): CSSProperties => ({
-  gridTemplateColumns: `minmax(10rem, 3fr) repeat(${runtimes.length}, minmax(3.5rem, 1fr))`,
-});
+import { GRID, gridColumns } from "./agent-asset-table-grid";
 
 export function TableHeader({
   runtimes,

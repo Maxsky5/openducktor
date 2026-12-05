@@ -60,6 +60,32 @@ const newFiles = (
 };
 
 /**
+ * The runtimes that already read every location of `runtimeKind`, when the save cannot give it a
+ * new copy. Empty when the runtime has a copy, gets a new file, or has no location.
+ */
+export const placementBlockers = (
+  state: AgentAssetFormState,
+  runtimeKind: RuntimeKind,
+  targets: AgentAssetTargets,
+): RuntimeKind[] => {
+  if (state.copies[runtimeKind] !== undefined) return [];
+  const picked = AGENT_ASSET_RUNTIME_KINDS.filter(
+    (kind) => kind === runtimeKind || state.runtimes.includes(kind),
+  );
+  const files = newFiles(state, picked, targets);
+  if (files.some((file) => file.runtimes.includes(runtimeKind))) return [];
+  const readers = targets
+    .locations(runtimeKind, state.kind, state.level)
+    .flatMap((location) => location.readers);
+  return AGENT_ASSET_RUNTIME_KINDS.filter(
+    (kind) =>
+      kind !== runtimeKind &&
+      readers.includes(kind) &&
+      (state.copies[kind] !== undefined || files.some((file) => file.file.readers.includes(kind))),
+  );
+};
+
+/**
  * The runtimes that a check or an uncheck of `runtimeKind` takes along: the runtimes of its file.
  * A check also takes the runtimes that read its new file, because the save gives it to them.
  */
@@ -155,6 +181,11 @@ export const runtimeChoice = (
     const hints = state.differs.includes(runtimeKind) ? COPY_HINTS.differs : COPY_HINTS.inStep;
     return { checked, disabled: false, hint: checked ? hints.checked : hints.unchecked };
   }
+  const blockers = placementBlockers(state, runtimeKind, targets);
+  if (blockers.length > 0) {
+    // A checked runtime stays enabled, so the user can uncheck it.
+    return { checked, disabled: !checked, hint: `Shares a folder with ${runtimeList(blockers)}` };
+  }
   return {
     checked,
     disabled:
@@ -235,7 +266,6 @@ export const nativeSections = (
   return [...sections.values()];
 };
 
-/** Sets the runtime options of every runtime of one section. */
 /** Sets one option of the file of `runtimes`. `undefined` removes it, so the default applies. */
 export const setSectionOption = (
   state: AgentAssetFormState,

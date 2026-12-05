@@ -355,10 +355,11 @@ const agentAssetSaveInputSchema = agentAssetScopeSchema.extend({
   draft: agentAssetDraftSchema,
   files: z.array(agentAssetSaveFileSchema).min(1),
   /**
-   * The copy that gives a kept secret value to a new copy, as when the user adds an MCP server to
-   * another runtime. An updated copy gives its own values.
+   * The copy that a new copy comes from, as when the user adds an asset to another runtime. The new
+   * copy gets its kept secret values and, for a skill, the other files of its folder. An updated
+   * copy keeps its own values.
    */
-  secretSource: agentAssetDefinitionKeySchema.optional(),
+  sourceCopy: agentAssetDefinitionKeySchema.optional(),
 });
 export type AgentAssetSaveInput = z.infer<typeof agentAssetSaveInputSchema>;
 

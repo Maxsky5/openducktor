@@ -26,13 +26,8 @@ import {
   NameField,
   type SectionProps,
 } from "./agent-asset-form-sections";
-import {
-  type FormPage,
-  FormSidebar,
-  formPages,
-  pageLabel,
-  pageOfIssue,
-} from "./agent-asset-form-sidebar";
+import { type FormPage, formPages, pageLabel, pageOfIssue } from "./agent-asset-form-pages";
+import { FormSidebar } from "./agent-asset-form-sidebar";
 import { KIND_LABELS } from "./agent-asset-labels";
 import { RuntimeModelFields, useModelCatalogs } from "./agent-asset-model-fields";
 import { RuntimePage } from "./agent-asset-runtime-page";

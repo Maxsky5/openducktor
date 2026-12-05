@@ -1,6 +1,7 @@
 import type {
   AgentAssetIssue,
   AgentAssetModelChoice,
+  AgentAssetOptions,
   AgentAssetNativeText,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -58,7 +59,7 @@ export type TableEntryDialect<Kind extends TableKind> = {
     previous: JsonObject,
     model: AgentAssetModelChoice | null,
   ): { readonly [key: string]: NativeValue | undefined };
-  validate?(model: AgentAssetModelChoice | null): AgentAssetIssue[];
+  validate?(model: AgentAssetModelChoice | null, options: AgentAssetOptions): AgentAssetIssue[];
 };
 
 export type McpEntryDialect = TableEntryDialect<"mcp_server">;
@@ -176,26 +177,40 @@ export const createConfigTableStore = <Kind extends TableKind>(
         ),
       ),
     targetPath: () => input.file,
-    validate: (_draft, nativeText, model, options) => {
+    validate: (draft, nativeText, model, options) => {
       const native = nativeIssues(
         () => input.codec.parse(nativeText, "The native text"),
         dialect.commonKeys,
       );
-      const issues = [...native.issues, ...(dialect.validate?.(model) ?? [])];
+      const issues = [...native.issues, ...(dialect.validate?.(model, options) ?? [])];
       if (native.fields === null || issues.length > 0) return issues;
       const twice = optionsInText(native.fields, options);
       if (twice.length > 0) {
         return [issue("nativeText", `Set ${twice.join(", ")} in the options, not in the text.`)];
       }
       const kept = Object.keys(native.fields).filter((key) => dialect.keptKeys.includes(key));
-      return kept.length === 0
-        ? []
-        : [
-            issue(
-              "nativeText",
-              `OpenDucktor keeps ${kept.join(", ")} as it is. Remove it from the native text.`,
-            ),
-          ];
+      if (kept.length > 0) {
+        return [
+          issue(
+            "nativeText",
+            `OpenDucktor keeps ${kept.join(", ")} as it is. Remove it from the native text.`,
+          ),
+        ];
+      }
+      if (!isDraftOfKind(draft)) return [];
+      // The runtime drops an entry that breaks its rules, so a save must not write one.
+      const reason = invalidReason(
+        mergeNativeFields({
+          previous: {},
+          common: {
+            ...dialect.write(draft, {}, model),
+            ...Object.fromEntries(optionChanges(optionKeys, options, {}, native.fields)),
+          },
+          native: native.fields,
+          kept: dialect.keptKeys,
+        }),
+      );
+      return reason ? [issue("nativeText", reason)] : [];
     },
     write: ({ previous, draft, nativeText, model, options }) => {
       const { name } = draft;

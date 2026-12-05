@@ -29,6 +29,7 @@ import {
 } from "./agent-asset-form-model";
 import {
   nativeSections,
+  placementBlockers,
   runtimeChoice,
   sharedNewFiles,
   saveSummary,
@@ -63,6 +64,9 @@ export const useAgentAssetForm = ({
   });
   const [attempted, setAttempted] = useState(false);
   const nameIssue = localNameIssue(state);
+  const blocked = state.runtimes.filter(
+    (runtimeKind) => placementBlockers(state, runtimeKind, targets).length > 0,
+  );
   const kindLabel = KIND_LABELS[state.kind].one;
   // The form checks the name and the runtimes before the host does. It shows a missing name only
   // after a save, and a wrong name as soon as the user types one.
@@ -70,6 +74,15 @@ export const useAgentAssetForm = ({
     ...(nameIssue ? [{ runtimeKind: null, field: "name" as const, message: nameIssue }] : []),
     ...(state.runtimes.length === 0
       ? [{ runtimeKind: null, field: "runtimes" as const, message: "Pick at least one runtime." }]
+      : []),
+    ...(blocked.length > 0
+      ? [
+          {
+            runtimeKind: null,
+            field: "runtimes" as const,
+            message: `${runtimeList(blocked)} cannot get a new copy, because another runtime already reads each of its folders. Uncheck ${runtimeList(blocked)}.`,
+          },
+        ]
       : []),
   ];
   const localIssues = attempted

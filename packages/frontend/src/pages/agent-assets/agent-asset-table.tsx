@@ -28,7 +28,8 @@ import {
   SOURCE_LABELS,
 } from "./agent-asset-labels";
 import { type AgentAssetAddAction, AgentAssetRuntimeCell } from "./agent-asset-runtime-cell";
-import { GRID, gridColumns, TableFrame, TableHeader } from "./agent-asset-table-frame";
+import { TableFrame, TableHeader } from "./agent-asset-table-frame";
+import { GRID, gridColumns } from "./agent-asset-table-grid";
 import { useAgentAssetScope } from "./agent-asset-scope";
 
 export type AgentAssetTableActions = {

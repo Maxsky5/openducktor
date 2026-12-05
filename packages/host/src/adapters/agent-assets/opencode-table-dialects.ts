@@ -16,9 +16,11 @@ const openCodeEntrySchema = z.object({
 const openCodeMcpDialectOf = (input: {
   entrySchema: z.ZodType;
   off: { readonly key: string; readonly value: boolean };
+  validate: NonNullable<McpEntryDialect["validate"]>;
 }): McpEntryDialect => ({
   kind: "mcp_server",
   entrySchema: input.entrySchema,
+  validate: input.validate,
   commonKeys: ["type", "command", "environment", "url", "headers"],
   keptKeys: [input.off.key, "oauth"],
   off: input.off,
@@ -102,6 +104,7 @@ const openCodeEntryTypes = z.discriminatedUnion("type", [
 export const openCodeMcpDialect = openCodeMcpDialectOf({
   entrySchema: openCodeEntryTypes,
   off: { key: "disabled", value: true },
+  validate: () => [],
 });
 
 const v1Common = {
@@ -138,9 +141,30 @@ const openCodeV1EntryTypes = z.discriminatedUnion("type", [
   }),
 ]);
 
+/** The options of a `mcp.servers` entry that a V1 entry does not have. */
+const V2_ONLY_OPTIONS = [
+  "timeout.startup",
+  "timeout.catalog",
+  "timeout.execution",
+  "protocol",
+  "pool",
+];
+
 export const openCodeV1McpDialect = openCodeMcpDialectOf({
   entrySchema: openCodeV1EntryTypes,
   off: { key: "enabled", value: false },
+  validate: (_model, options) => {
+    const set = V2_ONLY_OPTIONS.filter((key) => options[key] !== undefined);
+    return set.length === 0
+      ? []
+      : [
+          {
+            runtimeKind: null,
+            field: "nativeText",
+            message: `This server is in the older \`mcp\` table of OpenCode, which does not read ${set.join(", ")}. Set \`timeout\` in milliseconds in the other fields instead.`,
+          },
+        ];
+  },
 });
 
 const isServerDefinition = (value: JsonObject) => value.type === "local" || value.type === "remote";

@@ -13,7 +13,13 @@ import type {
   AgentAssetStoreEntry,
   ResolvedAgentAssetDraft,
 } from "../../ports/runtime-agent-asset-port";
-import { hashText, moveAssetPath, readAssetText } from "./asset-files";
+import {
+  copyAssetFolder,
+  hashText,
+  moveAssetPath,
+  readAssetText,
+  removeAssetPath,
+} from "./asset-files";
 import { type JsonObject, NativeDocumentError, parseJsonDocument } from "./native-documents";
 
 export type StoreBase = {
@@ -132,11 +138,26 @@ export const staleEntry = (path: string) =>
 export const targetKey = (previous: AgentAssetStoreEntry | null, name: string) =>
   previous && (previous.name === name || previous.key === name) ? previous.key : name;
 
+/**
+ * Moves the entry for a rename, or copies the folder of a new entry from its source, then writes
+ * the file. A failed write undoes the move or the copy, so the entry stays as it was.
+ */
 export const commitFileEntry = <A>(input: {
   root: string | null;
   move: { from: string; to: string } | null;
+  copy: { from: string; to: string; skip: string } | null;
   write: Effect.Effect<A, HostError>;
-}): Effect.Effect<A, HostError> =>
-  input.move
-    ? moveAssetPath(input.move.from, input.move.to, input.root).pipe(Effect.andThen(input.write))
-    : input.write;
+}): Effect.Effect<A, HostError> => {
+  const { root, move, copy, write } = input;
+  if (move) {
+    return moveAssetPath(move.from, move.to, root).pipe(
+      Effect.andThen(write.pipe(Effect.tapError(() => moveAssetPath(move.to, move.from, root)))),
+    );
+  }
+  if (copy) {
+    return copyAssetFolder({ ...copy, root }).pipe(
+      Effect.andThen(write.pipe(Effect.tapError(() => removeAssetPath(copy.to, root)))),
+    );
+  }
+  return write;
+};

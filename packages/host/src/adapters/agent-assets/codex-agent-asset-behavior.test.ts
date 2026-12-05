@@ -191,7 +191,8 @@ describe("Codex agent assets", () => {
 
     await write(
       join(home, ".codex", "config.toml"),
-      `[projects."${repo}"]\ntrust_level = "trusted"\n`,
+      // A literal key keeps the backslashes of a Windows path.
+      `[projects.'${repo}']\ntrust_level = "trusted"\n`,
     );
     const trusted = find(await Effect.runPromise(port.list(roots)), "local");
     expect(trusted).toMatchObject({ enabled: true, stateReason: null, active: true });

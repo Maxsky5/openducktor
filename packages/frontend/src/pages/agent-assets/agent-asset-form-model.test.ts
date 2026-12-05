@@ -17,7 +17,7 @@ import {
   localNameIssue,
   toSaveInput,
 } from "./agent-asset-form-model";
-import { nativeSections, setSectionOption } from "./agent-asset-form-targets";
+import { nativeSections, runtimeChoice, setSectionOption } from "./agent-asset-form-targets";
 import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
 
 const docsContent = {
@@ -128,7 +128,7 @@ describe("agent asset form", () => {
         model: null,
       },
     ]);
-    expect(input.secretSource).toBeUndefined();
+    expect(input.sourceCopy).toBeUndefined();
   });
 
   test("adding a runtime creates a new copy that takes its kept secrets from the source copy", () => {
@@ -146,7 +146,7 @@ describe("agent asset form", () => {
         model: null,
       },
     ]);
-    expect(input.secretSource).toEqual({ runtimeKind: "claude", id: "claude-docs" });
+    expect(input.sourceCopy).toEqual({ runtimeKind: "claude", id: "claude-docs" });
   });
 
   test("an edit updates every copy in step, and keeps a copy that differs", () => {
@@ -166,6 +166,49 @@ describe("agent asset form", () => {
       "claude-docs",
       "codex-docs",
     ]);
+  });
+
+  test("an edit of an inactive copy keeps that copy as the target of its runtime", () => {
+    const inactive = mcp({
+      id: "opencode-inactive",
+      readers: ["opencode"],
+      path: "/repo/opencode.json",
+      active: false,
+    });
+    const active = mcp({
+      id: "opencode-active",
+      readers: ["opencode"],
+      path: "/repo/.opencode.json",
+    });
+    const [row] = rowsOf(["opencode", [inactive, active]]);
+    const copy = row!.copies.find((item) => item.id === "opencode-inactive")!;
+    const state = editFormState({ copy, otherCopies: row!.copies });
+
+    expect(state.copies.opencode?.ref.id).toBe("opencode-inactive");
+    expect(state.runtimes).toEqual(["opencode"]);
+  });
+
+  test("a runtime whose only folder another copy reaches cannot get a new copy", () => {
+    const opencode = mcp({
+      id: "opencode-docs",
+      readers: ["opencode"],
+      path: "/repo/opencode.json",
+    });
+    const [row] = rowsOf(["opencode", [opencode]]);
+    const state = editFormState({ copy: row!.copies[0]!, otherCopies: row!.copies });
+    const claudeFile = userMcpFile("claude");
+    const targets = agentAssetTargets([
+      {
+        ...claudeFile,
+        creatable: [{ ...claudeFile.creatable[0]!, readers: ["claude", "opencode"] }],
+      },
+    ]);
+
+    expect(runtimeChoice(state, "claude", targets)).toEqual({
+      checked: false,
+      disabled: true,
+      hint: "Shares a folder with OpenCode",
+    });
   });
 
   test("an existing copy keeps the format of its file", () => {

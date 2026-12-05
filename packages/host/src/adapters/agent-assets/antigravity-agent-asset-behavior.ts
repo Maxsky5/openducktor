@@ -201,8 +201,11 @@ const behavior: RuntimeAssetBehavior<AntigravitySettings> = {
       },
       { concurrency: "unbounded" },
     ),
+  // Antigravity turns a subagent off with `disabled: true`, which OpenDucktor reads but cannot set.
   state: (context, store, entry, base) =>
-    store.kind === "skill" && skillRanks(context, store.path, entry.key).length === 0 ? null : base,
+    store.kind === "skill" && skillRanks(context, store.path, entry.key).length === 0
+      ? null
+      : { ...base, enabled: base.enabled && !entry.disabledInEntry },
   rank: (context, record) => {
     if (record.source === "plugin") return 0;
     if (record.source === "bundled") return BUILT_IN_SKILL_RANK;

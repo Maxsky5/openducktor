@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type {
   AgentAssetIssue,
   AgentAssetModelChoice,
@@ -55,6 +55,8 @@ import {
 } from "./native-documents";
 
 type FileLayout = {
+  /** The file of the entry in its folder, when each entry is a folder. */
+  readonly folderFile?: string;
   keyOf(item: { name: string; isDirectory: boolean; isFile: boolean }): string | null;
   itemOf(key: string): string;
   fileOf(key: string): string;
@@ -63,6 +65,7 @@ type FileLayout = {
 const SKILL_FILE = "SKILL.md";
 
 const foldersWith = (file: string): FileLayout => ({
+  folderFile: file,
   keyOf: (item) => (item.isDirectory && !item.name.startsWith(".") ? item.name : null),
   itemOf: (key) => key,
   fileOf: (key) => join(key, file),
@@ -281,7 +284,7 @@ export const createFileEntryStore = <Document>(
       ),
     targetPath,
     validate: codec.validate,
-    write: ({ previous, draft, nativeText, model, options }) =>
+    write: ({ previous, draft, nativeText, model, options, sourceFile }) =>
       Effect.gen(function* () {
         const text = requireText(draft);
         const current = previous ? yield* readEntry(previous.key) : null;
@@ -295,6 +298,10 @@ export const createFileEntryStore = <Document>(
         );
         yield* commitFileEntry({
           root: input.root,
+          copy:
+            !previous && sourceFile && layout.folderFile
+              ? { from: dirname(sourceFile), to: join(input.path, key), skip: basename(sourceFile) }
+              : null,
           move:
             previous && key !== previous.key
               ? {

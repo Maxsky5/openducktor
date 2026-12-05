@@ -60,7 +60,7 @@ export type AgentAssetFormState = {
   /** The runtime options for each runtime. Runtimes that read one file share them. */
   nativeOptions: Partial<Record<RuntimeKind, AgentAssetOptions>>;
   /** The copy that gives its kept secret values to a new copy, when the form adds a runtime. */
-  secretSource: AgentAssetDefinitionKey | null;
+  sourceCopy: AgentAssetDefinitionKey | null;
 };
 
 export const SESSION_MODEL: AgentAssetModelChoice = { model: null, effort: null };
@@ -150,7 +150,7 @@ export const createFormState = (input: {
   models: {},
   nativeTexts: {},
   nativeOptions: {},
-  secretSource: null,
+  sourceCopy: null,
 });
 
 const sharedFields = (definition: AgentAssetDefinition): string => {
@@ -173,7 +173,7 @@ const sharedFields = (definition: AgentAssetDefinition): string => {
   return JSON.stringify({ description: (definition.description ?? "").trim(), ...common });
 };
 
-const secretSourceOf = (copy: AgentAssetCopy): AgentAssetDefinitionKey => {
+const sourceCopyOf = (copy: AgentAssetCopy): AgentAssetDefinitionKey => {
   const runtimeKind = copyRuntimes(copy)[0];
   const own = runtimeKind && copy.byRuntime[runtimeKind];
   if (!runtimeKind || !own) throw new Error(`No runtime lists the copy ${copy.id}.`);
@@ -201,9 +201,12 @@ export const editFormState = (input: {
       other.definition.level === level &&
       other.definition.content !== null,
   );
+  // The copy that the user picked keeps its runtimes. Of the other copies, the active one wins.
+  const picked = new Set(copyRuntimes(input.copy));
   for (const copy of [input.copy, ...others]) {
     const inStep = copy === input.copy || sharedFields(copy.definition) === edited;
     for (const runtimeKind of copyRuntimes(copy)) {
+      if (copy !== input.copy && picked.has(runtimeKind)) continue;
       if (copies[runtimeKind] !== undefined && !copy.activeIn.includes(runtimeKind)) continue;
       const own = copy.byRuntime[runtimeKind] ?? copy.definition;
       if (!own.content) continue;
@@ -252,7 +255,7 @@ export const editFormState = (input: {
     models,
     nativeTexts,
     nativeOptions,
-    secretSource: input.addRuntime ? secretSourceOf(input.copy) : null,
+    sourceCopy: input.addRuntime ? sourceCopyOf(input.copy) : null,
   };
   if (content.kind === "mcp_server") {
     return {
@@ -329,7 +332,7 @@ export const toSaveInput = (
         ? (state.models[section.runtimes[0] ?? "claude"] ?? SESSION_MODEL)
         : null,
   })),
-  ...(state.secretSource && { secretSource: state.secretSource }),
+  ...(state.sourceCopy && { sourceCopy: state.sourceCopy }),
 });
 
 export const localNameIssue = (state: AgentAssetFormState): string | null => {

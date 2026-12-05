@@ -38,7 +38,11 @@ type WriteTarget = {
   readonly model: AgentAssetModelChoice | null;
 };
 
-type PlannedWrite = WriteTarget & { readonly draft: ResolvedAgentAssetDraft };
+type PlannedWrite = WriteTarget & {
+  readonly draft: ResolvedAgentAssetDraft;
+  /** The file of the source skill, for a new skill copy. */
+  readonly sourceFile: string | null;
+};
 
 export type SavePlan =
   | { readonly status: "rejected"; readonly issues: ReadonlyArray<AgentAssetIssue> }
@@ -310,13 +314,18 @@ const scopeIssues = (
     : []),
 ];
 
-/** The draft of each write, with the kept secret values of its copy or of the secret source. */
+/**
+ * The draft of each write, with the kept secret values of its copy or of the source copy. A new
+ * skill copy also gets the file of the source copy, so it can take the other files of its folder.
+ */
 const resolveWrites = (context: Context, writes: ReadonlyArray<WriteTarget>) => {
   const { input } = context;
   const sourceRef =
-    input.secretSource ??
+    input.sourceCopy ??
     input.files.flatMap((file) => ("update" in file.target ? [file.target.update] : []))[0];
-  const source = sourceRef ? recordOf(context, sourceRef)?.content : undefined;
+  const sourceRecord = sourceRef ? recordOf(context, sourceRef) : undefined;
+  const source = sourceRecord?.content;
+  const sourceFile = input.draft.kind === "skill" ? (sourceRecord?.path ?? null) : null;
   const issues: AgentAssetIssue[] = [];
   const planned = writes.flatMap((write): PlannedWrite[] => {
     const draft = resolveCopySecrets(
@@ -324,7 +333,7 @@ const resolveWrites = (context: Context, writes: ReadonlyArray<WriteTarget>) => 
       { updated: write.previous?.content, edited: source },
       (field, message) => issues.push(issue(null, field, message)),
     );
-    return draft ? [{ ...write, draft }] : [];
+    return draft ? [{ ...write, draft, sourceFile: write.previous ? null : sourceFile }] : [];
   });
   return { planned, issues };
 };

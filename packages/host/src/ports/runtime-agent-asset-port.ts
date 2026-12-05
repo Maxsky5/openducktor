@@ -76,6 +76,8 @@ type AgentAssetStoreWrite = {
   /** The runtime options of the copy. A known option that is absent is removed. */
   readonly options: AgentAssetOptions;
   readonly model: AgentAssetModelChoice | null;
+  /** The file of the copy that a new skill comes from. The new skill gets the other files of its folder. */
+  readonly sourceFile?: string | null;
 };
 
 export type AgentAssetStore = {

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmod,
+  cp,
   lstat,
   mkdir,
   readdir,
@@ -162,6 +163,28 @@ export const moveAssetPath = (
       await rename(from, to);
     },
     catch: (cause) => fileError("move", from, cause, "Could not rename the asset"),
+  });
+
+/** Copies the folder `from` to the new folder `to`, without `skip`. A link stays a link. */
+export const copyAssetFolder = (input: {
+  from: string;
+  to: string;
+  skip: string;
+  root: string | null;
+}): Effect.Effect<void, HostOperationErrorAggregate> =>
+  Effect.tryPromise({
+    try: async () => {
+      await requireInside(input.root, dirname(input.to));
+      const skipped = join(input.from, input.skip);
+      await cp(input.from, input.to, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        verbatimSymlinks: true,
+        filter: (path) => path !== skipped,
+      });
+    },
+    catch: (cause) => fileError("copy", input.from, cause, "Could not copy the files of the skill"),
   });
 
 export const pathExists = (path: string): Effect.Effect<boolean, HostOperationErrorAggregate> =>

@@ -14,31 +14,7 @@ import { runtimeLabel } from "./agent-asset-labels";
 import { CodeText } from "./agent-asset-code-text";
 import { OptionGroup, OptionRowFrame } from "./agent-asset-option-rows";
 import { useAgentAssetScope } from "./agent-asset-scope";
-
-type ModelOption = ComboboxOption & { efforts: readonly string[] };
-
-const ANTIGRAVITY_TIERS: ModelOption[] = [
-  { value: "flash", label: "Flash", efforts: [] },
-  { value: "flash_lite", label: "Flash Lite", efforts: [] },
-  { value: "pro", label: "Pro", efforts: [] },
-];
-
-export const modelOptions = (
-  runtimeKind: RuntimeKind,
-  catalog: AgentModelCatalog | null,
-): ModelOption[] => {
-  if (runtimeKind === "antigravity") return ANTIGRAVITY_TIERS;
-  return (catalog?.models ?? []).map((model) =>
-    runtimeKind === "opencode"
-      ? {
-          value: `${model.providerId}/${model.modelId}`,
-          label: model.modelName,
-          secondaryLabel: model.providerName,
-          efforts: model.variants.filter((variant) => variant !== "default"),
-        }
-      : { value: model.modelId, label: model.modelName, efforts: model.variants },
-  );
-};
+import { type ModelOption, modelOptions } from "./agent-asset-model-options";
 
 const SESSION_OPTION = { value: "", label: "Same as the main session" };
 

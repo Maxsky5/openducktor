@@ -1,6 +1,15 @@
 import { CLAUDE_MODEL } from "./agent-asset-settings";
 import { afterEach, describe, expect, test } from "bun:test";
-import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -10,7 +19,7 @@ import { createMarkdownAgentStore, createSkillFolderStore } from "./asset-stores
 import { createConfigTableStore } from "./config-table-store";
 import { claudeMcpDialect, codexMcpDialect } from "./mcp-table-dialects";
 import { jsonConfigCodec, tomlConfigCodec } from "./config-document-codecs";
-import { openCodeMcpDialect } from "./opencode-table-dialects";
+import { openCodeMcpDialect, openCodeV1McpDialect } from "./opencode-table-dialects";
 import { createCodexAgentStore } from "./codex-agent-store";
 import { createOpenCodeAgentStore } from "./opencode-agent-store";
 import { withCodexSkillPolicy } from "./codex-skill-policy";
@@ -255,6 +264,64 @@ describe("skill folder store", () => {
     );
     expect(exit._tag).toBe("Failure");
     expect(await readFile(join(root, "review", "SKILL.md"), "utf8")).toContain("description: A");
+  });
+
+  // Windows needs extra rights to create a link.
+  test.skipIf(process.platform === "win32")(
+    "puts a renamed skill back when its file cannot be written",
+    async () => {
+      const repo = await tempFolder();
+      const outside = await tempFolder();
+      await writeFile(join(outside, "SKILL.md"), "---\nname: review\ndescription: A\n---\nBody\n");
+      await mkdir(join(repo, "review"));
+      await symlink(join(outside, "SKILL.md"), join(repo, "review", "SKILL.md"));
+      const store = createSkillFolderStore({
+        level: "repository",
+        source: "repository",
+        path: repo,
+        readers: ["claude"],
+        root: repo,
+      });
+      const [entry] = await run(store.list());
+      const exit = await Effect.runPromiseExit(
+        store.write({
+          previous: entry ?? null,
+          draft: skillDraft("renamed"),
+          nativeText: "",
+          options: {},
+          model: null,
+        }),
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(await readdir(repo)).toEqual(["review"]);
+    },
+  );
+
+  test("a new skill copy takes the other files of its source folder", async () => {
+    const source = await tempFolder();
+    await writeFile(join(source, "SKILL.md"), "---\nname: lint\ndescription: Old\n---\nOld\n");
+    await mkdir(join(source, "scripts"));
+    await writeFile(join(source, "scripts", "check.py"), "print('ok')\n");
+    const root = await tempFolder();
+    const store = createSkillFolderStore({
+      level: "user",
+      source: "user",
+      path: root,
+      readers: ["claude"],
+      root: null,
+    });
+    await run(
+      store.write({
+        previous: null,
+        draft: skillDraft("lint"),
+        nativeText: "",
+        options: {},
+        model: null,
+        sourceFile: join(source, "SKILL.md"),
+      }),
+    );
+    expect(await readFile(join(root, "lint", "scripts", "check.py"), "utf8")).toBe("print('ok')\n");
+    expect(await readFile(join(root, "lint", "SKILL.md"), "utf8")).toContain("Do the work.");
   });
 
   test("fails a write when the file changed after the read", async () => {
@@ -681,6 +748,48 @@ describe("MCP table stores", () => {
     expect(claudeMcpDialect.write(draft, { type: "stdio", command: "x" }, null)).toMatchObject({
       type: "http",
     });
+  });
+
+  test("refuses an OpenCode option value that OpenCode would reject", () => {
+    const store = createConfigTableStore({
+      level: "user",
+      source: "user",
+      file: "/home/opencode.json",
+      section: ["mcp", "servers"],
+      readers: ["opencode"],
+      root: null,
+      codec: jsonConfigCodec,
+      dialect: openCodeMcpDialect,
+    });
+    const issues = (options: AgentAssetOptions) =>
+      store.validate(mcpDraft({}), "", null, options).map((item) => item.message);
+
+    expect(issues({ "timeout.startup": 0 })).toEqual([
+      "timeout.startup: Too small: expected number to be >0.",
+    ]);
+    expect(issues({ "timeout.startup": 60000 })).toEqual([]);
+  });
+
+  test("refuses a V2 option for a server in the older OpenCode table", () => {
+    const store = createConfigTableStore({
+      level: "user",
+      source: "user",
+      file: "/home/opencode.json",
+      section: ["mcp"],
+      readers: ["opencode"],
+      root: null,
+      codec: jsonConfigCodec,
+      dialect: openCodeV1McpDialect,
+    });
+
+    expect(
+      store
+        .validate(mcpDraft({}), "", null, { "timeout.startup": 60000 })
+        .map((item) => item.message),
+    ).toEqual([
+      "This server is in the older `mcp` table of OpenCode, which does not read timeout.startup. Set `timeout` in milliseconds in the other fields instead.",
+    ]);
+    expect(store.validate(mcpDraft({}), "", null, { codemode: true })).toEqual([]);
   });
 
   test("edits one OpenCode JSONC entry and keeps comments, other entries, and the toggle", async () => {

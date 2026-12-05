@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
   AgentAssetMcpSignInResult,
   AgentAssetModelChoice,
@@ -383,35 +383,39 @@ describe("agent asset service", () => {
     expect(await readFile(join(dotfiles, "opencode.json"), "utf8")).toContain("docs.example");
   });
 
-  test("keeps the mode of a private config and creates new config files as private", async () => {
-    const { home, service, workspace } = await setup();
-    const save = (name: string) =>
-      run(
-        saveTargets(service, {
-          workspace,
-          level: "user",
-          draft: {
-            kind: "mcp_server",
-            name,
-            transport: "remote",
-            command: "",
-            args: [],
-            env: [],
-            url: "https://docs.example/mcp",
-            headers: [],
-          },
-          targets: [
-            { runtimeKind: "codex", nativeText: "", options: {}, model: null, update: null },
-          ],
-        }),
-      );
-    const config = join(home, ".codex", "config.toml");
-    await save("first");
-    expect((await stat(config)).mode & 0o777).toBe(0o600);
-    await chmod(config, 0o640);
-    await save("second");
-    expect((await stat(config)).mode & 0o777).toBe(0o640);
-  });
+  // Windows has no POSIX file modes.
+  test.skipIf(process.platform === "win32")(
+    "keeps the mode of a private config and creates new config files as private",
+    async () => {
+      const { home, service, workspace } = await setup();
+      const save = (name: string) =>
+        run(
+          saveTargets(service, {
+            workspace,
+            level: "user",
+            draft: {
+              kind: "mcp_server",
+              name,
+              transport: "remote",
+              command: "",
+              args: [],
+              env: [],
+              url: "https://docs.example/mcp",
+              headers: [],
+            },
+            targets: [
+              { runtimeKind: "codex", nativeText: "", options: {}, model: null, update: null },
+            ],
+          }),
+        );
+      const config = join(home, ".codex", "config.toml");
+      await save("first");
+      expect((await stat(config)).mode & 0o777).toBe(0o600);
+      await chmod(config, 0o640);
+      await save("second");
+      expect((await stat(config)).mode & 0o777).toBe(0o640);
+    },
+  );
 
   test("refuses a repository write that a link sends outside the repository", async () => {
     const { home, repo, service, workspace } = await setup();
@@ -930,11 +934,55 @@ describe("agent asset service", () => {
         level: "user",
         draft,
         files: [file],
-        secretSource: { runtimeKind: "claude", id: docs.id },
+        sourceCopy: { runtimeKind: "claude", id: docs.id },
       }),
     );
     expect(save.status).toBe("applied");
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toContain("s3cret-token");
+  });
+
+  test("adds a skill to another runtime with the other files of the source folder", async () => {
+    const { home, service, workspace } = await setup();
+    const folder = join(home, ".claude", "skills", "lint");
+    await mkdir(join(folder, "scripts"), { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), "---\nname: lint\ndescription: Lint\n---\nRun it.\n");
+    await writeFile(join(folder, "scripts", "check.py"), "print('ok')\n");
+    const lint = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions.find(
+      (definition) => definition.name === "lint",
+    )!;
+    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).creatable.find(
+      (item) => item.kind === "skill" && item.level === "user" && item.readers.join() === "codex",
+    )!;
+
+    const save = await run(
+      service.save({
+        workspace,
+        level: "user",
+        draft: {
+          kind: "skill",
+          name: "lint",
+          description: "Lint",
+          instructions: "Run it.\n",
+          invocation: "agent_and_user",
+        },
+        files: [
+          {
+            runtimes: ["codex"],
+            target: { location: codex.location },
+            nativeText: "",
+            options: {},
+            model: null,
+          },
+        ],
+        sourceCopy: { runtimeKind: "claude", id: lint.id },
+      }),
+    );
+    if (save.status !== "applied") throw new Error("The save was rejected.");
+    const [result] = save.results;
+    if (result?.outcome !== "saved") throw new Error("The copy was not saved.");
+    expect(await readFile(join(dirname(result.path), "scripts", "check.py"), "utf8")).toBe(
+      "print('ok')\n",
+    );
   });
 
   test("an edit of several copies keeps the secret value of each copy", async () => {

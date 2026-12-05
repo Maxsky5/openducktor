@@ -19,7 +19,7 @@ import type { AgentAssetFormController } from "./use-agent-asset-form";
 import type { NativeSection } from "./agent-asset-form-targets";
 import { displayPath, runtimeLabel, runtimeList, TRACKED_FILE_NOTICE } from "./agent-asset-labels";
 import { CodeText } from "./agent-asset-code-text";
-import { modelOptions } from "./agent-asset-model-fields";
+import { modelOptions } from "./agent-asset-model-options";
 import { OptionControl } from "./agent-asset-option-controls";
 import { OptionGroup, OptionRowFrame } from "./agent-asset-option-rows";
 import {
