@@ -154,6 +154,7 @@ type AgentSessionLiveAdapterBase = {
   >;
   readonly claudeToolCatalog?: import("./claude-tool-catalog-port").ClaudeToolCatalogPort;
   readonly textGeneration: import("./agent-text-generation-port").AgentTextGenerationPort;
+  readonly agentAssets: import("./runtime-agent-asset-port").RuntimeAgentAssetPort;
   readonly sessionImport: import("./runtime-session-import-port").RuntimeSessionImportPort;
   readonly queries: AgentRuntimeQueryAdapterPort;
   readonly beginGeneratedImageBatch: (

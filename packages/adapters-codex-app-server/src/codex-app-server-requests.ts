@@ -369,6 +369,8 @@ export const toMcpElicitationApprovalRequest = (
 export const codexNotificationTurnId = (notification: CodexNotificationRecord): string | null => {
   switch (notification.method) {
     case "skills/changed":
+    case "mcpServer/startupStatus/updated":
+    case "mcpServer/oauthLogin/completed":
     case "account/rateLimits/updated":
     case "serverRequest/resolved":
     case "thread/status/changed":

@@ -29,6 +29,7 @@ export { createAgentSessionLiveAttachment } from "./agent-session-live-attachmen
 
 import { HostAgentSessionLiveClient } from "./agent-session-live-client";
 import { HostAgentClient } from "./build-runtime-client";
+import { HostAgentAssetClient } from "./agent-asset-client";
 import { HostAgentRuntimeQueryClient } from "./agent-runtime-query-client";
 import { HostFilesystemClient } from "./filesystem-client";
 import { HostGitClient } from "./git-client";
@@ -76,6 +77,7 @@ type HostClientApi = {
   PublicMethods<HostAgentClient> &
   PublicMethods<HostAgentSessionLiveClient> &
   PublicMethods<HostAgentRuntimeQueryClient> &
+  PublicMethods<HostAgentAssetClient> &
   PublicMethods<HostGitClient> &
   PublicMethods<HostWorkflowLibraryClient>;
 
@@ -102,6 +104,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
   const agentClient = new HostAgentClient(invokeFn);
   const agentSessionLiveClient = new HostAgentSessionLiveClient(invokeFn);
   const agentRuntimeQueryClient = new HostAgentRuntimeQueryClient(invokeFn);
+  const agentAssetClient = new HostAgentAssetClient(invokeFn);
   const gitClient = new HostGitClient(invokeFn);
   const workflowLibraryClient = new HostWorkflowLibraryClient(invokeFn);
   const hostClient = {
@@ -401,6 +404,13 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentRuntimeQueryClient.agentRuntimeLoadSessionToolPart.bind(agentRuntimeQueryClient),
     agentRuntimeSearchFiles:
       agentRuntimeQueryClient.agentRuntimeSearchFiles.bind(agentRuntimeQueryClient),
+    agentAssetsList: agentAssetClient.agentAssetsList.bind(agentAssetClient),
+    agentAssetsMcpConnections: agentAssetClient.agentAssetsMcpConnections.bind(agentAssetClient),
+    agentAssetSave: agentAssetClient.agentAssetSave.bind(agentAssetClient),
+    agentAssetDelete: agentAssetClient.agentAssetDelete.bind(agentAssetClient),
+    agentAssetSetEnabled: agentAssetClient.agentAssetSetEnabled.bind(agentAssetClient),
+    agentAssetMcpSignIn: agentAssetClient.agentAssetMcpSignIn.bind(agentAssetClient),
+    agentAssetMcpSignInResult: agentAssetClient.agentAssetMcpSignInResult.bind(agentAssetClient),
     gitCanonicalizePath: gitClient.gitCanonicalizePath.bind(gitClient),
     gitGetBranches: gitClient.gitGetBranches.bind(gitClient),
     gitGetCurrentBranch: gitClient.gitGetCurrentBranch.bind(gitClient),

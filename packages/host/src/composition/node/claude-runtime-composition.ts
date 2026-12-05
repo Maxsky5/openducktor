@@ -1,3 +1,4 @@
+import { createClaudeAgentAssets } from "../../adapters/agent-assets/claude-agent-asset-behavior";
 import { createClaudeTextGeneration } from "../../adapters/claude/claude-text-generation";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import type { ClaudeLaunchPolicyPort } from "../../application/runtimes/claude-launch-policy";
@@ -79,10 +80,15 @@ export const createClaudeRuntimeComposition = ({
       liveSessionLifecycle,
       service: createClaudeAgentSdkService(agentSdkServiceInput),
       sessionStore,
-      textGeneration: createClaudeTextGeneration({
-        claudeExecutablePath,
-        processEnv: agentSdkServiceInput.processEnv,
-      }),
+      runtimeServices: {
+        textGeneration: createClaudeTextGeneration({
+          claudeExecutablePath,
+          processEnv: agentSdkServiceInput.processEnv,
+        }),
+        agentAssets: createClaudeAgentAssets({
+          runtime: { claudeExecutablePath, processEnv: agentSdkServiceInput.processEnv ?? {} },
+        }),
+      },
       workingDirectoryDependencies,
     })(runtime);
   };

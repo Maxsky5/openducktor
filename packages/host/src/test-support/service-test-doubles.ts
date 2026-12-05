@@ -1,6 +1,7 @@
 import { withSettingsConfigMutationTestMethods } from "./settings-config-mutations";
 import { unexpectedSessionImport } from "./session-import-test-doubles";
 import { unexpectedTextGeneration } from "./text-generation-test-doubles";
+import { unexpectedAgentAssets } from "./agent-asset-test-doubles";
 import { unexpectedRuntimeQueries } from "./runtime-query-test-doubles";
 import { AgentSessionLiveRegistration } from "../ports/agent-session-live-adapter-port";
 import { emptyWorktreeOwners } from "@openducktor/core";
@@ -36,6 +37,7 @@ export const createAgentSessionRuntimeAdapterTestDouble = <
   queries: unexpectedRuntimeQueries,
   sessionImport: unexpectedSessionImport,
   textGeneration: unexpectedTextGeneration,
+  agentAssets: unexpectedAgentAssets(),
   supportsSessionControl: true,
   beginGeneratedImageBatch: unexpectedEffectCall("session adapter", "beginGeneratedImageBatch"),
   releaseGeneratedImageBatch: unexpectedEffectCall("session adapter", "releaseGeneratedImageBatch"),
@@ -114,6 +116,7 @@ export const createGitPortTestDouble = <Overrides extends Partial<GitPort>>(
   getFileTreeContext: unexpectedEffectCall("Git port", "getFileTreeContext"),
   releaseReadCaptures: () => Effect.void,
   listFileRegions: unexpectedEffectCall("Git port", "listFileRegions"),
+  listTrackedPaths: unexpectedEffectCall("Git port", "listTrackedPaths"),
   listFiles: unexpectedEffectCall("Git port", "listFiles"),
   listRemotes: unexpectedEffectCall("Git port", "listRemotes"),
   listRemoteNames: unexpectedEffectCall("Git port", "listRemoteNames"),

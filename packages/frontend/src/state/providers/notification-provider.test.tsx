@@ -183,6 +183,10 @@ describe("notification permission recovery", () => {
       await h.mount();
       await h.hook.run(() => h.failStream());
       expect(h.hook.getLatest().deliveryFailure?.channel).toBe("coordination");
+      expect(h.consoleError).toHaveBeenCalledWith(
+        "Notification delivery failed.",
+        expect.objectContaining({ channel: "coordination" }),
+      );
       const failure = h.hook.getLatest().deliveryFailure;
       await h.hook.run(async (context) => {
         await context.requestPermission();
@@ -273,9 +277,12 @@ const createHarness = (
   const hook = createHookHarness(useNotificationContext, undefined, {
     wrapper,
   });
+  // The provider logs each delivery failure that the harness causes.
+  const consoleError = spyOn(console, "error").mockImplementation(() => {});
   return {
     hook,
     showOsNotification,
+    consoleError,
     async mount(): Promise<void> {
       await hook.mount();
       const settings = createSpecPlanBuildNotificationSettings();
@@ -301,8 +308,12 @@ const createHarness = (
       });
     },
     async close(): Promise<void> {
-      await hook.unmount();
-      await connection.dispose();
+      try {
+        await hook.unmount();
+        await connection.dispose();
+      } finally {
+        consoleError.mockRestore();
+      }
     },
   };
 };

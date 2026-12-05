@@ -37,6 +37,7 @@ import { workspaceSessionListQueryOptions } from "../../../queries/workspace-ses
 import { agentSessionHistoryQueryKeys } from "../../../queries/agent-session-history";
 import { getSessionHistoryFreshnessTracker } from "../../../queries/agent-session-history-freshness-tracker";
 import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
+import { invalidateAgentAssetReadsOfRuntime } from "../../../agent-assets/agent-asset-queries";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 import {
   type AgentSessionReadModelLoadState,
@@ -1090,6 +1091,16 @@ export const useRepoSessionReadModel = ({
         return;
       }
       if (envelope.type === "catalog_invalidated") {
+        runOrchestratorSideEffect(
+          "agent-session-live-invalidate-agent-assets",
+          invalidateAgentAssetReadsOfRuntime(queryClient, envelope.scope.runtimeKind),
+          {
+            tags: {
+              repoPath: envelope.scope.repoPath,
+              runtimeKind: envelope.scope.runtimeKind,
+            },
+          },
+        );
         runOrchestratorSideEffect(
           "agent-session-live-invalidate-catalog",
           queryClient.invalidateQueries({

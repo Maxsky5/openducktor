@@ -9,6 +9,7 @@ import {
   savedTestAuthorization,
 } from "../../host-client/src/remote/test-support/authorization";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
+import { spyOn } from "bun:test";
 import assert from "node:assert/strict";
 import {
   HOST_CHANNEL_SUBPROTOCOL,
@@ -67,6 +68,12 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
   { readFails: false, firstFailure: "task_subscription", stopDuringReplay: false },
   { readFails: false, firstFailure: "remote_disabled", stopDuringReplay: true },
 ]) {
+  // The connection logs the first failure, which each case causes on purpose.
+  const logError = console.error.bind(console);
+  const consoleError = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    if (args[0] === "Remote host connection failed") return;
+    logError(...args);
+  });
   let available = firstFailure === "task_subscription";
   let taskSetupFailed = firstFailure !== "task_subscription";
   let runtimeReads = 0;
@@ -333,5 +340,6 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
     await bridge.dispose?.();
     bridge.notifications.dispose();
     await clientConnection.dispose();
+    consoleError.mockRestore();
   }
 }

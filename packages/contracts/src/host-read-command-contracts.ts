@@ -7,6 +7,8 @@ import type { HostCommandName } from "./host-command-contracts";
  * update is atomic and a repeat is safe, as `usage_report_read` does with the usage index.
  */
 export const HOST_READ_COMMAND_NAMES = [
+  "agent_asset_mcp_sign_in_result",
+  "agent_assets_list",
   "agent_runtime_claude_tool_catalog",
   "agent_runtime_file_status",
   "agent_runtime_load_catalog",

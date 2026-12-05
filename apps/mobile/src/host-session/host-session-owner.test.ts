@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { TEST_HOST_ID, savedTestAuthorization } from "@openducktor/host-client/remote/test-support";
 import {
   createComposerAttachment,
@@ -30,14 +30,21 @@ import {
 } from "./lifecycle-controller";
 
 const owners: HostSessionOwner[] = [];
+// The connection logs each failed admission, and the draft store logs each failed upload.
+let consoleError: ReturnType<typeof spyOn<Console, "error">> | undefined;
 
 // Removing the active host releases its connection, so no test leaves an event stream open.
 afterEach(async () => {
-  for (const owner of owners.splice(0)) {
-    const state = owner.getState();
-    if (state.status !== "active") continue;
-    if (state.session.kind === "remote") await owner.removeHost(state.session.host.id);
-    else await releaseDemoTree(owner, () => owner.exitDemo());
+  try {
+    for (const owner of owners.splice(0)) {
+      const state = owner.getState();
+      if (state.status !== "active") continue;
+      if (state.session.kind === "remote") await owner.removeHost(state.session.host.id);
+      else await releaseDemoTree(owner, () => owner.exitDemo());
+    }
+  } finally {
+    consoleError?.mockRestore();
+    consoleError = undefined;
   }
 });
 
@@ -69,6 +76,7 @@ const setup = (
     pairingCode?: string;
   } = {},
 ) => {
+  consoleError ??= spyOn(console, "error").mockImplementation(() => {});
   const hostOptions: NonNullable<Parameters<typeof createSimulatedRemoteHost>[0]> = {
     shell: "web",
   };
@@ -295,6 +303,7 @@ describe("host session owner", () => {
     const failure = await owner.addHost("http://100.64.0.7:14328").catch((cause) => cause);
     expect(failure).toBeInstanceOf(AddHostError);
     expect(failure.failure?.code).toBe("unavailable");
+    expect(consoleError).toHaveBeenCalledWith("Remote host connection failed", expect.anything());
     expect(hostStores.deleted).toEqual(["host-1"]);
     expect(appStore.getString(SAVED_HOSTS_KEY)).toBeUndefined();
     expect(owner.getState().status).toBe("no_host");

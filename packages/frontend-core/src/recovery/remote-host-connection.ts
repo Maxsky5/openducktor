@@ -4,6 +4,7 @@ import {
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
+  REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   type AgentSessionLiveAttachInput,
   type HostEventEnvelope,
@@ -73,6 +74,7 @@ const remoteClientHello = (version: string) => ({
   optionalCapabilities: [
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
+    REMOTE_AGENT_ASSETS_CAPABILITY,
   ],
 });
 
@@ -248,6 +250,7 @@ export const createRemoteHostConnection = ({
   return {
     client: remote.client,
     connectionState: remoteConnectionState(remote),
+    hasCapability: (capability) => remote.readState().capabilities?.includes(capability) === true,
     remote,
     waitForAdmission,
     subscribeRecovery: (recover) => {

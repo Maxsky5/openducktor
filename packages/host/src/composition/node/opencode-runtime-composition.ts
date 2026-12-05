@@ -1,3 +1,4 @@
+import { createOpenCodeAgentAssetAdapter } from "../../adapters/agent-assets/opencode-agent-asset-behavior";
 import type { ManagedMcpServerResolver, WorkflowRolePolicyResolver } from "@openducktor/core";
 import { createOpenCodeCreationSettings } from "../../application/workspaces/opencode-creation-settings";
 import {
@@ -107,6 +108,11 @@ export const createOpenCodeRuntimeComposition = ({
     launchDirectory,
     liveSessionLifecycle,
     prepareLiveSessionAdapter: createOpenCodeLiveSessionAdapterPreparer({
+      createAgentAssets: (assets) =>
+        createOpenCodeAgentAssetAdapter({
+          assets,
+          readEnv,
+        }),
       liveSessionLifecycle,
       resolveWorkflowRolePolicy,
       prepareRuntime: createPrepareOpencodeSessionRuntime({

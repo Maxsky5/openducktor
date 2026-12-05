@@ -13,6 +13,7 @@ import {
   ignoreObservationLoss,
   runtime,
   runtimeConnection,
+  testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
 
 /** Composes the production live-state service with the production OpenCode adapter. */
@@ -31,6 +32,7 @@ const setup = async (
   });
   const prepared = await Effect.runPromise(
     createOpenCodeLiveSessionAdapterPreparer({
+      createAgentAssets: testAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       liveSessionLifecycle: {
         releaseRuntime: service.releaseRuntime,

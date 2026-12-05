@@ -28,6 +28,13 @@ export type CodexSessionController = Pick<
   CodexAppServerAdapter,
   | "generateText"
   | "generateJson"
+  | "listAssetSkills"
+  | "startAssetThread"
+  | "releaseAssetThread"
+  | "listMcpServerStatuses"
+  | "startMcpOauthLogin"
+  | "subscribeMcpNotifications"
+  | "requestSkillCatalogReload"
   | "listSessionMetadataPage"
   | "openExistingSession"
   | "resolveSessionParent"
@@ -105,4 +112,5 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
    * it. Stopping one background terminal needs a known version.
    */
   readonly readRuntimeVersion: () => string | null;
+  readonly readEnv: () => NodeJS.ProcessEnv;
 };

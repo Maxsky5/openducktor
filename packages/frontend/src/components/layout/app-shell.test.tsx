@@ -1047,7 +1047,7 @@ describe("AppShell", () => {
       setItem(key, value);
     });
     installLocalStorage(storage);
-    const consoleError = spyOn(console, "error");
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
 
     try {
       await renderAppShellForTest();

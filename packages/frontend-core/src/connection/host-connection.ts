@@ -77,6 +77,11 @@ export type TaskStreamSubscription = {
 export type HostConnection = {
   /** Whether the host is reachable. A lost connection lets background work wait quietly. */
   connectionState: HostConnectionStateSource;
+  /**
+   * Whether the host serves an optional remote capability. A host in the same app serves every
+   * capability, so a local connection leaves this out.
+   */
+  hasCapability?: (capability: string) => boolean;
   subscribeWorkspaceProviderSetupUpdates: (
     listener: WorkspaceProviderSetupUpdateListener,
   ) => Promise<() => void>;

@@ -1,5 +1,6 @@
 import { knownRuntimeKindValues, type RuntimeKind } from "@openducktor/contracts";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { agentSessionContextQueryKeys } from "./agent-session-context";
 import { agentSessionHistoryQueryKeys } from "./agent-session-history";
 import { agentSessionTodosQueryKeys } from "./agent-session-todos";
@@ -17,6 +18,7 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
   agentSessionContextQueryKeys.matchesRuntimeKind,
   runtimeCatalogQueryKeys.matchesCatalogRuntimeKind,
   workspaceSessionExternalQueryKeys.matchesRuntimeKind,
+  agentAssetQueryKeys.matchesRuntimeKind,
 ];
 
 /**

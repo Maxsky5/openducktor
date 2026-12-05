@@ -15,16 +15,11 @@ export type MenuCommand = {
   readonly Icon: LucideIcon;
   readonly run: () => void;
   readonly disabled?: boolean;
-  /** Why the command is disabled. It shows under the label. */
   readonly reason?: string;
   readonly destructive?: boolean;
   readonly busy?: boolean;
 };
 
-/**
- * The look of the task actions menu of the task details: compact rows with small icons, and a
- * destructive row in red, its icon too.
- */
 const ITEM_CLASS =
   "h-8 gap-2 rounded-md border border-transparent px-3 text-xs font-medium [&_svg]:size-3.5";
 const REGULAR_CLASS = "text-foreground focus:bg-accent/60";
@@ -60,13 +55,11 @@ function CommandItem({ command }: { command: MenuCommand }): ReactElement {
   );
 }
 
-/** A "…" button that opens the commands of one item. Destructive commands come last. */
 export function ActionMenu({
   label,
   commands,
   align = "end",
 }: {
-  /** The accessible name of the button, such as "Actions for Bug triage". */
   label: string;
   commands: readonly MenuCommand[];
   align?: "start" | "end";

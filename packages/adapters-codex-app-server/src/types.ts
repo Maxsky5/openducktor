@@ -30,6 +30,10 @@ import type {
   CodexAppServerRespondError,
   CodexAppServerRespondResult,
   CodexAppServerSkillsListParams,
+  CodexAppServerMcpServerOauthLoginParams,
+  CodexAppServerMcpServerOauthLoginResponse,
+  CodexAppServerMcpServerStatusListParams,
+  CodexAppServerMcpServerStatusListResponse,
   CodexAppServerThreadCompactStartParams,
   CodexAppServerThreadCompactStartResult,
   CodexAppServerThreadGoalClearParams,
@@ -182,6 +186,12 @@ export type CodexAppServerClient = {
   configRequirementsRead(): Promise<CodexAppServerConfigRequirementsReadResponse>;
   modelList(): Promise<CodexModelListResponse>;
   skillsList(params: CodexSkillsListParams): Promise<CodexAppServerSkillsListResponse>;
+  mcpServerStatusList(
+    params: CodexAppServerMcpServerStatusListParams,
+  ): Promise<CodexAppServerMcpServerStatusListResponse>;
+  mcpServerOauthLogin(
+    params: CodexAppServerMcpServerOauthLoginParams,
+  ): Promise<CodexAppServerMcpServerOauthLoginResponse>;
   threadStart(params: CodexThreadStartParams): Promise<CodexThreadStartResult>;
   threadResume(params: CodexThreadResumeParams): Promise<CodexThreadResumeResult>;
   threadFork(params: CodexThreadForkParams): Promise<CodexThreadForkResult>;
