@@ -235,6 +235,20 @@ describe("chat file links", () => {
     expect(view.container.querySelector("a a")).toBeNull();
   });
 
+  test("does not link non-file inline code spans such as git ranges and versions", () => {
+    const view = render(
+      chat(
+        [
+          "Refactored the branch onto 3 clean commits (`origin/main..HEAD`).",
+          "`origin/main...HEAD` · `HTTP/1.1` · `release/1.2.3` · `v1.0/v2.0` · `.../foo.ts`",
+        ].join("\n\n"),
+      ),
+    );
+
+    expect(view.queryAllByRole("link").map((link) => link.textContent)).toEqual([]);
+    expect(view.container.querySelectorAll("a[data-file-link-chip]")).toHaveLength(0);
+  });
+
   test("links only the closed occurrences after a late footnote reference", () => {
     const first = "Read `src/a.ts`.";
     const view = render(chat(first, true));
