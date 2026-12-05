@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { type ReactElement, useEffect, useState } from "react";
-import { View } from "react-native";
+import { Fragment, type ReactElement, useEffect, useState } from "react";
+import { Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { StyleSheet } from "react-native-unistyles";
@@ -11,7 +11,7 @@ import {
   useHostSessionState,
 } from "@/app-shell/app-services";
 import { ConnectionTree } from "@/app-shell/connection-tree";
-import { createAppServices } from "@/app-shell/create-app-services";
+import { appServicesForRoot } from "@/app-shell/startup-app-services";
 import {
   ClosingDemoScreen,
   InvalidRecordScreen,
@@ -20,9 +20,14 @@ import {
 import { FeedbackHost } from "@/feedback/feedback-host";
 import { SwipeBackProvider } from "@/navigation/swipe-back-detector";
 import { AppThemeProvider, useAppTheme } from "@/theme/app-theme-context";
+import { AndroidActivityPopovers } from "@/ui/android-popover-layer";
 import { AppSystemBars } from "@/ui/app-system-bars";
+import { WindowMetricsProvider } from "@/ui/window-metrics";
 
 void SplashScreen.preventAutoHideAsync();
+if (Platform.OS === "android") {
+  SplashScreen.setOptions({ duration: 120 });
+}
 
 function RootNavigator(): ReactElement {
   const state = useHostSessionState();
@@ -61,22 +66,29 @@ function FeedbackLayer(): ReactElement {
   return <FeedbackHost feedback={useFeedbackStore()} />;
 }
 
+const ActivityPopovers = Platform.OS === "android" ? AndroidActivityPopovers : Fragment;
+
 export default function RootLayout(): ReactElement {
-  const [services] = useState(createAppServices);
+  const [services] = useState(appServicesForRoot);
   return (
     <GestureHandlerRootView style={styles.fill}>
       {/* The theme background sits on a React Native view, so it follows a theme change. */}
       <View style={styles.root}>
         <AppThemeProvider>
-          <KeyboardProvider>
-            <AppServicesProvider services={services}>
-              <ThemedSystemBars />
-              <SwipeBackProvider>
-                <RootNavigator />
-              </SwipeBackProvider>
-              <FeedbackLayer />
-            </AppServicesProvider>
-          </KeyboardProvider>
+          <WindowMetricsProvider>
+            {/* On iOS the first focus loads the keyboard. Preloading delays the first screen. */}
+            <KeyboardProvider preload={Platform.OS !== "ios"}>
+              <AppServicesProvider services={services}>
+                <ThemedSystemBars />
+                <ActivityPopovers>
+                  <SwipeBackProvider>
+                    <RootNavigator />
+                  </SwipeBackProvider>
+                  <FeedbackLayer />
+                </ActivityPopovers>
+              </AppServicesProvider>
+            </KeyboardProvider>
+          </WindowMetricsProvider>
         </AppThemeProvider>
       </View>
     </GestureHandlerRootView>

@@ -1,5 +1,4 @@
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { useMinimumLoader } from "../../lib/use-minimum-loader";
 import { canRemoveTaskWorktree } from "../workflow/core-task-actions";
 import type { TaskConfirmDialogState } from "./task-confirm-dialog-types";
 import { useConfirmedImpact } from "./use-confirmed-impact";
@@ -64,7 +63,7 @@ export function useTaskRemoveWorktreeConfirmDialog({
     }),
     dialog,
   );
-  const isPreparing = useMinimumLoader(!impact.isReady);
+  const isPreparing = !impact.isReady;
   // The action stays while the confirmation reads again. Only a successful read that finds no
   // worktree and no branch hides it. A failed read keeps it and shows the error in the sheet.
   const hasWorktree = sheetImpact.worktreePaths.length > 0 || sheetImpact.branchNames.length > 0;
@@ -78,7 +77,6 @@ export function useTaskRemoveWorktreeConfirmDialog({
       taskId: task.id,
       impact,
       isPreparing,
-      // Confirm waits for the loader, so the user sees what the removal deletes first.
       confirmDisabled:
         isPreparing || dialog.operation.isPending || isWorktreeRemovalBlocked(impact),
     },

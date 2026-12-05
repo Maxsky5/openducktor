@@ -1,8 +1,8 @@
 import type { DeviceFileReference } from "@openducktor/frontend-core/platform/device-file";
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import * as ImagePicker from "expo-image-picker";
+import { chooseLibraryImages } from "./library-images";
+import { localFiles } from "./local-file-system";
 
 // Only this module knows the device URI of a picked file. A reference is never a host path.
 const pickedUris = new WeakMap<DeviceFileReference, string>();
@@ -26,7 +26,7 @@ export const pickedFileUri = (file: DeviceFileReference): string | null =>
  * The size of a picked file on disk. A picker can omit the size, as an Android document provider
  * without a size column does. The attachment limit then still counts the file.
  */
-const fileSize = (uri: string): number => new File(uri).size;
+const fileSize = (uri: string): number => localFiles.size(uri);
 
 const HEIF_TYPES = new Set([
   "image/heic",
@@ -64,17 +64,9 @@ export const pickLibraryImages = async ({
 }: {
   multiple: boolean;
 }): Promise<DeviceFileReference[]> => {
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ["images"],
-    allowsMultipleSelection: multiple,
-    quality: 1,
-    // iOS returns JPEG for HEIC photos in compatible mode.
-    preferredAssetRepresentationMode:
-      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-  });
-  if (result.canceled) return [];
+  const images = await chooseLibraryImages(multiple);
   const files = await Promise.all(
-    result.assets.map((asset) =>
+    images.map((asset) =>
       toHostImage({
         name: asset.fileName ?? asset.uri.split("/").pop() ?? "photo.jpg",
         type: asset.mimeType ?? "",

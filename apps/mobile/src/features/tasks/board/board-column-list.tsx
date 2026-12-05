@@ -1,13 +1,15 @@
+import type { WorkspaceRef } from "@openducktor/contracts";
 import { type ResolvedTaskCard as TaskCardData } from "@openducktor/workflows";
 import { type ListRenderItem } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { Fragment, memo, type ReactElement, useCallback } from "react";
-import { type DimensionValue, View } from "react-native";
+import { type DimensionValue, Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { BoardColumn } from "./board-columns";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { ListRefreshControl } from "@/ui/refresh-control";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { SkeletonFrame } from "@/ui/placeholders";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { LaneEmpty } from "./board-lane";
 import { LaneShownContext } from "./lane-shown-context";
 import { TaskCard, type TaskCardHandlers, TaskCardPlaceholder } from "./task-card";
@@ -17,6 +19,9 @@ export type BoardColumnListProps = TaskCardHandlers & {
   column: BoardColumn;
   /** False for a lane that the phone pager does not show. */
   active: boolean;
+  loading?: boolean;
+  filtered: boolean;
+  workspace: WorkspaceRef;
   sessions: BoardSessionLookup;
   selectedTaskId: string | null;
   isRefreshing: boolean;
@@ -42,6 +47,9 @@ function Separator(): ReactElement {
 export const BoardColumnList = memo(function BoardColumnList({
   column,
   active,
+  loading = false,
+  filtered,
+  workspace,
   sessions,
   selectedTaskId,
   isRefreshing,
@@ -54,13 +62,15 @@ export const BoardColumnList = memo(function BoardColumnList({
 }: BoardColumnListProps): ReactElement {
   const tabBarSpace = useTabBarSpace();
   const grid = useCompactHeight();
+  const noMatches = filtered && !loading && column.tasks.length === 0;
+  const listScope = noMatches ? "no-matches" : filtered ? "filtered" : "board";
   const renderItem = useCallback<ListRenderItem<TaskCardData>>(
     ({ item }) => {
       const card = (
         <TaskCard
           task={item}
+          workspace={workspace}
           taskSessions={sessions.sessionsOf(item.id)}
-          historicalSessions={sessions.historyOf(item.id)}
           activeSessionRole={sessions.activeContextOf(item.id)?.role}
           taskActivityState={sessions.activityOf(item.id)}
           mergedTarget={sessions.mergedTargetOf(item.id)}
@@ -73,14 +83,15 @@ export const BoardColumnList = memo(function BoardColumnList({
       );
       return grid ? <View style={styles.gridCell}>{card}</View> : card;
     },
-    [grid, onAction, onOpenDetails, onOpenSession, selectedTaskId, sessions],
+    [grid, onAction, onOpenDetails, onOpenSession, selectedTaskId, sessions, workspace],
   );
   return (
     <LaneShownContext value={active}>
       <FlashList
-        // A rotation changes the column count, so the list lays out again from the start.
-        key={grid ? "grid" : "list"}
+        // A rotation changes the column count. The board and search results use separate scroll anchors.
+        key={`${grid ? "grid" : "list"}:${listScope}`}
         data={column.tasks}
+        drawDistance={Platform.select({ android: 125 })}
         renderItem={renderItem}
         keyExtractor={keyOf}
         getItemType={typeOf}
@@ -92,10 +103,21 @@ export const BoardColumnList = memo(function BoardColumnList({
           grid ? styles.gridContent : styles.content,
           { paddingBottom: tabBarSpace },
         ]}
-        accessibilityLabel={`${column.title} tasks`}
-        refreshControl={<ListRefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
-        ListHeaderComponent={header}
-        ListEmptyComponent={<LaneEmpty column={column} onNewTask={onNewTask} />}
+        accessibilityLabel={loading ? undefined : `${column.title} tasks`}
+        scrollEnabled={!loading}
+        refreshControl={
+          <ListRefreshControl enabled={!loading} refreshing={isRefreshing} onRefresh={onRefresh} />
+        }
+        ListHeaderComponent={loading ? null : header}
+        ListEmptyComponent={
+          loading ? (
+            <SkeletonFrame label="Loading tasks">
+              <BoardColumnPlaceholder inset={false} />
+            </SkeletonFrame>
+          ) : (
+            <LaneEmpty column={column} onNewTask={onNewTask} />
+          )
+        }
       />
     </LaneShownContext>
   );
@@ -111,12 +133,18 @@ const PLACEHOLDER_CARDS: readonly { id: string; title: DimensionValue }[] = [
 ];
 
 /** The cards of a lane for a first load, with the spacing and the columns of the lane list. */
-export function BoardColumnPlaceholder(): ReactElement {
+export function BoardColumnPlaceholder({
+  oneRow = false,
+  inset = true,
+}: {
+  oneRow?: boolean;
+  inset?: boolean;
+}): ReactElement {
   const grid = useCompactHeight();
   if (grid) {
     return (
-      <View style={[styles.gridContent, styles.gridPlaceholder]}>
-        {PLACEHOLDER_CARDS.slice(0, 4).map((card) => (
+      <View style={[inset && styles.gridContent, styles.gridPlaceholder]}>
+        {PLACEHOLDER_CARDS.slice(0, oneRow ? 2 : 4).map((card) => (
           <View key={card.id} style={styles.gridPlaceholderCell}>
             <TaskCardPlaceholder titleWidth={card.title} />
           </View>
@@ -124,9 +152,10 @@ export function BoardColumnPlaceholder(): ReactElement {
       </View>
     );
   }
+  const cards = oneRow ? PLACEHOLDER_CARDS.slice(0, 1) : PLACEHOLDER_CARDS;
   return (
-    <View style={styles.content}>
-      {PLACEHOLDER_CARDS.map((card, index) => (
+    <View style={inset && styles.content}>
+      {cards.map((card, index) => (
         <Fragment key={card.id}>
           {index > 0 ? <Separator /> : null}
           <TaskCardPlaceholder titleWidth={card.title} />

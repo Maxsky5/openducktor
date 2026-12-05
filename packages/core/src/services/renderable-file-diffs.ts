@@ -17,6 +17,8 @@ const CLASSIC_DIFF_HEADER = /^Index: /m;
 const UNIFIED_MULTI_FILE_HEADER = /^--- .+\n\+\+\+ .+/m;
 const UNIFIED_HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 const APPLY_PATCH_FILE_HEADER = /^\*\*\* (?:Add|Update|Delete) File: /m;
+const PATCH_START_LINE = /(?:^|\n)(?:diff --git |--- |@@)/;
+const HUNK_START_LINE = /(?:^|\n)@@/;
 
 export const selectRenderableFileDiff = (
   rawDiff: string,
@@ -69,9 +71,16 @@ export const selectRenderableFileDiff = (
   return null;
 };
 
-const normalizeNewlines = (value: string): string => value.replace(/\r\n?/g, "\n");
+const normalizeNewlines = (value: string): string =>
+  value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
 
-const trimNewlines = (value: string): string => value.replace(/^\n+|\n+$/g, "");
+const trimNewlines = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (value[start] === "\n") start += 1;
+  while (end > start && value[end - 1] === "\n") end -= 1;
+  return value.slice(start, end);
+};
 
 const toDiffHeaderPath = (filePath: string): string =>
   filePath.replaceAll("\\", "/").replace(/^\/+/, "").replace(/^\.\//, "");
@@ -110,27 +119,37 @@ const fullFileContentDiff = (
   );
 };
 
-const splitSections = (value: string, separator: RegExp): string[] => {
+const splitSections = (value: string, header: RegExp, prefix: string): string[] => {
   const sections: string[] = [];
-  for (const part of value.split(separator)) {
-    const section = trimNewlines(part);
+  const atHeader = new RegExp(header, "my");
+  let start = 0;
+  const addSection = (end: number): void => {
+    const section = trimNewlines(value.slice(start, end));
     if (section.trim().length > 0) {
       sections.push(section);
     }
+    start = end;
+  };
+  for (
+    let index = value.indexOf(prefix);
+    index !== -1;
+    index = value.indexOf(prefix, index + prefix.length)
+  ) {
+    atHeader.lastIndex = index;
+    if (atHeader.test(value)) addSection(index);
   }
+  addSection(value.length);
   return sections;
 };
 
 const applyPatchFileContentDiff = (candidate: string, filePath: string): string | null => {
-  const lines = trimNewlines(candidate).split("\n");
-  const diffPath = toDiffHeaderPath(filePath);
-  const header = lines[0] ?? "";
-  const isAdd = header.startsWith("*** Add File: ");
-  const isDelete = header.startsWith("*** Delete File: ");
-  if (!isAdd && !isDelete) {
+  const isAdd = candidate.startsWith("*** Add File: ");
+  if (!isAdd && !candidate.startsWith("*** Delete File: ")) {
     return null;
   }
 
+  const lines = candidate.split("\n");
+  const diffPath = toDiffHeaderPath(filePath);
   const prefix = isAdd ? "+" : "-";
   const body = lines.slice(1).filter((line) => line.startsWith(prefix));
   const bodyLines = body.map((line) => line.slice(1));
@@ -160,24 +179,14 @@ export const normalizeRenderableFileDiffCandidate = (
     return applyPatchDiff;
   }
 
-  const lines = patch.split("\n");
-  const markerIndex = lines.findIndex(
-    (line) => line.startsWith("diff --git ") || line.startsWith("--- ") || line.startsWith("@@"),
-  );
-  if (markerIndex < 0) {
+  const marker = PATCH_START_LINE.exec(patch);
+  if (!marker) {
     return null;
   }
 
-  const rawRelevantLines = lines.slice(markerIndex);
-  const endPatchIndex = rawRelevantLines.findIndex(
-    (line, index) => index > 0 && line.startsWith("*** End Patch"),
-  );
-  const relevantLines =
-    endPatchIndex >= 0 ? rawRelevantLines.slice(0, endPatchIndex) : rawRelevantLines;
-  const normalized = trimNewlines(relevantLines.join("\n"));
-  if (normalized.trim().length === 0) {
-    return null;
-  }
+  const start = marker.index + (marker[0].startsWith("\n") ? 1 : 0);
+  const end = patch.indexOf("\n*** End Patch", start);
+  const normalized = trimNewlines(patch.slice(start, end < 0 ? undefined : end));
 
   if (normalized.startsWith("@@")) {
     const diffPath = toDiffHeaderPath(filePath);
@@ -260,18 +269,18 @@ export const splitFileDiffCandidates = (rawDiff: string): string[] => {
   }
 
   if (GIT_DIFF_HEADER.test(diff)) {
-    return splitSections(diff, /(?=^diff --git )/m);
+    return splitSections(diff, GIT_DIFF_HEADER, "diff --git ");
   }
 
   if (CLASSIC_DIFF_HEADER.test(diff)) {
-    return splitSections(diff, /(?=^Index: )/m);
+    return splitSections(diff, CLASSIC_DIFF_HEADER, "Index: ");
   }
 
   if (APPLY_PATCH_FILE_HEADER.test(diff)) {
     const patchBody = diff
       .replace(/^\*\*\* Begin Patch\s*\n?/m, "")
       .replace(/\n?\*\*\* End Patch\s*$/m, "");
-    return splitSections(patchBody, /(?=^\*\*\* (?:Add|Update|Delete) File: )/m);
+    return splitSections(patchBody, APPLY_PATCH_FILE_HEADER, "*** ");
   }
 
   if (UNIFIED_MULTI_FILE_HEADER.test(diff)) {
@@ -440,10 +449,13 @@ const diffHeaderPaths = (line: string): string[] => {
   return applyPatchHeader ? [applyPatchHeader[1] ?? ""] : [];
 };
 
-const hasPrefixedGitHeader = (lines: string[]): boolean => {
-  const hunkIndex = lines.findIndex((line) => line.startsWith("@@"));
-  const headerLines = hunkIndex >= 0 ? lines.slice(0, hunkIndex) : lines;
-  const header = headerLines.find((line) => line.startsWith("diff --git "));
+const diffHeaderLines = (candidate: string): string[] => {
+  const hunk = HUNK_START_LINE.exec(candidate);
+  return candidate.slice(0, hunk?.index).split("\n");
+};
+
+const hasPrefixedGitHeader = (headers: readonly string[]): boolean => {
+  const header = headers.find((line) => line.startsWith("diff --git "));
   if (!header) {
     return false;
   }
@@ -459,13 +471,14 @@ const hasPrefixedGitHeader = (lines: string[]): boolean => {
   );
 };
 
-const standaloneGitPath = (lines: string[], changeType?: string | null): string | null => {
+const standaloneGitPath = (
+  headers: readonly string[],
+  changeType?: string | null,
+): string | null => {
   if (changeType !== "added" && changeType !== "deleted" && changeType !== "modified") {
     return null;
   }
 
-  const hunkIndex = lines.findIndex((line) => line.startsWith("@@"));
-  const headers = hunkIndex >= 0 ? lines.slice(0, hunkIndex) : lines;
   if (headers.some((line) => line.startsWith("diff --git ") || line.startsWith("Index: "))) {
     return null;
   }
@@ -502,18 +515,14 @@ const fileDiffCandidateMatch = (
   filePath: string,
   changeType?: string | null,
 ): DiffPathMatch | null => {
-  const lines = normalizeNewlines(candidate).split("\n");
-  const stripGitPrefix = hasPrefixedGitHeader(lines);
+  const headers = diffHeaderLines(candidate);
+  const stripGitPrefix = hasPrefixedGitHeader(headers);
   let hasUnifiedHeader = false;
   let hasGitPathMetadata = false;
   let unifiedMatch: DiffPathMatch | null = null;
   let gitPathMetadataMatch: DiffPathMatch | null = null;
   let otherHeaderMatch: DiffPathMatch | null = null;
-  for (const line of lines) {
-    if (line.startsWith("@@")) {
-      break;
-    }
-
+  for (const line of headers) {
     const gitPathMetadata = /^(?:rename|copy) (?:from|to) (.+)$/.exec(line);
     if (gitPathMetadata) {
       hasGitPathMetadata = true;
@@ -543,7 +552,7 @@ const fileDiffCandidateMatch = (
     return gitPathMetadataMatch;
   }
   if (hasUnifiedHeader) {
-    const gitPath = standaloneGitPath(lines, changeType);
+    const gitPath = standaloneGitPath(headers, changeType);
     const gitMatch = gitPath ? diffPathsMatch(gitPath, filePath, true) : null;
     // An exact literal path wins when the headers could name a real a/ or b/ folder.
     return strongerDiffPathMatch(
@@ -555,10 +564,7 @@ const fileDiffCandidateMatch = (
 };
 
 const hasExplicitFileHeader = (candidate: string): boolean => {
-  for (const line of normalizeNewlines(candidate).trim().split("\n")) {
-    if (line.startsWith("@@")) {
-      return false;
-    }
+  for (const line of diffHeaderLines(candidate.trim())) {
     if (line.startsWith("diff --git ") || diffHeaderPaths(line).length > 0) {
       return true;
     }

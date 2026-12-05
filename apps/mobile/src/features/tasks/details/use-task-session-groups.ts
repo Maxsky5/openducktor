@@ -1,7 +1,7 @@
-import { useTaskWorkflowContextQuery } from "@openducktor/frontend-core/queries/task-workflow-context";
 import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
 import { useAgentSessionLists } from "@openducktor/frontend-core/queries/use-agent-session-lists";
 import { useAgentSessionSummaries } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import type { ResolvedTaskCard } from "@openducktor/workflows";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { groupTaskSessions } from "./task-sessions-model";
@@ -11,11 +11,11 @@ const NO_TASK_IDS: string[] = [];
 
 /**
  * The sessions of a task, from its session history and the live session store, grouped by
- * Workflow Role, with the saved records and the state of the history read. A null task reads
- * nothing.
+ * Workflow Role, with the saved records and the state of the history read. The caller owns the
+ * task and its workflow. A null task reads nothing.
  */
-export function useTaskSessionGroups(scope: WorkspaceRef, taskId: string | null) {
-  const taskQuery = useTaskWorkflowContextQuery(scope, taskId ?? "", taskId !== null);
+export function useTaskSessionGroups(scope: WorkspaceRef, task: ResolvedTaskCard | null) {
+  const taskId = task?.id ?? null;
   const summaries = useAgentSessionSummaries();
   const queryClient = useQueryClient();
   const taskIds = useMemo(() => (taskId ? [taskId] : NO_TASK_IDS), [taskId]);
@@ -27,17 +27,14 @@ export function useTaskSessionGroups(scope: WorkspaceRef, taskId: string | null)
   });
   const records = taskId ? (history.data[taskId] ?? EMPTY_RECORDS) : EMPTY_RECORDS;
   const groups = useMemo(
-    () =>
-      taskQuery.data
-        ? groupTaskSessions(taskQuery.data, records, summaries, scope.workspaceId)
-        : [],
-    [records, summaries, taskQuery.data, scope.workspaceId],
+    () => (task ? groupTaskSessions(task, records, summaries, scope.workspaceId) : []),
+    [records, summaries, task, scope.workspaceId],
   );
   return {
     groups,
     summaries,
     records,
-    isLoadingHistory: history.isPending || (!!taskId && taskQuery.isPending),
-    historyError: history.error ?? taskQuery.error?.message ?? null,
+    isLoadingHistory: task !== null && history.isPending,
+    historyError: history.error,
   };
 }

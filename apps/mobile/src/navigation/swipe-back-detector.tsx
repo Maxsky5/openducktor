@@ -1,5 +1,13 @@
-import { type PropsWithChildren, type ReactElement, useEffect } from "react";
-import { findNodeHandle, Platform, useWindowDimensions } from "react-native";
+import {
+  cloneElement,
+  createContext,
+  type PropsWithChildren,
+  type ReactElement,
+  use,
+  useCallback,
+  useEffect,
+} from "react";
+import { BackHandler, findNodeHandle, Platform, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import {
   type AnimatedScreenTransition,
@@ -8,10 +16,12 @@ import {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-import type { GestureProviderProps } from "react-native-screens";
+import { scheduleOnRN } from "react-native-worklets";
+import type { GestureProviderProps, ScreenStackProps } from "react-native-screens";
 // `GestureDetectorProvider` gives the stack its detector through this context. The app gives its
 // own detector, so the context comes from the source module that `ScreenStack` reads.
 import { GHContext } from "react-native-screens/src/contexts";
+import { AttachedBackContext } from "./swipe-back";
 
 /**
  * A swipe back starts anywhere on the screen once the finger moves this far to the end side. A
@@ -31,6 +41,10 @@ type HostInstance = NonNullable<ScreenRef> & {
   __nativeTag: number;
   __internalInstanceHandle: { stateNode: { node: ShadowNode } };
 };
+const screenHost = (screen: ScreenRef | undefined): HostInstance | null | undefined => {
+  // SAFETY: ScreenStack stores a Fabric host instance or null in each route ref.
+  return screen as HostInstance | null | undefined;
+};
 type TurboModule = {
   startTransition: (stackTag: number) => {
     topScreenTag: number;
@@ -44,6 +58,11 @@ type TurboModule = {
 // SAFETY: react-native-screens installs this JSI module when it loads. It is absent only when
 // the native library is missing, and the swipe then stays off.
 const screensModule = (globalThis as { RNScreensTurboModule?: TurboModule }).RNScreensTurboModule;
+const SwipeBackContext = createContext<(() => boolean) | null>(null);
+
+type AttachedScreens = { top: number; below: number; topKey: string };
+
+export const useSwipeBackRequest = () => use(SwipeBackContext);
 
 /**
  * The top screen follows the finger and the screen below stays still. The native bar of a root
@@ -96,17 +115,36 @@ function GHWrapper({
   children,
   gestureDetectorBridge,
   goBackGesture,
+  currentScreenId,
   screensRefs,
 }: PropsWithChildren<GestureProviderProps>): ReactElement {
   const { width, height } = useWindowDimensions();
   const stackTag = useSharedValue(-1);
   const screens = useSharedValue<Record<number, ShadowNode>>({});
+  const attachedBack = use(AttachedBackContext);
+  const attachedScreens = useSharedValue<AttachedScreens | null>(null);
+  const attachedSwipeKey = useSharedValue<string | null>(null);
   const event = useSharedValue(at(0));
   const drive = useSharedValue(0);
-  // `active` stays true until the settle after a release ends; `tracking` is true only while a
-  // finger moves the screen.
+  // The gesture settles after the finger lifts. A successful dismissal then waits for Android.
   const active = useSharedValue(false);
-  const tracking = useSharedValue(false);
+  const trackingTag = useSharedValue<number | null>(null);
+  const dismissingTag = useSharedValue<number | null>(null);
+  const backRequested = useSharedValue(false);
+
+  // Back can commit a swipe while it settles. A dismissal in progress already handles Back.
+  const requestBack = useCallback(() => {
+    if (dismissingTag.get() !== null) return true;
+    if (!active.get()) return false;
+    backRequested.set(true);
+    return true;
+  }, [active, backRequested, dismissingTag]);
+
+  useEffect(() => {
+    if (goBackGesture === undefined) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", requestBack);
+    return () => subscription.remove();
+  }, [goBackGesture, requestBack]);
 
   // Children run their effects first, so the stack calls this callback after it is set.
   useEffect(() => {
@@ -118,12 +156,41 @@ function GHWrapper({
   useEffect(() => {
     const next: Record<number, ShadowNode> = {};
     for (const ref of Object.values(screensRefs?.current ?? {})) {
-      // SAFETY: a native stack screen ref is a Fabric host instance.
-      const host = ref.current as HostInstance | null;
+      const host = screenHost(ref.current);
       if (host) next[host.__nativeTag] = host.__internalInstanceHandle.stateNode.node;
     }
     screens.set(next);
+    if (attachedBack && currentScreenId === attachedBack.topKey) {
+      const top = screenHost(screensRefs?.current[attachedBack.topKey]?.current);
+      const below = screenHost(screensRefs?.current[attachedBack.belowKey]?.current);
+      attachedScreens.set(
+        top && below
+          ? { top: top.__nativeTag, below: below.__nativeTag, topKey: attachedBack.topKey }
+          : null,
+      );
+    } else {
+      attachedScreens.set(null);
+    }
   });
+
+  // SAFETY: ScreenStack gives the detector its native stack element as its only child.
+  const stack = children as ReactElement<Pick<ScreenStackProps, "onFinishTransitioning">>;
+  const onFinishTransitioning: NonNullable<ScreenStackProps["onFinishTransitioning"]> = (end) => {
+    stack.props.onFinishTransitioning?.(end);
+    const tag = dismissingTag.get();
+    if (tag === null) return;
+    const stillInStack = Object.values(screensRefs?.current ?? {}).some(
+      (ref) => screenHost(ref.current)?.__nativeTag === tag,
+    );
+    if (!stillInStack) dismissingTag.set(null);
+  };
+
+  const dismissAttached = useCallback(
+    (key: string) => {
+      if (!attachedBack?.dismiss(key)) dismissingTag.set(null);
+    },
+    [dismissingTag, attachedBack],
+  );
 
   const pan = usePanGesture({
     enabled: goBackGesture !== undefined && screensModule !== undefined,
@@ -131,16 +198,24 @@ function GHWrapper({
     failOffsetX: -START_DISTANCE,
     failOffsetY: [-START_DISTANCE, START_DISTANCE],
     onActivate: () => {
-      // A swipe during the settle of the last one does nothing, so the settle ends the transition
-      // with its own decision.
-      if (!screensModule || active.get()) return;
+      // finishTransition sends the dismissal to React. Android can still have both fragments
+      // attached until it applies that dismissal, and startTransition would attach one again.
+      if (!screensModule || active.get() || dismissingTag.get() !== null) return;
       const tag = stackTag.get();
-      const transition = screensModule.startTransition(tag);
+      const attached = currentScreenId === undefined ? null : attachedScreens.get();
+      if (currentScreenId !== undefined && attached?.topKey !== currentScreenId) return;
+      const transition = attached
+        ? {
+            topScreenTag: attached.top,
+            belowTopScreenTag: attached.below,
+            canStartTransition: true,
+          }
+        : screensModule.startTransition(tag);
       if (!transition.canStartTransition) return;
       const top = screens.get()[transition.topScreenTag];
       const below = screens.get()[transition.belowTopScreenTag];
       if (top === undefined || below === undefined) {
-        screensModule.finishTransition(tag, true);
+        if (!attached) screensModule.finishTransition(tag, true);
         return;
       }
       event.set(at(0));
@@ -155,25 +230,30 @@ function GHWrapper({
         goBackGesture: "swipeRight",
         screenDimensions: { x: 0, y: 0, width, height, pageX: 0, pageY: 0 },
       });
+      attachedSwipeKey.set(attached?.topKey ?? null);
       active.set(true);
-      tracking.set(true);
+      trackingTag.set(transition.topScreenTag);
     },
     onUpdate: (update) => {
-      if (!tracking.get() || !screensModule) return;
+      if (trackingTag.get() === null || !screensModule) return;
       const x = Math.max(0, update.translationX);
       event.set(at(x));
-      screensModule.updateTransition(stackTag.get(), x / width);
+      if (attachedSwipeKey.get() === null)
+        screensModule.updateTransition(stackTag.get(), x / width);
     },
     onDeactivate: (end) => {
-      if (!tracking.get() || !screensModule) return;
-      tracking.set(false);
+      const topTag = trackingTag.get();
+      if (topTag === null || !screensModule) return;
+      trackingTag.set(null);
       const module = screensModule;
+      const attachedKey = attachedSwipeKey.get();
       const tag = stackTag.get();
       const x = Math.max(0, end.translationX);
       const back =
-        !end.canceled &&
-        (end.velocityX > FLICK_VELOCITY ||
-          (end.velocityX > -FLICK_VELOCITY && x > width * BACK_FRACTION));
+        backRequested.get() ||
+        (!end.canceled &&
+          (end.velocityX > FLICK_VELOCITY ||
+            (end.velocityX > -FLICK_VELOCITY && x > width * BACK_FRACTION)));
       drive.set(x);
       // The settle callback removes this listener. An unmount cancels the spring in the cleanup
       // of `useSharedValue`, and the callback runs then too. A listener gets each spring frame
@@ -181,20 +261,31 @@ function GHWrapper({
       // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- the settle removes it.
       drive.addListener(tag, (value) => {
         event.set(at(value));
-        module.updateTransition(tag, value / width);
+        if (attachedKey === null) module.updateTransition(tag, value / width);
       });
       drive.set(
         withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, () => {
           drive.removeListener(tag);
           event.removeListener(tag);
-          module.finishTransition(tag, !back);
+          const canceled = !back && !backRequested.get();
+          if (!canceled) dismissingTag.set(topTag);
+          if (attachedKey === null) module.finishTransition(tag, canceled);
+          else if (!canceled) scheduleOnRN(dismissAttached, attachedKey);
+          attachedSwipeKey.set(null);
+          backRequested.set(false);
           active.set(false);
         }),
       );
     },
   });
 
-  return <GestureDetector gesture={pan}>{children}</GestureDetector>;
+  return (
+    <SwipeBackContext.Provider value={requestBack}>
+      <GestureDetector gesture={pan}>
+        {cloneElement(stack, { onFinishTransitioning })}
+      </GestureDetector>
+    </SwipeBackContext.Provider>
+  );
 }
 
 /**

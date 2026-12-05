@@ -31,6 +31,17 @@ describe("isRouteInView", () => {
     );
   });
 
+  test("keeps the active screen in view until a preloaded screen opens", () => {
+    const files = route("files-1", "work/files");
+    const preloaded = [tabs, session, { ...files, isPreloaded: true as const }];
+    expect(isRouteInView(preloaded, session.key)).toBe(true);
+    expect(isRouteInView(preloaded, files.key)).toBe(false);
+
+    const opened = [tabs, session, files];
+    expect(isRouteInView(opened, session.key)).toBe(false);
+    expect(isRouteInView(opened, files.key)).toBe(true);
+  });
+
   test("keeps a route that the routes do not hold yet in view", () => {
     expect(isRouteInView([tabs, session, route("changes", "work/changes")], "files-1")).toBe(true);
   });

@@ -25,6 +25,22 @@ describe("systemConfirmsCopy", () => {
 });
 
 describe("copyWithNotice", () => {
+  test("shows no failure when the user leaves a copy while it prepares", async () => {
+    const { feedback, shown } = recordedFeedback();
+    const controller = new AbortController();
+    const copied = await copyWithNotice(
+      async () => {
+        controller.abort();
+        controller.signal.throwIfAborted();
+      },
+      notice,
+      { feedback, systemConfirms: false, signal: controller.signal },
+    );
+
+    expect(copied).toBe(false);
+    expect(shown).toEqual([]);
+  });
+
   test("shows the success with its detail when the system does not confirm the copy", async () => {
     const { feedback, shown } = recordedFeedback();
     const copied = await copyWithNotice(async () => {}, notice, {

@@ -11,6 +11,7 @@ import {
   type HostChannelMessage,
   type HostChannelRequestMessage,
   type HostErrorResponse,
+  type CompactTaskList,
   type HostEventsOpened,
   type RemoteAccessState,
   type RemoteFailure,
@@ -40,9 +41,16 @@ const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
 const EVENT_BUFFER_LIMIT_BYTES = 64 * 1024 * 1024;
 
 /** The reply of a command: its result, or why it has none. */
-export type HostChannelReply = { result: HostCommandResult } | { error: HostChannelError };
+export type HostChannelReply =
+  | { result: HostCommandResult | CompactTaskList }
+  | { error: HostChannelError };
 /** A value that the host sends as the body of a result frame. */
-type HostChannelResult = HostCommandResult | HostEventsOpened | TaskEventLeaseResult | null;
+type HostChannelResult =
+  | HostCommandResult
+  | CompactTaskList
+  | HostEventsOpened
+  | TaskEventLeaseResult
+  | null;
 
 export type HostChannelOptions = {
   hostEvents: BufferedHostEventStream;

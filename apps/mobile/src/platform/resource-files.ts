@@ -1,7 +1,7 @@
 import "@openducktor/frontend-core/queries/query-meta";
 import { artifactQueryKeys } from "@openducktor/frontend-core/queries/artifacts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
-import { Directory, File, Paths } from "expo-file-system";
+import { localFiles } from "./local-file-system";
 
 /** A host resource, such as a task image, written to a device cache file for native views. */
 export type ResourceFile = { uri: string; mediaType: string };
@@ -26,8 +26,7 @@ const EXTENSIONS = new Map([
 
 /** Removes resource files that an earlier app run left behind. */
 export const clearResourceCache = (): void => {
-  const root = new Directory(Paths.cache, CACHE_ROOT);
-  if (root.exists) root.delete();
+  localFiles.removeDirectory(localFiles.cacheUri([CACHE_ROOT]));
 };
 
 /**
@@ -35,24 +34,29 @@ export const clearResourceCache = (): void => {
  * away when its read leaves the query cache, and the folder goes away with the connection.
  */
 export const createResourceFiles = (connectionKey: number) => {
-  const directory = new Directory(Paths.cache, CACHE_ROOT, String(connectionKey));
+  const parts = [CACHE_ROOT, String(connectionKey)];
+  const directory = localFiles.cacheUri(parts);
   let next = 0;
+  let directoryReady = false;
   const nextFile = (mediaType: string) => {
-    if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
+    if (!directoryReady) {
+      localFiles.createDirectory(directory);
+      directoryReady = true;
+    }
     next += 1;
-    return new File(directory, `${next}${EXTENSIONS.get(mediaType) ?? ""}`);
+    return localFiles.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
   };
   return {
     async write(bytes: Uint8Array, mediaType: string): Promise<ResourceFile> {
-      const file = nextFile(mediaType);
-      await file.write(bytes);
-      return { uri: file.uri, mediaType };
+      const uri = nextFile(mediaType);
+      await localFiles.writeBytes(uri, bytes);
+      return { uri, mediaType };
     },
     /** Decodes base64 text natively, so the decoded bytes never enter JavaScript memory. */
     async writeBase64({ base64, mediaType }: Base64Resource): Promise<ResourceFile> {
-      const file = nextFile(mediaType);
-      await file.write(base64, { encoding: "base64" });
-      return { uri: file.uri, mediaType };
+      const uri = nextFile(mediaType);
+      await localFiles.writeBase64(uri, base64, false);
+      return { uri, mediaType };
     },
     /**
      * Creates an empty file with this name. Each file has its own folder, so the name stays the
@@ -60,25 +64,25 @@ export const createResourceFiles = (connectionKey: number) => {
      */
     createPartFile(fileName: string): PartFile {
       next += 1;
-      const folder = new Directory(directory, String(next));
-      folder.create({ intermediates: true });
-      const file = new File(folder, fileName);
-      file.create();
+      const part = String(next);
+      const uri = localFiles.cacheUri([...parts, part, fileName]);
+      localFiles.createDirectory(localFiles.cacheUri([...parts, part]));
+      localFiles.createFile(uri);
       return {
-        uri: file.uri,
-        appendBase64: (base64) => file.write(base64, { encoding: "base64", append: true }),
+        uri,
+        appendBase64: (base64) => localFiles.writeBase64(uri, base64, true),
       };
     },
     /** The bytes of a file, for the text of a text artifact. */
     readBytes(uri: string): Promise<Uint8Array> {
-      return new File(uri).bytes();
+      return localFiles.readBytes(uri);
     },
     remove(uri: string): void {
-      const file = new File(uri);
-      if (file.exists) file.delete();
+      localFiles.removeFile(uri);
     },
     dispose(): void {
-      if (directory.exists) directory.delete();
+      directoryReady = false;
+      localFiles.removeDirectory(directory);
     },
   };
 };

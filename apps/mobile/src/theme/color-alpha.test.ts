@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { multiplyAlpha, withAlpha } from "./color-alpha";
+import { hexColorToArgbInt, multiplyAlpha, withAlpha } from "./color-alpha";
 
 describe("withAlpha", () => {
   test("adds the alpha channel to an opaque color", () => {
@@ -30,5 +30,18 @@ describe("multiplyAlpha", () => {
 
   test("refuses a color that is not hex", () => {
     expect(() => multiplyAlpha("rgba(0, 0, 0, 0.5)", 0.4)).toThrow("needs a #rrggbb or #rrggbbaa");
+  });
+});
+
+describe("hexColorToArgbInt", () => {
+  test("converts #rrggbb and #rrggbbaa to signed 32-bit ARGB", () => {
+    expect(hexColorToArgbInt("#7c3aed")).toBe((0xff << 24) | 0x7c3aed);
+    expect(hexColorToArgbInt("#7c3aed80")).toBe((0x80 << 24) | 0x7c3aed);
+    expect(hexColorToArgbInt("#00000000")).toBe(0);
+    expect(hexColorToArgbInt("#12345640")).toBe(0x40123456);
+  });
+
+  test("refuses non-hex colors", () => {
+    expect(() => hexColorToArgbInt("rgb(0, 0, 0)")).toThrow("needs a #rrggbb or #rrggbbaa");
   });
 });

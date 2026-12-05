@@ -1,16 +1,11 @@
 import type { PropsWithChildren, ReactElement } from "react";
-import {
-  type DimensionValue,
-  type StyleProp,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type DimensionValue, type StyleProp, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { DELAYED_FADE_IN, MONO_TYPE, SKELETON_PULSE } from "@/theme/tokens";
 import type { TextVariant } from "./text";
 import { useEndlessAnimation } from "./use-endless-animation";
+import { useFontScale } from "./window-metrics";
 
 /**
  * The frame of a skeleton: it fades in after a short delay, so a fast load shows no placeholder,
@@ -49,7 +44,7 @@ export function TextPlaceholder({
   maxFontScale?: number | undefined;
   style?: StyleProp<ViewStyle>;
 }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const scale = maxFontScale === undefined ? fontScale : Math.min(fontScale, maxFontScale);
   return (
     <View style={[styles.line(variant, scale), style]}>

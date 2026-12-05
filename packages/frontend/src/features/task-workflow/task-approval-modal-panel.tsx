@@ -1,5 +1,6 @@
 import { type ReactElement, useMemo } from "react";
 import { DialogLoadingContext } from "@/components/ui/dialog-loading-context";
+import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import type { TaskApprovalModalModel } from "@openducktor/frontend-core/tasks/approval/task-approval-types";
 import { useTaskApprovalReads } from "@openducktor/frontend-core/tasks/approval/use-task-approval-reads";
 import { TaskApprovalApprovalStage } from "./task-approval-approval-stage";
@@ -8,7 +9,8 @@ import { TaskApprovalMissingWorktreeStage } from "./task-approval-missing-worktr
 
 /** The approval modal content, with one loader until the reads of the approval end. */
 export function TaskApprovalModalPanel({ model }: { model: TaskApprovalModalModel }): ReactElement {
-  const { impact, isPreparing, mergeCheck } = useTaskApprovalReads(model);
+  const { impact, isPreparing: readsPending, mergeCheck } = useTaskApprovalReads(model);
+  const isPreparing = useMinimumLoader(readsPending);
   const loading = useMemo(
     () => ({ loading: isPreparing && !model.isSubmitting, label: "Loading task details…" }),
     [isPreparing, model.isSubmitting],

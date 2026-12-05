@@ -7,14 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Platform,
-  Text,
-  TextInput,
-  type TextLayoutEvent,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Platform, Text, TextInput, type TextLayoutEvent, View } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedScrollHandler,
@@ -25,7 +18,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { referenceChipColors, referenceChipIcon } from "@/features/session/reference-chip-paint";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import {
@@ -192,7 +185,7 @@ function PlaceholderCopy({
   placeholder: string;
   onHeight: (height: number) => void;
 }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   return (
     <Text
       key={Platform.OS === "ios" ? fontScale : undefined}
@@ -289,7 +282,7 @@ const ChipPill = memo(function ChipPill({
   before: ComposerSpan[];
 }): ReactElement {
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const [place, setPlace] = useState<PillPlace>({ line: null, width: null });
   const colors = referenceChipColors(theme, chip.chip);
   const icon = referenceChipIcon(chip.chip, chip.fileKind);

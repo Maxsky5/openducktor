@@ -246,10 +246,11 @@ const gitGetLocalChanges = async (
   repoPath: string,
   workingDir?: string,
   readContext?: GitReadContext,
+  signal?: AbortSignal,
 ): Promise<GitLocalChanges> => {
   const args: DirectoryReadArgs = { repoPath, workingDir: workingDir ?? null };
   if (readContext) args.readContext = readContext;
-  return invokeFn("git_get_local_changes", args);
+  return invokeFn("git_get_local_changes", args, signal ? { signal } : undefined);
 };
 
 const gitChangeSelection = async (
@@ -455,8 +456,9 @@ export class HostGitClient {
     repoPath: string,
     workingDir?: string,
     readContext?: GitReadContext,
+    signal?: AbortSignal,
   ): Promise<GitLocalChanges> {
-    return gitGetLocalChanges(this.invokeFn, repoPath, workingDir, readContext);
+    return gitGetLocalChanges(this.invokeFn, repoPath, workingDir, readContext, signal);
   }
 
   async gitChangeSelection(request: GitChangeSelectionRequest): Promise<GitChangeSelectionResult> {

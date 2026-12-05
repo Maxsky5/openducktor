@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   type AccessibilityActionEvent,
   type DimensionValue,
+  Platform,
   View,
   type ViewStyle,
 } from "react-native";
@@ -33,7 +34,6 @@ import { TextPlaceholder } from "@/ui/placeholders";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { radius, sansWeight } from "@/theme/tokens";
-import { Touchable } from "@/ui/touchable";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
 import {
   type DesktopColorName,
@@ -48,6 +48,7 @@ import {
   sessionRowSurface,
 } from "./session-list-model";
 import { useSessionCommandCount } from "./session-commands";
+import { SessionListPress } from "./session-list-press";
 import { SwipeRow, type SwipeRowGroup } from "./swipe-row";
 import type { RunSessionAction } from "./use-session-actions";
 
@@ -72,14 +73,18 @@ function StatusDot({
 }): ReactElement {
   const theme = useAppTheme();
   const color = sessionEntryDotColor(entry, unread);
-  // The Background style of Running stays still, so only a session that writes a reply pulses.
   const running =
     entry.status.kind === "running" &&
     !isSessionEntryWaitingOnBackground(entry) &&
     entry.attention.length === 0;
   return (
     <View style={styles.dotFrame}>
-      {running ? <RunningPulse color={color} /> : null}
+      {running &&
+        (Platform.OS === "android" ? (
+          <View style={[styles.dotGlow, pulseStyles(theme, color).glow]} />
+        ) : (
+          <RunningPulse color={color} />
+        ))}
       <View style={[styles.dot, colorStyles(theme, color).dot]} />
     </View>
   );
@@ -345,8 +350,7 @@ export const SessionRow = memo(function SessionRow({
       >
         {/* A tap opens the session; only a long press opens the session menu. */}
         <ActionMenu title={entry.title} items={items} onSelect={select} openOnLongPress>
-          <Touchable
-            feedback="scale"
+          <SessionListPress
             onPress={open}
             disabled={starting}
             dimWhenDisabled={false}
@@ -386,7 +390,7 @@ export const SessionRow = memo(function SessionRow({
               ) : null}
               {entry.runtimeKind ? <RuntimeIcon runtimeKind={entry.runtimeKind} size={15} /> : null}
             </View>
-          </Touchable>
+          </SessionListPress>
         </ActionMenu>
       </SwipeRow>
       {failure ? <RowFailure failure={failure} onDismiss={onDismissFailure} /> : null}

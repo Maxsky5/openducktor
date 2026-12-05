@@ -1,10 +1,12 @@
 import { startTransition } from "react";
+import { scheduleTask } from "../../lib/scheduling";
 import {
   findFirstChangedSessionMessageIndex,
   getSessionMessageAt,
   getSessionMessageCount,
 } from "../agent-orchestrator/support/messages";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
+import { isAssistantMessageStreaming } from "./agent-chat-streaming";
 import {
   type AgentChatTranscriptModel,
   type AgentChatTranscriptModelPrefixMode,
@@ -25,8 +27,8 @@ type UpdatePlan = {
 };
 
 /**
- * The model of `session` from `previous` when at most `MAX_SYNC_MESSAGES` messages at the end
- * changed. It costs about as much as the changed messages. Null when the change needs a full build.
+ * Updates the model when a short tail of messages changed. Returns null when the change needs a
+ * full build.
  */
 export const updateTranscriptModelAtOnce = ({
   session,
@@ -41,13 +43,48 @@ export const updateTranscriptModelAtOnce = ({
   if (!previous || !plan) {
     return null;
   }
-  return updateAgentChatTranscriptModelFromPrefix({
-    session,
-    showThinkingMessages,
-    previousTranscriptModel: previous,
-    startMessageIndex: plan.startIndex,
-    mode: plan.mode,
-  });
+  return (
+    replaceStreamingAnswer(previous, session, plan) ??
+    updateAgentChatTranscriptModelFromPrefix({
+      session,
+      showThinkingMessages,
+      previousTranscriptModel: previous,
+      startMessageIndex: plan.startIndex,
+      mode: plan.mode,
+    })
+  );
+};
+
+/** One continuing answer keeps its place and leaves the transcript's anchors intact. */
+const replaceStreamingAnswer = (
+  previous: TranscriptModelCacheEntry,
+  session: AgentChatTranscriptSession,
+  plan: UpdatePlan,
+): AgentChatTranscriptModel | null => {
+  if (plan.mode !== "replace-tail" || plan.startIndex !== getSessionMessageCount(session) - 1) {
+    return null;
+  }
+  const row = previous.rows.at(-1);
+  const message = getSessionMessageAt(session, plan.startIndex);
+  if (
+    row?.kind !== "message" ||
+    row.message !== previous.session.messages.items[plan.startIndex] ||
+    !isAssistantMessageStreaming(row.message) ||
+    !message?.content ||
+    !isAssistantMessageStreaming(message)
+  ) {
+    return null;
+  }
+  const rows = previous.rows.slice();
+  rows[rows.length - 1] = { ...row, message };
+  return {
+    rows,
+    turnAnchors: previous.turnAnchors,
+    userMessageAnchors: previous.userMessageAnchors,
+    hasAttachmentMessages: previous.hasAttachmentMessages,
+    lastUserMessageKey: previous.lastUserMessageKey,
+    activeStreamingAssistantMessageId: previous.activeStreamingAssistantMessageId,
+  };
 };
 
 /** Builds the full model in short slices, so input runs between them. Returns the stop. */
@@ -64,10 +101,10 @@ export const buildTranscriptModelInChunks = ({
 }): (() => void) => {
   const builder = createAgentChatTranscriptModelBuilder(session, { showThinkingMessages });
   let stopped = false;
-  let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let cancelChunk: (() => void) | null = null;
   const scheduleChunk = (): void => {
-    timer = globalThis.setTimeout(() => {
-      timer = null;
+    cancelChunk = scheduleTask(() => {
+      cancelChunk = null;
       if (stopped) {
         return;
       }
@@ -95,9 +132,7 @@ export const buildTranscriptModelInChunks = ({
 
   return () => {
     stopped = true;
-    if (timer !== null) {
-      globalThis.clearTimeout(timer);
-    }
+    cancelChunk?.();
   };
 };
 

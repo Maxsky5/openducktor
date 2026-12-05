@@ -154,7 +154,12 @@ export const AssistantMessageRow = memo(function AssistantMessageRow({
 }): ReactElement {
   return (
     <View style={styles.row} accessibilityState={{ busy: isStreaming }}>
-      <TranscriptMarkdown markdown={message.content} revision={message.id} rowKey={rowKey} />
+      <TranscriptMarkdown
+        markdown={message.content}
+        revision={message.id}
+        rowKey={rowKey}
+        streaming={isStreaming}
+      />
       <AssistantFooter message={message} isStreaming={isStreaming} />
     </View>
   );
@@ -188,6 +193,7 @@ export const AnswerPartRow = memo(function AnswerPartRow({
         rowKey={part.key}
         previousMarkdown={previous?.text}
         previousRevision={previous ? messagePartRevision(part.messageId, previous) : undefined}
+        streaming={isStreaming}
       />
       {message === null ? null : <AssistantFooter message={message} isStreaming={isStreaming} />}
     </View>

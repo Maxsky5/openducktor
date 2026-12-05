@@ -63,11 +63,11 @@ import { useCellReveal } from "./transcript-reveal";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
 import { messageParts } from "./transcript-message-parts";
 import {
+  createTranscriptListBuilder,
   topRowIndex,
   type TranscriptListItem,
   type TranscriptListItems,
   type TranscriptListKind,
-  transcriptListItems,
 } from "./transcript-list-items";
 import { type ListPlace, placeOf } from "./transcript-list-slots";
 import { TranscriptNotice, TranscriptStartupTrace } from "./transcript-notice";
@@ -292,15 +292,18 @@ export const TranscriptChatList = memo(function TranscriptChatList({
   onAccessibilityAction,
 }: TranscriptChatListProps): ReactElement {
   const groupToolCalls = useDevicePreferences((state) => state.preferences.groupToolCalls);
+  const [buildList] = useState(createTranscriptListBuilder);
+  const partsOf = useCallback(
+    (row: AgentChatTranscriptRow) => messageParts(row, presentToolCall),
+    [presentToolCall],
+  );
+  const classify = useMemo(
+    () => (groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS),
+    [groupToolCalls, presentToolCall],
+  );
   const list = useMemo(
-    () =>
-      transcriptListItems(
-        kind,
-        rows,
-        (row) => messageParts(row, presentToolCall),
-        groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS,
-      ),
-    [groupToolCalls, kind, presentToolCall, rows],
+    () => buildList(kind, rows, partsOf, classify),
+    [buildList, classify, kind, partsOf, rows],
   );
   const { items } = list;
   useLayoutEffect(() => {

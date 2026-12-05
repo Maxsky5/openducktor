@@ -1,9 +1,8 @@
 /**
  * The `RemoteTransport` of the mobile app.
  * HTTP uses the `OpenDucktorNetwork` native module. It never follows redirects, keeps no cookies or cache, and uses platform certificate trust only.
- * The host channel and terminal sockets use the React Native WebSocket. They offer the connection tag subprotocols and also send the connection header.
- * Create one transport at startup:
- * `createNativeRemoteTransport({ network: OpenDucktorNetwork, createWebSocket: (url, protocols, options) => new WebSocket(url, protocols, options), createRequestId: () => crypto.randomUUID() })`.
+ * WebSockets use Foundation on iOS. Android uses OkHttp for the host channel and React Native for terminals.
+ * Both platforms offer the connection tag subprotocols and send the connection header.
  */
 import { z } from "zod";
 import type { RemoteFailure } from "@openducktor/contracts";

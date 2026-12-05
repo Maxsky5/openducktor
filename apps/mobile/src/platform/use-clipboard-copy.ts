@@ -11,6 +11,12 @@ const SYSTEM_CONFIRMS_COPY = systemConfirmsCopy(
 export type ClipboardCopy = {
   /** Copies a text. Resolves to true when the text is on the clipboard. */
   copyText: (text: string, notice: CopyNotice) => Promise<boolean>;
+  /** Prepares text before copying it. Stops before the write if the signal aborts. */
+  copyPreparedText: (
+    prepare: () => Promise<string>,
+    notice: CopyNotice,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   /** Copies the image that `readBase64` reads. Resolves to true when it is on the clipboard. */
   copyImage: (readBase64: () => Promise<string>, notice: CopyNotice) => Promise<boolean>;
 };
@@ -31,6 +37,16 @@ export const useClipboardCopy = (): ClipboardCopy => {
           },
           notice,
           options,
+        ),
+      copyPreparedText: (prepare, notice, signal) =>
+        copyWithNotice(
+          async () => {
+            const contents = await prepare();
+            signal.throwIfAborted();
+            await Clipboard.setStringAsync(contents);
+          },
+          notice,
+          { ...options, signal },
         ),
       copyImage: (readBase64, notice) =>
         copyWithNotice(async () => Clipboard.setImageAsync(await readBase64()), notice, options),

@@ -3,7 +3,7 @@ import {
   remoteEndpointSchema,
   type RemoteAuthorization,
   parseRemoteAuthorizationToken,
-} from "@openducktor/contracts";
+} from "@openducktor/contracts/remote-host";
 import { z } from "zod";
 import { remoteError } from "./transport";
 
@@ -42,7 +42,7 @@ export const createRemoteAuthorizationStore = (storage: {
 export type RemoteConnectInput = { pairingCode?: string; signal?: AbortSignal };
 export const canonicalRemoteEndpoint = (endpoint: string): string =>
   new URL(endpoint).href.replace(/\/$/, "");
-export { isRemotePairingFailure } from "@openducktor/contracts";
+export { isRemotePairingFailure } from "@openducktor/contracts/remote-host";
 
 export const authorizationMatches = (authorization: RemoteAuthorization, hostId: string): boolean =>
   authorization.hostId === hostId &&

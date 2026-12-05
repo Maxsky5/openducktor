@@ -1,17 +1,23 @@
 import { type ReactElement, type ReactNode, use, useMemo } from "react";
-import type {
-  AccessibilityActionEvent,
-  AccessibilityActionInfo,
-  AccessibilityProps,
-  Insets,
-  StyleProp,
-  ViewStyle,
+import {
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+  type AccessibilityProps,
+  type Insets,
+  Platform,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { Touchable as GestureTouchable } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 import { createUnistylesElement, StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { motion } from "@/theme/tokens";
+import {
+  AndroidTapButton,
+  DISABLED_OPACITY,
+  LONG_PRESS_MS,
+  PRESS_RELEASE_MS,
+} from "./android-tap-button";
 import { haptics } from "./haptics";
 import { MenuTriggerContext } from "./menu-trigger-context";
 
@@ -52,11 +58,8 @@ export type TouchableProps = Pick<
   children: ReactNode;
 };
 
-const LONG_PRESS = 420;
-/** The opacity of a disabled control. */
-const DISABLED_OPACITY = 0.5;
-/** The press animation: in with the press duration, out a little slower. */
-const PRESS_DURATION = { tap: { in: motion.press, out: 240 }, hover: { in: 0, out: 0 } } as const;
+/** Show the pressed state at once. Ease back after release. */
+const PRESS_DURATION = { tap: { in: 0, out: PRESS_RELEASE_MS }, hover: { in: 0, out: 0 } } as const;
 
 const roundings = new Map<number, ViewStyle>();
 /** One style object for each corner radius, so the style of a control keeps its identity. */
@@ -130,6 +133,7 @@ export function Touchable({
 
   // Inside a native menu trigger on Android, this control opens the menu (see MenuTriggerContext).
   const press = (): void => {
+    if (disabled) return;
     onPress?.();
     if (menu && !menu.onLongPress) {
       haptics.selection();
@@ -137,6 +141,7 @@ export function Touchable({
     }
   };
   const longPress = (): void => {
+    if (disabled) return;
     haptics.light();
     onLongPress?.();
     if (menu?.onLongPress) menu.open();
@@ -165,29 +170,55 @@ export function Touchable({
     [containerStyle, dimmed, feedback, radius, style],
   );
 
+  const resolvedAccessibilityState = {
+    ...accessibility.accessibilityState,
+    disabled: disabled || accessibility.accessibilityState?.disabled === true,
+  };
+  const resolvedAccessibilityActions = [
+    ACTIVATE,
+    ...(hasLongPress ? [LONG_PRESS_ACTION] : NO_ACTIONS),
+    ...accessibilityActions,
+  ];
+
+  if (Platform.OS === "android" && feedback !== "highlight") {
+    return (
+      <AndroidTapButton
+        {...accessibility}
+        feedback={feedback}
+        disabled={disabled}
+        dimmed={dimmed}
+        hitSlop={hitSlop}
+        testID={testID}
+        nativeID={nativeID}
+        accessibilityState={resolvedAccessibilityState}
+        accessibilityActions={resolvedAccessibilityActions}
+        onAccessibilityAction={handleAccessibilityAction}
+        onPress={press}
+        onLongPress={hasLongPress ? longPress : undefined}
+        style={buttonStyle}
+      >
+        {children}
+      </AndroidTapButton>
+    );
+  }
+
   return (
     <NativeTouchable
       {...accessibility}
       {...feedbackProps}
       accessible
       // A control can stay pressable to explain why it is off, so either source marks it disabled.
-      accessibilityState={{
-        ...accessibility.accessibilityState,
-        disabled: disabled || accessibility.accessibilityState?.disabled === true,
-      }}
-      accessibilityActions={[
-        ACTIVATE,
-        ...(hasLongPress ? [LONG_PRESS_ACTION] : NO_ACTIONS),
-        ...accessibilityActions,
-      ]}
+      accessibilityState={resolvedAccessibilityState}
+      accessibilityActions={resolvedAccessibilityActions}
       onAccessibilityAction={handleAccessibilityAction}
       testID={testID}
       nativeID={nativeID}
       disabled={disabled}
       hitSlop={hitSlop}
+      touchSoundDisabled
       onPress={press}
       onLongPress={hasLongPress ? longPress : undefined}
-      delayLongPress={LONG_PRESS}
+      delayLongPress={LONG_PRESS_MS}
       animationDuration={PRESS_DURATION}
       defaultOpacity={dimmed ? DISABLED_OPACITY : 1}
       // On Android the button applies `defaultOpacity` only when it mounts or after a press, so a

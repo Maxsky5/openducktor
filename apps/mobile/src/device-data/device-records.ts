@@ -1,5 +1,5 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { remoteEndpointSchema } from "@openducktor/contracts";
+import { remoteEndpointSchema } from "@openducktor/contracts/remote-host";
 import { z } from "zod";
 import type { DeviceKeyValueStore } from "./device-store";
 

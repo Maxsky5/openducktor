@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./html-preview-policy": "./src/html-preview-policy.ts",
-    "./preview-permissions-policy": "./src/preview-permissions-policy.ts"
+    "./preview-permissions-policy": "./src/preview-permissions-policy.ts",
+    "./remote-host": "./src/remote-host-schemas.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -27,6 +27,8 @@ declare function setTimeout(handler: () => void, timeout?: number): number;
 declare function clearTimeout(id: number | undefined): void;
 declare function setInterval(handler: () => void, timeout?: number): number;
 declare function clearInterval(id: number | undefined): void;
+declare function requestAnimationFrame(callback: (timestamp: number) => void): number;
+declare function cancelAnimationFrame(id: number): void;
 declare function queueMicrotask(callback: () => void): void;
 declare function structuredClone<T>(value: T): T;
 

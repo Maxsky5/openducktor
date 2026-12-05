@@ -27,16 +27,16 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useAnnounce } from "@/ui/use-announce";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useWideLayout } from "@/ui/use-wide-layout";
+import { useWideLayout } from "@/ui/window-metrics";
 import { useRunCreateAction, useWorkspaceCreateActions } from "../create-actions";
 import { TaskDetailsView } from "../details/task-details-view";
 import { BoardFilterButton } from "./board-filter-button";
+import { BoardHistoryNotice } from "./board-history-notice";
 import { filterSummary } from "./board-filter-controls";
 import { type HeaderSearch, useHeaderSearch, useHeaderSearchText } from "./header-search";
 import { resolveSelectedColumnId } from "./board-columns";
 import { BoardFilterSheet } from "./board-filter-sheet";
 import { BoardPager } from "./board-pager";
-import { BoardSkeleton } from "./board-skeleton";
 import { BoardWide, BoardWidePlaceholder } from "./board-wide";
 import type { TaskCardAction, TaskCardModel } from "./task-card-model";
 import { useBoardAvailability } from "./use-board-availability";
@@ -213,7 +213,9 @@ function TaskBoardContent({
 
   const listProps = useMemo(
     () => ({
+      workspace,
       sessions: board.sessions,
+      filtered: filter.isActive,
       selectedTaskId: shownTaskId,
       isRefreshing: pulling,
       onRefresh: onPull,
@@ -226,6 +228,7 @@ function TaskBoardContent({
     [
       board.sessions,
       emptyNotice,
+      filter.isActive,
       onAction,
       onNewTask,
       onOpenDetails,
@@ -234,6 +237,7 @@ function TaskBoardContent({
       pulling,
       shownTaskId,
       wide,
+      workspace,
     ],
   );
 
@@ -279,10 +283,12 @@ function TaskBoardContent({
       <Stack.Screen options={screenOptions} />
       <View style={styles.board}>
         <MergedPullRequestNotice />
-        <BoardNotices
-          creationBlockedReason={board.allTasks.length > 0 ? creationBlockedReason : null}
-          historyError={board.historyError}
-        />
+        {board.allTasks.length > 0 && creationBlockedReason ? (
+          <View style={styles.notice}>
+            <Callout tone="warning" title="New tasks are blocked" message={creationBlockedReason} />
+          </View>
+        ) : null}
+        <BoardHistoryNotice workspaceId={workspace.workspaceId} repoPath={workspace.repoPath} />
         {ready && filter.isActive ? (
           <ActiveFilterBar
             summary={filterSummary(board.matchingTasks.length, board.allTasks.length)}
@@ -291,9 +297,10 @@ function TaskBoardContent({
         ) : null}
         {view.kind === "board" && wide ? emptyNotice : null}
         <View style={styles.content}>
-          {view.kind === "board" ? (
+          {view.kind === "board" || (view.kind === "loading" && !wide) ? (
             <BoardLanes
               wide={wide}
+              loading={view.kind === "loading"}
               columns={board.columns}
               selectedColumn={selectedColumn}
               onSelectColumn={setChosenColumn}
@@ -303,10 +310,7 @@ function TaskBoardContent({
           ) : (
             <BoardStatus
               view={view}
-              wide={wide}
               columns={board.columns}
-              selectedColumn={selectedColumn}
-              onSelectColumn={setChosenColumn}
               creationBlockedReason={creationBlockedReason}
               filterButton={filterButton}
               onRetry={onPull}
@@ -333,12 +337,13 @@ function TaskBoardContent({
 
 type BoardListProps = Omit<
   Parameters<typeof BoardPager>[0],
-  "columns" | "selectedId" | "onSelect" | "toolbar"
+  "columns" | "selectedId" | "onSelect" | "toolbar" | "loading"
 >;
 
 /** The lanes: side by side on a wide screen, else one lane at a time in a pager. */
 function BoardLanes({
   wide,
+  loading,
   columns,
   selectedColumn,
   onSelectColumn,
@@ -346,6 +351,7 @@ function BoardLanes({
   listProps,
 }: {
   wide: boolean;
+  loading: boolean;
   columns: Parameters<typeof BoardPager>[0]["columns"];
   selectedColumn: KanbanColumnId | null;
   onSelectColumn: (column: KanbanColumnId) => void;
@@ -363,6 +369,7 @@ function BoardLanes({
   return (
     <BoardPager
       columns={columns}
+      loading={loading}
       selectedId={selectedColumn}
       onSelect={onSelectColumn}
       toolbar={filterButton}
@@ -374,10 +381,7 @@ function BoardLanes({
 /** The Tasks tab without lanes: a load, a failure, or why the board shows no task. */
 function BoardStatus({
   view,
-  wide,
   columns,
-  selectedColumn,
-  onSelectColumn,
   creationBlockedReason,
   filterButton,
   onRetry,
@@ -385,11 +389,8 @@ function BoardStatus({
   onClearFilters,
 }: {
   view: Exclude<TaskBoardView, { kind: "board" }>;
-  wide: boolean;
   /** The lanes before their tasks load, for the board skeleton. */
   columns: Parameters<typeof BoardPager>[0]["columns"];
-  selectedColumn: KanbanColumnId | null;
-  onSelectColumn: (column: KanbanColumnId) => void;
   creationBlockedReason: string | null;
   filterButton: ReactElement;
   onRetry: () => void;
@@ -400,19 +401,11 @@ function BoardStatus({
     case "host_unavailable":
       return <HostConnectionState />;
     case "loading":
-      // The layout of `BoardLanes`.
-      return wide ? (
+      return (
         <>
           <View style={styles.toolbar}>{filterButton}</View>
           <BoardWidePlaceholder columns={columns} />
         </>
-      ) : (
-        <BoardSkeleton
-          columns={columns}
-          selectedColumn={selectedColumn}
-          onSelectColumn={onSelectColumn}
-          toolbar={filterButton}
-        />
       );
     case "error":
       return <ErrorState title={view.title} message={view.message} onRetry={onRetry} />;
@@ -456,34 +449,6 @@ function BoardStatus({
         />
       );
   }
-}
-
-/** The notices above the board: blocked task creation and a session history that did not load. */
-function BoardNotices({
-  creationBlockedReason,
-  historyError,
-}: {
-  creationBlockedReason: string | null;
-  historyError: string | null;
-}): ReactElement {
-  return (
-    <>
-      {creationBlockedReason ? (
-        <View style={styles.notice}>
-          <Callout tone="warning" title="New tasks are blocked" message={creationBlockedReason} />
-        </View>
-      ) : null}
-      {historyError ? (
-        <View style={styles.notice}>
-          <Callout
-            tone="warning"
-            title="Session history did not load"
-            message={`${historyError} Cards show only live sessions. Pull to refresh.`}
-          />
-        </View>
-      ) : null}
-    </>
-  );
 }
 
 /** The details of the selected task on a wide screen. */

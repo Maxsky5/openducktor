@@ -612,14 +612,14 @@ const findLastHistorySubagentIndex = (
 export const appendHistorySubagentMessage = (
   messages: AgentChatMessage[],
   incomingMessage: SubagentMessage,
-): void => {
+): number | undefined => {
   const ignoredIndex = findLastHistorySubagentIndex(
     messages,
     incomingMessage,
     shouldIgnoreIncomingHistorySubagent,
   );
   if (ignoredIndex >= 0) {
-    return;
+    return undefined;
   }
 
   const existingIndex = findLastHistorySubagentIndex(
@@ -631,11 +631,13 @@ export const appendHistorySubagentMessage = (
     const existingMessage = messages[existingIndex];
     if (isSubagentMessage(existingMessage)) {
       messages[existingIndex] = mergeHistorySubagentMessages(existingMessage, incomingMessage);
-      return;
+      return existingIndex;
     }
   }
 
+  const index = messages.length;
   messages.push(incomingMessage);
+  return index;
 };
 
 const pickKey = (existingMeta: SubagentMeta, incomingMeta: SubagentMeta): string => {

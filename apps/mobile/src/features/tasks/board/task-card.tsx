@@ -1,6 +1,7 @@
 import { taskIssueType } from "@openducktor/workflows";
-import type { AgentSessionRecord } from "@openducktor/contracts";
+import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { agentSessionListQueryOptions } from "@openducktor/frontend-core/queries/agent-sessions";
 import type {
   KanbanTaskActivityState,
   KanbanTaskSession,
@@ -10,10 +11,12 @@ import {
   type WorkflowRoleId as AgentRole,
 } from "@openducktor/workflows";
 import type { SessionTargetOptions } from "@openducktor/frontend-core/tasks/board/session-target-resolution";
+import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactElement, type RefObject, use, useCallback, useMemo, useRef } from "react";
-import { type DimensionValue, useWindowDimensions, View } from "react-native";
+import { type DimensionValue, Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { useFontScale } from "@/ui/window-metrics";
 import { withAlpha } from "@/theme/color-alpha";
 import { ActionMenu, type ActionMenuHandle, type ActionMenuItem } from "@/ui/action-menu";
 import { BadgePlaceholder } from "@/ui/badge";
@@ -57,8 +60,8 @@ export type TaskCardHandlers = {
 
 export type TaskCardProps = TaskCardHandlers & {
   task: TaskCardData;
+  workspace: WorkspaceRef;
   taskSessions: KanbanTaskSession[];
-  historicalSessions: AgentSessionRecord[];
   activeSessionRole: AgentRole | undefined;
   taskActivityState: KanbanTaskActivityState;
   /** The target that the task branch is merged into. The card then proposes Close Task. */
@@ -71,6 +74,7 @@ export type TaskCardProps = TaskCardHandlers & {
 
 const SHORTCUT_PREFIX = "session:";
 const COPY_ID = "copy_id";
+const NO_HISTORY: readonly AgentSessionRecord[] = [];
 
 /**
  * Every action of a card for its menu, as the desktop card menu: the other workflow actions,
@@ -122,8 +126,8 @@ const LIVE_FRAMES = {
  */
 export const TaskCard = memo(function TaskCard({
   task,
+  workspace,
   taskSessions,
-  historicalSessions,
   activeSessionRole,
   taskActivityState,
   mergedTarget,
@@ -133,6 +137,9 @@ export const TaskCard = memo(function TaskCard({
   onAction,
   onOpenSession,
 }: TaskCardProps): ReactElement {
+  const { data: historicalSessions = NO_HISTORY } = useQuery(
+    agentSessionListQueryOptions(workspace, task.id),
+  );
   const model = useMemo(
     () =>
       buildTaskCardModel({
@@ -181,17 +188,17 @@ export const TaskCard = memo(function TaskCard({
   const { primary, liveSession } = model;
   const primaryShowsSession = primary !== null && primary.activeSession !== null;
   return (
-    <View style={[styles.card, frame]}>
+    <View style={[styles.card, isAndroid && styles.pressBackdrop, frame]}>
       {/* The press layer fills the card under its content, so the action controls stay apart. */}
       <Touchable
-        feedback="highlight"
-        onPress={() => onOpenDetails(task)}
-        onLongPress={() => menuRef.current?.show()}
-        radius={CARD_RADIUS - 1}
         accessibilityRole="button"
         accessibilityLabel={model.accessibilityLabel}
         accessibilityHint="Opens the task details. Long press for more actions."
         accessibilityState={{ selected }}
+        feedback={isAndroid ? "opacity" : "highlight"}
+        onPress={() => onOpenDetails(task)}
+        onLongPress={() => menuRef.current?.show()}
+        radius={CARD_RADIUS - 1}
         style={styles.pressLayer}
       >
         {null}
@@ -271,7 +278,7 @@ function TaskCardFooter({
   onSelectMenu: (id: string) => void;
   onAction: TaskCardHandlers["onAction"];
 }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1;
   const { primary } = model;
   const hasWorkflowMenu = model.menu.length > 0 || model.shortcuts.length > 0;
@@ -356,9 +363,11 @@ const sameSessions = (left: KanbanTaskSession[], right: KanbanTaskSession[]): bo
 function sameCardProps(previous: TaskCardProps, next: TaskCardProps): boolean {
   return (
     previous.task === next.task &&
-    previous.historicalSessions === next.historicalSessions &&
+    previous.workspace === next.workspace &&
     previous.activeSessionRole === next.activeSessionRole &&
     previous.taskActivityState === next.taskActivityState &&
+    previous.mergedTarget === next.mergedTarget &&
+    previous.autoCloseFailure === next.autoCloseFailure &&
     previous.selected === next.selected &&
     previous.onOpenDetails === next.onOpenDetails &&
     previous.onAction === next.onAction &&
@@ -376,7 +385,7 @@ const CARD_RADIUS = 12;
  * its exact place.
  */
 export function TaskCardPlaceholder({ titleWidth }: { titleWidth: DimensionValue }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1;
   return (
     <View style={[styles.card, styles.idleFrame]}>
@@ -397,14 +406,18 @@ export function TaskCardPlaceholder({ titleWidth }: { titleWidth: DimensionValue
   );
 }
 
+const isAndroid = Platform.OS === "android";
+
+const baseCardStyle = {
+  borderRadius: CARD_RADIUS,
+  borderCurve: "continuous",
+  borderWidth: 1,
+} as const;
+
 const styles = StyleSheet.create((theme) => ({
-  card: {
-    borderRadius: CARD_RADIUS,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    backgroundColor: theme.desktop.card,
-    boxShadow: theme.shadows.card,
-  },
+  card: isAndroid
+    ? { ...baseCardStyle, backgroundColor: theme.desktop.card }
+    : { ...baseCardStyle, backgroundColor: theme.desktop.card, boxShadow: theme.shadows.card },
   idleFrame: { borderColor: theme.desktop.border },
   autoCloseFailure: { color: theme.desktop.warningMuted },
   // `.kanban-active-session-card`: a sky border and glow under the running ray.
@@ -427,12 +440,15 @@ const styles = StyleSheet.create((theme) => ({
     outlineWidth: 1,
     outlineColor: theme.colors.tint,
   },
+  // Changing the surface opacity reveals this color without repainting a clipped highlight.
+  pressBackdrop: { backgroundColor: theme.colors.fillStrong },
   pressLayer: {
     position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
+    backgroundColor: isAndroid ? theme.desktop.card : undefined,
   },
   content: {
     gap: theme.space.sm,

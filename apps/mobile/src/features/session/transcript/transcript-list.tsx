@@ -12,12 +12,13 @@ import {
   useState,
 } from "react";
 import { useRouter } from "expo-router";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useSessionTarget } from "@/features/session/session-target";
 import { routes, SINGLE_SHEET } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { NativeParagraphKeyContext } from "@/ui/use-native-paragraph-key";
+import { useFontScale } from "@/ui/window-metrics";
 import type { JumpToLatestSignal } from "./jump-to-latest-signal";
 import { TranscriptChatList } from "./transcript-chat-list";
 import { TranscriptLatestButton, TranscriptTopButton } from "./transcript-controls";
@@ -110,7 +111,7 @@ export function TranscriptList({
   latestSignal,
   revealedAt,
 }: TranscriptListProps): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const paragraphKey = Platform.OS === "ios" ? fontScale : undefined;
   const latestA = useRef<FlashListRef<TranscriptListItem>>(null);
   const latestB = useRef<FlashListRef<TranscriptListItem>>(null);
@@ -259,11 +260,10 @@ export function TranscriptList({
   );
   useEffect(() => {
     const pending = idleCallbacks.current;
-    prepareInIdleTime("firstA");
     return () => {
       for (const handle of pending.values()) cancelIdleCallback(handle);
     };
-  }, [prepareInIdleTime]);
+  }, []);
 
   const show = useCallback(
     (kind: TranscriptListKind) => {
@@ -294,8 +294,11 @@ export function TranscriptList({
           viewportHeight: place.viewportHeight,
         });
       }
-      // Far from the start of the list on screen, the other list of its kind gets ready.
-      if (!isNearListStart(SLOT_KIND[slot], place)) prepareInIdleTime(PARTNER_SLOT[slot]);
+      // Far from the start of the list on screen, warm standby jump lists in idle time.
+      if (!isNearListStart(SLOT_KIND[slot], place)) {
+        prepareInIdleTime(PARTNER_SLOT[slot]);
+        if (SLOT_KIND[slot] === "latest" && scrolled) prepareInIdleTime("firstA");
+      }
     },
     [dispatch, notifyViewport, prepareInIdleTime],
   );

@@ -95,7 +95,6 @@ export const TranscriptLatestButton = memo(function TranscriptLatestButton({
         <Touchable
           feedback="scale"
           onPress={onJumpToLatest}
-          radius={999}
           hitSlop={touchSlop(CONTROL_SIZE)}
           accessibilityRole="button"
           accessibilityLabel={
@@ -146,6 +145,7 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: CONTROL_SIZE,
     minWidth: CONTROL_SIZE,
     borderRadius: 999,
+    borderCurve: "continuous",
     borderWidth: 1,
     variants: {
       fresh: {

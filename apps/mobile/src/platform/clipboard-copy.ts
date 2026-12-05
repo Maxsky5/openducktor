@@ -29,11 +29,17 @@ export const systemConfirmsCopy = (androidApiLevel: number | null): boolean =>
 export const copyWithNotice = async (
   write: () => Promise<void>,
   notice: CopyNotice,
-  { feedback, systemConfirms }: { feedback: ClientFeedback; systemConfirms: boolean },
+  {
+    feedback,
+    systemConfirms,
+    signal,
+  }: { feedback: ClientFeedback; systemConfirms: boolean; signal?: AbortSignal | undefined },
 ): Promise<boolean> => {
+  if (signal?.aborted) return false;
   try {
     await write();
   } catch (cause) {
+    if (signal?.aborted) return false;
     feedback.show("error", notice.failed, { description: errorMessage(cause) });
     return false;
   }

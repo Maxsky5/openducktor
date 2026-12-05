@@ -43,8 +43,9 @@ export const createDiffSyntax = (rows: readonly DiffRow[], path: string): DiffSy
       sideLines.set(row.key, { side: "new", index: newTexts.length });
       newTexts.push(row.text);
     }
+    if (sideLines.size > DIFF_HIGHLIGHT_LINE_LIMIT) return null;
   }
-  if (sideLines.size === 0 || sideLines.size > DIFF_HIGHLIGHT_LINE_LIMIT) return null;
+  if (sideLines.size === 0) return null;
   let oldCode: HighlightedCode | null = null;
   let newCode: HighlightedCode | null = null;
   const code = (side: "old" | "new"): HighlightedCode => {

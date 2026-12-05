@@ -28,7 +28,15 @@ export * from "./agent-session-schemas";
 export * from "./agent-workflow-schemas";
 export * from "./app-update-schemas";
 export * from "./attachment-limits";
-export * from "./autopilot-schemas";
+export {
+  autopilotOutcomeSchema,
+  autopilotRecoveryClaimInputSchema,
+  autopilotRecoveryClaimResultSchema,
+  autopilotRunEventSchema,
+  autopilotStateReadInputSchema,
+  autopilotStateSchema,
+} from "./autopilot-schemas";
+export type * from "./autopilot-schemas";
 export * from "./browser-address";
 export * from "./browser-url-rules";
 export * from "./workspace-id-schemas";
@@ -86,7 +94,18 @@ export {
   codexAppServerRequestPermissionProfileSchema,
 } from "./codex-app-server-permission-schemas";
 export type * from "./codex-app-server-permission-schemas";
-export * from "./codex-app-server-protocol";
+export {
+  CODEX_APP_SERVER_COMMAND_REQUEST_METHODS,
+  CODEX_APP_SERVER_FILE_MUTATION_REQUEST_METHODS,
+  CODEX_APP_SERVER_PERMISSION_REQUEST_METHODS,
+  CODEX_APP_SERVER_SERVER_NOTIFICATION_METHODS,
+  CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
+  CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
+  isCodexAppServerCommandRequestMethod,
+  isCodexAppServerFileMutationRequestMethod,
+  isCodexAppServerPermissionRequestMethod,
+} from "./codex-app-server-protocol";
+export type * from "./codex-app-server-protocol";
 export {
   codexAppServerClientRequestSchema,
   codexAppServerReasoningEffortSchema,
@@ -99,7 +118,22 @@ export {
   parseCodexAppServerRequestResult,
 } from "./codex-app-server-result-schemas";
 export type * from "./codex-app-server-result-schemas";
-export * from "./codex-app-server-runtime-schemas";
+export {
+  codexAppServerConsumedRuntimeNotificationSchema,
+  codexAppServerRuntimeNotificationRecordSchema,
+  codexAppServerRuntimeNotificationSchema,
+  codexAppServerRuntimeServerRequestRecordSchema,
+  codexAppServerRuntimeServerRequestSchema,
+  codexAppServerRuntimeStreamEventSchema,
+  codexAppServerServerNotificationSchema,
+  codexAppServerServerRequestSchema,
+  codexAppServerUnconsumedRuntimeNotificationSchema,
+  isCodexAppServerConsumedRuntimeNotification,
+  parseCodexAppServerRuntimeNotificationRecord,
+  parseCodexAppServerRuntimeServerRequestRecord,
+  parseCodexAppServerRuntimeStreamEvent,
+} from "./codex-app-server-runtime-schemas";
+export type * from "./codex-app-server-runtime-schemas";
 export {
   codexAppServerAccountRateLimitsResponseSchema,
   codexAppServerAccountRateLimitsUpdatedSchema,
@@ -163,6 +197,7 @@ export * from "./task-asset-schemas";
 export * from "./task-merge-status-schemas";
 export * from "./issue-type-schemas";
 export * from "./task-schemas";
+export * from "./compact-task-list";
 export * from "./terminal-protocol";
 export * from "./terminal-schemas";
 export * from "./workspace-agent-studio-state-schemas";

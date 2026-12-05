@@ -1,12 +1,11 @@
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useRuntimeModelCatalogs } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { useMobileWorkspaces } from "./workspace-selection";
 
 /**
- * Keeps the model catalogs of the selected workspace loaded from the moment the app connects. A
- * session in any folder of the workspace then shows its model names from its first frame, also
- * when a notification opens it right after the app starts.
+ * Warms the model catalogs of the selected workspace after higher-priority workspace updates.
+ * Sessions in other folders can use these models while their own catalog loads.
  */
 export function WorkspaceModelCatalogs(): null {
   const { selectedWorkspace } = useMobileWorkspaces();
@@ -15,8 +14,10 @@ export function WorkspaceModelCatalogs(): null {
     () => availableRuntimeDefinitions.map((definition) => definition.kind),
     [availableRuntimeDefinitions],
   );
+  const repoPath = selectedWorkspace?.repoPath ?? null;
+  const deferredRepoPath = useDeferredValue(repoPath);
   useRuntimeModelCatalogs({
-    repoPath: selectedWorkspace?.repoPath ?? null,
+    repoPath: deferredRepoPath === repoPath ? repoPath : null,
     runtimeKinds,
     enabledRuntimeKinds: runtimeKinds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,

@@ -11,11 +11,17 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { highlightLines, languageForFilePath } from "@/rich-content/code/highlight";
+import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
+import { type MarkdownChunkRow, markdownChunkRows } from "@/rich-content/markdown/markdown-chunks";
+import {
+  readMarkdownDocument,
+  splitCompleteMarkdown,
+} from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
 import {
   type MarkdownBlock,
+  type MarkdownDefinitions,
   MarkdownBlockView,
-  useMarkdownBlocks,
 } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { PIERRE_COLORS } from "@/rich-content/diff/pierre-colors";
@@ -196,28 +202,37 @@ export function MarkdownFile({ path, contents }: { path: string; contents: strin
   );
 }
 
-/** One top-level block of a Markdown file, with the collapsed margin above it. */
-type MarkdownRow = { block: MarkdownBlock; gap: number };
+type MarkdownRow =
+  | { kind: "block"; block: MarkdownBlock; gap: number; definitions: MarkdownDefinitions }
+  | ({ kind: "chunk" } & MarkdownChunkRow);
 
-const markdownRowKey = (row: MarkdownRow): string => row.block.key;
-const markdownRowType = (row: MarkdownRow): string => row.block.route;
+const markdownRowKey = (row: MarkdownRow): string =>
+  row.kind === "block" ? row.block.key : `chunk:${row.chunk.start}`;
+const markdownRowType = (row: MarkdownRow): string =>
+  row.kind === "block" ? row.block.route : row.kind;
+
+function markdownRows(contents: string, path: string): MarkdownRow[] {
+  const chunks = splitCompleteMarkdown(contents, `file:${path}`);
+  if (chunks.length > 1) {
+    return markdownChunkRows(chunks).map((row) => ({ kind: "chunk", ...row }));
+  }
+  const document = readMarkdownDocument(contents, path);
+  return document.blocks.map((block, index) => ({
+    kind: "block",
+    block,
+    gap: markdownBlockGap(document.blocks[index - 1], block, "document"),
+    definitions: document.definitions,
+  }));
+}
 
 /**
- * The formatted Markdown file as list rows, so a long file renders only its visible blocks.
- * Images and isolated pages, such as diagrams, load near the viewport.
+ * Parse chunks as the list renders them. A document that cannot split keeps one full parse
+ * and renders its blocks as rows. Images and diagrams still load near the viewport.
  */
 function MarkdownPreview({ path, contents }: { path: string; contents: string }): ReactElement {
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
-  const document = useMarkdownBlocks(contents, path);
-  const rows = useMemo(
-    () =>
-      document.blocks.map((block, index): MarkdownRow => ({
-        block,
-        gap: markdownBlockGap(document.blocks[index - 1], block, "document"),
-      })),
-    [document.blocks],
-  );
+  const rows = useMemo(() => markdownRows(contents, path), [contents, path]);
   const {
     store: viewportStore,
     frameRef,
@@ -225,12 +240,24 @@ function MarkdownPreview({ path, contents }: { path: string; contents: string })
     onScroll: onViewportScroll,
   } = useListViewport();
   const renderItem = useCallback<ListRenderItem<MarkdownRow>>(
-    ({ item }) => (
-      <View style={styles.markdownBlock(item.gap)}>
-        <MarkdownBlockView block={item.block} definitions={document.definitions} selectable />
-      </View>
-    ),
-    [document.definitions],
+    ({ item }) => {
+      if (item.kind === "chunk") {
+        return (
+          <MarkdownChunkView
+            row={item}
+            revision={`file:${path}`}
+            selectable
+            styleForGap={styles.markdownBlock}
+          />
+        );
+      }
+      return (
+        <View style={styles.markdownBlock(item.gap)}>
+          <MarkdownBlockView block={item.block} definitions={item.definitions} selectable />
+        </View>
+      );
+    },
+    [path],
   );
   return (
     <ViewportProvider value={viewportStore}>

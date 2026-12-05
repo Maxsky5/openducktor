@@ -1,6 +1,15 @@
+import { requireNativeView } from "expo";
 import { useFeedbackStore } from "@/app-shell/app-services";
-import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { Modal, type ModalProps, Platform } from "react-native";
+import {
+  memo,
+  type ReactElement,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Modal, type ModalProps, Platform, View, type ViewProps } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
@@ -9,6 +18,8 @@ import { scheduleOnRN } from "react-native-worklets";
 import { ModalFeedbackHost } from "@/feedback/feedback-host";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion } from "@/theme/tokens";
+import { AndroidPopoverLayer } from "./android-popover-layer";
+import { closeAndroidPopover, createAndroidPopoverWindow } from "./android-popover-window";
 import { ModalSystemBars } from "./app-system-bars";
 import { useModalPresence } from "./use-modal-presence";
 
@@ -17,8 +28,15 @@ type ModalWindowProps = Omit<ModalProps, "visible" | "onShow"> & {
   onShow?: (() => void) | undefined;
 };
 
+const SheetWindowHost =
+  Platform.OS === "ios" ? requireNativeView<ViewProps>("OpenDucktorSheetHost") : View;
+
 /** Uses native iOS presentation and a short UI-thread fade in an Android window. */
-export function ModalWindow({ onDismiss, ...props }: ModalWindowProps): ReactElement {
+export function ModalWindow({
+  onDismiss,
+  separateIOSWindow,
+  ...props
+}: ModalWindowProps & { separateIOSWindow?: boolean | undefined }): ReactElement {
   const feedback = useFeedbackStore();
   const release = useRef<(() => void) | undefined>(undefined);
   const releaseWindow = useCallback(() => {
@@ -34,19 +52,23 @@ export function ModalWindow({ onDismiss, ...props }: ModalWindowProps): ReactEle
     onDismiss?.();
   };
   if (Platform.OS !== "ios") return <AndroidModalWindow {...props} onDismiss={dismissed} />;
+  const Host = separateIOSWindow ? SheetWindowHost : View;
+  // UIKit presents the content in a separate view. The host left behind must never cover the screen.
   return (
-    <Modal
-      supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
-      {...props}
-      onDismiss={dismissed}
-    >
-      <SafeAreaProvider>
-        <GestureHandlerRootView style={styles.fill}>
-          <ModalContent visible={props.visible}>{props.children}</ModalContent>
-          {props.visible ? <ModalFeedbackHost /> : null}
-        </GestureHandlerRootView>
-      </SafeAreaProvider>
-    </Modal>
+    <Host pointerEvents="none" style={styles.modalHost}>
+      <Modal
+        supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
+        {...props}
+        onDismiss={dismissed}
+      >
+        <SafeAreaProvider>
+          <GestureHandlerRootView style={styles.fill}>
+            <ModalContent visible={props.visible}>{props.children}</ModalContent>
+            {props.visible ? <ModalFeedbackHost /> : null}
+          </GestureHandlerRootView>
+        </SafeAreaProvider>
+      </Modal>
+    </Host>
   );
 }
 
@@ -54,10 +76,12 @@ function AndroidModalWindow({
   visible,
   onShow,
   onDismiss,
+  onRequestClose,
   children,
   ...props
 }: ModalWindowProps): ReactElement {
   const theme = useAppTheme();
+  const [popoverWindow] = useState(createAndroidPopoverWindow);
   const { mounted, cycle, entered, exited } = useModalPresence(visible, { onShow, onDismiss });
   const entering = useMemo(
     () =>
@@ -82,23 +106,32 @@ function AndroidModalWindow({
     [cycle, exited],
   );
   return (
-    <Modal {...props} visible={mounted} animationType="none">
+    <Modal
+      {...props}
+      visible={mounted}
+      animationType="none"
+      onRequestClose={(event) => {
+        if (!closeAndroidPopover(popoverWindow)) onRequestClose?.(event);
+      }}
+    >
       <GestureHandlerRootView style={styles.fill}>
         <ModalSystemBars icons={theme.scheme === "dark" ? "light" : "dark"} />
-        {/* Android drops a hidden Modal's views before its window closes. Keep the window until
-            Reanimated has faded the last native content, including a form the caller has cleared. */}
-        {visible ? (
-          <Animated.View
-            key={cycle}
-            collapsable={false}
-            entering={entering}
-            exiting={exiting}
-            style={styles.fill}
-          >
-            {children}
-          </Animated.View>
-        ) : null}
-        {visible ? <ModalFeedbackHost /> : null}
+        <AndroidPopoverLayer window={popoverWindow}>
+          {/* Android drops a hidden Modal's views before its window closes. Keep the window until
+              Reanimated has faded the last native content, including a form the caller has cleared. */}
+          {visible ? (
+            <Animated.View
+              key={cycle}
+              collapsable={false}
+              entering={entering}
+              exiting={exiting}
+              style={styles.fill}
+            >
+              {children}
+            </Animated.View>
+          ) : null}
+          {visible ? <ModalFeedbackHost /> : null}
+        </AndroidPopoverLayer>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -112,4 +145,7 @@ const ModalContent = memo(
   (_previous, next) => !next.visible,
 );
 
-const styles = StyleSheet.create({ fill: { flex: 1 } });
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  modalHost: { position: "absolute", width: 0, height: 0 },
+});

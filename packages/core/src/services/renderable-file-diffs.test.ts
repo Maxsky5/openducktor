@@ -17,6 +17,19 @@ describe("renderable file diffs", () => {
     );
   });
 
+  test("preserves text outside Git sections and finds headers after Unicode line separators", () => {
+    const preamble = "The command used diff --git in its output.";
+    const first = "diff --git a/first b/first\n--- a/first\n+++ b/first\n@@ -1 +1 @@\n-old\n+first";
+    const second =
+      "diff --git a/second b/second\n--- a/second\n+++ b/second\n@@ -1 +1 @@\n-old\n+next";
+
+    expect(splitFileDiffCandidates(`${preamble}\r\n${first}\u2028${second}\r\n`)).toEqual([
+      preamble,
+      `${first}\u2028`,
+      second,
+    ]);
+  });
+
   test("does not choose an unrelated section from a multi-file patch", () => {
     const diff =
       "diff --git a/src/first.ts b/src/first.ts\n--- a/src/first.ts\n+++ b/src/first.ts\n@@ -1 +1 @@\n-old\n+new\n" +

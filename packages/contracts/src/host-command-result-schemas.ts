@@ -284,7 +284,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   filesystem_list_directory: directoryListingSchema,
   filesystem_list_tree: workspaceFileTreeSchema,
   filesystem_read_text_file: workspaceTextFileReadResultSchema,
-  filesystem_refresh_tree: workspaceFileTreeRefreshResultSchema,
+  filesystem_refresh_tree: z.lazy(() => z.compile(workspaceFileTreeRefreshResultSchema)),
   filesystem_resolve_path: filesystemResolvedPathSchema,
   filesystem_write_text_file: workspaceTextFileWriteResultSchema,
   git_abort_conflict: gitConflictAbortResultSchema,

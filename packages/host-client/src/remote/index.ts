@@ -7,25 +7,28 @@ import {
   hostErrorResponseSchema,
   isHostReadCommand,
   hostEventEnvelopeSchema,
-  remoteEndpointSchema,
-  remoteHostDescriptorSchema,
-  remoteNegotiationResultSchema,
-  REMOTE_CONNECTION_HEADER,
-  REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
   type HostEventEnvelope,
   type NotificationStreamFrame,
-  type RemoteClientHello,
-  type RemoteClientKind,
-  type RemoteConnectionRequest,
-  type RemoteFailure,
-  type RemoteHostDescriptor,
   type TaskAssetRenderContext,
   type TaskEventCursor,
   type TaskEventStreamFrame,
   type TaskEventStreamSubscribe,
 } from "@openducktor/contracts";
+import {
+  remoteEndpointSchema,
+  remoteHostDescriptorSchema,
+  remoteNegotiationResultSchema,
+  REMOTE_CONNECTION_HEADER,
+  REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
+  type RemoteClientHello,
+  type RemoteClientKind,
+  type RemoteConnectionRequest,
+  type RemoteFailure,
+  type RemoteHostDescriptor,
+} from "@openducktor/contracts/remote-host";
 import { createHostClient, HostInvokeError, type HostClient } from "../index";
+import type { InvokeFn } from "../invoke-utils";
 import { readWire } from "../wire-reader";
 import {
   hostChannelInvokeError,
@@ -51,6 +54,7 @@ import {
   type RemoteSocketConnection,
 } from "./transport";
 import { acceptedProtocol, createClientAdmission, securePairingHostId } from "./client-admission";
+import { readCompactTaskReply } from "./compact-task-reply";
 import { linkSignals } from "./linked-signal";
 export * from "./transport";
 export * from "./authorization";
@@ -649,7 +653,7 @@ export const createRemoteHostClient = (
       stateListeners.add(check);
       check();
     });
-  const client = createHostClient(async (command, args, resultSchema, options) => {
+  const invoke: InvokeFn = async (command, args, resultSchema, options) => {
     // A read changes no host state, so it waits for the reconnect and runs again. A mutation is
     // never resent: a lost reply leaves its outcome unknown.
     const read = isHostReadCommand(command);
@@ -665,7 +669,11 @@ export const createRemoteHostClient = (
       const { generation: current } = currentConnection();
       requireHostInvocationEpoch(options?.expectedHostEpoch, state.host?.hostInstanceId);
       // Replies have a size limit, so a history read asks a host that can do it for compact history.
-      const body = command === LOAD_HISTORY_COMMAND && compactHistory ? compact(args) : args;
+      const body =
+        compactHistory &&
+        command === AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.command
+          ? compact(args)
+          : args;
       let payload: JSONType;
       try {
         payload = await channelOf(current).session.request(
@@ -699,10 +707,14 @@ export const createRemoteHostClient = (
         throw outcomeUnknown(command, "was lost");
       }
       // A result of another shape is a version mismatch, not a lost connection.
-      const parsed = readWire(resultSchema, payload);
+      const parsed =
+        command === "tasks_list" && !Array.isArray(payload)
+          ? readCompactTaskReply(payload)
+          : readWire(resultSchema, payload);
       if (parsed.status === "read") {
         if (parsed.dropped) markNewerHostData();
-        return parsed.data;
+        // SAFETY: the compact reader is used only for tasks_list and returns its task cards.
+        return parsed.data as ReturnType<typeof resultSchema.parse>;
       }
       if (parsed.status === "newer") {
         markNewerHostData();
@@ -714,7 +726,7 @@ export const createRemoteHostClient = (
         "Update OpenDucktor on the host and on this device to the same version.",
       );
     }
-  });
+  };
   const resource = async (path: string, signal: AbortSignal) => {
     const { signal: combined, unlink } = linkSignals(owner ? [signal, owner.signal] : [signal]);
     try {
@@ -764,8 +776,11 @@ export const createRemoteHostClient = (
     selected = false;
     return stop();
   };
+  let client: HostClient | undefined;
   return {
-    client,
+    get client() {
+      return (client ??= createHostClient(invoke));
+    },
     readState: () => state,
     connect,
     retry: () => {
@@ -1017,7 +1032,6 @@ const outcomeUnknown = (command: string, reason: string): RemoteConnectionError 
     `The result of ${command} ${reason}.`,
     "Read current host state to check the outcome. Do not resend the operation automatically.",
   );
-const LOAD_HISTORY_COMMAND = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.command;
 /** The history read input with `toolDetails: "on_demand"`. */
 const compact = (args: HostCommandArgs): HostCommandArgs => ({
   ...args,

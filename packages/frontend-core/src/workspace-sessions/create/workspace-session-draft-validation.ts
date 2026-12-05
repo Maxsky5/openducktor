@@ -124,7 +124,10 @@ export function validateWorkspaceSessionDraft(
   let runtimeError: string | null = runtimeSelectionError;
   if (!runtimeError) {
     if (!effectiveSelection?.runtimeKind) {
-      runtimeError = repoConfig.isPending ? null : "Select a runtime and model before sending.";
+      runtimeError =
+        repoConfig.isPending || isModelCatalogLoading
+          ? null
+          : "Select a runtime and model before sending.";
     } else if (!isModelCatalogLoading && !selectedModelAvailable) {
       runtimeError =
         "The selected model is no longer available for this runtime. Choose another model.";

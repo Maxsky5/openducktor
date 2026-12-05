@@ -5,6 +5,7 @@ public final class OpenDucktorNetworkModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("OpenDucktorNetwork")
+    Events("socketEvent")
 
     // `start` and `read` run on the client queue. `cancel` enqueues on the same serial queue
     // from the JavaScript thread, so the client handles the three calls in JavaScript call order.
@@ -19,6 +20,20 @@ public final class OpenDucktorNetworkModule: Module {
 
     Function("cancel") { (requestId: String) in
       client.cancel(requestId: requestId)
+    }
+
+    Function("openSocket") { (id: String, url: String, protocols: [String], headers: [String: String]) in
+      client.openSocket(id: id, url: url, protocols: protocols, headers: headers) { [weak self] event in
+        self?.sendEvent("socketEvent", event)
+      }
+    }
+
+    Function("sendSocket") { (id: String, bytes: Data) in
+      client.sendSocket(id: id, bytes: bytes)
+    }
+
+    Function("closeSocket") { (id: String) in
+      client.closeSocket(id: id)
     }
 
     OnDestroy {

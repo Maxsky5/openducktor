@@ -4,18 +4,21 @@ import {
   TasksStateContext,
   useRequiredContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { isNonRepoWorktreePath } from "@openducktor/frontend-core/git/task/task-worktree-paths";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { loadAgentSessionListFromQuery } from "@openducktor/frontend-core/queries/agent-sessions";
+import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
+import { worktreeBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { gitProviderReadError } from "@openducktor/frontend-core/review/git-provider-health";
 import { canDetectTaskPullRequest } from "@openducktor/frontend-core/tasks/presentation/task-display";
 import { resolveTaskPullRequestActions } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { type ListRenderItem } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
+import { type NativeStackNavigationOptions, Stack, useFocusEffect, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { TaskReadError } from "@/features/workflow/close/task-close-content";
 import { useTaskOwnerResolution } from "@/features/work-owner/use-task-owner-resolution";
@@ -28,7 +31,7 @@ import { ErrorState, LoadingState } from "@/ui/states";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { useScreenEndSpace } from "@/ui/screen";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { buildDocumentRows } from "../documents/document-rows";
 import { useTaskDescriptionSource } from "../documents/use-task-document-sources";
@@ -169,7 +172,7 @@ function TaskDetailsContent({
     records,
     isLoadingHistory,
     historyError,
-  } = useTaskSessionGroups({ workspaceId, repoPath }, task.id);
+  } = useTaskSessionGroups({ workspaceId, repoPath }, task);
   const workflowSteps = useMemo(
     () => taskWorkflowSteps(task, sessionGroups),
     [sessionGroups, task],
@@ -179,14 +182,62 @@ function TaskDetailsContent({
   // so the workflow and the main action stay in view.
   const split = useCompactHeight() && !embedded;
   const sections = useCollapsedDetailsSections();
+  const canPrepareWorktree = scope.ready && !sections.collapsed.has("work");
+  const { id: taskId, updatedAt: taskVersion } = task;
+  const prepareWorktreeCheckout = useCallback(() => {
+    if (!scope.ready) return;
+    const { queryKey } = taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion });
+    const directory = queryClient.getQueryData(queryKey)?.workingDirectory;
+    if (!directory || !isNonRepoWorktreePath(repoPath, directory)) return;
+    void queryClient.prefetchQuery({
+      ...worktreeBranchQueryOptions(repoPath, directory),
+      staleTime: Infinity,
+    });
+  }, [queryClient, repoPath, scope.ready, taskId, taskVersion, workspaceId]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!canPrepareWorktree) return;
+      let cancelled = false;
+      const handle = requestIdleCallback(
+        () => {
+          void queryClient
+            .prefetchQuery(taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion }))
+            .then(() => {
+              if (!cancelled) prepareWorktreeCheckout();
+            });
+        },
+        { timeout: 1000 },
+      );
+      return () => {
+        cancelled = true;
+        cancelIdleCallback(handle);
+      };
+    }, [
+      canPrepareWorktree,
+      prepareWorktreeCheckout,
+      queryClient,
+      repoPath,
+      taskId,
+      taskVersion,
+      workspaceId,
+    ]),
+  );
   const rows = useMemo(
     () =>
       buildTaskDetailsRows({
         summaryInList: !split,
+        combineSingleParagraph: Platform.OS === "android",
         descriptionRows: buildDocumentRows([description]),
         collapsed: sections.collapsed,
       }),
     [description, sections.collapsed, split],
+  );
+  // On Android, mount Metadata after the first list layout so Work and the main content can render first.
+  const [showMetadata, setShowMetadata] = useState(Platform.OS !== "android" || embedded);
+  const showMetadataAfterLoad = useCallback(() => setShowMetadata(true), []);
+  const listRows = useMemo(
+    () => (showMetadata ? rows : rows.filter((row) => row.kind !== "metadata")),
+    [rows, showMetadata],
   );
 
   const refetchHistory = useCallback(
@@ -250,7 +301,12 @@ function TaskDetailsContent({
   const summary = useMemo(
     () => (
       <TaskSummary task={task} pullRequest={summaryPullRequest} accessory={embedded ? menu : null}>
-        <TaskWorkflowRail workspaceId={workspaceId} taskTitle={task.title} steps={workflowSteps} />
+        <TaskWorkflowRail
+          workspaceId={workspaceId}
+          taskTitle={task.title}
+          steps={workflowSteps}
+          showOptionalOutline={showMetadata}
+        />
         <TaskPrimaryAction
           taskTitle={task.title}
           action={primary}
@@ -270,6 +326,7 @@ function TaskDetailsContent({
       runAction,
       scope.blockedReason,
       scope.ready,
+      showMetadata,
       summaryPullRequest,
       task,
       workflowSteps,
@@ -288,8 +345,18 @@ function TaskDetailsContent({
       isLoadingHistory,
       historyError: historyErrorText,
       sections,
+      prepareWorktreeCheckout,
     }),
-    [historyErrorText, isLoadingHistory, sections, sessionGroups, summary, task, workspaceId],
+    [
+      historyErrorText,
+      isLoadingHistory,
+      prepareWorktreeCheckout,
+      sections,
+      sessionGroups,
+      summary,
+      task,
+      workspaceId,
+    ],
   );
   const renderItem = useCallback<ListRenderItem<DetailsRow>>(
     ({ item }) => <TaskDetailsRowView row={item} context={rowContext} />,
@@ -331,7 +398,8 @@ function TaskDetailsContent({
           ) : null}
           <View style={styles.root}>
             <FlashList
-              data={rows}
+              data={listRows}
+              onLoad={showMetadataAfterLoad}
               renderItem={renderItem}
               keyExtractor={detailsRowKey}
               getItemType={detailsRowType}

@@ -3,7 +3,6 @@ import type {
   RepositoryGitProviderContext,
   WorkspaceRef,
 } from "@openducktor/contracts";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import {
   issueImportListQueryOptions,
@@ -49,7 +48,7 @@ export function useIssueImportReads(workspace: WorkspaceRef): IssueImportReads {
   // Later reads must keep the list visible.
   const [hasShown, setHasShown] = useState(false);
   const pending = state.kind === "loading" || (canList && query.isPending);
-  const loading = useMinimumLoader(!hasShown && pending);
+  const loading = !hasShown && pending;
   if (!hasShown && canList && !loading) {
     setHasShown(true);
   }

@@ -5,10 +5,12 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createTaskCardFixture, toWireTaskCard } from "../test-support/shared-test-fixtures";
+import { builtinWorkflowCatalogFixture } from "../test-support/workflow-fixtures";
 import { documentQueryKeys } from "./documents";
 import { createTaskViewSync, type TaskViewSyncPorts } from "./task-view-sync";
 import { boardEvent, eventCursor } from "./task-view-sync.test-support";
 import { taskQueryKeys, type RepoTaskData } from "./tasks";
+import { workflowCatalogQueryOptions } from "./workflows";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 const createPorts = (overrides: Partial<TaskViewSyncPorts> = {}): TaskViewSyncPorts => ({
@@ -24,6 +26,49 @@ const createSync = (ports: TaskViewSyncPorts) => {
 };
 
 describe("TaskViewSync races", () => {
+  test("a fresh snapshot without open workspaces can finish while the workflow catalog is unavailable", async () => {
+    const connection = createTestClientConnection({
+      client: {
+        workflowCatalogGet: async () => {
+          throw new Error("The workflow catalog is unavailable.");
+        },
+      },
+    });
+    const sync = createTaskViewSync({ queryClient: connection.queryClient, ports: createPorts() });
+
+    try {
+      const snapshot = await sync.reconcileStreamSnapshot([]);
+
+      expect(snapshot.taskIdsByRepo.size).toBe(0);
+      expect(snapshot.failures.size).toBe(0);
+    } finally {
+      await connection.dispose();
+    }
+  });
+
+  test("a snapshot without open workspaces refreshes an existing workflow catalog", async () => {
+    let hostInstanceId = "first-host";
+    const connection = createTestClientConnection({
+      client: {
+        workflowCatalogGet: async () => ({ ...builtinWorkflowCatalogFixture, hostInstanceId }),
+      },
+    });
+    const { queryClient } = connection;
+    const sync = createTaskViewSync({ queryClient, ports: createPorts() });
+    const catalog = workflowCatalogQueryOptions();
+
+    try {
+      await queryClient.fetchQuery(catalog);
+      hostInstanceId = "new-host";
+
+      await sync.reconcileStreamSnapshot([]);
+
+      expect(queryClient.getQueryData(catalog.queryKey)?.hostInstanceId).toBe("new-host");
+    } finally {
+      await connection.dispose();
+    }
+  });
+
   test.each(["removed", "failed"] as const)(
     "drops pending changes after a query is %s",
     async (change) => {

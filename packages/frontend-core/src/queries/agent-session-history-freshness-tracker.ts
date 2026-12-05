@@ -1,5 +1,5 @@
 import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import type { QueryClient } from "@tanstack/react-query";
+import { notifyManager, partialMatchKey, type QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
 import type { AgentSessionIdentity } from "../types/agent-orchestrator";
@@ -111,6 +111,14 @@ const applyHistoryEvent = (
 const createSessionHistoryFreshnessTracker = (
   queryClient: QueryClient,
 ): SessionHistoryFreshnessTracker => {
+  // Live transcript events only need to look at the histories in this client's cache.
+  const cache = queryClient.getQueryCache();
+  const historyQueries = new Set(cache.findAll({ queryKey: ["agent-session-history"] }));
+  cache.subscribe(({ type, query }) => {
+    if (query.queryKey[0] !== "agent-session-history") return;
+    if (type === "added") historyQueries.add(query);
+    if (type === "removed") historyQueries.delete(query);
+  });
   const workspaceStates = new Map<string, WorkspaceHistoryState>();
   const resetListeners = new Set<(repoPath: string) => void>();
   const notifyReset = (repoPath: string): void => {
@@ -156,17 +164,22 @@ const createSessionHistoryFreshnessTracker = (
     let localRevision = 0;
     if (previous) notifyReset(repo);
     const invalidate = (identity?: AgentSessionIdentity): void => {
-      void queryClient.invalidateQueries({
-        queryKey: identity
-          ? [
-              "agent-session-history",
-              repo,
-              identity.runtimeKind,
-              normalizeWorkingDirectory(identity.workingDirectory),
-              identity.externalSessionId,
-            ]
-          : ["agent-session-history", repo],
-        refetchType: "none",
+      if (historyQueries.size === 0) return;
+      const key = identity
+        ? [
+            "agent-session-history",
+            repo,
+            identity.runtimeKind,
+            normalizeWorkingDirectory(identity.workingDirectory),
+            identity.externalSessionId,
+          ]
+        : ["agent-session-history", repo];
+      notifyManager.batch(() => {
+        for (const query of historyQueries) {
+          if (!query.state.isInvalidated && partialMatchKey(query.queryKey, key)) {
+            query.invalidate();
+          }
+        }
       });
     };
     invalidate();

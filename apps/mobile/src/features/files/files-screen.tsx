@@ -30,7 +30,7 @@ import { SearchField } from "@/ui/search-field";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { useScreenEndSpace } from "@/ui/screen";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useWideLayout } from "@/ui/use-wide-layout";
+import { useWideLayout } from "@/ui/window-metrics";
 import { FileTreeRowPlaceholder, FileTreeRowView } from "./file-tree-row";
 import { FileViewer } from "./file-viewer";
 import {
@@ -137,7 +137,7 @@ function FilesContent({ owner, directory }: { owner: WorkOwner; directory: strin
           accessibilityLabel={isFetching ? "Refreshing files" : "Refresh files"}
           onPress={refresh}
           command
-          disabled={isFetching || workingDirectory === null}
+          disabled={isFetching || workingDirectory === null || workingDirectoryPending}
         />
       ),
     };
@@ -151,7 +151,16 @@ function FilesContent({ owner, directory }: { owner: WorkOwner; directory: strin
       };
     }
     return next;
-  }, [directory, isFetching, loaded, refresh, searchOptions, searchPlaceholder, workingDirectory]);
+  }, [
+    directory,
+    isFetching,
+    loaded,
+    refresh,
+    searchOptions,
+    searchPlaceholder,
+    workingDirectory,
+    workingDirectoryPending,
+  ]);
   const renderItem = useCallback<ListRenderItem<FileTreeRow>>(
     ({ item }) => (
       <FileTreeRowView

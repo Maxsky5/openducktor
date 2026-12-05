@@ -315,14 +315,16 @@ const updateTree = (
       }
     }
     const regions = topPaths(affected);
+    const regionSet = new Set(regions);
     const files = yield* git.listFileRegions(root, regions);
     // Keep both rename paths when only the old path lies inside this root.
     const changesInRegions = <A extends GitChangedFile>(records: A[]): A[] =>
       records.filter((record) => {
         const path = workspacePath(record.path),
           original = record.originalPath ? workspacePath(record.originalPath) : null;
-        return regions.some(
-          (region) => (path && inRegion(path, region)) || (original && inRegion(original, region)),
+        return (
+          (path !== null && inRegion(path, regionSet)) ||
+          (original !== null && inRegion(original, regionSet))
         );
       });
     const tree = yield* buildWorkspaceTree(
@@ -355,7 +357,7 @@ const updateTree = (
     }
     for (const entry of files) view.inventory.set(entry);
     for (const entry of tree.entries) {
-      if (regions.some((region) => inRegion(entry.path, region))) stage(entry.path, entry);
+      if (inRegion(entry.path, regionSet)) stage(entry.path, entry);
       else parents.add(entry.path);
     }
     for (const [path, change] of changes) {

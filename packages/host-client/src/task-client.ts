@@ -146,9 +146,9 @@ export class HostTaskClient {
     return this.invokeFn("task_artifact_delete", artifactDeleteRequest.parse(input));
   }
 
-  async tasksList(scope: WorkspaceRef): Promise<TaskCard[]> {
+  async tasksList(scope: WorkspaceRef, signal?: AbortSignal): Promise<TaskCard[]> {
     const args: WorkspaceRef = { workspaceId: scope.workspaceId, repoPath: scope.repoPath };
-    return this.invokeFn("tasks_list", args);
+    return this.invokeFn("tasks_list", args, signal ? { signal } : undefined);
   }
 
   /** Read every task card, including closed tasks outside Kanban retention. */

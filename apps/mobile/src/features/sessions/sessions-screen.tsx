@@ -8,12 +8,24 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
+import type { FlashListProps } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
-import { type ReactElement, useCallback, useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { type NativeStackNavigationOptions, Stack, useFocusEffect, useRouter } from "expo-router";
+import {
+  type ComponentRef,
+  type PropsWithChildren,
+  type ReactElement,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Platform, ScrollView, type TextInput, View } from "react-native";
+import { GestureDetector, useTapGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { scheduleOnRN } from "react-native-worklets";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { useOpenNewChat, useOpenWorkspaceChat } from "@/features/new-chat/use-open-workspace-chat";
 import { useTerminalBridge } from "@/features/terminals/use-terminal-bridge";
@@ -25,13 +37,16 @@ import { routes } from "@/navigation/routes";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { rootScreenOptions, useHeaderSearchOptions } from "@/navigation/stack-theme";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { motion } from "@/theme/tokens";
 import { Button } from "@/ui/button";
 import { SegmentedControl } from "@/ui/fields";
+import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { KEEP_TOP_VISIBLE } from "@/ui/list-position";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { Screen } from "@/ui/screen";
+import { SearchField } from "@/ui/search-field";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
@@ -58,6 +73,14 @@ import {
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
 const NO_COLLAPSED: ReadonlySet<SessionNavigationGroupId> = new Set();
+
+function SessionsList(props: Omit<FlashListProps<SessionListItem>, "onLoad">): ReactElement {
+  const [loadedKey, setLoadedKey] = useState<number | null>(null);
+  // During the first draw, FlashList can reuse item positions from a different row count.
+  const key = loadedKey ?? props.data?.length ?? 0;
+  const onLoad = useCallback(() => setLoadedKey(key), [key]);
+  return <FlashList {...props} key={key} onLoad={onLoad} />;
+}
 
 function SourceIssue({
   issue,
@@ -153,6 +176,92 @@ function SessionsHeaderActions({
   );
 }
 
+function SessionsSearch({
+  query,
+  onChangeQuery,
+}: {
+  query: string;
+  onChangeQuery: (query: string) => void;
+}): ReactElement {
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  const pressed = useSharedValue(0);
+  const focusInput = useCallback(() => input.current?.focus(), []);
+  const pressDuration = motion.press;
+  const tap = useTapGesture({
+    cancelsTouchesInView: false,
+    onBegin: () => pressed.set(1),
+    onActivate: () => {
+      if (!focused) scheduleOnRN(focusInput);
+    },
+    onFinalize: () => pressed.set(withTiming(0, { duration: pressDuration })),
+  });
+  const feedback = useAnimatedStyle(() => ({ opacity: focused ? 1 : pressed.get() }));
+  useFocusEffect(
+    useCallback(() => {
+      const field = input.current;
+      return () => field?.blur();
+    }, []),
+  );
+
+  return (
+    <View style={styles.search}>
+      <GestureDetector gesture={tap}>
+        <View style={styles.searchInput}>
+          <SearchField
+            ref={input}
+            value={query}
+            onChangeText={onChangeQuery}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder="Search sessions"
+            placeholderColor="secondaryLabel"
+            accessibilityLabel="Search sessions"
+          />
+          <Animated.View pointerEvents="none" style={[styles.searchFeedback, feedback]} />
+        </View>
+      </GestureDetector>
+      {focused || query.length > 0 ? (
+        <IconButton
+          icon="x"
+          variant="filled"
+          accessibilityLabel="Close search"
+          onPress={() => {
+            input.current?.blur();
+            onChangeQuery("");
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Mount the iOS board after Sessions can show its actions. */
+function PreloadTaskBoard({ ready }: { ready: boolean }): null {
+  const router = useRouter();
+  const requested = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!ready || requested.current) return;
+      const idle = requestIdleCallback(
+        () => {
+          requested.current = true;
+          router.prefetch("/(app)/(tabs)/(tasks)");
+        },
+        { timeout: 2000 },
+      );
+      return () => cancelIdleCallback(idle);
+    }, [ready, router]),
+  );
+  return null;
+}
+
+/** Starts the shared terminal transport with the list that shows command activity. */
+function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement {
+  const { controller } = useTerminalTransport(useTerminalBridge());
+  return <SessionCommandsContext value={controller}>{children}</SessionCommandsContext>;
+}
+
 /**
  * The first screen: the session list of the desktop sidebar. Needs you, Running, and Recent hold
  * the task sessions and chats of the selected workspace or of every open workspace. A group folds
@@ -161,8 +270,6 @@ function SessionsHeaderActions({
 export function SessionsScreen(): ReactElement {
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
-  // The shared terminal transport of the host connection, for the active command marks.
-  const { controller: terminalController } = useTerminalTransport(useTerminalBridge());
   const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
   const [scope, setScope] = useState<SessionScope>("all");
   const [query, setQuery] = useState("");
@@ -277,6 +384,7 @@ export function SessionsScreen(): ReactElement {
     (): NativeStackNavigationOptions => ({
       title: "Sessions",
       ...rootScreenOptions(demo),
+      headerTransparent: false,
       headerRight: () => (
         <SessionsHeaderActions
           workspace={selectedWorkspace}
@@ -285,13 +393,16 @@ export function SessionsScreen(): ReactElement {
           onToggleGrouping={() => changeGrouping(grouped ? "none" : "task")}
         />
       ),
-      headerSearchBarOptions: {
-        ...searchOptions,
-        placeholder: "Search sessions",
-        autoCapitalize: "none",
-        onChangeText: (event) => setQuery(event.nativeEvent.text),
-        onCancelButtonPress: () => setQuery(""),
-      },
+      ...(Platform.OS === "android" && {
+        headerSearchBarOptions: {
+          ...searchOptions,
+          hideWhenScrolling: false,
+          placeholder: "Search sessions",
+          autoCapitalize: "none",
+          onChangeText: (event) => setQuery(event.nativeEvent.text),
+          onCancelButtonPress: () => setQuery(""),
+        } satisfies NativeStackNavigationOptions["headerSearchBarOptions"],
+      }),
     }),
     [changeGrouping, demo, grouped, groupingDisabled, searchOptions, selectedWorkspace],
   );
@@ -333,22 +444,26 @@ export function SessionsScreen(): ReactElement {
     workspaceCount,
     model,
   });
+  const sessionsReady =
+    connected && workspaceId !== null && (state === "list" || state === "no_sessions");
   const searching = query.trim().length > 0;
   return (
     <Screen background="sidebar" banner={false}>
+      {Platform.OS === "ios" ? <PreloadTaskBoard ready={sessionsReady} /> : null}
       <Stack.Screen options={options} />
-      <SessionCommandsContext value={terminalController}>
-        {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
-        <View style={styles.column}>
-          {state === "list" ? (
-            <FlashList
+      {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
+      <View style={styles.column}>
+        {Platform.OS === "ios" ? <SessionsSearch query={query} onChangeQuery={setQuery} /> : null}
+        {state === "list" ? (
+          <SessionCommandsProvider>
+            <SessionsList
               data={items}
               keyExtractor={keyOf}
               getItemType={typeOf}
               renderItem={renderItem}
               // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
               // list renders about one screen ahead, so a fast fling does not show empty space.
-              drawDistance={SESSION_LIST_DRAW_DISTANCE}
+              drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
               extraData={rowState}
               ListHeaderComponent={header}
               contentInsetAdjustmentBehavior="automatic"
@@ -372,18 +487,18 @@ export function SessionsScreen(): ReactElement {
                 <SessionListFooter loading={model.isLoading} showsUnlisted={scope === "all"} />
               }
             />
-          ) : (
-            <SessionsScreenStateView
-              state={state}
-              header={header}
-              workspaceId={workspaceId}
-              workspacesError={error}
-              onRetryWorkspaces={refreshWorkspaces}
-              refresh={{ pulling, pull }}
-            />
-          )}
-        </View>
-      </SessionCommandsContext>
+          </SessionCommandsProvider>
+        ) : (
+          <SessionsScreenStateView
+            state={state}
+            header={header}
+            workspaceId={workspaceId}
+            workspacesError={error}
+            onRetryWorkspaces={refreshWorkspaces}
+            refresh={{ pulling, pull }}
+          />
+        )}
+      </View>
     </Screen>
   );
 }
@@ -484,12 +599,17 @@ function SessionListFooter({
   loading: boolean;
   showsUnlisted: boolean;
 }): ReactElement {
-  const theme = useAppTheme();
+  const color = useAppTheme().desktop.sidebarMutedForeground;
   return (
     <>
       {loading ? (
         <View style={styles.footer} accessibilityRole="progressbar">
-          <LoaderSpinner size={14} color={theme.desktop.sidebarMutedForeground} />
+          {/* The Android spinner can delay the first tab press while the list loads. */}
+          {Platform.OS === "android" ? (
+            <Icon name="loader-circle" size={14} colorValue={color} />
+          ) : (
+            <LoaderSpinner size={14} color={color} />
+          )}
           <Text variant="footnote" style={styles.footerText}>
             Loading more sessions…
           </Text>
@@ -505,6 +625,25 @@ const SESSION_LIST_DRAW_DISTANCE = 1000;
 const styles = StyleSheet.create((theme) => ({
   column: { flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" },
   grow: { flexGrow: 1 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.space.xs,
+  },
+  searchInput: { flex: 1, minHeight: theme.touchTarget, justifyContent: "center" },
+  searchFeedback: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderWidth: 1,
+    borderColor: theme.colors.secondaryLabel,
+    borderRadius: theme.radius.md,
+    borderCurve: "continuous",
+  },
   scope: {
     paddingHorizontal: theme.layout.screenPadding,
     paddingTop: theme.space.sm,

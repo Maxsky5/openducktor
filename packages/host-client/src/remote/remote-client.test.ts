@@ -13,6 +13,7 @@ import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
@@ -1597,6 +1598,80 @@ test.each([
     expect(remote.readState().capabilities).toEqual(
       compact ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : [],
     );
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("reads a compact task list and rejects invalid records on the same connection", async () => {
+  const f = fixture([REMOTE_COMPACT_TASK_LIST_CAPABILITY]);
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    helloWith(REMOTE_COMPACT_TASK_LIST_CAPABILITY),
+    f.transport,
+    async () => {},
+  );
+  const workflow = {
+    workflow: { id: "ship-feature", revision: 1 },
+    workflowSteps: [],
+    availableActions: ["request_review"],
+    agentWorkflows: {},
+  };
+  const row = {
+    id: "task-1",
+    title: "First task",
+    status: "open",
+    issueType: "feature" as const,
+    artifactSummary: {},
+    createdAt: "2026-11-28T00:00:00.000Z",
+    updatedAt: "2026-11-28T00:00:00.000Z",
+  };
+  const scope = { workspaceId: "workspace-1", repoPath: "/repo" };
+  const compactRow = {
+    ...row,
+    artifactSummary: { plan: { present: true, updatedAt: null } },
+    targetBranch: null,
+    directMerge: null,
+    projection: 0,
+  };
+  f.setInvoke(() => ({ result: { projections: [workflow], tasks: [compactRow] } }));
+  try {
+    await remote.connect();
+    await expect(remote.client.tasksList(scope)).resolves.toEqual([
+      {
+        ...row,
+        ...workflow,
+        artifactSummary: { plan: { present: true } },
+        description: "",
+        priority: 2,
+        removeWorktreeOnClose: null,
+        labels: [],
+      },
+    ]);
+    for (const invalid of [{ priority: 5 }, { projection: 1 }]) {
+      f.setInvoke(() => ({
+        result: { projections: [workflow], tasks: [{ ...compactRow, ...invalid }] },
+      }));
+      await expect(remote.client.tasksList(scope)).rejects.toMatchObject({
+        failure: { code: "invalid_protocol" },
+      });
+    }
+    const review = { ...workflow, workflow: { id: "review-feature", revision: 1 } };
+    f.setInvoke(() => ({
+      result: {
+        projections: [workflow, { ...review, workflow: { ...review.workflow, added: true } }],
+        tasks: [
+          { ...compactRow, issueType: "new-task-kind" },
+          { ...compactRow, id: "task-2", projection: 1 },
+        ],
+      },
+    }));
+    const cards = await remote.client.tasksList(scope);
+    expect(cards.map(({ id, workflow }) => ({ id, workflow }))).toEqual([
+      { id: "task-2", workflow: review.workflow },
+    ]);
+    expect(remote.readState().newerHostData).toBe(true);
+    expect(remote.readState().status).toBe("connected");
   } finally {
     await remote.disconnect();
   }

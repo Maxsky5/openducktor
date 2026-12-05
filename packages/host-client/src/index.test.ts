@@ -342,6 +342,38 @@ describe("HostClient", () => {
     expect(malformed.calls).toHaveLength(1);
   });
 
+  test("normalizes entries and rejects malformed entries in a full file tree reply", async () => {
+    const rootPath = "/repo";
+    const entry = {
+      path: "file.txt",
+      kind: "file" as const,
+      size: 4,
+      mtimeMs: null,
+      gitStatus: null,
+    };
+    const snapshot = {
+      kind: "snapshot",
+      rootPath,
+      context: {
+        rootPath,
+        gitDirectory: "/repo/.git",
+        branch: "main",
+        head: "head",
+        targetBranch: null,
+        targetRevision: null,
+        indexVersion: null,
+        sparsePolicy: "",
+      },
+      cursor: { viewId: "view", revision: 1 },
+      entries: [entry],
+    } satisfies ClientResult<"filesystemRefreshTree">;
+    const input = { rootPath, mode: "full", refreshId: "refresh" } as const;
+    const valid = createClient(() => ({ ...snapshot, entries: [{ ...entry, extra: true }] }));
+    expect(await valid.client.filesystemRefreshTree(input)).toEqual(snapshot);
+    const invalid = createClient(() => ({ ...snapshot, entries: [{ ...entry, size: -1 }] }));
+    await expect(invalid.client.filesystemRefreshTree(input)).rejects.toThrow();
+  });
+
   test("writes text files through the shared host command and parses the result", async () => {
     const { client, calls } = createClient((command) => {
       if (command === "filesystem_write_text_file") {

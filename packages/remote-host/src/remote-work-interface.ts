@@ -3,6 +3,8 @@ import {
   HOST_COMMAND_NAMES,
   type HostCommandInputRecord,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_COMPACT_TASK_LIST_CAPABILITY,
+  compactTaskList,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
@@ -58,6 +60,7 @@ export type RemoteHostServices = Pick<
 type Connection = {
   clientId: string;
   token: string;
+  compactTaskLists: boolean;
   abort: AbortController;
   leases: TaskEventLeaseManager;
   activeStreams: number;
@@ -110,9 +113,10 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
   return { ...legacy.data, clientKind: "browser" };
 };
 
-/** The baseline capabilities, compact session history, host-stored HTML previews, and agent assets. */
+/** The baseline capabilities, compact task lists, compact session history, HTML previews, and agent assets. */
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_AGENT_ASSETS_CAPABILITY,
@@ -292,6 +296,9 @@ export const createRemoteWorkInterface = (
         const connection: Connection = {
           clientId: admitted.success.clientId,
           token: connectionToken,
+          compactTaskLists: hello.optionalCapabilities.includes(
+            REMOTE_COMPACT_TASK_LIST_CAPABILITY,
+          ),
           abort: new AbortController(),
           leases: createTaskEventLeaseManager({
             taskEventStream: services.taskEventStream,
@@ -320,6 +327,7 @@ export const createRemoteWorkInterface = (
     command: string,
     args: HostCommandInputRecord,
     signal: AbortSignal,
+    compactTaskLists: boolean,
   ): Promise<HostChannelReply> => {
     const refused = (code: RemoteFailure["code"], message: string, nextAction: string) => ({
       error: { kind: "refused" as const, failure: remoteFailure(code, message, nextAction) },
@@ -342,6 +350,10 @@ export const createRemoteWorkInterface = (
     }
     // Only a cancelled host read stops. Other accepted work outlives the socket and listener.
     try {
+      if (command === "tasks_list" && compactTaskLists) {
+        const cards = await Effect.runPromise(services.invoke(command, args), { signal });
+        return { result: compactTaskList(cards) };
+      }
       return { result: await Effect.runPromise(services.invoke(command, args), { signal }) };
     } catch (cause) {
       return hostCommandFailure(cause);
@@ -478,7 +490,8 @@ export const createRemoteWorkInterface = (
                   notifications: services.notificationStream,
                   leases: connection.leases,
                   maxLeases: MAX_LEASES_PER_CONNECTION,
-                  invoke,
+                  invoke: (command, args, signal) =>
+                    invoke(command, args, signal, connection.compactTaskLists),
                   maxReplyBytes: REMOTE_MAX_REPLY_BYTES,
                   refusal: () =>
                     closed || connection.abort.signal.aborted

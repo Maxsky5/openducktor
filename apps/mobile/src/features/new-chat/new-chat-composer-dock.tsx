@@ -87,7 +87,6 @@ export function NewChatComposerDock({
         editor={composer.editor}
         placeholder={composer.fieldText.placeholder}
         accessibilityHint={composer.fieldText.hint}
-        sendBlockedReason={composer.policy.sendBlockedReason}
         controls={
           <ComposerControlsBar
             compact={compact}

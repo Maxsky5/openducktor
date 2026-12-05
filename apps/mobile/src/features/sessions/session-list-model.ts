@@ -38,6 +38,10 @@ export type SessionsScreenState =
   | "no_sessions"
   | "list";
 
+export const isSessionNavigationLoading = (
+  model: Pick<SessionNavigationModel, "entryCount" | "isLoading" | "issues">,
+): boolean => model.entryCount === 0 && model.isLoading && model.issues.length === 0;
+
 /**
  * The state of the Sessions screen. The connection state explains an empty list while the host
  * is unavailable. A list that has entries or source issues shows them.
@@ -55,7 +59,7 @@ export const sessionsScreenState = ({
 }): SessionsScreenState => {
   const empty = model.entryCount === 0;
   if (hostUnavailable && (workspaceCount === 0 || empty)) return "host_unavailable";
-  if (workspacesLoading || (empty && model.isLoading && model.issues.length === 0)) {
+  if (workspacesLoading || isSessionNavigationLoading(model)) {
     return "loading";
   }
   if (workspaceCount === 0) return "no_workspace";

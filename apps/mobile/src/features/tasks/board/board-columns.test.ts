@@ -22,7 +22,6 @@ describe("buildBoardColumns", () => {
       columns: columnsOf([task("A", "in_progress")]),
       emptyColumnDisplay: "show",
       doneVisibleDays: 1,
-      filterActive: false,
     });
     expect(columns.map((column) => column.title)).toEqual([
       "Backlog",
@@ -43,7 +42,6 @@ describe("buildBoardColumns", () => {
       columns: columnsOf([]),
       emptyColumnDisplay: "show",
       doneVisibleDays: 3,
-      filterActive: false,
     });
     expect(shown.find((column) => column.id === "closed")?.emptyMessage).toBe(
       "Done tasks show here for 3 days after they close.",
@@ -52,7 +50,6 @@ describe("buildBoardColumns", () => {
       columns: columnsOf([]),
       emptyColumnDisplay: "show",
       doneVisibleDays: 0,
-      filterActive: false,
     });
     expect(hidden.find((column) => column.id === "closed")?.emptyMessage).toBe(
       "The host Kanban setting hides Done tasks. Change it in the desktop or web app.",
@@ -64,7 +61,6 @@ describe("buildBoardColumns", () => {
       columns: columnsOf([task("D", "closed")]),
       emptyColumnDisplay: "hidden",
       doneVisibleDays: 1,
-      filterActive: false,
     });
     expect(columns.map((column) => column.id)).toEqual(["closed"]);
     expect(columns[0]?.tasks.map((entry) => entry.id)).toEqual(["D"]);
@@ -77,14 +73,12 @@ describe("buildBoardColumns", () => {
         columns: columnsOf(tasks),
         emptyColumnDisplay: "hidden",
         doneVisibleDays: 1,
-        filterActive: false,
       }).map((column) => column.id),
     ).toEqual(["open"]);
     const collapsed = buildBoardColumns({
       columns: columnsOf(tasks),
       emptyColumnDisplay: "collapsed",
       doneVisibleDays: 1,
-      filterActive: false,
     });
     expect(collapsed.find((column) => column.id === "open")?.collapsed).toBe(false);
     expect(collapsed.find((column) => column.id === "closed")?.collapsed).toBe(true);
@@ -95,9 +89,22 @@ describe("buildBoardColumns", () => {
       columns: columnsOf([]),
       emptyColumnDisplay: "show",
       doneVisibleDays: 1,
-      filterActive: true,
+      matchingTasks: [],
     });
     expect(columns[0]?.emptyMessage).toBe("No task in this lane matches the search and filters.");
+  });
+
+  test("keeps the lane order of matching tasks and hides lanes with no matches", () => {
+    const first = task("A", "open");
+    const last = task("C", "open");
+    const columns = buildBoardColumns({
+      columns: columnsOf([last, task("B", "open"), first, task("D", "in_progress")]),
+      matchingTasks: [last, first],
+      emptyColumnDisplay: "hidden",
+      doneVisibleDays: 1,
+    });
+    expect(columns.map(({ id }) => id)).toEqual(["open"]);
+    expect(columns[0]?.tasks.map(({ id }) => id)).toEqual(["A", "C"]);
   });
 });
 
@@ -107,7 +114,6 @@ describe("resolveSelectedColumnId", () => {
       columns: columnsOf([task("A", "open"), task("B", "blocked")]),
       emptyColumnDisplay: "hidden",
       doneVisibleDays: 1,
-      filterActive: false,
     });
     expect(resolveSelectedColumnId(columns, "blocked")).toBe("blocked");
     expect(resolveSelectedColumnId(columns, "ai_review")).toBe("open");
@@ -136,7 +142,6 @@ test("mobile lanes use the same explicit shared board for both workflows", () =>
     columns: mapToKanbanColumns(tasks, board),
     emptyColumnDisplay: "show",
     doneVisibleDays: 1,
-    filterActive: false,
     creationStateId: "open",
   });
   expect(columns.map(({ id }) => id)).toEqual(board.states.map(({ id }) => id));

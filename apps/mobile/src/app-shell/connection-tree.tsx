@@ -69,13 +69,26 @@ const useDemoRelease = (
  * The pairing page over the host content while the host asks for a code. Its route and state reads
  * stay here, so a navigation or status change does not render the whole connection tree.
  */
-function PairingModal({ remote }: { remote: RemoteHostSession["remote"]["remote"] }): ReactElement {
+function PairingModal({
+  remote,
+}: {
+  remote: RemoteHostSession["remote"]["remote"];
+}): ReactElement | null {
+  const state = useSyncExternalStore(remote.subscribeState, remote.readState, remote.readState);
+  if (!isRemotePairingFailure(state.failure?.code)) return null;
+  return <ActivePairingModal remote={remote} />;
+}
+
+function ActivePairingModal({
+  remote,
+}: {
+  remote: RemoteHostSession["remote"]["remote"];
+}): ReactElement {
   const theme = useAppTheme();
   const pathname = usePathname();
-  const state = useSyncExternalStore(remote.subscribeState, remote.readState, remote.readState);
   const choosingHost =
     pathname === routes.addHost().pathname || pathname === routes.scanHost().pathname;
-  const pairing = !choosingHost && isRemotePairingFailure(state.failure?.code);
+  const pairing = !choosingHost;
   return (
     <Modal
       visible={pairing}

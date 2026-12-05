@@ -119,6 +119,51 @@ describe("agent session history queries", () => {
     }
   });
 
+  test("marks every cached history variant of the changed session stale", () => {
+    const client = new QueryClient();
+    const history = agentSessionHistoryQueryKeys.history(sessionRefFixture);
+    const limited = agentSessionHistoryQueryKeys.history({ ...sessionRefFixture, limit: 5 });
+    const otherDirectory = agentSessionHistoryQueryKeys.history({
+      ...sessionRefFixture,
+      workingDirectory: "/repo/other-worktree",
+    });
+    const otherRepo = agentSessionHistoryQueryKeys.history({
+      ...sessionRefFixture,
+      repoPath: "/other",
+    });
+    client.setQueryData(history, [historyMessageFixture]);
+    const observation = getSessionHistoryFreshnessTracker(client).observeWorkspace("/repo");
+    try {
+      expect(client.getQueryState(history)?.isInvalidated).toBe(true);
+      observation.recordEvent(createLiveSnapshotEnvelope({ sessions: [snapshot] }));
+      for (const key of [history, limited, otherDirectory, otherRepo]) {
+        client.setQueryData(key, [historyMessageFixture]);
+      }
+      client.removeQueries({ queryKey: limited, exact: true });
+      client.setQueryData(limited, [historyMessageFixture]);
+
+      observation.recordEvent({
+        type: "transcript_event",
+        event: {
+          type: "assistant_message",
+          sessionRef: snapshot.ref,
+          externalSessionId: snapshot.ref.externalSessionId,
+          timestamp: "2026-02-22T12:00:01.000Z",
+          messageId: "live-reply",
+          message: "Live reply",
+        },
+      });
+
+      expect(client.getQueryState(history)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(limited)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(otherDirectory)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(otherRepo)?.isInvalidated).toBe(false);
+    } finally {
+      observation.close();
+      client.clear();
+    }
+  });
+
   test.each([
     ["session_upsert", "new-parent"],
     ["session_upsert", undefined],

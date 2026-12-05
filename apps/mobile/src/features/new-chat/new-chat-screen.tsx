@@ -29,6 +29,7 @@ import { Button } from "@/ui/button";
 import { IconButton } from "@/ui/icon-button";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
+import { KeyboardInputScroll } from "@/ui/keyboard-input-scroll";
 import { Screen } from "@/ui/screen";
 import { LoadingState } from "@/ui/states";
 import { Text } from "@/ui/text";
@@ -315,6 +316,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
   const { ui, startup, optionsModel, model, composer, actions } = useNewChatDraftController(props);
   const { discard } = actions;
   const { isStarting } = startup;
+  const { sendBlockedReason } = composer.policy;
   const headerOptions = useMemo(
     (): NativeStackNavigationOptions => ({
       title: "New Session",
@@ -351,7 +353,17 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
           />
         )}
 
-        <View style={styles.bottomArea}>
+        <KeyboardInputScroll>
+          {sendBlockedReason ? (
+            <Text
+              variant="footnote"
+              tone="secondary"
+              accessibilityRole="text"
+              style={styles.sendNotice}
+            >
+              {sendBlockedReason}
+            </Text>
+          ) : null}
           {!startup.showingTranscript ? (
             <NewChatOptionChips
               workspace={workspace}
@@ -370,7 +382,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
             onOpenModelSheet={actions.openModelSheet}
             onSend={actions.send}
           />
-        </View>
+        </KeyboardInputScroll>
       </KeyboardInsetView>
 
       <DraftModelOptionsSheet
@@ -401,5 +413,5 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.layout.screenPadding,
     paddingVertical: theme.space.lg,
   },
-  bottomArea: { flexShrink: 0 },
+  sendNotice: { paddingHorizontal: theme.space.md },
 }));

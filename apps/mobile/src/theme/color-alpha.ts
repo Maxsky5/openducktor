@@ -31,3 +31,17 @@ export const multiplyAlpha = (color: string, opacity: number): string => {
   const alpha = match[2] === undefined ? 1 : Number.parseInt(match[2], 16) / 255;
   return withAlpha(match[1], alpha * opacity);
 };
+
+/**
+ * Converts a `#rrggbb` or `#rrggbbaa` color into a signed 32-bit ARGB integer for native views
+ * (`@ColorInt` on Android, `Int32` bit pattern on iOS).
+ */
+export const hexColorToArgbInt = (color: string): number => {
+  const match = HEX_WITH_ALPHA.exec(color);
+  if (!match?.[1]) {
+    throw new Error(`hexColorToArgbInt needs a #rrggbb or #rrggbbaa color, not ${color}.`);
+  }
+  const rgb = Number.parseInt(match[1].slice(1), 16);
+  const alpha = match[2] === undefined ? 0xff : Number.parseInt(match[2], 16);
+  return (alpha << 24) | rgb;
+};

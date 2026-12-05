@@ -20,7 +20,7 @@ import { routes, SINGLE_SHEET, switchedSessionParams } from "@/navigation/routes
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
-import type { IconName } from "@/ui/icon";
+import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
@@ -186,7 +186,7 @@ const useTaskSessionMenus = ({
   const router = useRouter();
   const { repoPath, identity } = target;
   const { workspaceId } = target.workspace;
-  const { groups, summaries } = useTaskSessionGroups({ workspaceId, repoPath }, taskId);
+  const { groups, summaries } = useTaskSessionGroups({ workspaceId, repoPath }, task);
   const now = useMinuteClock();
   const currentKey = agentSessionIdentityKey(identity);
   const historyItems = useMemo(
@@ -346,7 +346,7 @@ export function SessionHeader({
         ) : null}
         {menuItems.length > 0 ? (
           <ActionMenu title={menuTitle} items={menuItems} onSelect={selectMenuItem}>
-            <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />
+            <SessionActionsTrigger />
           </ActionMenu>
         ) : null}
       </View>
@@ -409,6 +409,10 @@ function HeaderMenu({
       <IconButton icon={icon} accessibilityLabel={label} onPress={() => {}} />
     </ActionMenu>
   );
+}
+
+function SessionActionsTrigger(): ReactElement {
+  return <IconButton icon="more" accessibilityLabel="Session actions" onPress={() => {}} />;
 }
 
 const styles = StyleSheet.create((theme) => ({

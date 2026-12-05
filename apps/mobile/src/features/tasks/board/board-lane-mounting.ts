@@ -25,6 +25,7 @@ export const nextLaneToMount = (
 export const useMountedLanes = (
   columns: readonly BoardColumn[],
   shownIndex: number,
+  preload: boolean,
 ): ReadonlySet<KanbanColumnId> => {
   const shownId = columns[shownIndex]?.id ?? null;
   const [mounted, setMounted] = useState<ReadonlySet<KanbanColumnId>>(
@@ -32,10 +33,12 @@ export const useMountedLanes = (
   );
   // A lane that the user selects mounts in the same render.
   if (shownId !== null && !mounted.has(shownId)) setMounted(new Set([...mounted, shownId]));
-  const next = nextLaneToMount(columns, shownIndex, mounted);
+  const next = preload ? nextLaneToMount(columns, shownIndex, mounted) : null;
   useEffect(() => {
     if (next === null) return;
-    const handle = requestIdleCallback(() => setMounted((current) => new Set([...current, next])));
+    const handle = requestIdleCallback(() => setMounted((current) => new Set([...current, next])), {
+      timeout: 1500,
+    });
     return () => cancelIdleCallback(handle);
   }, [next]);
   return mounted;

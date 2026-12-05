@@ -1,3 +1,4 @@
+import type { MarkdownChunk } from "@/rich-content/markdown/markdown-chunks";
 import type { MarkdownBlock, MarkdownDefinitions } from "@/rich-content/markdown/markdown-view";
 import type { TaskImageContext } from "@/rich-content/markdown/markdown-view";
 import type { Tone } from "@/ui/tones";
@@ -6,8 +7,7 @@ type TaskDocumentKey = string;
 /** The documents that the host stores and the view reads again on Retry. */
 export type HostDocumentKey = string;
 
-/** One document as the rows need it. `blocks` is null while its text is not loaded. */
-export type DocumentSource = {
+type DocumentSourceInfo = {
   key: TaskDocumentKey;
   title: string;
   empty: string;
@@ -16,11 +16,29 @@ export type DocumentSource = {
   exists: boolean;
   isLoading: boolean;
   error: string | null;
-  blocks: readonly MarkdownBlock[] | null;
-  definitions: MarkdownDefinitions;
   imageContext: TaskImageContext | null;
   /** A badge next to the title, such as the QA verdict. */
   badge: { label: string; tone: Tone } | null;
+};
+
+/** One document as the rows need it. `blocks` is null while its text is not loaded. */
+export type DocumentSource = DocumentSourceInfo & {
+  blocks: readonly MarkdownBlock[] | null;
+  definitions: MarkdownDefinitions;
+};
+
+export type ChunkedDocumentSource = DocumentSourceInfo & {
+  chunks: readonly MarkdownChunk[];
+  revision: string;
+};
+
+type DocumentContentRow = {
+  key: string;
+  document: TaskDocumentKey;
+  imageContext: TaskImageContext | null;
+  /** The content touches the top or bottom of the description card. */
+  first: boolean;
+  last: boolean;
 };
 
 export type DocumentRow =
@@ -41,23 +59,24 @@ export type DocumentRow =
       state: "empty" | "loading" | "error";
       message: string;
     }
-  | {
+  | (DocumentContentRow & {
       kind: "doc_block";
-      key: string;
-      document: TaskDocumentKey;
       block: MarkdownBlock;
       definitions: MarkdownDefinitions;
-      imageContext: TaskImageContext | null;
-      /** The first and last block of the document, so a surface rounds its corners there. */
-      first: boolean;
-      last: boolean;
-    };
+    })
+  | (DocumentContentRow & {
+      kind: "doc_chunk";
+      chunk: MarkdownChunk;
+      revision: string;
+    });
 
 /**
  * The list rows of task documents: a header for each document, then its top-level Markdown
- * blocks or one state row. Long documents scroll as list rows, so only visible blocks render.
+ * content or one state row. A long description that can split parses as its rows come into view.
  */
-export const buildDocumentRows = (sources: readonly DocumentSource[]): DocumentRow[] =>
+export const buildDocumentRows = (
+  sources: readonly (DocumentSource | ChunkedDocumentSource)[],
+): DocumentRow[] =>
   sources.flatMap((source): DocumentRow[] => {
     const header: DocumentRow = {
       kind: "doc_header",
@@ -77,7 +96,26 @@ export const buildDocumentRows = (sources: readonly DocumentSource[]): DocumentR
     });
     if (source.error) return [header, state("error", source.error)];
     if (!source.exists) return [header, state("empty", source.empty)];
-    if (source.blocks === null || source.isLoading) {
+    if (source.isLoading) {
+      return [header, state("loading", `Loading the ${source.title.toLowerCase()}.`)];
+    }
+    if ("chunks" in source) {
+      const lastIndex = source.chunks.length - 1;
+      return [
+        header,
+        ...source.chunks.map((chunk, index): DocumentRow => ({
+          kind: "doc_chunk",
+          key: `${source.key}:chunk:${chunk.start}`,
+          document: source.key,
+          chunk,
+          revision: source.revision,
+          imageContext: source.imageContext,
+          first: index === 0,
+          last: index === lastIndex,
+        })),
+      ];
+    }
+    if (source.blocks === null) {
       return [header, state("loading", `Loading the ${source.title.toLowerCase()}.`)];
     }
     if (source.blocks.length === 0) return [header, state("empty", source.empty)];

@@ -1,7 +1,6 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { useRefreshStaleRuntimeCatalog } from "@openducktor/frontend-core/queries/use-runtime-catalog-query";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import {
@@ -172,7 +171,6 @@ function SessionOptions({
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
   const catalog = catalogQuery.catalog;
-  const preparing = useMinimumLoader(!facts.present);
   // The catalog stays cached while the session is open, so the picker reads it again when it
   // opens and the cache is stale, as on desktop.
   const refreshStaleCatalog = useRefreshStaleRuntimeCatalog(loadRepoRuntimeCatalog);
@@ -240,7 +238,7 @@ function SessionOptions({
     : null;
 
   return (
-    <ModalLoadingContent loading={preparing} label="Loading model options…">
+    <ModalLoadingContent loading={!facts.present} label="Loading model options…">
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         {disabled ? (
           <View style={styles.notice}>

@@ -106,4 +106,4 @@ export const transcriptContentKey = ({
   rowCount: number;
   lastRowKey: string | null;
   messagesVersion: number;
-}): string => JSON.stringify([rowCount, lastRowKey, messagesVersion]);
+}): string => `${rowCount}\0${messagesVersion}\0${lastRowKey === null ? "" : `k:${lastRowKey}`}`;

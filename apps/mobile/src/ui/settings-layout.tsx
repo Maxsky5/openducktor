@@ -5,9 +5,10 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { useFontScale } from "./window-metrics";
 import { withAlpha } from "@/theme/color-alpha";
 import { Toggle } from "./fields";
 import { haptics } from "./haptics";
@@ -135,7 +136,7 @@ export function SettingsRow({
   accessibilityLabel?: string | undefined;
   accessibilityHint?: string | undefined;
 }>): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const content = (
     <>
       <View style={[styles.rowLine, styles.wrappingRow]}>

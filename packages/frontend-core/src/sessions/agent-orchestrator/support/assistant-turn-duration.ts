@@ -155,16 +155,20 @@ const readChatMessageActivityStartedAtMs = (message: AgentChatMessage): number |
 
 export const readAssistantActivityStartedAtMsFromMessages = ({
   messages,
+  startIndex = 0,
   previousAssistantCompletedAtMs,
   completedAtMs,
 }: {
   messages: readonly AgentChatMessage[];
+  startIndex?: number;
   previousAssistantCompletedAtMs: number | undefined;
   completedAtMs: number;
 }): number | undefined => {
   let activityStartedAtMs: number | undefined;
 
-  for (const message of messages) {
+  for (let index = startIndex; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!message) continue;
     const timestampMs = readChatMessageTimestampMs(message);
     if (!isFiniteTimestamp(timestampMs)) {
       continue;

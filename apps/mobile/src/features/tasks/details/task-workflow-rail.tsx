@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Fragment, memo, type ReactElement } from "react";
+import { Fragment, memo, type ReactElement, useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { routes, sessionParams } from "@/navigation/routes";
@@ -24,14 +24,28 @@ export const TaskWorkflowRail = memo(function TaskWorkflowRail({
   workspaceId,
   taskTitle,
   steps,
+  showOptionalOutline,
 }: {
   workspaceId: string;
   /** The navigation bar of the session shows the task title from the first frame. */
   taskTitle: string;
   steps: readonly TaskWorkflowStep[];
+  showOptionalOutline: boolean;
 }): ReactElement {
   const router = useRouter();
   const theme = useAppTheme();
+  const [outlineReady, setOutlineReady] = useState(showOptionalOutline || theme.scheme === "light");
+  useEffect(() => {
+    if (!showOptionalOutline || outlineReady) return;
+    // Let the first list frame draw before Android compiles the dashed outline shaders.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setOutlineReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [outlineReady, showOptionalOutline]);
+  const optionalOutline =
+    outlineReady || theme.scheme === "light" ? styles.dashed : styles.pendingOutline;
+
   return (
     <ScrollView
       horizontal
@@ -51,7 +65,7 @@ export const TaskWorkflowRail = memo(function TaskWorkflowRail({
         const pillStyle = [
           styles.pill,
           { backgroundColor: colors.surface, borderColor: colors.border },
-          step.state.tone === "optional" && styles.dashed,
+          step.state.tone === "optional" && optionalOutline,
         ];
         const pill = (
           <>
@@ -134,6 +148,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
   },
   dashed: { borderStyle: "dashed" },
+  pendingOutline: { borderColor: "transparent" },
   pillLabel: { flexShrink: 0 },
   spinner: { width: 12, height: 12, transform: [{ scale: 0.6 }] },
   connector: { width: 14, height: 30, alignItems: "center", justifyContent: "center" },

@@ -8,9 +8,9 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { type ScaledSize, useWindowDimensions, View } from "react-native";
+import { Platform, type ScaledSize, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
-import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-context";
+import type { EdgeInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { useOptionalCommandGate } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -113,7 +113,7 @@ export function ActionMenu<Id extends string = string>({
   );
 
   // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
-  // Immediate choices run at once so unmounting during the close fade cannot drop them.
+  // On Android, `useAnchoredPopover`'s `close(after)` runs the action right after starting the fade.
   const choose = (id: Id) => {
     if (runImmediately) {
       close();
@@ -135,14 +135,18 @@ export function ActionMenu<Id extends string = string>({
         accessibilityRole="menu"
         accessibilityLabel={title ?? accessibilityLabel}
       >
-        <MenuTriggerContext value={null}>
-          <MenuCard
-            title={title}
-            items={items}
-            commandsBlocked={commandsBlocked}
-            onChoose={choose}
-          />
-        </MenuTriggerContext>
+        {({ screen, insets }) => (
+          <MenuTriggerContext value={null}>
+            <MenuCard
+              title={title}
+              items={items}
+              screen={screen}
+              insets={insets}
+              commandsBlocked={commandsBlocked}
+              onChoose={choose}
+            />
+          </MenuTriggerContext>
+        )}
       </AnchoredPopover>
     </View>
   );
@@ -193,15 +197,19 @@ const menuLayout = <Id extends string>(
 function MenuCard<Id extends string>({
   title,
   items,
+  screen,
+  insets,
   commandsBlocked,
   onChoose,
 }: {
   title: string | undefined;
   items: readonly ActionMenuItem<Id>[];
+  screen: ScaledSize;
+  insets: EdgeInsets;
   commandsBlocked: boolean;
   onChoose: (id: Id) => void;
 }): ReactElement {
-  const { columns } = menuLayout(items, title, useWindowDimensions(), useSafeAreaInsets());
+  const { columns } = menuLayout(items, title, screen, insets);
   // One open menu commits at most one choice, so a second tap during the close fade is ignored.
   const chosenRef = useRef(false);
   const chooseOnce = (id: Id): void => {
@@ -217,7 +225,13 @@ function MenuCard<Id extends string>({
         </Text>
       ) : null}
       {/* A menu taller than the space beside its trigger, such as a long session history, scrolls. */}
-      <ScrollView style={styles.items} bounces={false} showsVerticalScrollIndicator>
+      <ScrollView
+        style={styles.items}
+        bounces={false}
+        keyboardShouldPersistTaps="always"
+        delaysChildPressedState={Platform.OS !== "android"}
+        showsVerticalScrollIndicator
+      >
         <View style={styles.columns}>
           {columns.map((column) => (
             <View key={column[0]?.id} style={styles.column}>

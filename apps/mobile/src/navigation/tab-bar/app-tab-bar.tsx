@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { CreateButton } from "./create-button";
 import { CreateFan } from "./create-fan";
 import { NavigationRail } from "./navigation-rail";

@@ -35,12 +35,16 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useMenuCoversToasts } from "@/feedback/feedback-host";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion } from "@/theme/tokens";
+import { AndroidPopoverSlot } from "./android-popover-layer";
+import { useAndroidPopoverWindow } from "./android-popover-window";
 import { ModalSystemBars } from "./app-system-bars";
 import { blurFocusedField } from "./keyboard-dismiss";
-import { type PopoverPlacement, placePopover } from "./popover-placement";
+import { type PopoverAnchor, type PopoverPlacement, placePopover } from "./popover-placement";
 
-/** The place of an open card on the screen, and its width. */
-type OpenPlacement = PopoverPlacement & { width: number };
+type PopoverViewport = { screen: ScaledSize; insets: EdgeInsets };
+
+/** The place and width of an open card, and the viewport used to size its contents. */
+type OpenPlacement = PopoverPlacement & { width: number; viewport: PopoverViewport };
 
 /** The size of a card for the window and its safe area at the time it opens. */
 export type PopoverCardSize = (
@@ -53,8 +57,8 @@ export type PopoverView = {
   placement: OpenPlacement | null;
   progress: SharedValue<number>;
   /**
-   * Closes the card. `after` runs at once on Android, where each modal has its own dialog window,
-   * so a chosen action opens its screen while the card fades. On iOS it runs when the card has
+   * Closes the card. `after` runs at once on Android, so a chosen action opens its screen while
+   * the card fades. On iOS it runs when the card has
    * left the screen, so it can open another modal or a native picker: iOS cannot present one
    * while the card is still presented.
    */
@@ -83,6 +87,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const afterClose = useRef<(() => void) | null>(null);
   const openTokenRef = useRef(0);
   const screen = useWindowDimensions();
+  const window = useAndroidPopoverWindow();
   // The card size and the window are read when the card opens, so `show` keeps its identity.
   const latest = useRef({ cardSize, screen });
   useEffect(
@@ -94,34 +99,52 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const measureAndOpen = useCallback(
     (token: number) => {
       if (openTokenRef.current !== token) return;
-      trigger.current?.measureInWindow((x, y, triggerWidth, height) => {
+      const anchor = trigger.current;
+      if (!anchor) return;
+      const { cardSize: sizeOf, screen } = latest.current;
+      const open = (anchor: PopoverAnchor, screen: ScaledSize) => {
         if (openTokenRef.current !== token) return;
-        const { cardSize: sizeOf, screen } = latest.current;
         const size = sizeOf(screen, insets);
         setPlacement({
-          ...placePopover({ x, y, width: triggerWidth, height }, size, screen, insets),
+          ...placePopover(anchor, size, screen, insets),
           width: size.width,
+          viewport: { screen, insets },
         });
-        progress.set(0);
-        progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
+        if (Platform.OS === "android") {
+          progress.set(1);
+        } else {
+          progress.set(0);
+          progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
+        }
+      };
+      if (Platform.OS !== "android") {
+        anchor.measureInWindow((x, y, width, height) => open({ x, y, width, height }, screen));
+        return;
+      }
+      if (!window) throw new Error("Android popovers require an AndroidPopoverLayer.");
+      window.boundsRef.current?.measureInWindow((left, top, windowWidth, windowHeight) => {
+        if (openTokenRef.current !== token) return;
+        anchor.measureInWindow((x, y, width, height) => {
+          open(
+            { x: x - left, y: y - top, width, height },
+            { ...screen, width: windowWidth, height: windowHeight },
+          );
+        });
       });
     },
-    [insets, progress],
+    [insets, progress, window],
   );
   const show = useCallback(() => {
     const token = openTokenRef.current + 1;
     openTokenRef.current = token;
     if (KeyboardController.isVisible()) {
-      // Wait for the keyboard to finish hiding and one frame for `KeyboardInsetView` to settle so
-      // the popover measures and anchors to the trigger's resting position.
+      // Let the trigger reach its resting position before measuring it.
       void KeyboardController.dismiss().then(() => {
         if (openTokenRef.current !== token) return;
         requestAnimationFrame(() => measureAndOpen(token));
       });
       return;
     }
-    // Blur any focused text field before opening the modal window so Android does not reopen the
-    // keyboard over the screen when the menu closes.
     blurFocusedField();
     measureAndOpen(token);
   }, [measureAndOpen]);
@@ -134,18 +157,22 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const close = useCallback(
     (after?: () => void) => {
       openTokenRef.current += 1;
-      if (after && Platform.OS === "ios") {
+      const deferUntilDismiss = after !== undefined && Platform.OS === "ios";
+      if (deferUntilDismiss) {
         // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
         // during the fade keeps the chosen action.
         afterClose.current = after;
-      } else {
-        after?.();
       }
       progress.set(
-        withTiming(0, { duration: 110, easing: motion.easeOutCurve }, (finished) => {
-          if (finished) scheduleOnRN(hide);
-        }),
+        withTiming(
+          0,
+          { duration: Platform.OS === "android" ? 65 : 110, easing: motion.easeOutCurve },
+          (finished) => {
+            if (finished) scheduleOnRN(hide);
+          },
+        ),
       );
+      if (!deferUntilDismiss) after?.();
     },
     [hide, progress],
   );
@@ -178,8 +205,19 @@ export function AnchoredPopover({
   popover,
   children,
   ...card
-}: CardProps & { popover: PopoverView }): ReactElement {
+}: Omit<CardProps, "children"> & {
+  popover: PopoverView;
+  children: (viewport: PopoverViewport) => ReactElement;
+}): ReactElement | null {
   const { placement, close } = popover;
+  const content = placement ? (
+    <PopoverCard {...card} popover={popover} placement={placement}>
+      {children(placement.viewport)}
+    </PopoverCard>
+  ) : null;
+  if (Platform.OS === "android") {
+    return content ? <AndroidPopoverSlot close={close} card={content} /> : null;
+  }
   return (
     <Modal
       visible={placement !== null}
@@ -191,12 +229,7 @@ export function AnchoredPopover({
       onRequestClose={() => close()}
       onDismiss={popover.dismissed}
     >
-      {/* Only an open card mounts its animated styles, so a closed menu in a list row costs none. */}
-      {placement ? (
-        <PopoverCard {...card} popover={popover} placement={placement}>
-          {children}
-        </PopoverCard>
-      ) : null}
+      {content}
     </Modal>
   );
 }
@@ -212,18 +245,19 @@ function PopoverCard({
   useMenuCoversToasts(true);
   const { progress, close } = popover;
   const reducedMotion = useReducedMotion();
+  const scales = Platform.OS !== "android" && !reducedMotion;
   const cardStyle = useAnimatedStyle(() => {
     const value = progress.get();
-    return {
-      opacity: value,
-      transform: [{ scale: reducedMotion ? 1 : interpolate(value, [0, 1], [0.94, 1]) }],
-    };
+    return scales
+      ? { opacity: value, transform: [{ scale: interpolate(value, [0, 1], [0.94, 1]) }] }
+      : { opacity: value };
   });
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const nativeModal = Platform.OS !== "android";
+  const Root = nativeModal ? GestureHandlerRootView : View;
   return (
-    // A modal is its own native window, so its touches need their own gesture root.
-    <GestureHandlerRootView style={styles.root}>
-      <ModalSystemBars icons={theme.scheme === "dark" ? "light" : "dark"} />
+    <Root style={styles.root}>
+      {nativeModal ? <ModalSystemBars icons={theme.scheme === "dark" ? "light" : "dark"} /> : null}
       <Pressable
         style={styles.backdrop}
         onPress={() => close()}
@@ -255,7 +289,7 @@ function PopoverCard({
           {children}
         </Animated.View>
       </View>
-    </GestureHandlerRootView>
+    </Root>
   );
 }
 

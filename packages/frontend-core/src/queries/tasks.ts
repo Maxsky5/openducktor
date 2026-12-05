@@ -31,7 +31,11 @@ export const repoTaskDataQueryOptions = (scope: WorkspaceRef) =>
   queryOptions<RepoTaskData, Error, RepoTaskData, QueryKey>({
     queryKey: taskQueryKeys.repoData(scope),
     queryFn: async ({ client, signal }): Promise<RepoTaskData> => {
-      const tasks = await resolveTaskCards(client, scope, connectionHost(client).tasksList(scope));
+      const tasks = await resolveTaskCards(
+        client,
+        scope,
+        connectionHost(client).tasksList(scope, signal),
+      );
       signal.throwIfAborted();
       return { tasks };
     },

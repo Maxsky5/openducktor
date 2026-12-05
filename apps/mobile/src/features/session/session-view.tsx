@@ -6,14 +6,15 @@ import {
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { useRouter } from "expo-router";
 import { type ComponentRef, memo, type ReactElement, useCallback, useRef, useState } from "react";
-import { ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { type ScrollView, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { SessionComposer } from "@/features/composer/session-composer";
 import { InlineStartupLease } from "@/features/session-startup/inline-startup-lease";
 import { routes, sessionParams } from "@/navigation/routes";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
+import { KeyboardInputScroll } from "@/ui/keyboard-input-scroll";
 import { Screen } from "@/ui/screen";
-import { useCompactHeight, useWideLayout } from "@/ui/use-wide-layout";
+import { useCompactHeight, useWideLayout } from "@/ui/window-metrics";
 import { SessionHeader } from "./header/session-header";
 import { SessionResumeNotice } from "./header/session-resume-notice";
 import { SessionSidePanel } from "./panels/session-side-panel";
@@ -172,47 +173,10 @@ function SessionInputArea({
 }): ReactElement {
   const { height } = useWindowDimensions();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const focusedField = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
-  const viewportHeight = useRef(0);
-  const scrollY = useRef(0);
-  const revealFocusedField = useCallback(() => {
-    const field = focusedField.current;
-    const scroll = scrollRef.current;
-    const content = scroll?.getInnerViewRef();
-    if (!field || !scroll || !content || viewportHeight.current === 0) return;
-    field.measureLayout(content, (_x, y, _width, fieldHeight) => {
-      if (field !== focusedField.current) return;
-      const bottom = y + fieldHeight;
-      // A fitting field stays fully visible. A taller field keeps the visible part in place.
-      const start = Math.min(y, bottom - viewportHeight.current);
-      const end = Math.max(y, bottom - viewportHeight.current);
-      const nextY = Math.max(0, Math.min(Math.max(scrollY.current, start), end));
-      if (nextY !== scrollY.current) {
-        scroll.scrollTo({ y: nextY, animated: false });
-      }
-    });
-  }, []);
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={[styles.inputArea, { maxHeight: Math.round(height * MAX_INPUT_AREA_HEIGHT_SHARE) }]}
-      keyboardShouldPersistTaps="handled"
-      onLayout={(event) => {
-        viewportHeight.current = event.nativeEvent.layout.height;
-        revealFocusedField();
-      }}
-      onFocus={() => {
-        focusedField.current = TextInput.State.currentlyFocusedInput();
-        revealFocusedField();
-      }}
-      onBlur={() => {
-        focusedField.current = null;
-      }}
-      onContentSizeChange={revealFocusedField}
-      onScroll={(event) => {
-        scrollY.current = event.nativeEvent.contentOffset.y;
-      }}
-      scrollEventThrottle={16}
+    <KeyboardInputScroll
+      scrollRef={scrollRef}
+      style={{ maxHeight: Math.round(height * MAX_INPUT_AREA_HEIGHT_SHARE) }}
     >
       <SessionResumeNotice />
       <SessionPendingInput focus={focusPendingInput} scrollRef={scrollRef} />
@@ -220,7 +184,7 @@ function SessionInputArea({
       <SessionRuntimeStatus />
       {side ? null : <SessionTodosPanel variant="inline" />}
       <SessionComposer onSent={onSent} availableHeight={availableHeight} />
-    </ScrollView>
+    </KeyboardInputScroll>
   );
 }
 
@@ -229,5 +193,4 @@ const styles = StyleSheet.create({
   main: { flex: 1, minWidth: 0 },
   column: { flex: 1 },
   transcript: { flex: 1 },
-  inputArea: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
 });

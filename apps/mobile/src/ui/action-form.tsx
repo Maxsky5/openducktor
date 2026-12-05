@@ -7,7 +7,7 @@ import {
   useContext,
   useState,
 } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import {
   KeyboardAwareScrollView,
   type KeyboardAwareScrollViewRef,
@@ -22,7 +22,7 @@ import { ButtonDensityContext } from "./button-density";
 import { Text } from "./text";
 import { KEYBOARD_DISMISS_ON_DRAG } from "./keyboard-dismiss";
 import { useAnnounce } from "./use-announce";
-import { useCompactHeight } from "./use-wide-layout";
+import { useCompactHeight, useFontScale } from "./window-metrics";
 import { ModalLoadingContext } from "./modal-loading-context";
 
 type FormFooterProps = {
@@ -35,7 +35,7 @@ type FormFooterProps = {
 };
 
 /** Larger text puts the actions in the form scroll, so a tall footer leaves room for the fields. */
-export const useScrollableFormFooter = (): boolean => useWindowDimensions().fontScale > 1.3;
+export const useScrollableFormFooter = (): boolean => useFontScale() > 1.3;
 
 /**
  * The footer of a workflow form, as the desktop dialog footer: a top rule, the reason why the

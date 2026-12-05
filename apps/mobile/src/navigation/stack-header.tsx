@@ -22,6 +22,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { IconButton } from "@/ui/icon-button";
 import { closeScreen } from "./close-screen";
+import { useSwipeBackRequest } from "./swipe-back-detector";
 
 type SearchTextEvent = Parameters<NonNullable<SearchBarProps["onChangeText"]>>[0];
 
@@ -115,6 +116,7 @@ function StackHeader({ back, options, route, navigation }: NativeStackHeaderProp
   const { top } = useSafeAreaInsets();
   const search = options.headerSearchBarOptions;
   const headerSearch = useHeaderSearch(search, navigation);
+  const requestSwipeBack = useSwipeBackRequest();
   const background =
     NativeStyleSheet.flatten(options.headerStyle)?.backgroundColor ?? theme.colors.background;
   return (
@@ -126,7 +128,9 @@ function StackHeader({ back, options, route, navigation }: NativeStackHeaderProp
           canGoBack={back !== undefined}
           options={options}
           routeName={route.name}
-          onBack={() => closeScreen(navigation)}
+          onBack={() => {
+            if (!requestSwipeBack?.()) closeScreen(navigation);
+          }}
           onSearch={search ? headerSearch.start : null}
         />
       )}

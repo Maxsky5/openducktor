@@ -121,4 +121,20 @@ describe("validateWorkspaceSessionDraft", () => {
     expect(validation.sendBlockedReason).toBe("Loading models...");
     expect(validation.canSubmit).toBe(false);
   });
+
+  test("waits for the catalog before asking the user to choose a runtime and model", () => {
+    const input = {
+      ...baseInput(),
+      effectiveSelection: null,
+      selectedModelAvailable: false,
+      isModelCatalogLoading: true,
+    };
+    const pending = validateWorkspaceSessionDraft(input);
+    expect(pending.fieldErrors.runtime).toBeNull();
+    expect(pending.sendBlockedReason).toBe("Loading models...");
+    expect(pending.canSubmit).toBe(false);
+
+    const loaded = validateWorkspaceSessionDraft({ ...input, isModelCatalogLoading: false });
+    expect(loaded.sendBlockedReason).toBe("Select a runtime and model before sending.");
+  });
 });

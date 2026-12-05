@@ -1,9 +1,10 @@
 import { Image } from "expo-image";
 import type { RootContent } from "mdast";
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type LayoutChangeEvent, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { type LayoutChangeEvent, View, type ViewStyle } from "react-native";
 import Animated, { type CSSStyle } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { useFontScale } from "@/ui/window-metrics";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion } from "@/theme/tokens";
 import { Button } from "@/ui/button";
@@ -63,7 +64,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
   onLinkPress,
 }: IsolatedBlockViewProps): ReactElement {
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const [width, setWidth] = useState(lastWidth);
   const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null);
   const [failure, setFailure] = useState<{ source: string; message: string } | null>(null);

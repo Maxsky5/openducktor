@@ -16,9 +16,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Linking, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Linking, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { StyleSheet } from "react-native-unistyles";
+import { useFontScale } from "@/ui/window-metrics";
 import { useCommandGate, useIsDemo } from "@/host-session/active-session-context";
 import { useDemoNotice } from "@/features/demo/use-demo-notice";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
@@ -83,7 +84,7 @@ export const TerminalView = memo(function TerminalView({
   onForgotten,
 }: TerminalViewProps): ReactElement {
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const gate = useCommandGate();
   const { feedback } = useClientConnection();
   const confirm = useConfirm();

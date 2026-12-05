@@ -21,6 +21,7 @@ export type TaskDetailsRowContext = {
   isLoadingHistory: boolean;
   historyError: string | null;
   sections: CollapsedDetailsSections;
+  prepareWorktreeCheckout: () => void;
 };
 
 /** One row of the task details list: the summary, the notices, a card, or a description row. */
@@ -62,6 +63,16 @@ export function TaskDetailsRowView({
           task={task}
           collapsed={collapsed.has("work")}
           onToggle={toggles.work}
+          prepareWorktreeCheckout={context.prepareWorktreeCheckout}
+        />
+      );
+    case "description_card":
+      return (
+        <DocumentRowView
+          row={row.header}
+          paragraph={row.paragraph}
+          collapsed={collapsed.has("description")}
+          onToggle={toggles.description}
         />
       );
     case "metadata":

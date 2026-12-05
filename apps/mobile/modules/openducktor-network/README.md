@@ -1,6 +1,6 @@
 # OpenDucktor network
 
-This local Expo module sends streaming HTTP requests for the mobile `RemoteTransport`.
+This local Expo module sends streaming HTTP requests for the mobile `RemoteTransport`. It also opens host WebSockets through Foundation on iOS and OkHttp on Android.
 `src/platform/native-remote-transport.ts` uses it.
 Expo autolinking finds the module in `apps/mobile/modules`.
 
@@ -11,6 +11,8 @@ Expo autolinking finds the module in `apps/mobile/modules`.
 - `start(requestId, method, url, headers, body)` sends the request. It resolves with `{ status, headers }` when the response head arrives.
 - `read(requestId)` resolves the next body chunk as a `Uint8Array`. It resolves `null` at the end of the body.
 - `cancel(requestId)` releases the native request. Pending `start` and `read` calls reject with `ERR_ODT_CANCELED`.
+
+`openSocket(id, url, protocols, headers)` starts a WebSocket. The `socketEvent` listener receives the selected protocol, binary frames, and the close result. `sendSocket(id, bytes)` queues a binary frame. `closeSocket(id)` closes the socket and releases it.
 
 The caller supplies a unique request ID for each request.
 A `read` call for an unknown request ID rejects with `ERR_ODT_CANCELED`.

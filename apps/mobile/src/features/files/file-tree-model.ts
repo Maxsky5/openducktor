@@ -5,8 +5,7 @@ type FileTreeKind = "directory" | "file";
 type FileTreeNode = {
   path: string;
   name: string;
-  /** The lowercase name and path, made once for each read, for sorting and search. */
-  lowerName: string;
+  /** The lowercase path for sorting and search. */
   lowerPath: string;
   kind: FileTreeKind;
   gitStatus: WorkspaceFileGitStatus | null;
@@ -70,31 +69,24 @@ const compareText = (left: string, right: string): number => {
   return left > right ? 1 : 0;
 };
 
-const compareNodes = (left: FileTreeNode, right: FileTreeNode): number => {
+const compareByKindAndPath = (left: FileTreeNode, right: FileTreeNode): number => {
   if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
-  return compareText(left.lowerName, right.lowerName) || compareText(left.name, right.name);
+  return compareText(left.lowerPath, right.lowerPath) || compareText(left.path, right.path);
 };
-
-const comparePaths = (left: FileTreeNode, right: FileTreeNode): number =>
-  compareText(left.lowerPath, right.lowerPath) || compareText(left.path, right.path);
 
 const toNode = (
   path: string,
   kind: FileTreeKind,
   gitStatus: WorkspaceFileGitStatus | null,
   size: number | null,
-): FileTreeNode => {
-  const name = nameOf(path);
-  return {
-    path,
-    name,
-    lowerName: name.toLowerCase(),
-    lowerPath: path.toLowerCase(),
-    kind,
-    gitStatus,
-    size,
-  };
-};
+): FileTreeNode => ({
+  path,
+  name: nameOf(path),
+  lowerPath: path.toLowerCase(),
+  kind,
+  gitStatus,
+  size,
+});
 
 /**
  * Builds the tree of a file tree read. A directory that the read omits, but that holds an entry,
@@ -119,15 +111,17 @@ export const buildFileTreeIndex = (entries: readonly WorkspaceFileTreeEntry[]): 
     );
     addDirectory(parentDirectory(path));
   }
-  const grouped = new Map<string, FileTreeNode[]>();
+  const children = new Map<string, string[]>();
   const changedDirectories = new Set<string>();
   const files: FileTreeNode[] = [];
-  for (const node of nodes.values()) {
+  // Siblings have the same parent path, so their path order is also their name order.
+  const ordered = [...nodes.values()].sort(compareByKindAndPath);
+  for (const node of ordered) {
     if (node.kind === "file") files.push(node);
     const parent = parentDirectory(node.path);
-    const siblings = grouped.get(parent);
-    if (siblings) siblings.push(node);
-    else grouped.set(parent, [node]);
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(node.path);
+    else children.set(parent, [node.path]);
     if (node.kind === "file" && node.gitStatus !== null && node.gitStatus !== "ignored") {
       let path = parent;
       while (path !== "" && !changedDirectories.has(path)) {
@@ -136,14 +130,6 @@ export const buildFileTreeIndex = (entries: readonly WorkspaceFileTreeEntry[]): 
       }
     }
   }
-  const children = new Map<string, string[]>();
-  for (const [parent, siblings] of grouped) {
-    children.set(
-      parent,
-      siblings.toSorted(compareNodes).map((node) => node.path),
-    );
-  }
-  files.sort(comparePaths);
   return { nodes, children, changedDirectories, files, fileCount };
 };
 

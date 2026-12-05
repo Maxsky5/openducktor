@@ -5,6 +5,7 @@ import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/trans
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import type { MessagePartItem } from "./transcript-message-parts";
 import {
+  createTranscriptListBuilder,
   type MessagePartsOf,
   topRowIndex,
   type TranscriptListItems,
@@ -213,5 +214,35 @@ describe("tool runs", () => {
     const changed = [...runRows];
     changed[2] = shellRow("s2");
     expect(transcriptListItems(first, changed, whole, classify).items[2]).not.toBe(before[2]);
+  });
+
+  test("patches a streaming non-tool tail row without rebuilding index arrays", () => {
+    const initial: AgentChatTranscriptRow[] = [
+      rows[0]!,
+      shellRow("s1"),
+      { kind: "message", key: "tail", message: buildMessage("assistant", "Hello", { id: "tail" }) },
+    ];
+    const updated: AgentChatTranscriptRow[] = [
+      initial[0]!,
+      initial[1]!,
+      {
+        kind: "message",
+        key: "tail",
+        message: buildMessage("assistant", "Hello world", { id: "tail" }),
+      },
+    ];
+    for (const kind of [latest, first] as const) {
+      const buildList = createTranscriptListBuilder();
+      const before = buildList(kind, initial, whole, classify);
+      const after = buildList(kind, updated, whole, classify);
+      expect(after.rowOfItem).toBe(before.rowOfItem);
+      expect(after.topItemOfRow).toBe(before.topItemOfRow);
+      expect(after.items[kind === latest ? 1 : after.items.length - 2]).toBe(updated[2]);
+    }
+    const separateBuilder = createTranscriptListBuilder();
+    const firstBuild = separateBuilder(latest, updated, whole, classify);
+    const secondBuild = createTranscriptListBuilder()(latest, updated, whole, classify);
+    expect(secondBuild.rowOfItem).not.toBe(firstBuild.rowOfItem);
+    expect(secondBuild.items[1]).toBe(updated[2]);
   });
 });

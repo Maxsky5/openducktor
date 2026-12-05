@@ -1,5 +1,4 @@
 import { Stack, useNavigation } from "expo-router";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { type PropsWithChildren, type ReactElement, useMemo } from "react";
 import { Platform, ScrollView, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,7 +35,6 @@ export function SheetFrame({
   loading?: boolean | undefined;
 }>): ReactElement {
   const navigation = useNavigation();
-  const isLoading = useMinimumLoader(loading);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   // A new options object renders the whole navigator again, so it changes only with `closable`.
@@ -81,7 +79,7 @@ export function SheetFrame({
             onPress={() => closeScreen(navigation)}
           />
         </View>
-        <ModalLoadingContent loading={isLoading} style={styles.content}>
+        <ModalLoadingContent loading={loading} style={styles.content}>
           {children}
         </ModalLoadingContent>
       </SheetContentView>

@@ -23,9 +23,10 @@ private final class NetworkRequest {
 
 /// Owns one URL session and the state of each request.
 /// The serial `queue` guards all state. The session delegate also runs on it, so the class is `@unchecked Sendable`.
-final class NetworkClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class NetworkClient: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate, @unchecked Sendable {
   let queue = DispatchQueue(label: "com.openducktor.network")
   private lazy var session = makeSession()
+  private lazy var sockets = NetworkSockets(session: session, queue: queue)
   private var requests: [String: NetworkRequest] = [:]
   private var requestIds: [Int: String] = [:]
   private var invalidated = false
@@ -100,9 +101,28 @@ final class NetworkClient: NSObject, URLSessionDataDelegate, @unchecked Sendable
       }
       requests.removeAll()
       requestIds.removeAll()
+      sockets.invalidate()
       // Invalidation cancels every task and releases the session's strong reference to this delegate.
       session.invalidateAndCancel()
     }
+  }
+
+  func openSocket(id: String, url: String, protocols: [String], headers: [String: String], emit: @escaping NetworkSockets.Emit) {
+    queue.async { [self] in
+      if invalidated {
+        emit(["id": id, "kind": "closed", "failed": true])
+        return
+      }
+      sockets.open(id: id, url: url, protocols: protocols, headers: headers, emit: emit)
+    }
+  }
+
+  func sendSocket(id: String, bytes: Data) {
+    queue.async { [self] in sockets.send(id: id, bytes: bytes) }
+  }
+
+  func closeSocket(id: String) {
+    queue.async { [self] in sockets.close(id: id) }
   }
 
   // MARK: - URLSessionDataDelegate. Each callback runs on `queue`.
@@ -163,6 +183,10 @@ final class NetworkClient: NSObject, URLSessionDataDelegate, @unchecked Sendable
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if let socket = task as? URLSessionWebSocketTask {
+      sockets.complete(task: socket, failed: error != nil)
+      return
+    }
     guard let requestId = requestIds[task.taskIdentifier], let request = requests[requestId] else {
       return
     }
@@ -183,6 +207,14 @@ final class NetworkClient: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
     request.finished = true
     request.failure = failure
+  }
+
+  func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocolName: String?) {
+    sockets.opened(task: webSocketTask, protocolName: protocolName)
+  }
+
+  func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+    sockets.complete(task: webSocketTask, failed: false)
   }
 
   // MARK: - Private

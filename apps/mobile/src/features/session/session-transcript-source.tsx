@@ -74,10 +74,11 @@ export function LiveSessionTranscript({
   const { open: gateOpen } = useCommandGate();
   const { identity, repoPath, sessionKey, owner, sessionScope } = target;
   const { runtimeReadiness } = interaction;
-  // A live change renders at transition priority, so a tap or a keystroke never waits for it, and
-  // a burst of streamed events renders once. The whole transcript pipeline reads this value, so an
-  // urgent render of this view reuses its memoized work.
-  const session = useDeferredValue(useAgentSession(identity));
+  // Defer both the initial transcript mount (so the screen push starts before FlashList and
+  // Markdown parse the visible rows) and live streaming updates (so taps and keystrokes stay fast).
+  const liveSession = useAgentSession(identity);
+  const session = useDeferredValue(liveSession, null);
+  const deferringInitialSession = liveSession !== null && session === null;
   const readModel = useAgentSessionReadModelStateContext();
   const { loadAgentSessionHistory } = useAgentOperationsContext();
   const fault = readModel.getSessionFault(identity);
@@ -125,7 +126,7 @@ export function LiveSessionTranscript({
     scopeKey: repoPath,
     transcriptState,
     identity,
-    hasLoadedSession: session !== null,
+    hasLoadedSession: liveSession !== null,
     observationFailed: readModel.sessionReadModelLoadState.kind === "failed" || fault !== null,
     observationPending: readModel.sessionReadModelLoadState.kind === "loading",
     loadHistory: loadAgentSessionHistory,
@@ -166,9 +167,9 @@ export function LiveSessionTranscript({
   return (
     <SessionTranscript
       transcriptSession={transcript.session}
-      notice={notice}
+      notice={deferringInitialSession ? null : notice}
       startupAttemptId={startupAttemptId}
-      isLoading={isAgentSessionTranscriptLoading(transcriptState)}
+      isLoading={deferringInitialSession || isAgentSessionTranscriptLoading(transcriptState)}
       runtimePresentation={runtimePresentation}
       subagentPendingCountBySessionKey={pendingCountsShown}
       onOpenSubagent={onOpenSubagent}

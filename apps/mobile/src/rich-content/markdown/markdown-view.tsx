@@ -14,7 +14,7 @@
  * Native views draw blocks without math or Mermaid. Math and Mermaid blocks render in the
  * isolated page view, which mounts only while `visibility` reports the row in view.
  */
-import { memo, type ReactElement, useEffect, useMemo, useRef } from "react";
+import { memo, type ReactElement, useId, useMemo } from "react";
 import { View, type ViewStyle } from "react-native";
 import type { TaskImageContext } from "../images/image-source";
 import { type FileLinkHandler, useLinkOpener } from "../links/use-link-opener";
@@ -41,24 +41,16 @@ export type { FileLinkHandler } from "../links/use-link-opener";
 export type { TaskImageContext } from "../images/image-source";
 
 /**
- * The top-level blocks of `markdown`, parsed outside render and cached by `revision`. Pass the
- * message ID, or the message ID with its text revision. While text streams, only the end of the
- * text parses again.
+ * The top-level blocks of `markdown`. The revision or view ID keys the parse cache. While text
+ * streams, only the end of the text parses again.
  */
 export const useMarkdownBlocks = (
   markdown: string,
   revision?: string | number,
 ): MarkdownDocument => {
-  const previous = useRef<MarkdownDocument | null>(null);
-  const document = useMemo(
-    // oxlint-disable-next-line react-compiler/refs -- streaming text parses only its end from the previous document; the hook memoizes by hand
-    () => readMarkdownDocument(markdown, revision, previous.current),
-    [markdown, revision],
-  );
-  useEffect(() => {
-    previous.current = document;
-  }, [document]);
-  return document;
+  const viewId = useId();
+  const source = revision ?? viewId;
+  return useMemo(() => readMarkdownDocument(markdown, source), [markdown, source]);
 };
 
 /** The look of a Markdown text. Every prop is optional and has the desktop document default. */
@@ -93,6 +85,7 @@ export type MarkdownBlockViewProps = MarkdownAppearanceProps & {
   /** Staged task images that are not saved on the host yet: asset ID to device file URI. */
   stagedImages?: ReadonlyMap<string, string> | null | undefined;
   selectable?: boolean | undefined;
+  streaming?: boolean | undefined;
   /**
    * The visibility of the list row. Images and isolated pages wait while the row is out of view.
    * Only they read it, so the text does not render again when the row scrolls in or out.
@@ -118,6 +111,7 @@ export const MarkdownBlockView = memo(
     imageContext = null,
     stagedImages = null,
     selectable = false,
+    streaming = false,
     visibility = null,
     ...appearanceProps
   }: MarkdownBlockViewProps): ReactElement {
@@ -131,9 +125,19 @@ export const MarkdownBlockView = memo(
         imageContext,
         stagedImages,
         selectable,
+        streaming,
         visibility,
       }),
-      [appearance, definitions, imageContext, openLink, selectable, stagedImages, visibility],
+      [
+        appearance,
+        definitions,
+        imageContext,
+        openLink,
+        selectable,
+        stagedImages,
+        streaming,
+        visibility,
+      ],
     );
     return (
       <MarkdownContext value={context}>
@@ -157,6 +161,7 @@ export const MarkdownBlockView = memo(
     previous.definitions === next.definitions &&
     previous.onFileLinkPress === next.onFileLinkPress &&
     previous.selectable === next.selectable &&
+    previous.streaming === next.streaming &&
     previous.visibility === next.visibility &&
     previous.stagedImages === next.stagedImages &&
     previous.variant === next.variant &&
@@ -172,6 +177,7 @@ export type MarkdownBlocksProps = MarkdownAppearanceProps & {
   imageContext?: TaskImageContext | null | undefined;
   stagedImages?: ReadonlyMap<string, string> | null | undefined;
   selectable?: boolean | undefined;
+  streaming?: boolean | undefined;
   visibility?: MarkdownVisibility | null | undefined;
 };
 
@@ -193,6 +199,7 @@ const gapStyleOf = (gap: number): ViewStyle => {
 export const MarkdownBlocks = memo(function MarkdownBlocks({
   document,
   variant = DEFAULT_MARKDOWN_APPEARANCE.variant,
+  streaming = false,
   ...props
 }: MarkdownBlocksProps): ReactElement {
   return (
@@ -206,6 +213,7 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
             block={block}
             definitions={document.definitions}
             variant={variant}
+            streaming={streaming && block.streaming}
             {...props}
           />
         </View>
