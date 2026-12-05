@@ -10,10 +10,16 @@
   --foreground: oklch(0.129 0.042 264.695); /* ~slate-900 #0f172a */
 
   --card: oklch(1 0 0); /* white */
+  /* A raised item, such as a board card, a chat bubble, or a grouped list on mobile. `--card` is the
+     surface of a container. */
+  --raised: var(--card);
   --card-foreground: oklch(0.129 0.042 264.695);
 
   --workspace-rail: var(--background); /* rail sits on the page surface */
   --workspace-rail-tile: var(--card); /* tile stays lighter than the rail */
+  /* The tile of the current workspace, when the workspace has no color. */
+  --workspace-rail-tile-active: var(--sidebar-accent);
+  --workspace-rail-tile-active-foreground: var(--sidebar-accent-foreground);
 
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.129 0.042 264.695);
@@ -21,6 +27,8 @@
   /* primary = brand indigo */
   --primary: oklch(0.5 0.31 277.49); /* #5100FF */
   --primary-foreground: oklch(1 0 0); /* white */
+  /* A disabled primary button. */
+  --primary-disabled: var(--primary);
   /* Brand text and marks on a page surface, such as a selected option. */
   --primary-emphasis: oklch(0.5 0.31 277.49); /* #5100FF */
   --status-running: oklch(0.685 0.169 237.323); /* ~sky-500 */
@@ -33,6 +41,15 @@
   --selected-control: oklch(0.55 0.158 241.966); /* vivid selected blue */
   --selected-control-foreground: oklch(1 0 0); /* white */
   --segmented-selected: oklch(1 0 0); /* white */
+  --segmented-selected-foreground: var(--foreground);
+  --segmented-track: var(--muted);
+  --segmented-selected-border: var(--border);
+  --segmented-selected-ring: var(--input);
+  --segmented-hover: color-mix(in oklab, var(--segmented-selected) 50%, transparent);
+  /* The edge of an unchecked checkbox or radio. */
+  --control-border: var(--input);
+  /* The bullet of a list in rendered Markdown. */
+  --markdown-bullet: var(--input);
   --switch-checked: oklch(0.5 0.31 277.49); /* #5100FF */
   --switch-thumb: oklch(1 0 0); /* white */
   /* chat transcript, composer, and user messages */
@@ -50,15 +67,40 @@
 
   /* muted */
   --muted: oklch(0.968 0.007 247.896); /* ~slate-100 */
-  --muted-foreground: oklch(0.554 0.046 257.417); /* ~slate-500 */
+  --muted-foreground: oklch(
+    0.5 0.046 257.417
+  ); /* between slate-500 and slate-600, 4.5:1 on the page */
 
   /* accent */
   --accent: oklch(0.968 0.007 247.896); /* ~slate-100 */
   --accent-foreground: oklch(0.208 0.042 265.755);
 
-  /* destructive = rose-600 */
-  --destructive: oklch(0.577 0.245 27.325);
+  /* Error text is a shade darker than the fill, so it reaches 4.5:1 on the gray page. */
+  --destructive: oklch(0.505 0.213 27.518); /* ~red-700 */
   --destructive-foreground: oklch(1 0 0);
+  /* The fill of a destructive button or check, behind the white foreground. */
+  --destructive-fill: oklch(0.577 0.245 27.325); /* ~red-600 */
+  /* The hover fill of a control in a status color, such as a ghost destructive button. */
+  --destructive-hover: var(--destructive-surface);
+  --warning-hover: var(--warning-surface);
+  --info-hover: var(--info-surface);
+  /* The fill of a filled status block, such as a workflow step or a workflow tool card. */
+  --destructive-tint: var(--destructive-surface);
+  --rejected-tint: var(--rejected-surface);
+  --success-tint: var(--success-surface);
+  --warning-tint: var(--warning-surface);
+  --info-tint: var(--info-surface);
+  --pending-tint: var(--pending-surface);
+  --cancelled-tint: var(--cancelled-surface);
+  /* The session chip of a board card that waits for input: its fill, hover, text, edge, and the
+     divider of its split button. */
+  --attention: var(--warning-surface);
+  --attention-hover: var(--warning-surface-hover);
+  --attention-foreground: var(--warning-muted);
+  --attention-border: var(--warning-border);
+  --attention-divider: var(--warning-border);
+  /* The title and icon of a session row that needs you and that you read. */
+  --warning-read-foreground: var(--warning-muted);
   --destructive-surface: oklch(0.969 0.015 12.422); /* ~rose-50 */
   --destructive-surface-foreground: oklch(0.258 0.092 16.935); /* ~rose-900 */
   --destructive-border: oklch(0.835 0.065 13.793); /* ~rose-200 */
@@ -67,17 +109,17 @@
   --rejected-surface: oklch(0.969 0.015 12.422); /* ~rose-50 */
   --rejected-surface-foreground: oklch(0.258 0.092 16.935); /* ~rose-900 */
   --rejected-border: oklch(0.747 0.146 18.625); /* ~rose-300 */
-  --rejected-muted: oklch(0.505 0.175 15.216); /* ~rose-700 */
+  --rejected-muted: var(--destructive-muted);
   --rejected-ring: oklch(0.712 0.169 22.216); /* ~rose-400 */
 
-  /* success = emerald */
-  --success-surface: oklch(0.962 0.044 166.961); /* ~emerald-50 */
-  --success-surface-foreground: oklch(0.266 0.065 152.934); /* ~emerald-900 */
-  --success-border: oklch(0.748 0.15 164.295); /* ~emerald-300 */
-  --success-muted: oklch(0.448 0.119 151.328); /* ~emerald-800 */
-  --success-accent: oklch(0.596 0.145 163.225); /* ~emerald-500 */
+  /* success = green. Emerald looks teal on a light page and mint on a dark page. */
+  --success-surface: oklch(0.962 0.044 156.743); /* ~green-100 */
+  --success-surface-foreground: oklch(0.266 0.065 152.934); /* ~green-950 */
+  --success-border: oklch(0.76 0.16 152); /* ~green-400 */
+  --success-muted: oklch(0.448 0.119 151.328); /* ~green-800 */
+  --success-accent: oklch(0.627 0.194 149.214); /* ~green-600 */
   --success-icon: color-mix(in oklch, var(--success-accent) 80%, var(--success-muted));
-  --success-ring: oklch(0.692 0.138 162.345); /* ~emerald-400 */
+  --success-ring: oklch(0.723 0.219 149.579); /* ~green-500 */
 
   /* warning = amber */
   --warning-surface: oklch(0.962 0.059 95.617); /* ~amber-50 */
@@ -99,6 +141,53 @@
   --info-border: oklch(0.733 0.121 230.318); /* ~sky-300 */
   --info-surface-hover: color-mix(in oklch, var(--info-surface) 88%, var(--info-border));
   --info-surface-selected: color-mix(in oklch, var(--info-surface) 70%, var(--info-border));
+  --pending-surface-selected: var(--pending-surface);
+  /* A session row in the sidebar: its edge width at rest, shadow, fills, and corner check. */
+  --session-row-ring: 1px;
+  --session-row-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --session-row-hover: var(--muted);
+  --session-row-selected: var(--secondary);
+  --session-row-info-hover: var(--info-surface-hover);
+  --session-row-pending-hover: var(--pending-surface);
+  --session-row-check-fill: var(--sidebar-accent);
+  --session-row-check-foreground: var(--sidebar-accent-foreground);
+  /* A running board card: its edge, glow, the light that circles its edge, and its session chip. */
+  --running-card-border: rgb(14 165 233 / 0.58);
+  --running-card-glow: rgb(14 165 233 / 0.22);
+  --running-card-shadow: 0 0 9px var(--running-card-glow);
+  --running-beam: var(--status-running);
+  --running-beam-tail: color-mix(in oklab, var(--status-running) 55%, transparent);
+  --running-chip: var(--info-tint);
+  --running-chip-hover: var(--info-surface-hover);
+  --running-chip-foreground: var(--info-muted);
+  --running-chip-border: var(--info-border);
+  --running-chip-divider: var(--info-border);
+  --running-chip-status: var(--info-muted);
+  /* A task status badge, one style for every place: the status wash with its outline. */
+  --pending-badge: var(--pending-surface);
+  --pending-badge-border: var(--pending-border);
+  --pending-badge-foreground: var(--pending-muted);
+  --info-badge: var(--info-surface);
+  --info-badge-border: var(--info-border);
+  --info-badge-foreground: var(--info-muted);
+  --warning-badge: var(--warning-surface);
+  --warning-badge-border: var(--warning-border);
+  --warning-badge-foreground: var(--warning-muted);
+  --destructive-badge: var(--destructive-surface);
+  --destructive-badge-border: var(--destructive-border);
+  --destructive-badge-foreground: var(--destructive-muted);
+  --review-badge: var(--review-surface);
+  --review-badge-border: var(--review-border);
+  --review-badge-foreground: var(--review-muted);
+  --approval-badge: var(--approval-surface);
+  --approval-badge-border: var(--approval-border);
+  --approval-badge-foreground: var(--approval-muted);
+  --success-badge: var(--success-surface);
+  --success-badge-border: var(--success-border);
+  --success-badge-foreground: var(--success-muted);
+  --neutral-badge: var(--muted);
+  --neutral-badge-border: var(--input);
+  --neutral-badge-foreground: var(--foreground);
   --info-muted: oklch(0.5 0.134 242.749); /* ~sky-700 */
   --info-accent: oklch(0.631 0.158 241.966); /* ~sky-500 */
   --info-ring: oklch(0.615 0.15 238.8); /* ~sky-400 */
@@ -110,6 +199,18 @@
   --pending-muted: oklch(0.472 0.199 292.581); /* ~violet-700 */
   --pending-accent: oklch(0.606 0.25 292.717); /* ~violet-500 */
   --pending-ring: oklch(0.655 0.2 293.541); /* ~violet-400 */
+  /* review = indigo, the AI review of a task */
+  --review-surface: oklch(0.962 0.018 272.314); /* ~indigo-50 */
+  --review-surface-foreground: oklch(0.359 0.144 278.697); /* ~indigo-900 */
+  --review-border: oklch(0.87 0.065 274.039); /* ~indigo-200 */
+  --review-muted: oklch(0.457 0.24 277.023); /* ~indigo-700 */
+  --review-accent: oklch(0.585 0.233 277.117); /* ~indigo-500 */
+  /* approval = cyan, the human review of a task */
+  --approval-surface: oklch(0.984 0.019 200.873); /* ~cyan-50 */
+  --approval-surface-foreground: oklch(0.398 0.07 227.392); /* ~cyan-900 */
+  --approval-border: oklch(0.917 0.08 205.041); /* ~cyan-200 */
+  --approval-muted: oklch(0.52 0.105 223.128); /* ~cyan-700 */
+  --approval-accent: oklch(0.715 0.143 215.221); /* ~cyan-500 */
 
   /* cancelled = orange */
   --cancelled-surface: oklch(0.954 0.038 75.164); /* ~orange-50 */
@@ -122,6 +223,38 @@
   /* chrome */
   --border: oklch(0.929 0.013 255.508); /* ~slate-200 */
   --input: oklch(0.869 0.022 252.894); /* ~slate-300 */
+  /* The edge of an outline button and of a text field. */
+  --button-border: var(--input);
+  --button-surface: var(--card);
+  --field-border: var(--input);
+  /* A read-only text field: a faint fill inside the field edge, with muted text. */
+  --field-read-only: color-mix(in oklab, var(--muted) 60%, transparent);
+  --field-read-only-border: var(--field-border);
+  --dialog: var(--card);
+  /* The surface of a page shell or a session panel. */
+  --panel: var(--card);
+  /* The backdrop behind a dialog or a sheet. */
+  --scrim: rgb(0 0 0 / 0.45);
+  /* A board card and its main action. A theme sets them, so the board needs no theme classes. */
+  --board-card: color-mix(in oklab, var(--card) 95%, transparent);
+  --board-card-hover: var(--board-card);
+  --board-card-border: color-mix(in oklab, var(--border) 90%, transparent);
+  --board-card-border-hover: var(--info-border);
+  --board-card-divider: var(--border);
+  --board-card-highlight: transparent;
+  --board-card-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --board-card-shadow-hover: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --board-action: var(--primary);
+  --board-action-foreground: var(--primary-foreground);
+  --board-action-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  --board-action-divider: color-mix(in oklab, var(--primary-foreground) 25%, transparent);
+  /* A secondary board action, such as an optional step: the outline button look. */
+  --board-action-secondary: var(--button-surface);
+  --board-action-secondary-foreground: var(--foreground);
+  --board-action-secondary-hover: var(--accent);
+  --board-action-secondary-border: var(--button-border);
+  --board-action-secondary-divider: var(--button-border);
+  --overlay-border: var(--border);
   --ring: oklch(0.554 0.046 257.417); /* ~slate-500, neutral focus */
 
   /* sidebar */
@@ -130,7 +263,9 @@
   --sidebar-border: oklch(0.929 0.013 255.508);
   --sidebar-accent: oklch(0.208 0.042 265.755); /* ~slate-900 – active nav */
   --sidebar-accent-foreground: oklch(1 0 0);
-  --sidebar-muted-foreground: oklch(0.554 0.046 257.417);
+  --sidebar-muted-foreground: var(--muted-foreground);
+  /* A read and settled session has a dimmer title, which stays stronger than the muted workspace name
+     and age of its row. */
   --sidebar-read-foreground: color-mix(
     in oklch,
     var(--sidebar-muted-foreground) 85%,
@@ -139,6 +274,10 @@
   --sidebar-primary: oklch(0.5 0.31 277.49);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-ring: var(--ring);
+  /* The active item of the sidebar navigation: the accent fill inside a thin edge. */
+  --sidebar-active: var(--accent);
+  --sidebar-active-foreground: var(--accent-foreground);
+  --sidebar-active-ring: var(--border);
 
   /* Read dots keep neutral and input attention distinct in both themes. */
   --status-read: color-mix(in srgb, var(--sidebar-muted-foreground) 25%, var(--sidebar));
@@ -166,10 +305,13 @@
    * blue-gray. The three small types are one blue ramp with steps that full and deficient color
    * vision tell apart (adjacent ΔE of 17 or more).
    */
-  --chart-cache-read: #c3cee3;
-  --chart-cache-write: #60a5fa;
-  --chart-input: #2563eb;
-  --chart-output: #1e3a8a;
+  --chart-cache-read: #62748e; /* ~slate-500 */
+  --chart-cache-write: #3b82f6; /* ~blue-500 */
+  --chart-input: #1d4ed8; /* ~blue-700 */
+  --chart-output: #172554; /* ~blue-950 */
+  /* The fill of a chart area under its line. A dark page needs more of the hue, or the fill turns
+     brown. */
+  --chart-area-fill: 26%;
   --chart-grid: oklch(0.929 0.013 255.508); /* ~slate-200 */
 
   --icon-agent-plan-base: #f5a742;
@@ -185,126 +327,207 @@
   --terminal-muted: oklch(0.62 0.02 260);
   --terminal-selection: rgba(125, 180, 255, 0.35);
   --terminal-selection-inactive: rgba(148, 163, 184, 0.24);
+  /* Theme recipes. `--faint-lift` lifts a faint color to full strength, `--well` fills an inset box, and
+     `--pane` fills a side pane. */
+  --faint-lift: 0;
+  --well: var(--muted);
+  --pane: var(--muted);
+  /* The sticky header of a table. It stays opaque, because the rows scroll under it. */
+  --table-header: var(--muted);
+  /* The steps of a Stepper: the current step takes the info colors, a done step the success colors,
+     and a later step the card. A step number has the edge of its step at `--step-mark-edge`. */
+  --step-current: var(--info-surface);
+  --step-current-edge: var(--info-border);
+  --step-current-mark: var(--info-surface);
+  --step-done: var(--success-surface);
+  --step-done-edge: var(--success-border);
+  --step-done-mark: var(--success-surface);
+  --step-idle: var(--card);
+  --step-idle-edge: var(--border);
+  --step-idle-mark: var(--muted);
+  --step-mark-edge: 100%;
+  /* A solid fill of a tone, such as the viewed step of the workflow rail, takes its `--solid-*` color
+     and writes in `--solid-foreground`. An item without a tone takes the `--foreground` fill, and a
+     destructive item takes `--destructive-fill`. The light fills are vivid shades with white text.
+     Amber is bright in every theme, so it takes dark text. */
+  --solid-foreground: oklch(1 0 0); /* white */
+  --solid-success: oklch(0.527 0.154 150.069); /* ~green-700 */
+  --solid-info: oklch(0.52 0.158 241.966); /* ~sky-700 */
+  --solid-warning: oklch(0.828 0.189 84.429); /* ~amber-400 */
+  --solid-warning-foreground: var(--foreground);
 }
 
-.dark {
+/* The dark blocks apply on the document root only. A library that adds its own `dark` class to an
+   element, such as React Flow, then keeps the theme of the app. */
+:root.dark {
   color-scheme: dark;
-  --background: oklch(0.145 0.017 265.755); /* ~slate-950 */
-  --foreground: oklch(0.968 0.007 247.896); /* ~slate-50 */
+  /* A near-black theme: filled blocks a step above the page, bright text, and hue in marks. */
+  --background: #08090a;
+  --foreground: #f7f8f8;
 
-  --card: oklch(0.208 0.042 265.755); /* ~slate-900 */
-  --card-foreground: oklch(0.968 0.007 247.896);
+  /* A container sits close to the page. */
+  --card: #0f1012;
+  --card-foreground: #f7f8f8;
 
-  --workspace-rail: var(--card); /* rail lifts to the card surface */
-  --workspace-rail-tile: var(--muted); /* tile stays lighter than the rail */
+  /* A board lane has no fill and a faint outline, so its cards stand out on the page. The light
+     theme colors each lane by its status, so it has no lane tokens. */
+  --board-lane: transparent;
+  --board-lane-border: #ffffff0d;
 
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.968 0.007 247.896);
+  /* An empty lane: a faint dashed outline with no fill, and calm gray text. */
+  --board-lane-empty: transparent;
+  --board-lane-empty-border: #ffffff17;
+  --board-lane-empty-foreground: var(--muted-foreground);
+
+  /* A secondary board action keeps the text color of the page. */
+  --board-action-secondary-foreground: var(--foreground);
+
+  /* The rail is a step above the page. */
+  --workspace-rail: #0e0f11;
+  --workspace-rail-tile: var(--muted); /* a soft fill sets the tile apart from the rail */
+
+  /* Menus, popovers, and dialogs are near-black planes with a thin light edge. */
+  --popover: #0f1012;
+  --popover-foreground: #f7f8f8;
 
   /* primary = brand indigo */
   --primary: oklch(0.5 0.31 277.49); /* #5100FF */
   --primary-foreground: oklch(1 0 0); /* white */
+
   /* Lighter, so brand text and marks read on a dark surface. */
-  --primary-emphasis: oklch(0.68 0.31 277.49);
+  --primary-emphasis: oklch(0.66 0.19 286); /* #8c7aff */
   --status-running: oklch(0.746 0.16 232.661); /* ~sky-400 */
   --status-running-foreground: var(--status-running);
-  --selected-surface: oklch(0.704 0.04 256.788 / 0.18); /* ~slate-400/18 */
+
+  /* A pick or the current place is a neutral gray fill. Purple marks only a chosen option card. */
+  --selected-surface: #222327;
   --text-highlight: oklch(0.631 0.158 241.966 / 0.3); /* ~sky-500/30 */
   --selected-accent: oklch(0.631 0.158 241.966); /* ~sky-500 */
-  --selected-control: oklch(0.54 0.17 245); /* deep vivid blue */
-  --selected-control-foreground: oklch(1 0 0); /* white */
-  --segmented-selected: oklch(0.372 0.044 257.287); /* ~slate-700 */
+  --selected-control: #2d3036;
+  --segmented-selected: #2d3036;
   --switch-checked: oklch(0.55 0.32 277.49); /* saturated brand indigo for dark controls */
-  --switch-thumb: oklch(0.869 0.022 252.894); /* ~slate-300 */
-  /* A darker transcript lets the chat surface stand out and still look active. */
-  --chat-background: var(--sidebar);
-  --chat-surface: color-mix(in oklab, var(--foreground) 5%, var(--card));
+  --switch-thumb: #f7f8f8;
+
+  /* The transcript is the page. Messages and the composer are filled card blocks above it. */
+  --chat-background: var(--background);
+  --chat-surface: var(--raised);
   --transcript-file-link-foreground: oklch(0.79 0.14 235);
   --chat-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.25), 0 4px 16px -4px rgb(0 0 0 / 0.35);
   --chat-shadow-focus: 0 1px 3px 0 rgb(0 0 0 / 0.3), 0 8px 20px -8px rgb(0 0 0 / 0.6);
   --highlight-pulse: color-mix(in oklab, var(--foreground) 30%, transparent);
 
-  --secondary: oklch(0.279 0.041 260.031); /* ~slate-800 */
-  --secondary-foreground: oklch(0.968 0.007 247.896);
+  --secondary: #1f2125;
+  --secondary-foreground: #f7f8f8;
 
-  --muted: oklch(0.279 0.041 260.031); /* ~slate-800 */
-  --muted-foreground: oklch(0.64 0.03 257.417); /* ~slate-400 — readable on dark surfaces */
+  --muted: #1f2125;
 
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.968 0.007 247.896);
+  /* Secondary text and icons stay bright, so nothing reads as dull gray. */
+  --muted-foreground: #b8bdc6;
 
-  --destructive: oklch(0.577 0.245 27.325);
+  /* The hover and highlight fill, a step above muted so it shows on cards and menus. */
+  --accent: #25272c;
+  --accent-foreground: #f7f8f8;
+
+  /* A lighter red, so error text reads on dark surfaces. Fills keep the deeper red of light. */
+  --destructive: oklch(0.704 0.191 22.216); /* ~red-400 */
   --destructive-foreground: oklch(1 0 0);
-  --destructive-surface: oklch(0.203 0.054 13.58 / 0.5); /* ~rose-950/50 */
+  --destructive-fill: oklch(0.577 0.245 27.325);
+  --destructive-surface: transparent;
+
+  /* A filled status block, such as a workflow step or a workflow tool card, is its hue at 16%. */
+  --destructive-tint: oklch(0.645 0.246 16.439 / 0.16);
+  --rejected-tint: oklch(0.645 0.246 16.439 / 0.16);
+  --success-tint: oklch(0.723 0.219 149.579 / 0.16);
+  --warning-tint: oklch(0.769 0.188 70.08 / 0.16);
+  --info-tint: oklch(0.685 0.169 237.323 / 0.16);
+  --pending-tint: oklch(0.606 0.25 292.717 / 0.16);
+  --cancelled-tint: oklch(0.705 0.213 47.604 / 0.16);
+
+  /* Bold weight does not show on bright amber text, so a dark theme also dims the title and icon
+     of a read session that needs you toward the page. */
+  --warning-read-foreground: color-mix(in oklab, var(--warning-muted) 72%, var(--sidebar));
   --destructive-surface-foreground: oklch(0.835 0.065 13.793); /* ~rose-200 */
-  --destructive-border: oklch(0.396 0.141 13.233); /* ~rose-800 */
-  --destructive-muted: oklch(0.636 0.166 16.439); /* ~rose-400 */
+  --destructive-border: oklch(0.645 0.246 16.439 / 0.45); /* ~rose-500 */
+  --destructive-muted: oklch(0.712 0.194 13.428); /* ~rose-400 */
   --destructive-accent: oklch(0.586 0.237 15.439); /* ~rose-500 */
-  --rejected-surface: oklch(0.203 0.054 13.58 / 0.4); /* ~rose-950/40 */
+  --rejected-surface: transparent;
   --rejected-surface-foreground: oklch(0.835 0.065 13.793); /* ~rose-200 */
-  --rejected-border: oklch(0.396 0.141 13.233); /* ~rose-800 */
-  --rejected-muted: oklch(0.724 0.128 16.467); /* ~rose-300 */
+  --rejected-border: oklch(0.645 0.246 16.439 / 0.45); /* ~rose-500 */
   --rejected-ring: oklch(0.586 0.237 15.439); /* ~rose-500 */
 
-  --success-surface: oklch(0.3 0.08 157 / 0.55); /* richer emerald on dark bg */
-  --success-surface-foreground: oklch(0.87 0.1 163.647); /* ~emerald-100 */
-  --success-border: oklch(0.5 0.13 153); /* ~emerald-600 */
-  --success-muted: oklch(0.72 0.14 162); /* ~emerald-300 */
-  --success-accent: oklch(0.596 0.145 163.225); /* ~emerald-500 */
+  --success-surface: transparent;
+  --success-surface-foreground: oklch(0.925 0.084 155.995); /* ~green-200 */
+  --success-border: oklch(0.723 0.219 149.579 / 0.45); /* ~green-500 */
+  --success-muted: oklch(0.792 0.209 151.711); /* ~green-400 */
+  --success-accent: oklch(0.723 0.219 149.579); /* ~green-500 */
   --success-icon: var(--success-muted);
-  --success-ring: oklch(0.596 0.145 163.225); /* same as accent in dark */
+  --success-ring: oklch(0.723 0.219 149.579); /* same as accent in dark */
 
-  --warning-surface: oklch(0.216 0.052 56.043 / 0.6); /* ~amber-950/50 */
+  --warning-surface: transparent;
   --warning-surface-foreground: oklch(0.863 0.109 84.071); /* ~amber-200 */
-  --warning-border: oklch(0.448 0.119 55); /* ~amber-700 */
-  --warning-surface-hover: color-mix(in oklch, var(--warning-surface) 88%, var(--warning-border));
-  --warning-surface-selected: color-mix(
-    in oklch,
-    var(--warning-surface) 70%,
-    var(--warning-border)
-  );
-  --warning-muted: oklch(0.666 0.179 58.318); /* ~amber-400 */
-  --warning-accent: oklch(0.666 0.179 58.318); /* ~amber-500 */
-  --warning-ring: oklch(0.666 0.179 58.318); /* same as accent in dark */
+  --warning-border: oklch(0.769 0.188 70.08 / 0.45); /* ~amber-500 */
 
-  --info-surface: oklch(0.215 0.055 245 / 0.5); /* ~sky-950/50 */
+  --warning-muted: oklch(0.828 0.189 84.429); /* ~amber-400 */
+  --warning-accent: oklch(0.769 0.188 70.08); /* ~amber-500 */
+  --warning-ring: oklch(0.769 0.188 70.08); /* same as accent in dark */
+
+  --info-surface: transparent;
   --info-surface-foreground: oklch(0.82 0.088 230.9); /* ~sky-200 */
-  --info-border: oklch(0.42 0.12 244); /* ~sky-700 */
-  --info-surface-hover: color-mix(in oklch, var(--info-surface) 88%, var(--info-border));
-  --info-surface-selected: color-mix(in oklch, var(--info-surface) 70%, var(--info-border));
-  --info-muted: oklch(0.615 0.15 238.8); /* ~sky-400 */
+  --info-border: oklch(0.685 0.169 237.323 / 0.45); /* ~sky-500 */
+
+  /* The session chip of a running card has no fill: sky text, with a faint fill on hover. */
+  --running-chip: transparent;
+  --running-chip-hover: oklch(0.685 0.169 237.323 / 0.12); /* ~sky-500 */
+  --running-chip-foreground: oklch(0.828 0.111 230.318); /* ~sky-300 */
+  --running-chip-status: oklch(0.746 0.16 232.661); /* ~sky-400 */
+
+  --neutral-badge-foreground: var(--foreground);
+  --info-muted: oklch(0.746 0.16 232.661); /* ~sky-400 */
   --info-accent: oklch(0.631 0.158 241.966); /* ~sky-500 */
   --info-ring: oklch(0.631 0.158 241.966); /* same as accent in dark */
 
-  --pending-surface: oklch(0.221 0.062 289 / 0.5); /* ~violet-950/50 */
+  --pending-surface: transparent;
   --pending-surface-foreground: oklch(0.822 0.095 294.292); /* ~violet-200 */
-  --pending-border: oklch(0.42 0.16 293); /* ~violet-700 */
-  --pending-muted: oklch(0.655 0.2 293.541); /* ~violet-400 */
+  --pending-border: oklch(0.606 0.25 292.717 / 0.45); /* ~violet-500 */
+  --pending-muted: oklch(0.702 0.183 293.541); /* ~violet-400 */
   --pending-accent: oklch(0.606 0.25 292.717); /* ~violet-500 */
   --pending-ring: oklch(0.606 0.25 292.717); /* same as accent in dark */
+  --review-surface: transparent;
+  --review-surface-foreground: oklch(0.87 0.065 274.039); /* ~indigo-200 */
+  --review-border: oklch(0.585 0.233 277.117 / 0.45); /* ~indigo-500 */
+  --review-muted: oklch(0.785 0.115 274.713); /* ~indigo-300 */
+  --review-accent: oklch(0.585 0.233 277.117); /* ~indigo-500 */
+  --approval-surface: transparent;
+  --approval-surface-foreground: oklch(0.917 0.08 205.041); /* ~cyan-200 */
+  --approval-border: oklch(0.715 0.143 215.221 / 0.45); /* ~cyan-500 */
+  --approval-muted: oklch(0.865 0.127 207.078); /* ~cyan-300 */
+  --approval-accent: oklch(0.715 0.143 215.221); /* ~cyan-500 */
 
-  --cancelled-surface: oklch(0.222 0.057 43 / 0.5); /* ~orange-950/50 */
+  --cancelled-surface: transparent;
   --cancelled-surface-foreground: oklch(0.837 0.128 66.29); /* ~orange-200 */
-  --cancelled-border: oklch(0.45 0.13 40); /* ~orange-700 */
-  --cancelled-muted: oklch(0.638 0.186 39.201); /* ~orange-400 */
+  --cancelled-border: oklch(0.705 0.213 47.604 / 0.45); /* ~orange-500 */
+  --cancelled-muted: oklch(0.72 0.17 42); /* a redder orange than the amber warning */
   --cancelled-accent: oklch(0.646 0.222 41.116); /* ~orange-500 */
   --cancelled-ring: oklch(0.646 0.222 41.116); /* same as accent in dark */
 
-  --border: oklch(0.332 0.038 260.912); /* ~slate-700 */
-  --input: oklch(0.332 0.038 260.912);
-  --ring: oklch(0.704 0.04 256.788); /* ~slate-400 */
+  /* A thin light film, so an edge is as faint on the page as on a card or a dialog. */
+  --border: #ffffff17;
+  --input: #3b3e46;
 
-  --sidebar: oklch(0.175 0.03 265.755); /* slightly lighter than bg */
-  --sidebar-foreground: oklch(0.869 0.022 252.894);
-  --sidebar-border: oklch(0.279 0.041 260.031);
-  --sidebar-accent: oklch(0.968 0.007 247.896); /* ~slate-50 – active nav */
-  --sidebar-accent-foreground: oklch(0.145 0.017 265.755);
-  --sidebar-muted-foreground: oklch(0.64 0.03 257.417);
+  --ring: oklch(0.716 0 0); /* #a3a3a3 */
+
+  /* The sidebar is the page color. Only the selected session row is a filled box. */
+  --sidebar: #08090a;
+  --sidebar-foreground: #e8eaed;
+  --sidebar-border: #24262b;
+
+  /* The current page and settings section take the neutral fill of a selection. */
+  --sidebar-accent: var(--selected-surface);
+  --sidebar-accent-foreground: #f7f8f8;
   --sidebar-primary: oklch(0.5 0.31 277.49);
   --sidebar-primary-foreground: oklch(1 0 0);
 
-  --studio-chrome: oklch(0.332 0.038 260.912); /* ~slate-700 */
-  --studio-chrome-foreground: oklch(0.968 0.007 247.896); /* ~slate-50 */
+  --studio-chrome: #25272c;
   --odt-runtime-accent-opencode: #fff;
   --odt-runtime-accent-codex: oklch(0.723 0.219 149.579); /* ~green-500 */
   --odt-runtime-accent-claude: #c86649; /* Claude Code orange, dark-theme adjusted */
@@ -316,15 +539,325 @@
   --chart-runtime-codex: #13a3a6;
   --chart-runtime-opencode: #8b5cf6;
   --chart-runtime-antigravity: #669df6;
-  --chart-cache-read: #3f4b63;
+  --chart-cache-read: #a3a3a3;
   --chart-cache-write: #bfdbfe;
   --chart-input: #60a5fa;
   --chart-output: #2563eb;
-  --chart-grid: oklch(0.279 0.041 260.031); /* ~slate-800 */
+  --chart-area-fill: 40%;
+  --chart-grid: #24262b;
 
   --icon-agent-plan-base: #f5a742;
   --icon-agent-build-base: #5c9cf5;
 
   --terminal-selection: rgba(96, 165, 250, 0.34);
-  --terminal-selection-inactive: rgba(148, 163, 184, 0.24);
+
+  /* Colored icon tiles keep the hue of the icon on no fill, with an edge. A colored chip is a soft fill
+     of its hue with no edge. */
+  --tile-tint: 0%;
+  --tile-edge: 100%;
+  --chip-fill: 25%;
+  --chip-edge: 0%;
+
+  /* The active item of the sidebar navigation has no edge. A disabled primary button turns neutral,
+     because a faded violet looks dark and dull. A lane edge mixes in no hue of its status. */
+  --sidebar-active-ring: transparent;
+  --primary-disabled: var(--muted);
+  --lane-tone: 0%;
+
+  /* The channels of the ground under a lane fill, from the status color. A lane has no ground here. */
+  --lane-ground: 0 0 0 / 0;
+
+  /* Decorative rails, such as the line of a collapsed lane, look dull on black, so they hide. */
+  --rail-display: none;
+
+  /* A solid fill is the bright color of its tone with text in the page color. */
+  --solid-foreground: var(--background);
+  --solid-success: oklch(0.792 0.209 151.711); /* ~green-400 */
+  --solid-info: oklch(0.746 0.16 232.661); /* ~sky-400 */
+  --solid-warning-foreground: var(--solid-foreground);
+}
+
+/* The near-black look of the dark theme. Midnight takes the light recipes of these tokens with its
+   own colors. */
+:root.dark:not(.midnight) {
+  /* A raised item stands above a container. */
+  --raised: #17181b;
+
+  /* A board card: a dark fill above the page, a clear edge, no divider, a faint top edge, a small
+     shadow, and a soft white action. A hover lifts the fill and the edge a little. */
+  --board-card: var(--raised);
+  --board-card-hover: #1b1c20;
+  --board-card-border: #ffffff14;
+  --board-card-border-hover: #ffffff21;
+  --board-card-divider: transparent;
+  --board-card-highlight: #ffffff0a;
+  --board-card-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  --board-card-shadow-hover: 0 1px 2px rgb(0 0 0 / 0.5);
+  --board-action: #f7f8f8e6;
+  --board-action-foreground: var(--background);
+  --board-action-hover: var(--foreground);
+  --board-action-divider: #08090a26;
+
+  /* A secondary board action is a soft light film without an edge. */
+  --board-action-secondary: #ffffff14;
+  --board-action-secondary-hover: #ffffff24;
+  --board-action-secondary-border: transparent;
+  --board-action-secondary-divider: #ffffff14;
+
+  /* The active workspace tile is a light tile with dark text. */
+  --workspace-rail-tile-active: var(--foreground);
+  --workspace-rail-tile-active-foreground: var(--background);
+
+  /* A selected control and a segmented control are neutral. A checkbox edge and a list bullet are
+     light gray. */
+  --selected-control-foreground: #f7f8f8;
+  --segmented-selected-foreground: #f7f8f8;
+  --segmented-track: #141518;
+  --segmented-selected-border: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --segmented-selected-ring: var(--segmented-selected-border);
+  --segmented-hover: var(--accent);
+  --control-border: color-mix(in oklab, var(--muted-foreground) 65%, transparent);
+  --markdown-bullet: var(--muted-foreground);
+
+  /* A status surface has no fill, so the hover fill of a control is its accent at 15%. */
+  --destructive-hover: color-mix(in oklab, var(--destructive-accent) 15%, transparent);
+  --warning-hover: color-mix(in oklab, var(--warning-accent) 15%, transparent);
+  --info-hover: color-mix(in oklab, var(--info-accent) 15%, transparent);
+
+  /* The session chip of a board card that needs you is solid amber with black text, so it shows
+     first. A session row that needs you takes the warning tokens. */
+  --attention: var(--solid-warning);
+  --attention-hover: color-mix(in oklab, var(--attention) 85%, white);
+  --attention-foreground: #0b0c0e;
+  --attention-border: var(--attention);
+  --attention-divider: color-mix(in oklab, var(--attention-foreground) 22%, transparent);
+
+  /* A dark session row has no fill at rest: a hover is a faint film, and the viewed row takes the
+     tint of its state. */
+  --warning-surface-hover: var(--session-row-hover);
+  --warning-surface-selected: var(--warning-tint);
+
+  --info-surface-hover: color-mix(in oklab, var(--info-accent) 22%, transparent);
+  --info-surface-selected: var(--info-tint);
+  --pending-surface-selected: var(--pending-tint);
+
+  /* A dark row has no edge and no shadow at rest: only the viewed row has a ring. Its corner check
+     is light. */
+  --session-row-ring: 0px;
+  --session-row-shadow: 0 0 #0000;
+  --session-row-hover: color-mix(in oklab, var(--foreground) 4%, transparent);
+  --session-row-info-hover: var(--session-row-hover);
+  --session-row-pending-hover: var(--session-row-hover);
+  --session-row-check-fill: var(--sidebar-foreground);
+  --session-row-check-foreground: var(--sidebar);
+
+  /* A running board card keeps the faint card edge: only the beam and a soft sky glow show that it
+     runs. Its session chip has a soft sky edge. */
+  --running-card-border: var(--board-card-border);
+  --running-card-glow: oklch(0.685 0.169 237.323 / 0.16); /* ~sky-500 */
+  --running-card-shadow: 0 0 16px var(--running-card-glow);
+  --running-beam: oklch(0.901 0.058 230.902); /* ~sky-200 */
+  --running-beam-tail: oklch(0.685 0.169 237.323 / 0.6);
+  --running-chip-border: oklch(0.685 0.169 237.323 / 0.5);
+  --running-chip-divider: var(--running-chip-border);
+
+  /* A task status badge, one style for every place: an opaque fill of its 500 color at 30% on the
+     page color, with its 300 text, so it reads the same on every row. */
+  --pending-badge: color-mix(
+    in oklab,
+    oklch(0.606 0.25 292.717) 30%,
+    var(--background)
+  ); /* ~violet-500 */
+  --pending-badge-border: var(--pending-badge);
+  --pending-badge-foreground: oklch(0.811 0.111 293.571); /* ~violet-300 */
+  --info-badge: color-mix(
+    in oklab,
+    oklch(0.685 0.169 237.323) 30%,
+    var(--background)
+  ); /* ~sky-500 */
+  --info-badge-border: var(--info-badge);
+  --info-badge-foreground: oklch(0.828 0.111 230.318); /* ~sky-300 */
+  --warning-badge: color-mix(
+    in oklab,
+    oklch(0.769 0.188 70.08) 30%,
+    var(--background)
+  ); /* ~amber-500 */
+  --warning-badge-border: var(--warning-badge);
+  --warning-badge-foreground: oklch(0.879 0.169 91.605); /* ~amber-300 */
+  --destructive-badge: color-mix(
+    in oklab,
+    oklch(0.645 0.246 16.439) 30%,
+    var(--background)
+  ); /* ~rose-500 */
+  --destructive-badge-border: var(--destructive-badge);
+  --destructive-badge-foreground: oklch(0.81 0.117 11.638); /* ~rose-300 */
+  --review-badge: color-mix(
+    in oklab,
+    oklch(0.585 0.233 277.117) 30%,
+    var(--background)
+  ); /* ~indigo-500 */
+  --review-badge-border: var(--review-badge);
+
+  /* Indigo-300 reads dull on the fill, so the review text is a brighter indigo. */
+  --review-badge-foreground: oklch(0.84 0.12 276);
+  --approval-badge: color-mix(
+    in oklab,
+    oklch(0.715 0.143 215.221) 30%,
+    var(--background)
+  ); /* ~cyan-500 */
+  --approval-badge-border: var(--approval-badge);
+  --approval-badge-foreground: oklch(0.865 0.127 207.078); /* ~cyan-300 */
+  --success-badge: color-mix(
+    in oklab,
+    oklch(0.723 0.219 149.579) 30%,
+    var(--background)
+  ); /* ~green-500 */
+  --success-badge-border: var(--success-badge);
+  --success-badge-foreground: oklch(0.871 0.15 154.449); /* ~green-300 */
+  --neutral-badge: color-mix(in oklab, var(--muted-foreground) 25%, var(--background));
+  --neutral-badge-border: var(--neutral-badge);
+
+  /* Outline buttons and fields are a light film with a thin light edge, a step above a card. */
+  --button-border: #ffffff1a;
+  --button-surface: #ffffff0a;
+  --field-border: #ffffff2e;
+
+  /* A read-only field has no edge and a faint film, so it reads as a value and not as a field. */
+  --field-read-only: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --field-read-only-border: transparent;
+  --dialog: #0b0c0e;
+  --panel: var(--background);
+  --scrim: rgb(0 0 0 / 0.7);
+  --overlay-border: #ffffff1f;
+
+  --studio-chrome-foreground: #f5f5f5;
+
+  --terminal-surface: oklch(0.2 0 0);
+  --terminal-tab-active: oklch(0.11 0 0);
+  --terminal-tab-inactive: oklch(0.24 0 0);
+  --terminal-panel: oklch(0.08 0 0);
+  --terminal-border: oklch(0.3 0 0);
+  --terminal-foreground: oklch(0.95 0 0);
+  --terminal-muted: oklch(0.65 0 0);
+  --terminal-selection-inactive: rgba(163, 163, 163, 0.24);
+
+  /* Theme recipes. Faint text and icons show at full strength, because a faded color looks dim on
+     black. An inset box and a side pane have no fill: their edge sets them apart, because a gray fill
+     looks light on black and makes the fields in it look like holes. */
+  --faint-lift: 1;
+  --well: transparent;
+  --pane: transparent;
+  --table-header: var(--card);
+
+  /* The active item of the sidebar navigation takes the fill of a selection. */
+  --sidebar-active: var(--sidebar-accent);
+  --sidebar-active-foreground: var(--sidebar-accent-foreground);
+
+  /* The current dark step is a soft fill with an accent edge, so it shows first. A done step has no
+     fill, a soft green edge, and a green number. A later step has no fill and a neutral edge. */
+  --step-current: color-mix(in oklab, var(--info-accent) 10%, transparent);
+  --step-current-edge: var(--info-accent);
+  --step-current-mark: color-mix(in oklab, var(--info-accent) 25%, transparent);
+  --step-done: transparent;
+  --step-done-edge: color-mix(in oklab, var(--success-accent) 50%, transparent);
+  --step-done-mark: color-mix(in oklab, var(--success-accent) 25%, transparent);
+  --step-idle: transparent;
+  --step-idle-edge: var(--field-border);
+  --step-idle-mark: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --step-mark-edge: 0%;
+}
+
+/*
+ * Midnight: the blue dark theme that OpenDucktor had before the black dark theme. The root has both the
+ * `dark` and the `midnight` classes, so the shared dark tokens of `.dark` apply, and these tokens
+ * override them. The near-black look of `:root.dark:not(.midnight)` does not apply.
+ */
+:root.midnight {
+  --board-lane: color-mix(in oklab, var(--muted) 60%, transparent);
+  --board-lane-border: color-mix(in oklab, var(--border) 90%, transparent);
+  --board-lane-empty: color-mix(in oklab, var(--card) 80%, transparent);
+  --board-lane-empty-border: var(--input);
+  --background: oklch(0.145 0.017 265.755);
+  --foreground: oklch(0.968 0.007 247.896);
+  --card: oklch(0.208 0.042 265.755);
+  --card-foreground: oklch(0.968 0.007 247.896);
+  --workspace-rail: var(--card);
+  --popover: oklch(0.208 0.042 265.755);
+  --popover-foreground: oklch(0.968 0.007 247.896);
+  --selected-surface: oklch(0.704 0.04 256.788 / 0.18);
+  --selected-control: oklch(0.54 0.17 245);
+  --segmented-selected: oklch(0.372 0.044 257.287);
+
+  /* The knob of a switch is near white, as in the dark theme. */
+  --switch-thumb: var(--foreground);
+  --chat-background: var(--sidebar);
+  --chat-surface: color-mix(in oklab, var(--foreground) 5%, var(--card));
+  --secondary: oklch(0.279 0.041 260.031);
+  --secondary-foreground: oklch(0.968 0.007 247.896);
+  --muted: oklch(0.279 0.041 260.031);
+  --accent: oklch(0.279 0.041 260.031);
+  --accent-foreground: oklch(0.968 0.007 247.896);
+
+  /* Faded text is a slate gray, as the other Midnight grays are. */
+  --muted-foreground: oklch(0.79 0.035 257.417);
+  --destructive-surface: oklch(0.203 0.054 13.58 / 0.5);
+
+  /* A hue with alpha over the blue page turns gray or plum, so a Midnight tint is opaque in the hue of
+     its state. */
+  --destructive-tint: oklch(0.28 0.075 20);
+  --rejected-tint: var(--destructive-tint);
+  --success-tint: oklch(0.3 0.065 152);
+  --warning-tint: oklch(0.3 0.06 75);
+  --info-tint: oklch(0.3 0.07 245);
+  --pending-tint: oklch(0.29 0.08 293);
+  --cancelled-tint: oklch(0.3 0.065 45);
+  --destructive-border: oklch(0.396 0.141 13.233);
+  --rejected-surface: oklch(0.203 0.054 13.58 / 0.4);
+  --rejected-border: oklch(0.396 0.141 13.233);
+  --success-surface: oklch(0.3 0.08 152 / 0.55);
+  --success-border: oklch(0.5 0.13 152);
+
+  /* The warning family is amber, the hue of a solid warning fill. */
+  --warning-surface: oklch(0.216 0.052 70 / 0.6);
+  --warning-border: oklch(0.47 0.11 70);
+  --info-surface: oklch(0.215 0.055 245 / 0.5);
+  --info-border: oklch(0.42 0.12 244);
+  --running-chip: var(--info-surface);
+  --running-chip-hover: var(--info-surface);
+  --running-chip-foreground: var(--info-surface-foreground);
+  --running-chip-status: var(--status-running);
+  --pending-surface: oklch(0.221 0.062 289 / 0.5);
+  --pending-border: oklch(0.42 0.16 293);
+  --review-surface: oklch(0.257 0.09 281.288 / 0.5);
+  --review-border: oklch(0.42 0.14 277); /* level with the chroma of the other lane edges */
+  --approval-surface: oklch(0.302 0.056 229.695 / 0.5);
+  --approval-border: oklch(0.45 0.085 224.283);
+  --cancelled-surface: oklch(0.222 0.057 43 / 0.5);
+  --cancelled-border: oklch(0.45 0.13 40);
+  --border: oklch(0.332 0.038 260.912);
+  --input: oklch(0.332 0.038 260.912);
+  --ring: oklch(0.704 0.04 256.788);
+  --sidebar: oklch(0.175 0.03 265.755);
+  --sidebar-foreground: oklch(0.869 0.022 252.894);
+  --sidebar-border: oklch(0.279 0.041 260.031);
+  --sidebar-accent: oklch(0.968 0.007 247.896);
+  --sidebar-accent-foreground: oklch(0.145 0.017 265.755);
+  --studio-chrome: oklch(0.332 0.038 260.912);
+  --chart-cache-read: oklch(0.704 0.04 256.788); /* ~slate-400 */
+  --chart-grid: oklch(0.279 0.041 260.031);
+
+  /* Theme recipes: icon tiles keep a tint with no edge, and a colored chip is a deep fill of its hue
+     with an edge. Faint text, inset boxes, and panes keep the recipes of the light theme. */
+  --tile-tint: 15%;
+  --tile-edge: 0%;
+  --chip-fill: 15%;
+  --chip-edge: 100%;
+
+  /* A lane edge is the edge of its status. */
+  --lane-tone: 100%;
+
+  /* A lane fill lies on `--sidebar`, the board page, turned to the hue of the status. A status fill
+     on the navy page itself turns green to teal and amber to gray. */
+  --lane-ground: 0.175 0.03 h / 1;
+  --rail-display: block;
 }

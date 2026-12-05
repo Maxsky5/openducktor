@@ -1,8 +1,11 @@
-// Writes styles/theme.css from the desktop theme tokens. Run it after a change to
-// @openducktor/theme/tokens.css. A test fails while the file does not match its source.
+// Writes styles/theme.css, styles/theme-dark.css, and styles/theme-midnight.css from the desktop theme tokens. Run it after a
+// change to @openducktor/theme/tokens.css. A test fails while a file does not match its source.
 import { readFile, writeFile } from "node:fs/promises";
 import { TOKENS_FILE } from "@openducktor/theme/blocks";
-import { sceneTheme, THEME_FILE } from "./theme";
+import { sceneThemes, THEME_FILES } from "./theme";
 
-await writeFile(THEME_FILE, sceneTheme(await readFile(TOKENS_FILE, "utf8")));
-console.log("Wrote styles/theme.css.");
+const themes = sceneThemes(await readFile(TOKENS_FILE, "utf8"));
+await writeFile(THEME_FILES.light, themes.light);
+await writeFile(THEME_FILES.dark, themes.dark);
+await writeFile(THEME_FILES.midnight, themes.midnight);
+console.log("Wrote styles/theme.css, styles/theme-dark.css, and styles/theme-midnight.css.");

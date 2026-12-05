@@ -72,8 +72,11 @@ const rgbToOklab = ({ r, g, b }: Rgba): [number, number, number] => {
   ];
 };
 
-const parseNumber = (value: string): number =>
-  value.endsWith("%") ? Number.parseFloat(value) / 100 : Number.parseFloat(value);
+// A `none` component, such as the hue of a gray in the Tailwind palette, counts as zero.
+const parseNumber = (value: string): number => {
+  if (value === "none") return 0;
+  return value.endsWith("%") ? Number.parseFloat(value) / 100 : Number.parseFloat(value);
+};
 
 /** Splits on top-level commas, so nested functions stay whole. */
 const splitArguments = (value: string): string[] => {
@@ -139,6 +142,7 @@ const parseColor = (value: string, resolveVariable: ColorResolver): Rgba => {
   const trimmed = value.trim();
   const variable = /^var\(--([a-z0-9-]+)\)$/.exec(trimmed);
   if (variable?.[1]) return resolveVariable(variable[1]);
+  if (trimmed === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
   if (trimmed.startsWith("#")) {
     const hex = trimmed.slice(1);
     const full = hex.length <= 4 ? [...hex].map((digit) => digit + digit).join("") : hex;

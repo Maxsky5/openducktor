@@ -8,6 +8,7 @@ describe("theme colors", () => {
   test("resolves an OKLCH color to sRGB", () => {
     expect(hexOf("--primary: oklch(0.5 0.31 277.49);", "primary")).toBe("#5100ff");
     expect(hexOf("--card: oklch(1 0 0);", "card")).toBe("#ffffff");
+    expect(hexOf("--gray: oklch(98.5% 0 none);", "gray")).toBe("#fafafa");
   });
 
   test("resolves a var() from the block, then from the fallback", () => {
@@ -21,6 +22,10 @@ describe("theme colors", () => {
   test("mixes with a transparent color and keeps the alpha", () => {
     const body = "--surface: color-mix(in srgb, #000000 25%, #00000000);";
     expect(hexOf(body, "surface")).toBe("#00000040");
+    expect(hexOf("--edge: transparent;", "edge")).toBe("#00000000");
+    expect(hexOf("--wash: color-mix(in oklab, #ffffff 10%, transparent);", "wash")).toBe(
+      "#ffffff1a",
+    );
   });
 
   test("fails on a missing or circular token", () => {

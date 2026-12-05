@@ -19,16 +19,17 @@
     /* A tile that sits on the page, such as an icon badge. */
     --surface: #fff;
   }
+  /* The dark page takes the near-black grays of the dark app theme. */
   :root[data-theme="dark"] {
-    --page: #0d1421;
-    --page-alt: #111a2a;
-    --ink: #eef2f8;
-    --body-ink: #acb8c9;
-    --line: #29354a;
-    --soft: #172133;
+    --page: #08090a;
+    --page-alt: #0e0f11;
+    --ink: #f7f8f8;
+    --body-ink: #b8bdc6;
+    --line: #2a2c32;
+    --soft: #1f2125;
     --accent: #a28aff;
     --accent-ink: #b9a6ff;
     --button-ink: #130831;
-    --surface: oklch(0.208 0.042 265.755);
+    --surface: #17181b;
   }
 }

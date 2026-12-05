@@ -7,6 +7,8 @@
 @layer product, replica, views, state;
 @import "./reset.css";
 @import "./theme.css";
+@import "./theme-dark.css";
+@import "./theme-midnight.css";
 @import "./palette.css";
 @import "./replica.css";
 @import "./state.css";
