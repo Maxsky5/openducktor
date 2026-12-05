@@ -3,6 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { type ViewProps } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
+import { hexColorToArgbInt } from "@/theme/color-alpha";
 
 /** The desktop `BorderRay` defaults: `strokeWidth={2.6}` and `rayLengthRatio={0.12}`, one turn in 3 s. */
 const STROKE_WIDTH = 2.6;
@@ -18,18 +19,6 @@ type NativeBorderRayProps = ViewProps & {
 };
 
 const NativeBorderRay = requireNativeView<NativeBorderRayProps>("OpenDucktorBorderRay");
-
-const HEX_COLOR = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i;
-
-const toArgbInt = (color: string): number => {
-  const match = HEX_COLOR.exec(color);
-  if (!match?.[1]) {
-    throw new Error(`BorderRay needs a #rrggbb or #rrggbbaa color, not ${color}.`);
-  }
-  const rgb = Number.parseInt(match[1], 16);
-  const alpha = match[2] === undefined ? 0xff : Number.parseInt(match[2], 16);
-  return (alpha << 24) | rgb;
-};
 
 /**
  * The desktop `BorderRay`: a light that runs around a card while an agent works, such as the
@@ -72,7 +61,7 @@ export const BorderRay = memo(function BorderRay({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      colorArgb={toArgbInt(color)}
+      colorArgb={hexColorToArgbInt(color)}
       cornerRadius={radius}
       strokeWidth={strokeWidth}
       outset={outset}

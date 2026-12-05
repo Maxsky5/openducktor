@@ -5,6 +5,7 @@ import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/trans
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import type { MessagePartItem } from "./transcript-message-parts";
 import {
+  clearTranscriptListItemsCache,
   type MessagePartsOf,
   topRowIndex,
   type TranscriptListItems,
@@ -237,5 +238,10 @@ describe("tool runs", () => {
       expect(after.topItemOfRow).toBe(before.topItemOfRow);
       expect(after.items[kind === latest ? 1 : after.items.length - 2]).toBe(updated[2]);
     }
+    const cached = transcriptListItems(latest, updated, whole, classify);
+    clearTranscriptListItemsCache();
+    const rebuilt = transcriptListItems(latest, updated, whole, classify);
+    expect(rebuilt.rowOfItem).not.toBe(cached.rowOfItem);
+    expect(rebuilt.items[1]).toBe(updated[2]);
   });
 });

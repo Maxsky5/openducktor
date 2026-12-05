@@ -162,7 +162,7 @@ test("keeps cached and unread session lists in order within their own workspaces
 });
 
 describe("useAgentSessionLists", () => {
-  test("prioritizes the visible session list and keeps its records current while observers mount", async () => {
+  test("batches large session lists and keeps cached records current while observers mount", async () => {
     await withAnimationFrameTestDriver(async (frames) => {
       const taskIds = Array.from({ length: 150 }, (_, index) => `task-${index}`);
       const sorted = taskIds.toSorted();
@@ -175,8 +175,6 @@ describe("useAgentSessionLists", () => {
       });
       const { queryClient, host } = connection;
       const combine = (reads: AgentSessionListRead[]) => reads;
-      let focused = true;
-      const prioritizeInitialRead = () => focused;
       const harness = createHookHarness(
         (currentTargets: typeof targets) =>
           useAgentSessionListQueries({
@@ -185,7 +183,6 @@ describe("useAgentSessionLists", () => {
             queryClient,
             readPort: host.client,
             combine,
-            prioritizeInitialRead,
           }),
         targets,
       );
@@ -221,7 +218,6 @@ describe("useAgentSessionLists", () => {
         await harness.update(
           targets.map((target) => ({ ...target, taskId: `new-${target.taskId}` })),
         );
-        focused = false;
         await frames.flushFrame();
         expect(batchList).toHaveBeenCalledTimes(1);
         expect(batchList.mock.calls[0]![1].length).toBe(targets.length);

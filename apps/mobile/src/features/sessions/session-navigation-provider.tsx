@@ -7,7 +7,6 @@ import {
   type SessionNavigationModelResult,
   useSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-model";
-import { useNavigation } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -44,7 +43,6 @@ const SessionGroupingContext = createContext<SessionGrouping | null>(null);
  * the always-visible desktop sidebar does.
  */
 export function SessionNavigationProvider({ children }: PropsWithChildren): ReactElement {
-  const { isFocused } = useNavigation();
   const { workspaces, isLoading: workspacesLoading } = useMobileWorkspaces();
   const grouping = useSessionGrouping();
   // The grouping switch shows a change at once. The model that it groups builds again with the
@@ -52,7 +50,6 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
   const listGrouping = useDeferredValue(grouping.grouping);
   const { model, retrySource, refresh } = useSessionNavigationModel(workspaces, listGrouping, {
     deferTaskSessionResults: true,
-    prioritizeTaskSessionReads: isFocused,
   });
   useWatchSessionBlockers(model);
   const workspaceCount = workspaces.length;

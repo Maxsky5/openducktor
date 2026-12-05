@@ -34,7 +34,7 @@ flowchart TD
 | Features | `src/features/` | The Sessions list, chats, tasks, workflow, the session screen, composer, the model picker, review, files, terminals, settings, diagnostics |
 | Rich content | `src/rich-content/` | Markdown, code, diffs, images, isolated WebView pages |
 | UI kit and theme | `src/ui/`, `src/theme/` | Components, semantic colors, the type ramp, motion tokens, light and dark themes |
-| Native modules | `modules/` | `openducktor-network` (HTTP), `openducktor-keyboard` (hardware Enter), `openducktor-scroll` (Android scroll redraw) |
+| Native modules | `modules/` | `openducktor-network` (HTTP and WebSocket), `openducktor-keyboard` (hardware Enter), `openducktor-scroll` (Android scroll redraw and row press), `openducktor-border-ray` (single-view running border ray), `openducktor-local-files` (iOS file/photo picker), `openducktor-sheet-host` (iOS sheet window host) |
 | Config plugins | `plugins/` | Android network security, Android release signing, Android bundle inputs, iOS release signing |
 
 ### Design system

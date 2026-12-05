@@ -7,6 +7,7 @@ import {
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  type SharedValue,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -39,11 +40,71 @@ type AndroidTapButtonProps = Pick<
   onLongPress?: (() => void) | undefined;
 };
 
+type GestureProps = {
+  disabled: boolean;
+  hitSlop: number | Insets | undefined;
+  reducedMotion: boolean;
+  releaseDuration: number;
+  pressProgress: SharedValue<number>;
+  onPress: () => void;
+  children: ReactElement;
+};
+
 const ACTIVATE = [{ name: "activate" }] as const;
 const ACTIVATE_AND_LONG_PRESS = [...ACTIVATE, { name: "longpress" }] as const;
 const HOLD_LIMIT_MS = 0x7fff_ffff;
 const LONG_PRESS_MS = 420;
 const DISABLED_OPACITY = 0.5;
+
+function TapOnlyDetector({
+  disabled,
+  hitSlop,
+  reducedMotion,
+  releaseDuration,
+  pressProgress,
+  onPress,
+  children,
+}: GestureProps): ReactElement {
+  const tap = useTapGesture({
+    enabled: !disabled,
+    hitSlop,
+    maxDuration: HOLD_LIMIT_MS,
+    onBegin: () => pressProgress.set(1),
+    onActivate: () => scheduleOnRN(onPress),
+    onFinalize: () =>
+      pressProgress.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration })),
+  });
+  return <GestureDetector gesture={tap}>{children}</GestureDetector>;
+}
+
+function TapOrHoldDetector({
+  disabled,
+  hitSlop,
+  reducedMotion,
+  releaseDuration,
+  pressProgress,
+  onPress,
+  onLongPress,
+  children,
+}: GestureProps & { onLongPress: () => void }): ReactElement {
+  const tap = useTapGesture({
+    enabled: !disabled,
+    hitSlop,
+    maxDuration: HOLD_LIMIT_MS,
+    onBegin: () => pressProgress.set(1),
+    onActivate: () => scheduleOnRN(onPress),
+    onFinalize: () =>
+      pressProgress.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration })),
+  });
+  const hold = useLongPressGesture({
+    enabled: !disabled,
+    hitSlop,
+    minDuration: LONG_PRESS_MS,
+    onActivate: () => scheduleOnRN(onLongPress),
+  });
+  const tapOrHold = useExclusiveGestures(hold, tap);
+  return <GestureDetector gesture={tapOrHold}>{children}</GestureDetector>;
+}
 
 /** An Android control sends a completed tap to JavaScript without a Fabric event batch. */
 export function AndroidTapButton({
@@ -73,48 +134,55 @@ export function AndroidTapButton({
       ? { opacity: baseOpacity * (1 - pressed * 0.25) }
       : { transform: [{ scale: 1 - pressed * 0.03 }] };
   });
-  const tap = useTapGesture({
-    enabled: !disabled,
-    hitSlop,
-    maxDuration: HOLD_LIMIT_MS,
-    onBegin: () => pressProgress.set(1),
-    onActivate: () => scheduleOnRN(onPress),
-    onFinalize: () =>
-      pressProgress.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration })),
-  });
-  const hold = useLongPressGesture({
-    enabled: !disabled && onLongPress !== undefined,
-    hitSlop,
-    minDuration: LONG_PRESS_MS,
-    onActivate: () => {
-      if (onLongPress) scheduleOnRN(onLongPress);
-    },
-  });
-  const tapOrHold = useExclusiveGestures(hold, tap);
-  return (
-    <GestureDetector gesture={onLongPress ? tapOrHold : tap}>
-      <Animated.View
-        {...accessibility}
-        accessible
-        focusable={!disabled}
-        testID={testID}
-        nativeID={nativeID}
-        accessibilityActions={
-          accessibilityActions ?? (onLongPress ? ACTIVATE_AND_LONG_PRESS : ACTIVATE)
-        }
-        onAccessibilityAction={
-          onAccessibilityAction ??
-          ((event) => {
-            if (disabled) return;
-            if (event.nativeEvent.actionName === "activate") onPress();
-            if (event.nativeEvent.actionName === "longpress") onLongPress?.();
-          })
-        }
-        onClick={disabled ? undefined : onPress}
-        style={[containerStyle, style, pressedStyle]}
+  const surface = (
+    <Animated.View
+      {...accessibility}
+      accessible
+      focusable={!disabled}
+      testID={testID}
+      nativeID={nativeID}
+      accessibilityActions={
+        accessibilityActions ?? (onLongPress ? ACTIVATE_AND_LONG_PRESS : ACTIVATE)
+      }
+      onAccessibilityAction={
+        onAccessibilityAction ??
+        ((event) => {
+          if (disabled) return;
+          if (event.nativeEvent.actionName === "activate") onPress();
+          if (event.nativeEvent.actionName === "longpress") onLongPress?.();
+        })
+      }
+      onClick={disabled ? undefined : onPress}
+      style={[containerStyle, style, pressedStyle]}
+    >
+      {children}
+    </Animated.View>
+  );
+  if (onLongPress) {
+    return (
+      <TapOrHoldDetector
+        disabled={disabled}
+        hitSlop={hitSlop}
+        reducedMotion={reducedMotion}
+        releaseDuration={releaseDuration}
+        pressProgress={pressProgress}
+        onPress={onPress}
+        onLongPress={onLongPress}
       >
-        {children}
-      </Animated.View>
-    </GestureDetector>
+        {surface}
+      </TapOrHoldDetector>
+    );
+  }
+  return (
+    <TapOnlyDetector
+      disabled={disabled}
+      hitSlop={hitSlop}
+      reducedMotion={reducedMotion}
+      releaseDuration={releaseDuration}
+      pressProgress={pressProgress}
+      onPress={onPress}
+    >
+      {surface}
+    </TapOnlyDetector>
   );
 }

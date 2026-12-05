@@ -70,7 +70,6 @@ export function useSessionNavigationModel(
   options?: {
     includeUntouchedDraftId?: string | null;
     deferTaskSessionResults?: boolean;
-    prioritizeTaskSessionReads?: () => boolean;
   },
 ): SessionNavigationModelResult {
   const queryClient = useQueryClient();
@@ -112,7 +111,6 @@ export function useSessionNavigationModel(
     readPort: host.client,
     combine: combineTaskSessionReads,
     deferResults: options?.deferTaskSessionResults ?? false,
-    prioritizeInitialRead: options?.prioritizeTaskSessionReads,
   });
 
   const live = useWorkspaceSessionLiveSnapshot();

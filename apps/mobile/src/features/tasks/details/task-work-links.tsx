@@ -5,7 +5,6 @@ import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { AndroidTapButton } from "@/ui/android-tap-button";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -53,12 +52,12 @@ function WorkRow({
     accessibilityHint: `Opens the ${title} view of the task.`,
     style: styles.row,
   } as const;
-  return Platform.OS === "android" && androidDirectTap ? (
-    <AndroidTapButton {...control} feedback="opacity">
-      {contents}
-    </AndroidTapButton>
-  ) : (
-    <Touchable {...control} feedback="highlight" radius={theme.radius.sm}>
+  return (
+    <Touchable
+      {...control}
+      feedback={Platform.OS === "android" && androidDirectTap ? "opacity" : "highlight"}
+      radius={theme.radius.sm}
+    >
       {contents}
     </Touchable>
   );

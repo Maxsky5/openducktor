@@ -62,15 +62,12 @@ export function useAgentSessionListQueries<Result>({
   readPort,
   combine,
   deferResults,
-  prioritizeInitialRead,
 }: {
   targets: readonly AgentSessionListTarget[];
   enabled: boolean;
   queryClient: QueryClient;
   readPort?: AgentSessionReadPort | undefined;
   deferResults?: boolean;
-  /** Check whether the view needs its first result when the first observer frame starts. */
-  prioritizeInitialRead?: (() => boolean) | undefined;
   combine: (reads: AgentSessionListRead[], targets: readonly AgentSessionListTarget[]) => Result;
 }): Result {
   const targetsKey = useMemo(() => toTargetsKey(targets), [targets]);
@@ -83,7 +80,7 @@ export function useAgentSessionListQueries<Result>({
     () => groups.flatMap(({ scope, taskIds }) => taskIds.map((taskId) => ({ ...scope, taskId }))),
     [groups],
   );
-  const lists = useQueryList(queryClient, groups, orderedTargets, readPort, prioritizeInitialRead);
+  const lists = useQueryList(queryClient, groups, orderedTargets, readPort);
   const result = useMemo(
     () => (deferResults ? { lists, orderedTargets, queryClient, readPort } : null),
     [deferResults, lists, orderedTargets, queryClient, readPort],
@@ -168,7 +165,6 @@ const useQueryList = (
   groups: readonly TargetGroup[],
   targets: readonly AgentSessionListTarget[],
   readPort: AgentSessionReadPort | undefined,
-  _prioritizeInitialRead: (() => boolean) | undefined,
 ): AgentSessionListRead[] => {
   const source = useMemo(() => {
     const cache = queryClient.getQueryCache();

@@ -96,6 +96,11 @@ type CachedTranscriptList = {
 
 const lastBuiltByKind = new Map<TranscriptListKind, CachedTranscriptList>();
 
+/** Releases cached row/item arrays when a transcript view unmounts. */
+export const clearTranscriptListItemsCache = (): void => {
+  lastBuiltByKind.clear();
+};
+
 const isNonToolMessageRow = (row: AgentChatTranscriptRow): boolean =>
   row.kind === "message" && row.message.meta?.kind !== "tool";
 
