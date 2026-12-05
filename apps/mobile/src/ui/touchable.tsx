@@ -43,6 +43,7 @@ export type TouchableProps = Pick<
   /** The corner radius, so the highlight follows the shape. */
   radius?: number | undefined;
   hitSlop?: number | Insets | undefined;
+  touchSoundDisabled?: boolean | undefined;
   /** Extra screen reader actions, such as the actions of a row menu. Activate presses. */
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
@@ -116,6 +117,7 @@ export function Touchable({
   containerStyle,
   radius = 0,
   hitSlop,
+  touchSoundDisabled,
   accessibilityActions = NO_ACTIONS,
   onAccessibilityAction,
   testID,
@@ -184,6 +186,7 @@ export function Touchable({
       nativeID={nativeID}
       disabled={disabled}
       hitSlop={hitSlop}
+      touchSoundDisabled={touchSoundDisabled}
       onPress={press}
       onLongPress={hasLongPress ? longPress : undefined}
       delayLongPress={LONG_PRESS}

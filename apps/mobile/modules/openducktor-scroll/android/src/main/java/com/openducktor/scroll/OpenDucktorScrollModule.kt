@@ -18,6 +18,16 @@ class OpenDucktorScrollModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OpenDucktorScroll")
 
+    View(ScrollRowPressView::class) {
+      Name("ScrollRowPress")
+      Prop("feedbackEnabled") { view: ScrollRowPressView, enabled: Boolean ->
+        view.feedbackEnabled = enabled
+      }
+      Prop("reduceMotion") { view: ScrollRowPressView, reduceMotion: Boolean ->
+        view.reduceMotion = reduceMotion
+      }
+    }
+
     // `View.scrollTo` redraws on the next frame, so a scroll that keeps content in place after a
     // layout change shows one frame late. See the README. A view that is not mounted yet gets the
     // listener after the next mount.

@@ -1,5 +1,6 @@
+import { requireNativeView } from "expo";
 import type { ReactElement } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, type ViewProps } from "react-native";
 import {
   GestureDetector,
   GestureStateManager,
@@ -19,10 +20,39 @@ type SessionListPressProps = Omit<TouchableProps, "feedback"> & {
   highlight?: { background: string; pressed: string };
 };
 
-/** Show feedback on touch-down while the Android scroll view decides whether the touch is a tap. */
+const ScrollRowPress =
+  Platform.OS === "android"
+    ? requireNativeView<ViewProps & { feedbackEnabled: boolean; reduceMotion: boolean }>(
+        "OpenDucktorScroll",
+        "ScrollRowPress",
+      )
+    : View;
+
 function AndroidSessionListPress({ highlight, ...props }: SessionListPressProps): ReactElement {
+  return highlight ? (
+    <AndroidSessionGroupPress {...props} highlight={highlight} />
+  ) : (
+    <AndroidSessionRowPress {...props} />
+  );
+}
+
+function AndroidSessionRowPress(props: Omit<TouchableProps, "feedback">): ReactElement {
+  const reduceMotion = useReducedMotion();
+  return (
+    <ScrollRowPress feedbackEnabled={!props.disabled} reduceMotion={reduceMotion}>
+      <Touchable {...props} feedback="none" />
+    </ScrollRowPress>
+  );
+}
+
+/** Show feedback on touch-down while the Android scroll view decides whether the touch is a tap. */
+function AndroidSessionGroupPress({
+  highlight,
+  ...props
+}: SessionListPressProps & {
+  highlight: NonNullable<SessionListPressProps["highlight"]>;
+}): ReactElement {
   const reducedMotion = useReducedMotion();
-  const isHighlight = highlight !== undefined;
   const pressed = useSharedValue(0);
   const released = useSharedValue(false);
   const start = useSharedValue({ x: 0, y: 0 });
@@ -58,31 +88,20 @@ function AndroidSessionListPress({ highlight, ...props }: SessionListPressProps)
       if (!released.get()) pressed.set(0);
     },
   });
-  const pressStyle = useAnimatedStyle(() => {
-    const progress = pressed.get();
-    if (isHighlight) return { opacity: progress };
-    return reducedMotion
-      ? { opacity: 1 - progress * 0.25 }
-      : { transform: [{ scale: 1 - progress * 0.03 }] };
-  });
-  const button = <Touchable {...props} feedback="none" />;
+  const pressStyle = useAnimatedStyle(() => ({ opacity: pressed.get() }));
   return (
     <GestureDetector gesture={gesture}>
-      {highlight ? (
-        <View style={{ backgroundColor: highlight.background, borderRadius: props.radius }}>
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: highlight.pressed, borderRadius: props.radius },
-              pressStyle,
-            ]}
-          />
-          {button}
-        </View>
-      ) : (
-        <Animated.View style={pressStyle}>{button}</Animated.View>
-      )}
+      <View style={{ backgroundColor: highlight.background, borderRadius: props.radius }}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: highlight.pressed, borderRadius: props.radius },
+            pressStyle,
+          ]}
+        />
+        <Touchable {...props} feedback="none" />
+      </View>
     </GestureDetector>
   );
 }

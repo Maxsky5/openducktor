@@ -18,6 +18,7 @@ type AndroidTapButtonProps = Pick<
   TouchableProps,
   | "accessibilityRole"
   | "accessibilityLabel"
+  | "accessibilityLiveRegion"
   | "accessibilityHint"
   | "accessibilityValue"
   | "accessibilityState"

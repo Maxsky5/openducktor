@@ -1,9 +1,10 @@
 import { memo, type ReactElement } from "react";
-import { View, type ViewStyle } from "react-native";
+import { Platform, View, type ViewStyle } from "react-native";
 import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion, touchSlop } from "@/theme/tokens";
+import { AndroidTapButton } from "@/ui/android-tap-button";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -11,6 +12,7 @@ import { useAnnounce } from "@/ui/use-announce";
 
 /** The round desktop control. Its touch area grows to the platform touch target. */
 const CONTROL_SIZE = 36;
+const LatestTouch = Platform.OS === "android" ? AndroidTapButton : Touchable;
 
 /** Shows a floating control with a short slide from `offset`, and hides it with a fade. */
 const appearStyle = (
@@ -92,10 +94,9 @@ export const TranscriptLatestButton = memo(function TranscriptLatestButton({
         accessibilityElementsHidden={!shown}
         importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
       >
-        <Touchable
+        <LatestTouch
           feedback="scale"
           onPress={onJumpToLatest}
-          radius={999}
           hitSlop={touchSlop(CONTROL_SIZE)}
           accessibilityRole="button"
           accessibilityLabel={
@@ -116,7 +117,7 @@ export const TranscriptLatestButton = memo(function TranscriptLatestButton({
               New activity
             </Text>
           ) : null}
-        </Touchable>
+        </LatestTouch>
       </Animated.View>
     </View>
   );
@@ -146,6 +147,7 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: CONTROL_SIZE,
     minWidth: CONTROL_SIZE,
     borderRadius: 999,
+    borderCurve: "continuous",
     borderWidth: 1,
     variants: {
       fresh: {
