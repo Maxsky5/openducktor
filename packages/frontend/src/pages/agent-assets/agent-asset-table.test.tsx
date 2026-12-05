@@ -5,7 +5,7 @@ import {
   buildAgentAssetRows,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
@@ -73,22 +73,14 @@ const tableActions = (): AgentAssetTableActions => ({
 });
 
 describe("AgentAssetTable", () => {
-  test("a copy edits in one click and deletes from its menu", async () => {
+  test("a copy edits and deletes in one click", () => {
     const actions = tableActions();
     renderTable(skill({}), actions);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit review in Claude" }));
     expect(actions.onEdit).toHaveBeenCalledTimes(1);
 
-    const trigger = screen.getByRole("button", { name: "More actions for review in Claude" });
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    const menu = await screen.findByRole("menu");
-    expect(
-      within(menu)
-        .getAllByRole("menuitem")
-        .map((item) => item.textContent),
-    ).toEqual(["Delete"]);
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete review in Claude" }));
     expect(actions.onDelete).toHaveBeenCalledTimes(1);
   });
 
@@ -107,10 +99,10 @@ describe("AgentAssetTable", () => {
     );
   });
 
-  test("a read-only copy has no menu", () => {
+  test("a read-only copy has no edit or delete button", () => {
     renderTable(skill({ edit: false, delete: false }), tableActions());
 
     expect(screen.queryByRole("button", { name: "Edit review in Claude" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "More actions for review in Claude" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete review in Claude" })).toBeNull();
   });
 });

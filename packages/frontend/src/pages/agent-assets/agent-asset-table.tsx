@@ -14,7 +14,6 @@ import {
   useState,
 } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
-import { ActionMenu, type MenuCommand } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -123,15 +122,6 @@ function CopyDetails({
   const { definition } = copy;
   const runtimes = copyRuntimes(copy);
   const canEdit = definition.actions.edit && definition.content !== null;
-  const commands: MenuCommand[] = [];
-  if (definition.actions.delete) {
-    commands.push({
-      label: "Delete",
-      Icon: Trash2,
-      run: () => actions.onDelete(copy, row),
-      destructive: true,
-    });
-  }
   return (
     <li className="flex flex-col gap-1 py-2 pr-1.5 pl-3">
       <div className="flex min-h-8 min-w-0 items-center gap-3">
@@ -161,10 +151,19 @@ function CopyDetails({
               <Pencil className="size-3.5" aria-hidden />
             </Button>
           ) : null}
-          <ActionMenu
-            label={`More actions for ${definition.name} in ${runtimeList(runtimes)}`}
-            commands={commands}
-          />
+          {definition.actions.delete ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="destructiveGhost"
+              className="size-8"
+              onClick={() => actions.onDelete(copy, row)}
+              aria-label={`Delete ${definition.name} in ${runtimeList(runtimes)}`}
+              title="Delete"
+            >
+              <Trash2 className="size-3.5" aria-hidden />
+            </Button>
+          ) : null}
         </span>
       </div>
       {definition.stateReason ? (
