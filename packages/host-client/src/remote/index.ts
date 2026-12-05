@@ -1,7 +1,5 @@
-import type { JSONType } from "zod";
-import { hostCommandInputRecordSchema, type HostCommandArgs } from "@openducktor/contracts";
+import { type JSONType } from "zod";
 import {
-  AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
   HOST_CHANNEL_HEARTBEAT_INTERVAL_MS,
   HOST_CHANNEL_SUBPROTOCOL,
   hostErrorResponseSchema,
@@ -22,6 +20,7 @@ import {
   REMOTE_CONNECTION_HEADER,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
+  REMOTE_RUNTIME_PROFILES_CAPABILITY,
   type RemoteClientHello,
   type RemoteClientKind,
   type RemoteConnectionRequest,
@@ -30,6 +29,7 @@ import {
 } from "@openducktor/contracts/remote-host";
 import { createHostClient, HostInvokeError, type HostClient } from "../index";
 import type { InvokeFn } from "../invoke-utils";
+import { adaptRemoteCommandArgs } from "./capability-adapters";
 import { readWire } from "../wire-reader";
 import {
   hostChannelInvokeError,
@@ -175,6 +175,7 @@ export const createRemoteHostClient = (
   let channel: Channel | null = null;
   /** The host of this admission cuts long tool details from history on request. */
   let compactHistory = false;
+  let runtimeProfiles = false;
   /** When the host channel last delivered a message, heartbeats included. */
   let eventStreamBytesAt = 0;
   const eventStreamListeners = new Set<() => void>();
@@ -546,6 +547,9 @@ export const createRemoteHostClient = (
         compactHistory =
           hello.optionalCapabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY) &&
           negotiatedProtocol.capabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY);
+        runtimeProfiles =
+          hello.optionalCapabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY) &&
+          negotiatedProtocol.capabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY);
         state = {
           ...state,
           host: accepted.host,
@@ -673,12 +677,14 @@ export const createRemoteHostClient = (
       const { generation: current } = currentConnection();
       requireHostInvocationEpoch(options?.expectedHostEpoch, state.host?.hostInstanceId);
       // Replies have a size limit, so a history read asks a host that can do it for compact history.
-      const historyArgs =
-        compactHistory &&
-        command === AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.command
-          ? compact(args)
-          : args;
-      const body = draftSaveArgs(command, historyArgs, state.capabilities);
+      const body = adaptRemoteCommandArgs({
+        command,
+        args,
+        compactHistory,
+        runtimeProfiles,
+        workflowDesigner:
+          state.capabilities?.includes(REMOTE_WORKFLOW_DESIGNER_CAPABILITY) === true,
+      });
       let payload: JSONType;
       try {
         payload = await channelOf(current).session.request(
@@ -1037,34 +1043,6 @@ const outcomeUnknown = (command: string, reason: string): RemoteConnectionError 
     `The result of ${command} ${reason}.`,
     "Read current host state to check the outcome. Do not resend the operation automatically.",
   );
-/** The history read input with `toolDetails: "on_demand"`. */
-const compact = (args: HostCommandArgs): HostCommandArgs => ({
-  ...args,
-  input: { ...hostCommandInputRecordSchema.parse(args?.input), toolDetails: "on_demand" },
-});
-const DRAFT_SAVE_COMMAND = "workflow_draft_save";
-/**
- * An older host rejects the baseline of a save, its draft time and its latest version, so the save
- * goes without the stale check.
- */
-const withoutDraftBaseline = (args: HostCommandArgs): HostCommandArgs => {
-  const {
-    expectedDraftUpdatedAtMs: _draftTime,
-    expectedLatestVersion: _latestVersion,
-    ...rest
-  } = hostCommandInputRecordSchema.parse(args);
-  return rest;
-};
-/** A draft save to a host without the Workflow designer goes without its stale check. */
-const draftSaveArgs = (
-  command: string,
-  args: HostCommandArgs,
-  capabilities: readonly string[] | undefined,
-): HostCommandArgs =>
-  command === DRAFT_SAVE_COMMAND &&
-  capabilities?.includes(REMOTE_WORKFLOW_DESIGNER_CAPABILITY) !== true
-    ? withoutDraftBaseline(args)
-    : args;
 const SETUP_TIMEOUT_MS = 10_000;
 /** How long a read waits for a reconnect before it fails with the connection failure. */
 const READ_RECONNECT_WAIT_MS = 30_000;
