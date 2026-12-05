@@ -87,6 +87,7 @@ const BOTTOM_EDGE: BottomEdgeItem = { kind: "bottom_edge", key: "transcript:bott
 const TOP_EDGE: TopEdgeItem = { kind: "top_edge", key: "transcript:top-edge" };
 
 type CachedTranscriptList = {
+  readonly kind: TranscriptListKind;
   readonly rows: readonly AgentChatTranscriptRow[];
   readonly partsOf: MessagePartsOf;
   readonly classify: ToolRunClassifier;
@@ -94,24 +95,24 @@ type CachedTranscriptList = {
   readonly result: TranscriptListItems;
 };
 
-const lastBuiltByKind = new Map<TranscriptListKind, CachedTranscriptList>();
-
-/** Releases cached row/item arrays when a transcript view unmounts. */
-export const clearTranscriptListItemsCache = (): void => {
-  lastBuiltByKind.clear();
-};
-
 const isNonToolMessageRow = (row: AgentChatTranscriptRow): boolean =>
   row.kind === "message" && row.message.meta?.kind !== "tool";
 
 const patchStreamingTail = (
+  previous: CachedTranscriptList | null,
   kind: TranscriptListKind,
   rows: readonly AgentChatTranscriptRow[],
   partsOf: MessagePartsOf,
   classify: ToolRunClassifier,
 ): CachedTranscriptList | null => {
-  const previous = lastBuiltByKind.get(kind);
-  if (!previous || previous.partsOf !== partsOf || previous.classify !== classify) return null;
+  if (
+    !previous ||
+    previous.kind !== kind ||
+    previous.partsOf !== partsOf ||
+    previous.classify !== classify
+  ) {
+    return null;
+  }
   if (previous.rows === rows) return previous;
   const lastIndex = rows.length - 1;
   if (lastIndex < 0 || rows.length !== previous.rows.length) return null;
@@ -146,6 +147,7 @@ const patchStreamingTail = (
     }
   }
   return {
+    kind,
     rows,
     partsOf,
     classify,
@@ -158,24 +160,12 @@ const patchStreamingTail = (
   };
 };
 
-/**
- * The items of a list in its content order, with an edge item at each end. A long answer or
- * reasoning text shows as its parts. Consecutive tool run calls show as one item, but an edit, a
- * web search, or a tool call alone shows as the other tool rows. The inverted
- * list shows its items from the bottom of the screen, so it takes the rows and the parts of each
- * message in reverse order.
- */
-export const transcriptListItems = (
+const buildTranscriptListEntry = (
   kind: TranscriptListKind,
   rows: readonly AgentChatTranscriptRow[],
   partsOf: MessagePartsOf,
   classify: ToolRunClassifier,
-): TranscriptListItems => {
-  const patched = patchStreamingTail(kind, rows, partsOf, classify);
-  if (patched) {
-    lastBuiltByKind.set(kind, patched);
-    return patched.result;
-  }
+): CachedTranscriptList => {
   const lastRow = Math.max(0, rows.length - 1);
   let lastPartCount = 0;
   const items: TranscriptListItem[] = [];
@@ -225,9 +215,48 @@ export const transcriptListItems = (
     addSegments(segments);
     add(BOTTOM_EDGE, lastRow);
   }
-  const result: TranscriptListItems = { items, rowOfItem, topItemOfRow };
-  lastBuiltByKind.set(kind, { rows, partsOf, classify, lastPartCount, result });
-  return result;
+  return {
+    kind,
+    rows,
+    partsOf,
+    classify,
+    lastPartCount,
+    result: { items, rowOfItem, topItemOfRow },
+  };
+};
+
+/**
+ * The items of a list in its content order, with an edge item at each end. A long answer or
+ * reasoning text shows as its parts. Consecutive tool run calls show as one item, but an edit, a
+ * web search, or a tool call alone shows as the other tool rows. The inverted
+ * list shows its items from the bottom of the screen, so it takes the rows and the parts of each
+ * message in reverse order.
+ */
+export const transcriptListItems = (
+  kind: TranscriptListKind,
+  rows: readonly AgentChatTranscriptRow[],
+  partsOf: MessagePartsOf,
+  classify: ToolRunClassifier,
+): TranscriptListItems => buildTranscriptListEntry(kind, rows, partsOf, classify).result;
+
+/**
+ * Per-list builder that patches single-row streaming tail updates without rebuilding index arrays
+ * or sharing global state across mounted transcripts.
+ */
+export const createTranscriptListBuilder = () => {
+  let previous: CachedTranscriptList | null = null;
+  return (
+    kind: TranscriptListKind,
+    rows: readonly AgentChatTranscriptRow[],
+    partsOf: MessagePartsOf,
+    classify: ToolRunClassifier,
+  ): TranscriptListItems => {
+    const next =
+      patchStreamingTail(previous, kind, rows, partsOf, classify) ??
+      buildTranscriptListEntry(kind, rows, partsOf, classify);
+    previous = next;
+    return next.result;
+  };
 };
 
 /**

@@ -21,11 +21,6 @@ const CHUNK_BUDGET_MS = 6;
 const MAX_CHUNK_MESSAGES = 250;
 export const MAX_SYNC_MESSAGES = 100;
 
-export type ScheduleTranscriptChunk = (run: (shouldYield: () => boolean) => void) => () => void;
-
-const neverYield = (): boolean => false;
-const scheduleWithTimer: ScheduleTranscriptChunk = (run) => scheduleTask(() => run(neverYield), 0);
-
 type UpdatePlan = {
   mode: AgentChatTranscriptModelPrefixMode;
   startIndex: number;
@@ -98,19 +93,17 @@ export const buildTranscriptModelInChunks = ({
   showThinkingMessages,
   previous,
   onComplete,
-  schedule = scheduleWithTimer,
 }: {
   session: AgentChatTranscriptSession;
   showThinkingMessages: boolean;
   previous: TranscriptModelCacheEntry | null;
   onComplete: (model: AgentChatTranscriptModel) => void;
-  schedule?: ScheduleTranscriptChunk | undefined;
 }): (() => void) => {
   const builder = createAgentChatTranscriptModelBuilder(session, { showThinkingMessages });
   let stopped = false;
   let cancelChunk: (() => void) | null = null;
   const scheduleChunk = (): void => {
-    cancelChunk = schedule((shouldYield) => {
+    cancelChunk = scheduleTask(() => {
       cancelChunk = null;
       if (stopped) {
         return;
@@ -121,8 +114,7 @@ export const buildTranscriptModelInChunks = ({
       while (
         !builder.isDone() &&
         processed < MAX_CHUNK_MESSAGES &&
-        now() - startedAt < CHUNK_BUDGET_MS &&
-        !shouldYield()
+        now() - startedAt < CHUNK_BUDGET_MS
       ) {
         processed += builder.step(1);
       }
@@ -134,7 +126,7 @@ export const buildTranscriptModelInChunks = ({
 
       const model = reuseUnchangedTranscriptRows(previous, builder.complete());
       startTransition(() => onComplete(model));
-    });
+    }, 0);
   };
   scheduleChunk();
 

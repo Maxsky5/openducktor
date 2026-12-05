@@ -1,16 +1,30 @@
-import { z } from "zod";
+import { type JSONType, z } from "zod";
 import { type TaskCard, taskCardSchema, taskRecordDataSchema } from "./task-schemas";
 
-const taskWorkflowProjectionSchema = taskCardSchema.pick({
+const taskWorkflowProjectionPick = {
   workflow: true,
   workflowSteps: true,
   availableActions: true,
   agentWorkflows: true,
-});
+} as const;
+
+const taskWorkflowProjectionSchema = taskCardSchema.pick(taskWorkflowProjectionPick);
 
 const compactTaskListSchema = z.strictObject({
   projections: z.array(taskWorkflowProjectionSchema),
   tasks: z.array(taskRecordDataSchema.extend({ projection: z.number().int().nonnegative() })),
+});
+
+const rawWorkflowProjectionFields = {
+  workflow: z.json(),
+  workflowSteps: z.json(),
+  availableActions: z.json(),
+  agentWorkflows: z.json(),
+} satisfies Record<keyof typeof taskWorkflowProjectionPick, z.ZodType<JSONType>>;
+
+const rawCompactTaskListSchema = z.object({
+  projections: z.array(z.object(rawWorkflowProjectionFields)),
+  tasks: z.array(z.object({ projection: z.number().int().nonnegative() }).catchall(z.json())),
 });
 
 export type CompactTaskList = z.infer<typeof compactTaskListSchema>;
@@ -46,22 +60,44 @@ export function compactTaskList(cards: TaskCard[]): CompactTaskList | TaskCard[]
   return saved > 0 ? { projections, tasks } : cards;
 }
 
+const expandEntries = <Task extends { projection: number }, Projection>(
+  projections: readonly Projection[],
+  tasks: readonly Task[],
+):
+  | { ok: true; items: (Omit<Task, "projection"> & Projection)[] }
+  | { ok: false; index: number } => {
+  const items: (Omit<Task, "projection"> & Projection)[] = [];
+  for (const [index, { projection, ...task }] of tasks.entries()) {
+    const workflow = projections[projection];
+    if (!workflow) return { ok: false, index };
+    items.push({ ...task, ...workflow });
+  }
+  return { ok: true, items };
+};
+
+/**
+ * Expands an unvalidated compact task reply back into raw JSON task cards for compatibility reads.
+ * Returns `null` when `payload` is not a well-indexed compact task table.
+ */
+export function expandCompactTaskListPayload(payload: JSONType): JSONType[] | null {
+  const parsed = rawCompactTaskListSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  const expanded = expandEntries(parsed.data.projections, parsed.data.tasks);
+  return expanded.ok ? expanded.items : null;
+}
+
 /** Reconstructs task cards without validating an identical workflow projection for each task. */
 export const decodedCompactTaskListSchema = z
   .lazy(() => z.compile(compactTaskListSchema))
   .transform(({ projections, tasks }, ctx): TaskCard[] => {
-    const cards: TaskCard[] = [];
-    for (const [index, { projection, ...task }] of tasks.entries()) {
-      const workflow = projections[projection];
-      if (!workflow) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["tasks", index, "projection"],
-          message: "Expected an index of a workflow projection in this reply.",
-        });
-        return z.NEVER;
-      }
-      cards.push({ ...task, ...workflow });
+    const expanded = expandEntries(projections, tasks);
+    if (!expanded.ok) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["tasks", expanded.index, "projection"],
+        message: "Expected an index of a workflow projection in this reply.",
+      });
+      return z.NEVER;
     }
-    return cards;
+    return expanded.items;
   });

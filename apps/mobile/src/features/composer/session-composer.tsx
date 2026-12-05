@@ -21,7 +21,7 @@ import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { ArchivedChatNotice } from "./archived-chat-notice";
 import { BackgroundTaskBar } from "./background-task-bar";
 import { resolveAttachmentPickers } from "./composer-attachments";

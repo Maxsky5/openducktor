@@ -31,7 +31,7 @@ import { ErrorState, LoadingState } from "@/ui/states";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { useScreenEndSpace } from "@/ui/screen";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { buildDocumentRows } from "../documents/document-rows";
 import { useTaskDescriptionSource } from "../documents/use-task-document-sources";

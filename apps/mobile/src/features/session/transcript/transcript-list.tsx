@@ -31,11 +31,10 @@ import {
 } from "./transcript-follow";
 import { usePublishToolCallSource } from "./tool-call-sources";
 import { TranscriptFullViewSheet } from "./transcript-full-view";
-import {
-  clearTranscriptListItemsCache,
-  type TranscriptListItem,
-  type TranscriptListItems,
-  type TranscriptListKind,
+import type {
+  TranscriptListItem,
+  TranscriptListItems,
+  TranscriptListKind,
 } from "./transcript-list-items";
 import { TranscriptNoticeContext, TranscriptStartupContext } from "./transcript-notice-context";
 import type { PresentToolCall } from "./transcript-row-type";
@@ -263,7 +262,6 @@ export function TranscriptList({
     const pending = idleCallbacks.current;
     return () => {
       for (const handle of pending.values()) cancelIdleCallback(handle);
-      clearTranscriptListItemsCache();
     };
   }, []);
 

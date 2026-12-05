@@ -22,7 +22,7 @@ import { ButtonDensityContext } from "./button-density";
 import { Text } from "./text";
 import { KEYBOARD_DISMISS_ON_DRAG } from "./keyboard-dismiss";
 import { useAnnounce } from "./use-announce";
-import { useCompactHeight } from "./use-wide-layout";
+import { useCompactHeight, useFontScale } from "./window-metrics";
 import { ModalLoadingContext } from "./modal-loading-context";
 
 type FormFooterProps = {
@@ -33,8 +33,6 @@ type FormFooterProps = {
   /** A third action of the form, such as Run in Background. It shows above Cancel. */
   secondary?: ReactNode;
 };
-
-import { useFontScale } from "./window-metrics";
 
 /** Larger text puts the actions in the form scroll, so a tall footer leaves room for the fields. */
 export const useScrollableFormFooter = (): boolean => useFontScale() > 1.3;

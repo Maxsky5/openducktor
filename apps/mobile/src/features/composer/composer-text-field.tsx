@@ -8,7 +8,6 @@ import {
   useState,
 } from "react";
 import { Platform, Text, TextInput, type TextLayoutEvent, View } from "react-native";
-import { useFontScale } from "@/ui/window-metrics";
 import Animated, {
   type SharedValue,
   useAnimatedScrollHandler,
@@ -19,7 +18,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { referenceChipColors, referenceChipIcon } from "@/features/session/reference-chip-paint";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import {

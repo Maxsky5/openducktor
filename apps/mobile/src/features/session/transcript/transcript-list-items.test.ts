@@ -5,7 +5,7 @@ import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/trans
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import type { MessagePartItem } from "./transcript-message-parts";
 import {
-  clearTranscriptListItemsCache,
+  createTranscriptListBuilder,
   type MessagePartsOf,
   topRowIndex,
   type TranscriptListItems,
@@ -232,16 +232,17 @@ describe("tool runs", () => {
       },
     ];
     for (const kind of [latest, first] as const) {
-      const before = transcriptListItems(kind, initial, whole, classify);
-      const after = transcriptListItems(kind, updated, whole, classify);
+      const buildList = createTranscriptListBuilder();
+      const before = buildList(kind, initial, whole, classify);
+      const after = buildList(kind, updated, whole, classify);
       expect(after.rowOfItem).toBe(before.rowOfItem);
       expect(after.topItemOfRow).toBe(before.topItemOfRow);
       expect(after.items[kind === latest ? 1 : after.items.length - 2]).toBe(updated[2]);
     }
-    const cached = transcriptListItems(latest, updated, whole, classify);
-    clearTranscriptListItemsCache();
-    const rebuilt = transcriptListItems(latest, updated, whole, classify);
-    expect(rebuilt.rowOfItem).not.toBe(cached.rowOfItem);
-    expect(rebuilt.items[1]).toBe(updated[2]);
+    const separateBuilder = createTranscriptListBuilder();
+    const firstBuild = separateBuilder(latest, updated, whole, classify);
+    const secondBuild = createTranscriptListBuilder()(latest, updated, whole, classify);
+    expect(secondBuild.rowOfItem).not.toBe(firstBuild.rowOfItem);
+    expect(secondBuild.items[1]).toBe(updated[2]);
   });
 });

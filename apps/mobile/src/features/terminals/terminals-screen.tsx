@@ -20,7 +20,7 @@ import { useScreenEndSpace } from "@/ui/screen";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { ListSection } from "@/ui/surfaces";
 import { Text } from "@/ui/text";
-import { useWideLayout } from "@/ui/use-wide-layout";
+import { useWideLayout } from "@/ui/window-metrics";
 import { TerminalLauncher } from "./terminal-launcher";
 import { buildTerminalRows, terminalLimitText } from "./terminal-list-model";
 import {

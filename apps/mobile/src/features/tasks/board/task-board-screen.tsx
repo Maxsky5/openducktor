@@ -27,7 +27,7 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useAnnounce } from "@/ui/use-announce";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useWideLayout } from "@/ui/use-wide-layout";
+import { useWideLayout } from "@/ui/window-metrics";
 import { useRunCreateAction, useWorkspaceCreateActions } from "../create-actions";
 import { TaskDetailsView } from "../details/task-details-view";
 import { BoardFilterButton } from "./board-filter-button";

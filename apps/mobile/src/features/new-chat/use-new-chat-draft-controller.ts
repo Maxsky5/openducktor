@@ -34,7 +34,7 @@ import { workspaceSessionRoute } from "@/navigation/routes";
 import { haptics } from "@/ui/haptics";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { resolveNewChatModelReadiness, toNewChatModel } from "./use-new-chat-model";
 import { useDiscardWorkspaceDraft } from "./use-open-workspace-chat";
 

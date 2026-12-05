@@ -5,7 +5,6 @@ import { createSessionMessagesState } from "../agent-orchestrator/support/messag
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import {
   buildTranscriptModelInChunks,
-  type ScheduleTranscriptChunk,
   updateTranscriptModelAtOnce,
 } from "./agent-chat-transcript-model-build";
 import {
@@ -77,30 +76,18 @@ const replaceAt = (items: AgentChatMessage[], index: number): AgentChatMessage[]
     itemIndex === index ? { ...item, content: `${item.content} changed` } : item,
   );
 
-test("a transcript build yields to input and publishes the complete model when it resumes", () => {
-  const scheduled: Parameters<ScheduleTranscriptChunk>[0][] = [];
-  const schedule: ScheduleTranscriptChunk = (run) => {
-    scheduled.push(run);
-    return () => {
-      scheduled.splice(scheduled.indexOf(run), 1);
-    };
-  };
+test("a transcript build publishes the complete model across timer slices", async () => {
   const session = transcript(base, 1);
-  const published: AgentChatTranscriptModel[] = [];
+  const done = Promise.withResolvers<AgentChatTranscriptModel>();
   const stop = buildTranscriptModelInChunks({
     session,
     showThinkingMessages: true,
     previous: null,
-    schedule,
-    onComplete: (model) => published.push(model),
+    onComplete: (model) => done.resolve(model),
   });
   try {
-    scheduled.shift()!(() => true);
-    expect(published).toHaveLength(0);
-    expect(scheduled).toHaveLength(1);
-
-    while (scheduled.length > 0) scheduled.shift()!(() => false);
-    expect(published.map(renderedRows)).toEqual([renderedRows(fullModel(session, true))]);
+    const published = await done.promise;
+    expect(renderedRows(published)).toEqual(renderedRows(fullModel(session, true)));
   } finally {
     stop();
   }

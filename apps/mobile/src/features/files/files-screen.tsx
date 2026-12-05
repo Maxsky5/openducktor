@@ -30,7 +30,7 @@ import { SearchField } from "@/ui/search-field";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { useScreenEndSpace } from "@/ui/screen";
 import { usePullRefresh } from "@/ui/use-pull-refresh";
-import { useWideLayout } from "@/ui/use-wide-layout";
+import { useWideLayout } from "@/ui/window-metrics";
 import { FileTreeRowPlaceholder, FileTreeRowView } from "./file-tree-row";
 import { FileViewer } from "./file-viewer";
 import {

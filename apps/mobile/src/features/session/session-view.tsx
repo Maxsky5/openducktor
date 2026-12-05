@@ -14,7 +14,7 @@ import { routes, sessionParams } from "@/navigation/routes";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
 import { KeyboardInputScroll } from "@/ui/keyboard-input-scroll";
 import { Screen } from "@/ui/screen";
-import { useCompactHeight, useWideLayout } from "@/ui/use-wide-layout";
+import { useCompactHeight, useWideLayout } from "@/ui/window-metrics";
 import { SessionHeader } from "./header/session-header";
 import { SessionResumeNotice } from "./header/session-resume-notice";
 import { SessionSidePanel } from "./panels/session-side-panel";

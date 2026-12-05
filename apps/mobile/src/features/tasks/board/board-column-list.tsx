@@ -9,7 +9,7 @@ import type { BoardColumn } from "./board-columns";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { ListRefreshControl } from "@/ui/refresh-control";
 import { SkeletonFrame } from "@/ui/placeholders";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 import { LaneEmpty } from "./board-lane";
 import { LaneShownContext } from "./lane-shown-context";
 import { TaskCard, type TaskCardHandlers, TaskCardPlaceholder } from "./task-card";

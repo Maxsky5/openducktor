@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import { NeedsYouCountProvider } from "@/features/sessions/needs-you-count";
 import { AppTabBar } from "@/navigation/tab-bar/app-tab-bar";
 import { NavigationRailContext } from "@/navigation/tab-bar/navigation-rail-context";
-import { useCompactHeight } from "@/ui/use-wide-layout";
+import { useCompactHeight } from "@/ui/window-metrics";
 
 // Sessions is the first tab after a connection, and Back from another tab returns to it.
 export const unstable_settings = { initialRouteName: "(sessions)" };
