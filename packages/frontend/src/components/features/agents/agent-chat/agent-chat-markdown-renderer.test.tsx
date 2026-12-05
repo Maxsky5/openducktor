@@ -249,6 +249,13 @@ describe("chat file links", () => {
     expect(view.container.querySelectorAll("a[data-file-link-chip]")).toHaveLength(0);
   });
 
+  test("links files with dotfile names, many dots, or digits in the extension", () => {
+    const paths = ["src/.env", "src/types/global.d.ts", "data/app.sqlite3", "media/intro.mp4:12"];
+    const view = render(chat(paths.map((path) => `\`${path}\``).join(" · ")));
+
+    expect(view.getAllByRole("link").map((link) => link.textContent)).toEqual(paths);
+  });
+
   test("links only the closed occurrences after a late footnote reference", () => {
     const first = "Read `src/a.ts`.";
     const view = render(chat(first, true));
