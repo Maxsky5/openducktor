@@ -1,6 +1,7 @@
 import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
@@ -68,6 +69,7 @@ const fakeAdapter = (input: {
     queries: unexpectedRuntimeQueries,
     sessionImport: unexpectedSessionImport,
     textGeneration: unexpectedTextGeneration,
+    agentAssets: unexpectedAgentAssets(),
     supportsSessionControl: false,
     beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
     releaseGeneratedImageBatch: () =>
@@ -2218,6 +2220,7 @@ describe("createAgentSessionLiveStateService", () => {
       queries: unexpectedRuntimeQueries,
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
+      agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: (input) =>
@@ -2273,6 +2276,7 @@ describe("createAgentSessionLiveStateService", () => {
       queries: unexpectedRuntimeQueries,
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
+      agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),
@@ -2396,6 +2400,7 @@ describe("createAgentSessionLiveStateService", () => {
       queries: unexpectedRuntimeQueries,
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
+      agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),

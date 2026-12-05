@@ -1594,6 +1594,9 @@ test.each([
     await remote.connect();
     await remote.client.agentRuntimeLoadSessionHistory(input);
     expect(bodies).toEqual([{ input: compact ? { ...input, toolDetails: "on_demand" } : input }]);
+    expect(remote.readState().capabilities).toEqual(
+      compact ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : [],
+    );
   } finally {
     await remote.disconnect();
   }

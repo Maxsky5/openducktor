@@ -1,6 +1,7 @@
 import { noMessageQueues } from "../../test-support/message-queue-observer-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { describe, expect, test } from "bun:test";
@@ -75,6 +76,7 @@ const createHarness = async (
     queries: unexpectedRuntimeQueries,
     sessionImport: unexpectedSessionImport,
     textGeneration: unexpectedTextGeneration,
+    agentAssets: unexpectedAgentAssets(),
     supportsSessionControl: true,
     beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
     releaseGeneratedImageBatch: () =>

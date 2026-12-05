@@ -136,6 +136,76 @@ describe("Codex app-server protocol", () => {
     ).toEqual({});
   });
 
+  test("parses MCP server status pages and sign-in starts", () => {
+    expect(
+      parseCodexAppServerRequestResult("mcpServerStatus/list", {
+        data: [
+          {
+            name: "docs",
+            runtimeStatus: "authenticationRequired",
+            pluginId: null,
+            toolsError: null,
+            authStatus: "notLoggedIn",
+            tools: {},
+          },
+          { name: "off", runtimeStatus: null, pluginId: "tools@1", authStatus: "unsupported" },
+        ],
+        nextCursor: null,
+      }),
+    ).toEqual({
+      data: [
+        {
+          name: "docs",
+          runtimeStatus: "authenticationRequired",
+          pluginId: null,
+          toolsError: null,
+          authStatus: "notLoggedIn",
+        },
+        { name: "off", runtimeStatus: null, pluginId: "tools@1", authStatus: "unsupported" },
+      ],
+      nextCursor: null,
+    });
+    expect(
+      parseCodexAppServerRequestResult("mcpServer/oauth/login", {
+        authorizationUrl: "https://auth.example/start",
+        loginId: "login-1",
+      }),
+    ).toEqual({ authorizationUrl: "https://auth.example/start", loginId: "login-1" });
+    expect(() =>
+      parseCodexAppServerRequestResult("mcpServerStatus/list", {
+        data: [{ name: "docs", runtimeStatus: "unknown" }],
+        nextCursor: null,
+      }),
+    ).toThrow();
+  });
+
+  test("parses the MCP startup and sign-in notifications with their declared fields", () => {
+    expect(
+      codexAppServerRuntimeNotificationSchema.parse({
+        method: "mcpServer/startupStatus/updated",
+        params: { threadId: null, name: "docs", status: "ready", error: null },
+      }),
+    ).toEqual({
+      method: "mcpServer/startupStatus/updated",
+      params: { threadId: null, name: "docs", status: "ready", error: null },
+    });
+    expect(
+      codexAppServerRuntimeNotificationSchema.parse({
+        method: "mcpServer/oauthLogin/completed",
+        params: { name: "docs", threadId: "thread-1", success: false, error: "Denied" },
+      }),
+    ).toEqual({
+      method: "mcpServer/oauthLogin/completed",
+      params: { name: "docs", threadId: "thread-1", success: false, error: "Denied" },
+    });
+    expect(() =>
+      codexAppServerRuntimeNotificationSchema.parse({
+        method: "mcpServer/oauthLogin/completed",
+        params: { name: "docs", threadId: null },
+      }),
+    ).toThrow();
+  });
+
   test("normalizes nullable Codex skill interface fields", () => {
     expect(
       parseCodexAppServerRequestResult("skills/list", {

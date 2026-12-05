@@ -78,6 +78,7 @@ import type {
   OpencodeSessionRuntimeSignal,
   OpencodeSessionContextUsage,
 } from "./opencode-session-runtime-signals";
+import { createOpenCodeAgentAssets, type OpenCodeAgentAssets } from "./opencode-agent-assets";
 import type {
   OpenCodeRuntimeConnection,
   OpencodeSdkAdapterOptions,
@@ -136,6 +137,7 @@ export type OpencodeSessionRuntimeConnection = Pick<
    * gives success with no native call.
    */
   stopBackgroundTask: (input: AgentSessionBackgroundTaskStopInput) => Promise<void>;
+  agentAssets: OpenCodeAgentAssets;
 };
 export type PreparedOpencodeSessionRuntime = {
   readonly sessionImport: RuntimeSessionImportPort;
@@ -1094,6 +1096,7 @@ export const createPrepareOpencodeSessionRuntime =
     const connection: OpencodeSessionRuntimeConnection = {
       generateText: controller.generateText.bind(controller),
       generateJson: controller.generateJson.bind(controller),
+      agentAssets: createOpenCodeAgentAssets(controller.client, abort.signal),
       startSession: async (ref) => {
         const summary = await controller.startSession(ref);
         admittedRoots.set(summary.externalSessionId, {

@@ -137,6 +137,25 @@ export type CodexAppServerAutoApprovalReviewCompletedParams = z.output<
 
 export const codexAppServerConsumedRuntimeNotificationSchema = z.discriminatedUnion("method", [
   notification("skills/changed", z.object({}).strict()),
+  notification(
+    "mcpServer/startupStatus/updated",
+    z.object({
+      threadId: z.string().nullable(),
+      name: z.string(),
+      status: z.enum(["starting", "ready", "failed", "cancelled"]),
+      error: z.string().nullable().optional(),
+    }),
+  ),
+  notification(
+    "mcpServer/oauthLogin/completed",
+    z.object({
+      name: z.string(),
+      threadId: z.string().nullable(),
+      loginId: z.string().nullish(),
+      success: z.boolean(),
+      error: z.string().optional(),
+    }),
+  ),
   notification("account/rateLimits/updated", codexAppServerAccountRateLimitsUpdatedSchema),
   notification(
     "serverRequest/resolved",
@@ -211,6 +230,8 @@ export const codexAppServerConsumedRuntimeNotificationSchema = z.discriminatedUn
 
 const consumedRuntimeNotificationMethods = new Set([
   "skills/changed",
+  "mcpServer/startupStatus/updated",
+  "mcpServer/oauthLogin/completed",
   "account/rateLimits/updated",
   "serverRequest/resolved",
   "thread/tokenUsage/updated",

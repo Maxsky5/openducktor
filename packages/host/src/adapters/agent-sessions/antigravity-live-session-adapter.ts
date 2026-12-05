@@ -29,6 +29,7 @@ import type {
   PreparedRuntimeLiveSessionAdapter,
   RuntimeLiveSessionLifecyclePort,
 } from "../../ports/runtime-live-session-lifecycle-port";
+import { createAntigravityAgentAssetAdapter } from "../agent-assets/antigravity-agent-asset-behavior";
 import type { AntigravityClientHandlers } from "../antigravity/antigravity-acp-process";
 import { AntigravityAgentConnection } from "../antigravity/antigravity-agent-connection";
 import { readAntigravityModelCatalog } from "../antigravity/antigravity-models";
@@ -333,6 +334,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
               catch: runtimeError("antigravity-live-session.generate-json"),
             }),
         },
+        agentAssets: createAntigravityAgentAssetAdapter({ readEnv }),
         sessionImport,
         queries,
         ...unsupportedGeneratedImageOperations,

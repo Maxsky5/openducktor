@@ -19,12 +19,15 @@ import {
 import { AppToaster } from "@/components/layout/app-toaster";
 import { EditorSkeleton } from "@/features/workflows/editor/editor-skeleton";
 import {
+  AGENT_ASSETS_PATH,
   loadedPage,
   loadNotFoundPage,
+  loadAgentAssetsPage,
   loadUsagePage,
   loadWorkflowEditorPage,
   USAGE_PATH,
 } from "@/pages";
+import { AgentAssetsPageSkeleton } from "@/pages/agent-assets/agent-assets-page-skeleton";
 import { KanbanPage } from "@/pages/kanban/kanban-page";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
 import { WorkflowsPage } from "@/pages/workflows/workflows-page";
@@ -35,6 +38,7 @@ import { UsageHeaderSkeleton, UsagePageSkeleton } from "./pages/usage/usage-page
 
 const NotFoundPage = lazy(loadNotFoundPage);
 const UsagePage = lazy(loadUsagePage);
+const AgentAssetsPage = lazy(loadAgentAssetsPage);
 
 const LazyWorkflowEditorPage = lazy(loadWorkflowEditorPage);
 
@@ -113,6 +117,10 @@ const routes = createRoutesFromElements(
       <Route path="/onboarding" element={<Navigate to="/kanban" replace />} />
       <Route path="/kanban" element={withRouteFallback(<KanbanPage />, <KanbanRouteFallback />)} />
       <Route path="/sessions" element={<SessionsPage />} />
+      <Route
+        path={AGENT_ASSETS_PATH}
+        element={withRouteFallback(<AgentAssetsPage />, <AgentAssetsPageSkeleton />)}
+      />
       <Route path={USAGE_PATH} element={withRouteFallback(<UsagePage />, <UsageRouteFallback />)} />
       <Route path="/workflows" element={<WorkflowsPage />} />
       <Route

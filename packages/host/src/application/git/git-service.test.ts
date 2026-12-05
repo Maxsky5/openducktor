@@ -215,6 +215,9 @@ const createFakeGitPort = ({
     listFileRegions() {
       return Effect.die("Unexpected listFileRegions");
     },
+    listTrackedPaths() {
+      return Effect.die("Unexpected listTrackedPaths");
+    },
     listFiles() {
       return Effect.succeed([]);
     },

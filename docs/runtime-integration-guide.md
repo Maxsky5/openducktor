@@ -414,7 +414,7 @@ The host saves the turns of every runtime from the ordered live stream in `agent
 
 ### Configuration and catalogs
 
-Use supported SDK options to inherit native auth, providers, settings, instructions, models, skills, commands, permissions, sandbox rules, and MCP servers. Do not create a separate runtime home, edit user settings, or parse private config files.
+Use supported SDK options to inherit native auth, providers, settings, instructions, models, skills, commands, permissions, sandbox rules, and MCP servers. Do not create a separate runtime home, edit user settings, or parse private config files. The only exception is the Agent assets feature. See [Agent assets](#agent-assets).
 
 OpenDucktor can add session workflow tools, MCP servers, hooks, or instructions. Keep unrelated native config.
 
@@ -441,6 +441,69 @@ Tool availability uses the same default and role layout as the other runtime set
 Native feature access is separate from OpenDucktor's exclusions. [Claude's Artifact availability contract](https://code.claude.com/docs/en/artifacts#availability) states that Artifact tools are off by default in SDK sessions and also depend on account, provider, and organization policy. Enabling an Artifact preference removes its OpenDucktor exclusion; it does not activate the native feature. Claude's `/context` output groups built-in tools into token totals rather than listing each name. Check the native init tool list when testing individual definitions, and compare matching session contexts when using these totals.
 
 Saved tool choices apply to fresh and forked sessions through a fixed native exclusion set. The adapter combines exact whole-tool `disallowedTools` entries with mandatory role exclusions and keeps the native tool preset. Root and child authorization deny excluded tools before approvals or questions. Denial events retain the native reason and explain the session preference. Enabling a preference grants no permission. Existing, resumed, imported, and continued sessions receive no new tool map, and tool-choice saves do not restart the shared runtime.
+
+### Agent assets
+
+The Agent assets page lists and edits the skills, subagents, and MCP servers of each runtime, at user level and at repository level. The host reads and writes the native files of the runtime. OpenDucktor stores no copy of these assets.
+
+| Part | Path |
+|---|---|
+| Commands | `AGENT_ASSET_COMMAND_CONTRACTS` in `packages/contracts/src/agent-asset-schemas.ts` |
+| Service | `packages/host/src/application/agent-assets/agent-asset-service.ts` |
+| Port | `RuntimeAgentAssetPort` in `packages/host/src/ports/runtime-agent-asset-port.ts` |
+| Locations | `agent-asset-locations.ts` in `packages/host/src/adapters/agent-assets` |
+| Shared adapter | `createRuntimeAgentAssetAdapter` in `runtime-agent-asset-adapter.ts` in the same folder |
+| Native editors | `asset-stores.ts`, `config-table-store.ts`, and `native-documents.ts` in the same folder |
+| Runtime formats | `<runtime>-agent-store.ts`, `mcp-table-dialects.ts`, `opencode-table-dialects.ts`, `claude-settings.ts`, and `codex-skill-policy.ts` in the same folder |
+
+#### Add a runtime
+
+1. Add the native folders and config files of the runtime to `agent-asset-locations.ts`. Give each location its level, its source, and the runtimes that read it. A rule that the runtime keeps outside the entry files, such as a policy file or an off state in a settings file, goes in `withReaderRules` there. Then the rule applies to each store that the runtime reads, for every runtime that lists the store.
+2. Write `<runtime>-agent-asset-behavior.ts`. Implement `RuntimeAssetBehavior` and build the port with `createRuntimeAgentAssetAdapter`.
+3. Give the port to the live adapter of the runtime as `agentAssets`.
+4. Add the runtime to the toggle table below.
+
+| Member | Job |
+|---|---|
+| `readSettings(ctx, { catalog })` | Read the native settings that the other members use, such as policies and disabled names. With `catalog: true`, also read the native catalog. Only a full list sets it. |
+| `state(ctx, store, entry, base)` | Tell if an entry is on, and if the page can toggle it. `base` is the state that the entry gives: an entry with its own toggle field, such as `enabled = false`, has a toggle. Return `null` when the runtime does not read the entry. |
+| `rank(ctx, record, storeOrder)` | Rank the copies of one name. `storeOrder` is the place of the store, or of an API definition, in the load order of the runtime, or `null`. The highest rank is the copy that the runtime uses. `null` means that the runtime never uses the copy. |
+| `extras(ctx, fileRecords, { catalog })` | List the definitions that no file store holds, such as entries of a runtime config file and plugin assets. Without `catalog`, list only the entries of the config files. |
+| `setEnabled` | Optional. Write the toggle in the native settings that the runtime reads. The adapter calls it only for a definition whose state has a toggle and whose store has no toggle field of its own. Without it, the runtime has no such setting. |
+| `mcpConnections`, `startMcpSignIn` | Read the MCP connection state, and start an MCP sign-in. |
+| `nameRules` | Give the name rule of the runtime for each kind, as a pattern and the rule in words. Use `ANY_CASE` and `LOWER_CASE` when they match. |
+
+#### Rules
+
+- Show the copy that the runtime uses. Follow the load order and the policies of the runtime, and use the native catalog to confirm the result when the runtime has one. The other copies stay listed, are not active, and have no toggle.
+- An edit changes only its own entry. Keep comments, format, and the other entries.
+- A write fails when the file changed after the read, when the name exists, or when its real destination is outside the repository. The service checks the native text of every target before the first write.
+- Repository writes go only to the main checkout of the workspace. A write whose real destination is outside the repository fails. The Claude CLI writes for Claude user and local MCP entries are the only exception.
+- A location resolves to its real path, so a linked folder and its target are one location. The level of a location comes from the path that the runtime reports, not from the target of a link.
+- Never return MCP environment or header values. A Claude CLI error never quotes the CLI output or its arguments, because `claude mcp add-json` gets secret values as arguments. A save that keeps a value reads it from the copy that the save edits.
+- A change applies to sessions that start after it. After a skill change, `assetsChanged` asks Codex to reload its skill catalog. OpenDucktor asks no other runtime to reload, but OpenCode and Codex can load other changed files on their own. A running Antigravity session needs `/skills reload`, because ACP has no reload call.
+
+| Runtime | Skill toggle | Subagent toggle | MCP toggle | MCP sign-in |
+|---|---|---|---|---|
+| Claude | `skillOverrides.<name>: "off"` | `permissions.deny` with `Agent(<name>)` | `deniedMcpServers` | CLI instructions: `claude mcp login <name>` |
+| Codex | `[[skills.config]]` in the user `config.toml`; none for repository skills | None | `enabled = false` in the entry | `mcpServer/oauth/login` |
+| OpenCode | `policies` deny rule with `skill.use` | `disabled: true` in the front matter | `disabled: true` in the entry | `integration.oauth.connect` |
+| Antigravity | None | None | `"disabled": true` in the entry | None |
+
+#### Runtime notes
+
+- Claude toggles write `~/.claude/settings.json` for user definitions and `.claude/settings.local.json` for repository definitions. OpenDucktor never writes `~/.claude.json`. It changes Claude user and local MCP entries with `claude mcp add-json` and `claude mcp remove`.
+- Codex has no app-server request that writes a project `config.toml`, so the host edits Codex files directly.
+- OpenCode loads assets from many config sources, which the host gets from `config.get`. The skill catalog names the file of each skill that OpenCode uses, so that copy is active. The agent catalog gives no file, so the store order picks the active agent copy among the agents that the catalog holds. OpenCode removes a turned-off skill or agent from its catalog, so for such an asset the store order decides. Catalog assets that no store holds, such as built-in agents or skills of a `skills` entry, are read-only. MCP servers of config files that OpenDucktor does not edit are read-only.
+- Antigravity has no live calls for assets, so the host reads and writes its files only. The live adapter gets the port from `createAntigravityAgentAssetAdapter` in `antigravity-agent-asset-behavior.ts`.
+- Antigravity skills come from `<repo>/.agents/skills` and `~/.gemini/config/skills`. A new user skill goes to `~/.gemini/config/skills`.
+- The `entries` of `<repo>/.agents/skills.json` and `~/.gemini/config/skills.json` add skill folders. A path is absolute, starts with `~/`, or is relative to the repository root. `include_only` and `exclude` are patterns that match the whole folder name. Antigravity does not read a skill that a filter leaves out, so the page does not list that copy for Antigravity.
+- Antigravity uses the first copy of a skill name in this order: `<repo>/.agents/skills`, workspace `skills.json` entries, `~/.gemini/config/skills`, built-in skills, user `skills.json` entries.
+- Built-in skills in `~/.gemini/antigravity-cli/builtin/skills` are read-only.
+- Antigravity subagents are Markdown files in `<repo>/.agents/agents` and `~/.gemini/config/agents`, with `name` and `description` in the front matter. The page also lists `<name>/agent.md` folders. A new subagent goes to `<name>.md`. A workspace subagent wins over a user subagent.
+- Antigravity MCP servers come from `~/.gemini/config/mcp_config.json`. A save writes `url` and removes the legacy `serverUrl`. The host keeps `disabled` and `oauth` as they are on a save.
+- The skills and MCP servers of the plugins in `~/.gemini/config/plugins` are read-only. A plugin MCP server name is `<plugin>_<server>`. A plugin is on when `plugins.<plugin>.enabled` in `~/.gemini/config/config.json` says so. Without that entry, a plugin is on unless its `plugin.json` has `"disabled": true`.
+- OpenDucktor does not support these Antigravity parts: repository MCP servers, `inherits` in `skills.json`, the `.agent`, `_agents`, and `_agent` roots, workspace and built-in plugins, and `plugins.json`. Antigravity has no setting that turns off one skill or one subagent. ACP gives no MCP connection state and no MCP sign-in.
 
 ### Workflow prompts
 

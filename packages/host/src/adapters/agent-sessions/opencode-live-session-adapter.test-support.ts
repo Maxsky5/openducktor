@@ -1,4 +1,7 @@
 import { createOpenCodeLiveSessionAdapterPreparer } from "./opencode-live-session-adapter";
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
+
+export const testAgentAssets = () => unexpectedAgentAssets();
 import { unexpectedNativeSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
@@ -145,7 +148,17 @@ export const createRuntimeHarness = (
   let sessionSourceReadCalls = 0;
   const sessionSourceReadRepos: string[] = [];
 
+  const unexpectedAssetCall = async (): Promise<never> => {
+    throw new Error("Unexpected OpenCode agent asset call.");
+  };
   const connection: OpencodeSessionRuntimeConnection = {
+    agentAssets: {
+      listAgents: unexpectedAssetCall,
+      listSkills: unexpectedAssetCall,
+      listConfigSources: unexpectedAssetCall,
+      readMcpServers: unexpectedAssetCall,
+      startMcpSignIn: unexpectedAssetCall,
+    },
     generateText: async (input) => {
       controlCalls.push({ operation: "generate", input });
       return `Generated: ${input.prompt}`;
@@ -309,9 +322,15 @@ export const createLifecycle = (
 });
 
 export const createTestOpenCodeLiveSessionAdapterPreparer = (
-  options: import("./opencode-live-session-adapter").CreateOpenCodeLiveSessionAdapterPreparerInput,
+  options: Omit<
+    import("./opencode-live-session-adapter").CreateOpenCodeLiveSessionAdapterPreparerInput,
+    "createAgentAssets"
+  >,
 ) => {
-  const prepare = createOpenCodeLiveSessionAdapterPreparer(options);
+  const prepare = createOpenCodeLiveSessionAdapterPreparer({
+    ...options,
+    createAgentAssets: testAgentAssets,
+  });
   return (runtime: RuntimeInstanceSummary, observer = ignoreObservationLoss) =>
     prepare(runtime, observer, {
       runtimeId: runtime.runtimeId,

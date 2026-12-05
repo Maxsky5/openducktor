@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { CodeViewFileItem, CodeViewItem } from "@pierre/diffs";
 import {
   Editor,
@@ -79,7 +79,7 @@ function PierreSaveContinuityHarness({ onAttach }: PierreSaveContinuityHarnessPr
       <EditProvider createEditor={createPierreEditor}>
         <CodeView
           items={items}
-          options={{ disableFileHeader: true }}
+          options={{ disableFileHeader: true, useTokenTransformer: true }}
           editorOptions={editorOptions}
           onItemEditChange={handleEditChange}
           disableWorkerPool
@@ -88,6 +88,9 @@ function PierreSaveContinuityHarness({ onAttach }: PierreSaveContinuityHarnessPr
     </>
   );
 }
+
+const CODE_VIEW_NO_LAYOUT_ERROR =
+  "CodeView.requestScroll: the root has no layout, scroll request ignored";
 
 describe("Pierre CodeView editor continuity", () => {
   // Mounting the real CodeView editor can exceed the default limit under CI load.
@@ -98,13 +101,23 @@ describe("Pierre CodeView editor continuity", () => {
       measureText: (text) => createTextMetrics(text.length * 8),
     };
     let view: ReturnType<typeof render> | undefined;
+    // happy-dom has no layout, so CodeView logs that it ignores each scroll request.
+    const logError = console.error.bind(console);
+    const consoleError = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      if (args[0] === CODE_VIEW_NO_LAYOUT_ERROR) return;
+      logError(...args);
+    });
     // The next test starts after this body ends, also when the test times out.
     const endBody = restoreAfterTestBody(() => {
-      view?.unmount();
-      Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-        configurable: true,
-        value: originalGetContext,
-      });
+      try {
+        view?.unmount();
+        Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+          configurable: true,
+          value: originalGetContext,
+        });
+      } finally {
+        consoleError.mockRestore();
+      }
     });
     Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
       configurable: true,

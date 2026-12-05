@@ -19,6 +19,8 @@ export const REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY = "history.tool_details.v1";
  * `session_html_preview_read`.
  */
 export const REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY = "session.html_previews.v1";
+/** The host serves the agent asset commands: skills, subagents, and MCP servers of each runtime. */
+export const REMOTE_AGENT_ASSETS_CAPABILITY = "agent.assets.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

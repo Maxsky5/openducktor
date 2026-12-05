@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import { Link, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state";
-import { ActionMenu, type MenuCommand } from "../action-menu";
+import { ActionMenu, type MenuCommand } from "@/components/ui/action-menu";
 import { workflowPath } from "../workflow-routes";
 import { StatusPill } from "../workflow-status";
 import { type StatusText, workflowStatus } from "../workflow-status-text";

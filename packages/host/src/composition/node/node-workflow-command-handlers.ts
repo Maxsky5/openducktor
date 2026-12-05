@@ -6,6 +6,8 @@ import {
 import { createAgentRuntimeQueryCommandHandlers } from "../../interface/commands/agent-runtime-query-command-handlers";
 import { createClaudeToolCatalogService } from "../../application/runtimes/claude-tool-catalog-service";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
+import { createAgentAssetService } from "../../application/agent-assets/agent-asset-service";
+import { createAgentAssetCommandHandlers } from "../../interface/commands/agent-asset-command-handlers";
 import { createModelCatalogPreviewComposition as previewModels } from "./model-catalog-preview-composition";
 import type { createNodeSessionLaunchControls } from "./node-session-launch-controls";
 import type { createNodeMessageDelivery } from "./node-message-delivery";
@@ -46,18 +48,20 @@ export const createNodeWorkflowCommandHandlers = ({
   messageDelivery: ReturnType<typeof createNodeMessageDelivery>;
   taskSessions: ReturnType<typeof createNodeTaskSessionServices>;
   defaultPorts: NodeHostDefaultPorts & Pick<NodeHostSharedPorts, "workflowLibraryStore">;
-  git: Parameters<typeof previewModels>[1];
+  git: Parameters<typeof previewModels>[1] & Parameters<typeof createAgentAssetService>[0]["git"];
   runtimeDefinitionsService: Parameters<typeof previewModels>[2];
   clientVersion: Parameters<typeof previewModels>[3];
   runtimeRegistry: Parameters<typeof createClaudeToolCatalogService>[0]["runtimeRegistry"];
-  adapterRegistry: Parameters<typeof createClaudeToolCatalogService>[0]["adapterRegistry"];
+  adapterRegistry: Parameters<typeof createClaudeToolCatalogService>[0]["adapterRegistry"] &
+    Parameters<typeof createAgentAssetService>[0]["adapterRegistry"];
   textGeneration: AgentTextGenerationPort;
   taskAssetStagingService: Parameters<typeof createTaskAssetCommandHandlers>[0];
   taskWorktreeService: Parameters<typeof createTaskWorktreeCommandHandlers>[0];
   eventBus: LibraryDeps["eventBus"];
   live: LibraryDeps["live"];
   workspaceSessions: { readSessionRootRefs: LibraryDeps["readSessionRootRefs"] };
-  workspaceSettingsService: LibraryDeps["settings"];
+  workspaceSettingsService: LibraryDeps["settings"] &
+    Parameters<typeof createAgentAssetService>[0]["settings"];
 }) => ({
   ...createNodeWorkflowLibraryCommandHandlers({
     store: defaultPorts.workflowLibraryStore,
@@ -67,6 +71,16 @@ export const createNodeWorkflowCommandHandlers = ({
     settings: workspaceSettingsService,
     taskSync: taskSessions.taskSyncService,
   }),
+  ...createAgentAssetCommandHandlers(
+    createAgentAssetService({
+      runtimeRegistry,
+      adapterRegistry,
+      settings: workspaceSettingsService,
+      git,
+      homeDirectory: () => defaultPorts.filesystem.homeDirectory(),
+      runInBackground: messageDelivery.runBackground,
+    }),
+  ),
   ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
   ...createAgentSessionLiveCommandHandlers(launchControls.commands, messageDelivery),
   ...createWorkflowLaunchCommandHandlers(taskSessions.workflowLaunchService),

@@ -30,7 +30,10 @@ export type ClaudeRuntimeSessionAdapterPreparer = (
 
 export type CreateClaudeLiveSessionAdapterPreparerInput = {
   readonly eventHub: ClaudeAgentSdkEventHub;
-  readonly textGeneration: AgentTextGenerationPort;
+  readonly runtimeServices: {
+    readonly textGeneration: AgentTextGenerationPort;
+    readonly agentAssets: import("../../ports/runtime-agent-asset-port").RuntimeAgentAssetPort;
+  };
   readonly liveSessionLifecycle: Pick<RuntimeLiveSessionLifecyclePort, "createRuntimeRegistration">;
   readonly service: Pick<
     ClaudeAgentSdkService,

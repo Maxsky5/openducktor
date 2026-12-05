@@ -31,7 +31,14 @@ import type {
   AgentSessionBackgroundTaskStopInput,
   AgentSessionControlUpdateTitleInput,
 } from "@openducktor/contracts";
-import type { AgentGeneratedImageReadInput } from "@openducktor/contracts";
+import type {
+  AgentGeneratedImageReadInput,
+  CodexAppServerMcpServerOauthLoginResponse,
+  CodexAppServerMcpServerStatus,
+  CodexAppServerMcpServerStatusListResponse,
+  CodexAppServerSkillsListResponse,
+} from "@openducktor/contracts";
+import type { CodexMcpNotificationListener } from "./codex-asset-events";
 import type { AgentGeneratedImageSource } from "@openducktor/core";
 import { CodexGeneratedImageResolver } from "./codex-generated-image-resolver";
 import {
@@ -336,6 +343,8 @@ export class CodexAppServerAdapter
   private readonly threadInventory: CodexThreadInventoryReader;
   private readonly generatedImages: CodexGeneratedImageResolver;
   private readonly subagents = new CodexSubagentLinkState();
+  /** The folders that reloaded their skills since the last skill change, by runtime. */
+  private readonly skillReloads = new Map<string, Set<string>>();
 
   constructor(private readonly options: CodexAppServerAdapterOptions) {
     this.questionHistory = options.questionHistory ?? new CodexQuestionHistory();
@@ -485,6 +494,7 @@ export class CodexAppServerAdapter
   }
 
   releaseRuntime(runtimeId: string): void {
+    this.skillReloads.delete(runtimeId);
     this.generatedImages.releaseRuntime(runtimeId);
     releaseCodexRuntimeState(runtimeId, {
       cancelContextUsage: () => this.contextUsageLoader.cancelRuntime(runtimeId),
@@ -1238,6 +1248,77 @@ export class CodexAppServerAdapter
     return text;
   }
 
+  requestSkillCatalogReload(runtimeId: string): void {
+    this.skillReloads.set(runtimeId, new Set());
+  }
+
+  private takeSkillReload(runtimeId: string, cwd: string): boolean {
+    const reloaded = this.skillReloads.get(runtimeId);
+    if (!reloaded || reloaded.has(cwd)) return false;
+    reloaded.add(cwd);
+    return true;
+  }
+
+  async listAssetSkills(
+    runtimeId: string,
+    cwds: string[],
+  ): Promise<CodexAppServerSkillsListResponse> {
+    const client = this.runtimeClients.clientForRuntime(runtimeId);
+    return client.skillsList({ cwds, forceReload: true });
+  }
+
+  async startAssetThread(runtimeId: string, cwd: string): Promise<string> {
+    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+    const client = this.runtimeClients.clientForRuntime(runtimeId);
+    const { thread } = await client.threadStart({
+      cwd,
+      ephemeral: true,
+      approvalPolicy: "never",
+      sandbox: "read-only",
+    });
+    this.runtimeEvents.assetEvents.addThread(runtimeId, thread.id);
+    return thread.id;
+  }
+
+  async releaseAssetThread(runtimeId: string, threadId: string): Promise<void> {
+    this.runtimeEvents.assetEvents.removeThread(runtimeId, threadId);
+    await this.runtimeClients.clientForRuntime(runtimeId).threadUnsubscribe({ threadId });
+  }
+
+  async listMcpServerStatuses(
+    runtimeId: string,
+    threadId: string | null,
+  ): Promise<CodexAppServerMcpServerStatus[]> {
+    const client = this.runtimeClients.clientForRuntime(runtimeId);
+    const servers: CodexAppServerMcpServerStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: CodexAppServerMcpServerStatusListResponse = await client.mcpServerStatusList({
+        cursor,
+        threadId,
+        detail: "toolsAndAuthOnly",
+      });
+      servers.push(...page.data);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return servers;
+  }
+
+  async startMcpOauthLogin(
+    runtimeId: string,
+    params: { name: string; threadId: string | null; timeoutSecs: number },
+  ): Promise<CodexAppServerMcpServerOauthLoginResponse> {
+    return this.runtimeClients.clientForRuntime(runtimeId).mcpServerOauthLogin(params);
+  }
+
+  async subscribeMcpNotifications(
+    runtimeId: string,
+    listener: CodexMcpNotificationListener,
+  ): Promise<() => void> {
+    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+    return this.runtimeEvents.assetEvents.subscribe(runtimeId, listener);
+  }
+
   /**
    * An interrupt does not pause a Codex goal, so Stop pauses an active goal first. Otherwise Codex
    * starts the next goal turn when the thread goes idle.
@@ -1336,9 +1417,10 @@ export class CodexAppServerAdapter
         commands: [MANUAL_SESSION_COMPACTION_SLASH_COMMAND],
       });
     const readSkills = async (): Promise<AgentSkillCatalog> => {
+      const forceReload = this.takeSkillReload(runtimeId, input.workingDirectory);
       const response = await client.skillsList({
         cwds: [input.workingDirectory],
-        forceReload: false,
+        forceReload,
       });
       return toCodexSkillCatalog(response);
     };

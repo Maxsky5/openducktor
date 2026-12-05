@@ -134,6 +134,7 @@ const codexAppServerSkillRecordSchema = z.object({
     })
     .optional(),
   enabled: z.boolean(),
+  pluginId: z.string().nullable().optional(),
 });
 
 export type CodexAppServerSkillRecord = z.output<typeof codexAppServerSkillRecordSchema>;
@@ -154,4 +155,42 @@ export const codexAppServerSkillsListResponseSchema = z.object({
 
 export type CodexAppServerSkillsListResponse = z.output<
   typeof codexAppServerSkillsListResponseSchema
+>;
+
+const codexAppServerMcpServerStatusSchema = z.object({
+  name: z.string(),
+  runtimeStatus: z
+    .enum([
+      "notStarted",
+      "starting",
+      "connected",
+      "authenticationRequired",
+      "failed",
+      "cancelled",
+      "disabled",
+    ])
+    .nullable(),
+  pluginId: z.string().nullable().optional(),
+  toolsError: z.string().nullable().optional(),
+  authStatus: z.string().optional(),
+});
+
+export type CodexAppServerMcpServerStatus = z.output<typeof codexAppServerMcpServerStatusSchema>;
+
+export const codexAppServerMcpServerStatusListResponseSchema = z.object({
+  data: z.array(codexAppServerMcpServerStatusSchema),
+  nextCursor: z.string().nullable(),
+});
+
+export type CodexAppServerMcpServerStatusListResponse = z.output<
+  typeof codexAppServerMcpServerStatusListResponseSchema
+>;
+
+export const codexAppServerMcpServerOauthLoginResponseSchema = z.object({
+  authorizationUrl: z.string(),
+  loginId: z.string().nullish(),
+});
+
+export type CodexAppServerMcpServerOauthLoginResponse = z.output<
+  typeof codexAppServerMcpServerOauthLoginResponseSchema
 >;

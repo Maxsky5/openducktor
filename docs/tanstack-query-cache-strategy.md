@@ -81,6 +81,7 @@ Runtime catalog reads follow these rules:
 | Usage report | Infinity, read again by Refresh; reset when the host refuses the authorization or another host instance answers. Reconnect recovery skips it (`skipHostRecovery`) because a cold read can take a minute; the connection reads it again after admission |
 | Workflow library list and versions | 0, invalidated by library events |
 | Workflow document, task moves, role impact, and export | 0, not kept after the view closes |
+| Agent asset lists and MCP connections | 0, invalidated by agent asset writes and runtime catalog events |
 
 The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. Recovery reloads the catalog and invalidates board reads. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
 
@@ -89,6 +90,8 @@ The workflow library reads in `workflow-library.ts` use the key prefix `workflow
 Action owners observe tasks that details or session views loaded in the complete task cache. This lets retained tasks use their declared actions without adding them to the Kanban list or starting another task read.
 
 Task details and editing use `unfilteredRepoTaskDataQueryOptions` and `tasksListAll`, with a separate cache key from the retained Kanban list. Task events carry changed cards, including closed tasks outside Done retention. Both lists apply these cards and removals without another host read; only the Kanban list applies the event cutoff. A stream gap marks the complete list incomplete before the board read starts. Later events cannot make that baseline fresh. Observed complete lists read again during recovery; inactive lists wait for their next view. A successful full read clears the incomplete state.
+
+The agent asset reads in `agent-asset-queries.ts` use the key prefix `agent-assets`. One read lists the assets of one runtime in one scope, and another read gets its MCP connections. Each write in `agent-asset-actions.ts` invalidates the lists and the runtime catalogs once and waits for them. The MCP connection reads read again after the lists, without a wait. A toggle invalidates only the reads of its runtime. A `catalog_invalidated` event of a runtime invalidates every agent asset read of that runtime.
 
 Agent session lists stay fresh until a task event invalidates them or an explicit refresh requests current records. Session-list queries do not retry on mount after a failure. A failed list stays active in its view, so a later task event reads it again.
 

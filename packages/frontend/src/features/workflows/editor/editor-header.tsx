@@ -16,7 +16,7 @@ import {
 import type { ReactElement } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
-import { ActionMenu, type MenuCommand } from "../action-menu";
+import { ActionMenu, type MenuCommand } from "@/components/ui/action-menu";
 import { TooltipButton } from "../tooltip-button";
 import { StatusPill } from "../workflow-status";
 import { workflowStatus } from "../workflow-status-text";

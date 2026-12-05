@@ -64,6 +64,8 @@ export type RemoteConnectionState = {
   status: "idle" | "connecting" | "synchronizing" | "connected" | "disconnected" | "failed";
   generation: number;
   host?: RemoteHostDescriptor;
+  /** The capabilities that this client asked for and the host has, after an admission. */
+  capabilities?: readonly string[];
   failure?: RemoteFailure;
   /**
    * True after this host instance sent data that this app does not know: an event, a message, or
@@ -177,6 +179,7 @@ export const createRemoteHostClient = (
   const publish = (status: RemoteConnectionState["status"], failure?: RemoteFailure) => {
     const next: RemoteConnectionState = { status, generation };
     if (state.host) next.host = state.host;
+    if (state.capabilities) next.capabilities = state.capabilities;
     if (state.newerHostData) next.newerHostData = true;
     if (failure) next.failure = failure;
     else if (
@@ -535,7 +538,13 @@ export const createRemoteHostClient = (
         compactHistory =
           hello.optionalCapabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY) &&
           negotiatedProtocol.capabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY);
-        state = { ...state, host: accepted.host };
+        state = {
+          ...state,
+          host: accepted.host,
+          capabilities: hello.optionalCapabilities.filter((capability) =>
+            negotiatedProtocol.capabilities.includes(capability),
+          ),
+        };
         if (previousHostInstanceId !== accepted.host.hostInstanceId) {
           // Another host process can know other data.
           delete state.newerHostData;

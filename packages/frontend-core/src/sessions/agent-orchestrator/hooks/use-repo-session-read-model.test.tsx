@@ -46,6 +46,7 @@ import {
   getAgentSessionActivityStateFromSession,
   isAgentSessionLiveStateObserved,
 } from "../../../lib/agent-session-activity-state";
+import { agentAssetQueryKeys } from "../../../agent-assets/agent-asset-query-keys";
 import { canResumeInterruptedTurn } from "../../../lib/agent-session-interrupted-turn";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import {
@@ -3643,8 +3644,10 @@ describe("useRepoSessionReadModel", () => {
     const state = createState((emit) => {
       emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
     });
-    const invalidateQueries = mock(async () => undefined);
-    state.queryClient.invalidateQueries = invalidateQueries;
+    const codexKey = ["runtime-catalog", "catalog", "/repo", "codex"];
+    const claudeKey = ["runtime-catalog", "catalog", "/repo", "claude"];
+    state.queryClient.setQueryData(codexKey, { models: [] });
+    state.queryClient.setQueryData(claudeKey, { models: [] });
 
     try {
       await state.harness.mount();
@@ -3659,10 +3662,34 @@ describe("useRepoSessionReadModel", () => {
         });
       });
 
-      expect(invalidateQueries).toHaveBeenCalledTimes(1);
-      expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
-        queryKey: ["runtime-catalog", "catalog", "/repo", "codex"],
+      expect(state.queryClient.getQueryState(codexKey)?.isInvalidated).toBe(true);
+      expect(state.queryClient.getQueryState(claudeKey)?.isInvalidated).toBe(false);
+    } finally {
+      await state.harness.unmount();
+    }
+  });
+
+  test("reads the agent assets of the invalidated runtime again", async () => {
+    const state = createState((emit) => {
+      emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
+    });
+    const codexKey = agentAssetQueryKeys.list("codex", null);
+    const claudeKey = agentAssetQueryKeys.list("claude", null);
+    state.queryClient.setQueryData(codexKey, { runtimeKind: "codex", definitions: [] });
+    state.queryClient.setQueryData(claudeKey, { runtimeKind: "claude", definitions: [] });
+
+    try {
+      await state.harness.mount();
+      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+      await state.harness.run(async () => {
+        state.emit({
+          type: "catalog_invalidated",
+          scope: { repoPath: "/repo", runtimeKind: "codex" },
+        });
       });
+
+      expect(state.queryClient.getQueryState(codexKey)?.isInvalidated).toBe(true);
+      expect(state.queryClient.getQueryState(claudeKey)?.isInvalidated).toBe(false);
     } finally {
       await state.harness.unmount();
     }

@@ -4,7 +4,7 @@ import { roleIconForHint } from "@/lib/agent-role-presentation";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ActionMenu, type MenuCommand } from "../action-menu";
+import { ActionMenu, type MenuCommand } from "@/components/ui/action-menu";
 
 export type RoleRowCommands = {
   readonly create: () => void;

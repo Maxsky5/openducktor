@@ -52,6 +52,14 @@ export const loadNotFoundPage = createCachedPageLoader(() =>
 /** The route of the Usage page. */
 export const USAGE_PATH = "/usage";
 
+export const AGENT_ASSETS_PATH = "/agent-assets";
+
+export const loadAgentAssetsPage = createCachedPageLoader(() =>
+  import("./agent-assets/agent-assets-page").then((module) => ({
+    default: module.AgentAssetsPage,
+  })),
+);
+
 export const loadUsagePage = createCachedPageLoader(() =>
   import("./usage/usage-page").then((module) => ({
     default: module.UsagePage,
