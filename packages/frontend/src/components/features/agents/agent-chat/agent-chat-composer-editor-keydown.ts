@@ -223,12 +223,18 @@ const handleSkillMenuKeyDown = ({
 };
 
 const removeChipEditType = (
-  kind: "slash_command" | "file_reference" | "skill_mention" | "subagent_reference",
+  kind:
+    | "slash_command"
+    | "file_reference"
+    | "skill_mention"
+    | "subagent_reference"
+    | "terminal_excerpt",
 ):
   | "remove_slash_command"
   | "remove_file_reference"
   | "remove_skill_reference"
-  | "remove_subagent_reference" => {
+  | "remove_subagent_reference"
+  | "remove_terminal_excerpt" => {
   switch (kind) {
     case "slash_command":
       return "remove_slash_command";
@@ -238,6 +244,8 @@ const removeChipEditType = (
       return "remove_skill_reference";
     case "subagent_reference":
       return "remove_subagent_reference";
+    case "terminal_excerpt":
+      return "remove_terminal_excerpt";
   }
 };
 
@@ -270,7 +278,8 @@ const removeAdjacentChip = ({
     previousSegment?.kind !== "slash_command" &&
     previousSegment?.kind !== "file_reference" &&
     previousSegment?.kind !== "skill_mention" &&
-    previousSegment?.kind !== "subagent_reference"
+    previousSegment?.kind !== "subagent_reference" &&
+    previousSegment?.kind !== "terminal_excerpt"
   ) {
     return false;
   }

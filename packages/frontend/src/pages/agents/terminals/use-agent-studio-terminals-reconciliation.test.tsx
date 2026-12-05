@@ -337,6 +337,8 @@ describe("useAgentStudioTerminals reconciliation", () => {
             activations.push({ terminalId: input.terminalId, focus });
           },
           setShown: () => undefined,
+          readSelectionOffer: () => null,
+          clearSelection: () => {},
           dispose: () => undefined,
         };
       },
@@ -401,6 +403,8 @@ describe("useAgentStudioTerminals reconciliation", () => {
         return {
           activate: () => undefined,
           setShown: () => undefined,
+          readSelectionOffer: () => null,
+          clearSelection: () => {},
           dispose: () => {
             probe.disposals += 1;
           },

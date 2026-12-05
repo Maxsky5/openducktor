@@ -10,13 +10,21 @@ import type {
   AgentSlashCommand,
   AgentSubagentReference,
 } from "@openducktor/core";
-import { type ReactElement, useEffect, useId, useLayoutEffect, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { badgeVariants } from "@/components/ui/badge-variants";
 import { mountFileTypeIconSprite } from "@/components/ui/file-type-icons";
 import { cn } from "@/lib/utils";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerFocusTarget,
   draftHasMeaningfulContent,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
@@ -49,6 +57,24 @@ import {
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME,
   getAgentChatSubagentReferenceIconMarkup,
 } from "./agent-chat-subagent-reference-chip-markup";
+import {
+  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
+  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME,
+  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME,
+  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
+  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME,
+  ComposerTerminalExcerptPortalTooltip,
+  getAgentChatTerminalExcerptCloseIconMarkup,
+  getAgentChatTerminalExcerptIconMarkup,
+  useComposerTerminalExcerptHover,
+} from "./agent-chat-terminal-excerpt-chip";
+import {
+  formatTerminalExcerptName,
+  formatTerminalExcerptRowRange,
+  formatTerminalExcerptSource,
+  type TerminalExcerpt,
+} from "@openducktor/frontend-core/terminals/terminal-excerpt";
+import { removeTerminalExcerptFromDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerEditor } from "./use-agent-chat-composer-editor";
 
@@ -92,6 +118,18 @@ const buildComposerSubagentReferenceChipMarkup = (
   return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-subagent-reference-name="${escapeHtml(subagent.name)}" class="${escapeHtml(
     cn(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
   )}"><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatSubagentReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(subagent.name)}</span></span>`;
+};
+
+const buildComposerTerminalExcerptChipMarkup = (
+  excerpt: TerminalExcerpt,
+  segmentId: string,
+): string => {
+  const name = formatTerminalExcerptName(excerpt.terminalName);
+  const range = formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow);
+  const source = formatTerminalExcerptSource(excerpt);
+  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-terminal-excerpt-segment-id="${escapeHtml(segmentId)}" data-testid="terminal-excerpt-chip" aria-label="Terminal output: ${escapeHtml(source)}" class="${escapeHtml(
+    cn(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 align-middle"),
+  )}"><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME)}">${getAgentChatTerminalExcerptIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME)}">${escapeHtml(name)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME)}">${escapeHtml(range)}</span><button type="button" data-terminal-excerpt-remove-id="${escapeHtml(segmentId)}" aria-label="Remove terminal excerpt from ${escapeHtml(source)}" class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME)}">${getAgentChatTerminalExcerptCloseIconMarkup()}</button></span>`;
 };
 
 const COMPOSER_FILE_REFERENCE_TOOLTIP_OFFSET = 8;
@@ -157,7 +195,8 @@ const isReferenceChipSegment = (segment: AgentChatComposerSegment | undefined): 
   return (
     segment?.kind === "file_reference" ||
     segment?.kind === "skill_mention" ||
-    segment?.kind === "subagent_reference"
+    segment?.kind === "subagent_reference" ||
+    segment?.kind === "terminal_excerpt"
   );
 };
 
@@ -218,6 +257,10 @@ const buildComposerContentMarkup = (segments: AgentChatComposerSegments): string
 
       if (segment.kind === "subagent_reference") {
         return buildComposerSubagentReferenceChipMarkup(segment.subagent, segment.id);
+      }
+
+      if (segment.kind === "terminal_excerpt") {
+        return buildComposerTerminalExcerptChipMarkup(segment.excerpt, segment.id);
       }
 
       if (segment.kind === "slash_command" && isGoalSlashCommand(segment.command)) {
@@ -329,6 +372,13 @@ const syncComposerDomInPlace = (
         );
       }
 
+      if (segment.kind === "terminal_excerpt") {
+        return (
+          node.dataset.chipSegmentId === segment.id &&
+          node.dataset.terminalExcerptSegmentId === segment.id
+        );
+      }
+
       return (
         node.dataset.chipSegmentId === segment.id &&
         node.dataset.fileReferencePath === segment.file.path &&
@@ -336,6 +386,71 @@ const syncComposerDomInPlace = (
       );
     })
   );
+};
+
+const isClickPastLastComposerChild = (
+  target: EventTarget | null,
+  currentTarget: HTMLDivElement,
+  clientX: number,
+  clientY: number,
+): boolean => {
+  if (target !== currentTarget) {
+    return false;
+  }
+
+  let lastRect: DOMRect | null = null;
+  for (let index = currentTarget.children.length - 1; index >= 0; index -= 1) {
+    const child = currentTarget.children[index];
+    if (!(child instanceof HTMLElement)) continue;
+    const isEmptyTrailingText =
+      Boolean(child.dataset.textSegmentId) && readEditableTextContent(child).length === 0;
+    if (isEmptyTrailingText) continue;
+
+    const rect = child.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    if (!lastRect) {
+      lastRect = rect;
+      if (clientY >= rect.bottom || (clientY >= rect.top && clientX >= rect.right)) {
+        return true;
+      }
+      if (clientX < rect.right) {
+        return false;
+      }
+      continue;
+    }
+    if (rect.top < lastRect.top) {
+      return false;
+    }
+  }
+
+  return lastRect !== null && clientX >= lastRect.right;
+};
+
+const resolveChipClickFocusTarget = (
+  target: EventTarget | null,
+  currentTarget: HTMLDivElement,
+  clientX: number,
+): { segmentId: string; offset: number } | null => {
+  if (!(target instanceof HTMLElement)) {
+    return null;
+  }
+  if (target.closest('button,a,input,textarea,select,[role="button"]')) {
+    return null;
+  }
+  const chip = target.closest<HTMLElement>("[data-chip-segment-id]");
+  if (!chip || !currentTarget.contains(chip)) {
+    return null;
+  }
+  const rect = chip.getBoundingClientRect();
+  const placeAfter = rect.width === 0 || clientX >= rect.left + rect.width / 2;
+  const adjacent = placeAfter ? chip.nextElementSibling : chip.previousElementSibling;
+  if (!(adjacent instanceof HTMLElement) || !adjacent.dataset.textSegmentId) {
+    return null;
+  }
+  return {
+    segmentId: adjacent.dataset.textSegmentId,
+    offset: placeAfter ? 0 : readEditableTextContent(adjacent).length,
+  };
 };
 
 const shouldRedirectShellClickToComposer = (
@@ -359,6 +474,32 @@ const shouldRedirectShellClickToComposer = (
   }
 
   return true;
+};
+
+const handleComposerMouseDownCapture = (
+  event: ReactMouseEvent<HTMLDivElement>,
+  disabled: boolean,
+  focusTextSegmentAt: (segmentId: string, offset: number) => void,
+  focusLastTextSegment: () => void,
+): void => {
+  if (disabled) return;
+  if (readTerminalExcerptRemoveId(event.target)) {
+    event.preventDefault();
+    return;
+  }
+  const chipTarget = resolveChipClickFocusTarget(event.target, event.currentTarget, event.clientX);
+  if (chipTarget) {
+    event.preventDefault();
+    focusTextSegmentAt(chipTarget.segmentId, chipTarget.offset);
+    return;
+  }
+  if (
+    isClickPastLastComposerChild(event.target, event.currentTarget, event.clientX, event.clientY) ||
+    shouldRedirectShellClickToComposer(event.target, event.currentTarget)
+  ) {
+    event.preventDefault();
+    focusLastTextSegment();
+  }
 };
 
 /** The command, reference, and file catalogs that an editor reads. */
@@ -391,6 +532,7 @@ type AgentChatComposerEditorProps = {
   placeholder: string;
   disabled: boolean;
   editorRef: React.RefObject<HTMLDivElement | null>;
+  selectionMemoryRef?: React.RefObject<AgentChatComposerFocusTarget | null> | undefined;
   onEditorInput: () => void;
   primaryMode?: AgentMessageSubmitMode;
   onSend: (mode: AgentMessageSubmitMode) => void;
@@ -456,6 +598,43 @@ const resolveActiveComposerPopup = ({
   return null;
 };
 
+const readTerminalExcerptRemoveId = (target: EventTarget | null): string | null => {
+  if (!(target instanceof Element)) return null;
+  return (
+    target.closest<HTMLElement>("[data-terminal-excerpt-remove-id]")?.dataset
+      .terminalExcerptRemoveId ?? null
+  );
+};
+
+function ComposerFileReferenceTooltip({
+  tooltip,
+}: {
+  tooltip: ComposerFileReferenceTooltipState;
+}): ReactElement {
+  return createPortal(
+    <div
+      data-page-occluder=""
+      className={cn(
+        "pointer-events-none fixed z-50 max-w-80 rounded-md bg-foreground px-3 py-1.5 text-xs text-background text-balance shadow-sm",
+        tooltip.side === "top" ? "-translate-x-1/2 -translate-y-full" : "-translate-x-1/2",
+      )}
+      style={{
+        left: `${tooltip.left}px`,
+        top: `${tooltip.top}px`,
+      }}
+    >
+      <div>{tooltip.path}</div>
+      <div
+        className={cn(
+          "absolute left-1/2 size-2.5 -translate-x-1/2 rotate-45 bg-foreground",
+          tooltip.side === "top" ? "bottom-0 translate-y-1/2" : "top-0 -translate-y-1/2",
+        )}
+      />
+    </div>,
+    document.body,
+  );
+}
+
 export function AgentChatComposerEditor({
   title,
   draft,
@@ -464,6 +643,7 @@ export function AgentChatComposerEditor({
   placeholder,
   disabled,
   editorRef,
+  selectionMemoryRef,
   onEditorInput,
   primaryMode = "default",
   onSend,
@@ -495,6 +675,7 @@ export function AgentChatComposerEditor({
   const skillListboxId = useId();
   const [composerFileReferenceTooltip, setComposerFileReferenceTooltip] =
     useState<ComposerFileReferenceTooltipState | null>(null);
+  const terminalExcerptHover = useComposerTerminalExcerptHover(draft);
   const draftSegments = draft.segments;
 
   // Sync the editor DOM before pending focus runs so caret placement hits the new segments immediately.
@@ -523,6 +704,7 @@ export function AgentChatComposerEditor({
     isFileSearchPending,
     isFileSearchLoading,
     focusLastTextSegment,
+    focusTextSegmentAt,
     selectSlashCommand,
     selectSkillReference,
     selectSubagentReference,
@@ -539,6 +721,7 @@ export function AgentChatComposerEditor({
     onDraftChange,
     onAddFiles,
     editorRef,
+    selectionMemoryRef,
     disabled,
     onEditorInput,
     primaryMode,
@@ -601,34 +784,17 @@ export function AgentChatComposerEditor({
 
   return (
     <div className="relative">
-      {composerFileReferenceTooltip
-        ? createPortal(
-            <div
-              data-page-occluder=""
-              className={cn(
-                "pointer-events-none fixed z-50 max-w-80 rounded-md bg-foreground px-3 py-1.5 text-xs text-background text-balance shadow-sm",
-                composerFileReferenceTooltip.side === "top"
-                  ? "-translate-x-1/2 -translate-y-full"
-                  : "-translate-x-1/2",
-              )}
-              style={{
-                left: `${composerFileReferenceTooltip.left}px`,
-                top: `${composerFileReferenceTooltip.top}px`,
-              }}
-            >
-              <div>{composerFileReferenceTooltip.path}</div>
-              <div
-                className={cn(
-                  "absolute left-1/2 size-2.5 -translate-x-1/2 rotate-45 bg-foreground",
-                  composerFileReferenceTooltip.side === "top"
-                    ? "bottom-0 translate-y-1/2"
-                    : "top-0 -translate-y-1/2",
-                )}
-              />
-            </div>,
-            document.body,
-          )
-        : null}
+      {composerFileReferenceTooltip ? (
+        <ComposerFileReferenceTooltip tooltip={composerFileReferenceTooltip} />
+      ) : null}
+      {terminalExcerptHover.tooltip ? (
+        <ComposerTerminalExcerptPortalTooltip
+          tooltip={terminalExcerptHover.tooltip}
+          previewRef={terminalExcerptHover.previewRef}
+          onMouseEnter={terminalExcerptHover.handlePreviewMouseEnter}
+          onMouseLeave={terminalExcerptHover.handlePreviewMouseLeave}
+        />
+      ) : null}
       {showReferenceMenu ? (
         <AgentChatComposerReferenceMenu
           listboxId={referenceListboxId}
@@ -700,10 +866,22 @@ export function AgentChatComposerEditor({
         onPaste={handleEditorPaste}
         onInput={(event) => handleEditorInput(event.currentTarget)}
         onFocus={handleEditorFocus}
-        onClick={handleEditorClick}
+        onClick={(event) => {
+          const removeSegmentId = readTerminalExcerptRemoveId(event.target);
+          if (!disabled && removeSegmentId) {
+            event.preventDefault();
+            event.stopPropagation();
+            terminalExcerptHover.clearTooltip();
+            onDraftChange(removeTerminalExcerptFromDraft(draft, removeSegmentId));
+            onEditorInput();
+            return;
+          }
+          handleEditorClick(event);
+        }}
         onKeyUp={handleEditorKeyUp}
         onKeyDown={handleEditorKeyDown}
         onMouseOver={(event) => {
+          terminalExcerptHover.handleChipMouseOver(event.target);
           const nextTooltip = readComposerFileReferenceTooltipState(event.target);
           if (!nextTooltip) {
             return;
@@ -723,6 +901,7 @@ export function AgentChatComposerEditor({
           });
         }}
         onMouseOut={(event) => {
+          terminalExcerptHover.handleChipMouseOut(event.target, event.relatedTarget);
           const currentChip = readComposerFileReferenceChipElement(event.target);
           if (!currentChip) {
             return;
@@ -737,13 +916,10 @@ export function AgentChatComposerEditor({
         }}
         onBlur={() => {
           setComposerFileReferenceTooltip(null);
+          terminalExcerptHover.clearTooltip();
         }}
         onMouseDownCapture={(event) => {
-          if (disabled || !shouldRedirectShellClickToComposer(event.target, event.currentTarget)) {
-            return;
-          }
-          event.preventDefault();
-          focusLastTextSegment();
+          handleComposerMouseDownCapture(event, disabled, focusTextSegmentAt, focusLastTextSegment);
         }}
       />
     </div>

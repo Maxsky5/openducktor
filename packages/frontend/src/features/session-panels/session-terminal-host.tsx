@@ -13,6 +13,8 @@ import {
 import { createPortal } from "react-dom";
 import { Tabs } from "@/components/ui/tabs";
 import { TerminalLayer } from "@/features/terminals";
+import type { TerminalChatTarget } from "@openducktor/frontend-core/terminals/terminal-chat-target";
+import { useComposerTerminalTarget } from "@/components/features/agents/agent-chat/agent-chat-terminal-target";
 import type { SessionPanelModel } from "./use-session-panels";
 import {
   SessionViewContext,
@@ -24,6 +26,7 @@ type Binding = {
   anchor: HTMLDivElement | null;
   isShown: boolean;
   isActive: boolean;
+  chatTarget: TerminalChatTarget | null;
 };
 type Surface = {
   key: string;
@@ -38,6 +41,7 @@ type SurfaceSnapshot = {
   isVisible: boolean;
   isInteractive: boolean;
   focusRequest: number;
+  chatTarget: TerminalChatTarget | null;
 };
 type Host = ReturnType<typeof createHost>;
 const TerminalHostContext = createContext<Host | null>(null);
@@ -69,6 +73,7 @@ export function SessionTerminalSurface({ model }: { model: SessionPanelModel }) 
   const host = useContext(TerminalHostContext);
   const view = useContext(SessionViewContext);
   const isShown = useSessionViewShown();
+  const chatTarget = useComposerTerminalTarget();
   const viewId = view?.id ?? null;
   const anchor = useRef<HTMLDivElement | null>(null);
   const scope = model.terminals.scopeKey;
@@ -87,27 +92,32 @@ export function SessionTerminalSurface({ model }: { model: SessionPanelModel }) 
         anchor: anchor.current,
         isShown,
         isActive: view.isActive,
+        chatTarget,
       });
-  }, [host, isShown, key, model, view]);
-  if (!host || !view)
+  }, [chatTarget, host, isShown, key, model, view]);
+  if (!host || !view) {
+    const isVisible = isShown && model.isVisible;
+    const isInteractive = view?.isActive ?? true;
     return (
       <TerminalLayer
         terminals={model.terminals}
         mounts={model.terminalMounts}
         activeKey={model.activeTerminalKey}
-        isVisible={isShown && model.isVisible}
-        isInteractive={view?.isActive ?? true}
-        focusRequest={isShown && (view?.isActive ?? true) ? model.focusRequest : 0}
+        isVisible={isVisible}
+        isInteractive={isInteractive}
+        focusRequest={isShown && isInteractive ? model.focusRequest : 0}
         tabIdBase={model.tabIdBase}
+        chatTarget={isVisible && isInteractive ? chatTarget : null}
       />
     );
+  }
   // The anchor and its moved root add no box, so only the terminal layer can cover panel content.
   return <div ref={bind} className="contents" data-terminal-anchor />;
 }
 
 // The host keeps an unchanged surface, so a change to one view renders only its terminals.
 const TerminalSurfacePortal = memo(function TerminalSurfacePortal({
-  surface: { container, model, isVisible, isInteractive, focusRequest },
+  surface: { container, model, isVisible, isInteractive, focusRequest, chatTarget },
 }: {
   surface: SurfaceSnapshot;
 }) {
@@ -122,6 +132,7 @@ const TerminalSurfacePortal = memo(function TerminalSurfacePortal({
         isInteractive={isInteractive}
         focusRequest={focusRequest}
         tabIdBase={model.tabIdBase}
+        chatTarget={chatTarget}
       />
     </Tabs>,
     container,
@@ -146,13 +157,15 @@ function createHost(parking: RefObject<HTMLDivElement | null>) {
       const isVisible = isShown && model.isVisible;
       const isInteractive = isShown && binding.isActive;
       const focusRequest = isInteractive ? model.focusRequest : 0;
+      const chatTarget = isVisible && isInteractive ? binding.chatTarget : null;
       const last = previous.get(entry.key);
       if (
         last?.container === entry.container &&
         last.model === model &&
         last.isVisible === isVisible &&
         last.isInteractive === isInteractive &&
-        last.focusRequest === focusRequest
+        last.focusRequest === focusRequest &&
+        last.chatTarget === chatTarget
       )
         return last;
       return {
@@ -162,6 +175,7 @@ function createHost(parking: RefObject<HTMLDivElement | null>) {
         isVisible,
         isInteractive,
         focusRequest,
+        chatTarget,
       };
     });
     if (

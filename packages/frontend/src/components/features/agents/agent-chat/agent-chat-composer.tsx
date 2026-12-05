@@ -6,13 +6,25 @@ import {
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { useCommandPalettePageCommands } from "@/features/command-palette/command-palette-context";
-import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
+  SessionViewContext,
+  useSessionViewActive,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
+  createTerminalChatBindingKey,
+  useGuardedTerminalChatTarget,
+} from "@openducktor/frontend-core/terminals/terminal-chat-target";
+import {
+  useComposerTerminalTargetConnectionId,
+  usePublishComposerTerminalTarget,
+} from "./agent-chat-terminal-target";
 import { Paperclip, Square } from "lucide-react";
 import {
   memo,
   type ReactElement,
   type Ref,
   type RefObject,
+  use,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
@@ -38,6 +50,7 @@ import {
 } from "./agent-chat-composer-autofocus";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerFocusTarget,
   appendAttachmentsToDraft,
   removeAttachmentFromDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -54,7 +67,7 @@ import {
   COMPOSER_CARD_CLASS_NAME,
   COMPOSER_QUIET_CONTROL_CLASS_NAME,
 } from "./agent-chat-composer-surface";
-import { focusEditorEnd } from "./agent-chat-composer-selection";
+import { focusEditorEnd, setCaretOffsetWithinElement } from "./agent-chat-composer-selection";
 import {
   AgentChatComposerPendingNotices,
   AgentChatComposerSendControl,
@@ -136,6 +149,7 @@ export function AgentChatComposer({
     visibility: documentVisibility,
   });
   const draftRef = useRef<AgentChatComposerDraft>(draft);
+  const selectionMemoryRef = useRef<AgentChatComposerFocusTarget | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const handoffSelection = model.handoff?.selection;
   const policy = useComposerPolicy({
@@ -213,6 +227,51 @@ export function AgentChatComposer({
     draftRef.current = draft;
   }, [draft]);
 
+  const terminalTargetConnectionId = useComposerTerminalTargetConnectionId();
+  const sessionView = use(SessionViewContext);
+  const scheduleComposerFocus = useAgentChatComposerFocus({
+    composerEditorRef,
+    displayedSessionKey,
+    isComposerInputDisabled,
+  });
+
+  const terminalDraftWriter = useMemo(() => {
+    const persistence = draftScope.persistence;
+    const updateExternal = persistence?.updateExternal;
+    if (!persistence || !updateExternal) return null;
+    return { targetKey: persistence.targetKey, updateDraft: updateExternal };
+  }, [draftScope.persistence]);
+
+  const terminalBindingKey =
+    terminalTargetConnectionId !== null && terminalDraftWriter !== null
+      ? createTerminalChatBindingKey([
+          String(terminalTargetConnectionId),
+          sessionView?.id ?? "standalone",
+          terminalDraftWriter.targetKey,
+        ])
+      : null;
+
+  const getTerminalExcerptInsertionTarget = useCallback(() => selectionMemoryRef.current, []);
+
+  const handleTerminalExcerptAppended = useCallback(
+    (focusTarget: AgentChatComposerFocusTarget | null): void => {
+      if (focusTarget) {
+        selectionMemoryRef.current = focusTarget;
+      }
+      scheduleComposerFocus(focusTarget);
+    },
+    [scheduleComposerFocus],
+  );
+
+  const terminalChatTarget = useGuardedTerminalChatTarget({
+    bindingKey: terminalBindingKey,
+    draftWriter: terminalDraftWriter,
+    enabled: !isComposerInputDisabled,
+    getInsertionTarget: getTerminalExcerptInsertionTarget,
+    onAppended: handleTerminalExcerptAppended,
+  });
+  usePublishComposerTerminalTarget(terminalChatTarget);
+
   const hardModelPickerReadOnlyReason = model.handoff?.blocked
     ? "Resolve the pending handoff before changing the model."
     : resolveModelPickerReadOnlyReason({
@@ -223,12 +282,6 @@ export function AgentChatComposer({
         isRuntimeLocked: model.modelPicker.selectionPolicy.kind === "runtime_locked",
       });
   const closedModelPickerDisabledReason = null;
-
-  const scheduleComposerFocus = useAgentChatComposerFocus({
-    composerEditorRef,
-    displayedSessionKey,
-    isComposerInputDisabled,
-  });
 
   const reportSendError = useCallback((failure: ComposerFailure): void => {
     toast.error(failure.title, { description: failure.message });
@@ -293,6 +346,7 @@ export function AgentChatComposer({
       sendBlockedReason={sendBlockedReason}
       model={model}
       draft={draft}
+      selectionMemoryRef={selectionMemoryRef}
       attachmentInputRef={attachmentInputRef}
       attachmentAccept={attachmentAccept}
       attachmentErrors={attachmentErrors}
@@ -322,6 +376,7 @@ type AgentChatComposerFormViewProps = {
   sendBlockedReason: string | null;
   model: AgentChatComposerModel;
   draft: AgentChatComposerDraft;
+  selectionMemoryRef: RefObject<AgentChatComposerFocusTarget | null>;
   attachmentInputRef: RefObject<HTMLInputElement | null>;
   attachmentAccept: string;
   attachmentErrors: Record<string, string>;
@@ -554,6 +609,7 @@ function AgentChatComposerFormView({
   sendBlockedReason,
   model,
   draft,
+  selectionMemoryRef,
   attachmentInputRef,
   attachmentAccept,
   attachmentErrors,
@@ -731,6 +787,7 @@ function AgentChatComposerFormView({
             placeholder={composerPlaceholder}
             disabled={isComposerInputDisabled}
             editorRef={composerEditorRef}
+            selectionMemoryRef={selectionMemoryRef}
             onEditorInput={onComposerEditorInput}
             onSend={onSend}
             primaryMode={primaryMode}
@@ -782,29 +839,44 @@ function useAgentChatComposerFocus({
   composerEditorRef: AgentChatComposerModel["composerEditorRef"];
   displayedSessionKey: string | null;
   isComposerInputDisabled: boolean;
-}): () => void {
+}): (focusTarget?: AgentChatComposerFocusTarget | null) => void {
   const composerAutofocusStateRef = useRef<ReturnType<typeof createComposerAutofocusState> | null>(
     null,
   );
 
-  const focusComposerEditor = useCallback((): boolean => {
-    const editor = composerEditorRef.current;
-    if (!editor?.isConnected) return false;
-    focusEditorEnd(editor);
-    return editor.contains(editor.ownerDocument.activeElement);
-  }, [composerEditorRef]);
+  const focusComposerEditor = useCallback(
+    (focusTarget?: AgentChatComposerFocusTarget | null): boolean => {
+      const editor = composerEditorRef.current;
+      if (!editor?.isConnected) return false;
+      if (focusTarget) {
+        const segment = editor.querySelector<HTMLElement>(
+          `[data-text-segment-id="${CSS.escape(focusTarget.segmentId)}"]`,
+        );
+        if (segment) {
+          setCaretOffsetWithinElement(segment, focusTarget.offset);
+          return editor.contains(editor.ownerDocument.activeElement);
+        }
+      }
+      focusEditorEnd(editor);
+      return editor.contains(editor.ownerDocument.activeElement);
+    },
+    [composerEditorRef],
+  );
 
-  const scheduleComposerFocus = useCallback(() => {
-    const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-    if (requestAnimationFrameFn !== undefined) {
-      requestAnimationFrameFn(() => {
-        focusComposerEditor();
-      });
-      return;
-    }
+  const scheduleComposerFocus = useCallback(
+    (focusTarget?: AgentChatComposerFocusTarget | null) => {
+      const requestAnimationFrameFn = globalThis.requestAnimationFrame;
+      if (requestAnimationFrameFn !== undefined) {
+        requestAnimationFrameFn(() => {
+          focusComposerEditor(focusTarget);
+        });
+        return;
+      }
 
-    focusComposerEditor();
-  }, [focusComposerEditor]);
+      focusComposerEditor(focusTarget);
+    },
+    [focusComposerEditor],
+  );
 
   const isFocusInsideComposer = useCallback(
     (activeElement: Element | null): boolean => {

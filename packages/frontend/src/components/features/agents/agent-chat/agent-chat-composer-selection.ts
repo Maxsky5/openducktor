@@ -89,37 +89,45 @@ export const setCaretOffsetWithinElement = (element: HTMLElement, logicalOffset:
     return;
   }
 
-  if (isEmptyTextSegmentNextToChip(element)) {
-    focusEditableTarget(element);
+  const placeCollapsedCaret = (targetNode: Node, targetOffset: number): void => {
     const range = ownerDocument.createRange();
-    range.setStart(element, 0);
+    range.setStart(targetNode, targetOffset);
     range.collapse(true);
     selection.removeAllRanges();
     selection.addRange(range);
+  };
+
+  if (isEmptyTextSegmentNextToChip(element)) {
+    // Set the range before focus so synchronous onFocus handlers see the target segment, then
+    // re-apply after focus in case the browser resets selection on focus.
+    placeCollapsedCaret(element, 0);
+    focusEditableTarget(element);
+    placeCollapsedCaret(element, 0);
     return;
   }
 
-  focusEditableTarget(element);
-  const textNode = normalizeEditableTextNode(element);
+  const placeTextNodeCaret = (): void => {
+    const textNode = normalizeEditableTextNode(element);
 
-  const textContent = textNode.textContent ?? "";
-  const logicalText = readEditableTextContent(element);
-  const boundedLogicalOffset = Math.max(0, Math.min(logicalOffset, logicalText.length));
-  const shouldPlaceCaretAfterTrailingSentinel =
-    textContent.endsWith(EMPTY_TEXT_SEGMENT_SENTINEL) &&
-    logicalText.endsWith("\n") &&
-    boundedLogicalOffset === logicalText.length;
-  let domOffset = boundedLogicalOffset;
-  if (textContent === EMPTY_TEXT_SEGMENT_SENTINEL) {
-    domOffset = 1;
-  } else if (shouldPlaceCaretAfterTrailingSentinel) {
-    domOffset = textContent.length;
-  }
-  const range = ownerDocument.createRange();
-  range.setStart(textNode, domOffset);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
+    const textContent = textNode.textContent ?? "";
+    const logicalText = readEditableTextContent(element);
+    const boundedLogicalOffset = Math.max(0, Math.min(logicalOffset, logicalText.length));
+    const shouldPlaceCaretAfterTrailingSentinel =
+      textContent.endsWith(EMPTY_TEXT_SEGMENT_SENTINEL) &&
+      logicalText.endsWith("\n") &&
+      boundedLogicalOffset === logicalText.length;
+    let domOffset = boundedLogicalOffset;
+    if (textContent === EMPTY_TEXT_SEGMENT_SENTINEL) {
+      domOffset = 1;
+    } else if (shouldPlaceCaretAfterTrailingSentinel) {
+      domOffset = textContent.length;
+    }
+    placeCollapsedCaret(textNode, domOffset);
+  };
+
+  placeTextNodeCaret();
+  focusEditableTarget(element);
+  placeTextNodeCaret();
 };
 
 /** Puts the caret at the end of the last editable segment. Without one, the editor gets focus. */

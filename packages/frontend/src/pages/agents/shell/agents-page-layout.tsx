@@ -18,6 +18,7 @@ import {
   type PageToolDetails,
   PageToolDetailsProvider,
 } from "@/features/session-panels/page-tool-details";
+import { ComposerTerminalTargetProvider } from "@/components/features/agents/agent-chat/agent-chat-terminal-target";
 import { AgentStudioHeader } from "@/components/features/agents/agent-studio-header";
 import { SessionRepoActions } from "@/components/features/repository-actions/session-repo-actions";
 import { WorkflowRail } from "@/components/features/agents/agent-studio-header-workflow-rail";
@@ -448,31 +449,33 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
   );
 
   return (
-    <PageToolDetailsProvider details={toolDetails}>
-      <SessionViewShownActivity>{model.taskShortcuts}</SessionViewShownActivity>
-      {!panels.right.isVisible && rightPanelBridge ? (
-        <AgentsPageRightPanelRuntime
-          {...rightPanelBridge.rightPanel}
-          refreshWorktreeRef={refreshWorktreeRef}
-          renderPanel={false}
+    <ComposerTerminalTargetProvider disabled={hasSelectedFilePreview}>
+      <PageToolDetailsProvider details={toolDetails}>
+        <SessionViewShownActivity>{model.taskShortcuts}</SessionViewShownActivity>
+        {!panels.right.isVisible && rightPanelBridge ? (
+          <AgentsPageRightPanelRuntime
+            {...rightPanelBridge.rightPanel}
+            refreshWorktreeRef={refreshWorktreeRef}
+            renderPanel={false}
+          />
+        ) : null}
+        {selectedFileRefresh ? (
+          <AgentsPageSelectedFileRefreshRuntime {...selectedFileRefresh} />
+        ) : null}
+        <AgentsPageShell
+          activeWorkspace={activeWorkspace}
+          navigationPersistenceError={navigationPersistenceError}
+          navigationPersistenceOperation={navigationPersistenceOperation}
+          isRetryingNavigationPersistence={isRetryingNavigationPersistence ?? false}
+          chatSettingsLoadError={chatSettingsLoadError}
+          gitProviderContextLoadError={gitProviderContextLoadError}
+          onRetryNavigationPersistence={onRetryNavigationPersistence}
+          onRetryChatSettingsLoad={onRetryChatSettingsLoad}
+          onRetryGitProviderContext={onRetryGitProviderContext}
+          workspace={workspaceContent}
+          modalContent={modalContentElement}
         />
-      ) : null}
-      {selectedFileRefresh ? (
-        <AgentsPageSelectedFileRefreshRuntime {...selectedFileRefresh} />
-      ) : null}
-      <AgentsPageShell
-        activeWorkspace={activeWorkspace}
-        navigationPersistenceError={navigationPersistenceError}
-        navigationPersistenceOperation={navigationPersistenceOperation}
-        isRetryingNavigationPersistence={isRetryingNavigationPersistence ?? false}
-        chatSettingsLoadError={chatSettingsLoadError}
-        gitProviderContextLoadError={gitProviderContextLoadError}
-        onRetryNavigationPersistence={onRetryNavigationPersistence}
-        onRetryChatSettingsLoad={onRetryChatSettingsLoad}
-        onRetryGitProviderContext={onRetryGitProviderContext}
-        workspace={workspaceContent}
-        modalContent={modalContentElement}
-      />
-    </PageToolDetailsProvider>
+      </PageToolDetailsProvider>
+    </ComposerTerminalTargetProvider>
   );
 }

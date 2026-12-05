@@ -38,6 +38,7 @@ type UseAgentChatComposerEditorArgs = {
   onDraftChange: (draft: AgentChatComposerDraft) => void;
   onAddFiles: (files: File[]) => void;
   editorRef: RefObject<HTMLDivElement | null>;
+  selectionMemoryRef?: RefObject<TextSelectionTarget | null> | undefined;
   disabled: boolean;
   onEditorInput: () => void;
   primaryMode?: AgentMessageSubmitMode;
@@ -67,6 +68,7 @@ type UseAgentChatComposerEditorResult = {
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
   focusLastTextSegment: () => void;
+  focusTextSegmentAt: (segmentId: string, offset: number) => void;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
@@ -85,6 +87,7 @@ export const useAgentChatComposerEditor = ({
   onDraftChange,
   onAddFiles,
   editorRef,
+  selectionMemoryRef,
   disabled,
   onEditorInput,
   primaryMode = "default",
@@ -105,7 +108,7 @@ export const useAgentChatComposerEditor = ({
     latestDraftRef.current = draft;
   }, [draft]);
 
-  const selection = useAgentChatComposerEditorSelection({ editorRef });
+  const selection = useAgentChatComposerEditorSelection({ editorRef, selectionMemoryRef });
   const {
     rememberSelectionTarget,
     getRememberedSelectionTarget,
@@ -220,8 +223,8 @@ export const useAgentChatComposerEditor = ({
 
   const clearComposerContents = useCallback(() => {
     const nextDraft = normalizeComposerDraft({
+      ...latestDraftRef.current,
       segments: [createTextSegment("")],
-      attachments: latestDraftRef.current.attachments ?? [],
     });
     const firstSegment = nextDraft.segments[0];
     if (firstSegment?.kind !== "text") {
@@ -386,6 +389,13 @@ export const useAgentChatComposerEditor = ({
     focusLastTextSegmentFromSelection(latestDraftRef.current);
   }, [focusLastTextSegmentFromSelection]);
 
+  const focusTextSegmentAt = useCallback(
+    (segmentId: string, offset: number) => {
+      selection.focusTextSegmentWithMemory(segmentId, offset, latestDraftRef.current);
+    },
+    [selection],
+  );
+
   return {
     filteredSlashCommands,
     filteredSkills,
@@ -400,6 +410,7 @@ export const useAgentChatComposerEditor = ({
     isFileSearchPending,
     isFileSearchLoading,
     focusLastTextSegment,
+    focusTextSegmentAt,
     selectSlashCommand,
     selectSkillReference,
     selectSubagentReference,

@@ -13,11 +13,15 @@ import { Button } from "@/components/ui/button";
 import { TerminalNoticeStrip, TerminalViewportNotices } from "./terminal-notice";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
 import { TabsContent } from "@/components/ui/tabs";
-import { canRetryTerminalCreation } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import {
+  canRetryTerminalCreation,
+  terminalTabLabel,
+} from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import type {
   TerminalSessionsModel,
   TerminalTab,
 } from "@openducktor/frontend-core/terminals/use-terminals";
+import type { TerminalChatTarget } from "@openducktor/frontend-core/terminals/terminal-chat-target";
 
 /** A terminal viewport that a panel keeps mounted. */
 export type MountedTerminal = {
@@ -39,6 +43,7 @@ type TerminalLayerProps = {
   focusRequest: number;
   /** The ID base of the panel tabs, so each viewport links to its tab. */
   tabIdBase: string;
+  chatTarget?: TerminalChatTarget | null | undefined;
 };
 
 const viewportClassName =
@@ -56,6 +61,7 @@ export function TerminalLayer({
   isInteractive,
   focusRequest,
   tabIdBase,
+  chatTarget = null,
 }: TerminalLayerProps): ReactElement {
   const currentScopeKey = useRef(terminals.scopeKey);
   const retryCreateRef = useRef(terminals.onRetryCreate);
@@ -89,6 +95,7 @@ export function TerminalLayer({
             active={canInteract}
             shown={shown}
             platform={terminals.platform}
+            chatTarget={canInteract ? chatTarget : null}
             onRetryCreate={retryTerminalCreation}
             onLifecycle={terminals.onLifecycle}
             onForgotten={terminals.onForgotten}
@@ -194,6 +201,7 @@ const TerminalViewport = memo(function TerminalViewport({
   active,
   shown,
   platform,
+  chatTarget,
   onRetryCreate,
   onLifecycle,
   onForgotten,
@@ -206,6 +214,7 @@ const TerminalViewport = memo(function TerminalViewport({
   active: boolean;
   shown: boolean;
   platform: AppPlatform | undefined;
+  chatTarget: TerminalChatTarget | null;
   onRetryCreate: TerminalSessionsModel["onRetryCreate"];
   onLifecycle: TerminalSessionsModel["onLifecycle"];
   onForgotten: TerminalSessionsModel["onForgotten"];
@@ -277,11 +286,13 @@ const TerminalViewport = memo(function TerminalViewport({
         >
           <LazyTerminalViewport
             terminalId={tab.terminalId}
+            terminalName={terminalTabLabel(tab)}
             controller={controller}
             platform={platform}
             active={active}
             shown={shown}
             focusRequest={focusRequest}
+            chatTarget={chatTarget}
             onAttention={setAttention}
             onLifecycle={handleLifecycle}
             onForgotten={handleForgotten}

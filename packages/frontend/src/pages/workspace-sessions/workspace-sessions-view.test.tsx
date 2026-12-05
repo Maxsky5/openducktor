@@ -102,7 +102,13 @@ beforeEach(() => {
   // The page tests check viewport placement and retention. The terminal layer tests cover output.
   viewportStub = spyOn(terminalMount, "mountTerminalViewport").mockImplementation((input) => {
     input.onHydrated();
-    return { activate: () => undefined, setShown: () => undefined, dispose: () => undefined };
+    return {
+      activate: () => undefined,
+      setShown: () => undefined,
+      readSelectionOffer: () => null,
+      clearSelection: () => {},
+      dispose: () => undefined,
+    };
   });
   hostStorage = createMemoryClientStorage();
 });

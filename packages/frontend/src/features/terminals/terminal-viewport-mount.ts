@@ -27,6 +27,11 @@ import { createTerminalOptions } from "./terminal-xterm-options";
 import { restoreTerminalPrecedingJoinState } from "@openducktor/frontend-core/terminals/terminal-rep-state";
 import { createTerminalBinding } from "./shared-terminal-binding";
 import { createTerminalOutputSequencer } from "@openducktor/frontend-core/terminals/terminal-output-sequencer";
+import {
+  captureTerminalSelectionExcerpt,
+  type TerminalExcerpt,
+  type TerminalSelectionMode,
+} from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import type { ExternalUrlOpener } from "@/lib/open-external-url";
 
 export type TerminalViewportMount = {
@@ -36,6 +41,10 @@ export type TerminalViewportMount = {
    * content shows. When it shows again, it attaches again and catches up from its last ACK.
    */
   setShown(shown: boolean): void;
+  /** Reads the offered selection at activation without mutating terminal state. */
+  readSelectionOffer(offerToken: number, terminalName: string): TerminalExcerpt | null;
+  /** Clears the current terminal selection. */
+  clearSelection(): void;
   dispose(): void;
 };
 
@@ -57,6 +66,7 @@ type MountTerminalViewportInput = {
   onHydrated: () => void;
   onImageDragActiveChange: (active: boolean) => void;
   onInteractionFailure: (title: string, cause: unknown) => void;
+  onSelectionOfferChange?: (offerToken: number | null) => void;
 };
 
 export const mountTerminalViewport = ({
@@ -77,11 +87,16 @@ export const mountTerminalViewport = ({
   onHydrated,
   onImageDragActiveChange,
   onInteractionFailure,
+  onSelectionOfferChange,
 }: MountTerminalViewportInput): TerminalViewportMount => {
   let disposed = false;
   let shown = isShown();
   let hydrated = false;
   let detachOutput: (() => void) | null = null;
+  let selectionToken = 0;
+  let selectionMode: TerminalSelectionMode = "linear";
+  let pointerSelectionActive = false;
+  let selectionSyncedInPointerGesture = false;
   const reportFailure = (title: string, cause: unknown): void => {
     if (!disposed) onInteractionFailure(title, cause);
   };
@@ -99,7 +114,31 @@ export const mountTerminalViewport = ({
   let inputGate: Promise<void> | null = null;
   let releaseInput: (() => void) | null = null;
   let deferredInputBytes = 0;
+  const invalidateSelectionOffer = (): void => {
+    selectionToken += 1;
+    if (!disposed) onSelectionOfferChange?.(null);
+  };
+  const syncSelectionOffer = (): void => {
+    if (pointerSelectionActive) {
+      selectionSyncedInPointerGesture = true;
+    }
+    selectionToken += 1;
+    if (disposed) return;
+    if (
+      terminal.hasSelection() &&
+      terminal.getSelection().length > 0 &&
+      terminal.getSelectionPosition() !== undefined
+    ) {
+      onSelectionOfferChange?.(selectionToken);
+      return;
+    }
+    onSelectionOfferChange?.(null);
+  };
   const resetTerminal = (): void => {
+    selectionMode = "linear";
+    pointerSelectionActive = false;
+    selectionSyncedInPointerGesture = false;
+    invalidateSelectionOffer();
     binding.resetLinkState();
     terminal.reset();
   };
@@ -180,6 +219,29 @@ export const mountTerminalViewport = ({
     void enqueueInput(() => input);
   });
   const oscClipboardSubscription = terminal.parser.registerOscHandler(52, () => true);
+  const selectionSubscription = terminal.onSelectionChange(syncSelectionOffer);
+  const ownerWindow = container.ownerDocument?.defaultView ?? null;
+  const handleSelectionMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 0) return;
+    if (!event.shiftKey || !terminal.hasSelection()) {
+      selectionMode = event.detail <= 1 && event.altKey ? "rectangular" : "linear";
+    }
+    pointerSelectionActive = true;
+    selectionSyncedInPointerGesture = false;
+    invalidateSelectionOffer();
+  };
+  // xterm skips onSelectionChange at mouseup when a new drag lands on the exact previous cells.
+  // Listening on window bubble phase runs after xterm's document mouseup handler, so we issue a
+  // fresh offer token when the gesture ends with a valid selection without a selection event.
+  const handleSelectionMouseUp = (): void => {
+    if (!pointerSelectionActive) return;
+    pointerSelectionActive = false;
+    if (!selectionSyncedInPointerGesture) {
+      syncSelectionOffer();
+    }
+  };
+  container.addEventListener("mousedown", handleSelectionMouseDown, true);
+  ownerWindow?.addEventListener("mouseup", handleSelectionMouseUp);
   terminal.attachCustomKeyEventHandler(
     createTerminalKeyEventHandler({
       getPlatform,
@@ -320,6 +382,22 @@ export const mountTerminalViewport = ({
       binding.resetLinkState();
       activateViewport(focus ? () => terminal.focus() : null);
     },
+    readSelectionOffer: (offerToken, terminalName) => {
+      if (disposed || !isActive() || offerToken !== selectionToken) return null;
+      if (!terminal.hasSelection()) return null;
+      const text = terminal.getSelection();
+      const position = terminal.getSelectionPosition();
+      return captureTerminalSelectionExcerpt({
+        terminalName,
+        text,
+        position,
+        mode: selectionMode,
+      });
+    },
+    clearSelection: () => {
+      if (disposed) return;
+      terminal.clearSelection();
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -332,11 +410,14 @@ export const mountTerminalViewport = ({
       detachOutput = null;
       observer.disconnect();
       fitScheduler.dispose();
+      container.removeEventListener("mousedown", handleSelectionMouseDown, true);
+      ownerWindow?.removeEventListener("mouseup", handleSelectionMouseUp);
       container.removeEventListener("paste", handleImagePaste, true);
       container.removeEventListener("dragenter", handleImageDragEnter);
       container.removeEventListener("dragover", handleImageDragOver);
       container.removeEventListener("dragleave", handleImageDragLeave);
       container.removeEventListener("drop", handleImageDrop);
+      selectionSubscription.dispose();
       oscClipboardSubscription.dispose();
       dataSubscription.dispose();
       resizeSubscription.dispose();

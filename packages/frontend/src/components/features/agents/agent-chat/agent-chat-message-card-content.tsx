@@ -14,6 +14,7 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import { Brain, Cpu, FileX, Hammer, LoaderCircle } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { BrowserAnnotationMessageChips } from "@/features/browser-annotations/browser-annotation-message-chips";
+import { AgentChatTerminalExcerptChip } from "./agent-chat-terminal-excerpt-chip";
 import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentChatToolCallPresentation } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
@@ -143,6 +144,15 @@ const renderUserMessageInlineContent = (
       {nodes.map((node) => {
         if (node.kind === "text") return <Fragment key={node.key}>{node.text}</Fragment>;
         if (node.kind === "goal_command") return <AgentChatGoalChip key={node.key} />;
+        if (node.kind === "terminal_excerpt") {
+          return (
+            <AgentChatTerminalExcerptChip
+              key={node.key}
+              excerpt={node.excerpt}
+              className="mx-1 align-middle"
+            />
+          );
+        }
         return renderUserMessageReferenceChip(node.part, node.key);
       })}
     </AgentChatTranscriptProse>
@@ -267,8 +277,8 @@ const SessionNoticeMessage = ({ message, timeLabel }: SessionNoticeMessageProps)
   );
 };
 
-// What a user message bubble shows: its text with reference chips inline, its sent browser
-// annotations, and its attachments.
+// What a user message bubble shows: its text with inline chips, its sent browser annotations, and
+// its attachments.
 type UserMessageDisplay = {
   inline: ReactElement | null;
   annotations: ReactElement | null;
@@ -325,11 +335,8 @@ export function UserMessageContent({ message }: { message: AgentChatMessage }): 
 /** The first rendered line of a user message, or its attachment names when it has no text. */
 export function UserMessageFirstLine({ message }: { message: AgentChatMessage }): ReactElement {
   const { inline, attachments } = readUserMessageDisplay(message);
-  return (
-    <div className="line-clamp-1">
-      {inline ?? attachments.map((part) => part.attachment.name).join(", ")}
-    </div>
-  );
+  const attachmentNames = attachments.map((part) => part.attachment.name).join(", ");
+  return <div className="line-clamp-1">{inline ?? attachmentNames}</div>;
 }
 
 const UserMessageBubble = ({

@@ -1,7 +1,9 @@
 import "@xterm/xterm/css/xterm.css";
 import type { AppPlatform, TerminalFailure, TerminalLifecycle } from "@openducktor/contracts";
+import { MessageSquarePlus } from "lucide-react";
 import {
   type ReactElement,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -9,33 +11,44 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { cn } from "@/lib/utils";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
+import type { TerminalChatTarget } from "@openducktor/frontend-core/terminals/terminal-chat-target";
 import { type TerminalViewportMount, mountTerminalViewport } from "./terminal-viewport-mount";
 import type { TerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type TerminalViewportProps = {
   terminalId: string;
+  terminalName: string;
   controller: TerminalTransportController;
   platform: AppPlatform | undefined;
   active: boolean;
   shown: boolean;
   focusRequest: number;
+  chatTarget: TerminalChatTarget | null;
   onAttention: (message: string | null) => void;
   onLifecycle: (lifecycle: TerminalLifecycle, exit: string | null) => void;
   onForgotten: (message: string, failure: TerminalFailure | null) => void;
   onTitleChange: (title: string) => void;
 };
 
+type TerminalSelectionOffer = Readonly<{
+  token: number;
+  bindingKey: string;
+}>;
+
 export function TerminalViewport({
   terminalId,
+  terminalName,
   controller,
   platform,
   active,
   shown,
   focusRequest,
+  chatTarget,
   onAttention,
   onLifecycle,
   onForgotten,
@@ -50,12 +63,25 @@ export function TerminalViewport({
   const [mountError, setMountError] = useState<string | null>(null);
   const [isImageDragActive, setIsImageDragActive] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [selectionOffer, setSelectionOffer] = useState<TerminalSelectionOffer | null>(null);
   const isActive = useEffectEvent(() => active);
   const isShown = useEffectEvent(() => shown);
+  const handleSelectionOfferChange = useEffectEvent((offerToken: number | null) => {
+    if (offerToken === null || !active || !chatTarget) {
+      setSelectionOffer(null);
+      return;
+    }
+    setSelectionOffer({ token: offerToken, bindingKey: chatTarget.bindingKey });
+  });
 
   useEffect(() => {
     platformRef.current = platform;
   }, [platform]);
+
+  const chatBindingKey = chatTarget?.bindingKey ?? null;
+  useLayoutEffect(() => {
+    setSelectionOffer(null);
+  }, [active, chatBindingKey, terminalId]);
 
   useEffect(() => {
     callbacksRef.current = { onAttention, onLifecycle, onForgotten, onTitleChange };
@@ -67,6 +93,7 @@ export function TerminalViewport({
     setIsHydrated(false);
     setIsImageDragActive(false);
     setMountError(null);
+    setSelectionOffer(null);
     const interactionToastId = `terminal:${terminalId}:interaction`;
     let interactionToastShown = false;
     try {
@@ -93,6 +120,7 @@ export function TerminalViewport({
         onTitleChange: (title) => callbacksRef.current.onTitleChange(title),
         onHydrated: () => setIsHydrated(true),
         onImageDragActiveChange: setIsImageDragActive,
+        onSelectionOfferChange: handleSelectionOfferChange,
         onInteractionFailure: (title, cause) => {
           interactionToastShown = true;
           toast.error(title, { id: interactionToastId, description: errorMessage(cause) });
@@ -118,6 +146,36 @@ export function TerminalViewport({
     return () => cancelAnimationFrame(frameId);
   }, [active, focusRequest, isHydrated]);
 
+  const handleAddToChat = useCallback(() => {
+    if (
+      !selectionOffer ||
+      !active ||
+      !chatTarget ||
+      selectionOffer.bindingKey !== chatTarget.bindingKey
+    ) {
+      setSelectionOffer(null);
+      return;
+    }
+    const excerpt =
+      mountRef.current?.readSelectionOffer(selectionOffer.token, terminalName) ?? null;
+    if (!excerpt) {
+      setSelectionOffer(null);
+      return;
+    }
+    if (chatTarget.appendExcerpt(excerpt)) {
+      mountRef.current?.clearSelection();
+      setSelectionOffer(null);
+    }
+  }, [active, chatTarget, selectionOffer, terminalName]);
+
+  const canOfferAddToChat =
+    isHydrated &&
+    mountError === null &&
+    active &&
+    chatTarget !== null &&
+    selectionOffer !== null &&
+    selectionOffer.bindingKey === chatTarget.bindingKey;
+
   return (
     <div className="relative h-full min-h-0 bg-[var(--terminal-panel)]">
       <div
@@ -126,6 +184,30 @@ export function TerminalViewport({
         role="application"
         aria-label={`Interactive terminal ${terminalId}`}
       />
+      {canOfferAddToChat ? (
+        <div
+          className="pointer-events-none absolute top-2 right-3 z-20 flex items-center"
+          data-testid="terminal-selection-actions"
+        >
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="pointer-events-auto gap-1.5 border-border bg-card/95 text-foreground shadow-sm backdrop-blur-xs hover:bg-accent"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            onClick={handleAddToChat}
+          >
+            <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+            Add to chat
+          </Button>
+        </div>
+      ) : null}
       {isImageDragActive ? (
         <div
           role="status"
