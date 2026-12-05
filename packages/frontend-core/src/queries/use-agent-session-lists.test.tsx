@@ -224,7 +224,7 @@ describe("useAgentSessionLists", () => {
         focused = false;
         await frames.flushFrame();
         expect(batchList).toHaveBeenCalledTimes(1);
-        expect(batchList.mock.calls[0]![1].length).toBeLessThan(targets.length);
+        expect(batchList.mock.calls[0]![1].length).toBe(targets.length);
 
         await harness.unmount();
         await frames.flushFrames();

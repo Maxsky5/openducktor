@@ -243,10 +243,13 @@ function PreloadTaskBoard({ ready }: { ready: boolean }): null {
   useFocusEffect(
     useCallback(() => {
       if (!ready || requested.current) return;
-      const idle = requestIdleCallback(() => {
-        requested.current = true;
-        router.prefetch("/(app)/(tabs)/(tasks)");
-      });
+      const idle = requestIdleCallback(
+        () => {
+          requested.current = true;
+          router.prefetch("/(app)/(tabs)/(tasks)");
+        },
+        { timeout: 2000 },
+      );
       return () => cancelIdleCallback(idle);
     }, [ready, router]),
   );

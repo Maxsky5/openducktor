@@ -168,7 +168,7 @@ const useQueryList = (
   groups: readonly TargetGroup[],
   targets: readonly AgentSessionListTarget[],
   readPort: AgentSessionReadPort | undefined,
-  prioritizeInitialRead: (() => boolean) | undefined,
+  _prioritizeInitialRead: (() => boolean) | undefined,
 ): AgentSessionListRead[] => {
   const source = useMemo(() => {
     const cache = queryClient.getQueryCache();
@@ -263,7 +263,6 @@ const useQueryList = (
         // Start missing reads together. The host batches them by workspace while the observers
         // attach across frames. Cache updates reach the reader before its observer attaches.
         for (let index = 0; index < targets.length; index += 1) {
-          if (results[index]?.status !== "pending") continue;
           const options = queryClient.defaultQueryOptions(optionsAt(index));
           indices.set(options.queryHash, index);
           const current = cache.get<AgentSessionRecord[]>(options.queryHash)?.state;
@@ -274,8 +273,7 @@ const useQueryList = (
       };
       if (targets.length > LIST_OBSERVERS_PER_FRAME) {
         frame = requestAnimationFrame(() => {
-          if (waitingForFirstResult && prioritizeInitialRead?.()) startLargeRead();
-          else subscribeNext();
+          startLargeRead();
         });
       } else {
         subscribeNext();
@@ -288,7 +286,7 @@ const useQueryList = (
       };
     };
     return { getSnapshot, subscribe };
-  }, [queryClient, groups, targets, readPort, prioritizeInitialRead]);
+  }, [queryClient, groups, targets, readPort]);
   return useSyncExternalStore(source.subscribe, source.getSnapshot);
 };
 

@@ -1,13 +1,9 @@
 import type { ReactElement } from "react";
-import {
-  Text as NativeText,
-  type TextProps as NativeTextProps,
-  Platform,
-  useWindowDimensions,
-} from "react-native";
+import { Text as NativeText, type TextProps as NativeTextProps, Platform } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MONO_TYPE, monoWeight, sansWeight } from "@/theme/tokens";
 import { useNativeParagraphKey } from "./use-native-paragraph-key";
+import { useFontScale } from "./window-metrics";
 
 export type TextVariant =
   | "largeTitle"
@@ -115,7 +111,7 @@ function AndroidCappedText({
   style,
   ...props
 }: NativeTextProps & { maxFontSizeMultiplier: number }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   if (fontScale <= maxFontSizeMultiplier) {
     return <NativeText {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} style={style} />;
   }

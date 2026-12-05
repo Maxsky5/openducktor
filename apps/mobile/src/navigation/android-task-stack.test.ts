@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { ParamListBase, StackNavigationState } from "expo-router/react-navigation";
 import {
+  attachedTaskStackSnapshot,
   getAttachedTaskRouteKeys,
+  parseAttachedTaskStackSnapshot,
   scopeTaskChangesPreload,
   TASK_DETAILS_SCREEN,
 } from "./android-task-stack";
@@ -54,4 +56,28 @@ test("keeps the active task chain attached and excludes sheets and inactive rout
   expect(
     getAttachedTaskRouteKeys([tabs, details, editSheet, session, preloadedChanges], 3),
   ).toEqual(new Set(["details"]));
+});
+
+test("reuses an empty set and stable empty snapshot outside Task Details", () => {
+  expect(getAttachedTaskRouteKeys([tabs, session], 1)).toBe(getAttachedTaskRouteKeys([tabs], 0));
+  expect(attachedTaskStackSnapshot([tabs, session], 1)).toBe("");
+  expect(attachedTaskStackSnapshot([tabs], 0)).toBe("");
+
+  const active = parseAttachedTaskStackSnapshot(
+    attachedTaskStackSnapshot([tabs, details, changes], 2),
+  );
+  expect(active).toEqual({
+    attachedRoutes: new Set(["details", "changes"]),
+    topKey: "changes",
+    belowKey: "details",
+  });
+
+  const behindSheet = parseAttachedTaskStackSnapshot(
+    attachedTaskStackSnapshot([tabs, details, editSheet], 2),
+  );
+  expect(behindSheet).toEqual({
+    attachedRoutes: new Set(["details"]),
+    topKey: null,
+    belowKey: null,
+  });
 });

@@ -214,4 +214,28 @@ describe("tool runs", () => {
     changed[2] = shellRow("s2");
     expect(transcriptListItems(first, changed, whole, classify).items[2]).not.toBe(before[2]);
   });
+
+  test("patches a streaming non-tool tail row without rebuilding index arrays", () => {
+    const initial: AgentChatTranscriptRow[] = [
+      rows[0]!,
+      shellRow("s1"),
+      { kind: "message", key: "tail", message: buildMessage("assistant", "Hello", { id: "tail" }) },
+    ];
+    const updated: AgentChatTranscriptRow[] = [
+      initial[0]!,
+      initial[1]!,
+      {
+        kind: "message",
+        key: "tail",
+        message: buildMessage("assistant", "Hello world", { id: "tail" }),
+      },
+    ];
+    for (const kind of [latest, first] as const) {
+      const before = transcriptListItems(kind, initial, whole, classify);
+      const after = transcriptListItems(kind, updated, whole, classify);
+      expect(after.rowOfItem).toBe(before.rowOfItem);
+      expect(after.topItemOfRow).toBe(before.topItemOfRow);
+      expect(after.items[kind === latest ? 1 : after.items.length - 2]).toBe(updated[2]);
+    }
+  });
 });

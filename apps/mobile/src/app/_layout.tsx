@@ -22,6 +22,7 @@ import { SwipeBackProvider } from "@/navigation/swipe-back-detector";
 import { AppThemeProvider, useAppTheme } from "@/theme/app-theme-context";
 import { AndroidActivityPopovers } from "@/ui/android-popover-layer";
 import { AppSystemBars } from "@/ui/app-system-bars";
+import { WindowMetricsProvider } from "@/ui/window-metrics";
 
 void SplashScreen.preventAutoHideAsync();
 if (Platform.OS === "android") {
@@ -74,18 +75,20 @@ export default function RootLayout(): ReactElement {
       {/* The theme background sits on a React Native view, so it follows a theme change. */}
       <View style={styles.root}>
         <AppThemeProvider>
-          {/* On iOS the first focus loads the keyboard. Preloading delays the first screen. */}
-          <KeyboardProvider preload={Platform.OS !== "ios"}>
-            <AppServicesProvider services={services}>
-              <ThemedSystemBars />
-              <ActivityPopovers>
-                <SwipeBackProvider>
-                  <RootNavigator />
-                </SwipeBackProvider>
-                <FeedbackLayer />
-              </ActivityPopovers>
-            </AppServicesProvider>
-          </KeyboardProvider>
+          <WindowMetricsProvider>
+            {/* On iOS the first focus loads the keyboard. Preloading delays the first screen. */}
+            <KeyboardProvider preload={Platform.OS !== "ios"}>
+              <AppServicesProvider services={services}>
+                <ThemedSystemBars />
+                <ActivityPopovers>
+                  <SwipeBackProvider>
+                    <RootNavigator />
+                  </SwipeBackProvider>
+                  <FeedbackLayer />
+                </ActivityPopovers>
+              </AppServicesProvider>
+            </KeyboardProvider>
+          </WindowMetricsProvider>
         </AppThemeProvider>
       </View>
     </GestureHandlerRootView>

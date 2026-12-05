@@ -13,8 +13,9 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { type ReactElement, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useFontScale } from "@/ui/window-metrics";
 import { SheetFrame } from "@/navigation/sheet-frame";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { RuntimeIcon } from "@/ui/brand-icons";
@@ -190,7 +191,7 @@ function ArchiveChatForm({
 }): ReactElement {
   const { workspace, record } = target;
   const navigation = useNavigation();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1.3;
   // Worktree removal starts turned on, as on desktop.
   const [wantsWorktreeRemoval, setWantsWorktreeRemoval] = useState(true);

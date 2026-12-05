@@ -113,9 +113,9 @@ export function ActionMenu<Id extends string = string>({
   );
 
   // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
-  // Immediate choices run at once so unmounting during the close fade cannot drop them.
+  // On Android and for immediate choices, run at once so navigation and sheets start without delay.
   const choose = (id: Id) => {
-    if (runImmediately) {
+    if (runImmediately || Platform.OS === "android") {
       close();
       onSelect(id);
       return;

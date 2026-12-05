@@ -36,7 +36,9 @@ export const useMountedLanes = (
   const next = preload ? nextLaneToMount(columns, shownIndex, mounted) : null;
   useEffect(() => {
     if (next === null) return;
-    const handle = requestIdleCallback(() => setMounted((current) => new Set([...current, next])));
+    const handle = requestIdleCallback(() => setMounted((current) => new Set([...current, next])), {
+      timeout: 1500,
+    });
     return () => cancelIdleCallback(handle);
   }, [next]);
   return mounted;

@@ -86,6 +86,73 @@ const runItem = (run: ToolRun, followed: boolean): ToolRunListItem => {
 const BOTTOM_EDGE: BottomEdgeItem = { kind: "bottom_edge", key: "transcript:bottom-edge" };
 const TOP_EDGE: TopEdgeItem = { kind: "top_edge", key: "transcript:top-edge" };
 
+type CachedTranscriptList = {
+  readonly rows: readonly AgentChatTranscriptRow[];
+  readonly partsOf: MessagePartsOf;
+  readonly classify: ToolRunClassifier;
+  readonly lastPartCount: number;
+  readonly result: TranscriptListItems;
+};
+
+const lastBuiltByKind = new Map<TranscriptListKind, CachedTranscriptList>();
+
+const isNonToolMessageRow = (row: AgentChatTranscriptRow): boolean =>
+  row.kind === "message" && row.message.meta?.kind !== "tool";
+
+const patchStreamingTail = (
+  kind: TranscriptListKind,
+  rows: readonly AgentChatTranscriptRow[],
+  partsOf: MessagePartsOf,
+  classify: ToolRunClassifier,
+): CachedTranscriptList | null => {
+  const previous = lastBuiltByKind.get(kind);
+  if (!previous || previous.partsOf !== partsOf || previous.classify !== classify) return null;
+  if (previous.rows === rows) return previous;
+  const lastIndex = rows.length - 1;
+  if (lastIndex < 0 || rows.length !== previous.rows.length) return null;
+  const prevLast = previous.rows[lastIndex];
+  const nextLast = rows[lastIndex];
+  if (
+    !prevLast ||
+    !nextLast ||
+    prevLast === nextLast ||
+    !isNonToolMessageRow(prevLast) ||
+    !isNonToolMessageRow(nextLast)
+  ) {
+    return null;
+  }
+  for (let index = 0; index < lastIndex; index += 1) {
+    if (rows[index] !== previous.rows[index]) return null;
+  }
+  const nextParts = partsOf(nextLast);
+  const nextCount = nextParts === null ? 1 : nextParts.length;
+  if (nextCount !== previous.lastPartCount) return null;
+  const items = previous.result.items.slice();
+  if (nextParts === null) {
+    items[kind === "latest" ? 1 : items.length - 2] = nextLast;
+  } else if (kind === "latest") {
+    for (let part = 0; part < nextCount; part += 1) {
+      items[1 + (nextCount - 1 - part)] = nextParts[part]!;
+    }
+  } else {
+    const base = items.length - 1 - nextCount;
+    for (let part = 0; part < nextCount; part += 1) {
+      items[base + part] = nextParts[part]!;
+    }
+  }
+  return {
+    rows,
+    partsOf,
+    classify,
+    lastPartCount: nextCount,
+    result: {
+      items,
+      rowOfItem: previous.result.rowOfItem,
+      topItemOfRow: previous.result.topItemOfRow,
+    },
+  };
+};
+
 /**
  * The items of a list in its content order, with an edge item at each end. A long answer or
  * reasoning text shows as its parts. Consecutive tool run calls show as one item, but an edit, a
@@ -99,7 +166,13 @@ export const transcriptListItems = (
   partsOf: MessagePartsOf,
   classify: ToolRunClassifier,
 ): TranscriptListItems => {
+  const patched = patchStreamingTail(kind, rows, partsOf, classify);
+  if (patched) {
+    lastBuiltByKind.set(kind, patched);
+    return patched.result;
+  }
   const lastRow = Math.max(0, rows.length - 1);
+  let lastPartCount = 0;
   const items: TranscriptListItem[] = [];
   const rowOfItem: number[] = [];
   const topItemOfRow = Array.from({ length: rows.length }, () => 0);
@@ -112,6 +185,7 @@ export const transcriptListItems = (
     if (row === undefined) return;
     const start = items.length;
     const parts = partsOf(row);
+    if (rowIndex === lastRow) lastPartCount = parts === null ? 1 : parts.length;
     if (parts === null) {
       add(row, rowIndex);
     } else if (kind === "latest") {
@@ -146,7 +220,9 @@ export const transcriptListItems = (
     addSegments(segments);
     add(BOTTOM_EDGE, lastRow);
   }
-  return { items, rowOfItem, topItemOfRow };
+  const result: TranscriptListItems = { items, rowOfItem, topItemOfRow };
+  lastBuiltByKind.set(kind, { rows, partsOf, classify, lastPartCount, result });
+  return result;
 };
 
 /**

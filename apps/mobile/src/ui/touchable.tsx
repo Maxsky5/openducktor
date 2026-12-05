@@ -1,16 +1,18 @@
 import { type ReactElement, type ReactNode, use, useMemo } from "react";
-import type {
-  AccessibilityActionEvent,
-  AccessibilityActionInfo,
-  AccessibilityProps,
-  Insets,
-  StyleProp,
-  ViewStyle,
+import {
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+  type AccessibilityProps,
+  type Insets,
+  Platform,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { Touchable as GestureTouchable } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 import { createUnistylesElement, StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { AndroidTapButton } from "./android-tap-button";
 import { haptics } from "./haptics";
 import { MenuTriggerContext } from "./menu-trigger-context";
 
@@ -117,7 +119,7 @@ export function Touchable({
   containerStyle,
   radius = 0,
   hitSlop,
-  touchSoundDisabled,
+  touchSoundDisabled = true,
   accessibilityActions = NO_ACTIONS,
   onAccessibilityAction,
   testID,
@@ -131,6 +133,7 @@ export function Touchable({
 
   // Inside a native menu trigger on Android, this control opens the menu (see MenuTriggerContext).
   const press = (): void => {
+    if (disabled) return;
     onPress?.();
     if (menu && !menu.onLongPress) {
       haptics.selection();
@@ -138,6 +141,7 @@ export function Touchable({
     }
   };
   const longPress = (): void => {
+    if (disabled) return;
     haptics.light();
     onLongPress?.();
     if (menu?.onLongPress) menu.open();
@@ -166,21 +170,46 @@ export function Touchable({
     [containerStyle, dimmed, feedback, radius, style],
   );
 
+  const resolvedAccessibilityState = {
+    ...accessibility.accessibilityState,
+    disabled: disabled || accessibility.accessibilityState?.disabled === true,
+  };
+  const resolvedAccessibilityActions = [
+    ACTIVATE,
+    ...(hasLongPress ? [LONG_PRESS_ACTION] : NO_ACTIONS),
+    ...accessibilityActions,
+  ];
+
+  if (Platform.OS === "android" && (feedback === "scale" || feedback === "opacity")) {
+    return (
+      <AndroidTapButton
+        {...accessibility}
+        feedback={feedback}
+        disabled={disabled}
+        dimmed={dimmed}
+        hitSlop={hitSlop}
+        testID={testID}
+        nativeID={nativeID}
+        accessibilityState={resolvedAccessibilityState}
+        accessibilityActions={resolvedAccessibilityActions}
+        onAccessibilityAction={handleAccessibilityAction}
+        onPress={press}
+        onLongPress={hasLongPress ? longPress : undefined}
+        style={buttonStyle}
+      >
+        {children}
+      </AndroidTapButton>
+    );
+  }
+
   return (
     <NativeTouchable
       {...accessibility}
       {...feedbackProps}
       accessible
       // A control can stay pressable to explain why it is off, so either source marks it disabled.
-      accessibilityState={{
-        ...accessibility.accessibilityState,
-        disabled: disabled || accessibility.accessibilityState?.disabled === true,
-      }}
-      accessibilityActions={[
-        ACTIVATE,
-        ...(hasLongPress ? [LONG_PRESS_ACTION] : NO_ACTIONS),
-        ...accessibilityActions,
-      ]}
+      accessibilityState={resolvedAccessibilityState}
+      accessibilityActions={resolvedAccessibilityActions}
       onAccessibilityAction={handleAccessibilityAction}
       testID={testID}
       nativeID={nativeID}

@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "apple": {
+    "modules": ["OpenDucktorBorderRayModule"]
+  },
+  "android": {
+    "modules": ["com.openducktor.borderray.OpenDucktorBorderRayModule"]
+  }
+}

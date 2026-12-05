@@ -292,15 +292,17 @@ export const TranscriptChatList = memo(function TranscriptChatList({
   onAccessibilityAction,
 }: TranscriptChatListProps): ReactElement {
   const groupToolCalls = useDevicePreferences((state) => state.preferences.groupToolCalls);
+  const partsOf = useCallback(
+    (row: AgentChatTranscriptRow) => messageParts(row, presentToolCall),
+    [presentToolCall],
+  );
+  const classify = useMemo(
+    () => (groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS),
+    [groupToolCalls, presentToolCall],
+  );
   const list = useMemo(
-    () =>
-      transcriptListItems(
-        kind,
-        rows,
-        (row) => messageParts(row, presentToolCall),
-        groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS,
-      ),
-    [groupToolCalls, kind, presentToolCall, rows],
+    () => transcriptListItems(kind, rows, partsOf, classify),
+    [classify, kind, partsOf, rows],
   );
   const { items } = list;
   useLayoutEffect(() => {

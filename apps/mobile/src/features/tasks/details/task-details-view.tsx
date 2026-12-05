@@ -184,19 +184,8 @@ function TaskDetailsContent({
   const sections = useCollapsedDetailsSections();
   const canPrepareWorktree = scope.ready && !sections.collapsed.has("work");
   const { id: taskId, updatedAt: taskVersion } = task;
-  useFocusEffect(
-    useCallback(() => {
-      if (!canPrepareWorktree) return;
-      const handle = requestIdleCallback(() => {
-        void queryClient.prefetchQuery(
-          taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion }),
-        );
-      });
-      return () => cancelIdleCallback(handle);
-    }, [canPrepareWorktree, queryClient, repoPath, taskId, taskVersion, workspaceId]),
-  );
   const prepareWorktreeCheckout = useCallback(() => {
-    if (Platform.OS !== "android" || !scope.ready) return;
+    if (!scope.ready) return;
     const { queryKey } = taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion });
     const directory = queryClient.getQueryData(queryKey)?.workingDirectory;
     if (!directory || !isNonRepoWorktreePath(repoPath, directory)) return;
@@ -205,6 +194,34 @@ function TaskDetailsContent({
       staleTime: Infinity,
     });
   }, [queryClient, repoPath, scope.ready, taskId, taskVersion, workspaceId]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!canPrepareWorktree) return;
+      let cancelled = false;
+      const handle = requestIdleCallback(
+        () => {
+          void queryClient
+            .prefetchQuery(taskWorktreeQueryOptions({ workspaceId, repoPath, taskId, taskVersion }))
+            .then(() => {
+              if (!cancelled) prepareWorktreeCheckout();
+            });
+        },
+        { timeout: 1000 },
+      );
+      return () => {
+        cancelled = true;
+        cancelIdleCallback(handle);
+      };
+    }, [
+      canPrepareWorktree,
+      prepareWorktreeCheckout,
+      queryClient,
+      repoPath,
+      taskId,
+      taskVersion,
+      workspaceId,
+    ]),
+  );
   const rows = useMemo(
     () =>
       buildTaskDetailsRows({

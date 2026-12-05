@@ -1,12 +1,6 @@
 import type { WorkflowIcon } from "@openducktor/contracts";
 import { type ReactElement, useContext } from "react";
-import {
-  type StyleProp,
-  type TextStyle,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type StyleProp, type TextStyle, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandBlocked } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -18,6 +12,7 @@ import { LoaderSpinner } from "./loader-spinner";
 import { Text } from "./text";
 import { Touchable } from "./touchable";
 import { ButtonDensityContext } from "./button-density";
+import { useFontScale } from "./window-metrics";
 
 /**
  * The desktop button styles. `filled` is the one violet action of a view. `outline` is a white
@@ -189,7 +184,7 @@ export function ButtonPlaceholder({
   size?: "sm" | "md" | "lg";
   width: number;
 }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   return <View style={styles.placeholder(size, width, fontScale)} />;
 }
 

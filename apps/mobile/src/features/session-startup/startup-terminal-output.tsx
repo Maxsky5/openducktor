@@ -1,7 +1,8 @@
 import { useStartupTerminalOutput } from "@openducktor/frontend-core/terminals/use-startup-terminal-output";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useFontScale } from "@/ui/window-metrics";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import {
   IsolatedPageView,
@@ -31,7 +32,7 @@ export function StartupTerminalOutput({
 }): ReactElement {
   const { controller, transportError } = useStartupTerminalOutput(useTerminalBridge());
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const page = useRef<IsolatedPageHandle<TerminalPageInbound>>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pageReady, setPageReady] = useState(false);

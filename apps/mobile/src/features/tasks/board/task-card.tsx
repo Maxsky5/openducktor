@@ -13,9 +13,10 @@ import {
 import type { SessionTargetOptions } from "@openducktor/frontend-core/tasks/board/session-target-resolution";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactElement, type RefObject, use, useCallback, useMemo, useRef } from "react";
-import { type DimensionValue, Platform, useWindowDimensions, View } from "react-native";
+import { type DimensionValue, Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { useFontScale } from "@/ui/window-metrics";
 import { withAlpha } from "@/theme/color-alpha";
 import { ActionMenu, type ActionMenuHandle, type ActionMenuItem } from "@/ui/action-menu";
 import { AndroidTapButton } from "@/ui/android-tap-button";
@@ -299,7 +300,7 @@ function TaskCardFooter({
   onSelectMenu: (id: string) => void;
   onAction: TaskCardHandlers["onAction"];
 }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1;
   const { primary } = model;
   const hasWorkflowMenu = model.menu.length > 0 || model.shortcuts.length > 0;
@@ -387,6 +388,8 @@ function sameCardProps(previous: TaskCardProps, next: TaskCardProps): boolean {
     previous.workspace === next.workspace &&
     previous.activeSessionRole === next.activeSessionRole &&
     previous.taskActivityState === next.taskActivityState &&
+    previous.mergedTarget === next.mergedTarget &&
+    previous.autoCloseFailure === next.autoCloseFailure &&
     previous.selected === next.selected &&
     previous.onOpenDetails === next.onOpenDetails &&
     previous.onAction === next.onAction &&
@@ -404,7 +407,7 @@ const CARD_RADIUS = 12;
  * its exact place.
  */
 export function TaskCardPlaceholder({ titleWidth }: { titleWidth: DimensionValue }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1;
   return (
     <View style={[styles.card, styles.idleFrame]}>

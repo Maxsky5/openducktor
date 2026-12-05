@@ -98,6 +98,17 @@ describe("splitMarkdownChunks", () => {
     }
   });
 
+  test("ignores bracket-colon inside fenced code blocks when streaming", () => {
+    const before = "One.\n\nTwo.\n\n```python\nif active[i]";
+    const initial = splitMarkdownChunks(before, 4);
+    expect(initial.chunks.length).toBeGreaterThan(1);
+
+    const after = `${before}:\n    pass\n\`\`\`\n\nThree.\n`;
+    const streamed = splitMarkdownChunks(after, 4, initial);
+    expect(streamed.chunks.slice(0, -2)).toEqual(initial.chunks.slice(0, -1));
+    expectSameBlocks(after, streamed);
+  });
+
   test("starts no chunk on the last line, which can still grow", () => {
     const text = "One.\n\nTwo.\n\n2";
     expect(splitMarkdownChunks(text, 1).chunks.at(-1)?.text).toBe("Two.\n\n2");

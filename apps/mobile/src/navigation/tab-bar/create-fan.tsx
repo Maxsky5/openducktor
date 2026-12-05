@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet as NativeStyleSheet,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -24,6 +23,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { useFontScale } from "@/ui/window-metrics";
 import {
   type CreateAction,
   NO_WORKSPACE_ACTIONS,
@@ -190,7 +190,7 @@ function Actions({
 }): ReactElement {
   const run = useRunCreateAction(workspaceId, onClose);
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const opacity = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
   }));

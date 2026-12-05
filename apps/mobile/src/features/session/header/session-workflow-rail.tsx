@@ -15,8 +15,9 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useFontScale } from "@/ui/window-metrics";
 import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
 import {
   workflowConnectorColor,
@@ -97,7 +98,7 @@ function WorkflowRailSteps({
   const router = useRouter();
   const { groups } = useTaskSessionGroups({ workspaceId, repoPath }, task);
   const steps = useMemo(() => taskWorkflowSteps(task, groups), [groups, task]);
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const enlarged = fontScale > 1;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<AgentRole | null, number>());

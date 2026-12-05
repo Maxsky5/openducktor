@@ -26,17 +26,64 @@ export function scopeTaskChangesPreload(state: TaskStack): TaskStack {
   return routes.length === state.routes.length ? state : { ...state, routes };
 }
 
+const EMPTY_ATTACHED_ROUTE_KEYS: ReadonlySet<string> = new Set();
+const SNAPSHOT_SEPARATOR = "\0";
+
 /** Keep the screens behind Task Details and its pushed work views attached during Back. */
 export function getAttachedTaskRouteKeys(
   routes: readonly { key?: string | undefined; name: string }[],
   activeIndex: number,
 ): ReadonlySet<string> {
-  const attached = new Set<string>();
+  let attached: Set<string> | null = null;
   let insideTask = false;
-  for (const route of routes.slice(1, activeIndex + 1)) {
+  for (let index = 1; index <= activeIndex && index < routes.length; index += 1) {
+    const route = routes[index];
+    if (!route) continue;
     if (!isPushedScreen(route.name)) insideTask = false;
     if (route.name === TASK_DETAILS_SCREEN) insideTask = true;
-    if (insideTask && route.key) attached.add(route.key);
+    if (insideTask && route.key) {
+      attached ??= new Set<string>();
+      attached.add(route.key);
+    }
   }
-  return attached;
+  return attached ?? EMPTY_ATTACHED_ROUTE_KEYS;
+}
+
+/**
+ * Encodes the attached Task Details stack state into a primitive string so `useNavigationState`
+ * ignores navigations outside Task Details without re-rendering the root stack.
+ */
+export function attachedTaskStackSnapshot(
+  routes: readonly { key?: string | undefined; name: string }[] | undefined,
+  activeIndex: number,
+): string {
+  if (!routes || activeIndex < 1) return "";
+  const attached = getAttachedTaskRouteKeys(routes, activeIndex);
+  if (attached.size === 0) return "";
+  const topKey = routes[activeIndex]?.key ?? "";
+  const belowKey = routes[activeIndex - 1]?.key ?? "";
+  const backPrefix =
+    topKey && belowKey && attached.has(topKey)
+      ? `${topKey}${SNAPSHOT_SEPARATOR}${belowKey}`
+      : SNAPSHOT_SEPARATOR;
+  return `${backPrefix}${SNAPSHOT_SEPARATOR}${Array.from(attached).join(SNAPSHOT_SEPARATOR)}`;
+}
+
+export type AttachedTaskStackState = {
+  readonly attachedRoutes: ReadonlySet<string>;
+  readonly topKey: string | null;
+  readonly belowKey: string | null;
+};
+
+/** Parses a snapshot produced by `attachedTaskStackSnapshot`. */
+export function parseAttachedTaskStackSnapshot(snapshot: string): AttachedTaskStackState {
+  if (!snapshot) {
+    return { attachedRoutes: EMPTY_ATTACHED_ROUTE_KEYS, topKey: null, belowKey: null };
+  }
+  const [topKey = "", belowKey = "", ...keys] = snapshot.split(SNAPSHOT_SEPARATOR);
+  return {
+    attachedRoutes: keys.length > 0 ? new Set(keys) : EMPTY_ATTACHED_ROUTE_KEYS,
+    topKey: topKey || null,
+    belowKey: belowKey || null,
+  };
 }

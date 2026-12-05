@@ -45,8 +45,32 @@ const RAW_HTML_BLOCK = /^ {0,3}<(?:script|pre|style|textarea|!--|\?|![A-Za-z]|!\
 const CONTINUES_BLOCK = /^(?:[ \t]|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|[>|<])/;
 
 // Definitions can start inside a list or quote. A parser also strips a BOM at the start of a chunk.
-const keepsWhole = (text: string): boolean =>
-  text.includes("]:") || text.includes("\uFEFF") || RAW_HTML_BLOCK.test(text);
+const lineKeepsWhole = (line: string): boolean =>
+  line.includes("]:") || line.includes("\uFEFF") || RAW_HTML_BLOCK.test(line);
+
+const keepsWholeOutsideFences = (markdown: string, from: number): boolean => {
+  let fence: string | null = null;
+  let lineStart = from;
+  while (lineStart <= markdown.length) {
+    const lineFeed = markdown.indexOf("\n", lineStart);
+    const carriageReturn = markdown.indexOf("\r", lineStart);
+    const hasBreak = lineFeed !== -1 || carriageReturn !== -1;
+    const endsAtCarriageReturn =
+      carriageReturn !== -1 && (lineFeed === -1 || carriageReturn < lineFeed);
+    const lineEnd = hasBreak ? (endsAtCarriageReturn ? carriageReturn : lineFeed) : markdown.length;
+    const line = markdown.slice(lineStart, lineEnd);
+    if (fence !== null) {
+      if (closesFence(line, fence)) fence = null;
+    } else {
+      if (lineKeepsWhole(line)) return true;
+      fence = FENCE.exec(line)?.[1] ?? null;
+    }
+    if (!hasBreak) break;
+    const isCrLf = endsAtCarriageReturn && lineFeed === lineEnd + 1;
+    lineStart = lineEnd + (isCrLf ? 2 : 1);
+  }
+  return false;
+};
 
 const closesFence = (line: string, fence: string): boolean => {
   const closing = CLOSING_FENCE.exec(line)?.[1];
@@ -76,7 +100,7 @@ const splitFrom = (markdown: string, from: number, size: number): MarkdownChunk[
     } else {
       if (afterBlank && lineStart - chunkStart >= size && !CONTINUES_BLOCK.test(line)) {
         // Check the whole document at its first split. A suffix has already been checked.
-        if (chunkStart === 0 && keepsWhole(markdown)) break;
+        if (chunkStart === 0 && keepsWholeOutsideFences(markdown, 0)) break;
         chunks.push({ start: chunkStart, text: markdown.slice(chunkStart, lineStart) });
         chunkStart = lineStart;
       }
@@ -108,7 +132,7 @@ export const splitMarkdownChunks = (
     return { markdown, chunks: splitFrom(markdown, 0, size) };
   }
   // The earlier chunks have no definitions, so only the text from the last chunk can add one.
-  if (keepsWhole(markdown.slice(last.start))) {
+  if (keepsWholeOutsideFences(markdown, last.start)) {
     return { markdown, chunks: [{ start: 0, text: markdown }] };
   }
   return { markdown, chunks: [...kept.slice(0, -1), ...splitFrom(markdown, last.start, size)] };

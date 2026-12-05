@@ -26,10 +26,11 @@ export const useSwipeBackNativeProps = (
 ): StackNativeProps => {
   const route = useRoute();
   const swipes = useNavigationState((state) => {
+    if (Platform.OS !== "android") return false;
     const stack = state.routes.find((entry) => entry.key === route.key)?.state;
     if (!stack?.routes || stack.index === undefined || stack.index < 1) return false;
     const topRoute = stack.routes[stack.index];
     return topRoute !== undefined && pushed(topRoute.name);
   });
-  return Platform.OS === "android" && swipes ? SWIPE : NO_SWIPE;
+  return swipes ? SWIPE : NO_SWIPE;
 };

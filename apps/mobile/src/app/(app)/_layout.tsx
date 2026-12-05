@@ -15,8 +15,10 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import {
-  getAttachedTaskRouteKeys,
+  attachedTaskStackSnapshot,
+  parseAttachedTaskStackSnapshot,
   scopeTaskChangesPreload,
   TASK_DETAILS_SCREEN,
 } from "@/navigation/android-task-stack";
@@ -68,18 +70,14 @@ export default function AppLayout(): ReactElement {
   const swipeBack = useSwipeBackNativeProps(isPushedScreen);
   const navigation = useNavigation();
   const { key: layoutKey } = useRoute();
-  const stack = useNavigationState((state) =>
-    Platform.OS === "android"
-      ? state.routes.find((route) => route.key === layoutKey)?.state
-      : undefined,
-  );
-  const activeIndex = stack?.index ?? 0;
-  const topKey = stack?.routes[activeIndex]?.key;
-  const belowKey = stack?.routes[activeIndex - 1]?.key;
-  const routes = stack?.routes;
-  const attachedRoutes = useMemo(
-    () => getAttachedTaskRouteKeys(routes ?? [], activeIndex),
-    [activeIndex, routes],
+  const attachedSnapshot = useNavigationState((state) => {
+    if (Platform.OS !== "android") return "";
+    const stack = state.routes.find((route) => route.key === layoutKey)?.state;
+    return attachedTaskStackSnapshot(stack?.routes, stack?.index ?? 0);
+  });
+  const { attachedRoutes, topKey, belowKey } = useMemo(
+    () => parseAttachedTaskStackSnapshot(attachedSnapshot),
+    [attachedSnapshot],
   );
   const dismiss = useCallback(
     (key: string) => {
@@ -98,7 +96,8 @@ export default function AppLayout(): ReactElement {
     () => (topKey && belowKey && attachedRoutes.has(topKey) ? { topKey, belowKey, dismiss } : null),
     [attachedRoutes, belowKey, dismiss, topKey],
   );
-  const [reducedMotion, setReducedMotion] = useState(true);
+  const initialReducedMotion = useReducedMotion();
+  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
   const detailScreenOptions =
     Platform.OS === "ios" && reducedMotion ? undefined : detailScreenAnimations;
   const taskScreenOptions =
@@ -113,11 +112,12 @@ export default function AppLayout(): ReactElement {
     Platform.OS === "ios" && detailScreenOptions
       ? { ...detailScreenOptions, animation: "none" as const }
       : detailScreenOptions;
+  const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
   const screenOptions = useCallback(
     (props: {
       route: { key?: string | undefined; name: string };
     }): NativeStackNavigationOptions => {
-      const options = withAndroidHeader(theme, isPushedScreen)(props);
+      const options = baseScreenOptions(props);
       if (!props.route.key || !attachedRoutes.has(props.route.key)) return options;
       // Keep the underlying fragment attached while Expo still treats the route as a push.
       return {
@@ -128,7 +128,7 @@ export default function AppLayout(): ReactElement {
         },
       };
     },
-    [attachedRoutes, theme],
+    [attachedRoutes, baseScreenOptions],
   );
   const [toolCallSources] = useState(createToolCallSources);
   useEffect(() => {

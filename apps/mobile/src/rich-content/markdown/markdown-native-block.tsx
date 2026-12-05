@@ -12,18 +12,12 @@ import type {
   Table,
 } from "mdast";
 import { createContext, type ReactElement, use, useMemo } from "react";
-import {
-  ScrollView,
-  Text,
-  type TextStyle,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { ScrollView, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
+import { useFontScale } from "@/ui/window-metrics";
 import { CodeBlock } from "../code/code-block";
 import { MARKDOWN_BODY, type MarkdownAppearance, useMarkdownContext } from "./markdown-context";
 import { lastDescendant } from "./markdown-document";
@@ -452,7 +446,7 @@ function TableBlock({ node }: { node: Table }): ReactElement {
 
   const { selectable, appearance } = useMarkdownContext();
   const paragraphKey = useNativeParagraphKey();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const compact = appearance.variant === "compact";
   const columnStyles = useMemo(
     () => tableColumnWidths(node, 7.5 * fontScale).map((width) => ({ width })),

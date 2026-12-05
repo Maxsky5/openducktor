@@ -1,11 +1,12 @@
 import { memo, type ReactElement } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { themeStyleCache } from "@/theme/theme-style-cache";
 import { Icon, type IconName } from "./icon";
 import { Text } from "./text";
 import type { Tone } from "./tones";
+import { useFontScale } from "./window-metrics";
 
 export type BadgeProps = {
   label: string;
@@ -57,7 +58,7 @@ export const Badge = memo(function Badge({
 
 /** A badge for a first load: the capsule of a badge, as tall as a badge with a label. */
 export function BadgePlaceholder({ width }: { width: number }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   return <View style={[styles.badge, styles.placeholder(width, fontScale)]} />;
 }
 

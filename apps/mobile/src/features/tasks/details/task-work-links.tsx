@@ -88,10 +88,13 @@ export const TaskWorkLinks = memo(function TaskWorkLinks({
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "android" || collapsed || pendingChangesPreload.current !== owner) return;
-      const handle = requestIdleCallback(() => {
-        pendingChangesPreload.current = null;
-        router.prefetch(routes.changes(owner));
-      });
+      const handle = requestIdleCallback(
+        () => {
+          pendingChangesPreload.current = null;
+          router.prefetch(routes.changes(owner));
+        },
+        { timeout: 1500 },
+      );
       return () => cancelIdleCallback(handle);
     }, [collapsed, owner, router]),
   );

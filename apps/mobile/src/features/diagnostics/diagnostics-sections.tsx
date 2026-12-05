@@ -8,9 +8,10 @@ import type {
   DiagnosticsWorkspaceModel,
 } from "@openducktor/frontend-core/diagnostics/diagnostics-panel-model";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { useFontScale } from "@/ui/window-metrics";
 import { withAlpha } from "@/theme/color-alpha";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Callout } from "@/ui/callout";
@@ -252,7 +253,7 @@ function EarlierResult({ notice }: { notice: string }): ReactElement {
 /** One shared runtime: its identity, executable, state, progress, and last failure. */
 function RuntimeRow({ entry }: { entry: DiagnosticsRuntimeEntryModel }): ReactElement {
   const theme = useAppTheme();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const executable = runtimeExecutableText(entry);
   return (
     <View style={styles.row}>
@@ -309,7 +310,7 @@ function RuntimeRow({ entry }: { entry: DiagnosticsRuntimeEntryModel }): ReactEl
 
 /** One check: its icon, the title and result, its details, and any failure. */
 function CheckRow({ check }: { check: DiagnosticsCheckModel }): ReactElement {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const errorTone = diagnosticsCheckErrorTone(check);
   return (
     <View style={styles.row}>
