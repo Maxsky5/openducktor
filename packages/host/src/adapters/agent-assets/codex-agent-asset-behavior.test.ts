@@ -180,6 +180,21 @@ describe("Codex agent assets", () => {
     });
   });
 
+  test("keeps the user MCP server active when an untrusted project has the same name", async () => {
+    const { home, repo, roots } = await setup();
+    await write(join(repo, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand = "repo"\n');
+    await write(join(home, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand = "user"\n');
+    const records = await Effect.runPromise(createPort(home, newState()).list(roots));
+    const docs = records.filter((record) => record.name === "docs");
+
+    expect(docs.map(({ level, active, enabled }) => ({ level, active, enabled }))).toEqual(
+      expect.arrayContaining([
+        { level: "user", active: true, enabled: true },
+        { level: "repository", active: false, enabled: false },
+      ]),
+    );
+  });
+
   test("marks repository MCP servers of an untrusted project as off with the Codex reason", async () => {
     const { home, repo, roots } = await setup();
     await write(join(repo, ".codex", "config.toml"), '[mcp_servers.local]\ncommand = "local"\n');
@@ -198,9 +213,13 @@ describe("Codex agent assets", () => {
     expect(trusted).toMatchObject({ enabled: true, stateReason: null, active: true });
   });
 
-  test("marks the repository definition active when both levels define one name", async () => {
+  test("marks the repository definition of a trusted project active when both levels define one name", async () => {
     const { home, repo, roots } = await setup();
-    await write(join(home, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand = "user"\n');
+    await write(
+      join(home, ".codex", "config.toml"),
+      // A literal key keeps the backslashes of a Windows path.
+      `[mcp_servers.docs]\ncommand = "user"\n\n[projects.'${repo}']\ntrust_level = "trusted"\n`,
+    );
     await write(join(repo, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand = "repo"\n');
     const records = (await Effect.runPromise(createPort(home, newState()).list(roots))).filter(
       (record) => record.name === "docs",

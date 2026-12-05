@@ -135,8 +135,11 @@ export const createCodexAgentAssets = (input: {
       }
       return { ...base, toggleReason: "Codex has no setting to turn off a subagent." };
     },
-    rank: (_context, { source, level }) =>
-      source === "repository" || source === "user" ? (level === "repository" ? 2 : 1) : 0,
+    rank: ({ settings }, { kind, source, level }) => {
+      // Codex does not load the MCP servers of an untrusted project, so a user copy stays active.
+      if (kind === "mcp_server" && level === "repository" && settings.untrustedReason) return null;
+      return source === "repository" || source === "user" ? (level === "repository" ? 2 : 1) : 0;
+    },
     extras: ({ roots }, files, { catalog }) =>
       catalog ? extras(roots.repoRoot ?? roots.homeDir, files) : Effect.succeed([]),
     setEnabled: ({ settings }, record, enabled) =>

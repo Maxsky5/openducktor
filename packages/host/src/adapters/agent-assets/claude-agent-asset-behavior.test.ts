@@ -274,6 +274,45 @@ describe("Claude agent assets", () => {
     });
   });
 
+  test("a rename keeps the off state of the old name while a copy at another level has it", async () => {
+    const { home, repo, assets, roots } = await setup();
+    for (const root of [home, repo]) {
+      await mkdir(join(root, ".claude", "skills", "lint"), { recursive: true });
+      await writeFile(
+        join(root, ".claude", "skills", "lint", "SKILL.md"),
+        "---\nname: lint\n---\n",
+      );
+    }
+    await writeFile(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({ skillOverrides: { lint: "off" } }),
+    );
+    const user = fileRecord(
+      (await run(assets.list(roots))).find(
+        (record) => record.name === "lint" && record.level === "user",
+      ),
+    );
+    const write = user.store.write({
+      previous: user.entry,
+      draft: {
+        kind: "skill",
+        name: "lint-all",
+        description: "L",
+        instructions: "Lint.\n",
+        invocation: "agent_and_user",
+      },
+      nativeText: "",
+      options: {},
+      model: null,
+    });
+
+    await run(assets.keepOffState(roots, user, "lint-all", write));
+
+    expect(JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"))).toEqual({
+      skillOverrides: { lint: "off", "lint-all": "off" },
+    });
+  });
+
   test("a deleted shared skill leaves no Claude off state when OpenCode lists the copy", async () => {
     const { home, roots } = await setup();
     await mkdir(join(home, ".claude", "skills", "lint"), { recursive: true });

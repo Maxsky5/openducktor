@@ -236,7 +236,13 @@ export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
       };
       return Effect.gen(function* () {
         const current = yield* context(roots);
-        yield* setEnabled(current, record, true);
+        // The setting turns off every copy with the name, so another copy keeps it.
+        const others = yield* readFileRecords(current);
+        const shared = others.some(
+          (other) =>
+            other.id !== record.id && other.kind === record.kind && other.name === record.name,
+        );
+        if (!shared) yield* setEnabled(current, record, true);
         const result = yield* Effect.exit(write);
         yield* setEnabled(current, result._tag === "Success" ? renamed : record, false);
         return yield* result;
