@@ -13,6 +13,7 @@
     "electron:dev:cdp": "cd apps/electron && bun run dev:cdp",
     "electron:build": "bun run --filter @openducktor/electron build",
     "electron:package": "bun run --filter @openducktor/electron package",
+    "electron:package:signed": "bun run --filter @openducktor/electron package:signed",
     "browser:dev": "cd packages/openducktor-web && bun run dev",
     "browser:client": "cd packages/openducktor-web && bun run dev:client",
     "marketing:dev": "bun run --filter @openducktor/marketing-website dev",

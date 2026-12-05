@@ -152,6 +152,11 @@ export const resolveElectronBuilderArgs = ({
     );
   }
 
+  if (signed && platform === "macos") {
+    // Stop the build when no signing identity exists, instead of an unsigned app.
+    args.push("-c.forceCodeSigning=true");
+  }
+
   if (!signed && platform === "macos") {
     // Match development signing so macOS can authorize native notifications.
     args.push("-c.mac.notarize=false", "-c.mac.identity=-", "-c.mac.hardenedRuntime=false");

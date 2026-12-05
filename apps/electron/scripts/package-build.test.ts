@@ -77,7 +77,15 @@ describe("build Electron release artifact", () => {
         signed: true,
         stageReleaseArtifacts: true,
       }),
-    ).toEqual(["--config", "electron-builder.yml", "--mac", "--arm64", "--publish", "never"]);
+    ).toEqual([
+      "--config",
+      "electron-builder.yml",
+      "--mac",
+      "--arm64",
+      "--publish",
+      "never",
+      "-c.forceCodeSigning=true",
+    ]);
   });
 
   it("builds prerelease artifacts with beta update metadata and packaged app version", () => {
@@ -102,6 +110,7 @@ describe("build Electron release artifact", () => {
       "-c.extraMetadata.shortVersionWindows=0.4.0.0",
       "-c.mac.bundleShortVersion=0.4.0",
       "-c.mac.bundleVersion=0.4.0",
+      "-c.forceCodeSigning=true",
     ]);
   });
 
