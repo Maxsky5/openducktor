@@ -128,7 +128,19 @@ describe("agent asset form", () => {
         model: null,
       },
     ]);
-    expect(input.sourceCopy).toBeUndefined();
+    expect(input.sourceCopy).toEqual({ runtimeKind: "claude", id: "claude-docs" });
+  });
+
+  test("an edit that moves to another runtime takes the files and secrets of the edited copy", () => {
+    const [row] = rowsOf(["claude", [mcp()]]);
+    const state = editFormState({ copy: row!.copies[0]! });
+    const input = save(
+      { ...state, runtimes: ["opencode"] },
+      agentAssetTargets([userMcpFile("opencode")]),
+    );
+
+    expect(input.files.map(({ target }) => target)).toEqual([{ location: "opencode-mcp" }]);
+    expect(input.sourceCopy).toEqual({ runtimeKind: "claude", id: "claude-docs" });
   });
 
   test("adding a runtime creates a new copy that takes its kept secrets from the source copy", () => {

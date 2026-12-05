@@ -255,7 +255,7 @@ export const editFormState = (input: {
     models,
     nativeTexts,
     nativeOptions,
-    sourceCopy: input.addRuntime ? sourceCopyOf(input.copy) : null,
+    sourceCopy: sourceCopyOf(input.copy),
   };
   if (content.kind === "mcp_server") {
     return {
