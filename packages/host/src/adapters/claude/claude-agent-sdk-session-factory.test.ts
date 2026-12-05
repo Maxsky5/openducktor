@@ -1185,6 +1185,98 @@ describe("createClaudeAgentSdkSession", () => {
       }
     },
   );
+
+  test.each([
+    {
+      label: "SDK initialization startup failures",
+      secret: "sk-ant-init-secret-888",
+      externalSessionId: "session-init-fail",
+      mockQuery: (secret: string) => () =>
+        createClaudeQueryFixture({
+          initializationResult: async () => {
+            throw new Error(`SDK init failed with key ${secret}`);
+          },
+          async *[Symbol.asyncIterator]() {
+            yield* [];
+          },
+        }),
+    },
+    {
+      label: "synchronous SDK query constructor throws",
+      secret: "sk-ant-sync-secret-999",
+      externalSessionId: "session-sync-fail",
+      mockQuery: (secret: string) => () => {
+        throw new Error(`Sync query launch failed with ${secret}`);
+      },
+    },
+  ])("redacts profile secrets from $label", async ({ secret, externalSessionId, mockQuery }) => {
+    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(mockQuery(secret));
+    try {
+      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
+      const sessionStore = createClaudeAgentSdkSessionStore();
+      const serviceInput: CreateClaudeAgentSdkServiceInput = {
+        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        claudeExecutablePath: process.execPath,
+        launchPolicy: { resolve: () => Effect.succeed({}) },
+        onBackgroundFailure: () => Effect.void,
+        redact: (text) => text.replaceAll(secret, "[REDACTED]"),
+        resolveMcpBridgeConnection: () => Effect.die("unused"),
+        runtimeDistribution: createArtifactRuntimeDistribution({
+          mcpLauncher: { kind: "executable", executablePath: process.execPath },
+        }),
+        sessionStore,
+        toolDiscovery: createToolDiscovery(),
+      };
+
+      let caught: Error | null = null;
+      try {
+        await createClaudeAgentSdkSession({
+          emit: () => {},
+          input: {
+            repoPath: process.cwd(),
+            runtimeKind: "claude",
+            workingDirectory: process.cwd(),
+            runtimePolicy: { kind: "claude" },
+            sessionScope: {
+              kind: "workflow",
+              workspaceId: "repo",
+              taskId: "task-1",
+              role: "build",
+            },
+            systemPrompt: "Build",
+          },
+          initialTodos: [],
+          now: () => "2026-06-25T20:00:01.000Z",
+          randomId: () => "id",
+          resolvedDependencies: {
+            claudeExecutablePath: process.execPath,
+            mcpBridgeConnection: {
+              workspaceId: "workspace-1",
+              hostUrl: "http://127.0.0.1:1",
+              hostToken: "bridge-secret-value",
+            },
+            mcpCommand: [process.execPath],
+          },
+          runtimeId: "runtime-1",
+          serviceInput,
+          sessionInput: {
+            externalSessionId,
+            options: {},
+            startedMessage: "Started build session",
+          },
+          sessionStore,
+        });
+      } catch (error) {
+        caught = error instanceof Error ? error : new Error(String(error));
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught?.message).toContain("[REDACTED]");
+      expect(caught?.message).not.toContain(secret);
+    } finally {
+      querySpy.mockRestore();
+    }
+  });
 });
 
 describe("createClaudeAgentSdkSession for a Workflow designer session", () => {

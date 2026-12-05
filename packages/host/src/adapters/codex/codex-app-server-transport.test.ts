@@ -5,6 +5,7 @@ import { Effect, Fiber } from "effect";
 import {
   CodexAppServerClosedError,
   type CodexAppServerProtocolMessage,
+  type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
 import type { CodexAppServerServerNotificationMethod } from "../../ports/codex-app-server-protocol";
 import { HostValidationError } from "../../effect/host-errors";
@@ -801,6 +802,149 @@ describe("createCodexAppServerTransport", () => {
           }),
         ),
       ).rejects.toThrow("Failed writing Codex app-server message for runtime runtime-1");
+    } finally {
+      await Effect.runPromise(transport.close());
+    }
+  });
+
+  test("redacts profile secrets uniformly across notifications, request results, and RPC error data", async () => {
+    const secret = "sk-codex-secret-777";
+    const child = createChild();
+    const emitted: CodexAppServerStreamEvent[] = [];
+    const transport = createCodexAppServerTransport(
+      "runtime-1",
+      child,
+      1_000,
+      (event) => emitted.push(event),
+      undefined,
+      (text) => text.replaceAll(secret, "[REDACTED]"),
+    );
+
+    try {
+      child.stdout.write(
+        `${JSON.stringify({
+          method: "turn/completed",
+          params: {
+            threadId: "thread-1",
+            turn: {
+              id: "turn-1",
+              status: "failed",
+              items: [],
+              itemsView: "full",
+              startedAt: 1,
+              completedAt: 2,
+              durationMs: 1,
+              error: {
+                message: `Auth rejected bearer ${secret}`,
+                codexErrorInfo: null,
+                additionalDetails: `Header value ${secret}`,
+              },
+            },
+          },
+        })}\n`,
+      );
+      child.stdout.write(
+        `${JSON.stringify({
+          method: "item/commandExecution/outputDelta",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            itemId: "item-cmd",
+            delta: `export TOKEN=${secret}\nordinary line`,
+          },
+        })}\n`,
+      );
+      child.stdout.write(
+        `${JSON.stringify({
+          method: "item/completed",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            item: {
+              id: "item-cmd",
+              type: "commandExecution",
+              aggregatedOutput: `key=${secret}`,
+            },
+          },
+        })}\n`,
+      );
+      child.stdout.write(
+        `${JSON.stringify({
+          method: "error",
+          params: {
+            message: `Upstream failure with ${secret}`,
+          },
+        })}\n`,
+      );
+      await waitForStreamEvents();
+
+      expect(emitted).toHaveLength(4);
+      for (const event of emitted) {
+        const serialized = JSON.stringify(event);
+        expect(serialized).toContain("[REDACTED]");
+        expect(serialized).not.toContain(secret);
+      }
+      expect(JSON.stringify(emitted[1])).toContain("ordinary line");
+
+      const rpcErrorPromise = Effect.runPromise(
+        Effect.flip(transport.request({ method: "model/list", params: {} })),
+      );
+      await waitForStreamEvents();
+      child.stdout.write(
+        `${JSON.stringify({
+          id: 1,
+          error: {
+            code: -32000,
+            message: `RPC failed ${secret}`,
+            data: { rawHeader: `Bearer ${secret}`, safe: "kept" },
+          },
+        })}\n`,
+      );
+      const rpcError = await rpcErrorPromise;
+      expect(rpcError.message).toContain("[REDACTED]");
+      expect(rpcError.message).not.toContain(secret);
+      expect(JSON.stringify(rpcError.cause)).toContain("[REDACTED]");
+      expect(JSON.stringify(rpcError.cause)).not.toContain(secret);
+      expect(JSON.stringify(rpcError.cause)).toContain("kept");
+
+      const turnStartPromise = Effect.runPromise(
+        transport.request({
+          method: "turn/start",
+          params: {
+            threadId: "thread-1",
+            input: [{ type: "text", text: "hi", text_elements: [] }],
+          },
+        }),
+      );
+      await waitForStreamEvents();
+      child.stdout.write(
+        `${JSON.stringify({
+          id: 2,
+          result: {
+            turn: {
+              id: "turn-1",
+              status: "completed",
+              itemsView: "full",
+              startedAt: 1,
+              completedAt: 2,
+              durationMs: 1,
+              error: null,
+              items: [
+                {
+                  id: "item-1",
+                  type: "agentMessage",
+                  text: `Token output ${secret}`,
+                  phase: null,
+                  memoryCitation: null,
+                },
+              ],
+            },
+          },
+        })}\n`,
+      );
+      const turnStart = await turnStartPromise;
+      expect(JSON.stringify(turnStart)).toContain("[REDACTED]");
+      expect(JSON.stringify(turnStart)).not.toContain(secret);
     } finally {
       await Effect.runPromise(transport.close());
     }

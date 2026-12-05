@@ -1,8 +1,11 @@
-import type {
-  AgentMessageTarget,
-  RepoRuntimeRef,
-  RuntimeDescriptor,
-  RuntimeInstanceSummary,
+import {
+  defaultRuntimeProfileId,
+  type AgentMessageTarget,
+  type AgentSessionScope,
+  type RepoRuntimeRef,
+  type RuntimeDescriptor,
+  type RuntimeInstanceSummary,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { hasNestedNodeErrorCode } from "../../effect/host-errors";
@@ -23,7 +26,11 @@ import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-se
 import { resolveRepoPath } from "./runtime-request-resolution";
 import { toCatalogResponse } from "./agent-runtime-catalog-response";
 import { applySavedTurns } from "./session-history-saved-turns";
-import { requireSessionScope, type QueryInput } from "./runtime-query-scope";
+import {
+  requireSessionScope,
+  resolveSessionOwnerProfileId,
+  type QueryInput,
+} from "./runtime-query-scope";
 import { requireRuntimeWorkingDirectory } from "./runtime-working-directory";
 import type { WorkspaceCheckoutGitPort } from "../git/workspace-checkout";
 import {
@@ -32,6 +39,7 @@ import {
 } from "./runtime-history-working-directory";
 import { runtimeQueryError, type RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { DeniedToolPartRecords } from "../agent-sessions/denied-tool-part-records";
+import type { SessionProfileIdLookup } from "../agent-sessions/session-profile-resolver";
 import type { HostError } from "../../effect/host-errors";
 
 export type AgentRuntimeQueryDependencies = RuntimeHistoryWorkingDirectoryDependencies & {
@@ -45,6 +53,7 @@ export type AgentRuntimeQueryDependencies = RuntimeHistoryWorkingDirectoryDepend
   deniedToolParts: Pick<DeniedToolPartRecords, "apply">;
   isAcceptedHandoffMember?: Parameters<typeof requireSessionScope>[4];
   isStagedHandoffMember?: ((ref: AgentMessageTarget) => boolean) | undefined;
+  resolveSessionProfileId?: SessionProfileIdLookup | undefined;
   projectHandoffHistory?: (
     input: Parameters<AgentRuntimeQueryPort["loadSessionHistory"]>[0],
     history: import("@openducktor/contracts").AgentSessionHistoryMessage[],
@@ -142,7 +151,11 @@ export const createAgentRuntimeQueryService = (
             }).pipe(Effect.mapError(directoryFailure));
           }
           const result = yield* invoke(adapter.queries, request, runtime);
-          const current = yield* resolveAdapter(request, method);
+          const current = yield* requireAdapterBinding(
+            request,
+            method,
+            adapter.binding.runtimeProfileId,
+          );
           if (current.adapter !== adapter) {
             return yield* runtimeQueryError(
               method,
@@ -245,9 +258,10 @@ export const createAgentRuntimeQueryService = (
       read("loadFileStatus", input, (queries, request) => queries.loadFileStatus(request)),
   };
 
-  function resolveAdapter(
+  function requireAdapterBinding(
     input: RepoRuntimeRef,
     operation: string,
+    resolvedProfileId: RuntimeProfileId,
   ): Effect.Effect<
     {
       runtime: RuntimeInstanceSummary;
@@ -257,14 +271,14 @@ export const createAgentRuntimeQueryService = (
   > {
     return Effect.gen(function* () {
       const runtime = yield* dependencies.runtimeRegistry
-        .requireReady(input.runtimeKind)
+        .requireReady(resolvedProfileId)
         .pipe(
           Effect.mapError((cause) =>
             runtimeQueryError(operation, input, "runtime_unavailable", cause.message, cause),
           ),
         );
       const adapter = yield* dependencies.adapterRegistry
-        .resolveForScope(input)
+        .resolveForScope({ ...input, runtimeProfileId: resolvedProfileId })
         .pipe(
           Effect.mapError((cause) =>
             runtimeQueryError(
@@ -285,6 +299,47 @@ export const createAgentRuntimeQueryService = (
         );
       }
       return { runtime, adapter };
+    });
+  }
+
+  function resolveAdapter(
+    input: RepoRuntimeRef & {
+      runtimeProfileId?: RuntimeProfileId | undefined;
+      externalSessionId?: string | undefined;
+      workingDirectory?: string | undefined;
+      sessionScope?: AgentSessionScope | undefined;
+    },
+    operation: string,
+  ): Effect.Effect<
+    {
+      runtime: RuntimeInstanceSummary;
+      adapter: AgentSessionLiveAdapterPort;
+    },
+    RuntimeQueryError
+  > {
+    return Effect.gen(function* () {
+      const ownerProfileId = input.externalSessionId
+        ? yield* resolveSessionOwnerProfileId(
+            dependencies,
+            { ...input, externalSessionId: input.externalSessionId },
+            operation,
+          )
+        : undefined;
+      if (
+        ownerProfileId !== undefined &&
+        input.runtimeProfileId !== undefined &&
+        input.runtimeProfileId !== ownerProfileId
+      ) {
+        return yield* runtimeQueryError(
+          operation,
+          input,
+          "scope_mismatch",
+          "The selected session belongs to a different runtime profile. Select the matching session.",
+        );
+      }
+      const resolvedProfileId =
+        ownerProfileId ?? input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
+      return yield* requireAdapterBinding(input, operation, resolvedProfileId);
     });
   }
 };

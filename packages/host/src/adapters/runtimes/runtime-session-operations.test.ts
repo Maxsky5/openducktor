@@ -86,6 +86,7 @@ const codexThreadReadResult = (
 
 const sessionTarget = (runtimeKind: RuntimeKind, externalSessionId = "session-1") => ({
   runtimeKind,
+  runtimeProfileId: runtimeKind,
   externalSessionId,
   workingDirectory: "/repo/worktree",
 });

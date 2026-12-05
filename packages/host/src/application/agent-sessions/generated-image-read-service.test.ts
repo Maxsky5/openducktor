@@ -19,7 +19,7 @@ const input = {
   turnId: "turn",
 };
 const payload = { mime: "image/png" as const, byteLength: 3, base64: "AAAA" };
-const binding = { runtimeId: "runtime", runtimeKind: "codex" as const };
+const binding = { runtimeId: "runtime", runtimeKind: "codex" as const, runtimeProfileId: "codex" };
 const codexImageDefinition = {
   ...RUNTIME_DESCRIPTORS_BY_KIND.codex,
   capabilities: {

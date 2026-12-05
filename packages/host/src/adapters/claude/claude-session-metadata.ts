@@ -1,4 +1,3 @@
-import { getSessionInfo, listSessions } from "@anthropic-ai/claude-agent-sdk";
 import { type SessionRef } from "@openducktor/core";
 import type { AgentSessionModelSelection, WorkspaceSessionExternal } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -7,10 +6,11 @@ import {
   loadClaudeSessionMessages,
   type ClaudeHistoryReadFailure,
 } from "./claude-agent-sdk-history-messages";
+import { defaultDirectClaudeSdkHelpers, type ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import type { ClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const metadata = (
-  row: Awaited<ReturnType<typeof listSessions>>[number],
+  row: Awaited<ReturnType<ClaudeSdkHelpers["listSessions"]>>[number],
 ): WorkspaceSessionExternal | null =>
   row.cwd
     ? {
@@ -23,10 +23,11 @@ const metadata = (
     : null;
 export const listClaudeSessionMetadata = async (
   signal: AbortSignal,
+  sdkHelpers: Pick<ClaudeSdkHelpers, "listSessions"> = defaultDirectClaudeSdkHelpers,
 ): Promise<WorkspaceSessionExternal[]> => {
   signal.throwIfAborted();
   // The supported SDK can omit unreadable local history. This native limitation is accepted.
-  const sessions = await listSessions({ includeProgrammatic: true });
+  const sessions = await sdkHelpers.listSessions({ includeProgrammatic: true });
   signal.throwIfAborted();
   return sessions.flatMap((row) => {
     const value = metadata(row);
@@ -35,8 +36,9 @@ export const listClaudeSessionMetadata = async (
 };
 export const getClaudeSessionMetadata = async (
   ref: SessionRef,
+  sdkHelpers: Pick<ClaudeSdkHelpers, "getSessionInfo"> = defaultDirectClaudeSdkHelpers,
 ): Promise<WorkspaceSessionExternal> => {
-  const row = await getSessionInfo(ref.externalSessionId, { dir: ref.workingDirectory });
+  const row = await sdkHelpers.getSessionInfo(ref.externalSessionId, { dir: ref.workingDirectory });
   if (!row)
     throw new Error("Claude conversation is missing or unreadable. Check its directory and retry.");
   const value = metadata(row);

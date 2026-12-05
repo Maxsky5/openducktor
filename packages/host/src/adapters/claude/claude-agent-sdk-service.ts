@@ -44,7 +44,6 @@ import type {
 import { Effect } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
-import { resolveOpenDucktorMcpCommand } from "../mcp/openducktor-mcp-command";
 import { loadClaudeHistory, loadClaudeRuntimeCatalog } from "./claude-agent-sdk-catalog";
 import {
   type WorkspaceFileSearch,
@@ -62,17 +61,13 @@ import {
   prepareClaudeApprovalReply,
   prepareClaudeQuestionReply,
 } from "./claude-agent-sdk-pending-input";
-import {
-  createClaudeAgentSdkSession,
-  type CreateClaudeAgentSdkSessionInput,
-} from "./claude-agent-sdk-session-factory";
+import { launchClaudeServiceSession } from "./claude-agent-sdk-service-launch";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
 import {
   type ClaudeSessionLaunchInput,
   continuedClaudeSessionLaunch,
   forkedClaudeSessionLaunch,
   freshClaudeSessionLaunch,
-  loadClaudeSessionLaunchState,
   requireClaudeSessionScope,
   resumedClaudeSessionLaunch,
 } from "./claude-agent-sdk-session-policy";
@@ -136,6 +131,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
           this.fileSearch.dispose();
         }),
       ),
+      Effect.andThen(this.input.onDispose ? this.input.onDispose() : Effect.void),
     );
   }
 
@@ -153,7 +149,13 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
         const existing = this.sessionStore.get(input.externalSessionId);
         if (existing) {
           return fromPromise("claudeRuntime.resumeSession", () =>
-            resumeRetainedClaudeSession({ request: input, runtimeId, scope, session: existing }),
+            resumeRetainedClaudeSession({
+              request: input,
+              runtimeId,
+              scope,
+              session: existing,
+              sdkHelpers: this.input.sdkHelpers,
+            }),
           );
         }
         return this.createSession(
@@ -220,14 +222,18 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
             forkedClaudeSessionLaunch(scope, this.randomId(), input.parentExternalSessionId),
           );
         }
-        return forkClaudeReply({
+        const forkInput: Parameters<typeof forkClaudeReply>[0] = {
           input: { ...input, forkPoint },
           scope,
           sessionStore: this.sessionStore,
           historyReader: this.historyReader,
           now: this.now,
           attach: (launch) => this.createSession(input, runtimeId, launch),
-        });
+        };
+        if (this.input.sdkHelpers) {
+          forkInput.sdkHelpers = this.input.sdkHelpers;
+        }
+        return forkClaudeReply(forkInput);
       }),
     );
   }
@@ -253,6 +259,12 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
         this.input.processEnv,
         this.input.claudeExecutablePath,
         query,
+        {
+          profileArguments: this.input.profileArguments,
+          redact: this.input.redact,
+          profileLabel: this.input.profileLabel,
+          loginFolder: this.input.loginFolder,
+        },
       ),
     );
   }
@@ -277,7 +289,11 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     const liveContext = session
       ? claudeLiveHistoryContext(session, input.externalSessionId)
       : undefined;
-    return loadClaudeHistory(input, this.now, liveContext, { reader: this.historyReader }).pipe(
+    const readOptions: Parameters<typeof loadClaudeHistory>[3] = { reader: this.historyReader };
+    if (this.input.redact) {
+      readOptions.redact = this.input.redact;
+    }
+    return loadClaudeHistory(input, this.now, liveContext, readOptions).pipe(
       Effect.mapError((cause) => toClaudeServiceError("claudeRuntime.loadSessionHistory", cause)),
     );
   }
@@ -308,7 +324,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   inspectSessionForImport(request: RuntimeSessionImportRequest, runtimeId: string) {
     return Effect.gen({ self: this }, function* () {
       const metadata = yield* fromPromise("claudeRuntime.getSessionMetadata", () =>
-        getClaudeSessionMetadata(request),
+        getClaudeSessionMetadata(request, this.input.sdkHelpers),
       );
       const selectedModel = yield* loadClaudeSessionModel(request, this.historyReader).pipe(
         Effect.mapError((cause) => toClaudeServiceError("claudeRuntime.readSessionModel", cause)),
@@ -342,7 +358,10 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   }
 
   updateSessionTitle(input: AgentSessionControlUpdateTitleInput) {
-    return updateClaudeSessionTitle(input, { sessionStore: this.sessionStore });
+    return updateClaudeSessionTitle(input, {
+      sessionStore: this.sessionStore,
+      sdkHelpers: this.input.sdkHelpers,
+    });
   }
 
   sendUserMessage(
@@ -436,54 +455,22 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     sessionInput: ClaudeSessionLaunchInput,
     onContinuationAdmission?: () => void,
   ) {
-    return Effect.gen({ self: this }, function* () {
-      const { claudePolicy, initialTodos } = yield* loadClaudeSessionLaunchState(
-        input,
-        sessionInput,
-        this.input.launchPolicy,
-        this.historyReader,
-      );
-      const launchSessionInput = { ...sessionInput, claudePolicy };
-      const mcpCommand = yield* resolveOpenDucktorMcpCommand({
-        runtimeDistribution: this.input.runtimeDistribution,
-        toolDiscovery: this.input.toolDiscovery,
-      }).pipe(
-        Effect.mapError((cause) =>
-          toHostOperationError(cause, "claudeRuntime.resolveMcpCommand", {
-            repoPath: input.repoPath,
-          }),
-        ),
-      );
-      const mcpBridgeConnection = yield* this.input.resolveMcpBridgeConnection(
-        input.repoPath,
-        input.sessionScope?.workspaceId,
-      );
-      yield* fromPromise("claudeRuntime.prewarmFileSearch", async () => {
-        this.fileSearch.prewarm(input.workingDirectory);
-      });
-      const createSessionInput: CreateClaudeAgentSdkSessionInput = {
-        emit: this.emit.bind(this),
-        initialTodos,
-        input,
-        now: this.now,
-        randomId: this.randomId,
-        resolvedDependencies: {
-          claudeExecutablePath: this.input.claudeExecutablePath,
-          mcpBridgeConnection,
-          mcpCommand,
-        },
-        runtimeId,
-        serviceInput: this.input,
-        sessionInput: launchSessionInput,
-        sessionStore: this.sessionStore,
-      };
-      if (onContinuationAdmission) {
-        createSessionInput.onContinuationAdmission = onContinuationAdmission;
-      }
-      return yield* fromPromise("claudeRuntime.createSession", () =>
-        createClaudeAgentSdkSession(createSessionInput),
-      );
-    });
+    const launchInput: Parameters<typeof launchClaudeServiceSession>[0] = {
+      serviceInput: this.input,
+      fileSearch: this.fileSearch,
+      historyReader: this.historyReader,
+      sessionStore: this.sessionStore,
+      now: this.now,
+      randomId: this.randomId,
+      emit: this.emit.bind(this),
+      input,
+      runtimeId,
+      sessionInput,
+    };
+    if (onContinuationAdmission) {
+      launchInput.onContinuationAdmission = onContinuationAdmission;
+    }
+    return launchClaudeServiceSession(launchInput);
   }
 
   private emit(session: ClaudeSessionContext, event: ClaudeLiveEvent): void {

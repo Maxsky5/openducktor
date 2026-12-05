@@ -1,10 +1,12 @@
-import type {
-  AgentSessionLiveRef,
-  AgentSessionControlStopInput,
-  AgentSessionControlSummary,
-  AgentSessionRecord,
-  AgentSessionWorkflowScope,
-  AgentTranscriptModelSelection,
+import {
+  defaultRuntimeProfileId,
+  type AgentSessionLiveRef,
+  type AgentSessionControlStopInput,
+  type AgentSessionControlSummary,
+  type AgentSessionRecord,
+  type AgentSessionWorkflowScope,
+  type AgentTranscriptModelSelection,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { startupStep, updateStartup } from "./session-startup-progress";
@@ -19,6 +21,7 @@ import type { TaskService } from "../tasks/task-service";
 type WorkflowSessionInput = {
   repoPath: string;
   sessionScope: AgentSessionWorkflowScope;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   model: AgentTranscriptModelSelection | undefined;
   selectedModel: AgentSessionRecord["selectedModel"] | undefined;
   summary: AgentSessionControlSummary;
@@ -119,18 +122,28 @@ export const readStoredWorkflowSession = (
     );
 };
 
-export const workflowSessionRecord = (input: WorkflowSessionInput) => ({
-  workspaceId: input.sessionScope.workspaceId,
-  repoPath: input.repoPath,
-  taskId: input.sessionScope.taskId,
-  session: {
-    externalSessionId: input.summary.externalSessionId,
-    role: input.sessionScope.role,
-    startedAt: input.summary.startedAt,
-    runtimeKind: input.summary.runtimeKind,
-    workingDirectory: input.summary.workingDirectory,
-    selectedModel: input.model
-      ? { ...input.model, runtimeKind: input.summary.runtimeKind }
-      : (input.selectedModel ?? null),
-  },
-});
+export const workflowSessionRecord = (input: WorkflowSessionInput) => {
+  const runtimeProfileId =
+    input.runtimeProfileId ??
+    input.model?.runtimeProfileId ??
+    input.selectedModel?.runtimeProfileId ??
+    defaultRuntimeProfileId(input.summary.runtimeKind);
+  return {
+    workspaceId: input.sessionScope.workspaceId,
+    repoPath: input.repoPath,
+    taskId: input.sessionScope.taskId,
+    session: {
+      externalSessionId: input.summary.externalSessionId,
+      role: input.sessionScope.role,
+      startedAt: input.summary.startedAt,
+      runtimeKind: input.summary.runtimeKind,
+      runtimeProfileId,
+      workingDirectory: input.summary.workingDirectory,
+      selectedModel: input.model
+        ? { ...input.model, runtimeKind: input.summary.runtimeKind, runtimeProfileId }
+        : input.selectedModel
+          ? { ...input.selectedModel, runtimeProfileId }
+          : null,
+    },
+  };
+};

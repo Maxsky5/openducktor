@@ -5,6 +5,7 @@ import { planUsageSync } from "./usage-sync-plan";
 
 const disk = (overrides: Partial<DiskSource> = {}): DiskSource => ({
   runtime: "claude",
+  usageSourceId: "claude-default",
   path: "/h/a.jsonl",
   format: "jsonl",
   fingerprint: { size: 10, modifiedAtMs: 1_000, fileId: "1:1" },
@@ -14,6 +15,7 @@ const disk = (overrides: Partial<DiskSource> = {}): DiskSource => ({
 const stored = (overrides: Partial<UsageSourceRow> = {}): UsageSourceRow => ({
   id: 1,
   runtime: "claude",
+  usageSourceId: "claude-default",
   path: "/h/a.jsonl",
   fingerprint: { size: 10, modifiedAtMs: 1_000, fileId: "1:1" },
   resume: { offset: 10, digest: "d" },
@@ -44,6 +46,7 @@ describe("planUsageSync", () => {
     expect(plan({ onDisk: [grown], stored: [stored()] }).jobs).toEqual([
       {
         runtime: "claude",
+        usageSourceId: "claude-default",
         path: "/h/a.jsonl",
         format: "jsonl",
         fingerprint: grown.fingerprint,

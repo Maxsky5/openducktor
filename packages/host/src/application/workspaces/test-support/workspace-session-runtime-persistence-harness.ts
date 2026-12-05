@@ -88,6 +88,7 @@ export const createPersistenceHarness = async (
     name: "Original role",
     systemPrompt: "Original instructions.",
   },
+  runtimeProfileId: string = runtimeKind,
 ) => {
   const ref: AgentSessionLiveRef = {
     repoPath: database.repoPath,
@@ -107,6 +108,7 @@ export const createPersistenceHarness = async (
   const record: WorkspaceSession = {
     id: "session-1",
     runtimeKind,
+    runtimeProfileId,
     externalSessionId: draft ? null : ref.externalSessionId,
     executionTarget: {
       kind: "local_worktree",
@@ -117,6 +119,7 @@ export const createPersistenceHarness = async (
     roleSnapshot,
     selectedModel: {
       runtimeKind,
+      runtimeProfileId,
       providerId: "provider",
       modelId: "stored-model",
       variant: "high",
@@ -314,6 +317,7 @@ export const createPersistenceHarness = async (
   const registration = live.createRuntimeRegistration({
     runtimeId: "runtime",
     runtimeKind,
+    runtimeProfileId,
   });
   await Effect.runPromise(
     live.registerRuntimeAdapter(
@@ -532,7 +536,7 @@ export const createPersistenceHarness = async (
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
         }),
-      status: (kind) => Effect.succeed(runtimeStatusFixture(kind, state.runtimeVersion)),
+      status: () => Effect.succeed(runtimeStatusFixture(runtimeKind, state.runtimeVersion)),
     },
     live: { ...live, ...commands },
     git: createGitPortTestDouble({

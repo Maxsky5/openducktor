@@ -1,10 +1,14 @@
-import type { AgentJsonGenerationInput, AgentTextGenerationInput } from "@openducktor/contracts";
+import {
+  defaultRuntimeProfileId,
+  type AgentJsonGenerationInput,
+  type AgentTextGenerationInput,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 
-/** Runs a text generation on the ready runtime of the selected model. */
+/** Runs a text generation on the ready runtime profile of the selected model. */
 export const createAgentTextGenerationService = ({
   runtimeRegistry,
   adapterRegistry,
@@ -15,8 +19,13 @@ export const createAgentTextGenerationService = ({
   const adapterFor = (input: AgentTextGenerationInput) =>
     Effect.gen(function* () {
       const { runtimeKind } = input.model;
-      yield* runtimeRegistry.requireReady(runtimeKind);
-      return yield* adapterRegistry.resolveForScope({ repoPath: input.repoPath, runtimeKind });
+      const runtimeProfileId = input.model.runtimeProfileId ?? defaultRuntimeProfileId(runtimeKind);
+      yield* runtimeRegistry.requireReady(runtimeProfileId);
+      return yield* adapterRegistry.resolveForScope({
+        repoPath: input.repoPath,
+        runtimeKind,
+        runtimeProfileId,
+      });
     });
   return {
     generate: (input) =>

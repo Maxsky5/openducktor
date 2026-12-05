@@ -8,6 +8,7 @@ import {
   type AgentSessionLiveSnapshot,
   agentSessionContextUsageSchema,
   type RuntimeInstanceSummary,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { z } from "zod";
@@ -21,6 +22,7 @@ import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-li
 
 export type OpenCodeRuntimeInstance = RuntimeInstanceSummary & {
   readonly kind: "opencode";
+  readonly runtimeProfileId: RuntimeProfileId;
   readonly runtimeRoute: { readonly type: "local_http"; readonly endpoint: string };
 };
 
@@ -32,12 +34,17 @@ type OpenCodeRuntimeValidationDetails =
   | {
       readonly runtimeId: string;
       readonly runtimeRoute: RuntimeInstanceSummary["runtimeRoute"]["type"];
+    }
+  | {
+      readonly runtimeId: string;
     };
 
 const isOpenCodeRuntimeInstance = (
   runtime: RuntimeInstanceSummary,
 ): runtime is OpenCodeRuntimeInstance =>
-  runtime.kind === "opencode" && runtime.runtimeRoute.type === "local_http";
+  runtime.kind === "opencode" &&
+  runtime.runtimeRoute.type === "local_http" &&
+  runtime.runtimeProfileId !== undefined;
 
 export const refsEqual = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
   left.repoPath === right.repoPath &&
@@ -131,11 +138,20 @@ export const requireRuntime = (
       }),
     );
   }
+  if (runtime.runtimeRoute.type !== "local_http") {
+    return Effect.fail(
+      new HostValidationError<OpenCodeRuntimeValidationDetails>({
+        field: "runtime.runtimeRoute",
+        message: `OpenCode live-session adapter requires a local_http runtime route, received '${runtime.runtimeRoute.type}'.`,
+        details: { runtimeId: runtime.runtimeId, runtimeRoute: runtime.runtimeRoute.type },
+      }),
+    );
+  }
   return Effect.fail(
     new HostValidationError<OpenCodeRuntimeValidationDetails>({
-      field: "runtime.runtimeRoute",
-      message: `OpenCode live-session adapter requires a local_http runtime route, received '${runtime.runtimeRoute.type}'.`,
-      details: { runtimeId: runtime.runtimeId, runtimeRoute: runtime.runtimeRoute.type },
+      field: "runtime.runtimeProfileId",
+      message: `OpenCode runtime '${runtime.runtimeId}' is missing its runtime profile ID.`,
+      details: { runtimeId: runtime.runtimeId },
     }),
   );
 };

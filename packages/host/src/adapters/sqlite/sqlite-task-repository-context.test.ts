@@ -439,6 +439,7 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
     role: "build",
     startedAt: 0,
     runtimeKind: "codex",
+    runtimeProfileId: "codex",
     workingDirectory: `/trees/${workspaceId}-task`,
   });
   try {

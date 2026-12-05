@@ -42,6 +42,7 @@ export const createSharedSettingsFixture = async ({
   }
   const database = createSqliteSharedSettingsDatabase(manager);
   return {
+    manager,
     database,
     settingsConfig: createSettingsConfigAdapter({ configPath, sharedSettings: database }),
     cleanup,

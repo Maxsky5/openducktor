@@ -45,6 +45,8 @@ const setup = ({
   unrecognizedReceipt = false,
   acceptedThenFailed = false,
   savedLinks = [],
+  activeOverride,
+  targetOverride = target,
   prepareSend = Effect.succeed("Review only."),
   scope = { kind: "repository", workspaceId: "scope" },
   withRootLock = (_target, work) => work,
@@ -53,6 +55,16 @@ const setup = ({
   unrecognizedReceipt?: boolean;
   acceptedThenFailed?: boolean;
   savedLinks?: HandoffLink[];
+  activeOverride?: HandoffLink["to"];
+  targetOverride?:
+    | typeof target
+    | {
+        readonly repoPath: string;
+        readonly workingDirectory: string;
+        readonly runtimeKind: "codex" | "opencode";
+        readonly runtimeProfileId?: string;
+        readonly externalSessionId: string;
+      };
   prepareSend?: import("./runtime-handoff-command").RuntimeHandoffOwner["prepareSend"];
   scope?: AgentSessionScope;
   withRootLock?: ReturnType<typeof createSessionOperationOwner>["withRootLock"];
@@ -86,7 +98,7 @@ const setup = ({
           sent.push(request);
           const accepted = {
             type: "user_message",
-            externalSessionId: target.externalSessionId,
+            externalSessionId: targetOverride.externalSessionId,
             timestamp,
             messageId: unrecognizedReceipt
               ? "other-message"
@@ -98,7 +110,7 @@ const setup = ({
           const message = { ...accepted, parts: [...accepted.parts] };
           return acceptedThenFailed
             ? yield* new AgentSessionMessageAcceptedError(
-                { sessionRef: target, acceptedMessage: message, stage: "live_update" },
+                { sessionRef: targetOverride, acceptedMessage: message, stage: "live_update" },
                 new Error("Destination projection failed"),
               )
             : message;
@@ -173,7 +185,7 @@ const setup = ({
         Effect.sync(() => {
           started.push(request);
           return {
-            ...target,
+            ...targetOverride,
             startedAt: timestamp,
             title: "Review",
             status: "idle",
@@ -186,7 +198,7 @@ const setup = ({
         scope,
         prepareSend,
         requireWritable: Effect.void,
-        active: savedLinks.at(-1)?.to ?? expectedActive,
+        active: activeOverride ?? savedLinks.at(-1)?.to ?? expectedActive,
         links: savedLinks,
       }),
     withRootLock,
@@ -238,8 +250,16 @@ test("sends an attributed history and original draft exactly once to the selecte
     expect(result.handoff.committed).toBe(true);
     expect(await Effect.runPromise(commands.send(input))).toEqual(result);
     expect(sent).toHaveLength(1);
-    expect(started[0]?.model).toEqual({ ...input.destination, variant: "balanced" });
-    expect(committed[0]?.model).toEqual({ ...input.destination, variant: "balanced" });
+    expect(started[0]?.model).toEqual({
+      ...input.destination,
+      runtimeProfileId: "opencode",
+      variant: "balanced",
+    });
+    expect(committed[0]?.model).toEqual({
+      ...input.destination,
+      runtimeProfileId: "opencode",
+      variant: "balanced",
+    });
     expect(sent[0]).toMatchObject({ ...target, parts: input.parts, systemPrompt: "Review only." });
     expect(sent[0]?.handoff?.historyPrefix).toContain('User: "Review src/app.ts."');
     expect(sent[0]?.handoff?.historyPrefix).toContain('Assistant: "I found the affected test."');
@@ -467,6 +487,37 @@ test("keeps an unrecognized receipt uncertain until native history confirms the 
     expect(checked.handoff.committed).toBe(true);
     expect(committed[0]?.link.firstMessageId).toBe(sent[0]?.handoff?.admissionId);
     expect(sent).toHaveLength(1);
+  } finally {
+    await Effect.runPromise(commands.shutdown());
+  }
+});
+
+test("preserves active source runtimeProfileId on same-harness cross-profile handoff", async () => {
+  const sameHarnessTarget = {
+    ...source,
+    runtimeProfileId: "codex",
+    externalSessionId: "target-default",
+  } as const;
+  const { commands, committed, started } = setup({
+    activeOverride: { ...expectedActive, runtimeProfileId: "codex-work" },
+    targetOverride: sameHarnessTarget,
+  });
+  try {
+    const result = await Effect.runPromise(
+      commands.send({
+        ...input,
+        destination: {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+          providerId: "provider",
+          modelId: "model",
+        },
+      }),
+    );
+    expect(result.handoff.committed).toBe(true);
+    expect(started[0]?.runtimeProfileId).toBe("codex");
+    expect(committed[0]?.link.from.runtimeProfileId).toBe("codex-work");
+    expect(committed[0]?.link.to.runtimeProfileId).toBe("codex");
   } finally {
     await Effect.runPromise(commands.shutdown());
   }

@@ -1,6 +1,7 @@
 import {
   agentSessionRecordSchema,
   chatHandoffReadSchema,
+  resolveRuntimeProfileId,
   type AgentSessionRecord,
 } from "@openducktor/contracts";
 import { and, asc, desc, eq, getTableColumns, inArray } from "drizzle-orm";
@@ -138,6 +139,7 @@ export const readTaskSessionsForTasks = (
 
 type StoredSessionModel = {
   runtimeKind: string;
+  runtimeProfileId?: string;
   providerId: string | null;
   modelId: string | null;
   variant?: string;
@@ -146,6 +148,8 @@ type StoredSessionModel = {
 };
 
 const selectedModelFromColumns = (row: {
+  runtimeKind: string;
+  runtimeProfileId: string;
   modelRuntimeKind: string | null;
   modelProviderId: string | null;
   modelId: string | null;
@@ -159,6 +163,9 @@ const selectedModelFromColumns = (row: {
     providerId: row.modelProviderId,
     modelId: row.modelId,
   };
+  if (row.modelRuntimeKind === row.runtimeKind) {
+    model.runtimeProfileId = row.runtimeProfileId;
+  }
   if (row.modelVariant !== null) model.variant = row.modelVariant;
   if (row.modelProfileId !== null) model.profileId = row.modelProfileId;
   if (row.modelSpeed !== null) model.speed = row.modelSpeed;
@@ -198,6 +205,10 @@ const taskSessionToRow = (
       externalSessionId: record.externalSessionId,
       role: value.role,
       runtimeKind: value.runtimeKind,
+      runtimeProfileId: resolveRuntimeProfileId(
+        value.runtimeKind,
+        value.runtimeProfileId ?? value.selectedModel?.runtimeProfileId,
+      ),
       workingDirectory: record.workingDirectory,
       startedAt: instant.milliseconds,
       lastActivityAt: value.lastActivityAt ?? null,
@@ -224,6 +235,7 @@ const taskSessionFromRow = (row: TaskSessionRow & { handoffLinks: string }) =>
         externalSessionId: row.externalSessionId,
         role: row.role,
         runtimeKind: row.runtimeKind,
+        runtimeProfileId: row.runtimeProfileId,
         workingDirectory: row.workingDirectory,
         startedAt: new Date(row.startedAt).toISOString(),
         lastActivityAt: row.lastActivityAt ?? undefined,

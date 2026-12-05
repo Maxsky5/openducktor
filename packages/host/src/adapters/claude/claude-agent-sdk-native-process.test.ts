@@ -11,6 +11,7 @@ import type { ClaudeAgentSdkEvent } from "./claude-agent-sdk-types";
 
 const target = {
   runtimeKind: "claude" as const,
+  runtimeProfileId: "claude",
   workingDirectory: "/repo",
   externalSessionId: "session-1",
 };

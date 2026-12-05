@@ -2,6 +2,11 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import { Data, type Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../effect/host-errors";
 
+export type RuntimeExecutableProbeLaunch = {
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  readonly arguments?: readonly string[] | undefined;
+};
+
 export class RuntimeExecutableIncompatibleError extends Data.TaggedError(
   "RuntimeExecutableIncompatibleError",
 )<{
@@ -14,7 +19,10 @@ export type RuntimeExecutableProbeError =
   | RuntimeExecutableIncompatibleError;
 
 export type RuntimeExecutableProbePort = {
-  probeExecutable(executablePath: string): Effect.Effect<void, RuntimeExecutableProbeError>;
+  probeExecutable(
+    executablePath: string,
+    launch?: RuntimeExecutableProbeLaunch,
+  ): Effect.Effect<void, RuntimeExecutableProbeError>;
 };
 
 export type RuntimeExecutableProbesByKind = Record<RuntimeKind, RuntimeExecutableProbePort>;

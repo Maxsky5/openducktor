@@ -72,13 +72,23 @@ export const finalizeClaudeHistory = (
   );
 };
 
+export type ClaudeHistoryLoadOptions = ClaudeTranscriptReadOptions & {
+  redact?: (text: string) => string;
+};
+
 export const loadClaudeHistory = (
   input: LoadAgentSessionHistoryInput,
   now: () => string,
   liveContext?: ClaudeLiveHistoryContext,
-  options: ClaudeTranscriptReadOptions = {},
+  options: ClaudeHistoryLoadOptions = {},
 ): Effect.Effect<AgentSessionHistoryMessage[], ClaudeHistoryReadFailure> =>
-  projectClaudeHistory(input, now, liveContext, loadClaudeHistoryProjectionInput(input, options));
+  projectClaudeHistory(
+    input,
+    now,
+    liveContext,
+    loadClaudeHistoryProjectionInput(input, options),
+    options.redact,
+  );
 
 type ClaudeHistorySnapshot = {
   history: AgentSessionHistoryMessage[];
@@ -89,7 +99,7 @@ export const loadClaudeHistorySnapshot = (
   input: LoadAgentSessionHistoryInput,
   now: () => string,
   liveContext?: ClaudeLiveHistoryContext,
-  options: ClaudeTranscriptReadOptions = {},
+  options: ClaudeHistoryLoadOptions = {},
 ): Effect.Effect<ClaudeHistorySnapshot, ClaudeHistoryReadFailure> =>
   Effect.gen(function* () {
     const projectionInput = yield* loadClaudeHistoryProjectionInput(input, options);
@@ -98,6 +108,7 @@ export const loadClaudeHistorySnapshot = (
       now,
       liveContext,
       Effect.succeed(projectionInput),
+      options.redact,
     );
     return { history, messages: projectionInput.messages };
   });
@@ -119,6 +130,7 @@ const projectClaudeHistory = (
   now: () => string,
   liveContext: ClaudeLiveHistoryContext | undefined,
   loadProjectionInput: ReturnType<typeof loadClaudeHistoryProjectionInput>,
+  redact?: (text: string) => string,
 ): Effect.Effect<AgentSessionHistoryMessage[], ClaudeHistoryReadFailure> =>
   Effect.gen(function* () {
     if (liveContext?.source === "fresh" && liveContext.userMessages.length === 0) {
@@ -147,6 +159,9 @@ const projectClaudeHistory = (
       includeNestedEntries: isSubagentTranscript,
       transcriptExternalSessionId: input.externalSessionId,
     };
+    if (redact) {
+      projectionOptions.redact = redact;
+    }
     if (subagents) {
       projectionOptions.subagentAgentIdsByToolUseId = yield* subagents.correlations(
         liveContext?.subagentAgentIdsByToolUseId,

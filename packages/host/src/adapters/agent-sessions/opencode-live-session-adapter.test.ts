@@ -1634,7 +1634,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
       resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
       binding: new AgentSessionLiveRegistration(
-        { runtimeId: "runtime-2", runtimeKind: "codex" },
+        { runtimeId: "runtime-2", runtimeKind: "codex", runtimeProfileId: "codex" },
         (mutation) => Effect.map(mutation, ({ value }) => value),
       ),
       listSnapshots: () => Effect.succeed([otherSnapshot]),

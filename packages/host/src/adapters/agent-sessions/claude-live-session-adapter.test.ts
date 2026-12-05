@@ -53,6 +53,7 @@ import { unexpectedTextGeneration } from "../../test-support/text-generation-tes
 
 const runtime = {
   kind: "claude" as const,
+  runtimeProfileId: "claude",
   runtimeId: "runtime-1",
   runtimeRoute: { type: "host_service" as const, identity: "runtime-1" },
   startedAt: "2026-07-17T10:00:00.000Z",
@@ -631,7 +632,8 @@ describe("Claude host live-session adapter", () => {
     );
     await entered.promise;
     try {
-      if (scenario === "after Stop") await Effect.runPromise(store.stopSession(sessionRef));
+      if (scenario === "after Stop")
+        await Effect.runPromise(store.stopSession({ ...sessionRef, runtimeProfileId: "claude" }));
       harness.eventHub.emit(current, {
         type: "session_error",
         externalSessionId: current.externalSessionId,
@@ -2543,7 +2545,7 @@ describe("Claude host live-session adapter", () => {
 
       await Effect.runPromise(harness.adapter.stopSession(otherSessionRef));
 
-      expect(stopped).toEqual([otherSessionRef]);
+      expect(stopped).toEqual([{ ...otherSessionRef, runtimeProfileId: "claude" }]);
       const snapshots = await Effect.runPromise(harness.adapter.listSnapshots());
       expect(snapshots.map((snapshot) => snapshot.ref)).toEqual([sessionRef]);
     });

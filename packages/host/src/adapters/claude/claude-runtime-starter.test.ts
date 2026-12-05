@@ -15,11 +15,22 @@ import {
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput } from "../../ports/runtime-registry-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import type { ClaudeLiveSessionAdapterPreparer } from "../agent-sessions/claude-live-session-adapter-contract";
 import { createClaudeRuntimeStarter } from "./claude-runtime-starter";
 
 const createStartInput = (configuredExecutablePath = process.execPath): RuntimeStartInput => ({
   runtimeKind: "claude",
+  profile: {
+    id: "claude",
+    runtimeKind: "claude",
+    name: "Claude",
+    enabled: true,
+    executablePath: configuredExecutablePath,
+    loginFolder: null,
+    arguments: [],
+    environment: [],
+  },
   descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.claude),
   configuredExecutablePath,
   ownCleanup: () => undefined,
@@ -82,6 +93,7 @@ const createToolDiscovery = ({
 
 const createRuntimePathDependencies = (claudePath: string | null = process.execPath) => ({
   toolDiscovery: createToolDiscovery({ claudePath }),
+  runtimeProfileService: createTestRuntimeProfileService(),
 });
 
 const firstFailure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E | null> => {
@@ -113,7 +125,7 @@ const createLiveSessionDependencies = ({
     describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
     resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
     binding: new AgentSessionLiveRegistration(
-      { runtimeId: "runtime-1", runtimeKind: "claude" },
+      { runtimeId: "runtime-1", runtimeKind: "claude", runtimeProfileId: "claude" },
       (mutation) => Effect.map(mutation, ({ value }) => value),
     ),
     listSnapshots: () => Effect.succeed([]),
@@ -209,6 +221,7 @@ describe("createClaudeRuntimeStarter", () => {
 
     expect(handle.runtime).toEqual({
       kind: "claude",
+      runtimeProfileId: "claude",
       runtimeId: "runtime-claude",
       runtimeRoute: { type: "host_service", identity: "runtime-claude" },
       startedAt: "2026-01-02T03:04:05.000Z",
@@ -227,6 +240,7 @@ describe("createClaudeRuntimeStarter", () => {
     const starter = createClaudeRuntimeStarter({
       liveSessionLifecycle: liveSession.liveSessionLifecycle,
       prepareLiveSessionAdapter: liveSession.prepareLiveSessionAdapter,
+      runtimeProfileService: createTestRuntimeProfileService(),
       runtimeId: () => runtimeIds.shift() ?? "unexpected-runtime",
       runtimeExecutableProbe: {
         probeExecutable(executablePath) {

@@ -2,11 +2,7 @@ import { toClaudeEffort } from "./claude-effort";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import {
-  type McpServerConfig,
-  type Options,
-  resolveSettings,
-} from "@anthropic-ai/claude-agent-sdk";
+import { type McpServerConfig, type Options } from "@anthropic-ai/claude-agent-sdk";
 import {
   type ClaudePolicyFields,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -40,6 +36,8 @@ import type {
 import { toWorkflowsMcpEnvironment, type WorkflowRolePolicy } from "@openducktor/core";
 import { claudeWorkflowScope } from "./claude-agent-sdk-utils";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
+import { createClaudeProfileProcessSpawner } from "./claude-agent-sdk-native-process";
+import { defaultDirectClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { getDisabledTools } from "./claude-tool-availability";
 
 export type ClaudeAgentSdkOptionsDependencies = {
@@ -90,11 +88,15 @@ export const buildClaudeAgentSdkBaseOptions = ({
   claudeExecutablePath,
   cwd,
   processEnv,
+  profileArguments,
+  redact,
   resumeInterruptedTurn = false,
 }: {
   claudeExecutablePath: string;
   cwd: string;
   processEnv?: NodeJS.ProcessEnv | undefined;
+  profileArguments?: readonly string[] | undefined;
+  redact?: ((text: string) => string) | undefined;
   resumeInterruptedTurn?: boolean;
 }): Options => {
   const inheritedEnv = sanitizeChildProcessEnvironment(processEnv ?? {});
@@ -119,6 +121,12 @@ export const buildClaudeAgentSdkBaseOptions = ({
     skills: "all",
     tools: { type: "preset", preset: "claude_code" },
   };
+  if ((profileArguments && profileArguments.length > 0) || redact) {
+    options.spawnClaudeCodeProcess = createClaudeProfileProcessSpawner({
+      profileArguments,
+      redact,
+    });
+  }
   applyClaudeCodeExecutablePath(options, claudeExecutablePath);
   return options;
 };
@@ -154,7 +162,9 @@ export const buildClaudeAgentSdkOptions = async ({
       rolePolicy,
       workflowDesigner,
     }),
-    resolveSettings({ cwd: input.workingDirectory }),
+    (serviceInput.sdkHelpers ?? defaultDirectClaudeSdkHelpers).resolveSettings({
+      cwd: input.workingDirectory,
+    }),
   ]);
   const overlay = claudePolicy;
   const permissionMode = overlay?.permissionMode;

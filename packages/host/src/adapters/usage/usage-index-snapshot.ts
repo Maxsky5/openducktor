@@ -16,11 +16,12 @@ import {
   sumsAt,
 } from "./usage-index-rows";
 
-/** The dates and runtimes of a report. */
+/** The dates, runtimes, and optional usage sources of a report. */
 export type UsageSnapshotScope = {
   start: UsageDate;
   end: UsageDate;
   runtimes: readonly RuntimeKind[];
+  usageSourceIds?: readonly string[];
 };
 
 /** A recorded folder of the rollup, or null for activity without a folder. */
@@ -31,13 +32,19 @@ const ROWS_PER_INSERT = 300;
 
 /** The filter of a scope, on the `day` table as `d`. */
 const filterOf = (scope: UsageSnapshotScope) => {
-  if (scope.runtimes.length === 0) {
+  if (scope.runtimes.length === 0 || (scope.usageSourceIds && scope.usageSourceIds.length === 0)) {
     const params: SqliteValue[] = [];
     return { where: "0 = 1", params };
   }
   const params: SqliteValue[] = [scope.start, scope.end, ...scope.runtimes];
   const runtimes = scope.runtimes.map(() => "?").join(", ");
-  return { where: `d.local_date BETWEEN ? AND ? AND d.runtime IN (${runtimes})`, params };
+  let where = `d.local_date BETWEEN ? AND ? AND d.runtime IN (${runtimes})`;
+  if (scope.usageSourceIds && scope.usageSourceIds.length > 0) {
+    params.push(...scope.usageSourceIds);
+    const sources = scope.usageSourceIds.map(() => "?").join(", ");
+    where += ` AND d.usage_source_id IN (${sources})`;
+  }
+  return { where, params };
 };
 
 /**
@@ -60,28 +67,34 @@ export const createUsageIndexSnapshot = ({ values, run }: IndexQueries) => {
 
   return {
     /** The earliest activity date of each runtime with activity. */
-    earliestDates: () =>
+    earliestDates: (usageSourceIds?: readonly string[]) =>
       Effect.gen(function* () {
         const dates: Partial<Record<RuntimeKind, UsageDate>> = {};
-        for (const row of yield* values(
-          "SELECT runtime, MIN(local_date) FROM day GROUP BY runtime",
-        ))
-          dates[runtimeOf(row[0])] = str(row[1]);
+        if (usageSourceIds && usageSourceIds.length === 0) return dates;
+        const rows =
+          usageSourceIds && usageSourceIds.length > 0
+            ? yield* values(
+                `SELECT runtime, MIN(local_date) FROM day WHERE usage_source_id IN (${usageSourceIds.map(() => "?").join(", ")}) GROUP BY runtime`,
+                ...usageSourceIds,
+              )
+            : yield* values("SELECT runtime, MIN(local_date) FROM day GROUP BY runtime");
+        for (const row of rows) dates[runtimeOf(row[0])] = str(row[1]);
         return dates;
       }),
 
     /** The issues of the stored sources. */
     issues: () =>
       values(
-        "SELECT runtime, issue_code, issue_first_ms, issue_last_ms FROM source WHERE issue_code IS NOT NULL",
+        "SELECT runtime, usage_source_id, issue_code, issue_first_ms, issue_last_ms FROM source WHERE issue_code IS NOT NULL",
       ).pipe(
         Effect.map((rows) =>
           rows.map((row): UsageIssueRow => ({
             runtime: runtimeOf(row[0]),
+            usageSourceId: str(row[1]),
             scope: "source",
-            code: issueCodeOf(row[1]),
-            firstAtMs: nullableNum(row[2]),
-            lastAtMs: nullableNum(row[3]),
+            code: issueCodeOf(row[2]),
+            firstAtMs: nullableNum(row[3]),
+            lastAtMs: nullableNum(row[4]),
           })),
         ),
       ),
@@ -120,6 +133,15 @@ export const createUsageIndexSnapshot = ({ values, run }: IndexQueries) => {
           ...params,
         )).map((row) => ({ runtime: runtimeOf(row[0]), ...sumsAt(row, 1) }));
 
+        const bySource = (yield* values(
+          `SELECT d.usage_source_id, d.runtime, ${SUM_COLUMNS} FROM day d WHERE ${where} GROUP BY d.usage_source_id, d.runtime`,
+          ...params,
+        )).map((row) => ({
+          source: str(row[0]),
+          runtime: runtimeOf(row[1]),
+          ...sumsAt(row, 2),
+        }));
+
         // Sessions are distinct inside a period, so the periods sum in SQL and not from days.
         yield* fill(
           "report_period",
@@ -132,6 +154,18 @@ export const createUsageIndexSnapshot = ({ values, run }: IndexQueries) => {
    WHERE ${where} GROUP BY p.idx, d.runtime`,
           ...params,
         )).map((row) => ({ period: num(row[0]), runtime: runtimeOf(row[1]), ...sumsAt(row, 2) }));
+
+        const periodSources = (yield* values(
+          `SELECT p.idx, d.usage_source_id, d.runtime, ${SUM_COLUMNS} FROM day d
+   JOIN report_period p ON d.local_date BETWEEN p.start AND p.end
+   WHERE ${where} GROUP BY p.idx, d.usage_source_id, d.runtime`,
+          ...params,
+        )).map((row) => ({
+          period: num(row[0]),
+          source: str(row[1]),
+          runtime: runtimeOf(row[2]),
+          ...sumsAt(row, 3),
+        }));
 
         // Names come from the same snapshot as the rollup, so names that another host added resolve.
         const byModel = (yield* values(
@@ -158,7 +192,14 @@ export const createUsageIndexSnapshot = ({ values, run }: IndexQueries) => {
    GROUP BY g.group_key`,
           ...params,
         )).map((row) => ({ group: str(row[0]), ...sumsAt(row, 1) }));
-        return { byRuntime, periods, byModel, byProject } satisfies UsageAggregate;
+        return {
+          byRuntime,
+          bySource,
+          periods,
+          periodSources,
+          byModel,
+          byProject,
+        } satisfies UsageAggregate;
       }),
   };
 };

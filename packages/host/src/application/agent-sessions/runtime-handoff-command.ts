@@ -1,16 +1,13 @@
-import type {
-  AgentChatHandoffCheckInput,
-  AgentChatHandoffSendInput,
-  AgentChatRef,
-  AgentMessageTarget,
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveRef,
-  AgentSessionScope,
-  RuntimeSessionScope,
-  AgentSessionUserMessagePart,
-  HandoffContextPrefix,
-  HandoffLink,
-  HandoffNativeSession,
+import {
+  defaultRuntimeProfileId,
+  type AgentChatHandoffCheckInput,
+  type AgentChatHandoffSendInput,
+  type AgentChatRef,
+  type AgentMessageTarget,
+  type AgentSessionLiveEnvelope,
+  type AgentSessionLiveRef,
+  type AgentSessionScope,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   agentSessionRefsEqual,
@@ -19,10 +16,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
-import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
-import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
+import { HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import type { createSessionCreationPreparation } from "./session-creation-preparation";
 import { sendOutcome } from "./agent-message-send-outcome";
@@ -35,7 +29,6 @@ import {
   prepareRuntimeHandoffHistory,
   projectHandoffEnvelope,
   readFramedHandoffReceipt,
-  type HandoffPrefixDigest,
 } from "./runtime-handoff-history";
 import {
   handoffChatKey,
@@ -51,16 +44,13 @@ import {
   findAcceptedHandoffDestination,
   hasStagedHandoffDestination,
   type PendingHandoff,
-  type HandoffCommit,
 } from "./runtime-handoff-settlement";
+import type {
+  RuntimeHandoffCommandDependencies,
+  RuntimeHandoffOwner,
+} from "./runtime-handoff-command-types";
 
-export type RuntimeHandoffOwner = {
-  scope: RuntimeSessionScope;
-  prepareSend: Effect.Effect<string, HostError>;
-  requireWritable: Effect.Effect<void, HostError>;
-  links: HandoffLink[];
-  active: HandoffNativeSession;
-};
+export type { RuntimeHandoffOwner };
 
 const invalid = (message: string) => new HostValidationError({ field: "handoff", message });
 
@@ -72,54 +62,7 @@ export type RuntimeHandoffFactory = (
   >["withRootLock"],
 ) => ReturnType<typeof createRuntimeHandoffCommands>;
 
-export const createRuntimeHandoffCommands = (deps: {
-  runtime: Pick<
-    AgentSessionLiveStateService,
-    "list" | "read" | "sendUserMessage" | "releaseSession" | "publishOperation" | "retainOperation"
-  >;
-  queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
-  readHistory: (
-    target: AgentMessageTarget,
-  ) => ReturnType<AgentRuntimeQueryPort["loadSessionHistory"]>;
-  creation: Pick<ReturnType<typeof createSessionCreationPreparation>, "startSession">;
-  worktreeReads: Pick<TaskSessionLifecycleCoordinator, "runWorktreeRead">;
-  resolveOwner: (chat: AgentChatRef) => Effect.Effect<RuntimeHandoffOwner, HostError>;
-  withRootLock: ReturnType<
-    typeof import("./session-operation-owner").createSessionOperationOwner
-  >["withRootLock"];
-  requireDestinationAdmission: (
-    runtimeKind: HandoffNativeSession["runtimeKind"],
-  ) => Effect.Effect<void, HostError>;
-  policyFor: (scope: AgentSessionScope) => Pick<AgentSessionOperationPolicy, "run">;
-  resolveParts: (
-    parts: AgentSessionUserMessagePart[],
-  ) => Effect.Effect<AgentSessionUserMessagePart[], HostError>;
-  ensureNoScheduledWork: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
-  checkActiveMember: (target: AgentMessageTarget) => Effect.Effect<void, HostError>;
-  readDestinationBudget: (
-    target: AgentMessageTarget,
-    model: AgentChatHandoffSendInput["destination"],
-    contextWindow: number | undefined,
-  ) => Effect.Effect<{ contextWindow: number | undefined; usedTokens: number }, HostError>;
-  readStagedHistory: (
-    target: AgentMessageTarget,
-  ) => ReturnType<AgentRuntimeQueryPort["loadSessionHistory"]>;
-  readPrefix: (
-    ref: AgentSessionLiveRef & { sessionScope?: AgentSessionScope | undefined },
-    candidate?: HandoffContextPrefix,
-  ) => Effect.Effect<{ firstMessageId: string; receipt: HandoffContextPrefix } | null, HostError>;
-  commit: HandoffCommit;
-  publishOwner: (chat: AgentChatRef) => Effect.Effect<void, HostError>;
-  digestPrefix: HandoffPrefixDigest;
-  admission: {
-    create: (runtime: HandoffNativeSession["runtimeKind"], key: string) => string;
-    matches: (
-      runtime: HandoffNativeSession["runtimeKind"],
-      key: string,
-      messageId: string,
-    ) => boolean;
-  };
-}) => {
+export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependencies) => {
   const workers = createHostOperationWorkers();
   const attempts = new Map<string, PendingHandoff>();
   const byChat = new Map<string, PendingHandoff>();
@@ -159,15 +102,21 @@ export const createRuntimeHandoffCommands = (deps: {
     Effect.gen(function* () {
       const systemPrompt = yield* owner.prepareSend;
       yield* requireHandoffSourceReady(source, deps.runtime, deps.ensureNoScheduledWork);
+      const sourceProfileId =
+        owner.active.runtimeProfileId ?? defaultRuntimeProfileId(source.runtimeKind);
+      const targetProfileId =
+        input.destination.runtimeProfileId ??
+        defaultRuntimeProfileId(input.destination.runtimeKind);
       const target = {
         repoPath: source.repoPath,
         workingDirectory: source.workingDirectory,
         runtimeKind: input.destination.runtimeKind,
+        runtimeProfileId: targetProfileId,
         sessionScope: owner.scope,
         systemPrompt,
       };
-      if (target.runtimeKind === source.runtimeKind)
-        return yield* invalid("Choose a model on another runtime.");
+      if (targetProfileId === sourceProfileId)
+        return yield* invalid("Choose a model on another runtime or runtime profile.");
       const catalog = yield* deps.queries.loadRuntimeCatalog(target);
       const models = catalog.models?.status === "available" ? catalog.models.catalog : null;
       const model = findCatalogModel(models, input.destination);
@@ -185,19 +134,35 @@ export const createRuntimeHandoffCommands = (deps: {
       }
       const parts = yield* deps.resolveParts(input.parts);
       const members = [...owner.links.map(({ from }) => from), owner.active];
-      const segments = yield* Effect.forEach(members, (ref) =>
-        deps
-          .readHistory({ ...ref, repoPath: source.repoPath, sessionScope: owner.scope })
-          .pipe(Effect.map((messages) => ({ messages, knownOmissions: false }))),
-      );
-      const destination = yield* prepareHandoffModel(models, input.destination);
+      const segments = yield* Effect.forEach(members, (ref) => {
+        const historyTarget: AgentMessageTarget & {
+          runtimeProfileId?: RuntimeProfileId | undefined;
+        } = {
+          ...ref,
+          repoPath: source.repoPath,
+          sessionScope: owner.scope,
+        };
+        if (ref.runtimeProfileId) {
+          historyTarget.runtimeProfileId = ref.runtimeProfileId;
+        }
+        return deps
+          .readHistory(historyTarget)
+          .pipe(Effect.map((messages) => ({ messages, knownOmissions: false })));
+      });
+      const destination = {
+        ...(yield* prepareHandoffModel(models, input.destination)),
+        runtimeProfileId: targetProfileId,
+      };
       attempt.result.handoff.destination = destination;
-      yield* deps.requireDestinationAdmission(target.runtimeKind);
+      yield* deps.requireDestinationAdmission(target.runtimeKind, targetProfileId);
       const started = yield* deps.creation.startSession({ ...target, model: destination });
-      const staged: WithRuntimeSessionScope<AgentMessageTarget> = {
+      const staged: WithRuntimeSessionScope<AgentMessageTarget> & {
+        runtimeProfileId: RuntimeProfileId;
+      } = {
         repoPath: source.repoPath,
         workingDirectory: started.workingDirectory,
         runtimeKind: started.runtimeKind,
+        runtimeProfileId: targetProfileId,
         externalSessionId: started.externalSessionId,
         sessionScope: owner.scope,
       };
@@ -297,7 +262,12 @@ export const createRuntimeHandoffCommands = (deps: {
                     return yield* invalid(
                       "Check the pending handoff before sending another message.",
                     );
-                  const attempt: PendingHandoff = { result: newHandoffResult(input) };
+                  const expectedActive = current.active.runtimeProfileId
+                    ? { ...input.expectedActive, runtimeProfileId: current.active.runtimeProfileId }
+                    : input.expectedActive;
+                  const attempt: PendingHandoff = {
+                    result: newHandoffResult({ ...input, expectedActive }),
+                  };
                   attempts.set(key, attempt);
                   byChat.set(handoffChatKey(input.chat), attempt);
                   yield* publish(attempt);

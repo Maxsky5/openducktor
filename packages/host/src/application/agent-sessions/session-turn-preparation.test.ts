@@ -123,7 +123,7 @@ describe("session turn preparation", () => {
       const result = await Effect.runPromise(Effect.result(preparation.model(target, selected)));
       expect(result).toMatchObject({
         _tag: "Failure",
-        failure: { message: expect.stringContaining("Runtime Profile") },
+        failure: { message: expect.stringContaining("Agent") },
       });
     },
   );

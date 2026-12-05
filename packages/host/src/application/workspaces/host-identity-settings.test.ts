@@ -8,6 +8,7 @@ import { createSettingsConfigAdapter } from "../../adapters/settings/settings-co
 import { hostPreferencesSchema } from "../../config/global-config";
 import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
 
 const withConfigFile = async (
@@ -24,11 +25,14 @@ const withConfigFile = async (
   }
 };
 
-const startHost = (configPath: string, sharedSettings: SharedSettingsDatabase) =>
-  createWorkspaceSettingsService(
-    createSettingsConfigAdapter({ configPath, sharedSettings }),
+const startHost = (configPath: string, sharedSettings: SharedSettingsDatabase) => {
+  const settingsConfig = createSettingsConfigAdapter({ configPath, sharedSettings });
+  return createWorkspaceSettingsService(
+    settingsConfig,
     testWorkflowSettings(),
+    createTestRuntimeProfileService({ settingsConfig }),
   );
+};
 
 const readFileConfig = async (configPath: string) =>
   hostPreferencesSchema.parse(JSON.parse(await readFile(configPath, "utf8")));

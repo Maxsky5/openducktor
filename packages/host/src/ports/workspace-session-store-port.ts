@@ -3,6 +3,7 @@ import type {
   RuntimeSessionRepositoryScope,
   GitTargetBranch,
   RuntimeKind,
+  RuntimeProfileId,
   WorkspaceSession,
   WorkspaceSessionActivity,
   WorkspaceSessionExecutionTarget,
@@ -22,6 +23,7 @@ type Result<A = WorkspaceSession> = Effect.Effect<A, TaskStoreError>;
 
 export type RuntimeSessionOwner = {
   runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   externalSessionId: string;
 } & (
   | {
@@ -58,6 +60,7 @@ export type LiveSessionRoot = {
     | RuntimeSessionRepositoryScope
     | { kind: "workflow"; workspaceId: string; taskId: string; role: string };
   runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   externalSessionId: string;
   workingDirectory: string;
 };

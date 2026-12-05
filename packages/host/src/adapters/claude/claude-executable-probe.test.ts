@@ -17,40 +17,23 @@ const initializationResponse = (): SDKControlInitializeResponse => ({
 });
 
 describe("createClaudeExecutableProbe", () => {
-  test("uses an isolated Agent SDK initialization and awaits cleanup after success", async () => {
+  test("uses an isolated Agent SDK initialization and closes the query after success", async () => {
     let receivedOptions: Options | null = null;
-    let cleanupStarted = false;
-    let confirmCleanupStarted = (): void => undefined;
-    let releaseCleanup = (): void => undefined;
-    const cleanupStartedSignal = new Promise<void>((resolve) => {
-      confirmCleanupStarted = resolve;
-    });
-    const cleanupBlocked = new Promise<void>((resolve) => {
-      releaseCleanup = resolve;
-    });
+    let closed = false;
     const probe = createClaudeExecutableProbe({
       readEnv: () => ({ PATH: "/usr/bin" }),
       queryFactory(input) {
         receivedOptions = input.options;
         return {
           initializationResult: async () => initializationResponse(),
-          async return() {
-            cleanupStarted = true;
-            confirmCleanupStarted();
-            await cleanupBlocked;
-            return { done: true, value: undefined };
+          close() {
+            closed = true;
           },
         };
       },
     });
 
-    let probeResolved = false;
-    const probing = Effect.runPromise(probe.probeExecutable("/usr/local/bin/claude")).then(() => {
-      probeResolved = true;
-    });
-    await Effect.runPromise(
-      Effect.promise(() => cleanupStartedSignal).pipe(Effect.timeout("1 second")),
-    );
+    await Effect.runPromise(probe.probeExecutable("/usr/local/bin/claude"));
 
     expect(receivedOptions).toMatchObject({
       allowedTools: [],
@@ -66,12 +49,7 @@ describe("createClaudeExecutableProbe", () => {
       strictMcpConfig: true,
       tools: [],
     });
-    expect(cleanupStarted).toBe(true);
-    expect(probeResolved).toBe(false);
-
-    releaseCleanup();
-    await probing;
-    expect(probeResolved).toBe(true);
+    expect(closed).toBe(true);
   });
 
   test("preserves operational Agent SDK initialization failures", async () => {
@@ -80,10 +58,8 @@ describe("createClaudeExecutableProbe", () => {
       queryFactory() {
         return {
           initializationResult: () => Promise.reject(new Error("failed to start Claude Code")),
-          async return() {
-            await Promise.resolve();
+          close() {
             cleanupFinished = true;
-            return { done: true, value: undefined };
           },
         };
       },
@@ -110,9 +86,7 @@ describe("createClaudeExecutableProbe", () => {
         return {
           // @ts-expect-error This malformed response verifies protocol validation.
           initializationResult: async (): Promise<SDKControlInitializeResponse> => ({}),
-          async return() {
-            return { done: true, value: undefined };
-          },
+          close() {},
         };
       },
     });
@@ -135,9 +109,8 @@ describe("createClaudeExecutableProbe", () => {
         queryFactory() {
           return {
             initializationResult: async () => initialization,
-            async return() {
+            close() {
               closed = true;
-              return { done: true, value: undefined };
             },
           };
         },
@@ -167,9 +140,7 @@ describe("createClaudeExecutableProbe", () => {
               ...initializationResponse(),
               claude_code_version: version,
             }),
-            async return() {
-              return { done: true, value: undefined };
-            },
+            close() {},
           };
         },
       });
@@ -183,7 +154,9 @@ describe("createClaudeExecutableProbe", () => {
       queryFactory() {
         return {
           initializationResult: async () => initializationResponse(),
-          return: () => Promise.reject(new Error("cleanup failed")),
+          close() {
+            throw new Error("cleanup failed");
+          },
         };
       },
     });

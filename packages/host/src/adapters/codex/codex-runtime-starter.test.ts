@@ -69,6 +69,7 @@ describe("createCodexRuntimeStarter", () => {
                 {
                   runtimeId: runtime.runtimeId,
                   runtimeKind: "codex",
+                  runtimeProfileId: runtime.runtimeProfileId ?? "codex",
                 },
                 {},
               ),
@@ -182,6 +183,7 @@ describe("createCodexRuntimeStarter", () => {
 
         expect(handle.runtime).toEqual({
           kind: "codex",
+          runtimeProfileId: "codex",
           runtimeId: "runtime-1",
           runtimeRoute: { type: "stdio", identity: "runtime-1" },
           startedAt: "2026-05-10T10:00:00.000Z",
@@ -350,7 +352,11 @@ describe("createCodexRuntimeStarter", () => {
           prepareLiveSessionAdapter: (runtime) =>
             Effect.succeed({
               adapter: createAgentSessionRuntimeAdapterTestDouble(
-                { runtimeId: runtime.runtimeId, runtimeKind: "codex" },
+                {
+                  runtimeId: runtime.runtimeId,
+                  runtimeKind: "codex",
+                  runtimeProfileId: runtime.runtimeProfileId ?? "codex",
+                },
                 {},
               ),
               emitRuntimeEvent: (event) => {
@@ -512,6 +518,7 @@ describe("createCodexRuntimeStarter", () => {
                   {
                     runtimeId: runtime.runtimeId,
                     runtimeKind: "codex",
+                    runtimeProfileId: runtime.runtimeProfileId ?? "codex",
                   },
                   {},
                 ),
@@ -632,6 +639,7 @@ describe("createCodexRuntimeStarter", () => {
                 {
                   runtimeId: runtime.runtimeId,
                   runtimeKind: runtime.kind,
+                  runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
                 },
                 {},
               ),

@@ -106,6 +106,7 @@ const createSource = async (configRoot: string, workspaceId: string) => {
     externalSessionId: "shared-session-id",
     role: "spec",
     runtimeKind: "codex",
+    runtimeProfileId: "codex",
     workingDirectory: `/repos/${workspaceId}`,
     startedAt: "2026-10-27T12:00:00.000Z",
     selectedModel: null,

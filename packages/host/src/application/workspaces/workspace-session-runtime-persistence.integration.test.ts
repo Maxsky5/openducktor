@@ -137,6 +137,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       })(
         {
           kind: "opencode",
+          runtimeProfileId: "opencode",
           runtimeId: "runtime-1",
           runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:43123" },
           startedAt: "2026-07-16T10:00:00.000Z",

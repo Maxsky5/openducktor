@@ -26,8 +26,14 @@ describe("createRuntimeImpactTracker", () => {
   test("signals a new session and a reviewed field change, but not context progress", () => {
     const track = createRuntimeImpactTracker();
 
-    expect(track({ type: "session_upsert", session: snapshot("session-1") })).toEqual(["codex"]);
-    expect(track({ type: "session_upsert", session: snapshot("session-1") })).toEqual([]);
+    expect(track({ type: "session_upsert", session: snapshot("session-1") })).toEqual({
+      runtimeKinds: ["codex"],
+      runtimeProfileIds: ["codex"],
+    });
+    expect(track({ type: "session_upsert", session: snapshot("session-1") })).toEqual({
+      runtimeKinds: [],
+      runtimeProfileIds: [],
+    });
     expect(
       track({
         type: "session_upsert",
@@ -35,18 +41,24 @@ describe("createRuntimeImpactTracker", () => {
           contextUsage: { totalTokens: 10, providerId: "openai", modelId: "gpt" },
         }),
       }),
-    ).toEqual([]);
+    ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
     expect(
       track({ type: "session_upsert", session: snapshot("session-1", { activity: "idle" }) }),
-    ).toEqual(["codex"]);
+    ).toEqual({ runtimeKinds: ["codex"], runtimeProfileIds: ["codex"] });
   });
 
   test("signals a removed session once", () => {
     const track = createRuntimeImpactTracker();
     track({ type: "session_upsert", session: snapshot("session-1") });
 
-    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual(["codex"]);
-    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual([]);
+    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual({
+      runtimeKinds: ["codex"],
+      runtimeProfileIds: ["codex"],
+    });
+    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual({
+      runtimeKinds: [],
+      runtimeProfileIds: [],
+    });
   });
 
   test("drops only the unlisted sessions of the snapshot repository", () => {
@@ -55,7 +67,7 @@ describe("createRuntimeImpactTracker", () => {
 
     expect(
       track({ type: "snapshot", messageQueues: [], repoPath: "/repo-b", sessions: [] }),
-    ).toEqual([]);
+    ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
     expect(
       track({
         type: "snapshot",
@@ -63,14 +75,17 @@ describe("createRuntimeImpactTracker", () => {
         repoPath: "/repo-a",
         sessions: [snapshot("session-1")],
       }),
-    ).toEqual([]);
+    ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
     expect(
       track({ type: "snapshot", messageQueues: [], repoPath: "/repo-a", sessions: [] }),
-    ).toEqual(["codex"]);
-    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual([]);
+    ).toEqual({ runtimeKinds: ["codex"], runtimeProfileIds: ["codex"] });
+    expect(track({ type: "session_removed", ref: snapshot("session-1").ref })).toEqual({
+      runtimeKinds: [],
+      runtimeProfileIds: [],
+    });
   });
 
-  test("reports each changed runtime kind of a snapshot once", () => {
+  test("reports each changed runtime kind and profile of a snapshot once", () => {
     const track = createRuntimeImpactTracker();
 
     expect(
@@ -79,12 +94,15 @@ describe("createRuntimeImpactTracker", () => {
         messageQueues: [],
         repoPath: "/repo-a",
         sessions: [
-          snapshot("session-1"),
-          snapshot("session-2"),
-          snapshot("session-3", {}, "opencode"),
+          snapshot("session-1", { runtimeProfileId: "codex-work" }),
+          snapshot("session-2", { runtimeProfileId: "codex-work" }),
+          snapshot("session-3", { runtimeProfileId: "opencode" }, "opencode"),
         ],
       }),
-    ).toEqual(["codex", "opencode"]);
+    ).toEqual({
+      runtimeKinds: ["codex", "opencode"],
+      runtimeProfileIds: ["codex-work", "opencode"],
+    });
   });
 
   test("ignores envelopes that carry no session change", () => {
@@ -92,6 +110,6 @@ describe("createRuntimeImpactTracker", () => {
 
     expect(
       track({ type: "fault", repoPath: "/repo-a", operation: "test", message: "lost" }),
-    ).toEqual([]);
+    ).toEqual({ runtimeKinds: [], runtimeProfileIds: [] });
   });
 });

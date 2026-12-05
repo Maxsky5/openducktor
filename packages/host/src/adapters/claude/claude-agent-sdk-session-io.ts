@@ -223,11 +223,12 @@ export const consumeClaudeSession = (input: {
           Effect.try({
             try: () => {
               if (Exit.isFailure(exit) && isLiveSession() && continuationAdmitted) {
+                const redact = session.redact ?? ((text: string) => text);
                 emitEvent({
                   type: "session_error",
                   externalSessionId: session.externalSessionId,
                   timestamp: now(),
-                  message: toSessionError(exit.cause, operation).message,
+                  message: redact(toSessionError(exit.cause, operation).message),
                 });
                 reported = true;
               }

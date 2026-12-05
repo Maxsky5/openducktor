@@ -84,6 +84,7 @@ const managedOwner = (role: string, taskId = "task-1"): RuntimeSessionOwner => (
   taskId,
   role,
   runtimeKind: "codex",
+  runtimeProfileId: "codex",
   externalSessionId: "native-root",
 });
 
@@ -677,6 +678,7 @@ test("allows a managed Workspace Session to delete a task artifact", async () =>
     archived: false,
     roleSnapshotId: null,
     runtimeKind: "codex",
+    runtimeProfileId: "codex",
     externalSessionId: "native-root",
   };
   const before = await Effect.runPromise(service.findTask(taskScope()));

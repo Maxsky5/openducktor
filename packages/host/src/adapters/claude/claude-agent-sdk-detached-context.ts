@@ -15,6 +15,8 @@ export const loadClaudeDetachedSessionContextUsage = async (input: {
   createQuery: ClaudeContextUsageQueryFactory;
   externalSessionId: string;
   processEnv?: NodeJS.ProcessEnv;
+  profileArguments?: readonly string[];
+  redact?: (text: string) => string;
   workingDirectory: string;
 }): Promise<AgentSessionContextUsage | null> => {
   const queue = new AsyncInputQueue<SDKUserMessage>();
@@ -27,6 +29,8 @@ export const loadClaudeDetachedSessionContextUsage = async (input: {
           claudeExecutablePath: input.claudeExecutablePath,
           cwd: input.workingDirectory,
           processEnv: input.processEnv,
+          profileArguments: input.profileArguments,
+          redact: input.redact,
         }),
         resume: input.externalSessionId,
         // A read must not write the transcript. A write moves the native modified time that

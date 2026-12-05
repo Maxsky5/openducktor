@@ -2,7 +2,7 @@ import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import { resolveTaskSessionStartTarget } from "./task-session-start-target";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../../agent-sessions/worktree-setup-plan";
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import type { NamingService } from "../../naming/naming-service";
@@ -52,6 +52,7 @@ export type TaskSessionStartPreparationInput = {
   taskId: string;
   role: string;
   runtimeKind: string;
+  runtimeProfileId?: RuntimeProfileId;
   targetWorkingDirectory?: string;
 };
 
@@ -145,8 +146,8 @@ export const createTaskSessionStartPreparationService = ({
           runtimeKind,
           yield* requireWorkflowRole(workflow, role),
         );
-        // Fail before worktree setup when the shared runtime of this kind cannot accept work.
-        yield* dependencies.runtimeRegistry.requireReady(descriptor.kind);
+        // Fail before worktree setup when the shared runtime of this profile cannot accept work.
+        yield* dependencies.runtimeRegistry.requireReady(input.runtimeProfileId ?? descriptor.kind);
         const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, {
           workspaceId: input.workspaceId,
           repoPath: input.canonicalRepoPath,

@@ -423,7 +423,10 @@ describe("SQLite task session model updates", () => {
         Effect.runPromise(store.getTaskMetadata({ ...scope, taskId: task.id })),
       ).resolves.toMatchObject({
         agentSessions: [
-          expect.objectContaining({ externalSessionId: "session-1", selectedModel: model }),
+          expect.objectContaining({
+            externalSessionId: "session-1",
+            selectedModel: { ...model, runtimeProfileId: "opencode" },
+          }),
         ],
       });
 
@@ -503,6 +506,7 @@ describe("SQLite task session model updates", () => {
       );
       expect(storedSession?.selectedModel).toStrictEqual({
         runtimeKind: "codex",
+        runtimeProfileId: "codex",
         providerId: "openai",
         modelId: "gpt-5.6-sol",
         speed: "priority",
@@ -570,6 +574,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
     const legacy = sessions.find((entry) => entry.externalSessionId === "legacy-session");
     expect(legacy?.selectedModel).toStrictEqual({
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
       providerId: "openai",
       modelId: "gpt-6-astra",
     });
@@ -632,6 +637,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
         sessions.find((session) => session.externalSessionId === "target-session")?.selectedModel,
       ).toStrictEqual({
         runtimeKind: "codex",
+        runtimeProfileId: "codex",
         providerId: "openai",
         modelId: "gpt-5.6-sol",
       });

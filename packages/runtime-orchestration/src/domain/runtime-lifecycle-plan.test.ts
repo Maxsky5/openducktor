@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { groupSessionsByWorkspace } from "./runtime-lifecycle-plan";
+import type { AgentSessionLiveSnapshot, RuntimeProfileSettings } from "@openducktor/contracts";
+import {
+  groupSessionsByWorkspace,
+  planSettingsChange,
+  settingsActionKey,
+} from "./runtime-lifecycle-plan";
 
 const snapshot = (
   externalSessionId: string,
@@ -40,5 +44,66 @@ describe("groupSessionsByWorkspace", () => {
       undefined,
       true,
     ]);
+  });
+});
+
+describe("settingsActionKey", () => {
+  test("stays stable across different generated profile IDs for newly created profiles", () => {
+    const existing: RuntimeProfileSettings = {
+      id: "codex",
+      runtimeKind: "codex",
+      name: "Codex",
+      enabled: true,
+      executablePath: "/usr/bin/codex",
+      loginFolder: null,
+      arguments: [],
+      environment: [],
+    };
+    const makeCreated = (id: string): RuntimeProfileSettings => ({
+      id,
+      runtimeKind: "codex",
+      name: "Work",
+      enabled: true,
+      executablePath: "/usr/bin/codex",
+      loginFolder: "/tmp/codex-work",
+      arguments: [],
+      environment: [],
+    });
+
+    const previewChange = planSettingsChange(
+      [existing],
+      [{ ...existing, enabled: false }, makeCreated("codex-aaaa1111")],
+    );
+    const confirmChange = planSettingsChange(
+      [existing],
+      [{ ...existing, enabled: false }, makeCreated("codex-bbbb2222")],
+    );
+
+    expect(settingsActionKey(previewChange)).toBe(settingsActionKey(confirmChange));
+    expect(previewChange.plans.find((plan) => plan.profile.name === "Work")?.created).toBe(true);
+  });
+
+  test("plans secret changes as replace and name-only edits without restart", () => {
+    const before: RuntimeProfileSettings[] = [
+      {
+        id: "codex",
+        runtimeKind: "codex",
+        name: "Codex",
+        enabled: true,
+        executablePath: "/bin/codex",
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
+    ];
+    const renamed = before.map((profile) => ({ ...profile, name: "Personal" }));
+    const renamePlan = planSettingsChange(before, renamed);
+    expect(renamePlan.lifecycleProfileIds).toEqual([]);
+    expect(renamePlan.plans).toHaveLength(1);
+    expect(renamePlan.plans[0]?.effect).toBeNull();
+
+    const secretPlan = planSettingsChange(before, before, new Set(["codex"]));
+    expect(secretPlan.lifecycleProfileIds).toEqual(["codex"]);
+    expect(secretPlan.plans[0]?.effect).toBe("replace");
   });
 });

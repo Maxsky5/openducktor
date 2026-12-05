@@ -12,6 +12,7 @@ import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registr
 const adapter = (
   runtimeId: string,
   runtimeKind: RuntimeKind = "codex",
+  runtimeProfileId: string = runtimeKind,
 ): AgentSessionLiveAdapterPort => ({
   queries: unexpectedRuntimeQueries,
   sessionImport: unexpectedSessionImport,
@@ -22,8 +23,9 @@ const adapter = (
   releaseGeneratedImageBatch: () => Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
   describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
   resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-  binding: new AgentSessionLiveRegistration({ runtimeId, runtimeKind }, (mutation) =>
-    Effect.map(mutation, ({ value }) => value),
+  binding: new AgentSessionLiveRegistration(
+    { runtimeId, runtimeKind, runtimeProfileId },
+    (mutation) => Effect.map(mutation, ({ value }) => value),
   ),
   listSnapshots: () => Effect.succeed([]),
   readSnapshot: (candidate) => Effect.succeed({ type: "missing", ref: candidate }),
@@ -52,7 +54,11 @@ describe("createLiveSessionAdapterRegistry", () => {
 
     await expect(
       Effect.runPromise(
-        registry.resolveControlForScope({ repoPath: "/repo", runtimeKind: "codex" }),
+        registry.resolveControlForScope({
+          repoPath: "/repo",
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+        }),
       ),
     ).rejects.toThrow("does not provide session control");
   });
@@ -63,11 +69,21 @@ describe("createLiveSessionAdapterRegistry", () => {
     await Effect.runPromise(registry.register(first));
 
     await expect(
-      Effect.runPromise(registry.resolveForScope({ repoPath: "/repo", runtimeKind: "codex" })),
+      Effect.runPromise(
+        registry.resolveForScope({
+          repoPath: "/repo",
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+        }),
+      ),
     ).resolves.toBe(first);
     await expect(
       Effect.runPromise(
-        registry.resolveForScope({ repoPath: "/other-repo", runtimeKind: "codex" }),
+        registry.resolveForScope({
+          repoPath: "/other-repo",
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+        }),
       ),
     ).resolves.toBe(first);
   });
@@ -77,9 +93,15 @@ describe("createLiveSessionAdapterRegistry", () => {
     await Effect.runPromise(registry.register(adapter("runtime-1", "opencode")));
 
     await expect(
-      Effect.runPromise(registry.resolveForScope({ repoPath: "/repo", runtimeKind: "codex" })),
+      Effect.runPromise(
+        registry.resolveForScope({
+          repoPath: "/repo",
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+        }),
+      ),
     ).rejects.toThrow(
-      "The codex runtime is not running. Check Diagnostics, then restart the runtime.",
+      "The codex runtime profile 'codex' is not running. Check Diagnostics, then restart the runtime profile.",
     );
   });
 
@@ -89,7 +111,7 @@ describe("createLiveSessionAdapterRegistry", () => {
     await Effect.runPromise(registry.register(first));
 
     await expect(Effect.runPromise(registry.register(adapter("runtime-2")))).rejects.toThrow(
-      "A codex live runtime is already registered.",
+      "A codex live runtime is already registered for profile 'codex'.",
     );
     expect(registry.list()).toEqual([first]);
   });

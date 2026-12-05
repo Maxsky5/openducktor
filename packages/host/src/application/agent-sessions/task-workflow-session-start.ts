@@ -75,6 +75,7 @@ export const createStartTaskWorkflowSession =
           });
 
         return yield* Effect.gen(function* () {
+          const runtimeProfileId = input.runtimeProfileId ?? input.model.runtimeProfileId;
           const preparationInput: TaskSessionStartPreparationInput = {
             workspaceId: scope.workspaceId,
             canonicalRepoPath: repoPath,
@@ -82,6 +83,9 @@ export const createStartTaskWorkflowSession =
             role: scope.role,
             runtimeKind: input.runtimeKind,
           };
+          if (runtimeProfileId) {
+            preparationInput.runtimeProfileId = runtimeProfileId;
+          }
           if (input.targetWorkingDirectory) {
             preparationInput.targetWorkingDirectory = input.targetWorkingDirectory;
           }
@@ -105,6 +109,9 @@ export const createStartTaskWorkflowSession =
             model: input.model,
             workStartGuard: progress.workStartGuard,
           };
+          if (runtimeProfileId) {
+            runtimeInput.runtimeProfileId = runtimeProfileId;
+          }
           // Cancellation must retain the returned identity so cleanup can stop the session.
           const launched = yield* Effect.gen(function* () {
             yield* progress.checkCanceled();
@@ -133,6 +140,7 @@ export const createStartTaskWorkflowSession =
             const saved = yield* storeWorkflowSession(writes.saveSession, {
               repoPath,
               sessionScope: input.sessionScope,
+              runtimeProfileId,
               model: input.model,
               selectedModel: undefined,
               summary: launched.success,

@@ -13,6 +13,7 @@ import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
+import { runtimeProfiles } from "../../adapters/sqlite/sqlite-runtime-settings-schema";
 import {
   createClaudeSessionMetadataTestDouble,
   createGitPortTestDouble,
@@ -140,6 +141,7 @@ describe("Workspace Session persistence through the shared command module", () =
   test("saves the native model choice when reopening a saved workspace chat", async () => {
     const nativeModel = {
       runtimeKind: "codex" as const,
+      runtimeProfileId: "codex",
       providerId: "codex",
       modelId: "gpt-6",
       variant: "low",
@@ -160,6 +162,84 @@ describe("Workspace Session persistence through the shared command module", () =
       expect(opened.session.selectedModel).toEqual(nativeModel);
       expect(h.updates.at(-1)?.session.selectedModel).toEqual(nativeModel);
       expect(h.models).toEqual([]);
+    } finally {
+      await Effect.runPromise(h.live.shutdownOperations());
+      await Effect.runPromise(h.persistence.shutdown());
+    }
+  });
+
+  test("preserves a named runtime profile when resuming and updating model without model.runtimeProfileId", async () => {
+    await Effect.runPromise(
+      database.contextProvider(
+        { workspaceId: "fairnest", repoPath: database.repoPath },
+        "test.insertRuntimeProfile",
+        (context) =>
+          context.session.execute(
+            (db) =>
+              db.insert(runtimeProfiles).values({
+                id: "opencode:fast",
+                runtimeKind: "opencode",
+                name: "Fast",
+                enabled: true,
+                executablePath: "opencode",
+                loginFolder: null,
+                argumentsJson: "[]",
+                environmentJson: "[]",
+                createdAt: 1,
+                removedAt: null,
+              }),
+            "test.insertRuntimeProfile",
+          ),
+      ),
+    );
+    const h = await createPersistenceHarness(
+      database,
+      "opencode",
+      false,
+      (ref) => ({
+        resumeSession: () =>
+          Effect.succeed({
+            ...ref,
+            startedAt: "2026-09-07T10:00:00Z",
+            status: "idle" as const,
+            model: {
+              runtimeKind: "opencode",
+              providerId: "opencode-go",
+              modelId: "deepseek-v4.1-flash",
+              variant: "high",
+              profileId: "build",
+            },
+          }),
+      }),
+      undefined,
+      "opencode:fast",
+    );
+    try {
+      const opened = await Effect.runPromise(h.workspaceService().start(h.storeRef));
+      expect(opened.session.runtimeProfileId).toBe("opencode:fast");
+      expect(opened.session.selectedModel).toMatchObject({
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode:fast",
+        modelId: "deepseek-v4.1-flash",
+        variant: "high",
+      });
+
+      await Effect.runPromise(
+        h.live.updateSessionModel({
+          ...h.ref,
+          sessionScope: { kind: "repository", workspaceId: "fairnest" },
+          model: { providerId: "opencode-go", modelId: "glm-5", variant: "medium" },
+        }),
+      );
+      const updated = await h.get();
+      expect(updated.runtimeProfileId).toBe("opencode:fast");
+      expect(updated.selectedModel).toMatchObject({
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode:fast",
+        modelId: "glm-5",
+        variant: "medium",
+        profileId: "build",
+      });
     } finally {
       await Effect.runPromise(h.live.shutdownOperations());
       await Effect.runPromise(h.persistence.shutdown());
@@ -567,7 +647,11 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(await h.get()).toEqual(h.record);
     h.state.failModel = false;
     await Effect.runPromise(h.live.updateSessionModel(update));
-    expect((await h.get()).selectedModel).toEqual({ ...model, runtimeKind: "opencode" });
+    expect((await h.get()).selectedModel).toEqual({
+      ...model,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+    });
     expect((await h.get()).updatedAt).toBe(0);
   });
 
@@ -645,7 +729,11 @@ describe("Workspace Session persistence through the shared command module", () =
       ),
     ).rejects.toThrow("publication failed");
     expect(h.models).toEqual([model]);
-    expect((await h.get()).selectedModel).toEqual({ ...model, runtimeKind: "opencode" });
+    expect((await h.get()).selectedModel).toEqual({
+      ...model,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+    });
   });
 
   test("persists an explicit profile repair and uses it for the next send", async () => {
@@ -674,9 +762,17 @@ describe("Workspace Session persistence through the shared command module", () =
         model,
       }),
     );
-    expect((await h.get()).selectedModel).toEqual({ ...model, runtimeKind: "opencode" });
+    expect((await h.get()).selectedModel).toEqual({
+      ...model,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+    });
     expect(h.models).toEqual([model]);
-    expect(h.updates.at(-1)?.session.selectedModel).toEqual({ ...model, runtimeKind: "opencode" });
+    expect(h.updates.at(-1)?.session.selectedModel).toEqual({
+      ...model,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+    });
     await h.send("Continue after profile repair");
     expect(h.inputs.at(-1)).not.toHaveProperty("model");
   });
@@ -708,6 +804,7 @@ describe("Workspace Session persistence through the shared command module", () =
     const expectedModel: WorkspaceSession["selectedModel"] = {
       ...model,
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       profileId: "review-only",
     };
     expect((await h.get()).selectedModel).toEqual(expectedModel);
@@ -739,6 +836,7 @@ describe("Workspace Session persistence through the shared command module", () =
     const h = await setup();
     const previousModel = {
       runtimeKind: "opencode" as const,
+      runtimeProfileId: "opencode",
       providerId: "provider",
       modelId: "stored-model",
       profileId: "review-only",
@@ -857,7 +955,11 @@ describe("Workspace Session persistence through the shared command module", () =
       sessionRef: h.ref,
     });
     await waitFor(() => h.titleAttempts.length === 1);
-    expect((await h.get()).selectedModel).toEqual({ ...model, runtimeKind: "opencode" });
+    expect((await h.get()).selectedModel).toEqual({
+      ...model,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+    });
   });
 
   test.each([

@@ -4,6 +4,9 @@ import type {
   HostRuntimeLifecycleTrigger,
   HostRuntimeStatus,
   RuntimeKind,
+  RuntimeProfileEntry,
+  RuntimeProfileId,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { Deferred, Effect, Fiber } from "effect";
 import type { RuntimeHandle } from "../ports/runtime-driver";
@@ -16,6 +19,8 @@ export type Generation = { exitMessage: string | null; cleanupFailure: string | 
 
 /** The published state of a slot. Only `update` changes it, and each change is published. */
 export type SlotStatus = {
+  name: string;
+  profile: RuntimeProfileSettings;
   enabled: boolean;
   configuredExecutablePath: string;
   effectiveExecutablePath: string | null;
@@ -38,17 +43,22 @@ type SlotResources = {
   startFiber: Fiber.Fiber<RuntimeHandle, unknown> | null;
   /** Resolves when the running lifecycle action ends. Shutdown waits for it. */
   applying: Deferred.Deferred<void> | null;
-  /** True while a lifecycle reservation owns the slot. Admission stays closed meanwhile. */
-  reserved: boolean;
 };
 
-/** The mutable owner of the one shared runtime of a kind. */
-export type Slot = { readonly kind: RuntimeKind } & SlotStatus & SlotResources;
+/** The mutable owner of the one shared runtime of a profile. */
+export type Slot = {
+  readonly profileId: RuntimeProfileId;
+  readonly kind: RuntimeKind;
+} & SlotStatus &
+  SlotResources;
 
-export const createRuntimeSlot = (kind: RuntimeKind, updatedAt: string): Slot => ({
-  kind,
+export const createRuntimeSlot = (profile: RuntimeProfileSettings, updatedAt: string): Slot => ({
+  profileId: profile.id,
+  kind: profile.runtimeKind,
+  name: profile.name,
+  profile,
   enabled: false,
-  configuredExecutablePath: "",
+  configuredExecutablePath: profile.executablePath,
   effectiveExecutablePath: null,
   version: null,
   state: "disabled",
@@ -61,7 +71,6 @@ export const createRuntimeSlot = (kind: RuntimeKind, updatedAt: string): Slot =>
   applying: null,
   updatedAt,
   revision: 0,
-  reserved: false,
 });
 
 export const toStatus = (slot: Slot): HostRuntimeStatus => ({
@@ -77,4 +86,13 @@ export const toStatus = (slot: Slot): HostRuntimeStatus => ({
   updatedAt: slot.updatedAt,
   failure: slot.failure,
   revision: slot.revision,
+});
+
+export const toProfileEntry = (slot: Slot): RuntimeProfileEntry => ({
+  id: slot.profileId,
+  runtimeKind: slot.kind,
+  name: slot.name,
+  removed: false,
+  revision: slot.revision,
+  status: toStatus(slot),
 });

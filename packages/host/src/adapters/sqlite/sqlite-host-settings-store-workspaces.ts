@@ -1,4 +1,4 @@
-import { jsonValuesEqual, type RepoConfig } from "@openducktor/contracts";
+import { jsonValuesEqual, resolveRuntimeProfileId, type RepoConfig } from "@openducktor/contracts";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { canonicalGitlabInstanceUrl } from "@openducktor/core";
 import { Effect } from "effect";
@@ -51,6 +51,10 @@ export const saveWorkspace = (
             db.insert(schema.workspaceDefaultModels).values({
               workspaceId,
               ...defaultModel,
+              runtimeProfileId: resolveRuntimeProfileId(
+                defaultModel.runtimeKind,
+                defaultModel.runtimeProfileId,
+              ),
               variant: defaultModel.variant ?? null,
               profileId: defaultModel.profileId ?? null,
               speed: defaultModel.speed ?? null,
@@ -61,7 +65,14 @@ export const saveWorkspace = (
     const namingModel = config.namingModel;
     if (!jsonValuesEqual(previous?.namingModel, namingModel)) {
       if (namingModel) {
-        const row = { ...namingModel, variant: namingModel.variant ?? null };
+        const row = {
+          ...namingModel,
+          runtimeProfileId: resolveRuntimeProfileId(
+            namingModel.runtimeKind,
+            namingModel.runtimeProfileId,
+          ),
+          variant: namingModel.variant ?? null,
+        };
         yield* session.execute(
           (db) =>
             db
@@ -98,6 +109,7 @@ export const saveWorkspace = (
         workspaceId,
         roleId,
         ...model,
+        runtimeProfileId: resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId),
         variant: model.variant ?? null,
         profileId: model.profileId ?? null,
         speed: model.speed ?? null,
@@ -115,6 +127,7 @@ export const saveWorkspace = (
               ],
               set: {
                 runtimeKind: sql`excluded.runtime_kind`,
+                runtimeProfileId: sql`excluded.runtime_profile_id`,
                 providerId: sql`excluded.provider_id`,
                 modelId: sql`excluded.model_id`,
                 variant: sql`excluded.variant`,

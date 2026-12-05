@@ -1,7 +1,9 @@
-import type {
-  AgentSessionLiveEnvelope,
-  HostMcpBridgeStatus,
-  HostRuntimeStatus,
+import {
+  isDefaultRuntimeProfileId,
+  type AgentSessionLiveEnvelope,
+  type HostMcpBridgeStatus,
+  type HostRuntimeStatus,
+  type RuntimeProfileEntry,
 } from "@openducktor/contracts";
 import { createRuntimeImpactTracker } from "@openducktor/runtime-orchestration";
 import { HostResourceError } from "../../effect/host-errors";
@@ -26,25 +28,48 @@ export const createLiveSessionPublisher =
  * reviews cover every workspace. Transcript and context updates send nothing.
  */
 export const createRuntimeImpactSignal = (eventBus: HostEventBusPort) => {
-  const changedKinds = createRuntimeImpactTracker();
+  const changed = createRuntimeImpactTracker();
   return (envelope: AgentSessionLiveEnvelope): void => {
-    const runtimeKinds = changedKinds(envelope);
-    if (runtimeKinds.length === 0) return;
+    const impact = changed(envelope);
+    if (impact.runtimeKinds.length === 0) return;
+    const payload: Extract<
+      Parameters<HostEventBusPort["publish"]>[0],
+      { channel: "openducktor://runtime-changed" }
+    >["payload"] =
+      impact.runtimeProfileIds.length > 0
+        ? {
+            type: "runtime_impact_changed",
+            runtimeKinds: impact.runtimeKinds,
+            runtimeProfileIds: impact.runtimeProfileIds,
+          }
+        : {
+            type: "runtime_impact_changed",
+            runtimeKinds: impact.runtimeKinds,
+          };
     eventBus.publish({
       channel: "openducktor://runtime-changed",
-      payload: { type: "runtime_impact_changed", runtimeKinds },
+      payload,
     });
   };
 };
 
-/** Publishes host runtime status on the host-level channel. No repository filter applies. */
+/**
+ * Publishes host runtime profile status on the host-level channel. Always emits
+ * `runtime_profile_changed` and emits legacy `runtime_changed` for default profiles only.
+ */
 export const createRuntimeStatusPublisher =
   (eventBus: HostEventBusPort, hostInstanceId: string) =>
-  (status: HostRuntimeStatus): void => {
+  (profile: RuntimeProfileEntry, status: HostRuntimeStatus | null): void => {
     eventBus.publish({
       channel: "openducktor://runtime-changed",
-      payload: { type: "runtime_changed", hostInstanceId, status },
+      payload: { type: "runtime_profile_changed", hostInstanceId, profile },
     });
+    if (status !== null && isDefaultRuntimeProfileId(profile.runtimeKind, profile.id)) {
+      eventBus.publish({
+        channel: "openducktor://runtime-changed",
+        payload: { type: "runtime_changed", hostInstanceId, status },
+      });
+    }
   };
 
 /** Publishes the MCP host bridge status on the host-level runtime channel. */

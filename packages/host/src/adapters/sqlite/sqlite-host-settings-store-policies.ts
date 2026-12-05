@@ -13,6 +13,7 @@ import { z } from "zod";
 import { validateHostSettings } from "./sqlite-host-settings-store-validation";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import * as schema from "./sqlite-host-settings-schema";
+import { defaultProfileDisplayName } from "./sqlite-runtime-profiles-store";
 
 const operation = "hostSettings.runtimePolicies";
 const storedCodexRuntimeSchema = codexRuntimeConfigSchema.extend({
@@ -57,16 +58,36 @@ const storedRuntimesSchema = z
 
 export const readRuntimePolicies = (session: HostDatabaseSession) =>
   Effect.gen(function* () {
-    const rows = yield* session.execute(
-      (db) => db.select().from(schema.agentRuntimeSettings),
-      operation,
-    );
+    const [policyRows, profileRows] = yield* Effect.all([
+      session.execute((db) => db.select().from(schema.agentRuntimeSettings), operation),
+      session.execute(
+        (db) =>
+          db
+            .select({
+              id: schema.runtimeProfiles.id,
+              runtimeKind: schema.runtimeProfiles.runtimeKind,
+              enabled: schema.runtimeProfiles.enabled,
+              executablePath: schema.runtimeProfiles.executablePath,
+            })
+            .from(schema.runtimeProfiles)
+            .where(eq(schema.runtimeProfiles.id, schema.runtimeProfiles.runtimeKind)),
+        operation,
+      ),
+    ]);
+    const defaultProfileByKind = new Map(profileRows.map((row) => [row.runtimeKind, row]));
+    const policyByKind = new Map(policyRows.map((row) => [row.runtimeKind, row.policyJson]));
+    const kinds = new Set([...policyByKind.keys(), ...defaultProfileByKind.keys()]);
     return yield* validateHostSettings(
       () =>
         storedRuntimesSchema.parse(
           Object.fromEntries(
-            rows.map(({ runtimeKind, policyJson, enabled, executablePath }) => {
-              const runtime = { enabled, executablePath };
+            [...kinds].map((runtimeKind) => {
+              const profile = defaultProfileByKind.get(runtimeKind);
+              const policyJson = policyByKind.get(runtimeKind) ?? null;
+              const runtime = {
+                enabled: profile?.enabled ?? false,
+                executablePath: profile?.executablePath ?? "",
+              };
               if (policyJson === null) return [runtimeKind, runtime];
               return [
                 runtimeKind,
@@ -83,6 +104,7 @@ export const replaceRuntimeSettings = (
   session: HostDatabaseSession,
   runtimeKind: string,
   value: AgentRuntimeConfig | undefined,
+  options?: { readonly skipDefaultProfileMirror?: boolean },
 ) =>
   Effect.gen(function* () {
     if (!value) {
@@ -99,20 +121,45 @@ export const replaceRuntimeSettings = (
       () => parseRuntimeConfig(runtimeKind, value),
       `${runtimeKind} runtime settings`,
     );
-    const settings = {
-      enabled: config.enabled,
-      executablePath: config.executablePath,
-      policyJson:
-        "defaults" in config
-          ? JSON.stringify({ defaults: config.defaults, roleOverrides: config.roleOverrides })
-          : null,
-    };
+    const policyJson =
+      "defaults" in config
+        ? JSON.stringify({ defaults: config.defaults, roleOverrides: config.roleOverrides })
+        : null;
     yield* session.execute(
       (db) =>
         db
           .insert(schema.agentRuntimeSettings)
-          .values({ runtimeKind, ...settings })
-          .onConflictDoUpdate({ target: schema.agentRuntimeSettings.runtimeKind, set: settings }),
+          .values({ runtimeKind, policyJson })
+          .onConflictDoUpdate({
+            target: schema.agentRuntimeSettings.runtimeKind,
+            set: { policyJson },
+          }),
+      operation,
+    );
+    if (options?.skipDefaultProfileMirror) return;
+    yield* session.execute(
+      (db) =>
+        db
+          .insert(schema.runtimeProfiles)
+          .values({
+            id: runtimeKind,
+            runtimeKind,
+            name: defaultProfileDisplayName(runtimeKind),
+            enabled: config.enabled,
+            executablePath: config.executablePath,
+            loginFolder: null,
+            argumentsJson: "[]",
+            environmentJson: "[]",
+            createdAt: 0,
+            removedAt: null,
+          })
+          .onConflictDoUpdate({
+            target: schema.runtimeProfiles.id,
+            set: {
+              enabled: config.enabled,
+              executablePath: config.executablePath,
+            },
+          }),
       operation,
     );
   });

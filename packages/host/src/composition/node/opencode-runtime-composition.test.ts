@@ -49,6 +49,9 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
       },
       readEnv: () => ({}),
       resolveMcpServerConfig: () => Effect.die("A session read must not resolve MCP config."),
+      runtimeProfileService: {
+        resolveLaunchSettings: () => Effect.die("No runtime should start during composition."),
+      },
       settingsConfig: createFixedRuntimeSettingsConfig("opencode", process.execPath),
       taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(),
       toolDiscovery: {

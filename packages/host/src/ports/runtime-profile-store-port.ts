@@ -1,0 +1,57 @@
+import type { RuntimeKind, RuntimeProfileId, RuntimeProfileSettings } from "@openducktor/contracts";
+import type { Effect } from "effect";
+import type {
+  HostOperationErrorAggregate,
+  HostValidationErrorAggregate,
+} from "../effect/host-errors";
+
+export type RuntimeProfileStoreError = HostOperationErrorAggregate | HostValidationErrorAggregate;
+
+export type StoredRuntimeProfile = RuntimeProfileSettings & {
+  readonly createdAt: number;
+  readonly removedAt: number | null;
+  readonly removed: boolean;
+};
+
+export const stripStoredRuntimeProfile = (
+  profile: StoredRuntimeProfile,
+): RuntimeProfileSettings => ({
+  id: profile.id,
+  runtimeKind: profile.runtimeKind,
+  name: profile.name,
+  enabled: profile.enabled,
+  executablePath: profile.executablePath,
+  loginFolder: profile.loginFolder,
+  arguments: [...profile.arguments],
+  environment: profile.environment.map((entry) => ({ ...entry })),
+});
+
+export type RuntimeProfileDbWritePlan = {
+  readonly create: readonly (RuntimeProfileSettings & { readonly createdAt: number })[];
+  readonly update: readonly RuntimeProfileSettings[];
+  readonly remove: readonly { readonly id: RuntimeProfileId; readonly removedAt: number }[];
+};
+
+export type RemovedRuntimeProfileSummary = {
+  readonly id: RuntimeProfileId;
+  readonly runtimeKind: RuntimeKind;
+  readonly name: string;
+};
+
+export type RuntimeProfileStorePort = {
+  list(options?: {
+    includeRemoved?: boolean;
+  }): Effect.Effect<StoredRuntimeProfile[], RuntimeProfileStoreError>;
+  listRemovedSummaries(): Effect.Effect<RemovedRuntimeProfileSummary[], RuntimeProfileStoreError>;
+  getById(
+    id: RuntimeProfileId,
+  ): Effect.Effect<StoredRuntimeProfile | null, RuntimeProfileStoreError>;
+  countSavedSessions(
+    profileIds: readonly RuntimeProfileId[],
+  ): Effect.Effect<Record<RuntimeProfileId, number>, RuntimeProfileStoreError>;
+  findSessionProfileId(input: {
+    runtimeKind: RuntimeKind;
+    externalSessionId: string;
+    workingDirectory?: string | undefined;
+  }): Effect.Effect<RuntimeProfileId | null, RuntimeProfileStoreError>;
+};

@@ -27,6 +27,7 @@ import type {
   AgentSessionLiveSnapshot,
   AgentSessionLiveSnapshotEnvelope,
   FileDiff,
+  RuntimeProfileId,
   SessionOperationObservation,
   TaskAgentSessions,
   UsageLimitAutoResume,
@@ -54,6 +55,7 @@ import type {
 import type { LiveStateCoordinator } from "./live-state-coordinator";
 import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
+import type { SessionProfileIdLookup } from "./session-profile-resolver";
 
 export type AgentSessionLiveStateService = {
   readonly finalizeStartupPreparation: (
@@ -117,7 +119,7 @@ export type AgentSessionLiveStateService = {
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   /** Lists sessions affected by runtime lifecycle actions across all repositories. */
   readonly listRuntimeSessions: (
-    runtimeKind: string,
+    runtimeProfileId: RuntimeProfileId,
   ) => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   readonly read: (
     input: AgentSessionLiveReadInput,
@@ -182,6 +184,8 @@ export type CreateAgentSessionLiveStateServiceInput = {
   readonly readSessionRootRefs?: (
     repoPath: string,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
+  /** Resolves the persisted runtime profile ID of a saved session or handoff member. */
+  readonly resolveSessionProfileId?: SessionProfileIdLookup | undefined;
   readonly persistence?: AgentSessionPersistencePort;
   readonly adapterRegistry: AgentSessionLiveAdapterRegistryPort;
   readonly runtimeAdmission: RuntimeAdmissionPort;

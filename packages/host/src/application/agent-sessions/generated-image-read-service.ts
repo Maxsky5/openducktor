@@ -8,6 +8,7 @@ import type {
 } from "@openducktor/contracts";
 import {
   agentGeneratedImageReadResultSchema,
+  defaultRuntimeProfileId,
   type AgentGeneratedImageReadInput,
   type AgentGeneratedImageReadResult,
 } from "@openducktor/contracts";
@@ -16,6 +17,7 @@ import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
 import type { GeneratedImageFilePort } from "../../ports/generated-image-file-port";
 import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-service";
+import type { SessionProfileIdLookup } from "./session-profile-resolver";
 
 export type GeneratedImageReadService = {
   beginBatch(
@@ -36,7 +38,15 @@ export const createGeneratedImageReadService = (
   definitions: RuntimeDefinitionsService,
   /** One shared runtime serves every workspace, so the host checks the session scope. */
   requireSessionScope: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>,
+  resolveSessionProfileId?: SessionProfileIdLookup | undefined,
 ): GeneratedImageReadService => {
+  const resolveAdapter = (ref: AgentSessionLiveRef) =>
+    Effect.gen(function* () {
+      const runtimeProfileId =
+        (resolveSessionProfileId ? yield* resolveSessionProfileId(ref) : null) ??
+        defaultRuntimeProfileId(ref.runtimeKind);
+      return yield* registry.resolveForScope({ ...ref, runtimeProfileId });
+    });
   const resolve = (ref: AgentSessionLiveRef) =>
     Effect.gen(function* () {
       yield* requireSessionScope(ref);
@@ -50,14 +60,14 @@ export const createGeneratedImageReadService = (
             message: `Runtime '${ref.runtimeKind}' does not support generated image previews.`,
           }),
         );
-      return yield* registry.resolveForScope(ref);
+      return yield* resolveAdapter(ref);
     });
   return {
     beginBatch: (input) =>
       Effect.gen(function* () {
         const adapter = yield* resolve(input.ref);
         const batch = yield* adapter.beginGeneratedImageBatch(input);
-        if ((yield* registry.resolveForScope(input.ref)) !== adapter) {
+        if ((yield* resolveAdapter(input.ref)) !== adapter) {
           yield* adapter.releaseGeneratedImageBatch(batch);
           return yield* Effect.fail(
             new HostValidationError({
@@ -74,7 +84,7 @@ export const createGeneratedImageReadService = (
       Effect.gen(function* () {
         const adapter = yield* resolve(input.ref);
         const result = yield* adapter.describeGeneratedImages(input);
-        if ((yield* registry.resolveForScope(input.ref)) !== adapter)
+        if ((yield* resolveAdapter(input.ref)) !== adapter)
           return yield* Effect.fail(
             new HostValidationError({
               field: "runtimeKind",
@@ -97,9 +107,9 @@ export const createGeneratedImageReadService = (
             }),
           );
         yield* requireSessionScope(input.ref);
-        const adapter = yield* registry.resolveForScope(input.ref);
+        const adapter = yield* resolveAdapter(input.ref);
         const source = yield* adapter.resolveGeneratedImageSource(input);
-        if ((yield* registry.resolveForScope(input.ref)) !== adapter)
+        if ((yield* resolveAdapter(input.ref)) !== adapter)
           return yield* Effect.fail(
             new HostValidationError({
               field: "runtimeKind",
@@ -108,7 +118,7 @@ export const createGeneratedImageReadService = (
             }),
           );
         const payload = yield* files.read(source, input.itemId);
-        if ((yield* registry.resolveForScope(input.ref)) !== adapter)
+        if ((yield* resolveAdapter(input.ref)) !== adapter)
           return yield* Effect.fail(
             new HostValidationError({
               field: "runtimeKind",

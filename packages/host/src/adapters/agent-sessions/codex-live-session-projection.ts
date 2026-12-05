@@ -7,6 +7,7 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionAuthorizedRoot,
   type AgentSessionLiveSnapshot,
+  type RuntimeProfileId,
   agentSessionLiveRefSchema,
   agentSessionLiveSnapshotSchema,
   agentSessionTranscriptEventSchema,
@@ -23,6 +24,7 @@ import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-s
 
 type CodexProjectionRuntime = {
   readonly runtimeId: string;
+  readonly runtimeProfileId: RuntimeProfileId;
 };
 
 type ParsedMutation = Pick<
@@ -49,6 +51,7 @@ export const createCodexLiveSessionProjection = ({
   const binding = liveSessionLifecycle.createRuntimeRegistration({
     runtimeId: runtime.runtimeId,
     runtimeKind: "codex" as const,
+    runtimeProfileId: runtime.runtimeProfileId,
   });
 
   /** Parse all input before changing state so an invalid ref cannot leave partial changes. */

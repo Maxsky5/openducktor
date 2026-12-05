@@ -1,8 +1,10 @@
-import type {
-  RuntimeExecutableCheck,
-  RuntimeExecutableCheckInput,
-  RuntimeExecutableCheckResult,
-  RuntimeKind,
+import {
+  type RuntimeExecutableCheck,
+  type RuntimeExecutableCheckInput,
+  type RuntimeExecutableCheckResult,
+  type RuntimeKind,
+  type RuntimeProfileId,
+  type RuntimeProfileValidationInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -10,9 +12,14 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
+import type { RuntimeExecutableProbeLaunch } from "../../ports/runtime-executable-probe-port";
 import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
 import { discoverToolFresh, type ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { RuntimeDefinitionsService } from "./runtime-definitions-service";
+import {
+  buildProfileNonSecretLaunch,
+  validateRuntimeProfileLaunchFields,
+} from "../../domain/runtimes/runtime-profile-launch-fields";
 
 export type RuntimeExecutableCheckService = {
   check(
@@ -24,28 +31,75 @@ const invalidRow = (
   kind: RuntimeKind,
   path: string,
   cause: unknown,
-): RuntimeExecutableCheckResult => ({
-  kind,
-  path,
-  ok: false,
-  version: null,
-  error: errorMessage(cause),
-});
+  runtimeProfileId?: RuntimeProfileId,
+): RuntimeExecutableCheckResult => {
+  const row: RuntimeExecutableCheckResult = {
+    kind,
+    path,
+    ok: false,
+    version: null,
+    error: errorMessage(cause),
+  };
+  if (runtimeProfileId) {
+    row.runtimeProfileId = runtimeProfileId;
+  }
+  return row;
+};
 
 const checkHealth = (
   runtimeHealth: RuntimeHealthPort,
   kind: RuntimeKind,
   executablePath: string,
+  options?: {
+    readonly runtimeProfileId?: RuntimeProfileId | undefined;
+    readonly launch?: RuntimeExecutableProbeLaunch | undefined;
+  },
 ): Effect.Effect<RuntimeExecutableCheckResult> =>
-  runtimeHealth.getRuntimeHealth(kind, executablePath).pipe(
-    Effect.map((health) => ({
-      kind,
-      path: health.executablePath ?? executablePath,
-      ok: health.ok,
-      version: health.version,
-      error: health.error ?? null,
-    })),
+  runtimeHealth.getRuntimeHealth(kind, executablePath, options?.launch).pipe(
+    Effect.map((health) => {
+      const row: RuntimeExecutableCheckResult = {
+        kind,
+        path: health.executablePath ?? executablePath,
+        ok: health.ok,
+        version: health.version,
+        error: health.error ?? null,
+      };
+      if (options?.runtimeProfileId) {
+        row.runtimeProfileId = options.runtimeProfileId;
+      }
+      return row;
+    }),
   );
+
+const checkProfileExecutable = ({
+  profile,
+  runtimeHealth,
+  readEnv,
+}: {
+  profile: RuntimeProfileValidationInput;
+  runtimeHealth: RuntimeHealthPort;
+  readEnv: () => NodeJS.ProcessEnv;
+}): Effect.Effect<RuntimeExecutableCheckResult> => {
+  const launchFieldError = validateRuntimeProfileLaunchFields({
+    runtimeKind: profile.runtimeKind,
+    environment: profile.environment,
+    arguments: profile.arguments,
+    label: profile.id || profile.runtimeKind,
+  });
+  if (launchFieldError) {
+    return Effect.succeed(
+      invalidRow(profile.runtimeKind, profile.executablePath, launchFieldError.message, profile.id),
+    );
+  }
+  const launch = buildProfileNonSecretLaunch(readEnv(), profile);
+  return checkHealth(runtimeHealth, profile.runtimeKind, profile.executablePath, {
+    runtimeProfileId: profile.id,
+    launch: {
+      env: launch.env,
+      arguments: launch.arguments,
+    },
+  });
+};
 
 const checkRuntimeExecutable = ({
   input,
@@ -74,13 +128,29 @@ export const createRuntimeExecutableCheckService = ({
   runtimeDefinitionsService,
   runtimeHealth,
   toolDiscovery,
+  readEnv = () => process.env,
 }: {
   runtimeDefinitionsService: RuntimeDefinitionsService;
   runtimeHealth: RuntimeHealthPort;
   toolDiscovery: ToolDiscoveryPort;
+  readEnv?: () => NodeJS.ProcessEnv;
 }): RuntimeExecutableCheckService => ({
   check(input) {
     return Effect.gen(function* () {
+      if (input.mode === "validate" && input.profiles && input.profiles.length > 0) {
+        const runtimes = yield* Effect.forEach(
+          input.profiles,
+          (profile) =>
+            checkProfileExecutable({
+              profile,
+              runtimeHealth,
+              readEnv,
+            }),
+          { concurrency: "unbounded" },
+        );
+        return { runtimes };
+      }
+
       const definitions = yield* Effect.try({
         try: () => runtimeDefinitionsService.listRuntimeDefinitions(),
         catch: (cause) =>
@@ -92,7 +162,8 @@ export const createRuntimeExecutableCheckService = ({
       });
       const definitionsToCheck = definitions.filter(
         (definition) =>
-          input.mode === "discover" || Object.hasOwn(input.paths ?? {}, definition.kind),
+          input.mode === "discover" ||
+          (input.paths !== undefined && Object.hasOwn(input.paths, definition.kind)),
       );
       const runtimes = yield* Effect.forEach(
         definitionsToCheck,

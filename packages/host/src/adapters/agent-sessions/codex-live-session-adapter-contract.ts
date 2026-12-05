@@ -10,6 +10,8 @@ import type {
   RuntimeSessionScope,
   CodexEffectivePolicy,
   RuntimeInstanceSummary,
+  RuntimeProfileId,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError, HostOperationErrorAggregate } from "../../effect/host-errors";
@@ -83,8 +85,15 @@ export type PreparedCodexLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAda
   readonly emitRuntimeEvent: (event: CodexAppServerStreamEvent) => void;
 };
 
+type CodexLiveSessionAdapterPreparerOptions = {
+  readonly profile: RuntimeProfileSettings;
+  readonly loginFolder: string | null;
+  readonly profileEnv?: NodeJS.ProcessEnv | undefined;
+};
+
 export type CodexLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
+  options?: CodexLiveSessionAdapterPreparerOptions,
 ) => Effect.Effect<PreparedCodexLiveSessionAdapter, HostError>;
 
 export type CreateCodexLiveSessionAdapterPreparerInput = {
@@ -111,6 +120,6 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
    * The version that the host read from the Codex executable, or `null` when it could not read
    * it. Stopping one background terminal needs a known version.
    */
-  readonly readRuntimeVersion: () => string | null;
+  readonly readRuntimeVersion: (runtimeProfileId?: RuntimeProfileId) => string | null;
   readonly readEnv: () => NodeJS.ProcessEnv;
 };

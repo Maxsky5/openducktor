@@ -22,6 +22,8 @@ import type { GitProviderFetch } from "../../adapters/git-providers/git-provider
 import type { GlobalConfig } from "@openducktor/contracts";
 import type { NodeGitlabComposition } from "./git-provider-composition";
 import type { ReadWorkflowSettingsSource } from "../../application/workspaces/task-workflow-settings";
+import type { RuntimeProfileService } from "../../application/runtimes/runtime-profile-service";
+import { toPublicUsageSource } from "../../ports/usage-index-port";
 
 export const createNodeWorkspaceProviderSetup = (
   ports: NodeHostDefaultPorts,
@@ -32,8 +34,17 @@ export const createNodeWorkspaceProviderSetup = (
   },
   onWorkspaceAdded: (repoPath: string) => void,
   readWorkflowSettings: ReadWorkflowSettingsSource,
+  runtimeProfileService: RuntimeProfileService,
 ) => {
-  const savedSettings = createWorkspaceSettingsService(ports.settingsConfig, readWorkflowSettings);
+  const savedSettings = createWorkspaceSettingsService(
+    ports.settingsConfig,
+    readWorkflowSettings,
+    runtimeProfileService,
+    (profiles) =>
+      ports.usageIndex
+        .resolveSources(profiles)
+        .pipe(Effect.map((sources) => sources.map(toPublicUsageSource))),
+  );
   const { gitlab } = input;
   const settings: WorkspaceSettingsService = {
     ...savedSettings,

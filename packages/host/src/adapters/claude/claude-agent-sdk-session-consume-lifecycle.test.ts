@@ -53,6 +53,7 @@ describe("consumeClaudeSession lifecycle", () => {
         ? sessionStore.stopSessionsForRuntime(session.runtimeId)
         : sessionStore.stopSession({
             runtimeKind: "claude",
+            runtimeProfileId: "claude",
             workingDirectory: "/repo",
             externalSessionId: session.externalSessionId,
           }),

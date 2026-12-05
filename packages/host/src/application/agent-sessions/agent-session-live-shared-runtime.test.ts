@@ -45,7 +45,10 @@ const sharedAdapter = (
   runtimeKind: RuntimeKind,
   overrides: Partial<Omit<AgentSessionRuntimeAdapterPort, "binding">>,
 ): AgentSessionRuntimeAdapterPort =>
-  createAgentSessionRuntimeAdapterTestDouble({ runtimeId, runtimeKind }, overrides);
+  createAgentSessionRuntimeAdapterTestDouble(
+    { runtimeId, runtimeKind, runtimeProfileId: runtimeKind },
+    overrides,
+  );
 
 const createHarness = (
   input: {
@@ -170,7 +173,7 @@ describe("shared live runtime across repositories", () => {
     expect(notStarted).toMatchObject({
       _tag: "HostResourceError",
       message:
-        "The codex runtime is not ready yet. Wait for the runtime to start, or check Diagnostics.",
+        "The codex runtime profile is not ready yet. Wait for the runtime to start, or check Diagnostics.",
     });
 
     admission.close("codex", {

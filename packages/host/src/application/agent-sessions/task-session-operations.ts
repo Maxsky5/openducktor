@@ -176,6 +176,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
               storeWorkflowSession(writes.saveSession, {
                 repoPath,
                 sessionScope: scope,
+                runtimeProfileId: stored.runtimeProfileId,
                 model: input.model,
                 selectedModel: stored.selectedModel,
                 summary: session,
@@ -231,13 +232,16 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             },
             "read-fork",
           );
-          const runtimeInput = {
+          const runtimeInput: Parameters<typeof runtime.forkSession>[0] = {
             ...input,
             repoPath,
             runtimeKind: parent.runtimeKind,
             workingDirectory: parent.workingDirectory,
             workStartGuard: progress.workStartGuard ?? input.workStartGuard,
           };
+          if (parent.runtimeProfileId) {
+            runtimeInput.runtimeProfileId = parent.runtimeProfileId;
+          }
           // An interruption must not lose the forked identity, so cleanup can stop the session.
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
@@ -266,6 +270,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                   const stored = yield* storeWorkflowSession(writes.saveSession, {
                     repoPath,
                     sessionScope: scope,
+                    runtimeProfileId: parent.runtimeProfileId,
                     model: input.model,
                     selectedModel: undefined,
                     summary,

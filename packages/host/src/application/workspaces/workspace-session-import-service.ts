@@ -1,4 +1,5 @@
 import {
+  defaultRuntimeProfileId,
   effectiveWorkspaceSessionTargetBranch,
   workspaceSessionExternalSchema,
   type WorkspaceSessionExternal,
@@ -16,52 +17,17 @@ import {
   hasNestedNodeErrorCode,
 } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
-import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
-import type { RuntimeSessionImportPort } from "../../ports/runtime-session-import-port";
-import type { WorkspaceSessionServiceDependencies } from "./workspace-session-service";
-import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
-import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import { resolveRuntimeOwnershipScope } from "./workspace-session-import-owners";
 import { invalidImport, readWorkspaceSessionImportTarget } from "./workspace-session-import-target";
-import { createSerialLane, type SerialLane } from "../../effect/serial-gate";
-
-const MAX_CATALOGS = 8;
-const MAX_RECORDS = 100_000;
-const MAX_BYTES = 64 * 1024 * 1024;
-const LIFETIME = 10 * 60_000;
-type Catalog = {
-  workspaceId: string;
-  runtimeKind: string;
-  repoPath: string;
-  runtimeId: string;
-  controller: AbortController;
-  result: Deferred.Deferred<WorkspaceSessionExternal[], HostError>;
-  fiber?: Fiber.Fiber<void, never>;
-  expiry?: Fiber.Fiber<void, never>;
-  cursors: Map<string, { search: string; offset: number; pageSize: number }>;
-  gate: SerialLane;
-  readers: Set<Fiber.Fiber<WorkspaceSessionExternal[], HostError>>;
-  failure?: HostError;
-  discovery?: {
-    owned: Set<string>;
-    allowed: Set<string>;
-    eligibleDirectories: Map<string, boolean>;
-    records: Map<string, WorkspaceSessionExternal>;
-    reader: ReturnType<RuntimeSessionImportPort["scanSessions"]>;
-    done: boolean;
-    bytes: number;
-    scanned: number;
-  };
-};
-type Dependencies = Pick<WorkspaceSessionServiceDependencies, "store" | "runtime" | "git"> & {
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "getWorkspaceCatalog">;
-  registry: AgentSessionLiveAdapterRegistryPort;
-  publishUpdated: WorkspaceSessionUpdatedPublisher;
-  lifecycle: TaskSessionLifecycleCoordinator;
-  /** Admits the attachment like any session control, so a lifecycle action waits for it. */
-  runtimeAdmission: RuntimeAdmissionPort;
-};
+import {
+  LIFETIME,
+  MAX_BYTES,
+  MAX_CATALOGS,
+  MAX_RECORDS,
+  type WorkspaceSessionImportCatalog as Catalog,
+  type WorkspaceSessionImportDependencies as Dependencies,
+} from "./workspace-session-import-types";
+import { createSerialLane } from "../../effect/serial-gate";
 
 export const createWorkspaceSessionImportService = (dependencies: Dependencies) => {
   const { settings, runtime, git, registry, publishUpdated, lifecycle, runtimeAdmission } =
@@ -211,6 +177,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
       const current = yield* registry.resolveForScope({
         repoPath: entry.repoPath,
         runtimeKind: adapter.binding.runtimeKind,
+        runtimeProfileId: entry.runtimeProfileId,
       });
       if (current.binding !== adapter.binding)
         return yield* invalidImport("The selected runtime restarted. Reload sessions.");
@@ -220,6 +187,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
     input: WorkspaceSessionExternalListInput,
   ): Effect.Effect<WorkspaceSessionExternalListResult, HostError> =>
     Effect.gen(function* () {
+      const runtimeProfileId = input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
       let entry = catalogs.get(input.catalogRequestId);
       if (!entry) {
         if (input.cursor)
@@ -232,6 +200,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
           workspaceId: input.workspaceId,
           repoPath: "",
           runtimeKind: input.runtimeKind,
+          runtimeProfileId,
           runtimeId: "",
           controller: new AbortController(),
           result: Deferred.makeUnsafe<WorkspaceSessionExternal[], HostError>(),
@@ -244,10 +213,11 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         const discover = Effect.gen(function* () {
           const { scope } = yield* repoFor(input.workspaceId);
           selected.repoPath = scope.repoPath;
-          yield* runtime.requireReady(input.runtimeKind);
+          yield* runtime.requireReady(runtimeProfileId);
           const adapter = yield* registry.resolveForScope({
             repoPath: scope.repoPath,
             runtimeKind: input.runtimeKind,
+            runtimeProfileId,
           });
           selected.runtimeId = adapter.binding.runtimeId;
           return yield* collect(selected, adapter, input.search.toLowerCase(), input.pageSize);
@@ -263,12 +233,17 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
           Effect.sleep(LIFETIME).pipe(Effect.andThen(release(input))),
         );
       }
-      if (entry.workspaceId !== input.workspaceId || entry.runtimeKind !== input.runtimeKind)
+      if (
+        entry.workspaceId !== input.workspaceId ||
+        entry.runtimeKind !== input.runtimeKind ||
+        entry.runtimeProfileId !== runtimeProfileId
+      )
         return yield* invalidImport("Workspace or runtime changed. Reload sessions.");
       yield* Deferred.await(entry.result);
       const current = yield* registry.resolveForScope({
         repoPath: entry.repoPath,
         runtimeKind: input.runtimeKind,
+        runtimeProfileId,
       });
       if (current.binding.runtimeId !== entry.runtimeId)
         return yield* invalidImport("The runtime restarted. Reload sessions.");
@@ -361,10 +336,12 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
             return yield* invalidImport(
               `This conversation belongs to workspace ${foreign.workspaceName}. Open it from that workspace.`,
             );
+          const runtimeProfileId =
+            input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
           // The import runs as one admitted control. A restart or disable waits for it, then
           // reviews its session, so the runtime generation cannot change inside the import.
           return yield* runtimeAdmission.admit(
-            input.runtimeKind,
+            runtimeProfileId,
             Effect.gen(function* () {
               // Import only from the live discovery of the current runtime generation.
               const catalog = catalogs.get(input.catalogRequestId);
@@ -372,6 +349,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                 !catalog ||
                 catalog.workspaceId !== input.workspaceId ||
                 catalog.runtimeKind !== input.runtimeKind ||
+                catalog.runtimeProfileId !== runtimeProfileId ||
                 !catalog.discovery?.records.has(input.externalSessionId)
               )
                 return yield* invalidImport(
@@ -380,6 +358,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
               const adapter = yield* registry.resolveForScope({
                 repoPath: scope.repoPath,
                 runtimeKind: input.runtimeKind,
+                runtimeProfileId,
               });
               if (adapter.binding.runtimeId !== catalog.runtimeId)
                 return yield* invalidImport("The runtime restarted. Reload sessions.");
@@ -416,6 +395,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                     session: {
                       id: crypto.randomUUID(),
                       runtimeKind: input.runtimeKind,
+                      runtimeProfileId,
                       externalSessionId: input.externalSessionId,
                       executionTarget: target,
                       manualTitle: source.metadata.title || null,
@@ -426,7 +406,9 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                         defaultTargetBranch,
                       ),
                       roleSnapshot: null,
-                      selectedModel: source.selectedModel ?? null,
+                      selectedModel: source.selectedModel
+                        ? { ...source.selectedModel, runtimeProfileId }
+                        : null,
                       createdAt: now,
                       updatedAt: now,
                       archivedAt: null,
@@ -459,11 +441,11 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
      * Drops the discovery catalogs of `runtimeKind` that a runtime other than `runtimeId` made.
      * A catalog with no runtime yet stays. A null `runtimeId` drops every catalog of the kind.
      */
-    releaseRuntime: (runtimeKind: string, runtimeId: string | null) =>
+    releaseRuntime: (runtimeProfileId: string, runtimeId: string | null) =>
       Effect.forEach(
         [...catalogs.entries()].filter(
           ([, entry]) =>
-            entry.runtimeKind === runtimeKind &&
+            entry.runtimeProfileId === runtimeProfileId &&
             (runtimeId === null || (entry.runtimeId !== "" && entry.runtimeId !== runtimeId)),
         ),
         ([catalogRequestId, entry]) =>

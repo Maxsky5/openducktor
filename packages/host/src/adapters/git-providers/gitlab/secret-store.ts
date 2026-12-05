@@ -6,7 +6,7 @@ import {
   type HostOperationErrorAggregate,
   toHostOperationError,
 } from "../../../effect/host-errors";
-import { openOsSecurePersistence } from "../os-secure-store";
+import { openOsSecurePersistence } from "../../../infrastructure/security/os-secure-store";
 
 const SERVICE_NAME = "OpenDucktor GitLab";
 

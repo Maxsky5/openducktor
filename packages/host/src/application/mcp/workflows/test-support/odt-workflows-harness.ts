@@ -46,6 +46,7 @@ export const workspaceSessionOwner = (
   roleSnapshotId:
     fields.roleSnapshotId === undefined ? BUILTIN_WORKFLOW_DESIGNER_ROLE_ID : fields.roleSnapshotId,
   runtimeKind: fields.runtimeKind ?? "codex",
+  runtimeProfileId: fields.runtimeKind ?? "codex",
   externalSessionId,
 });
 

@@ -9,7 +9,10 @@ export class AntigravityAgentConnection {
   private connection: ClientConnection | null = null;
   private released = false;
 
-  constructor(private readonly clock: () => Date = () => new Date()) {}
+  constructor(
+    private readonly clock: () => Date = () => new Date(),
+    private readonly redact: (text: string) => string = (text) => text,
+  ) {}
 
   attach(connection: ClientConnection): void {
     this.connection = connection;
@@ -36,12 +39,17 @@ export class AntigravityAgentConnection {
     return this.connection.agent;
   }
 
+  /** Describes one failed ACP request with profile secrets redacted. */
+  describeRequestError(cause: unknown): string {
+    return this.redact(describeAntigravityRequestError(cause));
+  }
+
   /** Runs one ACP request and gives a failure the user action of Antigravity. */
   async request<Result>(run: () => Promise<Result>): Promise<Result> {
     try {
       return await run();
     } catch (cause) {
-      throw new Error(describeAntigravityRequestError(cause), { cause });
+      throw new Error(this.describeRequestError(cause));
     }
   }
 

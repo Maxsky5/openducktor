@@ -1,20 +1,21 @@
 import { isAbsolute } from "node:path";
-import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import type {
   ClaudeSessionMetadataPort,
   ClaudeWorkingDirectoryRead,
 } from "../../ports/claude-session-metadata-port";
+import { createClaudeSdkHelperClient, type ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { listClaudeSessionTranscriptIds } from "./claude-transcript-reader";
 
 /** The working directory of a session that has a transcript. */
 const readSessionWorkingDirectory = (
   externalSessionId: string,
+  sdkHelpers: Pick<ClaudeSdkHelpers, "getSessionInfo">,
 ): Effect.Effect<string, HostOperationError> =>
   Effect.gen(function* () {
     const metadata = yield* Effect.tryPromise({
-      try: () => getSessionInfo(externalSessionId),
+      try: () => sdkHelpers.getSessionInfo(externalSessionId),
       catch: (cause) =>
         new HostOperationError({
           operation: "claude.session.metadata.readWorkingDirectory",
@@ -52,8 +53,9 @@ export const createClaudeSessionMetadataAdapter = (
   readWorkingDirectories: (externalSessionIds) =>
     Effect.gen(function* () {
       if (externalSessionIds.length === 0) return new Map<string, ClaudeWorkingDirectoryRead>();
+      const env = readEnv();
       const transcripts = yield* Effect.tryPromise({
-        try: () => listClaudeSessionTranscriptIds(readEnv()),
+        try: () => listClaudeSessionTranscriptIds(env),
         catch: (cause) =>
           new HostOperationError({
             operation: "claude.session.metadata.readWorkingDirectory",
@@ -61,23 +63,29 @@ export const createClaudeSessionMetadataAdapter = (
             cause,
           }),
       });
-      const entries = yield* Effect.forEach(
-        new Set(externalSessionIds),
-        (externalSessionId) =>
-          Effect.gen(function* () {
-            let entry: ClaudeWorkingDirectoryRead = { kind: "read", directory: null };
-            // Without a transcript, Claude keeps no history that needs a directory.
-            if (transcripts.has(externalSessionId)) {
-              const read = yield* Effect.result(readSessionWorkingDirectory(externalSessionId));
-              entry =
-                read._tag === "Success"
-                  ? { kind: "read", directory: read.success }
-                  : { kind: "failed", error: read.failure };
-            }
-            return [externalSessionId, entry] as const;
-          }),
-        { concurrency: METADATA_READ_CONCURRENCY },
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => createClaudeSdkHelperClient({ env })),
+        (sdkHelpers) =>
+          Effect.forEach(
+            new Set(externalSessionIds),
+            (externalSessionId) =>
+              Effect.gen(function* () {
+                let entry: ClaudeWorkingDirectoryRead = { kind: "read", directory: null };
+                // Without a transcript, Claude keeps no history that needs a directory.
+                if (transcripts.has(externalSessionId)) {
+                  const read = yield* Effect.result(
+                    readSessionWorkingDirectory(externalSessionId, sdkHelpers),
+                  );
+                  entry =
+                    read._tag === "Success"
+                      ? { kind: "read", directory: read.success }
+                      : { kind: "failed", error: read.failure };
+                }
+                return [externalSessionId, entry] as const;
+              }),
+            { concurrency: METADATA_READ_CONCURRENCY },
+          ).pipe(Effect.map((entries) => new Map(entries))),
+        (sdkHelpers) => Effect.promise(() => sdkHelpers.dispose()),
       );
-      return new Map(entries);
     }),
 });

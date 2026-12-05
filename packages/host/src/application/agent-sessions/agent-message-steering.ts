@@ -11,7 +11,7 @@ export const messageSteeringBlock = (
   const partsReason = steeringPartsBlockedReason(content.parts);
   if (partsReason)
     return Effect.succeed(new HostValidationError({ field: "parts", message: partsReason }));
-  return availability(content.runtimeKind).pipe(
+  return availability(content.runtimeKind, content).pipe(
     Effect.map((steering) =>
       steering.available
         ? null

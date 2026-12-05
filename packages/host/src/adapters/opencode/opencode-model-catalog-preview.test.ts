@@ -4,7 +4,7 @@ import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
-import { createFixedRuntimeSettingsConfig } from "../../test-support/runtime-settings-config";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createFakeOpenCodeV2 } from "../../test-support/opencode-v2-standalone";
 import { createOpenCodeModelCatalogPreview } from "./opencode-model-catalog-preview";
 
@@ -17,6 +17,21 @@ const discovery = (path: string): ToolDiscoveryPort => {
     validateToolPath: () => Effect.succeed(result),
   };
 };
+const profileService = (executablePath: string) =>
+  createTestRuntimeProfileService({
+    profiles: [
+      {
+        id: "opencode",
+        runtimeKind: "opencode",
+        name: "OpenCode",
+        enabled: true,
+        executablePath,
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
+    ],
+  });
 describe("OpenCode V2 catalog preview", () => {
   test("passes the private authenticated connection and releases the preview process", async () => {
     const fixture = await createFakeOpenCodeV2();
@@ -28,7 +43,7 @@ describe("OpenCode V2 catalog preview", () => {
     };
     try {
       const preview = createOpenCodeModelCatalogPreview({
-        settingsConfig: createFixedRuntimeSettingsConfig("opencode", fixture.executablePath),
+        runtimeProfileService: profileService(fixture.executablePath),
         toolDiscovery: discovery(fixture.executablePath),
         spawnProcess: (command, args, options) => {
           const running = spawn(command, args, options);
@@ -54,7 +69,7 @@ describe("OpenCode V2 catalog preview", () => {
     let child: ReturnType<typeof spawn> | undefined;
     try {
       const preview = createOpenCodeModelCatalogPreview({
-        settingsConfig: createFixedRuntimeSettingsConfig("opencode", fixture.executablePath),
+        runtimeProfileService: profileService(fixture.executablePath),
         toolDiscovery: discovery(fixture.executablePath),
         spawnProcess: (command, args, options) => {
           const running = spawn(command, args, options);

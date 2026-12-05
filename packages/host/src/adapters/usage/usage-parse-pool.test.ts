@@ -12,6 +12,7 @@ afterEach(() => {
 
 const job = (path: string): UsageParseJob => ({
   runtime: "claude",
+  usageSourceId: "claude-default",
   path,
   format: "jsonl",
   fingerprint: { size: 1, modifiedAtMs: 1, fileId: "1:1" },

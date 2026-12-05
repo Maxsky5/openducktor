@@ -32,15 +32,19 @@ export const expectFailureTag = async <A, E>(
 
 export const createAgentSessionRecord = (
   overrides: Partial<AgentSessionRecord> = {},
-): AgentSessionRecord => ({
-  externalSessionId: "session-1",
-  role: "build",
-  startedAt: "2026-06-10T10:00:00.000Z",
-  runtimeKind: "opencode",
-  workingDirectory: "/repos/fairnest/worktrees/session-1",
-  selectedModel: null,
-  ...overrides,
-});
+): AgentSessionRecord => {
+  const runtimeKind = overrides.runtimeKind ?? "opencode";
+  return {
+    externalSessionId: "session-1",
+    role: "build",
+    startedAt: "2026-06-10T10:00:00.000Z",
+    runtimeKind,
+    runtimeProfileId: runtimeKind,
+    workingDirectory: "/repos/fairnest/worktrees/session-1",
+    selectedModel: null,
+    ...overrides,
+  };
+};
 
 export const createPullRequestRecord = (overrides: Partial<PullRequest> = {}): PullRequest => ({
   providerId: "github",

@@ -1,5 +1,5 @@
 import { resolveRuntimeSteeringAvailability } from "@openducktor/core";
-import { agentMessageSubmitInputSchema } from "@openducktor/contracts";
+import { agentMessageSubmitInputSchema, resolveRuntimeProfileId } from "@openducktor/contracts";
 import { createHash } from "node:crypto";
 import { Effect, Exit, Fiber, FiberSet, Scope } from "effect";
 import {
@@ -14,6 +14,7 @@ import {
 import type { HostEventBusPort } from "../../events/host-event-bus";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
+import type { SessionProfileIdLookup } from "../../application/agent-sessions/session-profile-resolver";
 import { resolveRuntimeDescriptor } from "../../application/runtimes/runtime-request-resolution";
 import { createLiveSessionPublisher } from "./runtime-lifecycle-publisher";
 
@@ -23,6 +24,7 @@ export const createNodeMessageDelivery = ({
   onBackgroundFailure,
   runtimeRegistry,
   runtimeDefinitions,
+  resolveSessionProfileId,
   ...dependencies
 }: Pick<
   AgentMessageDeliveryDependencies,
@@ -39,6 +41,7 @@ export const createNodeMessageDelivery = ({
   ) => Effect.Effect<void, never>;
   readonly runtimeRegistry: Pick<RuntimeRegistryPort, "status">;
   readonly runtimeDefinitions: RuntimeDefinitionsService;
+  readonly resolveSessionProfileId?: SessionProfileIdLookup | undefined;
 }) => {
   // Owns background deliveries. Closing the scope interrupts them and waits.
   const deliveriesScope = Scope.makeUnsafe();
@@ -82,15 +85,18 @@ export const createNodeMessageDelivery = ({
       createHash("sha256")
         .update(JSON.stringify(agentMessageSubmitInputSchema.parse(input)))
         .digest("hex"),
-    steeringAvailability: (kind) =>
-      Effect.all([
-        resolveRuntimeDescriptor(runtimeDefinitions, kind),
-        runtimeRegistry.status(kind),
-      ]).pipe(
-        Effect.map(([descriptor, status]) =>
-          resolveRuntimeSteeringAvailability(descriptor, status.version),
-        ),
-      ),
+    steeringAvailability: (kind, ref) =>
+      Effect.gen(function* () {
+        const profileId =
+          ref && resolveSessionProfileId
+            ? ((yield* resolveSessionProfileId(ref)) ?? undefined)
+            : undefined;
+        const [descriptor, status] = yield* Effect.all([
+          resolveRuntimeDescriptor(runtimeDefinitions, kind),
+          runtimeRegistry.status(resolveRuntimeProfileId(kind, profileId)),
+        ]);
+        return resolveRuntimeSteeringAvailability(descriptor, status?.version ?? null);
+      }),
     publish: createLiveSessionPublisher(eventBus),
     runInBackground: runBackground,
     now: () => new Date().toISOString(),

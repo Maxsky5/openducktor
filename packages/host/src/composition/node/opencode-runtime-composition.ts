@@ -14,6 +14,7 @@ import type { WorkflowDesignerApprovalLedger } from "../../application/mcp/workf
 import type { OpenDucktorMcpServerConfigResolver } from "../../adapters/mcp/openducktor-mcp-server-config";
 import { createOpenCodeRuntimeStarter } from "../../adapters/opencode/opencode-runtime-starter";
 import { resolveOpenCodeGlobalConfigDirectory } from "../../adapters/opencode/opencode-standalone-process";
+import type { RuntimeProfileService } from "../../application/runtimes/runtime-profile-service";
 import type { TaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import {
   causeToHostBoundaryError,
@@ -35,6 +36,7 @@ export type CreateOpenCodeRuntimeCompositionInput = {
   readEnv: () => NodeJS.ProcessEnv;
   resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
   settingsConfig: SettingsConfigPort;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   toolDiscovery: ToolDiscoveryPort;
@@ -52,6 +54,7 @@ export const createOpenCodeRuntimeComposition = ({
   readEnv,
   resolveMcpServerConfig,
   resolveWorkflowRolePolicy,
+  runtimeProfileService,
   settingsConfig,
   taskSessionLifecycleCoordinator,
   toolDiscovery,
@@ -111,11 +114,12 @@ export const createOpenCodeRuntimeComposition = ({
     readEnv,
     launchDirectory,
     liveSessionLifecycle,
+    runtimeProfileService,
     prepareLiveSessionAdapter: createOpenCodeLiveSessionAdapterPreparer({
-      createAgentAssets: (assets) =>
+      createAgentAssets: (assets, assetOptions) =>
         createOpenCodeAgentAssetAdapter({
           assets,
-          readEnv,
+          readEnv: assetOptions?.readEnv ?? readEnv,
         }),
       liveSessionLifecycle,
       resolveWorkflowRolePolicy,

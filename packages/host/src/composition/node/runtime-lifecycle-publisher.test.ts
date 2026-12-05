@@ -52,7 +52,11 @@ describe("live session publication", () => {
     expect(published).toEqual([
       {
         channel: "openducktor://runtime-changed",
-        payload: { type: "runtime_impact_changed", runtimeKinds: ["codex"] },
+        payload: {
+          type: "runtime_impact_changed",
+          runtimeKinds: ["codex"],
+          runtimeProfileIds: ["codex"],
+        },
       },
     ]);
   });

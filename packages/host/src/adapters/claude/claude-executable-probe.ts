@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import {
   type Options,
   type Query,
@@ -12,6 +13,7 @@ import {
   RuntimeExecutableIncompatibleError,
   type RuntimeExecutableProbePort,
 } from "../../ports/runtime-executable-probe-port";
+import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import {
   incompatibleRuntimeExecutableMessage,
   notReadyWithin,
@@ -19,6 +21,7 @@ import {
 } from "../runtimes/runtime-executable-guidance";
 import { useRuntimeProbeResource } from "../runtimes/runtime-executable-probe-lifecycle";
 import { CLAUDE_CODE_GUIDANCE, getClaudeCodeCompatibilityError } from "./claude-code-compatibility";
+import { createClaudeProfileProcessSpawner } from "./claude-agent-sdk-native-process";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
 
 const DEFAULT_INITIALIZATION_TIMEOUT_MS = 10_000;
@@ -30,7 +33,7 @@ const claudeInitializationResponseSchema = z.object({
   output_style: z.string(),
 });
 
-type ClaudeProbeQuery = Pick<Query, "initializationResult" | "return">;
+type ClaudeProbeQuery = Pick<Query, "initializationResult" | "close">;
 type ClaudeQueryFactory = (input: {
   prompt: AsyncIterable<SDKUserMessage>;
   options: Options;
@@ -62,25 +65,36 @@ export const buildClaudeExecutableProbeOptions = ({
   executablePath,
   processEnv,
   abortController,
+  profileArguments,
 }: {
   executablePath: string;
   processEnv: NodeJS.ProcessEnv;
   abortController: AbortController;
-}): Options => ({
-  abortController,
-  allowedTools: [],
-  cwd: process.cwd(),
-  env: {
-    ...withOpenDucktorClaudeCodeEnv(processEnv, "openducktor/runtime-probe"),
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-  },
-  mcpServers: {},
-  pathToClaudeCodeExecutable: executablePath,
-  persistSession: false,
-  settingSources: [],
-  strictMcpConfig: true,
-  tools: [],
-});
+  profileArguments?: readonly string[] | undefined;
+}): Options => {
+  const options: Options = {
+    abortController,
+    allowedTools: [],
+    cwd: homedir(),
+    env: {
+      ...withOpenDucktorClaudeCodeEnv(
+        withoutOpenDucktorMcpEnvironment(processEnv),
+        "openducktor/runtime-probe",
+      ),
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+    },
+    mcpServers: {},
+    pathToClaudeCodeExecutable: executablePath,
+    persistSession: false,
+    settingSources: [],
+    strictMcpConfig: true,
+    tools: [],
+  };
+  if (profileArguments && profileArguments.length > 0) {
+    options.spawnClaudeCodeProcess = createClaudeProfileProcessSpawner({ profileArguments });
+  }
+  return options;
+};
 
 export type CreateClaudeExecutableProbeInput = {
   initializationTimeoutMs?: number;
@@ -93,7 +107,7 @@ export const createClaudeExecutableProbe = ({
   readEnv = () => process.env,
   queryFactory = (input) => query(input),
 }: CreateClaudeExecutableProbeInput = {}): RuntimeExecutableProbePort => ({
-  probeExecutable(executablePath) {
+  probeExecutable(executablePath, launch) {
     const abortController = new AbortController();
     return useRuntimeProbeResource({
       acquire: Effect.try({
@@ -102,8 +116,9 @@ export const createClaudeExecutableProbe = ({
             prompt: createIdlePrompt(abortController.signal),
             options: buildClaudeExecutableProbeOptions({
               executablePath,
-              processEnv: readEnv(),
+              processEnv: launch?.env ?? readEnv(),
               abortController,
+              profileArguments: launch?.arguments,
             }),
           }),
         catch: (cause) =>
@@ -154,10 +169,10 @@ export const createClaudeExecutableProbe = ({
           Effect.asVoid,
         ),
       release: (sdkQuery) =>
-        Effect.tryPromise({
-          try: async () => {
+        Effect.try({
+          try: () => {
             abortController.abort();
-            await sdkQuery.return(undefined);
+            sdkQuery.close();
           },
           catch: (cause) =>
             toHostOperationError(cause, "claudeExecutableProbe.close", { executablePath }),

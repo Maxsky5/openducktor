@@ -72,6 +72,7 @@ type CodexLiveApprovalReplyInput = Parameters<CodexAppServerAdapter["replyLiveAp
 
 const runtime: RuntimeInstanceSummary = {
   kind: "codex",
+  runtimeProfileId: "codex",
   runtimeId: "runtime-1",
   runtimeRoute: { type: "stdio", identity: "runtime-1" },
   startedAt: "2026-07-16T10:00:00.000Z",
@@ -733,7 +734,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
           await Effect.runPromise(
             service.forkSession({ ...input, parentExternalSessionId: "parent-1" }),
           );
-        const root = { ...ref, sessionScope };
+        const root = { ...ref, runtimeProfileId: "codex", sessionScope };
         expect(service.readStartedRoots(ref.repoPath)).toEqual([root]);
         expect(publishedRoots).toEqual([[root]]);
         await Effect.runPromise(service.releaseSession(ref));

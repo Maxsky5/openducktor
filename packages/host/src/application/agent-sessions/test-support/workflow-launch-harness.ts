@@ -21,6 +21,7 @@ import {
   type AgentSessionLiveSnapshot,
   type IssueType,
   type RuntimeKind,
+  type RuntimeProfileId,
   type WorkflowLaunchRequest,
   RUNTIME_DESCRIPTORS_BY_KIND,
   GITHUB_PROVIDER_DESCRIPTOR,
@@ -71,6 +72,8 @@ const unexpected = (operation: string) => () =>
 export const createLaunchHarness = async (
   runtimeKind: RuntimeKind = "codex",
   gates: {
+    /** The runtime profile ID to register in the harness (defaults to the runtime kind). */
+    runtimeProfileId?: string;
     /** The version that the registry reads from the runtime executable. */
     runtimeVersion?: string | null;
     holdRelease?: Effect.Effect<void>;
@@ -161,8 +164,9 @@ export const createLaunchHarness = async (
     pendingQuestions: [],
     contextUsage: null,
   });
+  const adapterProfileId = gates.runtimeProfileId ?? runtimeKind;
   const adapter = createAgentSessionRuntimeAdapterTestDouble(
-    { runtimeId: "runtime", runtimeKind },
+    { runtimeId: "runtime", runtimeKind, runtimeProfileId: adapterProfileId },
     {
       listSnapshots: () => Effect.succeed([...live.values()]),
       readSnapshot: (ref) =>
@@ -309,7 +313,7 @@ export const createLaunchHarness = async (
     },
   );
   const runtimeAdmission = createTestRuntimeAdmissionGate();
-  runtimeAdmission.open(runtimeKind);
+  runtimeAdmission.open(adapterProfileId);
   const background: Effect.Effect<void>[] = [];
   const messageDelivery = createAgentMessageDeliveryService({
     submissionFingerprint: JSON.stringify,
@@ -457,6 +461,8 @@ export const createLaunchHarness = async (
   });
   const lifecycle = createTaskSessionLifecycleCoordinator();
   const descriptor = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
+  const readyProfileIds: string[] = [];
+  const catalogLoadProfileIds: (string | undefined)[] = [];
   const registry = createRuntimeRegistryPort({
     status: () =>
       Effect.succeed({
@@ -473,13 +479,16 @@ export const createLaunchHarness = async (
         failure: null,
         revision: 1,
       }),
-    requireReady: () =>
-      Effect.succeed({
-        runtimeId: "runtime",
-        kind: runtimeKind,
-        descriptor,
-        startedAt: timestamp,
-        runtimeRoute: { type: "local_http" as const, endpoint: "http://localhost:1234" },
+    requireReady: (profileId) =>
+      Effect.sync(() => {
+        readyProfileIds.push(profileId);
+        return {
+          runtimeId: "runtime",
+          kind: runtimeKind,
+          descriptor,
+          startedAt: timestamp,
+          runtimeRoute: { type: "local_http" as const, endpoint: "http://localhost:1234" },
+        };
       }),
   });
   const preparation = createTaskSessionStartPreparationService({
@@ -596,9 +605,10 @@ export const createLaunchHarness = async (
     definitions: { listRuntimeDefinitions: () => [descriptor] },
     registry,
     queries: {
-      loadRuntimeCatalog: () =>
+      loadRuntimeCatalog: (input) =>
         Effect.sync(() => {
           catalogLoads += 1;
+          catalogLoadProfileIds.push(input.runtimeProfileId);
           const catalog: AgentModelCatalog = {
             models: [
               {
@@ -725,6 +735,7 @@ export const createLaunchHarness = async (
       options: {
         role?: string;
         startedAt?: string;
+        runtimeProfileId?: RuntimeProfileId;
         selectedModel?: AgentSessionModelSelection;
         live?: boolean;
         working?: boolean;
@@ -732,14 +743,18 @@ export const createLaunchHarness = async (
       } = {},
     ) => {
       const workingDirectory = "/worktrees/task";
-      records.push({
+      const record: (typeof records)[number] = {
         externalSessionId,
         runtimeKind,
         workingDirectory,
         role: options.role ?? "build",
         startedAt: options.startedAt ?? timestamp,
         selectedModel: options.selectedModel ?? modelFor(runtimeKind),
-      });
+      };
+      if (options.runtimeProfileId !== undefined) {
+        record.runtimeProfileId = options.runtimeProfileId;
+      }
+      records.push(record);
       if (options.live) {
         const snapshot = liveSnapshot("/repo", workingDirectory, externalSessionId, "Existing");
         if (options.working) snapshot.activity = "running";
@@ -771,6 +786,8 @@ export const createLaunchHarness = async (
     settingsReads: { global: readGlobalConfig, snapshot: getSettingsSnapshot },
     config,
     catalogLoads: () => catalogLoads,
+    catalogLoadProfileIds,
+    readyProfileIds,
     getTask: () => task,
     setTaskType: (issueType: typeof task.issueType) => {
       task = { ...task, issueType };

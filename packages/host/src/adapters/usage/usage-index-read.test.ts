@@ -3,19 +3,24 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MessageChannel } from "node:worker_threads";
-import { knownRuntimeKindValues } from "@openducktor/contracts";
+import {
+  isRuntimeProfileConfiguredAndEnabled,
+  knownRuntimeKindValues,
+  type RuntimeKind,
+  type RuntimeProfileSettings,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
 import { HostOperationError } from "../../effect/host-errors";
-import type { UsageIndexPort } from "../../ports/usage-index-port";
+import type { UsageIndexPort, UsageSourceLocation } from "../../ports/usage-index-port";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
-import type { UsageLocations } from "./usage-locations";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
 import { createUsageRuntimeSettingsGate } from "./usage-runtime-settings";
 import { readCodexSessions } from "./usage-source-sessions";
@@ -31,12 +36,55 @@ const DAY = 24 * 60 * 60 * 1000;
 
 type Runtimes = readonly (typeof knownRuntimeKindValues)[number][];
 
-const testLocations = (directory: string): UsageLocations => ({
-  claude: path.join(directory, "claude", "projects"),
-  codex: [path.join(directory, "codex", "sessions")],
-  opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
-  antigravity: path.join(directory, "antigravity"),
-});
+const testSourceFor = (
+  directory: string,
+  runtimeKind: RuntimeKind,
+  id: string = runtimeKind,
+  name: string = runtimeKind,
+): UsageSourceLocation => {
+  switch (runtimeKind) {
+    case "claude":
+      return {
+        id,
+        runtimeKind,
+        runtimeProfileNames: [name],
+        projectsDirectory: path.join(directory, "claude", "projects"),
+      };
+    case "codex":
+      return {
+        id,
+        runtimeKind,
+        runtimeProfileNames: [name],
+        sessionDirectories: [path.join(directory, "codex", "sessions")],
+      };
+    case "opencode":
+      return {
+        id,
+        runtimeKind,
+        runtimeProfileNames: [name],
+        directory: path.join(directory, "opencode"),
+        databaseFile: null,
+      };
+    case "antigravity":
+      return {
+        id,
+        runtimeKind,
+        runtimeProfileNames: [name],
+        conversationsDirectory: path.join(directory, "antigravity"),
+      };
+  }
+};
+
+const testSources = (directory: string, runtimes: Runtimes): UsageSourceLocation[] =>
+  runtimes.map((kind) => testSourceFor(directory, kind));
+
+const testSourcesForProfiles = (
+  directory: string,
+  profiles: readonly RuntimeProfileSettings[],
+): UsageSourceLocation[] =>
+  profiles
+    .filter(isRuntimeProfileConfiguredAndEnabled)
+    .map((profile) => testSourceFor(directory, profile.runtimeKind, profile.id, profile.name));
 
 const emptyPricing = () => ({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null });
 
@@ -113,8 +161,10 @@ const createTestUsageReportService = ({
 }) =>
   createUsageReportService({
     index,
+    runtimeProfileService: createTestRuntimeProfileService({
+      readAgentRuntimes: () => config.agentRuntimes,
+    }),
     settingsConfig: {
-      readGlobalConfig: () => Effect.succeed(config),
       readWorkspaceCatalogSnapshot:
         readWorkspaceCatalogSnapshot ??
         (() => Effect.succeed({ catalogRevision: 1, workspaceOrder: [], workspaces: [] })),
@@ -130,19 +180,20 @@ const createTestUsageReportService = ({
 /** Bridges a real worker queue into `UsageIndexPort` with the host runtime-settings gate. */
 const createQueueIndexPort = (
   queue: ReturnType<typeof createUsageIndexQueue>,
-  locations: UsageLocations,
+  directory: string,
   pending: PendingReplyMap,
 ): UsageIndexPort => {
   const gate = createUsageRuntimeSettingsGate();
   let nextRequestId = 1;
   return {
+    resolveSources: (profiles) => Effect.succeed(testSourcesForProfiles(directory, profiles)),
     beginReadScope: () => {
       const observedVersion = gate.snapshotVersion();
       return {
-        syncEnabledRuntimes: (runtimes) =>
+        syncEnabledRuntimes: (runtimes, sourceIds) =>
           Effect.sync(() => {
-            const updated = gate.syncObserved(observedVersion, runtimes);
-            if (updated) queue.setEnabledRuntimes(updated);
+            const updated = gate.syncObserved(observedVersion, runtimes, sourceIds);
+            if (updated) queue.setEnabledRuntimes(updated.runtimes, updated.sourceIds ?? undefined);
           }),
         read: (readInput) =>
           Effect.tryPromise({
@@ -153,11 +204,16 @@ const createQueueIndexPort = (
                   new Error("Enabled runtimes changed during the usage read. Select Retry."),
                 );
               }
-              if (admission.updatedRuntimes) queue.setEnabledRuntimes(admission.updatedRuntimes);
+              if (admission.updatedRuntimes) {
+                queue.setEnabledRuntimes(
+                  admission.updatedRuntimes,
+                  admission.updatedSourceIds ?? undefined,
+                );
+              }
               return new Promise<UsageIndexFigures>((resolve, reject) => {
                 const requestId = nextRequestId++;
                 pending.set(requestId, { resolve, reject });
-                queue.read(requestId, { ...readInput, locations });
+                queue.read(requestId, readInput);
               });
             },
             catch: (cause) =>
@@ -168,10 +224,10 @@ const createQueueIndexPort = (
           }),
       };
     },
-    setEnabledRuntimes: (runtimes) =>
+    setEnabledRuntimes: (runtimes, sourceIds) =>
       Effect.sync(() => {
-        const updated = gate.applyLocalUpdate(runtimes);
-        if (updated) queue.setEnabledRuntimes(updated);
+        const updated = gate.applyLocalUpdate(runtimes, sourceIds);
+        if (updated) queue.setEnabledRuntimes(updated.runtimes, updated.sourceIds ?? undefined);
       }),
     shutdown: () => Effect.void,
   };
@@ -183,7 +239,14 @@ const check = (
   sinceMs: number | null,
   stopped = false,
 ) => ({
-  discovery: { sources: [], unreadablePaths: [], withoutHistory: [], unreadableRuntimes: [] },
+  discovery: {
+    sources: [],
+    unreadablePaths: [],
+    withoutHistory: [],
+    unreadableRuntimes: [],
+    withoutHistorySources: [],
+    unreadableSources: [],
+  },
   checkedAtMs,
   scope: { runtimes, sinceMs },
   stopped,
@@ -270,16 +333,11 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: knownRuntimeKindValues,
       enabledRuntimes: knownRuntimeKindValues,
+      enabledSources: testSources(directory, knownRuntimeKindValues),
       range: { start: null, end: "2026-11-22" },
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations: {
-        claude: path.join(directory, "claude"),
-        codex: [path.join(directory, "codex")],
-        opencode: { directory: path.join(directory, "opencode"), databaseFile: null },
-        antigravity: path.join(directory, "antigravity"),
-      },
     };
     const pricing = { pricer: createUsagePricer({}), updatedAtMs: null, failure: null };
 
@@ -317,11 +375,11 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude"],
       enabledRuntimes: ["claude"],
+      enabledSources: testSources(directory, ["claude"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations: testLocations(directory),
     };
 
     const firstRead = await Effect.runPromise(
@@ -361,7 +419,6 @@ describe("createUsageIndexReader", () => {
 
     const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = testLocations(directory);
     const pricing = emptyPricing();
     // Seed the index with one source so the next read is a later read that triggers catch-up.
     await Effect.runPromise(
@@ -370,11 +427,11 @@ describe("createUsageIndexReader", () => {
           timeZone: "UTC",
           runtimes: ["claude"],
           enabledRuntimes: ["claude"],
+          enabledSources: testSources(directory, ["claude"]),
           range: { start: "2026-11-01", end: "2026-11-22" },
           workspaces: [],
           refresh: false,
           separateFolders: [],
-          locations,
         },
         pricing,
         first: true,
@@ -412,7 +469,7 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
     const service = createTestUsageReportService({
       directory,
-      index: createQueueIndexPort(queue, locations, pending),
+      index: createQueueIndexPort(queue, directory, pending),
       config,
     });
 
@@ -446,7 +503,6 @@ describe("createUsageIndexReader", () => {
 
     const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = testLocations(directory);
     const pricing = emptyPricing();
 
     let openRates = () => {};
@@ -475,11 +531,11 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude", "opencode"],
       enabledRuntimes: ["claude", "opencode"],
+      enabledSources: testSources(directory, ["claude", "opencode"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations,
     });
     await ratesStarted;
     queue.setEnabledRuntimes([]);
@@ -513,11 +569,11 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude", "opencode"],
       enabledRuntimes: ["claude", "opencode"],
+      enabledSources: testSources(directory, ["claude", "opencode"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
       refresh: false,
       separateFolders: [],
-      locations: testLocations(directory),
     };
     const pricing = emptyPricing();
 
@@ -548,7 +604,6 @@ describe("createUsageIndexReader", () => {
 
     const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const locations = testLocations(directory);
     const pending: PendingReplyMap = new Map();
     const queue = createUsageIndexQueue({
       index: reader,
@@ -561,7 +616,7 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.opencode.executablePath = "/bin/opencode";
     const catalogGate = Promise.withResolvers<void>();
     const catalogStarted = Promise.withResolvers<void>();
-    const index = createQueueIndexPort(queue, locations, pending);
+    const index = createQueueIndexPort(queue, directory, pending);
     const service = createTestUsageReportService({
       directory,
       index,
@@ -598,6 +653,7 @@ describe("createUsageIndexReader", () => {
       directory,
       config,
       index: {
+        resolveSources: (profiles) => Effect.succeed(testSourcesForProfiles(directory, profiles)),
         beginReadScope: () => ({
           syncEnabledRuntimes: () => Effect.void,
           read: () =>
@@ -637,6 +693,7 @@ describe("createUsageIndexReader", () => {
     const reportedIndexes: number[] = [];
     const jobs: UsageParseJob[] = Array.from({ length: 12 }, (_, index) => ({
       runtime: "codex",
+      usageSourceId: "codex-default",
       format: "jsonl",
       get path() {
         openedPaths += 1;
@@ -689,7 +746,6 @@ describe("createUsageIndexReader", () => {
       },
     });
     const reader = createUsageIndexReader({ store, pool });
-    const locations = testLocations(directory);
     const pending: PendingReplyMap = new Map();
     const queue = createUsageIndexQueue({
       index: reader,
@@ -704,7 +760,7 @@ describe("createUsageIndexReader", () => {
     config.agentRuntimes.codex.executablePath = "/bin/codex";
     const service = createTestUsageReportService({
       directory,
-      index: createQueueIndexPort(queue, locations, pending),
+      index: createQueueIndexPort(queue, directory, pending),
       config,
     });
 
@@ -778,11 +834,11 @@ describe("createUsageIndexReader", () => {
         timeZone: "UTC",
         runtimes: ["claude"],
         enabledRuntimes: ["claude"],
+        enabledSources: testSources(directory, ["claude"]),
         range: { start: "2026-11-01", end: "2026-11-22" },
         workspaces: [],
         refresh: false,
         separateFolders: [],
-        locations: testLocations(directory),
       };
 
       const firstIdle = nextIdle();

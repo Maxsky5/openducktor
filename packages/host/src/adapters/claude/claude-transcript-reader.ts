@@ -4,12 +4,14 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { AgentRuntimeQueryError, type LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
+import { resolveClaudeConfigDirectory } from "../../domain/runtimes/runtime-directories";
 import { errorMessage, HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import {
   createDefaultGitRunner,
   type GitCommandRunner,
 } from "../../infrastructure/git/git-command-runner";
 import type { CreateClaudeAgentSdkServiceInput } from "./claude-agent-sdk-types";
+import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { verifyClaudeTranscriptScope } from "./claude-transcript-scope";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import {
@@ -41,6 +43,7 @@ export type ClaudeTranscriptReadOptions = {
   storage?: "memory" | "disk";
   reader?: ClaudeTranscriptReader;
   gitRunner?: GitCommandRunner;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "getSessionInfo">;
 };
 
 type RecordValue = ClaudeProtocolObject;
@@ -110,7 +113,7 @@ const findTranscripts = async (
 
 /** The Claude folder that a Claude process with this environment uses. */
 const claudeConfigDirectory = (environment: NodeJS.ProcessEnv) =>
-  resolve(environment.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC");
+  resolve(resolveClaudeConfigDirectory(environment, homedir(), join)).normalize("NFC");
 
 /** Lists the root transcripts in the project folders of the Claude folder that match. */
 const findRootTranscripts = async (
@@ -250,6 +253,7 @@ const readResolvedClaudeTranscript = (
           workingDirectory: input.workingDirectory,
           canonicalWorkingDirectory: expectedCwd,
           gitRunner: options.gitRunner,
+          sdkHelpers: options.sdkHelpers,
         });
         onScopeVerified?.(cwd);
       });
@@ -372,9 +376,12 @@ export const readClaudeTranscript = (
 export type ManagedClaudeTranscriptReader = ClaudeTranscriptReader & { dispose(): void };
 
 export const createClaudeRuntimeTranscriptReader = (
-  input: Pick<CreateClaudeAgentSdkServiceInput, "processEnv" | "historyStorage" | "toolDiscovery">,
-): ManagedClaudeTranscriptReader =>
-  createClaudeTranscriptReader({
+  input: Pick<
+    CreateClaudeAgentSdkServiceInput,
+    "processEnv" | "historyStorage" | "toolDiscovery" | "sdkHelpers"
+  >,
+): ManagedClaudeTranscriptReader => {
+  const readerOptions: Parameters<typeof createClaudeTranscriptReader>[0] = {
     processEnv: input.processEnv ?? process.env,
     storage: input.historyStorage ?? "memory",
     gitRunner: createDefaultGitRunner(() => input.processEnv ?? process.env, {
@@ -387,10 +394,15 @@ export const createClaudeRuntimeTranscriptReader = (
             ),
           ),
     }),
-  });
+  };
+  if (input.sdkHelpers) {
+    readerOptions.sdkHelpers = input.sdkHelpers;
+  }
+  return createClaudeTranscriptReader(readerOptions);
+};
 
 export const createClaudeTranscriptReader = (
-  options: Pick<ClaudeTranscriptReadOptions, "processEnv" | "storage" | "gitRunner">,
+  options: Pick<ClaudeTranscriptReadOptions, "processEnv" | "storage" | "gitRunner" | "sdkHelpers">,
 ): ManagedClaudeTranscriptReader => {
   const processEnv = { ...(options.processEnv ?? process.env) };
   const storage = options.storage ?? "memory";
@@ -398,6 +410,7 @@ export const createClaudeTranscriptReader = (
     processEnv,
     storage,
     ...(options.gitRunner && { gitRunner: options.gitRunner }),
+    ...(options.sdkHelpers && { sdkHelpers: options.sdkHelpers }),
   };
   let completed:
     | { key: string; result: ClaudeTranscriptReadResult; historicalWorkingDirectory: string }
@@ -428,6 +441,7 @@ export const createClaudeTranscriptReader = (
             workingDirectory: input.workingDirectory,
             canonicalWorkingDirectory: expectedCwd,
             gitRunner: options.gitRunner,
+            sdkHelpers: options.sdkHelpers,
           });
           return completed.result;
         }

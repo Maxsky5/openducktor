@@ -349,7 +349,10 @@ const createOpenCodeAssetBehavior = (
   };
 };
 
-export type OpenCodeAgentAssetFactory = (assets: OpenCodeAgentAssets) => RuntimeAgentAssetPort;
+export type OpenCodeAgentAssetFactory = (
+  assets: OpenCodeAgentAssets,
+  options?: { readonly readEnv?: (() => NodeJS.ProcessEnv) | undefined },
+) => RuntimeAgentAssetPort;
 
 export const createOpenCodeAgentAssetAdapter = (input: {
   assets: OpenCodeAgentAssets;

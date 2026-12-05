@@ -53,6 +53,16 @@ export const keepAcceptedFailure = (
       }
     : later;
 
+const toHandoffLiveRef = (
+  repoPath: string,
+  session: Pick<AgentSessionLiveRef, "runtimeKind" | "workingDirectory" | "externalSessionId">,
+): AgentSessionLiveRef => ({
+  repoPath,
+  runtimeKind: session.runtimeKind,
+  workingDirectory: session.workingDirectory,
+  externalSessionId: session.externalSessionId,
+});
+
 export const newHandoffResult = ({
   chat,
   destination,
@@ -62,7 +72,7 @@ export const newHandoffResult = ({
   AgentChatHandoffSendInput,
   "chat" | "destination" | "expectedActive" | "submissionId"
 >): HandoffSendResult => ({
-  ref: { ...expectedActive, repoPath: chat.repoPath },
+  ref: toHandoffLiveRef(chat.repoPath, expectedActive),
   kind: "handoff",
   submissionId,
   pending: true,
@@ -98,7 +108,7 @@ export const restoredHandoffResult = (
   const link = links.find(matches);
   if (!link) return null;
   return {
-    ref: { ...link.from, repoPath: input.chat.repoPath },
+    ref: toHandoffLiveRef(input.chat.repoPath, link.from),
     kind: "handoff",
     submissionId: input.submissionId,
     pending: false,

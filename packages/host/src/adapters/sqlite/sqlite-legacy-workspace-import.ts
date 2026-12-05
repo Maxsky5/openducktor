@@ -3,6 +3,7 @@ import {
   directMergeRecordSchema,
   gitTargetBranchSchema,
   pullRequestSchema,
+  resolveRuntimeProfileId,
   sourceIssueReferenceSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -214,6 +215,10 @@ export const importLegacyWorkspaceTaskData = ({
                 externalSessionId: record.externalSessionId,
                 role: record.role,
                 runtimeKind: record.runtimeKind,
+                runtimeProfileId: resolveRuntimeProfileId(
+                  record.runtimeKind,
+                  record.runtimeProfileId,
+                ),
                 workingDirectory: record.workingDirectory,
                 startedAt: startedAt.milliseconds,
                 lastActivityAt: record.lastActivityAt ?? null,

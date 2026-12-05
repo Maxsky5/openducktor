@@ -20,6 +20,7 @@ import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discov
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
 import type { OpenCodeRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import { createFakeOpenCodeV2 } from "../../test-support/opencode-v2-standalone";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createSystemCommandRunner } from "../system/system-command-runner";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
@@ -31,6 +32,7 @@ type OpenCodeRuntimeStarterTestInput = Omit<
   OpenCodeRuntimeStarterInput,
   | "liveSessionLifecycle"
   | "prepareLiveSessionAdapter"
+  | "runtimeProfileService"
   | "launchDirectory"
   | "toolDiscovery"
   | "onConnectionReady"
@@ -41,6 +43,7 @@ type OpenCodeRuntimeStarterTestInput = Omit<
       OpenCodeRuntimeStarterInput,
       | "liveSessionLifecycle"
       | "prepareLiveSessionAdapter"
+      | "runtimeProfileService"
       | "launchDirectory"
       | "toolDiscovery"
       | "onConnectionReady"
@@ -55,8 +58,18 @@ const startInput = (
   onRuntimeExit: (message: string) => void = () => undefined,
   onRuntimeCleanupFailed: (cause: string) => void = () => undefined,
   ownedCleanups: OwnedCleanup[] = [],
-) => ({
-  runtimeKind: "opencode" as const,
+): RuntimeStartInput => ({
+  runtimeKind: "opencode",
+  profile: {
+    id: "opencode",
+    runtimeKind: "opencode",
+    name: "OpenCode",
+    enabled: true,
+    executablePath: configuredExecutablePath,
+    loginFolder: null,
+    arguments: [],
+    environment: [],
+  },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
   configuredExecutablePath,
   ownCleanup: (cleanup: OwnedCleanup) => {
@@ -76,6 +89,7 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
     launchDirectory,
     liveSessionLifecycle,
     prepareLiveSessionAdapter,
+    runtimeProfileService,
     readEnv,
     systemCommands,
     toolDiscovery,
@@ -104,6 +118,8 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
     launchDirectory: launchDirectory ?? tmpdir(),
     toolDiscovery: effectiveToolDiscovery,
     liveSessionLifecycle: liveSessionLifecycle ?? defaultLifecycle,
+    runtimeProfileService:
+      runtimeProfileService ?? createTestRuntimeProfileService(readEnv ? { readEnv } : undefined),
     prepareLiveSessionAdapter:
       prepareLiveSessionAdapter ??
       ((runtime) =>
@@ -326,7 +342,11 @@ const createLiveAdapter = (runtime: RuntimeInstanceSummary): AgentSessionLiveAda
   describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
   resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
   binding: new AgentSessionLiveRegistration(
-    { runtimeId: runtime.runtimeId, runtimeKind: runtime.kind },
+    {
+      runtimeId: runtime.runtimeId,
+      runtimeKind: runtime.kind,
+      runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
+    },
     (mutation) => Effect.map(mutation, ({ value }) => value),
   ),
   listSnapshots: () => Effect.succeed([]),
@@ -378,6 +398,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       );
       expect(handle.runtime).toEqual({
         kind: "opencode",
+        runtimeProfileId: "opencode",
         runtimeId: "runtime-1",
         runtimeRoute: {
           type: "local_http",
@@ -505,7 +526,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") {
         expect(result.failure.message).toBe(
-          "OpenCode V2 live-session startup timed out. Check the selected executable and restart OpenCode from Diagnostics.",
+          "OpenCode live-session startup timed out. Check the selected executable and restart OpenCode from Diagnostics.",
         );
       }
     } finally {
@@ -1064,6 +1085,59 @@ describe("createOpenCodeRuntimeStarter", () => {
       "Saved OpenCode path is empty",
     );
   });
+
+  test("attaches the profile redactor to the OpenCode connection for both live sessions and probes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "odt-opencode-redact-starter-"));
+    try {
+      const opencodeBinary = await createFakeOpenCode(root, {});
+      let receivedAdapterConnection: OpenCodeRuntimeConnection | undefined;
+      let receivedReadyConnection: OpenCodeRuntimeConnection | undefined;
+      const secret = "opencode-live-secret-99";
+      const starter = createOpenCodeRuntimeStarter({
+        toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
+        onConnectionReady: (connection) => {
+          receivedReadyConnection = connection;
+        },
+        runtimeProfileService: {
+          resolveLaunchSettings: (profile) =>
+            Effect.succeed({
+              profile,
+              env: { ...process.env },
+              arguments: [],
+              loginFolder: null,
+              redact: (text: string) => text.replaceAll(secret, "[REDACTED]"),
+            }),
+        },
+        prepareLiveSessionAdapter: (runtime, _observer, connection) => {
+          receivedAdapterConnection = connection;
+          return Effect.succeed({
+            adapter: createLiveAdapter(runtime),
+            startForwarding: () => Effect.void,
+            discard: () => Effect.void,
+          });
+        },
+      });
+
+      const handle = await Effect.runPromise(starter.startRuntime(startInput(opencodeBinary)));
+      try {
+        expect(receivedAdapterConnection?.redact?.(`failed with ${secret}`)).toBe(
+          "failed with [REDACTED]",
+        );
+        expect(receivedReadyConnection?.redact?.(`probe failed with ${secret}`)).toBe(
+          "probe failed with [REDACTED]",
+        );
+        const password = receivedReadyConnection?.authentication.password ?? "";
+        expect(password.length).toBeGreaterThan(0);
+        expect(receivedReadyConnection?.redact?.(`auth ${password}`)).toBe(
+          "auth [credential removed]",
+        );
+      } finally {
+        await Effect.runPromise(handle.stop());
+      }
+    } finally {
+      await removeTestDirectory(root);
+    }
+  }, 10_000);
 
   // Windows starts a cmd shim and stops the resulting process tree.
   test.skipIf(process.platform !== "win32")(

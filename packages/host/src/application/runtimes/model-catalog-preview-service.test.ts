@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostOperationError } from "../../effect/host-errors";
+import { HostOperationError, HostResourceError } from "../../effect/host-errors";
 import { createModelCatalogPreviewService } from "./model-catalog-preview-service";
 
 const catalog = {
@@ -105,4 +105,40 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
     Effect.flip(mismatched({ repoPath: "/repo", runtimeKind: "opencode" })),
   );
   expect(identity.failure.code).toBe("invalid_runtime_response");
+});
+
+test("maps disabled and removed runtime profile errors to runtime_unavailable", async () => {
+  const service = createModelCatalogPreviewService({
+    gitPort: {
+      canonicalizePath: () => Effect.succeed("/repo"),
+      isGitRepository: () => Effect.succeed(true),
+    },
+    runtimeDefinitionsService: {
+      listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR],
+    },
+    readModels: () =>
+      Effect.fail(
+        new HostResourceError({
+          resource: "agent_runtime",
+          operation: "runtimeProfiles.resolveLaunchSettings",
+          message:
+            'Runtime profile "Work" (OpenCode) is disabled. Enable it in Settings > Agent runtimes or choose another runtime profile.',
+          details: {
+            runtimeKind: "opencode",
+            runtimeProfileId: "opencode-work",
+            state: "disabled",
+            nextAction: "Enable it in Settings > Agent runtimes or choose another runtime profile.",
+          },
+        }),
+      ),
+  });
+
+  const failure = await Effect.runPromise(
+    Effect.flip(
+      service({ repoPath: "/repo", runtimeKind: "opencode", runtimeProfileId: "opencode-work" }),
+    ),
+  );
+  expect(failure.failure.code).toBe("runtime_unavailable");
+  expect(failure.message).toContain('"Work"');
+  expect(failure.message).toContain("disabled");
 });

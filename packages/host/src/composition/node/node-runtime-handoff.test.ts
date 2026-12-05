@@ -33,6 +33,7 @@ test("a staged chat handoff owner keeps the built-in role of its chat", () => {
   expect(owners).toEqual([
     {
       runtimeKind: "claude",
+      runtimeProfileId: "claude",
       externalSessionId: "staged-designer",
       kind: "workspace",
       sessionId: "designer",
@@ -41,6 +42,7 @@ test("a staged chat handoff owner keeps the built-in role of its chat", () => {
     },
     {
       runtimeKind: "claude",
+      runtimeProfileId: "claude",
       externalSessionId: "staged-custom",
       kind: "workspace",
       sessionId: "custom",

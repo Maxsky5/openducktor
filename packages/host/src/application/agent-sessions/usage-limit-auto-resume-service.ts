@@ -1,11 +1,13 @@
-import type {
-  AgentSessionAuthorizedRoot,
-  AgentSessionControlSummary,
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveRef,
-  AgentSessionResumeIntent,
-  AgentSessionUsageLimitAutoResumeCancelInput,
-  WorkflowFailure,
+import {
+  resolveRuntimeProfileId,
+  type AgentSessionAuthorizedRoot,
+  type AgentSessionControlSummary,
+  type AgentSessionLiveEnvelope,
+  type AgentSessionLiveRef,
+  type AgentSessionResumeIntent,
+  type AgentSessionUsageLimitAutoResumeCancelInput,
+  type RuntimeProfileId,
+  type WorkflowFailure,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, type UsageLimitRecovery } from "@openducktor/core";
 import { Cause, Clock, Deferred, Effect, Exit, type Fiber, FiberSet, Scope } from "effect";
@@ -42,7 +44,9 @@ const MAX_WAIT_MS = 60_000;
 const REBUILD_CONCURRENCY = 4;
 
 type RegisteredAdapter = {
-  readonly binding: Pick<AgentSessionLiveAdapterPort["binding"], "runtimeKind">;
+  readonly binding: Pick<AgentSessionLiveAdapterPort["binding"], "runtimeKind"> & {
+    readonly runtimeProfileId?: RuntimeProfileId | undefined;
+  };
   readonly queries: Pick<AgentRuntimeQueryAdapterPort, "readLatestUsageLimitStop">;
 };
 
@@ -56,7 +60,7 @@ export type UsageLimitAutoResumeServiceDependencies = {
   listRepoPaths: () => Effect.Effect<readonly string[], HostError>;
   /** Asks the runtime of the session, just before the resume, if the account works again. */
   readUsageLimitRecovery: (
-    ref: AgentSessionLiveRef,
+    ref: AgentSessionLiveRef & { runtimeProfileId?: RuntimeProfileId | undefined },
   ) => Effect.Effect<UsageLimitRecovery, HostError | RuntimeQueryError>;
   settingsConfig: Pick<SettingsConfigPort, "readConfig">;
   /** Host failures. The shells stop the host on them. */
@@ -170,7 +174,10 @@ export const createUsageLimitAutoResumeService = (
         stops.startResume(stop, { kind: "active_turn" });
         return;
       }
-      const recovery = yield* deps.readUsageLimitRecovery(stop.ref);
+      const recovery = yield* deps.readUsageLimitRecovery({
+        ...stop.ref,
+        runtimeProfileId: root.runtimeProfileId,
+      });
       const started = stops.startResume(stop, {
         kind: "ready",
         now: yield* Clock.currentTimeMillis,
@@ -231,8 +238,18 @@ export const createUsageLimitAutoResumeService = (
       const roots = yield* Effect.forEach(yield* deps.listRepoPaths(), deps.readRoots, {
         concurrency: REBUILD_CONCURRENCY,
       });
+      const adapterProfileId = resolveRuntimeProfileId(
+        adapter.binding.runtimeKind,
+        adapter.binding.runtimeProfileId,
+      );
       yield* Effect.forEach(
-        roots.flat().filter((root) => root.runtimeKind === adapter.binding.runtimeKind),
+        roots
+          .flat()
+          .filter(
+            (root) =>
+              root.runtimeKind === adapter.binding.runtimeKind &&
+              resolveRuntimeProfileId(root.runtimeKind, root.runtimeProfileId) === adapterProfileId,
+          ),
         (root) => restore(adapter, root),
         { concurrency: REBUILD_CONCURRENCY, discard: true },
       );

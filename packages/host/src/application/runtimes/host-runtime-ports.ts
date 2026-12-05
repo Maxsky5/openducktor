@@ -11,41 +11,41 @@ import type { AgentSessionLiveStateService } from "../agent-sessions/agent-sessi
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import { mapRuntimeShutdown, mapRuntimeUnavailable } from "./runtime-orchestration-errors";
+import type { RuntimeProfileService } from "./runtime-profile-service";
 
 /** Admits host controls through the runtime admission gate, with host errors. */
 export const createRuntimeAdmissionPort = (gate: RuntimeAdmissionGate): RuntimeAdmissionPort => ({
-  admit: (runtimeKind, effect) => mapRuntimeUnavailable(gate.admit(runtimeKind, effect)),
+  admit: (runtimeProfileId, effect) => mapRuntimeUnavailable(gate.admit(runtimeProfileId, effect)),
 });
 
 /** Gives host services the shared runtimes of the orchestrator, with host errors. */
 export const createRuntimeRegistryPort = (
   orchestrator: RuntimeOrchestrator<HostError>,
 ): RuntimeRegistryPort => ({
-  status: (kind) => orchestrator.status(kind),
+  status: (profileId) => orchestrator.status(profileId),
   statuses: () => orchestrator.statuses(),
-  requireReady: (kind) => mapRuntimeUnavailable(orchestrator.requireReady(kind)),
+  profileEntries: () => orchestrator.profileEntries(),
+  requireReady: (profileId) => mapRuntimeUnavailable(orchestrator.requireReady(profileId)),
   stopAllRuntimes: () => mapRuntimeShutdown(orchestrator.stopAll()),
   stopSession: (input) => mapRuntimeUnavailable(orchestrator.stopSession(input)),
   probeSessionStatus: (input) => mapRuntimeUnavailable(orchestrator.probeSession(input)),
 });
 
-/** Reads the saved runtime settings and workspace catalog. */
+/** Reads the saved runtime profiles and workspace catalog. */
 export const createRuntimeSettingsSource = (
-  settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig" | "readWorkspaceCatalogSnapshot">,
-): RuntimeSettingsSource<HostError> => {
-  return {
-    readRuntimeSettings: () =>
-      settingsConfig.readGlobalConfig().pipe(Effect.map((config) => config.agentRuntimes)),
-    listWorkspaces: () =>
-      settingsConfig
-        .readWorkspaceCatalogSnapshot()
-        .pipe(Effect.map((snapshot) => snapshot.workspaces)),
-  };
-};
+  settingsConfig: Pick<SettingsConfigPort, "readWorkspaceCatalogSnapshot">,
+  runtimeProfileService: Pick<RuntimeProfileService, "listActiveProfiles">,
+): RuntimeSettingsSource<HostError> => ({
+  readRuntimeProfiles: () => runtimeProfileService.listActiveProfiles(),
+  listWorkspaces: () =>
+    settingsConfig
+      .readWorkspaceCatalogSnapshot()
+      .pipe(Effect.map((snapshot) => snapshot.workspaces)),
+});
 
-/** Lists the live sessions that a lifecycle action of a runtime kind stops or detaches. */
+/** Lists the live sessions that a lifecycle action of a runtime profile stops or detaches. */
 export const createLiveSessionInventory = (
   liveSessions: Pick<AgentSessionLiveStateService, "listRuntimeSessions">,
 ): LiveSessionInventory<HostError> => ({
-  listAffectedSessions: (runtimeKind) => liveSessions.listRuntimeSessions(runtimeKind),
+  listAffectedSessions: (runtimeProfileId) => liveSessions.listRuntimeSessions(runtimeProfileId),
 });

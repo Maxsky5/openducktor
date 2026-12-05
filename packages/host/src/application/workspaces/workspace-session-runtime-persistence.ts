@@ -402,6 +402,8 @@ export const createWorkspaceSessionRuntimePersistence = ({
             Effect.gen(function* () {
               if (known && summary.model) {
                 const selectedModel = { ...summary.model, runtimeKind: summary.runtimeKind };
+                const profileId = selectedModel.runtimeProfileId ?? known.session.runtimeProfileId;
+                if (profileId !== undefined) selectedModel.runtimeProfileId = profileId;
                 if (!isSameSelection(known.session.selectedModel, selectedModel)) {
                   const saved = yield* storeEffect(
                     store.setSelectedModel({ ...known.ref, selectedModel }),
@@ -444,6 +446,13 @@ export const createWorkspaceSessionRuntimePersistence = ({
             }),
           );
         const model = input.model;
+        const selectedModel: NonNullable<WorkspaceSession["selectedModel"]> = {
+          ...model,
+          runtimeKind: input.runtimeKind,
+          profileId: model.profileId ?? known.session.selectedModel?.profileId,
+        };
+        const profileId = known.session.runtimeProfileId;
+        if (profileId !== undefined) selectedModel.runtimeProfileId = profileId;
         return {
           // A runtime that attaches a cold session needs the current role prompt.
           input: {
@@ -452,16 +461,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
           },
           previousModel: known.session.selectedModel,
           save: Effect.suspend(() =>
-            storeEffect(
-              store.setSelectedModel({
-                ...known.ref,
-                selectedModel: {
-                  ...model,
-                  runtimeKind: input.runtimeKind,
-                  profileId: model.profileId ?? known.session.selectedModel?.profileId,
-                },
-              }),
-            ),
+            storeEffect(store.setSelectedModel({ ...known.ref, selectedModel })),
           ).pipe(Effect.map((saved) => publishUpdated(known.ref.workspaceId, saved))),
         };
       }),

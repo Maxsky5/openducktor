@@ -4,6 +4,7 @@ import {
   type AgentModelCatalog,
   type AgentModelDescriptor,
 } from "@openducktor/contracts";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
 const ANTIGRAVITY_PROVIDER_NAME = "Antigravity";
@@ -105,10 +106,12 @@ export const readAntigravityModelCatalog = ({
   executablePath,
   env,
   cwd,
+  redact = (text) => text,
 }: {
   executablePath: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
+  redact?: (text: string) => string;
 }): Promise<AgentModelCatalog> =>
   new Promise((resolve, reject) => {
     execFile(
@@ -117,14 +120,18 @@ export const readAntigravityModelCatalog = ({
       { cwd, env, timeout: MODELS_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) {
-          const detail = stderr.trim() || error.message;
-          reject(new Error(`Antigravity could not list models: ${detail}`, { cause: error }));
+          const detail = redact(stderr.trim() || error.message);
+          reject(
+            new Error(`Antigravity could not list models: ${detail}`, {
+              cause: redactError(error, redact),
+            }),
+          );
           return;
         }
         try {
           resolve(toAntigravityModelCatalog(stdout));
         } catch (cause) {
-          reject(cause);
+          reject(redactError(cause, redact));
         }
       },
     );

@@ -3,16 +3,10 @@ import type {
   HostRuntimeLifecycleState,
   HostRuntimeStatus,
   RuntimeKind,
+  RuntimeProfileId,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
-
-/** The saved choice for one runtime kind. */
-export type RuntimeSetting = {
-  readonly enabled: boolean;
-  readonly executablePath: string;
-};
-
-export type RuntimeSettings = { readonly [Kind in RuntimeKind]: RuntimeSetting };
 
 /** A configured workspace. Lifecycle reviews group affected sessions by workspace. */
 export type RuntimeWorkspace = {
@@ -21,22 +15,27 @@ export type RuntimeWorkspace = {
   readonly repoPath: string;
 };
 
-/** Reads the saved runtime settings and the configured workspaces. */
+/** Reads the saved runtime profiles and the configured workspaces. */
 export type RuntimeSettingsSource<E> = {
-  readRuntimeSettings(): Effect.Effect<RuntimeSettings, E>;
+  readRuntimeProfiles(): Effect.Effect<ReadonlyArray<RuntimeProfileSettings>, E>;
   listWorkspaces(): Effect.Effect<ReadonlyArray<RuntimeWorkspace>, E>;
 };
 
-/** Lists the live sessions that a lifecycle action of a kind stops or detaches. */
+/** Lists the live sessions that a lifecycle action of a profile stops or detaches. */
 export type LiveSessionInventory<E> = {
   listAffectedSessions(
-    runtimeKind: RuntimeKind,
+    runtimeProfileId: RuntimeProfileId,
   ): Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, E>;
 };
 
 export type RuntimeStatusChange = {
-  readonly status: HostRuntimeStatus;
-  /** Undefined for the first status of the kind. */
+  readonly runtimeProfileId: RuntimeProfileId;
+  readonly runtimeKind: RuntimeKind;
+  readonly profileName: string;
+  readonly removed: boolean;
+  readonly revision: number;
+  readonly status: HostRuntimeStatus | null;
+  /** Undefined for the first status of the profile. */
   readonly previousState: HostRuntimeLifecycleState | undefined;
 };
 

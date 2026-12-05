@@ -9,6 +9,7 @@ import type { RuntimeStartInput, RuntimeStarterPort } from "../../ports/runtime-
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
 import {
@@ -18,7 +19,11 @@ import {
 
 type Defaults = Pick<
   CreateCodexRuntimeStarterInput,
-  "toolDiscovery" | "liveSessionLifecycle" | "prepareLiveSessionAdapter" | "launchDirectory"
+  | "toolDiscovery"
+  | "liveSessionLifecycle"
+  | "prepareLiveSessionAdapter"
+  | "runtimeProfileService"
+  | "launchDirectory"
 >;
 type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults> &
   Partial<Defaults> & { systemCommands?: SystemCommandPort };
@@ -28,6 +33,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
   const {
     liveSessionLifecycle,
     prepareLiveSessionAdapter,
+    runtimeProfileService,
     readEnv,
     systemCommands,
     toolDiscovery,
@@ -52,6 +58,8 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
     launchDirectory: tmpdir(),
     toolDiscovery: tools,
     liveSessionLifecycle: liveSessionLifecycle ?? lifecycle,
+    runtimeProfileService:
+      runtimeProfileService ?? createTestRuntimeProfileService(readEnv ? { readEnv } : undefined),
     prepareLiveSessionAdapter:
       prepareLiveSessionAdapter ??
       ((runtime) =>
@@ -60,6 +68,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
             {
               runtimeId: runtime.runtimeId,
               runtimeKind: runtime.kind,
+              runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
             },
             {},
           ),
@@ -83,6 +92,16 @@ export const codexStartInput = (
   ownedCleanups: Parameters<RuntimeStartInput["ownCleanup"]>[0][] = [],
 ): RuntimeStartInput => ({
   runtimeKind: "codex",
+  profile: {
+    id: "codex",
+    runtimeKind: "codex",
+    name: "Codex",
+    enabled: true,
+    executablePath: configuredExecutablePath,
+    loginFolder: null,
+    arguments: [],
+    environment: [],
+  },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.codex,
   configuredExecutablePath,
   ownCleanup: (cleanup) => {

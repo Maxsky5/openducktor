@@ -122,6 +122,7 @@ export const readLiveSessionRoots = (
           .select({
             workspaceId: workspaceSessions.workspaceId,
             runtimeKind: workspaceSessions.runtimeKind,
+            runtimeProfileId: workspaceSessions.runtimeProfileId,
             // The filter below drops chats without a native conversation.
             externalSessionId: sql<string>`${workspaceSessions.externalSessionId}`,
             workingDirectory: workspaceSessions.workingDirectory,
@@ -146,6 +147,7 @@ export const readLiveSessionRoots = (
             taskId: taskSessions.taskId,
             role: taskSessions.role,
             runtimeKind: taskSessions.runtimeKind,
+            runtimeProfileId: taskSessions.runtimeProfileId,
             externalSessionId: taskSessions.externalSessionId,
             workingDirectory: taskSessions.workingDirectory,
           })
@@ -170,18 +172,21 @@ export const readLiveSessionRoots = (
     );
     const roots: LiveSessionRoot[] = [];
     for (const chat of chats) {
-      const { workspaceId, runtimeKind, externalSessionId, workingDirectory } = chat;
+      const { workspaceId, runtimeKind, runtimeProfileId, externalSessionId, workingDirectory } =
+        chat;
       roots.push({
         sessionScope: repositoryScopeForSession(workspaceId, chat.roleSnapshotId),
         runtimeKind: yield* parseSavedRuntimeKind(runtimeKind),
+        runtimeProfileId,
         externalSessionId,
         workingDirectory,
       });
     }
-    for (const { workspaceId, taskId, role, runtimeKind, ...root } of taskRoots)
+    for (const { workspaceId, taskId, role, runtimeKind, runtimeProfileId, ...root } of taskRoots)
       roots.push({
         sessionScope: { kind: "workflow", workspaceId, taskId, role },
         runtimeKind: yield* parseSavedRuntimeKind(runtimeKind),
+        runtimeProfileId,
         ...root,
       });
     return roots;

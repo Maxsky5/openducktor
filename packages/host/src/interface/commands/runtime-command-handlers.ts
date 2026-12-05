@@ -42,16 +42,20 @@ export const createRuntimeCommandHandlers = (
       hostRuntimeService
         .snapshot()
         .pipe(Effect.map((snapshot) => ({ ...snapshot, mcpBridge: mcpBridgeStatus() }))),
-    runtime_require: (args) =>
-      hostRuntimeService.requireRuntime(
-        parseCommandInput(runtimeKindInputSchema, args, "runtime_require").runtimeKind,
-      ),
-    runtime_restart_impact: (args) =>
-      hostRuntimeService.restartImpact(
-        parseCommandInput(runtimeKindInputSchema, args, "runtime_restart_impact").runtimeKind,
-      ),
+    runtime_require: (args) => {
+      const input = parseCommandInput(runtimeKindInputSchema, args, "runtime_require");
+      return hostRuntimeService.requireRuntime(input.runtimeKind, input.runtimeProfileId);
+    },
+    runtime_restart_impact: (args) => {
+      const input = parseCommandInput(runtimeKindInputSchema, args, "runtime_restart_impact");
+      return hostRuntimeService.restartImpact(input.runtimeKind, input.runtimeProfileId);
+    },
     runtime_restart: (args) => {
       const input = parseCommandInput(runtimeRestartInputSchema, args, "runtime_restart");
-      return hostRuntimeService.restart(input.runtimeKind, input.confirmation);
+      return hostRuntimeService.restart(
+        input.runtimeKind,
+        input.confirmation,
+        input.runtimeProfileId,
+      );
     },
   }) satisfies HostCommandHandlerDefinitions;

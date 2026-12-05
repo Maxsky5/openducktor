@@ -1,4 +1,5 @@
 import {
+  defaultRuntimeProfileId,
   type AgentSessionControlSendInput,
   type AgentSessionUserMessagePart,
   type StartupStep,
@@ -154,17 +155,25 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         const roleSnapshot: WorkspaceSessionRoleSnapshot | null = role
           ? { id: role.id, name: role.name, systemPrompt: role.systemPrompt }
           : null;
+        const runtimeProfileId =
+          request.runtimeProfileId ??
+          request.selectedModel?.runtimeProfileId ??
+          defaultRuntimeProfileId(request.runtimeKind);
         const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
-          deps.runtime.requireReady(request.runtimeKind),
+          deps.runtime.requireReady(runtimeProfileId),
         );
         yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
         const goal = yield* firstGoalOf(parts);
         if (goal) {
           // Check the runtime before the launch creates a worktree or saves a session.
-          const { version } = yield* deps.runtime.status(request.runtimeKind);
-          const problem = goalCommandBlockedReason(goal, runtime.descriptor, version);
+          const status = yield* deps.runtime.status(runtimeProfileId);
+          const problem = goalCommandBlockedReason(
+            goal,
+            runtime.descriptor,
+            status?.version ?? null,
+          );
           if (problem) return yield* invalid(problem);
         }
         yield* attempt.checkCanceled();
@@ -227,10 +236,13 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             const session: WorkspaceSession = {
               id: sessionId,
               runtimeKind: request.runtimeKind,
+              runtimeProfileId,
               externalSessionId: null,
               executionTarget,
               roleSnapshot,
-              selectedModel: request.selectedModel,
+              selectedModel: request.selectedModel
+                ? { ...request.selectedModel, runtimeProfileId }
+                : null,
               generatedTitle,
               manualTitle: null,
               targetBranch: request.targetBranch,

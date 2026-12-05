@@ -34,6 +34,7 @@ import { workspaces } from "./sqlite-host-settings-schema";
 const makeSession = (id = "one", updatedAt = 1): WorkspaceSession => ({
   id,
   runtimeKind: "codex",
+  runtimeProfileId: "codex",
   externalSessionId: `runtime-${id}`,
   executionTarget: {
     kind: "local_worktree",
@@ -42,7 +43,13 @@ const makeSession = (id = "one", updatedAt = 1): WorkspaceSession => ({
     worktreeState: "present",
   },
   roleSnapshot: { id: "reviewer", name: "Reviewer", systemPrompt: "Review this code." },
-  selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "model", variant: "high" },
+  selectedModel: {
+    runtimeKind: "codex",
+    runtimeProfileId: "codex",
+    providerId: "openai",
+    modelId: "model",
+    variant: "high",
+  },
   generatedTitle: null,
   manualTitle: null,
   targetBranch: null,
@@ -73,10 +80,16 @@ describe("SQLite Workspace Session store", () => {
     const handoffs = createSqliteRuntimeHandoffStore(harness.contextProvider);
     const from = {
       runtimeKind: "codex" as const,
+      runtimeProfileId: "codex",
       externalSessionId: "runtime-one",
       workingDirectory: session.executionTarget.workingDirectory,
     };
-    const to = { ...from, runtimeKind: "claude" as const, externalSessionId: "claude-target" };
+    const to = {
+      ...from,
+      runtimeKind: "claude" as const,
+      runtimeProfileId: "claude",
+      externalSessionId: "claude-target",
+    };
     const userMessage = (messageId: string, text: string): AgentSessionHistoryMessage => ({
       role: "user",
       state: "read",
@@ -161,6 +174,7 @@ describe("SQLite Workspace Session store", () => {
         kind: "workspace",
         sessionId: session.id,
         runtimeKind: from.runtimeKind,
+        runtimeProfileId: from.runtimeKind,
         externalSessionId: from.externalSessionId,
         archived: false,
         roleSnapshotId: "reviewer",
@@ -232,6 +246,7 @@ describe("SQLite Workspace Session store", () => {
       const archived = Array.from({ length: 101 }, (_, index): WorkspaceSession => ({
         ...makeSession(`archived-${index}`, index + 2),
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         selectedModel: null,
         archivedAt: index + 1,
       }));
@@ -805,6 +820,7 @@ describe("SQLite Workspace Session store", () => {
     await Effect.runPromise(repository.create({ ...scope(), session: original }));
     const selectedModel = {
       runtimeKind: "codex" as const,
+      runtimeProfileId: "codex",
       providerId: "openai",
       modelId: "chosen",
     };

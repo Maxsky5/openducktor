@@ -54,18 +54,23 @@ type ErrorNotice = SystemMessage & {
   notice: Extract<NonNullable<SystemMessage["notice"]>, { reason: "session_error" }>;
 };
 
+export const redactHistoryErrorText = (text: string, redact?: (value: string) => string): string =>
+  redact ? redact(text) : text;
+
 export const toAssistantErrorNotice = (
   entry: ClaudeHistoryMessage,
   timestamp: string,
+  redact?: (value: string) => string,
 ): ErrorNotice | null => {
   const error = readStringProp(entry, "error");
   if (entry.type !== "assistant" || !error) return null;
   const assistant = parseClaudeHistoryAssistantEntry(entry).message;
+  const rawText = historyMessageText(assistant) || `Claude API error: ${error}`;
   const message: ErrorNotice = {
     messageId: readStringProp(assistant, "id") ?? entry.uuid,
     role: "system",
     timestamp,
-    text: historyMessageText(assistant) || `Claude API error: ${error}`,
+    text: redactHistoryErrorText(rawText, redact),
     notice: { tone: "error", reason: "session_error", title: "Error" },
     parts: [],
   };

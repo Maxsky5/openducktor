@@ -1,15 +1,57 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentRuntimes,
+  isRuntimeProfileConfiguredAndEnabled,
   knownRuntimeKindValues,
   type RuntimeKind,
+  type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { usagePeriods } from "../../domain/usage/usage-calendar";
 import { HostOperationError } from "../../effect/host-errors";
-import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
+import type {
+  UsageIndexPort,
+  UsageReadInput,
+  UsageSourceLocation,
+} from "../../ports/usage-index-port";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createUsageReportService } from "./usage-report-service";
+
+const stubUsageSources = (profiles: readonly RuntimeProfileSettings[]): UsageSourceLocation[] =>
+  profiles.filter(isRuntimeProfileConfiguredAndEnabled).map((profile): UsageSourceLocation => {
+    switch (profile.runtimeKind) {
+      case "claude":
+        return {
+          id: profile.id,
+          runtimeKind: "claude",
+          runtimeProfileNames: [profile.name],
+          projectsDirectory: `/history/${profile.id}/projects`,
+        };
+      case "codex":
+        return {
+          id: profile.id,
+          runtimeKind: "codex",
+          runtimeProfileNames: [profile.name],
+          sessionDirectories: [`/history/${profile.id}/sessions`],
+        };
+      case "opencode":
+        return {
+          id: profile.id,
+          runtimeKind: "opencode",
+          runtimeProfileNames: [profile.name],
+          directory: `/history/${profile.id}`,
+          databaseFile: null,
+        };
+      case "antigravity":
+        return {
+          id: profile.id,
+          runtimeKind: "antigravity",
+          runtimeProfileNames: [profile.name],
+          conversationsDirectory: `/history/${profile.id}/conversations`,
+        };
+    }
+  });
 
 type WorkspaceFixture = {
   workspaceId: string;
@@ -74,6 +116,7 @@ const createHarness = (
         });
       },
     }),
+    resolveSources: (profiles) => Effect.succeed(stubUsageSources(profiles)),
     setEnabledRuntimes: (runtimes) =>
       Effect.sync(() => {
         enabledUpdates.push([...runtimes]);
@@ -82,12 +125,10 @@ const createHarness = (
   };
   const service = createUsageReportService({
     index,
+    runtimeProfileService: createTestRuntimeProfileService({
+      readAgentRuntimes: () => agentRuntimes,
+    }),
     settingsConfig: {
-      readGlobalConfig: () =>
-        Effect.succeed({
-          ...createDefaultGlobalConfig(),
-          agentRuntimes,
-        }),
       readWorkspaceCatalogSnapshot: () => {
         workspaceCatalogReads += 1;
         return Effect.succeed({
@@ -258,20 +299,20 @@ describe("createUsageReportService", () => {
             }),
           read: () => Effect.die("read should not run when workspace catalog fails"),
         }),
+        resolveSources: (profiles) => Effect.succeed(stubUsageSources(profiles)),
         setEnabledRuntimes: () => Effect.void,
         shutdown: () => Effect.void,
       },
-      settingsConfig: {
-        readGlobalConfig: () =>
-          Effect.succeed({
-            ...createDefaultGlobalConfig(),
-            agentRuntimes: configuredRuntimes({
-              opencode: { enabled: false, executablePath: "" },
-              codex: { enabled: false, executablePath: "" },
-              claude: { enabled: true, executablePath: "/bin/claude" },
-              antigravity: { enabled: false, executablePath: "" },
-            }),
+      runtimeProfileService: createTestRuntimeProfileService({
+        readAgentRuntimes: () =>
+          configuredRuntimes({
+            opencode: { enabled: false, executablePath: "" },
+            codex: { enabled: false, executablePath: "" },
+            claude: { enabled: true, executablePath: "/bin/claude" },
+            antigravity: { enabled: false, executablePath: "" },
           }),
+      }),
+      settingsConfig: {
         readWorkspaceCatalogSnapshot: () =>
           Effect.fail(
             new HostOperationError({

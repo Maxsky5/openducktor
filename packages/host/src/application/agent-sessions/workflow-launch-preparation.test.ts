@@ -242,7 +242,7 @@ test("automatic fresh launch fills an unset default variant from the runtime cat
   );
   expect(result).toMatchObject({ status: "completed", model: modelFor("codex") });
   expect(h.catalogLoads()).toBe(1);
-  expect(h.records[0]?.selectedModel).toEqual(modelFor("codex"));
+  expect(h.records[0]?.selectedModel).toEqual({ ...modelFor("codex"), runtimeProfileId: "codex" });
   expect(h.sends[0]).not.toHaveProperty("model");
 });
 
@@ -913,4 +913,81 @@ test("a feedback launch runs when its step is available in the state that its ev
   expect(rejected.h.appliedEvents).toEqual([]);
   expect(rejected.h.getTask().status).toBe("reviewing");
   expect(rejected.h.starts).toHaveLength(0);
+});
+
+test("automatic fresh launch loads the catalog and admits the runtime for the saved named profile", async () => {
+  const h = await createLaunchHarness("codex", { runtimeProfileId: "codex-work" });
+  h.setModelDefault({ ...modelFor("codex"), runtimeProfileId: "codex-work" });
+  const result = await Effect.runPromise(
+    h.launchAutomatic({
+      ...requestFor("codex"),
+      policy: { kind: "automatic", actionId: "startBuilder" },
+    }),
+  );
+
+  expect(result).toMatchObject({
+    status: "completed",
+    model: { ...modelFor("codex"), runtimeProfileId: "codex-work" },
+  });
+  expect(h.catalogLoadProfileIds).toEqual(["codex-work"]);
+  expect(h.readyProfileIds).toEqual(["codex-work", "codex-work"]);
+});
+
+test("kind-only fork inherits the saved source session profile while conflicting explicit profiles fail", async () => {
+  const h = await createLaunchHarness("codex", { runtimeProfileId: "codex-work" });
+  h.enablePullRequests();
+  h.setTaskStatus("human_review");
+  const source = h.addTaskSession("work-session-1", {
+    role: "build",
+    runtimeProfileId: "codex-work",
+    selectedModel: { ...modelFor("codex"), runtimeProfileId: "codex-work" },
+    live: true,
+  });
+
+  const inherited = await Effect.runPromise(
+    h.service.launch({
+      ...requestFor("codex"),
+      policy: {
+        kind: "manual",
+        actionId: "pull_request",
+        role: "build",
+        decision: {
+          startMode: "fork",
+          sourceSession: source,
+          selectedModel: modelFor("codex"),
+        },
+      },
+    }),
+  );
+  expect(inherited).toMatchObject({
+    status: "completed",
+    startMode: "fork",
+    model: { ...modelFor("codex"), runtimeProfileId: "codex-work" },
+  });
+  expect(h.forks).toEqual(["work-session-1"]);
+  expect(h.readyProfileIds).toEqual(["codex-work"]);
+
+  const conflicting = await Effect.runPromise(
+    h.service.launch({
+      ...requestFor("codex"),
+      policy: {
+        kind: "manual",
+        actionId: "pull_request",
+        role: "build",
+        decision: {
+          startMode: "fork",
+          sourceSession: source,
+          selectedModel: { ...modelFor("codex"), runtimeProfileId: "codex" },
+        },
+      },
+    }),
+  );
+  expect(conflicting).toMatchObject({
+    status: "failed",
+    failure: {
+      message:
+        "Fork model must use the source runtime profile. Select a model from that runtime profile.",
+    },
+  });
+  expect(h.forks).toEqual(["work-session-1"]);
 });

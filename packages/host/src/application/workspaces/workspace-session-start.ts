@@ -1,10 +1,11 @@
-import type {
-  AgentSessionControlStartInput,
-  AgentSessionControlSummary,
-  AgentSessionLiveRef,
-  WorkspaceSession,
-  WorkspaceSessionRefInput,
-  WorkspaceSessionStartResult,
+import {
+  defaultRuntimeProfileId,
+  type AgentSessionControlStartInput,
+  type AgentSessionControlSummary,
+  type AgentSessionLiveRef,
+  type WorkspaceSession,
+  type WorkspaceSessionRefInput,
+  type WorkspaceSessionStartResult,
 } from "@openducktor/contracts";
 import type { AgentWorkStartGuard, AgentWorkStartOptions } from "@openducktor/core";
 import { Cause, Effect, Exit } from "effect";
@@ -77,6 +78,10 @@ const runStartAndBind = (
       if (session.externalSessionId !== null) {
         return { session, runtimeSession: null } satisfies WorkspaceSessionStartResult;
       }
+      const runtimeProfileId =
+        session.runtimeProfileId ??
+        session.selectedModel?.runtimeProfileId ??
+        defaultRuntimeProfileId(session.runtimeKind);
       if (preflight) {
         const checkoutMeta = existingCheckoutStepMeta(
           session.executionTarget.workingDirectory,
@@ -101,7 +106,7 @@ const runStartAndBind = (
         );
         yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
-          runtime.requireReady(session.runtimeKind),
+          runtime.requireReady(runtimeProfileId),
         );
       }
       return yield* Effect.uninterruptible(
@@ -109,6 +114,7 @@ const runStartAndBind = (
           const startInput: AgentSessionControlStartInput & AgentWorkStartOptions = {
             repoPath: ref.repoPath,
             runtimeKind: session.runtimeKind,
+            runtimeProfileId,
             workingDirectory: session.executionTarget.workingDirectory,
             sessionScope: repositoryScopeForSession(
               ref.workspaceId,

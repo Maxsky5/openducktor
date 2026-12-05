@@ -1,4 +1,3 @@
-import { renameSession } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentSessionControlUpdateTitleInput } from "@openducktor/contracts";
 import {
   type RuntimeSessionScope,
@@ -12,10 +11,14 @@ import { requireClaudeOpenDucktorMcpForScope } from "./claude-agent-sdk-session-
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
 import type { ClaudeSession, ClaudeSessionStore } from "./claude-agent-sdk-types";
 import { fromPromise } from "./claude-agent-sdk-utils";
+import { defaultDirectClaudeSdkHelpers, type ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
 export const updateClaudeSessionTitle = (
   input: AgentSessionControlUpdateTitleInput,
-  dependencies: { sessionStore: ClaudeSessionStore },
+  dependencies: {
+    sessionStore: ClaudeSessionStore;
+    sdkHelpers?: Pick<ClaudeSdkHelpers, "renameSession"> | undefined;
+  },
 ) =>
   fromPromise("claudeRuntime.updateSessionTitle", async () => {
     const session = dependencies.sessionStore.get(input.externalSessionId);
@@ -23,7 +26,11 @@ export const updateClaudeSessionTitle = (
       return { status: "not_attached" } as const;
     }
     assertClaudeSessionRef(session, input, "update session title");
-    await renameClaudeSessionIfNeeded({ session, title: input.title });
+    await renameClaudeSessionIfNeeded({
+      session,
+      title: input.title,
+      sdkHelpers: dependencies.sdkHelpers,
+    });
     session.summary = withSummaryTitle(session.summary, input.title);
     return { status: "renamed", summary: session.summary } as const;
   });
@@ -36,13 +43,18 @@ export const updateClaudeSessionTitle = (
 export const reconcileClaudeSessionTitle = async (input: {
   session: ClaudeSession;
   title: string | undefined;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "renameSession"> | undefined;
 }): Promise<void> => {
   const title = input.title?.trim();
   if (!title || input.session.summary.title === title) {
     return;
   }
   try {
-    await renameClaudeSessionIfNeeded({ session: input.session, title });
+    await renameClaudeSessionIfNeeded({
+      session: input.session,
+      title,
+      sdkHelpers: input.sdkHelpers,
+    });
   } catch {
     input.session.summary = withoutSummaryTitle(input.session.summary);
     return;
@@ -59,6 +71,7 @@ export const resumeRetainedClaudeSession = async (input: {
   runtimeId: string;
   scope: RuntimeSessionScope;
   session: ClaudeSession;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "renameSession"> | undefined;
 }): Promise<AgentSessionSummary> => {
   assertClaudeSessionRef(input.session, input.request, "resume");
   await requireClaudeOpenDucktorMcpForScope(input.scope, input.session.query, {
@@ -69,6 +82,7 @@ export const resumeRetainedClaudeSession = async (input: {
   await reconcileClaudeSessionTitle({
     session: input.session,
     title: agentSessionTitle(input.scope),
+    sdkHelpers: input.sdkHelpers,
   });
   return input.session.summary;
 };
@@ -76,12 +90,14 @@ export const resumeRetainedClaudeSession = async (input: {
 export const renameClaudeSessionIfNeeded = async (input: {
   session: ClaudeSession;
   title: string | undefined;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "renameSession"> | undefined;
 }): Promise<void> => {
   const title = input.title?.trim();
   if (!title) {
     return;
   }
-  await renameSession(input.session.externalSessionId, title, {
+  const sdkHelpers = input.sdkHelpers ?? defaultDirectClaudeSdkHelpers;
+  await sdkHelpers.renameSession(input.session.externalSessionId, title, {
     dir: input.session.input.workingDirectory,
   });
 };

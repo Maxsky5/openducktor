@@ -10,6 +10,7 @@ import {
 } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAntigravityLiveSessionAdapterPreparer } from "../agent-sessions/antigravity-live-session-adapter";
 import { createAntigravityRuntimeStarter } from "./antigravity-runtime-starter";
 import { AntigravityRuntimeSessions } from "./antigravity-runtime-sessions";
@@ -91,6 +92,7 @@ const createStarter = (initialize: "v1" | "v2" | "auth") => {
   const starter = createAntigravityRuntimeStarter({
     toolDiscovery,
     liveSessionLifecycle,
+    runtimeProfileService: createTestRuntimeProfileService({ readEnv }),
     prepareLiveSessionAdapter: createAntigravityLiveSessionAdapterPreparer({
       liveSessionLifecycle,
       resolveSessionMode: () => Effect.succeed("auto"),
@@ -131,6 +133,16 @@ const createStarter = (initialize: "v1" | "v2" | "auth") => {
   const cleanups: Array<Effect.Effect<void, unknown>> = [];
   const start = starter.startRuntime({
     runtimeKind: "antigravity",
+    profile: {
+      id: "antigravity",
+      runtimeKind: "antigravity",
+      name: "Antigravity",
+      enabled: true,
+      executablePath: fakeAgyPath,
+      loginFolder: null,
+      arguments: [],
+      environment: [],
+    },
     descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.antigravity),
     configuredExecutablePath: fakeAgyPath,
     // The host owns the cleanup of a start, also when the start fails.

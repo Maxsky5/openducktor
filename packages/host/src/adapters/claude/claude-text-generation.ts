@@ -13,9 +13,11 @@ import {
   type AgentTextGenerationInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
+import { formatClaudeAuthErrorMessage } from "./claude-auth-error";
 import { toClaudeEffort } from "./claude-effort";
 
 export type ClaudeTextQueryFactory = (input: {
@@ -26,6 +28,10 @@ export type ClaudeTextQueryFactory = (input: {
 type ClaudeTextRuntime = {
   claudeExecutablePath: string;
   processEnv?: NodeJS.ProcessEnv | undefined;
+  profileArguments?: readonly string[] | undefined;
+  redact?: ((text: string) => string) | undefined;
+  profileLabel?: string | undefined;
+  loginFolder?: string | null | undefined;
   createQuery?: ClaudeTextQueryFactory;
 };
 
@@ -38,13 +44,27 @@ type ClaudeTextRuntime = {
 const answerClaude = async (
   input: AgentTextGenerationInput,
   outputSchema: AgentJsonOutputSchema | null,
-  { claudeExecutablePath, processEnv, createQuery = query }: ClaudeTextRuntime,
+  {
+    claudeExecutablePath,
+    processEnv,
+    profileArguments,
+    redact,
+    profileLabel = "Claude",
+    loginFolder = null,
+    createQuery = query,
+  }: ClaudeTextRuntime,
   signal: AbortSignal,
 ): Promise<SDKResultSuccess> => {
   const abortController = new AbortController();
   signal.addEventListener("abort", () => abortController.abort(), { once: true });
   const options: Options = {
-    ...buildClaudeAgentSdkBaseOptions({ claudeExecutablePath, cwd: input.repoPath, processEnv }),
+    ...buildClaudeAgentSdkBaseOptions({
+      claudeExecutablePath,
+      cwd: input.repoPath,
+      processEnv,
+      profileArguments,
+      redact,
+    }),
     abortController,
     model: input.model.modelId,
     systemPrompt: input.instructions,
@@ -59,17 +79,28 @@ const answerClaude = async (
   if (input.model.variant !== undefined) options.effort = toClaudeEffort(input.model.variant);
   if (outputSchema !== null) options.outputFormat = { type: "json_schema", schema: outputSchema };
   const answer = createQuery({ prompt: input.prompt, options });
+  let authFailed = false;
   try {
     for await (const message of answer) {
+      if (message.type === "assistant" && message.error === "authentication_failed") {
+        authFailed = true;
+      }
       if (message.type !== "result") continue;
       if (message.subtype === "success" && !message.is_error) return message;
-      const reason = message.subtype === "success" ? message.result : message.errors.join(" ");
-      throw new Error(`Claude did not generate the answer: ${reason || message.subtype}`);
+      const rawReason = message.subtype === "success" ? message.result : message.errors.join(" ");
+      const reason = redact ? redact(rawReason) : rawReason;
+      if (authFailed) {
+        throw new Error(formatClaudeAuthErrorMessage(profileLabel, loginFolder, reason));
+      }
+      throw new Error(`${profileLabel} did not generate the answer: ${reason || message.subtype}`);
     }
   } finally {
     answer.close();
   }
-  throw new Error("Claude ended without an answer. Generate it again.");
+  if (authFailed) {
+    throw new Error(formatClaudeAuthErrorMessage(profileLabel, loginFolder));
+  }
+  throw new Error(`${profileLabel} ended without an answer. Generate it again.`);
 };
 
 /** The final text of one Claude answer. */
@@ -100,17 +131,19 @@ export const generateClaudeJson = async <Answer>(
   return answer.data;
 };
 
-export const createClaudeTextGeneration = (
-  runtime: ClaudeTextRuntime,
-): AgentTextGenerationPort => ({
-  generate: (input) =>
-    Effect.tryPromise({
-      try: (signal) => generateClaudeText(input, runtime, signal),
-      catch: (cause) => toHostOperationError(cause, "claudeRuntime.generateText"),
-    }),
-  generateJson: <Answer>(input: AgentJsonGenerationInput<Answer>) =>
-    Effect.tryPromise({
-      try: (signal) => generateClaudeJson(input, runtime, signal),
-      catch: (cause) => toHostOperationError(cause, "claudeRuntime.generateJson"),
-    }),
-});
+export const createClaudeTextGeneration = (runtime: ClaudeTextRuntime): AgentTextGenerationPort => {
+  const toRedactedOperationError = (cause: unknown, operation: string) =>
+    toHostOperationError(runtime.redact ? redactError(cause, runtime.redact) : cause, operation);
+  return {
+    generate: (input) =>
+      Effect.tryPromise({
+        try: (signal) => generateClaudeText(input, runtime, signal),
+        catch: (cause) => toRedactedOperationError(cause, "claudeRuntime.generateText"),
+      }),
+    generateJson: <Answer>(input: AgentJsonGenerationInput<Answer>) =>
+      Effect.tryPromise({
+        try: (signal) => generateClaudeJson(input, runtime, signal),
+        catch: (cause) => toRedactedOperationError(cause, "claudeRuntime.generateJson"),
+      }),
+  };
+};

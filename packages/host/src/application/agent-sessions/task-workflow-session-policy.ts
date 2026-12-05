@@ -163,7 +163,11 @@ export const createTaskWorkflowSessionPolicy = ({
               save: (summary: AgentSessionControlSummary) => {
                 if (summary.externalSessionId !== stored.externalSessionId) return Effect.void;
                 const selectedModel = summary.model
-                  ? { ...summary.model, runtimeKind: summary.runtimeKind }
+                  ? {
+                      ...summary.model,
+                      runtimeKind: summary.runtimeKind,
+                      runtimeProfileId: stored.runtimeProfileId,
+                    }
                   : stored.selectedModel;
                 return storeWorkflowSession(tasks.agentSessionUpsert, {
                   repoPath: input.repoPath,
@@ -268,6 +272,9 @@ const toRecordModelSelection = (
     providerId: model.providerId,
     modelId: model.modelId,
   };
+  if (stored.runtimeProfileId !== undefined) {
+    selection.runtimeProfileId = stored.runtimeProfileId;
+  }
   if (model.variant !== undefined) {
     selection.variant = model.variant;
   }

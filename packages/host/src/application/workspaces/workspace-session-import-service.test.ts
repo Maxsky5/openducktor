@@ -74,7 +74,7 @@ const setup = async () => {
   });
   const createAdapter = (runtimeId: string) =>
     createAgentSessionRuntimeAdapterTestDouble(
-      { runtimeId, runtimeKind: "opencode" },
+      { runtimeId, runtimeKind: "opencode", runtimeProfileId: "opencode" },
       {
         sessionImport: {
           scanSessions: ({ repoPath, signal }) => {
@@ -526,6 +526,7 @@ test("persists native model, profile and effort from the opened source", async (
   const inspectSession = h.adapter.sessionImport.inspectSession;
   const selectedModel = {
     runtimeKind: "opencode" as const,
+    runtimeProfileId: "opencode",
     providerId: "openai",
     modelId: "native-model",
     profileId: "plan",
@@ -648,6 +649,7 @@ describe("import admission from the live catalog", () => {
   });
   const ownedByOther: RuntimeSessionOwner = {
     runtimeKind: "opencode",
+    runtimeProfileId: "opencode",
     externalSessionId: "native",
     kind: "workspace",
     sessionId: "other-session",

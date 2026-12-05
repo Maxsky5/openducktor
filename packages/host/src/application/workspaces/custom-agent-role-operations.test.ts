@@ -4,23 +4,23 @@ import { describe, expect, test } from "bun:test";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, globalConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
 
 const setup = () => {
   let config = globalConfigSchema.parse({ version: 4 });
+  const settingsConfig = createSettingsConfigTestDouble({
+    readConfig: () => Effect.sync(() => structuredClone(config)),
+    updateConfig: (change) =>
+      Effect.sync(() => {
+        config = change(structuredClone(config), Object.values(structuredClone(config).workspaces));
+        return config;
+      }),
+  });
   const service = createWorkspaceSettingsService(
-    createSettingsConfigTestDouble({
-      readConfig: () => Effect.sync(() => structuredClone(config)),
-      updateConfig: (change) =>
-        Effect.sync(() => {
-          config = change(
-            structuredClone(config),
-            Object.values(structuredClone(config).workspaces),
-          );
-          return config;
-        }),
-    }),
+    settingsConfig,
     testWorkflowSettings(),
+    createTestRuntimeProfileService({ settingsConfig }),
   );
   return { service, config: () => config };
 };

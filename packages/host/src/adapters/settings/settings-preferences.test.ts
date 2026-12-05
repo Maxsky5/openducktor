@@ -20,6 +20,7 @@ import {
 } from "./settings-config-file";
 import { createWorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 test("preference-only edits use scoped reads and do not notify shared-config observers", async () => {
@@ -58,7 +59,11 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
         committed.push(config);
       }),
     );
-    const service = createWorkspaceSettingsService(observed, testWorkflowSettings());
+    const service = createWorkspaceSettingsService(
+      observed,
+      testWorkflowSettings(),
+      createTestRuntimeProfileService({ settingsConfig: observed }),
+    );
     await Effect.runPromise(service.setTheme("dark"));
     expect(reads).toEqual([]);
     await Promise.all([

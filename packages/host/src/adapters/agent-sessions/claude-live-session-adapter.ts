@@ -73,6 +73,7 @@ export const createClaudeLiveSessionAdapterPreparer =
   ({
     eventHub,
     liveSessionLifecycle,
+    sdkHelpers,
     service,
     sessionStore,
     runtimeServices,
@@ -85,6 +86,7 @@ export const createClaudeLiveSessionAdapterPreparer =
       const binding = liveSessionLifecycle.createRuntimeRegistration({
         runtimeId: runtime.runtimeId,
         runtimeKind: runtime.kind,
+        runtimeProfileId: runtime.runtimeProfileId,
       });
 
       const commit = <Value>(
@@ -213,6 +215,7 @@ export const createClaudeLiveSessionAdapterPreparer =
               keepActivity: true,
               provenance: "baseline",
             }),
+          sdkHelpers,
         ),
         queries: createClaudeRuntimeQueryAdapter(service),
         ...unsupportedGeneratedImageOperations,
@@ -439,7 +442,7 @@ export const createClaudeLiveSessionAdapterPreparer =
             "claude-live-session.remove-stopped-session",
             input,
             service
-              .stopSession(input)
+              .stopSession({ ...input, runtimeProfileId: binding.runtimeProfileId })
               .pipe(
                 Effect.mapError(
                   sessionError("claude-live-session.stop-session", input.externalSessionId),

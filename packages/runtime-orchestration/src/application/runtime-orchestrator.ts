@@ -3,9 +3,11 @@ import {
   type HostRuntimeStatus,
   knownRuntimeKindValues,
   type RuntimeInstanceSummary,
-  type RuntimeKind,
   type RuntimeLifecycleImpact,
   type RuntimeLifecycleKindImpact,
+  type RuntimeProfileEntry,
+  type RuntimeProfileId,
+  type RuntimeProfileSettings,
   type RuntimeRestartResult,
   type RuntimeSettingsApplication,
 } from "@openducktor/contracts";
@@ -18,6 +20,7 @@ import {
   type RuntimeUnavailableError,
 } from "../errors";
 import { errorMessage } from "../domain/failure-message";
+import { formatRuntimeProfileLabel } from "../domain/runtime-profile-label";
 import {
   createRuntimeImpactConfirmations,
   type ReviewedRuntimeImpact,
@@ -27,7 +30,7 @@ import {
   groupSessionsByWorkspace,
   hasLifecycleEffect,
   planRestart,
-  type RuntimeKindPlan,
+  type RuntimeProfilePlan,
   type RuntimeSettingsChange,
   settingsActionKey,
   stopsLiveWork,
@@ -53,10 +56,10 @@ type RuntimeSettingsCheck =
     }
   | { type: "impact_changed"; impact: RuntimeLifecycleImpact };
 
-/** A settings change that owns the lifecycle of its kinds until it ends. */
+/** A settings change that owns the lifecycle of its profiles until it ends. */
 type RuntimeSettingsChangeSession<E> = {
   /**
-   * Checks the latest change against the reserved kinds, the executables it starts, and the
+   * Checks the latest change against the reserved profiles, the executables it starts, and the
    * reviewed impact. Call it after reading the latest settings and before writing them.
    */
   check(
@@ -66,33 +69,40 @@ type RuntimeSettingsChangeSession<E> = {
 };
 
 export type RuntimeOrchestrator<E> = {
-  /** Starts every enabled kind in the background. Never waits for a runtime to become ready. */
+  /** Starts every enabled profile in the background. Never waits for a runtime to become ready. */
   initialize(): Effect.Effect<void>;
-  status(kind: RuntimeKind): Effect.Effect<HostRuntimeStatus>;
+  status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
+  /** Statuses of the default profiles (legacy projection). */
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
-  /** Returns the ready runtime of the kind, or why it is unavailable. It does not admit work. */
-  requireReady(kind: RuntimeKind): Effect.Effect<RuntimeInstanceSummary, RuntimeUnavailableError>;
-  /** Runs `effect` as a control of the ready kind. A lifecycle action waits for it. */
+  /** Entries of all active (non-removed) runtime profiles. */
+  profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
+  /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
+  requireReady(
+    profileId: RuntimeProfileId,
+  ): Effect.Effect<RuntimeInstanceSummary, RuntimeUnavailableError>;
+  /** Runs `effect` as a control of the ready profile. A lifecycle action waits for it. */
   admit<A, E2, R>(
-    kind: RuntimeKind,
+    profileId: RuntimeProfileId,
     effect: Effect.Effect<A, E2, R>,
   ): Effect.Effect<A, E2 | RuntimeUnavailableError, R>;
   /** Reads the live sessions a restart stops, with a confirmation bound to them. */
-  restartImpact(kind: RuntimeKind): Effect.Effect<RuntimeLifecycleImpact, E>;
+  restartImpact(
+    profileId: RuntimeProfileId,
+  ): Effect.Effect<RuntimeLifecycleImpact, E | RuntimeSettingsError>;
   restart(
-    kind: RuntimeKind,
+    profileId: RuntimeProfileId,
     confirmation: string,
-  ): Effect.Effect<RuntimeRestartResult, E | RuntimeLifecycleBusyError>;
+  ): Effect.Effect<RuntimeRestartResult, E | RuntimeLifecycleBusyError | RuntimeSettingsError>;
   /** Reads the impact of a settings change. Null when it starts, stops, or restarts nothing. */
   previewSettingsChange(
     change: RuntimeSettingsChange,
   ): Effect.Effect<RuntimeLifecycleImpact | null, E>;
   /**
-   * Reserves `kinds` for a settings change. No new work joins them until `use` ends. A change
-   * that starts, stops, or restarts nothing reserves no kind.
+   * Reserves `profileIds` for a settings change. No new work joins them until `use` ends. A change
+   * that starts, stops, or restarts nothing reserves no profile.
    */
   withSettingsChange<A, E2>(
-    kinds: ReadonlyArray<RuntimeKind>,
+    profileIds: ReadonlyArray<RuntimeProfileId>,
     use: (session: RuntimeSettingsChangeSession<E>) => Effect.Effect<A, E2>,
   ): Effect.Effect<A, E2 | RuntimeLifecycleBusyError>;
   /** Stops every runtime. No runtime can start or become ready afterwards. */
@@ -126,8 +136,8 @@ const SETTINGS_CHANGED_MESSAGE =
   "Runtime settings changed while this save was in progress. Save again.";
 
 /**
- * Runs at most one runtime of each kind for every workspace. It starts enabled kinds, restarts
- * a kind after the user reviews the live work it stops, and applies saved settings changes.
+ * Runs at most one runtime of each enabled profile for every workspace. It starts enabled profiles,
+ * restarts a profile after the user reviews the live work it stops, and applies saved settings changes.
  */
 export const createRuntimeOrchestrator = <E>({
   drivers,
@@ -149,29 +159,36 @@ export const createRuntimeOrchestrator = <E>({
 
   /** Holds lifecycle ownership while the action runs, so no new work can join it. */
   const withReservation = <A, E2>(
-    kinds: ReadonlyArray<RuntimeKind>,
+    profileIds: ReadonlyArray<RuntimeProfileId>,
     use: (reservation: RuntimeLifecycleReservation) => Effect.Effect<A, E2>,
   ) =>
-    Effect.acquireUseRelease(registry.reserve(kinds), use, (reservation) => reservation.release());
+    Effect.acquireUseRelease(registry.reserve(profileIds), use, (reservation) =>
+      reservation.release(),
+    );
 
   /** Reads the current impact and issues a confirmation bound to it. */
-  const readImpact = (actionKey: string, plans: ReadonlyArray<RuntimeKindPlan>) =>
+  const readImpact = (actionKey: string, plans: ReadonlyArray<RuntimeProfilePlan>) =>
     Effect.gen(function* () {
       const runtimeIds = new Map<string, string | null>();
       const kinds: RuntimeLifecycleKindImpact[] = [];
       const snapshots: AgentSessionLiveSnapshot[] = [];
       for (const plan of plans.filter(hasLifecycleEffect)) {
-        const status = yield* registry.status(plan.kind);
-        runtimeIds.set(plan.kind, status.runtimeId);
+        const { id: profileId, runtimeKind: kind, executablePath } = plan.profile;
+        const status = plan.created ? null : yield* registry.status(profileId);
+        const runtimeId = status?.runtimeId ?? null;
+        if (!plan.created) {
+          runtimeIds.set(profileId, runtimeId);
+        }
         kinds.push({
-          kind: plan.kind,
-          runtimeId: status.runtimeId,
+          kind,
+          runtimeProfileId: profileId,
+          runtimeId,
           effect: plan.effect,
           oldExecutablePath: plan.oldExecutablePath,
-          newExecutablePath: plan.effect === "stop" ? null : plan.executablePath,
+          newExecutablePath: plan.effect === "stop" ? null : executablePath,
         });
         if (stopsLiveWork(plan.effect)) {
-          snapshots.push(...(yield* liveSessions.listAffectedSessions(plan.kind)));
+          snapshots.push(...(yield* liveSessions.listAffectedSessions(profileId)));
         }
       }
       const workspaces = yield* settings.listWorkspaces();
@@ -184,29 +201,22 @@ export const createRuntimeOrchestrator = <E>({
       return { impact, review };
     });
 
-  const configurePlans = (plans: ReadonlyArray<RuntimeKindPlan>) =>
-    Effect.forEach(
-      plans,
-      (plan) =>
-        registry.configure(plan.kind, {
-          enabled: plan.enabled,
-          configuredExecutablePath: plan.executablePath,
-        }),
-      { discard: true },
-    );
+  const configurePlans = (plans: ReadonlyArray<RuntimeProfilePlan>) =>
+    Effect.forEach(plans, (plan) => registry.configure(plan.profile, { removed: plan.removed }), {
+      discard: true,
+    });
 
-  const startKind = (kind: RuntimeKind, enabled: boolean, executablePath: string) =>
-    withReservation([kind], (reservation) =>
-      reservation.apply(kind, {
+  const startProfile = (profile: RuntimeProfileSettings) =>
+    withReservation([profile.id], (reservation) =>
+      reservation.apply(profile.id, {
         trigger: "host_startup",
-        enabled,
-        configuredExecutablePath: executablePath,
+        profile,
       }),
     ).pipe(
       Effect.catch((cause) =>
         Effect.sync(() =>
           observer.backgroundFailure(
-            `Cannot start the ${kind} runtime at host startup: ${cause.message}`,
+            `Cannot start the ${formatRuntimeProfileLabel(drivers[profile.runtimeKind].descriptor.label, profile.name)} runtime at host startup: ${cause.message}`,
           ),
         ),
       ),
@@ -222,14 +232,15 @@ export const createRuntimeOrchestrator = <E>({
         change.plans.filter(hasLifecycleEffect),
         (plan) =>
           reservation
-            .apply(plan.kind, {
+            .apply(plan.profile.id, {
               trigger: "settings",
-              enabled: plan.enabled,
-              configuredExecutablePath: plan.executablePath,
+              profile: plan.profile,
+              removed: plan.removed,
             })
             .pipe(
               Effect.map((outcome): RuntimeSettingsApplication => ({
-                kind: plan.kind,
+                kind: plan.profile.runtimeKind,
+                runtimeProfileId: plan.profile.id,
                 effect: plan.effect,
                 outcome: outcome.type === "completed" ? "applied" : "failed",
                 message:
@@ -245,13 +256,13 @@ export const createRuntimeOrchestrator = <E>({
   ): RuntimeSettingsChangeSession<E> => ({
     check: (change, confirmation) =>
       Effect.gen(function* () {
-        const reserved = reservation.kinds;
+        const reserved = reservation.profileIds;
         if (
-          change.lifecycleKinds.length !== reserved.length ||
-          change.lifecycleKinds.some((kind) => !reserved.includes(kind))
+          change.lifecycleProfileIds.length !== reserved.length ||
+          change.lifecycleProfileIds.some((profileId) => !reserved.includes(profileId))
         ) {
           return yield* new RuntimeSettingsError({
-            field: "agentRuntimes",
+            field: "runtimeProfiles",
             message: SETTINGS_CHANGED_MESSAGE,
           });
         }
@@ -259,16 +270,16 @@ export const createRuntimeOrchestrator = <E>({
           type: "accepted" as const,
           apply: applySettingsChange(reservation, change),
         };
-        if (change.lifecycleKinds.length === 0) return accepted;
+        if (change.lifecycleProfileIds.length === 0) return accepted;
         yield* Effect.forEach(
           change.plans.filter((plan) => plan.effect === "start" || plan.effect === "replace"),
           (plan) =>
-            drivers[plan.kind].validateExecutable(plan.executablePath).pipe(
+            drivers[plan.profile.runtimeKind].validateExecutable(plan.profile).pipe(
               Effect.mapError(
                 (cause) =>
                   new RuntimeSettingsError({
-                    field: `agentRuntimes.${plan.kind}.executablePath`,
-                    message: `Cannot use ${plan.executablePath} for the ${plan.kind} runtime: ${errorMessage(cause)} Fix the executable path, then save again.`,
+                    field: `runtimeProfiles.${plan.profile.id}.executablePath`,
+                    message: `Cannot use ${plan.profile.executablePath} for runtime profile "${plan.profile.name}" (${drivers[plan.profile.runtimeKind].descriptor.label}): ${errorMessage(cause)} Fix the executable path, then save again.`,
                     cause,
                   }),
               ),
@@ -284,10 +295,23 @@ export const createRuntimeOrchestrator = <E>({
       }),
   });
 
+  const requireSavedProfile = (profileId: RuntimeProfileId) =>
+    Effect.gen(function* () {
+      const profiles = yield* settings.readRuntimeProfiles();
+      const found = profiles.find((profile) => profile.id === profileId);
+      if (!found) {
+        return yield* new RuntimeSettingsError({
+          field: "runtimeProfileId",
+          message: `Runtime profile "${profileId}" was not found or has been removed.`,
+        });
+      }
+      return found;
+    });
+
   return {
     initialize: () =>
       Effect.gen(function* () {
-        const saved = yield* Effect.result(settings.readRuntimeSettings());
+        const saved = yield* Effect.result(settings.readRuntimeProfiles());
         if (saved._tag === "Failure") {
           const message = errorMessage(saved.failure);
           yield* Effect.forEach(knownRuntimeKindValues, (kind) =>
@@ -295,54 +319,50 @@ export const createRuntimeOrchestrator = <E>({
           );
           return;
         }
-        for (const kind of knownRuntimeKindValues) {
-          const setting = saved.success[kind];
-          if (!setting.enabled) {
-            yield* registry.configure(kind, {
-              enabled: false,
-              configuredExecutablePath: setting.executablePath,
-            });
+        for (const profile of saved.success) {
+          if (!profile.enabled) {
+            yield* registry.configure(profile);
             continue;
           }
-          yield* Effect.forkDetach(startKind(kind, setting.enabled, setting.executablePath));
+          yield* Effect.forkDetach(startProfile(profile));
         }
       }),
-    status: (kind) => registry.status(kind),
+    status: (profileId) => registry.status(profileId),
     statuses: () => registry.statuses(),
-    requireReady: (kind) => registry.requireReady(kind),
-    admit: (kind, effect) => admission.admit(kind, effect),
-    restartImpact: (kind) =>
+    profileEntries: () => registry.profileEntries(),
+    requireReady: (profileId) => registry.requireReady(profileId),
+    admit: (profileId, effect) => admission.admit(profileId, effect),
+    restartImpact: (profileId) =>
       Effect.gen(function* () {
-        const saved = yield* settings.readRuntimeSettings();
-        const { impact } = yield* readImpact(`restart:${kind}`, [planRestart(kind, saved[kind])]);
+        const saved = yield* requireSavedProfile(profileId);
+        const { impact } = yield* readImpact(`restart:${profileId}`, [planRestart(saved)]);
         return impact;
       }),
-    restart: (kind, confirmation) =>
-      withReservation([kind], (reservation) =>
+    restart: (profileId, confirmation) =>
+      withReservation([profileId], (reservation) =>
         Effect.gen(function* () {
           // Read the saved choice under the reservation, so a concurrent save cannot interleave.
-          const saved = yield* settings.readRuntimeSettings();
-          const plan = planRestart(kind, saved[kind]);
-          const current = yield* readImpact(`restart:${kind}`, [plan]);
+          const saved = yield* requireSavedProfile(profileId);
+          const plan = planRestart(saved);
+          const current = yield* readImpact(`restart:${profileId}`, [plan]);
           if (!confirmations.accept(confirmation, current.review)) {
             return { type: "impact_changed" as const, impact: current.impact };
           }
-          const outcome = yield* reservation.apply(kind, {
+          const outcome = yield* reservation.apply(profileId, {
             trigger: "restart",
-            enabled: plan.enabled,
-            configuredExecutablePath: plan.executablePath,
+            profile: plan.profile,
           });
           return { type: outcome.type, status: outcome.status };
         }),
       ),
     previewSettingsChange: (change) =>
-      change.lifecycleKinds.length === 0
+      change.lifecycleProfileIds.length === 0
         ? Effect.succeed(null)
         : readImpact(settingsActionKey(change), change.plans).pipe(
             Effect.map(({ impact }) => impact),
           ),
-    withSettingsChange: (kinds, use) =>
-      withReservation(kinds, (reservation) => use(settingsChangeSession(reservation))),
+    withSettingsChange: (profileIds, use) =>
+      withReservation(profileIds, (reservation) => use(settingsChangeSession(reservation))),
     stopAll: () => registry.stopAll(),
     stopSession: (target) => registry.stopSession(target),
     probeSession: (target) => registry.probeSession(target),

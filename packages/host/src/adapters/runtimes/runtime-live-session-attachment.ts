@@ -2,6 +2,7 @@ import {
   type RuntimeDescriptor,
   type RuntimeInstanceSummary,
   type RuntimeKind,
+  type RuntimeProfileId,
   type RuntimeRoute,
   runtimeInstanceSummarySchema,
 } from "@openducktor/contracts";
@@ -21,18 +22,24 @@ import type {
 /** Builds and validates the summary of one runtime generation. */
 export const createRuntimeSummary = (input: {
   kind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   runtimeId: string;
   runtimeRoute: RuntimeRoute;
   descriptor: RuntimeDescriptor;
   startedAt: Date;
 }): Effect.Effect<
   RuntimeInstanceSummary,
-  HostValidationError<{ runtimeKind: RuntimeKind; runtimeId: string }>
+  HostValidationError<{
+    runtimeKind: RuntimeKind;
+    runtimeProfileId: RuntimeProfileId;
+    runtimeId: string;
+  }>
 > =>
   Effect.try({
     try: () =>
       runtimeInstanceSummarySchema.parse({
         kind: input.kind,
+        runtimeProfileId: input.runtimeProfileId,
         runtimeId: input.runtimeId,
         runtimeRoute: input.runtimeRoute,
         startedAt: input.startedAt.toISOString(),
@@ -42,7 +49,11 @@ export const createRuntimeSummary = (input: {
       new HostValidationError({
         message: cause instanceof Error ? cause.message : String(cause),
         cause,
-        details: { runtimeKind: input.kind, runtimeId: input.runtimeId },
+        details: {
+          runtimeKind: input.kind,
+          runtimeProfileId: input.runtimeProfileId,
+          runtimeId: input.runtimeId,
+        },
       }),
   });
 

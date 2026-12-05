@@ -1,14 +1,26 @@
-import { availableParallelism } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
-import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
+import type {
+  RuntimeKind,
+  RuntimeProfileSettings,
+  UsageIndexProgress,
+} from "@openducktor/contracts";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
-import type { UsageIndexPort, UsageReadInput } from "../../ports/usage-index-port";
-import type { UsageLocations } from "./usage-locations";
+import type {
+  UsageIndexPort,
+  UsageReadInput,
+  UsageSourceLocation,
+} from "../../ports/usage-index-port";
+import { resolveUsageSourcesAsync } from "./usage-locations";
 import { USAGE_RATES_URL } from "./usage-rate-catalog";
-import { createUsageRuntimeSettingsGate, sameRuntimeSet } from "./usage-runtime-settings";
+import {
+  createUsageRuntimeSettingsGate,
+  sameNullableStringSet,
+  sameRuntimeSet,
+} from "./usage-runtime-settings";
 import type { UsageIndexReply, UsageIndexRequest } from "./usage-worker-protocol";
 
 const indexWorkerUrl = siblingWorkerUrl(import.meta.url, "usage-index-worker");
@@ -48,13 +60,16 @@ const runtimesChangedFailure = () =>
  */
 export const createUsageIndexAdapter = ({
   indexPath,
-  locations,
+  resolveSources = (profiles) =>
+    Effect.promise(() => resolveUsageSourcesAsync(process.env, homedir(), profiles)),
   onProgress,
   ratesUrl = USAGE_RATES_URL,
 }: {
   indexPath: string;
-  /** The history folders of each runtime at the time of a read. */
-  locations: () => UsageLocations;
+  /** Resolves distinct usage sources asynchronously across enabled and configured profiles. */
+  resolveSources?: (
+    profiles: readonly RuntimeProfileSettings[],
+  ) => Effect.Effect<readonly UsageSourceLocation[]>;
   /** Gets the parse progress of each read that reads new history. */
   onProgress: (progress: UsageIndexProgress) => void;
   /** The rate catalog to download. Tests serve their own. */
@@ -70,7 +85,10 @@ export const createUsageIndexAdapter = ({
    * canceled read stays here until the worker ends it; a runtime-settings change prunes reads from
    * the previous runtime set immediately so trailing queued messages never leak to clients.
    */
-  const reporting = new Map<number, readonly RuntimeKind[]>();
+  const reporting = new Map<
+    number,
+    { runtimes: readonly RuntimeKind[]; sourceIds: readonly string[] | null }
+  >();
 
   const stop = () => {
     const current = threads;
@@ -116,6 +134,7 @@ export const createUsageIndexAdapter = ({
         ratesUrl,
         parserPorts: ports,
         enabledRuntimes: runtimeSettings.enabledRuntimes(),
+        enabledSourceIds: runtimeSettings.enabledSourceIds(),
       } satisfies UsageIndexRequest,
       ports,
     );
@@ -149,10 +168,16 @@ export const createUsageIndexAdapter = ({
     return { index, parsers };
   };
 
-  const postEnabledRuntimes = (runtimes: readonly RuntimeKind[] | null) => {
-    if (!runtimes) return;
-    for (const [requestId, readRuntimes] of reporting) {
-      if (!sameRuntimeSet(readRuntimes, runtimes)) {
+  const postEnabledRuntimes = (
+    update: { runtimes: readonly RuntimeKind[]; sourceIds: readonly string[] | null } | null,
+  ) => {
+    if (!update) return;
+    const { runtimes, sourceIds } = update;
+    for (const [requestId, readState] of reporting) {
+      if (
+        !sameRuntimeSet(readState.runtimes, runtimes) ||
+        !sameNullableStringSet(readState.sourceIds, sourceIds)
+      ) {
         reporting.delete(requestId);
         const request = pending.get(requestId);
         if (request) {
@@ -162,10 +187,12 @@ export const createUsageIndexAdapter = ({
       }
     }
     if (!threads) return;
-    threads.index.postMessage({
+    const message: Extract<UsageIndexRequest, { kind: "set_enabled_runtimes" }> = {
       kind: "set_enabled_runtimes",
       runtimes,
-    } satisfies UsageIndexRequest);
+    };
+    if (sourceIds) message.sourceIds = sourceIds;
+    threads.index.postMessage(message);
   };
 
   const readAtVersion = (
@@ -190,10 +217,16 @@ export const createUsageIndexAdapter = ({
         return;
       }
       if (hadThreads && admission.updatedRuntimes) {
-        postEnabledRuntimes(admission.updatedRuntimes);
+        postEnabledRuntimes({
+          runtimes: admission.updatedRuntimes,
+          sourceIds: admission.updatedSourceIds,
+        });
       }
       const requestId = nextRequestId++;
-      reporting.set(requestId, input.enabledRuntimes);
+      reporting.set(requestId, {
+        runtimes: input.enabledRuntimes,
+        sourceIds: input.enabledSourceIds ?? null,
+      });
       pending.set(requestId, {
         resolve: (result) => resume(Effect.succeed(result)),
         reject: (error) => resume(Effect.fail(error)),
@@ -201,7 +234,7 @@ export const createUsageIndexAdapter = ({
       current.index.postMessage({
         kind: "read",
         requestId,
-        input: { ...input, locations: locations() },
+        input,
       } satisfies UsageIndexRequest);
       // A canceled request stops dispatching new sources. Sources in progress still commit.
       return Effect.sync(() => {
@@ -214,16 +247,17 @@ export const createUsageIndexAdapter = ({
     beginReadScope: () => {
       const observedVersion = runtimeSettings.snapshotVersion();
       return {
-        syncEnabledRuntimes: (runtimes) =>
+        syncEnabledRuntimes: (runtimes, sourceIds) =>
           Effect.sync(() => {
-            postEnabledRuntimes(runtimeSettings.syncObserved(observedVersion, runtimes));
+            postEnabledRuntimes(runtimeSettings.syncObserved(observedVersion, runtimes, sourceIds));
           }),
         read: (input) => readAtVersion(observedVersion, input),
       };
     },
-    setEnabledRuntimes: (runtimes) =>
+    resolveSources,
+    setEnabledRuntimes: (runtimes, sourceIds) =>
       Effect.sync(() => {
-        postEnabledRuntimes(runtimeSettings.applyLocalUpdate(runtimes));
+        postEnabledRuntimes(runtimeSettings.applyLocalUpdate(runtimes, sourceIds));
       }),
     shutdown: () => Effect.promise(stop),
   };

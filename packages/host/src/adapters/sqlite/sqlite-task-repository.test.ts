@@ -45,10 +45,16 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     const taskId = "fairnest-handoff";
     const first = {
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
       externalSessionId: "codex-first",
       workingDirectory: scope.repoPath,
     } as const;
-    const second = { ...first, runtimeKind: "claude", externalSessionId: "claude-second" } as const;
+    const second = {
+      ...first,
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      externalSessionId: "claude-second",
+    } as const;
     const third = { ...first, externalSessionId: "codex-third" };
     const role = "build";
     const startedAt = "2026-06-10T10:00:00.000Z";
@@ -192,18 +198,11 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
     expect(tableNames).not.toContain("task_store_schema_migrations");
     expect(tableNames).not.toContain("task_documents");
-    expect(readDrizzleMigrationRows(databasePath)).toEqual([
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      { hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
-    ]);
+    expect(readDrizzleMigrationRows(databasePath)).toEqual(
+      Array.from({ length: 11 }, () => ({
+        hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      })),
+    );
   });
 
   test("shares directory and schema initialization across concurrent first operations", async () => {
@@ -219,7 +218,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
 
     expect(results).toEqual(Array.from({ length: 8 }, () => []));
-    expect(readDrizzleMigrationRows(databasePath)).toHaveLength(10);
+    expect(readDrizzleMigrationRows(databasePath)).toHaveLength(11);
   });
 
   test("enforces the approved task asset registry shape and cascades task deletion", async () => {

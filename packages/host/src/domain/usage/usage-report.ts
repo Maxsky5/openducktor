@@ -4,6 +4,8 @@ import type {
   UsageGranularity,
   UsageReport,
   UsageRuntimeCoverage,
+  UsageSource,
+  UsageSourceCoverage,
 } from "@openducktor/contracts";
 import {
   addDays,
@@ -30,16 +32,20 @@ export type UsageSourceIssue = {
  */
 export type UsageIssueRow = UsageSourceIssue & {
   runtime: RuntimeKind;
+  usageSourceId?: string;
   scope: "source" | "location";
 };
 
 type UsageSumRow = UsageSums & { runtime: RuntimeKind };
+type UsageSourceSumRow = UsageSums & { source: string; runtime: RuntimeKind };
 
-/** The sums of one selection by runtime, period, model, and project group. */
+/** The sums of one selection by runtime, source, period, model, and project group. */
 export type UsageAggregate = {
   byRuntime: UsageSumRow[];
+  bySource?: UsageSourceSumRow[];
   /** `period` is the index of the period in `UsageIndexFigures.periodBounds`. */
   periods: (UsageSumRow & { period: number })[];
+  periodSources?: (UsageSourceSumRow & { period: number })[];
   byModel: (UsageSumRow & { provider: string | null; model: string | null })[];
   byProject: (UsageSums & { group: string })[];
 };
@@ -53,6 +59,8 @@ export type UsageIndexFigures = UsageAggregate & {
   periodBounds: { start: UsageDate; end: UsageDate }[];
   /** Runtimes whose history location holds no source. It is no problem of the read. */
   withoutHistory: RuntimeKind[];
+  /** Sources whose history location holds no source. */
+  withoutHistorySources?: string[];
   issues: UsageIssueRow[];
   projects: UsageProjectGroup[];
   /**
@@ -162,18 +170,41 @@ const byProcessed = <
 export const usageReport = ({
   timeZone,
   runtimes,
+  sources,
+  selectedSources,
   figures,
 }: {
   timeZone: string;
   runtimes: readonly RuntimeKind[];
+  /** All enabled usage sources of the host (included in report.sources). */
+  sources: readonly UsageSource[];
+  /** Selected usage sources for this report (defaults to sources matching runtimes). */
+  selectedSources?: readonly UsageSource[];
   figures: UsageIndexFigures;
 }): UsageReport => {
   const calendar = createUsageCalendar(timeZone);
   const { start, end } = figures.range;
   const rangeSpan = spanOf(calendar, start, end);
+  const activeSources = selectedSources ?? sources.filter((s) => runtimes.includes(s.runtimeKind));
+  const activeSourceIdSet = new Set(activeSources.map((s) => s.id));
+
   const issuesOf = (runtime: RuntimeKind, span: Span) =>
-    figures.issues.filter((issue) => issue.runtime === runtime && overlaps(issue, span));
+    figures.issues.filter(
+      (issue) =>
+        issue.runtime === runtime &&
+        (issue.usageSourceId === undefined || activeSourceIdSet.has(issue.usageSourceId)) &&
+        overlaps(issue, span),
+    );
+  const issuesOfSource = (sourceId: string, runtime: RuntimeKind, span: Span) =>
+    figures.issues.filter(
+      (issue) =>
+        issue.runtime === runtime &&
+        (issue.usageSourceId === sourceId || issue.usageSourceId === undefined) &&
+        overlaps(issue, span),
+    );
   const completeIn = (runtime: RuntimeKind, span: Span) => issuesOf(runtime, span).length === 0;
+  const completeInSource = (sourceId: string, runtime: RuntimeKind, span: Span) =>
+    issuesOfSource(sourceId, runtime, span).length === 0;
   const rangeComplete = new Map(
     runtimes.map((runtime) => [runtime, completeIn(runtime, rangeSpan)]),
   );
@@ -188,10 +219,24 @@ export const usageReport = ({
     ),
   }));
 
+  const sourceSums = new Map(
+    (figures.bySource ?? []).map(({ source, runtime: _runtime, ...sums }) => [source, sums]),
+  );
+  const bySource = activeSources.map((source) => ({
+    source: source.id,
+    figure: usageFigure(
+      sourceSums.get(source.id) ?? EMPTY_USAGE_SUMS,
+      completeInSource(source.id, source.runtimeKind, rangeSpan),
+    ),
+  }));
+
   const periodSums = new Map<string, UsageSums>();
   for (const { period, runtime, ...sums } of figures.periods)
     periodSums.set(`${period}:${runtime}`, sums);
-  const periods = figures.periodBounds.map((period, index) => {
+  const periodSourceSums = new Map<string, UsageSums>();
+  for (const { period, source, runtime: _runtime, ...sums } of figures.periodSources ?? [])
+    periodSourceSums.set(`${period}:${source}`, sums);
+  const periods = figures.periodBounds.map((period, index): UsageReport["periods"][number] => {
     const span = spanOf(calendar, period.start, period.end);
     return {
       start: period.start,
@@ -201,6 +246,13 @@ export const usageReport = ({
         figure: usageFigure(
           periodSums.get(`${index}:${runtime}`) ?? EMPTY_USAGE_SUMS,
           completeIn(runtime, span),
+        ),
+      })),
+      sources: activeSources.map((source) => ({
+        source: source.id,
+        figure: usageFigure(
+          periodSourceSums.get(`${index}:${source.id}`) ?? EMPTY_USAGE_SUMS,
+          completeInSource(source.id, source.runtimeKind, span),
         ),
       })),
     };
@@ -238,14 +290,30 @@ export const usageReport = ({
     })
     .sort(byProcessed);
 
+  const withoutHistorySourceSet = new Set(figures.withoutHistorySources ?? []);
   const coverage = runtimes.map((runtime): UsageRuntimeCoverage => {
     const issues = coverageIssues(runtime, issuesOf(runtime, rangeSpan));
+    const runtimeSources = activeSources.filter((s) => s.runtimeKind === runtime);
+    const noHistory =
+      runtimeSources.length > 0 && runtimeSources.every((s) => withoutHistorySourceSet.has(s.id));
     return {
       runtime,
+      state: issues.length > 0 ? "partial" : noHistory ? "no_history" : "complete",
+      issues,
+    };
+  });
+
+  const sourceCoverage: UsageSourceCoverage[] = activeSources.map((source) => {
+    const issues = coverageIssues(
+      source.runtimeKind,
+      issuesOfSource(source.id, source.runtimeKind, rangeSpan),
+    );
+    return {
+      source: source.id,
       state:
         issues.length > 0
           ? "partial"
-          : figures.withoutHistory.includes(runtime)
+          : withoutHistorySourceSet.has(source.id)
             ? "no_history"
             : "complete",
       issues,
@@ -271,6 +339,9 @@ export const usageReport = ({
     byModel,
     byProject,
     coverage,
+    sources: [...sources],
+    bySource,
+    sourceCoverage,
   };
 };
 
@@ -288,15 +359,20 @@ export const emptyUsageReport = ({
   return usageReport({
     timeZone,
     runtimes: [],
+    sources: [],
+    selectedSources: [],
     figures: {
       resultAtMs: nowMs,
       range,
       granularity,
       periodBounds: periods,
       withoutHistory: [],
+      withoutHistorySources: [],
       issues: [],
       byRuntime: [],
+      bySource: [],
       periods: [],
+      periodSources: [],
       byModel: [],
       byProject: [],
       projects: [],

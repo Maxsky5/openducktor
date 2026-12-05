@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { column } from "./sqlite-schema-sql";
 import {
   check,
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -9,7 +10,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { workspaces } from "./sqlite-host-settings-schema";
+import { runtimeProfiles, workspaces } from "./sqlite-host-settings-schema";
 
 export const workspaceSessions = sqliteTable(
   "workspace_sessions",
@@ -19,6 +20,7 @@ export const workspaceSessions = sqliteTable(
       .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     id: text("id").notNull(),
     runtimeKind: text("runtime_kind").notNull(),
+    runtimeProfileId: text("runtime_profile_id").notNull(),
     externalSessionId: text("external_session_id"),
     executionKind: text("execution_kind", {
       enum: ["local_repo_root", "local_worktree"],
@@ -46,6 +48,10 @@ export const workspaceSessions = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      columns: [table.runtimeKind, table.runtimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
     uniqueIndex("idx_workspace_sessions_runtime_identity").on(
       table.workspaceId,
       table.runtimeKind,

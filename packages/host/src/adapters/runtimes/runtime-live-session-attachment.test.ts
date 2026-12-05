@@ -23,7 +23,7 @@ const createHarness = (options: { registration?: Deferred.Deferred<void> } = {})
   });
   const prepared = {
     adapter: createAgentSessionRuntimeAdapterTestDouble(
-      { runtimeId: "runtime-1", runtimeKind: "opencode" },
+      { runtimeId: "runtime-1", runtimeKind: "opencode", runtimeProfileId: "opencode" },
       {},
     ),
     startForwarding: () => Effect.sync(() => void events.push("forward")),
@@ -98,7 +98,7 @@ describe("createLiveSessionAttachment", () => {
     let attempts = 0;
     attachment.adopt({
       adapter: createAgentSessionRuntimeAdapterTestDouble(
-        { runtimeId: "runtime-1", runtimeKind: "opencode" },
+        { runtimeId: "runtime-1", runtimeKind: "opencode", runtimeProfileId: "opencode" },
         {},
       ),
       startForwarding: () => Effect.void,

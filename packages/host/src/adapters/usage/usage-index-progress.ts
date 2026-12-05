@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
+import type { RuntimeKind, UsageIndexProgress, UsageSource } from "@openducktor/contracts";
 import { usageSourceWork } from "./usage-source-discovery";
 import { antigravitySessionOf, claudeSessionOf } from "./usage-source-sessions";
 import type { OpenCodeProgress, UsageParseJob } from "./usage-worker-protocol";
@@ -10,13 +10,22 @@ const EMIT_INTERVAL_MS = 250;
  * The first event of a first read. It goes out before the rates and the history search, so a
  * client shows the first read at once.
  */
-export const usagePreparingProgress = (now: () => number = Date.now): UsageIndexProgress => ({
-  phase: "preparing",
-  first: true,
-  summarized: 0,
-  startedAt: new Date(now()).toISOString(),
-  runtimes: [],
-});
+export const usagePreparingProgress = (
+  now: () => number = Date.now,
+  availableSources?: readonly UsageSource[],
+): UsageIndexProgress => {
+  const progress: UsageIndexProgress = {
+    phase: "preparing",
+    first: true,
+    summarized: 0,
+    startedAt: new Date(now()).toISOString(),
+    runtimes: [],
+  };
+  if (availableSources && availableSources.length > 0) {
+    progress.availableSources = [...availableSources];
+  }
+  return progress;
+};
 
 type JobState = {
   job: UsageParseJob;
@@ -45,6 +54,7 @@ export const createUsageProgressTracker = (
   first: boolean,
   emit: (progress: UsageIndexProgress) => void,
   now: () => number = Date.now,
+  availableSources?: readonly UsageSource[],
 ) => {
   const startedAt = new Date(now()).toISOString();
   const states: JobState[] = jobs.map((job) => ({
@@ -54,9 +64,9 @@ export const createUsageProgressTracker = (
     inside: null,
   }));
   const runtimes = [...new Set(jobs.map((job) => job.runtime))];
+  const sources = [...new Set(jobs.map((job) => job.usageSourceId))];
 
-  const runtimeProgress = (runtime: RuntimeKind): UsageIndexProgress["runtimes"][number] => {
-    const own = states.filter((state) => state.job.runtime === runtime);
+  const groupProgress = (own: readonly JobState[]) => {
     let weight = 0;
     let done = 0;
     // A file source counts its bytes; a database source counts as one unit of its own share.
@@ -83,12 +93,21 @@ export const createUsageProgressTracker = (
     }
     for (const finished of fileSessions.values()) if (finished) read += 1;
     return {
-      runtime,
       progress: weight === 0 ? 1 : done / weight,
       done: own.every((state) => state.finished),
       sessions: { done: read, total: total === null ? null : total + fileSessions.size },
     };
   };
+
+  const runtimeProgress = (runtime: RuntimeKind): UsageIndexProgress["runtimes"][number] => ({
+    runtime,
+    ...groupProgress(states.filter((state) => state.job.runtime === runtime)),
+  });
+
+  const sourceProgress = (source: string): NonNullable<UsageIndexProgress["sources"]>[number] => ({
+    source,
+    ...groupProgress(states.filter((state) => state.job.usageSourceId === source)),
+  });
 
   let sentAt = Number.NEGATIVE_INFINITY;
   let trailing: ReturnType<typeof setTimeout> | null = null;
@@ -98,7 +117,18 @@ export const createUsageProgressTracker = (
     if (trailing) clearTimeout(trailing);
     trailing = null;
     sentAt = now();
-    emit({ phase, first, summarized, startedAt, runtimes: runtimes.map(runtimeProgress) });
+    const progress: UsageIndexProgress = {
+      phase,
+      first,
+      summarized,
+      startedAt,
+      runtimes: runtimes.map(runtimeProgress),
+      sources: sources.map(sourceProgress),
+    };
+    if (availableSources && availableSources.length > 0) {
+      progress.availableSources = [...availableSources];
+    }
+    emit(progress);
   };
   /** Sends at most once per interval. A skipped update goes out at the end of the interval. */
   const send = () => {

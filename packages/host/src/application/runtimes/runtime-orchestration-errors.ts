@@ -1,3 +1,4 @@
+import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeProfileId } from "@openducktor/contracts";
 import {
   RuntimeLifecycleBusyError,
   RuntimeSettingsError,
@@ -11,6 +12,7 @@ import {
   HostValidationError,
 } from "../../effect/host-errors";
 import type { RuntimeUnavailableDetails } from "../../ports/runtime-admission-port";
+import type { StoredRuntimeProfile } from "../../ports/runtime-profile-store-port";
 
 const UNAVAILABLE_OPERATIONS = {
   admit: "runtime.admit",
@@ -19,25 +21,94 @@ const UNAVAILABLE_OPERATIONS = {
 } satisfies Record<RuntimeUnavailableError["operation"], string>;
 
 const toHostUnavailableError = (error: RuntimeUnavailableError) =>
+  error.state === "removed" && error.profileName
+    ? runtimeProfileRemovedError({
+        operation: UNAVAILABLE_OPERATIONS[error.operation],
+        runtimeKind: error.runtimeKind,
+        runtimeProfileId: error.runtimeProfileId,
+        profileName: error.profileName,
+      })
+    : new HostResourceError<RuntimeUnavailableDetails>({
+        resource: "agent_runtime",
+        operation: UNAVAILABLE_OPERATIONS[error.operation],
+        message: error.message,
+        details: {
+          runtimeKind: error.runtimeKind,
+          runtimeProfileId: error.runtimeProfileId,
+          state: error.state,
+          nextAction: error.nextAction,
+        },
+      });
+
+const REMOVED_PROFILE_NEXT_ACTION = "Select another runtime profile in Settings > Agent runtimes.";
+const DISABLED_PROFILE_NEXT_ACTION =
+  "Enable it in Settings > Agent runtimes or choose another runtime profile.";
+
+export const runtimeProfileRemovedError = ({
+  operation,
+  runtimeKind,
+  runtimeProfileId,
+  profileName,
+}: {
+  readonly operation: string;
+  readonly runtimeKind: StoredRuntimeProfile["runtimeKind"] | null;
+  readonly runtimeProfileId: RuntimeProfileId;
+  readonly profileName?: string | undefined;
+}): HostResourceError<RuntimeUnavailableDetails> => {
+  const harnessSuffix = runtimeKind ? ` (${RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label})` : "";
+  return new HostResourceError<RuntimeUnavailableDetails>({
+    resource: "agent_runtime",
+    operation,
+    message: profileName
+      ? `Runtime profile "${profileName}"${harnessSuffix} was removed. ${REMOVED_PROFILE_NEXT_ACTION}`
+      : `Runtime profile "${runtimeProfileId}" was not found. ${REMOVED_PROFILE_NEXT_ACTION}`,
+    details: {
+      runtimeKind,
+      runtimeProfileId,
+      state: "removed",
+      nextAction: REMOVED_PROFILE_NEXT_ACTION,
+    },
+  });
+};
+
+export const runtimeProfileDisabledError = ({
+  operation,
+  runtimeKind,
+  runtimeProfileId,
+  profileName,
+}: {
+  readonly operation: string;
+  readonly runtimeKind: StoredRuntimeProfile["runtimeKind"];
+  readonly runtimeProfileId: RuntimeProfileId;
+  readonly profileName: string;
+}): HostResourceError<RuntimeUnavailableDetails> =>
   new HostResourceError<RuntimeUnavailableDetails>({
     resource: "agent_runtime",
-    operation: UNAVAILABLE_OPERATIONS[error.operation],
-    message: error.message,
-    details: { runtimeKind: error.runtimeKind, state: error.state, nextAction: error.nextAction },
+    operation,
+    message: `Runtime profile "${profileName}" (${RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label}) is disabled. ${DISABLED_PROFILE_NEXT_ACTION}`,
+    details: {
+      runtimeKind,
+      runtimeProfileId,
+      state: "disabled",
+      nextAction: DISABLED_PROFILE_NEXT_ACTION,
+    },
   });
 
 const toHostBusyError = (error: RuntimeLifecycleBusyError) =>
-  error.runtimeKind === null
+  error.runtimeProfileId === null
     ? new HostResourceError({
         resource: "agent_runtime",
         operation: "runtime.reserve",
         message: error.message,
       })
-    : new HostResourceError<{ runtimeKind: string }>({
+    : new HostResourceError<{ runtimeKind: string | null; runtimeProfileId: string }>({
         resource: "agent_runtime",
         operation: "runtime.reserve",
         message: error.message,
-        details: { runtimeKind: error.runtimeKind },
+        details: {
+          runtimeKind: error.runtimeKind,
+          runtimeProfileId: error.runtimeProfileId,
+        },
       });
 
 const toHostSettingsError = (error: RuntimeSettingsError) =>

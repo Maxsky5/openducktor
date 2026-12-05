@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Effect, Fiber } from "effect";
+import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   HostOperationError,
   type HostOperationErrorAggregate,
@@ -16,6 +18,7 @@ import {
   terminateProcessTree,
 } from "../../infrastructure/process/process-tree";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
 import type { CodexLiveSessionAdapterPreparer } from "../agent-sessions/codex-live-session-adapter";
@@ -35,6 +38,7 @@ export type CreateCodexRuntimeStarterInput = {
   codexAppServer: CodexAppServerTransportRegistry;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   prepareLiveSessionAdapter: CodexLiveSessionAdapterPreparer;
+  runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;
   /** Process working directory. The shared app-server belongs to no repository. */
   launchDirectory: string;
   readEnv?: () => NodeJS.ProcessEnv;
@@ -60,6 +64,7 @@ export const createCodexRuntimeStarter = ({
   codexAppServer,
   liveSessionLifecycle,
   prepareLiveSessionAdapter,
+  runtimeProfileService,
   launchDirectory,
   readEnv = () => process.env,
   clientVersion = readEnv().npm_package_version ?? "0.0.0",
@@ -74,37 +79,46 @@ export const createCodexRuntimeStarter = ({
     let fatalError: Error | null = null;
     let reporting: Fiber.Fiber<void, never> | null = null;
     return Effect.gen(function* () {
+      const profileLabel = formatRuntimeProfileLabel(input.profile);
       const { path: binary } = yield* validateExactToolPath(
         toolDiscovery,
         "codex",
         input.configuredExecutablePath,
       );
+      const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
+        includeSecrets: true,
+      });
       const command = yield* Effect.try({
         try: () =>
           createRuntimeLaunch(
             binary,
-            ["app-server"],
+            ["app-server", ...launch.arguments],
             // Each thread receives its workspace MCP binding through per-thread config.
-            withoutOpenDucktorMcpEnvironment(readEnv()),
+            withoutOpenDucktorMcpEnvironment(launch.env),
             platform,
             resolveCodexNpmShim,
           ),
         catch: (cause) =>
           new HostValidationError({
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-            details: { binary, runtimeKind: input.runtimeKind },
+            message: launch.redact(cause instanceof Error ? cause.message : String(cause)),
+            cause: redactError(cause, launch.redact),
+            details: { binary, runtimeKind: input.runtimeKind, runtimeProfileId: input.profile.id },
           }),
       });
       const nextRuntimeId = runtimeId();
       const runtime = yield* createRuntimeSummary({
         kind: "codex",
+        runtimeProfileId: input.profile.id,
         runtimeId: nextRuntimeId,
         runtimeRoute: { type: "stdio", identity: nextRuntimeId },
         descriptor: input.descriptor,
         startedAt: now(),
       });
-      const preparedLiveSession = yield* prepareLiveSessionAdapter(runtime).pipe(
+      const preparedLiveSession = yield* prepareLiveSessionAdapter(runtime, {
+        profile: input.profile,
+        loginFolder: launch.loginFolder,
+        profileEnv: command.env,
+      }).pipe(
         Effect.mapError((cause) =>
           toHostOperationError(cause, "codexRuntime.prepareLiveSessionAdapter", {
             runtimeId: nextRuntimeId,
@@ -117,7 +131,7 @@ export const createCodexRuntimeStarter = ({
       let closeDescription: string | null = null;
       const liveSession = createLiveSessionAttachment({
         runtimeId: nextRuntimeId,
-        runtimeLabel: "Codex",
+        runtimeLabel: profileLabel,
         operationPrefix: "codexRuntime",
         lifecycle: liveSessionLifecycle,
         isClosed: () => closed || stopping,
@@ -193,17 +207,20 @@ export const createCodexRuntimeStarter = ({
           stopping = true;
           // The generation is unavailable from the failure on, not only after cleanup.
           if (unexpectedExit) {
-            input.onRuntimeExit(error.message);
+            input.onRuntimeExit(launch.redact(error.message));
           }
           reporting = Effect.runFork(
             Effect.gen(function* () {
               const result = yield* Effect.result(sharedCleanup);
               // A failed cleanup stays unfinished, so an explicit stop can retry it.
               if (result._tag === "Failure" && unexpectedExit)
-                yield* Effect.sync(() => input.onRuntimeCleanupFailed(result.failure.message));
+                yield* Effect.sync(() =>
+                  input.onRuntimeCleanupFailed(launch.redact(result.failure.message)),
+                );
             }),
           );
         },
+        launch.redact,
       );
       cleanupProcess = transport.close();
       const pid = child.pid;

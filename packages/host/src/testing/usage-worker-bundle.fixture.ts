@@ -8,9 +8,10 @@ import { zstdCompressSync } from "node:zlib";
 import type { UsageIndexProgress } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsageIndexAdapter } from "../adapters/usage/usage-index-adapter";
-import { resolveUsageLocations } from "../adapters/usage/usage-locations";
+import { resolveUsageSourcesAsync } from "../adapters/usage/usage-locations";
 import { createUsageReportService } from "../application/usage/usage-report-service";
 import { createDefaultGlobalConfig } from "../config/global-config";
+import { createTestRuntimeProfileService } from "../test-support/runtime-profile-test-support";
 
 // The adapter starts the index and parser bundles next to this bundle.
 const root = mkdtempSync(path.join(tmpdir(), "odt-usage-bundle-"));
@@ -29,14 +30,17 @@ const progressEvents: UsageIndexProgress[] = [];
 const ratesAddress = rates.address() as AddressInfo;
 const index = createUsageIndexAdapter({
   indexPath: path.join(root, "usage-index.sqlite"),
-  locations: () =>
-    resolveUsageLocations(
-      {
-        CLAUDE_CONFIG_DIR: path.join(root, "claude"),
-        CODEX_HOME: path.join(root, "codex"),
-        XDG_DATA_HOME: path.join(root, "data"),
-      },
-      root,
+  resolveSources: (profiles) =>
+    Effect.promise(() =>
+      resolveUsageSourcesAsync(
+        {
+          CLAUDE_CONFIG_DIR: path.join(root, "claude"),
+          CODEX_HOME: path.join(root, "codex"),
+          XDG_DATA_HOME: path.join(root, "data"),
+        },
+        root,
+        profiles,
+      ),
     ),
   onProgress: (progress) => progressEvents.push(progress),
   ratesUrl: `http://127.0.0.1:${ratesAddress.port}/api.json`,
@@ -121,8 +125,10 @@ try {
   };
   const service = createUsageReportService({
     index,
+    runtimeProfileService: createTestRuntimeProfileService({
+      readAgentRuntimes: () => globalConfig.agentRuntimes,
+    }),
     settingsConfig: {
-      readGlobalConfig: () => Effect.succeed(globalConfig),
       readWorkspaceCatalogSnapshot: () =>
         Effect.succeed({ catalogRevision: 0, workspaces: [], workspaceOrder: [] }),
       defaultWorktreeBasePath: () => path.join(root, "worktrees"),

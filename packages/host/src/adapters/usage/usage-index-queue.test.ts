@@ -29,16 +29,11 @@ const input = (
   timeZone: "UTC",
   runtimes,
   enabledRuntimes,
+  enabledSources: [],
   range: { start: null, end: "2026-11-01" },
   workspaces: [],
   refresh: false,
   separateFolders: [],
-  locations: {
-    claude: "/c",
-    codex: [],
-    opencode: { directory: "/o", databaseFile: null },
-    antigravity: "/a",
-  },
 });
 
 const emptyPricing = () => ({ pricer: createUsagePricer({}), updatedAtMs: null, failure: null });

@@ -58,6 +58,7 @@ export type AntigravityAcpProcess = {
   readonly isClosed: () => boolean;
   /** How the process stopped, once it stopped. */
   readonly closeDescription: () => string | null;
+  readonly redact?: (text: string) => string;
 };
 
 const STDERR_TAIL_LIMIT = 4_000;
@@ -82,12 +83,14 @@ export const spawnAntigravityAcp = ({
   env,
   cwd,
   handlers,
+  redact = (text) => text,
   platform = process.platform,
 }: {
   executablePath: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
   handlers: AntigravityClientHandlers;
+  redact?: (text: string) => string;
   platform?: ProcessTreePlatform;
 }): AntigravityAcpProcess => {
   // Antigravity ships a native binary, so no npm shim resolves to it.
@@ -114,12 +117,12 @@ export const spawnAntigravityAcp = ({
   // A spawn failure, such as a missing executable, closes the process without a close event.
   child.once("error", (error) => {
     closed = true;
-    closeDescription ??= `process failed to start: ${error.message}`;
+    closeDescription ??= `process failed to start: ${redact(error.message)}`;
     connection.close(error);
   });
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
-    stderr = `${stderr}${chunk}`.slice(-STDERR_TAIL_LIMIT);
+    stderr = redact(`${stderr}${chunk}`).slice(-STDERR_TAIL_LIMIT);
   });
   // A write after the process exits fails here. The close event reports the exit.
   child.stdin.on("error", () => {});
@@ -148,9 +151,10 @@ export const spawnAntigravityAcp = ({
   return {
     child,
     connection,
-    stderrTail: () => stderr.trim(),
+    stderrTail: () => redact(stderr.trim()),
     isClosed: () => closed,
     closeDescription: () => closeDescription,
+    redact,
   };
 };
 
@@ -189,12 +193,13 @@ export const initializeAntigravityAcp = (
       }
     },
     catch: (cause) => {
+      const redact = acp.redact ?? ((text: string) => text);
       const stderr = acp.stderrTail();
-      const message = describeAntigravityRequestError(cause);
+      const message = redact(describeAntigravityRequestError(cause));
       return new HostOperationError({
         operation: "antigravity.initialize",
         message: stderr ? `${message} Antigravity output: ${stderr}` : message,
-        cause,
+        cause: new Error(message),
       });
     },
   });

@@ -65,6 +65,7 @@ const registry = ({
 } = {}): RuntimeRegistryPort => ({
   status: () => Effect.die(new Error("unexpected runtime status")),
   statuses: () => Effect.die(new Error("unexpected runtime statuses")),
+  profileEntries: () => Effect.die(new Error("unexpected runtime profile entries")),
   requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
   stopAllRuntimes: () => Effect.die(new Error("unexpected runtime shutdown")),
   stopSession(input) {
@@ -341,6 +342,7 @@ describe("createRuntimeTaskActivityGuard", () => {
     expect(probeCalls).toEqual([
       {
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
         externalSessionId: "external-build-session",
         workingDirectory: "/repo/worktree",
       },

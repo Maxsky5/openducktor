@@ -1,5 +1,5 @@
-import type { ModelCatalogPreviewReader } from "../../application/runtimes/model-catalog-preview-service";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { ModelCatalogPreviewReader } from "../../ports/model-catalog-preview-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { createAntigravityModelCatalogPreview } from "../antigravity/antigravity-model-catalog-preview";
 import { createClaudeModelCatalogPreview } from "../claude/claude-model-catalog-preview";
@@ -7,43 +7,32 @@ import { createCodexModelCatalogPreview } from "../codex/codex-model-catalog-pre
 import { createOpenCodeModelCatalogPreview } from "../opencode/opencode-model-catalog-preview";
 
 export const createNodeModelCatalogPreview = ({
-  settingsConfig,
   toolDiscovery,
-  readEnv,
+  runtimeProfileService,
   clientVersion,
 }: {
-  settingsConfig: SettingsConfigPort;
   toolDiscovery: ToolDiscoveryPort;
-  readEnv: () => NodeJS.ProcessEnv;
+  runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
   clientVersion: string;
 }): ModelCatalogPreviewReader => {
-  const readClaude = createClaudeModelCatalogPreview({ settingsConfig, toolDiscovery, readEnv });
+  const baseOptions = { toolDiscovery, runtimeProfileService };
+  const readClaude = createClaudeModelCatalogPreview(baseOptions);
   const readCodex = createCodexModelCatalogPreview({
-    settingsConfig,
-    toolDiscovery,
-    readEnv,
+    ...baseOptions,
     clientVersion,
   });
-  const readOpenCode = createOpenCodeModelCatalogPreview({
-    settingsConfig,
-    toolDiscovery,
-    readEnv,
-  });
-  const readAntigravity = createAntigravityModelCatalogPreview({
-    settingsConfig,
-    toolDiscovery,
-    readEnv,
-  });
-  return ({ repoPath, runtimeKind }) => {
+  const readOpenCode = createOpenCodeModelCatalogPreview(baseOptions);
+  const readAntigravity = createAntigravityModelCatalogPreview(baseOptions);
+  return ({ repoPath, runtimeKind, runtimeProfileId }) => {
     switch (runtimeKind) {
       case "claude":
-        return readClaude(repoPath);
+        return readClaude(repoPath, runtimeProfileId);
       case "codex":
-        return readCodex(repoPath);
+        return readCodex(repoPath, runtimeProfileId);
       case "opencode":
-        return readOpenCode(repoPath);
+        return readOpenCode(repoPath, runtimeProfileId);
       case "antigravity":
-        return readAntigravity(repoPath);
+        return readAntigravity(repoPath, runtimeProfileId);
     }
   };
 };

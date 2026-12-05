@@ -114,6 +114,7 @@ test("reload roots recover workflow roles and repository scope from persisted ow
       {
         repoPath,
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
         externalSessionId: "repository-native",
         workingDirectory: repoPath,
         sessionScope: { kind: "repository", workspaceId: harness.workspaceId },
@@ -121,6 +122,7 @@ test("reload roots recover workflow roles and repository scope from persisted ow
       ...workflowSessions.map((session) => ({
         repoPath,
         runtimeKind: session.runtimeKind,
+        runtimeProfileId: session.runtimeKind,
         externalSessionId: session.externalSessionId,
         workingDirectory: session.workingDirectory,
         sessionScope: {
@@ -146,6 +148,7 @@ test("reload roots recover workflow roles and repository scope from persisted ow
     expect(await Effect.runPromise(readRoots(repoPath))).toContainEqual({
       repoPath,
       runtimeKind: historicalSession.runtimeKind,
+      runtimeProfileId: historicalSession.runtimeKind,
       externalSessionId: historicalSession.externalSessionId,
       workingDirectory: historicalSession.workingDirectory,
       sessionScope: {

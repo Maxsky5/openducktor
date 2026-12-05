@@ -1,9 +1,12 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
+import {
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type RuntimeKind,
+  type RuntimeProfileSettings,
+} from "@openducktor/contracts";
 import type {
   RuntimeDriver,
   RuntimeDrivers,
   RuntimeHandle,
-  RuntimeSettings,
   RuntimeStartContext,
 } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
@@ -54,12 +57,17 @@ export const createTestRuntimeDrivers = (
   };
 };
 
-/** Saved runtime settings with every kind disabled, except the given ones. */
-export const testRuntimeSettings = (
+/** Saved runtime profiles with every default profile disabled, except the given ones. */
+export const testRuntimeProfiles = (
   enabled: Partial<Record<RuntimeKind, string>> = {},
-): RuntimeSettings => ({
-  opencode: { enabled: "opencode" in enabled, executablePath: enabled.opencode ?? "" },
-  codex: { enabled: "codex" in enabled, executablePath: enabled.codex ?? "" },
-  claude: { enabled: "claude" in enabled, executablePath: enabled.claude ?? "" },
-  antigravity: { enabled: "antigravity" in enabled, executablePath: enabled.antigravity ?? "" },
-});
+): RuntimeProfileSettings[] =>
+  (["opencode", "codex", "claude", "antigravity"] as const).map((kind) => ({
+    id: kind,
+    runtimeKind: kind,
+    name: RUNTIME_DESCRIPTORS_BY_KIND[kind].label,
+    enabled: kind in enabled,
+    executablePath: enabled[kind] ?? "",
+    loginFolder: null,
+    arguments: [],
+    environment: [],
+  }));

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentMessageTarget, AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
-import { HostOperationError } from "../../effect/host-errors";
+import { HostOperationError, HostResourceError } from "../../effect/host-errors";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { createSessionOperationOwner } from "./session-operation-owner";
@@ -415,6 +415,44 @@ describe("session execution ownership", () => {
       );
       expect(result._tag).toBe("Failure");
       expect(dispatches).toBe(0);
+    } finally {
+      await Effect.runPromise(owner.shutdown());
+    }
+  });
+
+  test("omits sticky transcript failures when reattach races a stopping, disabled, or removed runtime", async () => {
+    const { owner, events } = setup();
+    try {
+      const stoppingError = new HostResourceError({
+        resource: "agent_runtime",
+        operation: "runtime.requireReady",
+        message: "The Codex (Work) runtime is stopping.",
+        details: { runtimeKind: "codex", state: "stopping", nextAction: "Wait." },
+      });
+      const reattach = await Effect.runPromise(
+        Effect.result(owner.run(target, "reattach", Effect.fail(stoppingError))),
+      );
+      expect(reattach._tag).toBe("Failure");
+      const lastReattachEvent = events
+        .filter((event) => event.type === "session_operation_updated")
+        .at(-1);
+      expect(lastReattachEvent?.observation).toMatchObject({
+        kind: "reattach",
+        pending: false,
+        nativeOutcome: "not_issued",
+      });
+      expect(lastReattachEvent?.observation.failure).toBeUndefined();
+
+      const submission = await Effect.runPromise(
+        Effect.result(owner.run(target, "submission", Effect.fail(stoppingError))),
+      );
+      expect(submission._tag).toBe("Failure");
+      const lastSubmissionEvent = events
+        .filter((event) => event.type === "session_operation_updated")
+        .at(-1);
+      expect(lastSubmissionEvent?.observation.failure?.message).toBe(
+        "The Codex (Work) runtime is stopping.",
+      );
     } finally {
       await Effect.runPromise(owner.shutdown());
     }

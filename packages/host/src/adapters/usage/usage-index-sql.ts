@@ -2,7 +2,7 @@
  * The tables of the usage index. Bump `USAGE_INDEX_FORMAT_VERSION` with any change of the tables
  * or of the parser state that they keep, so the index rebuilds from the native history.
  */
-export const USAGE_INDEX_FORMAT_VERSION = 10;
+export const USAGE_INDEX_FORMAT_VERSION = 11;
 
 /** The lookup indexes of units. A read that fills an empty unit table builds them after it. */
 export const USAGE_INDEX_UNIT_INDEXES = `
@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS rate_catalog (
 CREATE TABLE IF NOT EXISTS source (
   id INTEGER PRIMARY KEY,
   runtime TEXT NOT NULL,
+  usage_source_id TEXT NOT NULL,
   path TEXT NOT NULL UNIQUE,
   size INTEGER NOT NULL,
   modified_at_ms REAL NOT NULL,
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS unit (
   source_id INTEGER NOT NULL,
   unit_key INTEGER NOT NULL,
   runtime TEXT NOT NULL,
+  usage_source_id TEXT NOT NULL,
   occurred_at_ms INTEGER NOT NULL,
   session_id INTEGER NOT NULL,
   provider_id INTEGER NOT NULL,
@@ -66,6 +68,7 @@ ${USAGE_INDEX_UNIT_INDEXES}
 CREATE TABLE IF NOT EXISTS day (
   local_date TEXT NOT NULL,
   runtime TEXT NOT NULL,
+  usage_source_id TEXT NOT NULL,
   session_id INTEGER NOT NULL,
   provider_id INTEGER NOT NULL,
   model_id INTEGER NOT NULL,
@@ -77,7 +80,7 @@ CREATE TABLE IF NOT EXISTS day (
   unmeasured INTEGER NOT NULL,
   unpriced_tokens INTEGER NOT NULL,
   cost_usd REAL NOT NULL,
-  PRIMARY KEY (local_date, runtime, session_id, provider_id, model_id, project_id)
+  PRIMARY KEY (local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id)
 ) WITHOUT ROWID;
 `;
 
@@ -108,7 +111,7 @@ CREATE TEMP TABLE IF NOT EXISTS report_period (idx INTEGER PRIMARY KEY, start TE
  * counts as activity of its own session.
  */
 export const USAGE_INDEX_ROLLUP_SQL = `
-INSERT INTO day (local_date, runtime, session_id, provider_id, model_id, project_id,
+INSERT INTO day (local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
   input, cache_read, cache_write, output, unmeasured, unpriced_tokens, cost_usd)
 WITH keys AS (
   SELECT DISTINCT u.unit_key FROM target t
@@ -116,7 +119,7 @@ WITH keys AS (
     ON u.occurred_at_ms >= t.start_ms AND u.occurred_at_ms < t.end_ms
 ),
 copies AS (
-  SELECT u.runtime, u.occurred_at_ms, u.session_id, u.provider_id, u.model_id, u.project_id, u.tier_id,
+  SELECT u.runtime, u.usage_source_id, u.occurred_at_ms, u.session_id, u.provider_id, u.model_id, u.project_id, u.tier_id,
     ROW_NUMBER() OVER k AS copy,
     MAX(u.input) OVER w AS input, MAX(u.cache_read) OVER w AS cache_read,
     MAX(u.cache_write_5m) OVER w AS cache_write_5m, MAX(u.cache_write_1h) OVER w AS cache_write_1h,
@@ -145,7 +148,7 @@ placed AS (
           OR c.input + c.cache_read + c.cache_write_5m + c.cache_write_1h > q.min_prompt))
 ),
 counted AS (
-  SELECT local_date, runtime, session_id, provider_id, model_id, project_id,
+  SELECT local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
     copy = 1 AND measured AS tokens,
     copy = 1 AND NOT measured AS unmeasured,
     copy = 1 AND measured AND priced AS charged,
@@ -153,7 +156,7 @@ counted AS (
     r_input, r_cache_read, r_cache_write_5m, r_cache_write_1h, r_output
   FROM placed
 )
-SELECT local_date, runtime, session_id, provider_id, model_id, project_id,
+SELECT local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
   SUM(CASE WHEN tokens THEN input ELSE 0 END),
   SUM(CASE WHEN tokens THEN cache_read ELSE 0 END),
   SUM(CASE WHEN tokens THEN cache_write_5m + cache_write_1h ELSE 0 END),
@@ -165,5 +168,5 @@ SELECT local_date, runtime, session_id, provider_id, model_id, project_id,
     + cache_write_5m * r_cache_write_5m + cache_write_1h * r_cache_write_1h
     + output * r_output) / 1000000.0 ELSE 0 END)
 FROM counted
-GROUP BY local_date, runtime, session_id, provider_id, model_id, project_id
+GROUP BY local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id
 `;

@@ -1,10 +1,15 @@
 import { type SpawnOptionsWithStdioTuple, type StdioPipe, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { toCodexModelCatalog } from "@openducktor/adapters-codex-app-server";
-import { parseCodexAppServerRequestResult } from "@openducktor/contracts";
+import { parseCodexAppServerRequestResult, type RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { resolveSavedRuntimeExecutableConfig } from "../../application/runtimes/saved-runtime-executable";
-import { HostOperationError, type HostError, toHostOperationError } from "../../effect/host-errors";
+import { redactError } from "../../domain/runtimes/secret-redaction";
+import {
+  errorMessage,
+  HostOperationError,
+  type HostError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
 import { resolveCodexNpmShim } from "./codex-npm-shim";
 import {
@@ -13,8 +18,11 @@ import {
   terminateProcessTree,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
+import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
+import { formatCodexAuthErrorMessage, isCodexUnauthorizedCause } from "./codex-auth-error";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexChildProcess } from "./codex-runtime-cleanup";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
@@ -36,39 +44,44 @@ type PreviewCleanup = { failure: HostError | null };
 
 export const createCodexModelCatalogPreview =
   ({
-    settingsConfig,
     toolDiscovery,
-    readEnv,
+    runtimeProfileService,
     clientVersion,
     processTreeTerminator = terminateProcessTree,
     requestTimeoutMs = REQUEST_TIMEOUT_MS,
     spawnProcess = spawn,
   }: {
-    settingsConfig: SettingsConfigPort;
     toolDiscovery: ToolDiscoveryPort;
-    readEnv: () => NodeJS.ProcessEnv;
+    runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
     clientVersion: string;
     processTreeTerminator?: ProcessTreeTerminator;
     requestTimeoutMs?: number;
     spawnProcess?: CodexPreviewSpawner;
   }) =>
-  (repoPath: string) =>
+  (repoPath: string, runtimeProfileId?: RuntimeProfileId) =>
     Effect.gen(function* () {
-      const { executablePath: binary } = yield* resolveSavedRuntimeExecutableConfig({
+      const preview = yield* resolveRuntimePreviewLaunch({
         kind: "codex",
-        settingsConfig,
+        runtimeProfileId,
+        runtimeProfileService,
         toolDiscovery,
       });
+      const { executablePath: binary, redact, profileLabel, loginFolder } = preview;
       const command = yield* Effect.try({
         try: () =>
           createRuntimeLaunch(
             binary,
-            ["app-server"],
-            readEnv(),
+            ["app-server", ...preview.arguments],
+            withoutOpenDucktorMcpEnvironment(preview.env),
             process.platform,
             resolveCodexNpmShim,
           ),
-        catch: (cause) => toHostOperationError(cause, "codexModelCatalogPreview.command"),
+        catch: (cause) =>
+          new HostOperationError({
+            operation: "codexModelCatalogPreview.command",
+            message: redact(errorMessage(cause)),
+            cause: redactError(cause, redact),
+          }),
       });
       const cleanup: PreviewCleanup = { failure: null };
       const result = yield* Effect.result(
@@ -96,7 +109,8 @@ export const createCodexModelCatalogPreview =
               };
               return previewProcess;
             },
-            catch: (cause) => toHostOperationError(cause, "codexModelCatalogPreview.spawn"),
+            catch: (cause) =>
+              toHostOperationError(redactError(cause, redact), "codexModelCatalogPreview.spawn"),
           }),
           (process) =>
             Effect.gen(function* () {
@@ -104,7 +118,7 @@ export const createCodexModelCatalogPreview =
               if (!pid || pid <= 0) {
                 return yield* new HostOperationError({
                   operation: "codexModelCatalogPreview.spawn",
-                  message: "Codex app-server started without a process ID.",
+                  message: `${profileLabel} app-server started without a process ID.`,
                 });
               }
               const transport = yield* Effect.try({
@@ -114,8 +128,14 @@ export const createCodexModelCatalogPreview =
                     process.child,
                     requestTimeoutMs,
                     () => undefined,
+                    undefined,
+                    redact,
                   ),
-                catch: (cause) => toHostOperationError(cause, "codexModelCatalogPreview.transport"),
+                catch: (cause) =>
+                  toHostOperationError(
+                    redactError(cause, redact),
+                    "codexModelCatalogPreview.transport",
+                  ),
               });
               process.transport = transport;
               process.child.removeListener("error", handleEarlySpawnError);
@@ -135,14 +155,37 @@ export const createCodexModelCatalogPreview =
                 },
               });
               yield* transport.notify({ method: "initialized" });
-              const response = yield* transport.request({
-                method: "model/list",
-                params: {},
-              });
+              const response = yield* transport
+                .request({
+                  method: "model/list",
+                  params: {},
+                })
+                .pipe(
+                  Effect.mapError((cause) =>
+                    isCodexUnauthorizedCause(cause)
+                      ? new HostOperationError({
+                          operation: "codexModelCatalogPreview.auth",
+                          message: formatCodexAuthErrorMessage(
+                            profileLabel,
+                            loginFolder,
+                            redact(errorMessage(cause)),
+                          ),
+                          cause: redactError(cause, redact),
+                        })
+                      : toHostOperationError(
+                          redactError(cause, redact),
+                          "codexModelCatalogPreview.modelList",
+                        ),
+                  ),
+                );
               return yield* Effect.try({
                 try: () =>
                   toCodexModelCatalog(parseCodexAppServerRequestResult("model/list", response)),
-                catch: (cause) => toHostOperationError(cause, "codexModelCatalogPreview.parse"),
+                catch: (cause) =>
+                  toHostOperationError(
+                    redactError(cause, redact),
+                    "codexModelCatalogPreview.parse",
+                  ),
               });
             }),
           ({ child, transport, isClosed }) =>
@@ -170,7 +213,7 @@ export const createCodexModelCatalogPreview =
                 { concurrency: 1 },
               );
               const failures = outcomes.flatMap((outcome) =>
-                outcome._tag === "Failure" ? [outcome.failure.message] : [],
+                outcome._tag === "Failure" ? [redact(outcome.failure.message)] : [],
               );
               if (failures.length > 0) {
                 cleanup.failure = new HostOperationError({
@@ -182,14 +225,18 @@ export const createCodexModelCatalogPreview =
         ),
       );
       if (result._tag === "Failure") {
+        const redactedFailure = toHostOperationError(
+          redactError(result.failure, redact),
+          "codexModelCatalogPreview.read",
+        );
         if (cleanup.failure) {
           return yield* new HostOperationError({
             operation: "codexModelCatalogPreview.readAndCleanup",
-            message: `${result.failure.message}\nCleanup also failed: ${cleanup.failure.message}`,
-            cause: result.failure,
+            message: `${redactedFailure.message}\nCleanup also failed: ${cleanup.failure.message}`,
+            cause: redactedFailure,
           });
         }
-        return yield* Effect.fail(result.failure);
+        return yield* Effect.fail(redactedFailure);
       }
       if (cleanup.failure) return yield* Effect.fail(cleanup.failure);
       return result.success;

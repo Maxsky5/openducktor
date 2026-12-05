@@ -1,13 +1,16 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { homedir } from "node:os";
+import * as realClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import type {
   SDKControlInitializeResponse,
   SDKMessage,
   SDKSystemMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { Effect } from "effect";
 import {
   loadClaudeToolCatalog,
+  readClaudeToolCatalog,
   type ClaudeToolCatalogQueryFactory,
 } from "./claude-agent-sdk-tool-catalog";
 
@@ -170,6 +173,36 @@ test("cancellation closes a query waiting for native tool names", async () => {
   controller.abort();
   expect(await result).toBeInstanceOf(Error);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("readClaudeToolCatalog redacts profile secrets from error message and nested cause", async () => {
+  const secret = "sk-ant-catalog-secret-42";
+  const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => {
+    throw new Error(`outer ${secret}`, { cause: new Error(`inner ${secret}`) });
+  });
+  try {
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        readClaudeToolCatalog(
+          { runtimeId: "runtime-1" },
+          {
+            claudeExecutablePath: "/claude",
+            redact: (text) => text.replaceAll(secret, "[REDACTED]"),
+          },
+        ),
+      ),
+    );
+    expect(failure.message).toContain("[REDACTED]");
+    expect(failure.message).not.toContain(secret);
+    const cause = failure.cause;
+    expect(cause).toBeInstanceOf(Error);
+    expect(cause instanceof Error ? cause.message : "").not.toContain(secret);
+    const innerCause = cause instanceof Error ? cause.cause : undefined;
+    expect(innerCause instanceof Error ? innerCause.message : "").toContain("[REDACTED]");
+    expect(innerCause instanceof Error ? innerCause.message : "").not.toContain(secret);
+  } finally {
+    querySpy.mockRestore();
+  }
 });
 
 const initialization = (builtin = true): SDKControlInitializeResponse => ({

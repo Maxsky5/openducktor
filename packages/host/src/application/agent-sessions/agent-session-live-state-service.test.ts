@@ -45,6 +45,7 @@ const liveSnapshot = (
   runtimeKind: RuntimeKind = "codex",
 ): AgentSessionLiveSnapshot => ({
   ref: sessionRef(externalSessionId, runtimeKind),
+  runtimeProfileId: runtimeKind,
   activity: "idle",
   title: `Session ${externalSessionId}`,
   startedAt: "2026-07-16T10:00:00.000Z",
@@ -77,7 +78,7 @@ const fakeAdapter = (input: {
     describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
     resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
     binding: new AgentSessionLiveRegistration(
-      { runtimeId: input.runtimeId, runtimeKind },
+      { runtimeId: input.runtimeId, runtimeKind, runtimeProfileId: runtimeKind },
       (mutation) => Effect.map(mutation, ({ value }) => value),
     ),
     ...refreshSnapshots,
@@ -135,6 +136,7 @@ const mutateRegisteredAdapter = <A>(
       registration = service.createRuntimeRegistration({
         runtimeId: "runtime-test",
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
       });
       yield* service.registerRuntimeAdapter({
         ...fakeAdapter({ runtimeId: "runtime-test", runtimeKind: "opencode", snapshots: () => [] }),
@@ -175,6 +177,7 @@ test("startup preparation receipt identifies a published target boundary", async
   const binding = h.service.createRuntimeRegistration({
     runtimeId: "prepared-runtime",
     runtimeKind: "codex",
+    runtimeProfileId: "codex",
   });
   await Effect.runPromise(
     h.service.registerRuntimeAdapter({
@@ -243,6 +246,7 @@ test.each(["runtime", "session"] as const)(
     const binding = service.createRuntimeRegistration({
       runtimeId: "old",
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
     });
     const old = {
       ...fakeAdapter({ runtimeId: "old", snapshots: () => [liveSnapshot("session-1")] }),
@@ -312,6 +316,7 @@ test.each(["session_idle", "session_status", "session_finished"] as const)(
       const binding = service.createRuntimeRegistration({
         runtimeId: "held-runtime",
         runtimeKind: "codex",
+        runtimeProfileId: "codex",
       });
       await Effect.runPromise(
         service.registerRuntimeAdapter({
@@ -427,6 +432,7 @@ test.each(["before", "after"] as const)(
     const binding = service.createRuntimeRegistration({
       runtimeId: "stopped-runtime",
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
     });
     await Effect.runPromise(
       service.registerRuntimeAdapter({
@@ -479,6 +485,7 @@ test.each(["turn_error", "session_error"] as const)(
     const binding = service.createRuntimeRegistration({
       runtimeId: "failed-runtime",
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
     });
     await Effect.runPromise(
       service.registerRuntimeAdapter({
@@ -564,6 +571,7 @@ test("a launch failure stays in session snapshots and notifies once until an acc
   const binding = service.createRuntimeRegistration({
     runtimeId: "launch-runtime",
     runtimeKind: "codex",
+    runtimeProfileId: "codex",
   });
   await Effect.runPromise(
     service.registerRuntimeAdapter({
@@ -768,6 +776,7 @@ describe("createAgentSessionLiveStateService", () => {
         binding: service.createRuntimeRegistration({
           runtimeId: "runtime-1",
           runtimeKind: "codex",
+          runtimeProfileId: "codex",
         }),
       };
       await Effect.runPromise(service.registerRuntimeAdapter(runtime));
@@ -1550,7 +1559,9 @@ describe("createAgentSessionLiveStateService", () => {
       ),
     );
 
-    expect(events).toMatchObject([{ type: "session_upsert", session: updated }]);
+    expect(events).toMatchObject([
+      { type: "session_upsert", session: { ...updated, runtimeProfileId: "opencode" } },
+    ]);
   });
 
   test("publishes a failed status read on its scoped fault", async () => {
@@ -1743,7 +1754,11 @@ describe("createAgentSessionLiveStateService", () => {
       },
       {
         type: "session_upsert",
-        session: { ...snapshot, executionEpisodeId: expect.any(String) },
+        session: {
+          ...snapshot,
+          runtimeProfileId: "opencode",
+          executionEpisodeId: expect.any(String),
+        },
         sequence: 1,
       },
     ]);
@@ -2528,7 +2543,7 @@ describe("createAgentSessionLiveStateService", () => {
     const expectMissingRoute = async (effect: Effect.Effect<unknown, HostError>) => {
       const error = await expectHostFailure(effect);
       expect(error.message).toBe(
-        "The codex runtime is not running. Check Diagnostics, then restart the runtime.",
+        "The codex runtime profile 'codex' is not running. Check Diagnostics, then restart the runtime profile.",
       );
     };
 
@@ -2560,7 +2575,7 @@ test("allow denied action reaches the runtime adapter of the session", async () 
   await Effect.runPromise(
     h.service.registerRuntimeAdapter(
       createAgentSessionRuntimeAdapterTestDouble(
-        { runtimeId: "codex-runtime", runtimeKind: "codex" },
+        { runtimeId: "codex-runtime", runtimeKind: "codex", runtimeProfileId: "codex" },
         {
           listSnapshots: () => Effect.succeed([liveSnapshot("thread")]),
           allowDeniedAction: (input) => Effect.sync(() => void allowed.push(input)),
@@ -2580,7 +2595,7 @@ test("allow denied action fails for a runtime that cannot allow denied calls", a
   await Effect.runPromise(
     h.service.registerRuntimeAdapter(
       createAgentSessionRuntimeAdapterTestDouble(
-        { runtimeId: "opencode-runtime", runtimeKind: "opencode" },
+        { runtimeId: "opencode-runtime", runtimeKind: "opencode", runtimeProfileId: "opencode" },
         { listSnapshots: () => Effect.succeed([liveSnapshot("session", "opencode")]) },
       ),
     ),
@@ -2591,4 +2606,66 @@ test("allow denied action fails for a runtime that cannot allow denied calls", a
   );
 
   expect(failure.message).toBe("Runtime 'opencode' cannot allow denied tool calls.");
+});
+
+test("rejects conflicting explicit runtimeProfileId for a persisted or started session", async () => {
+  const adapterRegistry = createLiveSessionAdapterRegistry();
+  const resumedBy: string[] = [];
+  const service = createAgentSessionLiveStateService({
+    adapterRegistry,
+    runtimeAdmission: passThroughAdmission,
+    messageQueues: noMessageQueues,
+    faultLog: () => Effect.void,
+    publish: () => {},
+    resolveSessionProfileId: ({ externalSessionId }) =>
+      Effect.succeed(externalSessionId === "session-work" ? "codex-work" : null),
+  });
+  await Effect.runPromise(
+    service.registerRuntimeAdapter(
+      createAgentSessionRuntimeAdapterTestDouble(
+        { runtimeId: "rt-work", runtimeKind: "codex", runtimeProfileId: "codex-work" },
+        {
+          supportsSessionControl: true,
+          listSnapshots: () => Effect.succeed([]),
+          resumeSession: (input) =>
+            Effect.sync(() => {
+              resumedBy.push("codex-work");
+              return {
+                externalSessionId: input.externalSessionId,
+                runtimeKind: "codex" as const,
+                workingDirectory: input.workingDirectory,
+                startedAt: "2026-07-16T10:00:00.000Z",
+                status: "idle" as const,
+              };
+            }),
+        },
+      ),
+    ),
+  );
+
+  await Effect.runPromise(
+    service.resumeSession({
+      repoPath: "/repo",
+      runtimeKind: "codex",
+      workingDirectory: "/repo/wt",
+      externalSessionId: "session-work",
+      resumeMode: "reattach",
+      sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task", role: "build" },
+    }),
+  );
+  expect(resumedBy).toEqual(["codex-work"]);
+
+  const mismatch = await expectHostFailure(
+    service.resumeSession({
+      repoPath: "/repo",
+      runtimeKind: "codex",
+      runtimeProfileId: "codex",
+      workingDirectory: "/repo/wt",
+      externalSessionId: "session-work",
+      resumeMode: "reattach",
+      sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task", role: "build" },
+    }),
+  );
+  expect(mismatch._tag).toBe("HostValidationError");
+  expect(mismatch.message).toContain("different runtime profile");
 });

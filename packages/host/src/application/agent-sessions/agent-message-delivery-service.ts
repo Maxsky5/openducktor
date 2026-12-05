@@ -80,9 +80,10 @@ export type AgentMessageDeliveryDependencies = {
     input: AgentSessionControlSendInput,
     options?: AgentSessionSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
-  /** Tells if the runtime of this kind can steer running work. */
+  /** Tells if the runtime of this session can steer running work. */
   readonly steeringAvailability: (
     runtimeKind: RuntimeKind,
+    ref?: AgentSessionLiveRef,
   ) => Effect.Effect<AgentDeliveryAvailability, HostError>;
   readonly publish: (envelope: AgentSessionLiveEnvelope) => void;
   /** Runs automatic delivery outside the caller. */

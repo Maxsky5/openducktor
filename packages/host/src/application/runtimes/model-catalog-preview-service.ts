@@ -1,15 +1,13 @@
 import type { AgentRuntimeCatalog, AgentRuntimePreviewModelsInput } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
 import { Effect } from "effect";
-import { errorMessage, type HostError } from "../../effect/host-errors";
+import { errorMessage } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
+import type { ModelCatalogPreviewReader } from "../../ports/model-catalog-preview-port";
 import { runtimeQueryError, type RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { RuntimeDefinitionsService } from "./runtime-definitions-service";
 import { resolveRepoPath, resolveRuntimeDescriptor } from "./runtime-request-resolution";
 
-export type ModelCatalogPreviewReader = (
-  input: AgentRuntimePreviewModelsInput,
-) => Effect.Effect<AgentModelCatalog, HostError>;
+export type { ModelCatalogPreviewReader };
 
 export const createModelCatalogPreviewService =
   ({
@@ -50,13 +48,21 @@ export const createModelCatalogPreviewService =
           ),
         ),
       );
-      const request = { repoPath, runtimeKind: input.runtimeKind };
+      const request: AgentRuntimePreviewModelsInput = {
+        repoPath,
+        runtimeKind: input.runtimeKind,
+      };
+      if (input.runtimeProfileId) {
+        request.runtimeProfileId = input.runtimeProfileId;
+      }
       const catalog = yield* readModels(request).pipe(
         Effect.mapError((cause) =>
           runtimeQueryError(
             "agent_runtime_preview_models",
             request,
-            "request_failed",
+            cause._tag === "HostResourceError" && cause.resource === "agent_runtime"
+              ? "runtime_unavailable"
+              : "request_failed",
             errorMessage(cause),
             cause,
           ),

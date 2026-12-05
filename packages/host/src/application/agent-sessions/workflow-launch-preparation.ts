@@ -1,4 +1,5 @@
 import {
+  defaultRuntimeProfileId,
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
   goalCommandParts,
@@ -192,11 +193,17 @@ export const prepareWorkflowLaunch = (
           return yield* launchValidationError(
             `Legacy repository-root task sessions cannot be forked. Start a fresh ${roleLabel} session in the task worktree.`,
           );
-        if (decision.selectedModel.runtimeKind !== source.runtimeKind)
+        const sourceProfileId =
+          stored.runtimeProfileId ?? defaultRuntimeProfileId(source.runtimeKind);
+        if (
+          decision.selectedModel.runtimeKind !== source.runtimeKind ||
+          (decision.selectedModel.runtimeProfileId !== undefined &&
+            decision.selectedModel.runtimeProfileId !== sourceProfileId)
+        )
           return yield* launchValidationError(
-            "Fork model must use the source runtime. Select a model from that runtime.",
+            "Fork model must use the source runtime profile. Select a model from that runtime profile.",
           );
-        model = decision.selectedModel;
+        model = { ...decision.selectedModel, runtimeProfileId: sourceProfileId };
         prepared = decision;
       } else {
         const live = yield* deps.runtime.read({ repoPath, ...source });
@@ -233,6 +240,10 @@ export const prepareWorkflowLaunch = (
       decision.startMode === "reuse"
         ? decision.sourceSession.runtimeKind
         : decision.selectedModel.runtimeKind;
+    const runtimeProfileId =
+      prepared.startMode === "reuse"
+        ? (prepared.source.runtimeProfileId ?? defaultRuntimeProfileId(runtimeKind))
+        : (model?.runtimeProfileId ?? defaultRuntimeProfileId(runtimeKind));
     const descriptor = yield* resolveRuntimeDescriptorForTaskSession(
       deps.definitions,
       runtimeKind,
@@ -242,7 +253,7 @@ export const prepareWorkflowLaunch = (
       return yield* launchValidationError(
         `Runtime '${runtimeKind}' does not support '${decision.startMode}'. Select a supported launch mode.`,
       );
-    yield* deps.registry.requireReady(runtimeKind);
+    yield* deps.registry.requireReady(runtimeProfileId);
     if (request.goal) {
       if (request.policy.kind === "automatic")
         return yield* launchValidationError("Automatic starts cannot use Goal mode.");
@@ -254,8 +265,8 @@ export const prepareWorkflowLaunch = (
         return yield* launchValidationError(
           "Goal mode replaces the first message. Start the session without a custom first message.",
         );
-      const { version } = yield* deps.registry.status(runtimeKind);
-      const goals = resolveRuntimeGoalAvailability(descriptor, version);
+      const status = yield* deps.registry.status(runtimeProfileId);
+      const goals = resolveRuntimeGoalAvailability(descriptor, status?.version ?? null);
       if (!goals.available) return yield* launchValidationError(goals.reason);
     }
     const queuedFeedbackEvent =

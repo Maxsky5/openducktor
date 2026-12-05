@@ -1,5 +1,4 @@
 import { realpath } from "node:fs/promises";
-import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { AgentRuntimeQueryError } from "@openducktor/core";
 import { Effect } from "effect";
 import { canonicalPathsEqual } from "../../domain/path-comparison";
@@ -9,6 +8,7 @@ import {
   resolveGitCommonDirectory,
 } from "../../infrastructure/git/git-command-runner";
 import { isListedWorktreePath, listWorktrees } from "../../infrastructure/git/git-worktree";
+import { defaultDirectClaudeSdkHelpers, type ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
 export const verifyClaudeTranscriptScope = (input: {
   sessionId: string;
@@ -16,6 +16,7 @@ export const verifyClaudeTranscriptScope = (input: {
   workingDirectory: string;
   canonicalWorkingDirectory: string;
   gitRunner?: GitCommandRunner | undefined;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "getSessionInfo"> | undefined;
 }): Effect.Effect<void, AgentRuntimeQueryError | HostOperationError> => {
   if (
     pathsEqual(input.historicalWorkingDirectory, input.canonicalWorkingDirectory) ||
@@ -24,9 +25,11 @@ export const verifyClaudeTranscriptScope = (input: {
     return Effect.void;
   if (!input.gitRunner) return Effect.fail(mismatch());
   const runner = input.gitRunner;
+  const sdkHelpers = input.sdkHelpers ?? defaultDirectClaudeSdkHelpers;
   return Effect.gen(function* () {
     const metadata = yield* Effect.tryPromise({
-      try: () => getSessionInfo(input.sessionId, { dir: input.canonicalWorkingDirectory }),
+      try: () =>
+        sdkHelpers.getSessionInfo(input.sessionId, { dir: input.canonicalWorkingDirectory }),
       catch: (cause) =>
         new HostOperationError({
           operation: "claude.transcript.verifyNativeScope",

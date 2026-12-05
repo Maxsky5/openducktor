@@ -3,6 +3,7 @@ import { withConfigCommit } from "../config/config-commit";
 import { settingsSnapshotSaveInputSchema } from "@openducktor/contracts";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { createKeyboardShortcutSettingsService } from "../../application/keyboard-shortcuts/keyboard-shortcut-settings-service";
 import { createOpenCodeCreationSettings } from "../../application/workspaces/opencode-creation-settings";
@@ -39,6 +40,7 @@ describe("settings config files", () => {
         const service = createWorkspaceSettingsService(
           fixture.settingsConfig,
           testWorkflowSettings(),
+          createTestRuntimeProfileService({ settingsConfig: fixture.settingsConfig }),
         );
         const shortcuts = createKeyboardShortcutSettingsService({
           settingsConfig: fixture.settingsConfig,
@@ -136,7 +138,11 @@ describe("settings config files", () => {
       const fixture = await createSharedSettingsFixture({ configPath });
       try {
         const adapter = fixture.settingsConfig;
-        const service = createWorkspaceSettingsService(adapter, testWorkflowSettings());
+        const service = createWorkspaceSettingsService(
+          adapter,
+          testWorkflowSettings(),
+          createTestRuntimeProfileService({ settingsConfig: adapter }),
+        );
         const draft = await Effect.runPromise(service.getSettingsSnapshot());
         const rules = [
           { permission: "bash", pattern: "*", action: "deny" as const },
@@ -173,6 +179,7 @@ describe("settings config files", () => {
         const restartedService = createWorkspaceSettingsService(
           restartedAdapter,
           testWorkflowSettings(),
+          createTestRuntimeProfileService({ settingsConfig: restartedAdapter }),
         );
         const loaded = await Effect.runPromise(restartedService.getSettingsSnapshot());
         expect(loaded.agentRuntimes.opencode).toEqual(draft.agentRuntimes.opencode);

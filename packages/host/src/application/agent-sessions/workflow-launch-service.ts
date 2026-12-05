@@ -102,6 +102,7 @@ export const createWorkflowLaunchService = (
         const startInput: AgentWorkflowSessionStartInput = {
           repoPath,
           runtimeKind: decision.selectedModel.runtimeKind,
+          runtimeProfileId: decision.selectedModel.runtimeProfileId,
           sessionScope,
           systemPrompt,
           model: decision.selectedModel,
@@ -133,6 +134,7 @@ export const createWorkflowLaunchService = (
           {
             repoPath,
             ...decision.sourceSession,
+            runtimeProfileId: decision.selectedModel.runtimeProfileId,
             parentExternalSessionId: decision.sourceSession.externalSessionId,
             sessionScope,
             model: decision.selectedModel,

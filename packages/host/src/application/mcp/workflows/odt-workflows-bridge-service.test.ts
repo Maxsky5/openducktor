@@ -64,6 +64,7 @@ describe("openducktor_workflows caller check", () => {
         taskId: "task-1",
         role: "build",
         runtimeKind: "codex" as const,
+        runtimeProfileId: "codex",
         externalSessionId: "task-thread",
       }),
       caller: otherCaller("task-thread"),

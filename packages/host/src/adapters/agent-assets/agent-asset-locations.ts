@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import type { AgentAssetKind, AgentAssetLevel, RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
+import {
+  resolveClaudeConfigDirectory,
+  resolveClaudeUserFile,
+  resolveCodexHomeDirectory,
+  resolveOpenCodeConfigDirectory,
+} from "../../domain/runtimes/runtime-directories";
 import type { HostError } from "../../effect/host-errors";
 import type { AgentAssetRoots, AgentAssetStore } from "../../ports/runtime-agent-asset-port";
 import {
@@ -25,21 +31,13 @@ export type RuntimeAssetHomes = {
 export const resolveRuntimeAssetHomes = (
   homeDir: string,
   env: NodeJS.ProcessEnv,
-): RuntimeAssetHomes => {
-  const claudeConfigDir = env.CLAUDE_CONFIG_DIR?.trim() || join(homeDir, ".claude");
-  return {
-    claudeConfigDir,
-    // Claude keeps `.claude.json` beside a custom config folder, and in the home folder by default.
-    claudeUserFile: env.CLAUDE_CONFIG_DIR?.trim()
-      ? join(claudeConfigDir, ".claude.json")
-      : join(homeDir, ".claude.json"),
-    codexHome: env.CODEX_HOME?.trim() || join(homeDir, ".codex"),
-    openCodeConfigDir:
-      env.OPENCODE_CONFIG_DIR?.trim() ||
-      join(env.XDG_CONFIG_HOME?.trim() || join(homeDir, ".config"), "opencode"),
-    antigravityConfigDir: join(homeDir, ".gemini", "config"),
-  };
-};
+): RuntimeAssetHomes => ({
+  claudeConfigDir: resolveClaudeConfigDirectory(env, homeDir, join),
+  claudeUserFile: resolveClaudeUserFile(env, homeDir, join),
+  codexHome: resolveCodexHomeDirectory(env, homeDir, join),
+  openCodeConfigDir: resolveOpenCodeConfigDirectory(env, homeDir, join),
+  antigravityConfigDir: join(homeDir, ".gemini", "config"),
+});
 
 export const antigravitySkillFolders = {
   user: (homes: RuntimeAssetHomes) => join(homes.antigravityConfigDir, "skills"),

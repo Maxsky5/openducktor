@@ -8,6 +8,7 @@ import {
   type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
+  defaultRuntimeProfileId,
   effectiveWorkspaceSessionTargetBranch,
   workspaceSessionAllowsTargetBranch,
 } from "@openducktor/contracts";
@@ -117,8 +118,12 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     source.executionTarget.workingDirectory,
                   )
                 : yield* deps.git.canonicalizePath(source.executionTarget.workingDirectory);
+            const sourceProfileId =
+              source.runtimeProfileId ??
+              source.selectedModel?.runtimeProfileId ??
+              defaultRuntimeProfileId(source.runtimeKind);
             return yield* deps.runtimeAdmission.admit(
-              source.runtimeKind,
+              sourceProfileId,
               deps.lifecycle.runWorktreeRead(
                 sourcePath,
                 Effect.gen(function* () {
@@ -219,11 +224,16 @@ const forkAndSave = (
   Effect.uninterruptible(
     Effect.gen(function* () {
       const manualTitle = forkTitle(input.source);
+      const sourceProfileId =
+        input.source.runtimeProfileId ??
+        input.model.runtimeProfileId ??
+        defaultRuntimeProfileId(input.source.runtimeKind);
       const child = yield* startupStep(
         { id: "prepare", label: "Fork session" },
         deps.live.forkSession({
           repoPath: input.repoPath,
           runtimeKind: input.source.runtimeKind,
+          runtimeProfileId: sourceProfileId,
           sourceWorkingDirectory: input.source.executionTarget.workingDirectory,
           workingDirectory: input.target.workingDirectory,
           parentExternalSessionId: input.parentExternalSessionId,
@@ -234,7 +244,7 @@ const forkAndSave = (
             manualTitle,
           ),
           systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
-          model: input.model,
+          model: { ...input.model, runtimeProfileId: sourceProfileId },
         }),
       );
       const saved = yield* Effect.exit(
@@ -255,10 +265,11 @@ const forkAndSave = (
           const record: WorkspaceSession = {
             id: input.id,
             runtimeKind: input.source.runtimeKind,
+            runtimeProfileId: sourceProfileId,
             externalSessionId: child.externalSessionId,
             executionTarget: input.target,
             roleSnapshot: input.source.roleSnapshot,
-            selectedModel: input.model,
+            selectedModel: { ...input.model, runtimeProfileId: sourceProfileId },
             generatedTitle: null,
             manualTitle,
             targetBranch: input.targetBranch,

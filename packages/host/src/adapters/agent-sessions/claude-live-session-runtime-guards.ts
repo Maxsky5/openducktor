@@ -1,4 +1,4 @@
-import type { RuntimeInstanceSummary, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeInstanceSummary, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import { Effect } from "effect";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
@@ -10,6 +10,7 @@ import type { CreateClaudeLiveSessionAdapterPreparerInput } from "./claude-live-
 
 export type ClaudeLiveRuntimeInstance = RuntimeInstanceSummary & {
   readonly kind: "claude";
+  readonly runtimeProfileId: RuntimeProfileId;
   readonly runtimeRoute: { readonly type: "host_service"; readonly identity: string };
 };
 
@@ -56,9 +57,19 @@ export const requireClaudeHostServiceRuntime = (
       }),
     );
   }
+  if (!runtime.runtimeProfileId) {
+    return Effect.fail(
+      new HostValidationError<ClaudeRuntimeValidationDetails>({
+        field: "runtime.runtimeProfileId",
+        message: `Claude runtime '${runtime.runtimeId}' is missing its runtime profile ID.`,
+        details: { runtimeId: runtime.runtimeId },
+      }),
+    );
+  }
   return Effect.succeed({
     ...runtime,
     kind: "claude",
+    runtimeProfileId: runtime.runtimeProfileId,
     runtimeRoute: {
       type: "host_service",
       identity: runtime.runtimeRoute.identity,

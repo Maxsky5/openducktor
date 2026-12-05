@@ -994,7 +994,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await Effect.runPromise(
       registry.register(
         createAgentSessionRuntimeAdapterTestDouble(
-          { runtimeId: "test-runtime", runtimeKind: "opencode" },
+          { runtimeId: "test-runtime", runtimeKind: "opencode", runtimeProfileId: "opencode" },
           {
             sessionImport: {
               scanSessions: () => {

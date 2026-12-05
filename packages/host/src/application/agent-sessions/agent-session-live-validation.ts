@@ -11,7 +11,16 @@ export const readAdapterSnapshots = (
   include: (snapshot: AgentSessionLiveSnapshot) => boolean,
 ) =>
   Effect.gen(function* () {
-    const snapshots = yield* Effect.forEach(adapters, (adapter) => adapter.listSnapshots());
+    const snapshots = yield* Effect.forEach(adapters, (adapter) =>
+      adapter.listSnapshots().pipe(
+        Effect.map((items) =>
+          items.map((snapshot) => ({
+            ...snapshot,
+            runtimeProfileId: adapter.binding.runtimeProfileId,
+          })),
+        ),
+      ),
+    );
     return yield* Effect.forEach(snapshots.flat().filter(include), (snapshot) =>
       parseAdapterOutput(agentSessionLiveSnapshotSchema, snapshot, "agent-session-live.list"),
     );

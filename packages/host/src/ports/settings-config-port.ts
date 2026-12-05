@@ -7,6 +7,11 @@ import type {
   HostValidationErrorAggregate,
   SettingsFileError,
 } from "../effect/host-errors";
+import type { RuntimeProfileDbWritePlan } from "./runtime-profile-store-port";
+
+type SettingsConfigUpdateOptions = {
+  readonly runtimeProfilePlan?: RuntimeProfileDbWritePlan | undefined;
+};
 
 export type SettingsConfigError =
   | HostOperationErrorAggregate
@@ -64,6 +69,7 @@ export type SharedSettingsDatabase = {
   updateConfig(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
+    options?: SettingsConfigUpdateOptions,
   ): Effect.Effect<
     {
       current: GlobalConfig;
@@ -94,6 +100,7 @@ export type SettingsConfigPort = {
   applyConfigChange(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
+    options?: SettingsConfigUpdateOptions,
   ): Effect.Effect<SettingsConfigCommit, SettingsConfigError>;
   updatePreferences(
     change: (current: HostPreferences) => HostPreferences,
