@@ -36,17 +36,24 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
   const { readSessionTodos } = useAgentOperationsContext();
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
-  const selectedSession = useMemo<SessionRuntimeDataTarget | null>(
-    () =>
-      target.readOnly
-        ? null
-        : {
-            identity: target.identity,
-            sessionAssociation: target.sessionAssociation,
-            selectedModel: input.selectedModel,
-          },
-    [input.selectedModel, target.identity, target.readOnly, target.sessionAssociation],
-  );
+  const selectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {
+    if (target.readOnly) return null;
+    const dataTarget: SessionRuntimeDataTarget = {
+      identity: target.identity,
+      sessionAssociation: target.sessionAssociation,
+      selectedModel: input.selectedModel,
+    };
+    if (target.runtimeProfileId) {
+      dataTarget.runtimeProfileId = target.runtimeProfileId;
+    }
+    return dataTarget;
+  }, [
+    input.selectedModel,
+    target.identity,
+    target.readOnly,
+    target.runtimeProfileId,
+    target.sessionAssociation,
+  ]);
   return useSessionRuntimeData({
     repoPath: target.repoPath,
     selectedSession,

@@ -356,7 +356,7 @@ export function DiagnosticsHostGroup({ host }: { host: DiagnosticsHostModel }): 
           </View>
         ) : null}
         {host.runtimes.entries.map((entry) => (
-          <RuntimeRow key={entry.kind} entry={entry} />
+          <RuntimeRow key={entry.runtimeProfileId} entry={entry} />
         ))}
       </DiagnosticsCard>
       <DiagnosticsCard title="Tools and services">

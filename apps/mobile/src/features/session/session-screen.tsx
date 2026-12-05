@@ -285,31 +285,45 @@ function SessionTargetResolver({
   ]);
   const { acceptedModel } = handoff;
   const displayIdentity = acceptedLink?.to ?? identity;
+  const sessionProfileId = useSessionSelector(
+    displayIdentity,
+    (session: AgentSessionState | null) => session?.runtimeProfileId,
+    Object.is,
+  );
 
   const target = useMemo<SessionTarget | null>(() => {
     if (resolution.status !== "ready") return null;
-    return {
+    const ownerRecord =
+      resolution.owner.kind === "chat"
+        ? {
+            ...resolution.owner,
+            record: projectAcceptedWorkspaceChat(
+              resolution.owner.record,
+              acceptedLink,
+              acceptedModel,
+            ),
+          }
+        : resolution.owner;
+    const runtimeProfileId =
+      acceptedLink?.to.runtimeProfileId ??
+      (ownerRecord.kind === "chat" ? ownerRecord.record.runtimeProfileId : undefined) ??
+      sessionProfileId;
+    const resolvedTarget: SessionTarget = {
       workspace,
       repoPath: workspace.repoPath,
       identity: displayIdentity,
       sessionKey: agentSessionIdentityKey(displayIdentity),
       readOnly: readOnly || isReadOnlyByHandoff,
-      owner:
-        resolution.owner.kind === "chat"
-          ? {
-              ...resolution.owner,
-              record: projectAcceptedWorkspaceChat(
-                resolution.owner.record,
-                acceptedLink,
-                acceptedModel,
-              ),
-            }
-          : resolution.owner,
+      owner: ownerRecord,
       handoffSource: acceptedLink?.from,
       sessionAssociation: resolution.sessionAssociation,
       sessionScope: transcriptScope ?? resolution.sessionScope,
       workOwner,
     };
+    if (runtimeProfileId) {
+      resolvedTarget.runtimeProfileId = runtimeProfileId;
+    }
+    return resolvedTarget;
   }, [
     acceptedLink,
     acceptedModel,
@@ -317,6 +331,7 @@ function SessionTargetResolver({
     isReadOnlyByHandoff,
     readOnly,
     resolution,
+    sessionProfileId,
     transcriptScope,
     workOwner,
     workspace,
@@ -374,7 +389,10 @@ function SessionScreenContent({
   const readModel = useAgentSessionReadModelStateContext();
   const readiness = useRuntimeReadiness({
     hasWorkspace: true,
-    runtimeTarget: runtimeReadinessTargetForRuntime(target.identity.runtimeKind),
+    runtimeTarget: runtimeReadinessTargetForRuntime(
+      target.identity.runtimeKind,
+      target.runtimeProfileId,
+    ),
   });
   // The hook returns a new object on each render. Keep one per value, so context readers stay put.
   const runtimeReadiness = useMemo(

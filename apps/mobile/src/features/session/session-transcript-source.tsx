@@ -188,10 +188,13 @@ export function ReadOnlySessionTranscript({
 }: SourceProps): ReactElement {
   const { target, interaction } = useSessionScreen();
   const { open: gateOpen } = useCommandGate();
-  const { identity, repoPath, sessionKey, sessionScope } = target;
+  const { identity, repoPath, runtimeProfileId, sessionKey, sessionScope } = target;
   const { runtimeReadiness } = interaction;
   const liveSession = useAgentSession(identity);
-  const transcriptTarget = useMemo(() => ({ ...identity, sessionScope }), [identity, sessionScope]);
+  const transcriptTarget = useMemo(
+    () => ({ ...identity, runtimeProfileId, sessionScope }),
+    [identity, runtimeProfileId, sessionScope],
+  );
   const history = useRuntimeTranscriptSessionHistory({
     isOpen: true,
     repoPath,

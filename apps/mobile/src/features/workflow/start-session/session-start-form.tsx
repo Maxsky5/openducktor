@@ -293,13 +293,13 @@ export function SessionStartForm({
           disabled={busy}
         />
         {sections.profile ? (
-          <FormField label="Runtime profile" hint={profileHint}>
+          <FormField label="Agent" hint={profileHint}>
             <MenuSelect
-              title="Runtime profile"
+              title="Agent"
               icon="bot"
               choices={model.runtimeProfileOptions}
               selected={selection?.profileId}
-              placeholder="Select runtime profile"
+              placeholder="Select agent"
               disabled={availability.runtimeProfileDisabled}
               onSelect={model.onSelectRuntimeProfile}
             />
