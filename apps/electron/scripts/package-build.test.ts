@@ -88,6 +88,29 @@ describe("build Electron release artifact", () => {
     ]);
   });
 
+  it("builds local signed macOS packages without timestamps or notarization", () => {
+    expect(
+      resolveElectronBuilderArgs({
+        arch: "arm64",
+        platform: "macos",
+        signed: true,
+        stageReleaseArtifacts: false,
+      }),
+    ).toEqual([
+      "--config",
+      "electron-builder.yml",
+      "--mac",
+      "dmg",
+      "--arm64",
+      "--publish",
+      "never",
+      "-c.forceCodeSigning=true",
+      "-c.mac.notarize=false",
+      "-c.mac.timestamp=none",
+      "-c.dmg.writeUpdateInfo=false",
+    ]);
+  });
+
   it("builds prerelease artifacts with beta update metadata and packaged app version", () => {
     expect(
       resolveElectronBuilderArgs({
