@@ -49,7 +49,7 @@ export function SessionsPage(): ReactElement {
 
   if (!activeWorkspace) {
     return (
-      <div className="flex h-full min-h-0 items-center justify-center bg-card p-6 text-sm text-muted-foreground">
+      <div className="flex h-full min-h-0 items-center justify-center bg-panel p-6 text-sm text-muted-foreground">
         No workspace is selected. Select a workspace in the workspace list to see its sessions.
       </div>
     );
@@ -88,7 +88,7 @@ export function SessionsPage(): ReactElement {
 
 function SessionsStatus({ children }: { children: string }): ReactElement {
   return (
-    <div className="flex h-full min-h-0 items-center justify-center bg-card p-6">
+    <div className="flex h-full min-h-0 items-center justify-center bg-panel p-6">
       <p
         className="fade-in-late flex items-center gap-2 text-sm text-muted-foreground"
         role="status"
@@ -111,7 +111,7 @@ function SessionsWorkspaceUnavailable({
 }): ReactElement {
   const navigate = useNavigate();
   return (
-    <div className="flex h-full min-h-0 items-center justify-center bg-card p-6">
+    <div className="flex h-full min-h-0 items-center justify-center bg-panel p-6">
       <div
         className="flex max-w-md flex-col gap-3 rounded-lg border border-border bg-card p-5 text-sm"
         role="alert"

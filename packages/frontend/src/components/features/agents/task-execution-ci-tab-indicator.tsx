@@ -20,7 +20,7 @@ const inactiveCiReviewQueryInput = {
 const ciCheckStatusDotClassName = {
   failure: "bg-rose-500",
   pending: "bg-sky-500",
-  success: "bg-emerald-500",
+  success: "bg-green-500",
 } satisfies Record<CiChecksIndicatorStatus, string>;
 
 export const useTaskExecutionCiTabIndicator = (

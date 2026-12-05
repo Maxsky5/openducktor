@@ -40,7 +40,7 @@ export function StatePipeline({
       {shownStates(states).map((state, index) => (
         <Fragment key={state.id}>
           {index > 0 ? (
-            <li aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+            <li aria-hidden="true" className="shrink-0 text-muted-foreground">
               <ChevronRight className="size-3" />
             </li>
           ) : null}

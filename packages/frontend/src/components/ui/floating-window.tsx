@@ -352,7 +352,7 @@ export function FloatingWindow({
       {/* Two short strokes in the corner show that the window resizes. */}
       <span
         aria-hidden="true"
-        className="floating-window-grip pointer-events-none absolute right-1.5 bottom-1.5 size-2.5 text-muted-foreground/60"
+        className="floating-window-grip pointer-events-none absolute right-1.5 bottom-1.5 size-2.5 text-faint-60"
       />
     </dialog>,
     layer.container,

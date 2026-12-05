@@ -393,6 +393,6 @@ const styles = StyleSheet.create((theme) => ({
   segmentLabel: (selected: boolean) => ({
     flexShrink: 1,
     textAlign: "center",
-    color: selected ? theme.desktop.foreground : theme.desktop.mutedForeground,
+    color: selected ? theme.desktop.segmentedSelectedForeground : theme.desktop.mutedForeground,
   }),
 }));

@@ -18,7 +18,7 @@ const ISSUE_TYPE_STYLES = new Map<WorkflowIcon, IssueTypeStyle>([
       icon: Bug,
       iconClassName: "text-rose-600 dark:text-rose-400",
       className:
-        "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300",
+        "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/(--chip-edge) dark:bg-rose-500/(--chip-fill) dark:text-rose-300",
     },
   ],
   [
@@ -27,22 +27,24 @@ const ISSUE_TYPE_STYLES = new Map<WorkflowIcon, IssueTypeStyle>([
       icon: Sparkles,
       iconClassName: "text-sky-600 dark:text-sky-400",
       className:
-        "border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300",
+        "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/(--chip-edge) dark:bg-sky-500/(--chip-fill) dark:text-sky-300",
     },
   ],
   [
     "task",
     {
       icon: CheckSquare,
-      iconClassName: "text-foreground",
-      className: "border-border bg-muted text-foreground",
+      iconClassName: "text-foreground dark:text-emerald-400",
+      className:
+        "border-border bg-muted text-foreground dark:border-emerald-800/(--chip-edge) dark:bg-emerald-500/(--chip-fill) dark:text-emerald-300",
     },
   ],
 ]);
 const NEUTRAL_ISSUE_TYPE_STYLE: IssueTypeStyle = {
   icon: FileText,
-  iconClassName: "text-foreground",
-  className: "border-border bg-muted text-foreground",
+  iconClassName: "text-foreground dark:text-violet-400",
+  className:
+    "border-border bg-muted text-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-300",
 };
 
 export const PRIORITY_STYLES = {
@@ -50,30 +52,31 @@ export const PRIORITY_STYLES = {
     ...PRIORITY_LABELS[0],
     dotClassName: "bg-rose-500",
     badgeClassName:
-      "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300",
+      "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/(--chip-edge) dark:bg-rose-500/(--chip-fill) dark:text-rose-300",
   },
   1: {
     ...PRIORITY_LABELS[1],
     dotClassName: "bg-orange-500",
     badgeClassName:
-      "border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300",
+      "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800/(--chip-edge) dark:bg-orange-500/(--chip-fill) dark:text-orange-300",
   },
   2: {
     ...PRIORITY_LABELS[2],
     dotClassName: "bg-amber-500",
     badgeClassName:
-      "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300",
+      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/(--chip-edge) dark:bg-amber-500/(--chip-fill) dark:text-amber-300",
   },
   3: {
     ...PRIORITY_LABELS[3],
     dotClassName: "bg-sky-500",
     badgeClassName:
-      "border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300",
+      "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/(--chip-edge) dark:bg-sky-500/(--chip-fill) dark:text-sky-300",
   },
   4: {
     ...PRIORITY_LABELS[4],
     dotClassName: "bg-muted-foreground",
-    badgeClassName: "border-border bg-muted text-foreground",
+    badgeClassName:
+      "border-border bg-muted text-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-300",
   },
 } satisfies Record<
   PriorityLevel,

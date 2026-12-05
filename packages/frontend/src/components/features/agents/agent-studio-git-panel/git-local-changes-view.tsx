@@ -436,7 +436,7 @@ function GroupTitle({
   const content: ReactNode = (
     <>
       {section.group === "conflicted" ? (
-        <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
+        <AlertTriangle className="size-3.5 text-warning-muted" />
       ) : null}
       <span>{section.title}</span>
       <span

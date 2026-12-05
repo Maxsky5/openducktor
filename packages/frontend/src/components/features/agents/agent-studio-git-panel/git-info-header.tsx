@@ -81,7 +81,7 @@ export const GitInfoHeader = memo(function GitInfoHeader(props: GitInfoHeaderPro
           label={state.currentBranchLabel}
           repositoryBranchControl={view.repositoryBranchControl}
         />
-        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+        <ArrowRight className="size-3.5 shrink-0 text-faint-70" aria-hidden="true" />
         {/* The target is often short, so it keeps its name, and the current branch shortens. */}
         <div className="flex min-w-0 max-w-[45%] shrink-0 items-center">
           {view.canEditTargetBranch ? (
@@ -249,14 +249,14 @@ function ComparisonCounts({
       data-testid="agent-studio-git-comparison-counts"
     >
       <span
-        className="inline-flex items-center text-emerald-600 dark:text-emerald-400"
+        className="inline-flex items-center text-success-muted"
         data-testid="agent-studio-git-target-ahead-count"
       >
         <ArrowUp className="size-3" aria-hidden="true" />
         {comparison.ahead}
       </span>
       <span
-        className="inline-flex items-center text-rose-600 dark:text-rose-400"
+        className="inline-flex items-center text-destructive-muted"
         data-testid="agent-studio-git-target-behind-count"
       >
         <ArrowDown className="size-3" aria-hidden="true" />

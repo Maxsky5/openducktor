@@ -364,7 +364,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
   },
   send: { backgroundColor: theme.desktop.primary, boxShadow: theme.shadows.card },
-  stop: { backgroundColor: theme.desktop.destructive },
+  stop: { backgroundColor: theme.desktop.destructiveFill },
   stopSquare: {
     width: 12,
     height: 12,
@@ -383,7 +383,7 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     borderRadius: theme.radius.pill,
     borderWidth: 2,
-    borderColor: theme.desktop.card,
+    borderColor: theme.desktop.raised,
     backgroundColor: theme.palette.amber300,
   },
   badgeText: { fontSize: 10, lineHeight: 12, color: theme.palette.slate950 },
@@ -403,7 +403,7 @@ const styles = StyleSheet.create((theme) => ({
         outline: {
           borderWidth: 1,
           borderColor: theme.desktop.input,
-          backgroundColor: theme.desktop.card,
+          backgroundColor: theme.desktop.raised,
         },
       },
     },

@@ -788,7 +788,7 @@ describe("global config", () => {
 
     const lines = message.split("\n");
     expect(lines).toContain(
-      'theme: Invalid option: expected one of "system"|"light"|"dark" (found "blue")',
+      'theme: Invalid option: expected one of "system"|"light"|"dark"|"midnight" (found "blue")',
     );
     expect(lines).toContain(
       "workspaces.fairnest.workspaceName: Invalid input: expected string, received null (found null)",
@@ -823,7 +823,7 @@ describe("global config", () => {
 
   test("formats version 2 config validation failures the same way", () => {
     expect(() => parsePersistedGlobalConfigV2({ version: 2, theme: "blue" })).toThrow(
-      'theme: Invalid option: expected one of "system"|"light"|"dark" (found "blue")',
+      'theme: Invalid option: expected one of "system"|"light"|"dark"|"midnight" (found "blue")',
     );
   });
 

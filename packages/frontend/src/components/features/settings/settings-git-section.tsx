@@ -1,7 +1,16 @@
-import { gitMergeMethodSchema, type GlobalGitConfig } from "@openducktor/contracts";
+import type { GitMergeMethod, GlobalGitConfig } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  type SettingsSegmentedOption,
+  SettingsSegmentedOptionRow,
+} from "./settings-segmented-option-row";
 import { SettingsSwitchRow } from "./settings-switch-row";
+
+const MERGE_METHOD_OPTIONS: readonly SettingsSegmentedOption<GitMergeMethod>[] = [
+  { value: "merge_commit", label: "Merge commit" },
+  { value: "squash", label: "Squash" },
+  { value: "rebase", label: "Rebase" },
+];
 
 type SettingsGitSectionProps = {
   git: GlobalGitConfig;
@@ -23,30 +32,16 @@ export function SettingsGitSection({
         </p>
       </div>
 
-      <div className="space-y-2">
-        <p className="text-sm font-medium text-foreground">Default merge method</p>
-        <Tabs
-          value={git.defaultMergeMethod}
-          onValueChange={(value) =>
-            onUpdateGit((current) => ({
-              ...current,
-              defaultMergeMethod: gitMergeMethodSchema.parse(value),
-            }))
-          }
-        >
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="merge_commit" disabled={disabled}>
-              Merge commit
-            </TabsTrigger>
-            <TabsTrigger value="squash" disabled={disabled}>
-              Squash
-            </TabsTrigger>
-            <TabsTrigger value="rebase" disabled={disabled}>
-              Rebase
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
+      <SettingsSegmentedOptionRow
+        title="Default merge method"
+        description="Choose how a direct merge adds the task changes to the target branch."
+        value={git.defaultMergeMethod}
+        options={MERGE_METHOD_OPTIONS}
+        disabled={disabled}
+        onValueChange={(defaultMergeMethod) =>
+          onUpdateGit((current) => ({ ...current, defaultMergeMethod }))
+        }
+      />
 
       <SettingsSwitchRow
         title="Remove task worktree on close"

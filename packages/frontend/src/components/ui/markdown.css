@@ -85,6 +85,12 @@
   padding-inline-start: 0;
 }
 
+/* List markers take the theme tokens, so they also read in the dark theme. */
+.markdown-body {
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--markdown-bullet);
+}
+
 /* Table rules take the border tokens, also in the dark theme. */
 .markdown-body tbody tr {
   border-bottom-color: var(--border);
@@ -134,22 +140,21 @@
 
 /*
  * The desktop base colors of the diagram theme in `@openducktor/theme/diagrams.css`. Node tints
- * mix into the node base, so nodes sit above the canvas. In the dark theme, warm hues mix into a
- * neutral base, because the navy canvas would gray them.
+ * mix into the node base, so nodes sit above the canvas.
  */
 :root {
   --diagram-canvas: color-mix(in oklab, var(--muted) 55%, var(--card));
   --diagram-node-base: var(--card);
-  --diagram-warm-base: var(--card);
   --diagram-surface: var(--card);
   --diagram-surface-alt: var(--muted);
   --diagram-rule: var(--border);
 }
 
+/* A dark diagram sits on the black page, so no gray well shows in the transcript. */
 .dark {
-  --diagram-canvas: color-mix(in oklab, var(--muted) 38%, var(--card));
-  --diagram-node-base: var(--diagram-canvas);
-  --diagram-warm-base: oklch(0.24 0.01 265);
+  --diagram-canvas: var(--background);
+  /* Nodes keep the raised card plane, so they stand above the page-colored canvas. */
+  --diagram-node-base: var(--card);
   --diagram-surface: color-mix(in oklab, var(--foreground) 5%, var(--diagram-canvas));
   --diagram-surface-alt: color-mix(in oklab, var(--foreground) 9%, var(--diagram-canvas));
 }

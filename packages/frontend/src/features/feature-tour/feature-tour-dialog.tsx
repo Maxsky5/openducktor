@@ -251,9 +251,9 @@ function TourStepper({ slides, currentIndex, onSelect }: TourStepperProps): Reac
         >
           <span
             className={cn(
-              "t-tour-dot h-1.5 rounded-full ring-offset-2 ring-offset-popover group-focus-visible:ring-2 group-focus-visible:ring-ring",
+              "t-tour-dot h-1.5 rounded-full ring-offset-2 ring-offset-card group-focus-visible:ring-2 group-focus-visible:ring-ring",
               index === currentIndex
-                ? "w-4 bg-primary"
+                ? "w-4 bg-primary-emphasis"
                 : "w-1.5 bg-muted-foreground/35 group-hover:bg-muted-foreground",
             )}
           />

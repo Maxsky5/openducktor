@@ -111,7 +111,7 @@ function TaskDocuments({
   const [selecting, setSelecting] = useState(false);
   const toggleSelecting = useCallback(() => setSelecting((current) => !current), []);
   const options = useMemo(() => {
-    const surface = { backgroundColor: theme.desktop.card };
+    const surface = { backgroundColor: theme.desktop.raised };
     const next: NativeStackNavigationOptions = {
       title: "Documents",
       headerStyle: surface,
@@ -131,7 +131,7 @@ function TaskDocuments({
       );
     }
     return next;
-  }, [readable, selected, selecting, theme.desktop.card, title, toggleSelecting]);
+  }, [readable, selected, selecting, theme.desktop.raised, title, toggleSelecting]);
 
   if (!selected || !source || !state)
     return (
@@ -434,7 +434,7 @@ const DocumentBlock = memo(function DocumentBlock({
 });
 
 const styles = StyleSheet.create((theme) => ({
-  page: { flex: 1, backgroundColor: theme.desktop.card },
+  page: { flex: 1, backgroundColor: theme.desktop.raised },
   headerActions: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
   fill: { flex: 1 },
   // `border-b py-2 pr-3 pl-2`: the picker inset leaves the title on the page text edge.

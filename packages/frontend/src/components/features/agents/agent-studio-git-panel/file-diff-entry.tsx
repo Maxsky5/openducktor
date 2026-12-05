@@ -471,7 +471,7 @@ function FileDiffEntryHeader({
               {isExpanded ? (
                 <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
               ) : (
-                <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+                <ChevronRight className="size-3 shrink-0 text-muted-foreground dark:text-foreground" />
               )}
               {diff.type === "submodule" ? (
                 <FolderGit2 className={cn("size-3.5 shrink-0", statusColor)} />
@@ -480,7 +480,7 @@ function FileDiffEntryHeader({
               )}
               {isConflicted ? (
                 <AlertTriangle
-                  className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                  className="size-3.5 shrink-0 text-warning-muted"
                   aria-label="Unresolved conflict"
                   data-testid="agent-studio-git-file-conflict-indicator"
                 />
@@ -523,10 +523,10 @@ function FileDiffEntryHeader({
                   </span>
                 ) : null}
                 {diff.additions > 0 ? (
-                  <span className="text-green-600 dark:text-green-400">+{diff.additions}</span>
+                  <span className="text-success-muted">+{diff.additions}</span>
                 ) : null}
                 {diff.deletions > 0 ? (
-                  <span className="text-red-600 dark:text-red-400">-{diff.deletions}</span>
+                  <span className="text-destructive-muted">-{diff.deletions}</span>
                 ) : null}
               </span>
             </span>

@@ -21,11 +21,12 @@ import { Screen } from "@/ui/screen";
 
 const APP_VERSION = appVersionLabel();
 
-/** Short names, so the three choices fit one segmented control on a phone. */
+/** Short names, so the four choices fit one segmented control on a phone. */
 const THEME_SEGMENT_LABELS = {
   system: "System",
   light: "Light",
   dark: "Dark",
+  midnight: "Midnight",
 } satisfies Record<ThemePreference, string>;
 
 const THEME_OPTIONS = THEME_PREFERENCES.map((value) => ({
@@ -65,7 +66,7 @@ export default function SettingsScreen(): ReactElement {
             <DividedCard>
               <SettingsRow
                 title="Theme"
-                description="System follows the light or dark setting of this device. Light and Dark keep the chosen look."
+                description="System follows the light or dark setting of this device. Light, Dark, and Midnight keep the chosen look."
               >
                 <SegmentedControl
                   label="Theme"

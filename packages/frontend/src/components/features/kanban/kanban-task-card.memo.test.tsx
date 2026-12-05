@@ -161,7 +161,7 @@ describe("KanbanTaskCard rerender behavior", () => {
     );
 
     expect(container.innerHTML).toContain("kanban-waiting-input-card");
-    expect(container.innerHTML).not.toContain("kanban-active-session-ray");
+    expect(container.innerHTML).not.toContain("kanban-running-beam");
     unmount();
   });
 
@@ -200,7 +200,7 @@ describe("KanbanTaskCard rerender behavior", () => {
     rerender(card(true));
 
     expect(container.innerHTML).toContain("kanban-background-card");
-    expect(container.innerHTML).not.toContain("kanban-active-session-ray");
+    expect(container.innerHTML).not.toContain("kanban-running-beam");
     unmount();
   });
 

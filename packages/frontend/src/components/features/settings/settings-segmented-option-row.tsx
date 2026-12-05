@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 
 export type SettingsSegmentedOption<Value extends string> = {
   value: Value;
@@ -29,29 +29,20 @@ export function SettingsSegmentedOptionRow<Value extends string>({
         <p className="text-sm font-medium text-foreground">{title}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <SegmentedControlRoot
-        size="sm"
+      <ToggleTabs
         aria-label={title}
-        className="flex h-auto w-full flex-wrap items-stretch rounded-lg sm:h-9 sm:w-auto sm:flex-nowrap"
+        value={value}
+        disabled={disabled}
+        onValueChange={onValueChange}
+        // A narrow pane wraps the choices into more lines, so no choice leaves the card.
+        className="h-auto max-w-full flex-wrap sm:h-9 sm:flex-nowrap sm:justify-self-end"
       >
         {options.map((option) => (
-          <SegmentedControlItem
-            key={option.value}
-            active={value === option.value}
-            size="sm"
-            disabled={disabled}
-            inactiveClassName="text-foreground/70 hover:text-foreground"
-            onClick={() => {
-              if (value === option.value) {
-                return;
-              }
-              onValueChange(option.value);
-            }}
-          >
+          <ToggleTabsItem key={option.value} value={option.value} className="h-7">
             {option.label}
-          </SegmentedControlItem>
+          </ToggleTabsItem>
         ))}
-      </SegmentedControlRoot>
+      </ToggleTabs>
     </div>
   );
 }

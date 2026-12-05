@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { workflowConditionSchema } from "@openducktor/contracts";
+import { settingsSnapshotSchema, workflowConditionSchema } from "@openducktor/contracts";
 import { z } from "zod";
 import { readWire } from "./wire-reader";
 
@@ -65,6 +65,12 @@ describe("readWire", () => {
     expect(readWire(z.strictObject({ name: z.string().min(2) }), { name: "a" }).status).toBe(
       "invalid",
     );
+  });
+
+  test("reads a theme of a newer host as the system theme, and still needs a theme", () => {
+    const read = readWire(settingsSnapshotSchema, { theme: "aurora" });
+    expect(read.status === "read" && read.data.theme).toBe("system");
+    expect(readWire(settingsSnapshotSchema, {}).status).toBe("invalid");
   });
 
   test("leaves the contract schema strict for host input", () => {

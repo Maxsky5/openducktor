@@ -437,7 +437,7 @@ function LoadedImagePreview({
               type="button"
               variant="outline"
               aria-label="Open generated image preview"
-              className="h-64 w-full min-w-0 overflow-hidden rounded-lg bg-muted/40 p-0"
+              className="h-64 w-full min-w-0 overflow-hidden rounded-lg bg-muted/40 p-0 dark:bg-background"
             >
               <img
                 src={src}

@@ -56,7 +56,7 @@ function VersionItem({
         <span className="flex items-center gap-1.5 text-sm font-medium">
           {title}
           {badge ? (
-            <span className="rounded-full bg-emerald-500/12 px-1.5 py-px text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="rounded-full bg-green-500/12 px-1.5 py-px text-[11px] font-medium text-green-700 dark:text-green-300">
               {badge}
             </span>
           ) : null}

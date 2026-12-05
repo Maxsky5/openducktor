@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { withAlpha } from "./color-alpha";
 import {
   GENERATED_TOKENS_PATH,
   readDesktopThemeColors,
@@ -19,5 +20,16 @@ describe("desktop color tokens", () => {
     expect(colors.light.card).toBe("#ffffff");
     expect(colors.dark.background).toMatch(/^#[0-9a-f]{6}$/);
     expect(colors.light.selectedSurface).toMatch(/^#[0-9a-f]{8}$/);
+  });
+
+  // The theme builds at app launch and takes an opacity of many tokens, so a token that withAlpha
+  // refuses would stop the app before its first screen.
+  test("take an opacity in every theme", () => {
+    const colors = readDesktopThemeColors();
+    for (const scheme of [colors.light, colors.dark, colors.midnight]) {
+      for (const color of Object.values(scheme)) {
+        expect(() => withAlpha(color, 0.5)).not.toThrow();
+      }
+    }
   });
 });

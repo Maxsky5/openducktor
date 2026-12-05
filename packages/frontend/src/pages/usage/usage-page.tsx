@@ -240,7 +240,7 @@ export function UsagePage(): ReactElement {
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="text-xl font-semibold tracking-tight">Usage</h1>
-            <span className="text-muted-foreground/60" aria-hidden="true">
+            <span className="text-faint-60" aria-hidden="true">
               /
             </span>
             <RuntimeFilter

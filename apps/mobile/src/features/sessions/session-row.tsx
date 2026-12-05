@@ -206,9 +206,15 @@ function EntryRoleIcon({
 }
 
 /** The role icon of a task session, a chat icon, or a task icon for a blocked task. */
-function EntryIcon({ entry }: { entry: SessionNavigationEntry }): ReactElement {
+function EntryIcon({
+  entry,
+  unread,
+}: {
+  entry: SessionNavigationEntry;
+  unread: boolean;
+}): ReactElement {
   const theme = useAppTheme();
-  const color = sessionEntryIconColor(entry);
+  const color = sessionEntryIconColor(entry, unread);
   if (entry.target.kind === "task_session") {
     return (
       <EntryRoleIcon
@@ -373,12 +379,14 @@ export const SessionRow = memo(function SessionRow({
             </View>
             <View style={styles.line}>
               <View style={styles.iconFrame}>
-                <EntryIcon entry={entry} />
+                <EntryIcon entry={entry} unread={unread} />
               </View>
               <Text
                 numberOfLines={2}
                 style={[
                   styles.title,
+                  // A session that you did not read has a bold title, as on desktop.
+                  unread ? styles.titleUnread : styles.titleRead,
                   colorStyles(theme, sessionEntryTitleColor(entry, unread)).text,
                 ]}
               >
@@ -531,9 +539,10 @@ const styles = StyleSheet.create((theme) => ({
   iconFrame: { width: 18, alignItems: "center", justifyContent: "center" },
   title: {
     ...theme.type.body,
-    ...sansWeight("medium"),
     flex: 1,
   },
+  titleUnread: sansWeight("bold"),
+  titleRead: sansWeight("medium"),
   failure: { paddingTop: theme.space.sm },
   fill: { flex: 1 },
   placeholderFill: { backgroundColor: theme.colors.fill },

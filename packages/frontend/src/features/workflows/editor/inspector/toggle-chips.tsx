@@ -16,18 +16,18 @@ import { CONTENT_MENU_CLASS } from "../panels/new-element-button";
  */
 const ON_CLASSES = {
   emerald:
-    "border-emerald-300 bg-emerald-500/12 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-200",
+    "border-emerald-300 bg-emerald-500/12 text-emerald-700 dark:border-emerald-500/45 dark:bg-emerald-400/(--tile-tint) dark:text-emerald-200",
   violet:
-    "border-violet-300 bg-violet-500/12 text-violet-700 dark:border-violet-700 dark:bg-violet-400/15 dark:text-violet-200",
-  rose: "border-rose-300 bg-rose-500/12 text-rose-700 dark:border-rose-700 dark:bg-rose-400/15 dark:text-rose-200",
-  teal: "border-teal-300 bg-teal-500/12 text-teal-700 dark:border-teal-700 dark:bg-teal-400/15 dark:text-teal-200",
+    "border-violet-300 bg-violet-500/12 text-violet-700 dark:border-violet-500/45 dark:bg-violet-400/(--tile-tint) dark:text-violet-200",
+  rose: "border-rose-300 bg-rose-500/12 text-rose-700 dark:border-rose-500/45 dark:bg-rose-400/(--tile-tint) dark:text-rose-200",
+  teal: "border-teal-300 bg-teal-500/12 text-teal-700 dark:border-teal-500/45 dark:bg-teal-400/(--tile-tint) dark:text-teal-200",
   amber:
-    "border-amber-300 bg-amber-500/14 text-amber-800 dark:border-amber-700 dark:bg-amber-400/15 dark:text-amber-200",
+    "border-amber-300 bg-amber-500/14 text-amber-800 dark:border-amber-500/45 dark:bg-amber-400/(--tile-tint) dark:text-amber-200",
   fuchsia:
-    "border-fuchsia-300 bg-fuchsia-500/12 text-fuchsia-700 dark:border-fuchsia-700 dark:bg-fuchsia-400/15 dark:text-fuchsia-200",
+    "border-fuchsia-300 bg-fuchsia-500/12 text-fuchsia-700 dark:border-fuchsia-500/45 dark:bg-fuchsia-400/(--tile-tint) dark:text-fuchsia-200",
   indigo:
-    "border-indigo-300 bg-indigo-500/12 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200",
-  sky: "border-sky-300 bg-sky-500/12 text-sky-700 dark:border-sky-700 dark:bg-sky-400/15 dark:text-sky-200",
+    "border-indigo-300 bg-indigo-500/12 text-indigo-700 dark:border-indigo-500/45 dark:bg-indigo-400/(--tile-tint) dark:text-indigo-200",
+  sky: "border-sky-300 bg-sky-500/12 text-sky-700 dark:border-sky-500/45 dark:bg-sky-400/(--tile-tint) dark:text-sky-200",
 } as const;
 
 export type ChipColor = keyof typeof ON_CLASSES;

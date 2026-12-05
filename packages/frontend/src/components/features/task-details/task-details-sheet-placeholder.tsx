@@ -18,7 +18,7 @@ export function TaskDetailsSheetPlaceholder({
       <SheetDescription className="sr-only">Inspect task details.</SheetDescription>
       {error ? (
         <>
-          <SheetHeader className="border-b border-border bg-card px-5 py-4">
+          <SheetHeader className="border-b border-border bg-dialog px-5 py-4">
             <h2 className="text-base font-semibold text-foreground">Task details</h2>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 overflow-y-auto px-5 py-6">
@@ -47,7 +47,7 @@ export function TaskDetailsSheetPlaceholder({
           aria-busy="true"
           className="flex min-h-0 flex-1 flex-col"
         >
-          <SheetHeader className="border-b border-border bg-card px-5 py-4">
+          <SheetHeader className="border-b border-border bg-dialog px-5 py-4">
             <div aria-hidden="true" className="flex flex-col gap-3">
               <Skeleton className="h-6 w-3/4" />
               <Skeleton className="h-4 w-28" />

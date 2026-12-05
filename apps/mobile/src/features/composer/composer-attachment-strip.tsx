@@ -162,7 +162,7 @@ const styles = StyleSheet.create((theme) => ({
           borderColor: theme.desktop.destructive,
           backgroundColor: withAlpha(theme.desktop.destructive, 0.05),
         },
-        false: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.card },
+        false: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.raised },
       },
     },
   },
@@ -194,6 +194,6 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius.pill,
-    backgroundColor: withAlpha(theme.desktop.card, 0.9),
+    backgroundColor: withAlpha(theme.desktop.raised, 0.9),
   },
 }));

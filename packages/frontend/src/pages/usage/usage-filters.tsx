@@ -227,7 +227,7 @@ export function RefreshButton({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-9 rounded-lg bg-muted text-muted-foreground hover:text-foreground"
+          className="size-9 rounded-lg bg-segmented-track text-muted-foreground hover:text-foreground"
           aria-label={fetching ? "Refreshing" : "Refresh"}
           onClick={onRefresh}
           disabled={disabled}

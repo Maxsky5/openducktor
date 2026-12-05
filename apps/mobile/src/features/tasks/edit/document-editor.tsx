@@ -235,7 +235,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.md,
     paddingTop: theme.space.md,
     paddingBottom: theme.space.md,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
     color: theme.desktop.foreground,
     fontFamily: theme.fonts.mono.regular,
@@ -252,7 +252,7 @@ const styles = StyleSheet.create((theme) => ({
   preview: {
     padding: theme.space.md,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   skeleton: {
     gap: theme.space.md,

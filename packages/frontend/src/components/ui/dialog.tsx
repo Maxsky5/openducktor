@@ -35,7 +35,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       data-page-occluder=""
-      className={cn("fixed inset-0 z-[70] bg-black/45 backdrop-blur-sm", className)}
+      className={cn("fixed inset-0 z-[70] bg-scrim backdrop-blur-sm", className)}
       {...props}
     />
   );
@@ -121,7 +121,7 @@ function DialogContent({
           data-motion={motion}
           ref={setContentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-xl",
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-y-auto rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
             motion === "animated" && "t-resize",
             className,
           )}
@@ -164,7 +164,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("sticky top-0 z-10 flex shrink-0 flex-col gap-1.5 bg-popover pr-8", className)}
+      className={cn("sticky top-0 z-10 flex shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
       {...props}
     />
   );
@@ -180,7 +180,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
     <div
       data-slot="dialog-footer"
       className={cn(
-        "sticky bottom-0 z-10 mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-popover [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
+        "sticky bottom-0 z-10 mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
         className,
       )}
       {...props}

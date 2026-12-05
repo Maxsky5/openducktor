@@ -173,7 +173,7 @@ export function GitTargetBranchSelector({
           {isSaving ? (
             <LoaderCircle className="size-3 shrink-0 animate-spin" aria-hidden="true" />
           ) : (
-            <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+            <ChevronDown className="size-3 shrink-0 opacity-faint-60" aria-hidden="true" />
           )}
         </button>
       }

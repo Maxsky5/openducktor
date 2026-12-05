@@ -87,7 +87,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
     flowRef.current?.style.setProperty("--workflow-zoom", String(viewport.zoom));
   }, []);
   // React Flow sets a theme class on its root, so it must match the app theme.
-  const { theme } = useTheme();
+  const { appearance } = useTheme();
   // Box positions during a drag. The document takes them when the drag ends.
   const [dragging, setDragging] = useState<Readonly<Record<string, XYPosition>>>({});
   const draggingRef = useRef(dragging);
@@ -191,7 +191,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
       onPaneClick={onPaneClick}
       onKeyDown={onKeyDown}
       ariaLabelConfig={ARIA_LABELS}
-      colorMode={theme}
+      colorMode={appearance}
       nodesConnectable={!readOnly}
       elementsSelectable={false}
       // The store owns every delete, so React Flow removes nothing itself.

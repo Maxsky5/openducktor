@@ -111,10 +111,10 @@ const styles = StyleSheet.create((theme) => ({
           backgroundColor: theme.desktop.primary,
           boxShadow: theme.shadows.card,
         },
-        outline: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
+        outline: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
         destructive: {
-          borderColor: theme.desktop.destructive,
-          backgroundColor: theme.desktop.destructive,
+          borderColor: theme.desktop.destructiveFill,
+          backgroundColor: theme.desktop.destructiveFill,
           boxShadow: theme.shadows.card,
         },
       },

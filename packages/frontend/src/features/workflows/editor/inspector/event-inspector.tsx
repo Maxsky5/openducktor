@@ -267,7 +267,7 @@ function BranchBadge({ fallback, index }: { fallback: boolean; index: number }):
   return (
     <span
       aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-500/12 text-[11px] font-semibold text-sky-700 tabular-nums dark:bg-sky-400/15 dark:text-sky-300"
+      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-500/12 text-[11px] font-semibold text-sky-700 tabular-nums dark:bg-sky-400/(--tile-tint) dark:ring-1 dark:ring-inset dark:ring-border/(--tile-edge) dark:text-sky-300"
     >
       {fallback ? <CornerDownRight className="size-3" /> : index + 1}
     </span>
@@ -293,7 +293,7 @@ const resetSteps = (reviewNames: readonly string[], documentNames: readonly stri
     ? [
         {
           Icon: FileCheck2,
-          tone: "text-emerald-600 dark:text-emerald-400",
+          tone: "text-success-muted",
           text: `Documents stay: ${documentNames.join(", ")}.`,
         },
       ]

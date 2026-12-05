@@ -11,7 +11,7 @@ import { Bell, BellRing } from "lucide-react";
 import { memo, useCallback, useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupSegmentItem } from "@/components/ui/radio-group";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
@@ -71,7 +71,6 @@ const deliveryFailureLabels = {
 
 type SettingsRadioGroupProps<Value extends string> = {
   label: string;
-  idPrefix: string;
   value: Value;
   options: readonly SegmentedOption<Value>[];
   disabled: boolean;
@@ -80,40 +79,25 @@ type SettingsRadioGroupProps<Value extends string> = {
 
 function SettingsRadioGroup<Value extends string>({
   label,
-  idPrefix,
   value,
   options,
   disabled,
   onValueChange,
 }: SettingsRadioGroupProps<Value>): ReactElement {
   return (
-    <RadioGroup
+    <ToggleTabs
       aria-label={label}
       value={value}
       disabled={disabled}
-      data-variant="segmented"
-      className="flex h-8 w-full items-center gap-1 rounded-lg bg-muted p-1"
-      onValueChange={(nextValue) => {
-        const option = options.find((candidate) => candidate.value === nextValue);
-        if (option && option.value !== value) {
-          onValueChange(option.value);
-        }
-      }}
+      onValueChange={onValueChange}
+      className="w-full"
     >
-      {options.map((option) => {
-        const optionId = `${idPrefix}-${option.value}`;
-        return (
-          <RadioGroupSegmentItem
-            key={option.value}
-            id={optionId}
-            value={option.value}
-            className="text-foreground/70"
-          >
-            {option.label}
-          </RadioGroupSegmentItem>
-        );
-      })}
-    </RadioGroup>
+      {options.map((option) => (
+        <ToggleTabsItem key={option.value} value={option.value} className="flex-1">
+          {option.label}
+        </ToggleTabsItem>
+      ))}
+    </ToggleTabs>
   );
 }
 
@@ -164,7 +148,6 @@ function NotificationKindRow({
         <Label className="text-xs text-muted-foreground xl:sr-only">Delivery</Label>
         <SettingsRadioGroup
           label={`Delivery for ${kindLabel}`}
-          idPrefix={`notification-${kind}-target`}
           value={kindSettings.target}
           options={targetOptions}
           disabled={disabled || !kindSettings.enabled}
@@ -220,7 +203,7 @@ const NotificationKindGroup = memo(function NotificationKindGroup({
     <section className="grid gap-3">
       <h4 className="text-sm font-semibold text-foreground">{title}</h4>
       <div className="overflow-hidden rounded-md border border-border bg-card">
-        <div className="hidden grid-cols-[minmax(15rem,1fr)_15rem_minmax(12rem,14rem)_4rem] items-center gap-4 border-b border-border bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground xl:grid">
+        <div className="hidden grid-cols-[minmax(15rem,1fr)_15rem_minmax(12rem,14rem)_4rem] items-center gap-4 border-b border-border bg-well-40 px-4 py-2 text-xs font-medium text-muted-foreground xl:grid">
           <span>Notification</span>
           <span>Delivery</span>
           <span>Sound</span>
@@ -270,7 +253,6 @@ function FocusSettingRow<Value extends string>({
       </div>
       <SettingsRadioGroup
         label={title}
-        idPrefix={`notification-focus-${title.toLowerCase().replaceAll(" ", "-")}`}
         value={value}
         options={options}
         disabled={disabled}

@@ -14,13 +14,16 @@ import { Button } from "@/components/ui/button";
 import { ShortcutHint, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { useShortcutPortalOwner } from "@/features/shortcuts/shortcut-focus";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
 import { cn } from "@/lib/utils";
 import type { CoreTaskAction } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import {
   coreTaskActionIcon,
   coreTaskActionPrimaryVariant,
+  type TaskActionSurface,
   taskActionIcon,
   taskMenuActionVariant,
+  type TaskPrimaryActionVariant,
   taskPrimaryActionVariant,
 } from "./task-action-ui";
 
@@ -48,6 +51,8 @@ type TaskWorkflowActionGroupProps = {
   menuAlign?: "start" | "center" | "end";
   className?: string;
   primaryClassName?: string;
+  /** The colors of the menu trigger, such as those of a session chip, so the split button is one. */
+  menuClassName?: string | undefined;
   primaryContent?: ReactNode;
   size?: "default" | "sm";
   expandPrimary?: boolean;
@@ -58,6 +63,72 @@ type TaskWorkflowActionGroupProps = {
   disabledActions?: readonly TaskWorkflowAction[];
   /** A core task action that replaces the primary workflow action, such as Close Task when merged. */
   leadingCoreAction?: { action: CoreTaskAction; onSelect: () => void } | undefined;
+  /** A board card or the task details. A board card shows its actions in the board look. */
+  surface?: TaskActionSurface;
+};
+
+type MenuButtonVariant = "outline" | "boardAction" | "boardSecondary";
+
+type PrimaryActionLayout = {
+  variant: TaskPrimaryActionVariant;
+  groupClassName: string;
+  buttonClassName: string;
+  menuVariant: MenuButtonVariant;
+  menuClassName: string;
+};
+
+/**
+ * The primary workflow action, the menu trigger, and the classes of the group. On a board card, a
+ * board action, a secondary action, or a session chip joins the menu as one split button: the menu
+ * takes the look of the action and the divider color that its variant sets. A destructive action
+ * and every action of the task details keep the menu apart. Size `sm` gives every board button its
+ * height.
+ */
+const primaryActionLayout = ({
+  task,
+  primary,
+  surface,
+  hasActiveSession,
+  showMenu,
+  expandPrimary,
+  primaryClassName,
+  menuClassName,
+  className,
+}: {
+  task: TaskCard;
+  primary: TaskWorkflowAction | null;
+  surface: TaskActionSurface;
+  hasActiveSession: boolean;
+  showMenu: boolean;
+  expandPrimary: boolean;
+  primaryClassName: string | undefined;
+  menuClassName: string | undefined;
+  className: string | undefined;
+}): PrimaryActionLayout => {
+  const variant = primary ? taskPrimaryActionVariant(primary, task, surface) : "default";
+  // On a board card, a board action and a session chip form one split button with their menu. A
+  // destructive action keeps its menu apart.
+  const joined =
+    showMenu &&
+    surface === "board" &&
+    (hasActiveSession || variant === "boardAction" || variant === "boardSecondary");
+  const boardMenuVariant: MenuButtonVariant =
+    joined && variant === "boardAction" ? "boardAction" : "boardSecondary";
+  return {
+    variant,
+    groupClassName: cn("flex items-center gap-2", className, joined && "gap-0"),
+    buttonClassName: cn(
+      expandPrimary && "min-w-0 flex-1",
+      primaryClassName,
+      joined && "rounded-r-none border-r-0",
+    ),
+    menuVariant: surface === "board" ? boardMenuVariant : "outline",
+    menuClassName: cn(
+      surface === "board" ? "shadow-none" : "h-9 shadow-sm",
+      menuClassName,
+      joined && "rounded-l-none border-l-(color:--split-divider)",
+    ),
+  };
 };
 
 export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): ReactElement | null {
@@ -68,16 +139,18 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
     menuAlign = "end",
     className,
     primaryClassName,
+    menuClassName,
     primaryContent,
     size = "default",
     expandPrimary = false,
     compactMenuTrigger = false,
     emptyLabel = "No workflow action",
     hideWhenEmpty = false,
-    actions,
     disabledActions = EMPTY_DISABLED_ACTIONS,
     leadingCoreAction,
     shortcutsAvailable = false,
+    surface = "details",
+    hasActiveSession = false,
   } = props;
   const { primaryAction, secondaryActions, allActions } = getActions(props);
   const hasWorkflowAction = allActions.length > 0 || leadingCoreAction !== undefined;
@@ -86,33 +159,33 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
   const showMenu = secondaryActions.length > 0 || hasExtraMenuAction;
 
   if (!hasAnyAction) {
-    if (hideWhenEmpty) {
-      return null;
-    }
-
-    return (
-      <Button
-        type="button"
-        size={size}
-        variant="outline"
-        className={cn("w-full", className)}
-        disabled
-      >
-        {emptyLabel}
-      </Button>
+    return hideWhenEmpty ? null : (
+      <EmptyActionGroup size={size} className={className} label={emptyLabel} />
     );
   }
 
   const primary = leadingCoreAction ? null : (primaryAction ?? allActions[0] ?? null);
+  const isKanbanCard = surface === "board";
+  const layout = primaryActionLayout({
+    task,
+    primary,
+    surface,
+    hasActiveSession,
+    showMenu,
+    expandPrimary,
+    primaryClassName,
+    menuClassName,
+    className,
+  });
   const buttonProps = {
     size,
-    className: cn(expandPrimary ? "min-w-0 flex-1" : "", primaryClassName),
-    isKanbanCard: actions !== undefined,
+    className: layout.buttonClassName,
+    isKanbanCard,
     shortcutsAvailable,
   };
 
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className={layout.groupClassName}>
       {leadingCoreAction ? (
         <PrimaryActionButton
           {...buttonProps}
@@ -130,7 +203,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           {...buttonProps}
           shortcutId={workflowShortcutActionId(task.taskWorkflow.definition.id, primary)}
           title={taskActionLabel(primary, task)}
-          variant={taskPrimaryActionVariant(primary, task)}
+          variant={layout.variant}
           disabled={disabledActions.includes(primary)}
           onSelect={() => onAction(primary)}
         >
@@ -151,7 +224,9 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           actionItems={secondaryActions}
           extraMenuActions={extraMenuActions}
           disabledActions={new Set(disabledActions)}
-          isKanbanCard={actions !== undefined}
+          isKanbanCard={isKanbanCard}
+          triggerVariant={layout.menuVariant}
+          triggerClassName={layout.menuClassName}
           menuAlign={menuAlign}
           size={size}
           expandPrimary={expandPrimary}
@@ -159,6 +234,29 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
         />
       ) : null}
     </div>
+  );
+}
+
+/** The disabled button of a group without an action. */
+function EmptyActionGroup({
+  size,
+  className,
+  label,
+}: {
+  size: "default" | "sm";
+  className: string | undefined;
+  label: string;
+}): ReactElement {
+  return (
+    <Button
+      type="button"
+      size={size}
+      variant="outline"
+      className={cn("w-full", className)}
+      disabled
+    >
+      {label}
+    </Button>
   );
 }
 
@@ -178,7 +276,7 @@ function PrimaryActionButton({
   shortcutId: ShortcutActionId | undefined;
   title: string | undefined;
   size: "default" | "sm";
-  variant: "default" | "outline" | "destructive" | "warning";
+  variant: TaskPrimaryActionVariant;
   className: string;
   isKanbanCard: boolean;
   disabled?: boolean;
@@ -239,6 +337,8 @@ type TaskWorkflowActionMenuProps = Required<
   actionItems: readonly TaskWorkflowAction[];
   disabledActions: ReadonlySet<TaskWorkflowAction>;
   isKanbanCard: boolean;
+  triggerVariant: MenuButtonVariant;
+  triggerClassName: string;
 };
 
 function TaskWorkflowActionMenu({
@@ -248,6 +348,8 @@ function TaskWorkflowActionMenu({
   extraMenuActions,
   disabledActions,
   isKanbanCard,
+  triggerVariant,
+  triggerClassName,
   menuAlign,
   size,
   expandPrimary,
@@ -269,11 +371,11 @@ function TaskWorkflowActionMenu({
           data-kanban-control={isKanbanCard ? "menu" : undefined}
           aria-label={compactMenuTrigger ? "Open workflow actions menu" : undefined}
           size={size}
-          variant="outline"
+          variant={triggerVariant}
           className={cn(
             compactMenuTrigger ? "px-2.5" : "px-3",
             expandPrimary ? "shrink-0" : "",
-            "h-9 shadow-sm",
+            triggerClassName,
           )}
         >
           {compactMenuTrigger ? null : <MoreHorizontal className="size-3.5" />}
@@ -312,7 +414,10 @@ function TaskWorkflowActionMenu({
               type="button"
               variant={taskMenuActionVariant(action, task)}
               size="sm"
-              className="h-8 w-full justify-start border border-transparent"
+              className={cn(
+                "h-8 w-full justify-start border border-transparent",
+                MENU_ITEM_FOCUS_CLASS_NAME,
+              )}
               data-kanban-control={isKanbanCard ? "menu" : undefined}
               disabled={disabledActions.has(action)}
               onClick={(event) => {
@@ -338,7 +443,10 @@ function TaskWorkflowActionMenu({
               type="button"
               variant={action.variant ?? "ghost"}
               size="sm"
-              className="h-8 w-full justify-start border border-transparent"
+              className={cn(
+                "h-8 w-full justify-start border border-transparent",
+                MENU_ITEM_FOCUS_CLASS_NAME,
+              )}
               disabled={action.disabled}
               onClick={() => {
                 action.onSelect();

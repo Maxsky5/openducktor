@@ -93,7 +93,7 @@ export function TaskApprovalPullRequestSection({
           onClick={openExistingPullRequest}
           onAuxClick={openExistingPullRequestFromAuxiliaryClick}
           onContextMenu={(event) => event.preventDefault()}
-          className="text-sm text-primary underline underline-offset-4"
+          className="text-sm text-primary-emphasis underline underline-offset-4"
         >
           {COPY.openExistingPullRequest}
         </a>

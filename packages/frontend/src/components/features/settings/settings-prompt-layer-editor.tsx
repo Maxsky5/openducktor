@@ -48,7 +48,7 @@ function BuiltinText({ text }: { text: string }): ReactElement {
   return (
     <pre
       aria-label="Built-in text"
-      className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-input bg-muted/60 p-3 font-mono text-xs leading-relaxed text-foreground"
+      className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-field-read-only-border bg-field-read-only p-3 font-mono text-xs leading-relaxed text-foreground"
     >
       {text}
     </pre>

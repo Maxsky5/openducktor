@@ -236,7 +236,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.xs,
     borderTopWidth: theme.hairline,
     borderTopColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   composerEdge: { backgroundColor: theme.colors.background },
   selectionText: { flex: 1, minWidth: 0 },

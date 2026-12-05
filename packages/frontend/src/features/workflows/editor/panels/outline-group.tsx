@@ -19,7 +19,7 @@ export const OUTLINE_ROW_CLASS =
  * the row, where the 1 px line and the 8 px indent of the list end.
  */
 const TREE_MARK_CLASS =
-  "before:absolute before:inset-y-1.5 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-primary before:opacity-0 before:transition-opacity aria-[current=true]:before:opacity-100";
+  "before:absolute before:inset-y-1.5 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-primary-emphasis before:opacity-0 before:transition-opacity aria-[current=true]:before:opacity-100";
 
 function OutlineRow({ item, move }: { item: OutlineItem; move: ReactNode }): ReactElement {
   const { store } = useEditor();

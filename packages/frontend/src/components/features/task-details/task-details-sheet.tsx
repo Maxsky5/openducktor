@@ -134,7 +134,7 @@ export function TaskDetailsSheetContent(
       <SheetDescription className="sr-only">
         Inspect task details and workflow actions.
       </SheetDescription>
-      <SheetHeader className="border-b border-border bg-card px-5 py-4">
+      <SheetHeader className="border-b border-border bg-dialog px-5 py-4">
         <TaskDetailsSheetHeader
           task={task}
           taskLabels={viewModel.taskLabels}
@@ -153,7 +153,7 @@ export function TaskDetailsSheetContent(
       </div>
 
       {viewModel.removeWorktreeConfirm.sheetReadError ? (
-        <div className="border-t border-border bg-card px-5 py-2">
+        <div className="border-t border-border bg-dialog px-5 py-2">
           <TaskReadError read={viewModel.removeWorktreeConfirm.sheetReadError} />
         </div>
       ) : null}

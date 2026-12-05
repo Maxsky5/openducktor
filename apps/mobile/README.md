@@ -33,13 +33,13 @@ flowchart TD
 | Composition | `src/composition/` | frontend-core providers and local workspace selection |
 | Features | `src/features/` | The Sessions list, chats, tasks, workflow, the session screen, composer, the model picker, review, files, terminals, settings, diagnostics |
 | Rich content | `src/rich-content/` | Markdown, code, diffs, images, isolated WebView pages |
-| UI kit and theme | `src/ui/`, `src/theme/` | Components, semantic colors, the type ramp, motion tokens, light and dark themes |
+| UI kit and theme | `src/ui/`, `src/theme/` | Components, semantic colors, the type ramp, motion tokens, light, dark, and Midnight themes |
 | Native modules | `modules/` | `openducktor-network` (HTTP and WebSocket), `openducktor-keyboard` (hardware Enter), `openducktor-scroll` (Android scroll redraw and row press), `openducktor-border-ray` (single-view running border ray), `openducktor-local-files` (iOS file/photo picker), `openducktor-sheet-host` (iOS sheet window host) |
 | Config plugins | `plugins/` | Android network security, Android release signing, Android bundle inputs, iOS release signing |
 
 ### Design system
 
-- The app uses the desktop brand on both platforms: slate surfaces, outlined white cards, the OpenDucktor violet for the main action, and the desktop status colors. Navigation and sheets stay native. The tabs are JavaScript tabs with the app tab bar of `src/navigation/tab-bar`.
+- The app uses the desktop brand on both platforms: slate surfaces and outlined white cards in the light theme, near-black gray surfaces in the dark theme, navy surfaces in Midnight, the OpenDucktor violet for the main action, and the desktop status colors. Navigation and sheets stay native. The tabs are JavaScript tabs with the app tab bar of `src/navigation/tab-bar`.
 - Text uses Space Grotesk through the `Text` variants of `src/ui/text.tsx`. IDs, paths, and code use IBM Plex Mono.
 - Screens use only theme colors. `theme.desktop` holds every desktop CSS color by its camel case name, so `text-warning-muted` is `theme.desktop.warningMuted`. `theme.palette` holds the Tailwind palette, `theme.tones` the status families, and `theme.lanes` the board lane colors.
 - When three or more call sites use the same color and alpha, add a color with a role name to `theme.colors` in `buildTheme` of `src/theme/tokens.ts`, such as `insetFill` for `bg-muted/30`. Otherwise, add the alpha at the call site with `withAlpha` from `src/theme/color-alpha.ts`. Do not add hex alpha digits in a template literal such as `` `${color}40` ``: a color that already has an alpha becomes a 10-digit color, and React Native drops it with only a log line. The `anti-slop/no-hex-alpha-suffix` lint rule rejects this.
@@ -313,7 +313,7 @@ Automated tests cannot measure frame timing, input latency, memory, or accessibi
 | A board with 2,000 tasks | Column paging and scrolling stay smooth. |
 | A 5,000-line diff in Changes and in a Tool Call | Changes scrolls smoothly. In the transcript, Show all opens the full diff in its own list. |
 | Background for 5 seconds, then for 2 minutes; network off and on; host restart; host switch | The app reconnects, restores work, and repeats no command. |
-| VoiceOver and TalkBack, large text, rotation, light and dark themes | Every control has a label and a usable size. |
+| VoiceOver and TalkBack, large text, rotation, light, dark, and Midnight themes | Every control has a label and a usable size. |
 
 Measure frames with the Android GPU rendering profile (`adb shell dumpsys gfxinfo com.openducktor.mobile`) and the Xcode Instruments Animation Hitches template. Measure memory with Android Studio Memory Profiler and the Instruments Allocations template. Record the device, OS version, build number, and the results in the release pull request.
 

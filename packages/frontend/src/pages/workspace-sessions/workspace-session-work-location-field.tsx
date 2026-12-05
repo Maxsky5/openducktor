@@ -58,7 +58,7 @@ export function WorkspaceSessionWorkLocationField<Value extends string>({
                 variant="outline"
                 className={cn(
                   "grid h-auto min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-3 gap-y-1 whitespace-normal p-3 text-left text-foreground dark:border-muted-foreground/60",
-                  selected && "border-primary hover:bg-card dark:border-primary",
+                  selected && "border-primary-emphasis hover:bg-card dark:border-primary-emphasis",
                 )}
               >
                 <option.icon aria-hidden="true" />

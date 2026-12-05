@@ -323,7 +323,7 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-destructive-surface hover:text-destructive"
+              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-destructive-hover hover:text-destructive"
               onClick={controller.discard.onClick}
             >
               <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />

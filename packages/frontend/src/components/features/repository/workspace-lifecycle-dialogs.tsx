@@ -279,7 +279,7 @@ export function WorkspaceRemoveDialog({
       <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
         <Checkbox
           id="remove-task-worktrees"
-          className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive data-[state=checked]:bg-destructive data-[state=checked]:text-destructive-foreground"
+          className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive-fill data-[state=checked]:bg-destructive-fill data-[state=checked]:text-destructive-foreground"
           checked={removeTaskWorktrees}
           disabled={submit.submitting}
           onCheckedChange={(checked) => setRemoveTaskWorktrees(checked === true)}
@@ -350,7 +350,7 @@ export function WorkspaceRemovalRecoveryDialog({
         <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
           <Checkbox
             id="retry-remove-task-worktrees"
-            className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive data-[state=checked]:bg-destructive data-[state=checked]:text-destructive-foreground"
+            className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive-fill data-[state=checked]:bg-destructive-fill data-[state=checked]:text-destructive-foreground"
             checked={removeTaskWorktrees}
             disabled={submit.submitting}
             onCheckedChange={(checked) => setRemoveTaskWorktrees(checked === true)}

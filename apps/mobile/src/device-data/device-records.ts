@@ -87,7 +87,7 @@ export type SavedHostsRecord = {
   damagedHosts: DamagedSavedHost[];
 };
 
-const themePreferenceSchema = z.enum(["system", "light", "dark"]);
+const themePreferenceSchema = z.enum(["system", "light", "dark", "midnight"]);
 export type ThemePreference = z.infer<typeof themePreferenceSchema>;
 
 const devicePreferencesRecordSchema = z.object({

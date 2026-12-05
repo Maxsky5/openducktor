@@ -21,6 +21,7 @@ import {
   Laptop,
   MessageCirclePlus,
   Moon,
+  MoonStar,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -71,12 +72,13 @@ import type {
 } from "./command-palette-types";
 import type { WorkspaceIntent } from "./use-workspace-intent-runner";
 
-const THEME_ICONS = { light: Sun, dark: Moon, system: Laptop } as const;
+const THEME_ICONS = { light: Sun, dark: Moon, midnight: MoonStar, system: Laptop } as const;
 
 /** Each theme has its own words, so "theme light" finds Light and not the other themes. */
 const THEME_KEYWORDS = {
   light: ["appearance", "light mode", "day"],
   dark: ["appearance", "dark mode", "night"],
+  midnight: ["appearance", "blue", "navy"],
   system: ["appearance", "auto", "os setting"],
 } satisfies Record<ThemePreference, readonly string[]>;
 

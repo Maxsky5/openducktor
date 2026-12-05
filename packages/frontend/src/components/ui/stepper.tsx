@@ -41,20 +41,27 @@ export function Stepper<Id extends string>({
         const cardClassName = cn(
           "flex min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2 text-left sm:min-w-44 sm:gap-3 sm:px-3 sm:py-2.5",
           fill && "flex-1",
-          isActive && "border-info-border bg-info-surface",
-          isComplete && "border-success-border bg-success-surface",
-          !isActive && !isComplete && "border-border bg-card",
+          // The theme sets the colors of each step with the `--step-*` tokens. Purple marks a
+          // selection, so a dark step keeps its own edge on hover.
+          isActive && "border-step-current-edge bg-step-current",
+          isComplete && "border-step-done-edge bg-step-done",
+          !isActive && !isComplete && "border-step-idle-edge bg-step-idle",
           canSelect && "transition-colors hover:border-primary/50",
+          canSelect && isActive && "dark:hover:border-step-current-edge",
+          canSelect && isComplete && "dark:hover:border-step-done-edge",
         );
         const content = (
           <>
             <span
               className={cn(
                 "inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold sm:size-7",
-                isActive && "border-info-border bg-info-surface text-info-surface-foreground",
+                isActive &&
+                  "border-step-current-edge/(--step-mark-edge) bg-step-current-mark text-info-surface-foreground",
                 isComplete &&
-                  "border-success-border bg-success-surface text-success-surface-foreground",
-                !isActive && !isComplete && "border-input bg-muted text-muted-foreground",
+                  "border-step-done-edge/(--step-mark-edge) bg-step-done-mark text-success-surface-foreground",
+                !isActive &&
+                  !isComplete &&
+                  "border-input/(--step-mark-edge) bg-step-idle-mark text-muted-foreground",
               )}
             >
               {isComplete ? <Check className="size-4" /> : index + 1}
@@ -77,7 +84,7 @@ export function Stepper<Id extends string>({
           <li
             key={item.id}
             aria-current={isActive ? "step" : undefined}
-            className={cn("flex min-w-0 items-center gap-1 sm:gap-3", fill && "flex-1")}
+            className={cn("flex min-w-0 items-stretch gap-1 sm:gap-3", fill && "flex-1")}
           >
             {onStepChange ? (
               <button
@@ -95,7 +102,7 @@ export function Stepper<Id extends string>({
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  "size-3 shrink-0 sm:size-5",
+                  "size-3 shrink-0 self-center sm:size-5",
                   isComplete ? "text-success-accent" : "text-muted-foreground/40",
                 )}
               />

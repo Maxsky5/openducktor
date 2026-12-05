@@ -19,19 +19,19 @@ function SheetOverlay({
     <DialogPrimitive.Overlay
       data-slot="sheet-overlay"
       data-page-occluder=""
-      className={cn("fixed inset-0 z-50 bg-black/45 backdrop-blur-sm", className)}
+      className={cn("fixed inset-0 z-50 bg-scrim backdrop-blur-sm", className)}
       {...props}
     />
   );
 }
 
-const sheetVariants = cva("fixed z-50 flex flex-col gap-4 bg-popover p-6 shadow-xl", {
+const sheetVariants = cva("fixed z-50 flex flex-col gap-4 bg-dialog p-6 shadow-xl", {
   variants: {
     side: {
-      top: "inset-x-0 top-0 border-b border-border",
-      bottom: "inset-x-0 bottom-0 border-t border-border",
-      left: "inset-y-0 left-0 h-full w-full border-r border-border sm:max-w-xl",
-      right: "inset-y-0 right-0 h-full w-full border-l border-border sm:max-w-2xl",
+      top: "inset-x-0 top-0 border-b border-overlay-border",
+      bottom: "inset-x-0 bottom-0 border-t border-overlay-border",
+      left: "inset-y-0 left-0 h-full w-full border-r border-overlay-border sm:max-w-xl",
+      right: "inset-y-0 right-0 h-full w-full border-l border-overlay-border sm:max-w-2xl",
     },
   },
   defaultVariants: {
@@ -74,7 +74,7 @@ function SheetContent({
             data-slot="sheet-overlay"
             data-page-occluder=""
             data-state={isOpen ? "open" : "closed"}
-            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm"
+            className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm"
           />
         </DialogPrimitive.Close>
       ) : (
@@ -122,7 +122,7 @@ function SheetFooter({
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("flex-none border-t border-border bg-card px-5 py-3", className)}
+      className={cn("flex-none border-t border-border bg-dialog px-5 py-3", className)}
       {...props}
       ref={attach}
     />

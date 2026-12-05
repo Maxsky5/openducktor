@@ -78,14 +78,14 @@ export function AgentChatComposerSlashMenu({
           isActive={index === activeIndex}
           onSelect={() => onSelectCommand(command)}
         >
-          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground dark:bg-yellow-500/(--chip-fill) dark:text-yellow-300">
             <Terminal className="size-3.5" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
               <span className="min-w-0 truncate">/{command.trigger}</span>
               {command.source ? (
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground dark:bg-yellow-500/(--chip-fill) dark:text-yellow-200">
                   {command.source}
                 </span>
               ) : null}

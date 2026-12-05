@@ -4,7 +4,7 @@
 // styles of the scenes apply to the film too. The film holds the paused motion state, so the frame
 // clock of the renderer moves the CSS animations of the scenes. Only the video tool renders a film.
 import type { ReactElement, ReactNode } from "react";
-import type { SceneTheme } from "../../frame/SceneFrame";
+import { type SceneTheme, sceneThemeAttributes } from "../../frame/SceneFrame";
 import type { FrameSize } from "../engine/camera";
 import "./FilmFrame.css";
 
@@ -33,7 +33,13 @@ export function FilmFrame({
   overlay,
 }: FilmFrameProps): ReactElement {
   return (
-    <div className="film-root" data-film={name} data-theme={theme} role="img" aria-label={alt}>
+    <div
+      className="film-root"
+      data-film={name}
+      {...sceneThemeAttributes(theme)}
+      role="img"
+      aria-label={alt}
+    >
       <div className="stage film-stage" style={size}>
         <div className="film" data-motion="paused">
           <div className="film-backdrop">

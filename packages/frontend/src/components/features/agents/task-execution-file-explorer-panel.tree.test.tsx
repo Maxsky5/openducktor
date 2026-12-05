@@ -39,6 +39,7 @@ const panelTest = (name: string, body: () => Promise<void>): void => {
   test(name, async () => {
     const themeSpy = spyOn(actualThemeProvider, "useTheme").mockImplementation(() => ({
       theme: "light",
+      appearance: "light",
       themePreference: "light",
       setThemePreference: () => {},
     }));

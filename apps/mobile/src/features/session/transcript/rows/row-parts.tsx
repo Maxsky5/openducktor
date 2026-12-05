@@ -212,7 +212,7 @@ export const ToolLine = memo(function ToolLine({
       ) : (
         <View style={styles.lineSpacer} />
       )}
-      <ToolTiming activity={null} durationMs={durationMs} timeLabel={timeLabel} color={quiet} />
+      <ToolTiming activity={null} durationMs={durationMs} timeLabel={timeLabel} />
     </>
   );
   if (!onPress) {

@@ -252,10 +252,7 @@ function WorkingDirectoryButton({ directory }: { directory: string | null }): Re
             }}
           >
             {copied ? (
-              <Check
-                className="size-3.5 text-emerald-500 dark:text-emerald-400"
-                aria-hidden="true"
-              />
+              <Check className="size-3.5 text-success-icon" aria-hidden="true" />
             ) : (
               <Folder className="size-3.5" aria-hidden="true" />
             )}

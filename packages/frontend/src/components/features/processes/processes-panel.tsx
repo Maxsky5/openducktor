@@ -170,7 +170,7 @@ export const ProcessesPanel = memo(function ProcessesPanel({
           Processes
         </h2>
         <Search
-          className="size-4 shrink-0 text-muted-foreground/70 transition-colors group-focus-within/toolbar:text-foreground"
+          className="size-4 shrink-0 text-faint-70 transition-colors group-focus-within/toolbar:text-foreground"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -376,7 +376,7 @@ function ReadIssues({ issues }: { issues: readonly WorkspaceProcessIssue[] }): R
           type="button"
           aria-label="Some processes may be missing"
           title="Some processes may be missing"
-          className="flex size-6 shrink-0 items-center justify-center rounded-md text-warning-muted transition-colors hover:bg-warning-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex size-6 shrink-0 items-center justify-center rounded-md text-warning-muted transition-colors hover:bg-warning-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <TriangleAlert className="size-3.5" aria-hidden="true" />
         </button>

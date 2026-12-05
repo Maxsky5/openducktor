@@ -67,7 +67,7 @@ export function ProcessGroupSection({
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 ease-(--motion-ease-out)",
+              "size-3.5 shrink-0 text-faint-70 transition-transform duration-200 ease-(--motion-ease-out)",
               open && "rotate-90",
             )}
             aria-hidden="true"

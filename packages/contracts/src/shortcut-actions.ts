@@ -21,6 +21,7 @@ export const BUILTIN_SHORTCUT_ACTION_IDS = [
   "reopen-workspace",
   "theme:light",
   "theme:dark",
+  "theme:midnight",
   "theme:system",
   "task-cards:normal",
   "task-cards:compact",

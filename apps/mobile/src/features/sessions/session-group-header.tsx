@@ -75,7 +75,12 @@ export const SessionGroupHeader = memo(function SessionGroupHeader({
       >
         <Icon name={group.icon} size={16} colorValue={theme.desktop[group.iconColor]} />
         <Text style={styles.label}>{label}</Text>
-        <View style={[styles.count, { backgroundColor: theme.desktop[group.countBackground] }]}>
+        {/* Keep the native view: the fill is transparent in Dark, and Android drops the radius of a
+            view that Fabric creates later for a new fill. */}
+        <View
+          collapsable={false}
+          style={[styles.count, { backgroundColor: theme.desktop[group.countBackground] }]}
+        >
           <Text tabular style={[styles.countText, { color: theme.desktop[group.countColor] }]}>
             {count}
           </Text>

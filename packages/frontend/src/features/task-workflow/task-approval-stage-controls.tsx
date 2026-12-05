@@ -93,7 +93,7 @@ export function OptionCard<TValue extends string>({
             "inline-flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors",
             isSelected
               ? "border-info-border bg-info-surface text-info-muted"
-              : "border-input bg-card text-transparent",
+              : "border-control-border bg-card text-transparent",
           )}
         >
           <Check className="size-3.5" />

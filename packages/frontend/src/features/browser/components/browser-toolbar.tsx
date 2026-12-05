@@ -76,7 +76,7 @@ type ToolbarError = {
 
 const ICON_BUTTON_CLASS_NAME = "size-7 shrink-0 text-muted-foreground hover:text-foreground";
 const PRESSED_CLASS_NAME =
-  "aria-pressed:bg-info-surface aria-pressed:text-info-surface-foreground aria-pressed:hover:bg-info-surface-hover";
+  "aria-pressed:bg-info-hover aria-pressed:text-info-surface-foreground aria-pressed:hover:bg-info-surface-hover";
 
 /** The controls of a browser tab: navigation, address bar, annotations, sharing, and tools. */
 export function BrowserToolbar({

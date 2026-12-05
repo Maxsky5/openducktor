@@ -1,3 +1,4 @@
+import { wireFallbacks } from "@openducktor/contracts";
 import { z, type JSONType } from "zod";
 
 /**
@@ -7,6 +8,7 @@ import { z, type JSONType } from "zod";
  * - An object drops unknown fields, also when its contract schema is strict.
  * - A list drops an item that has a value that this client does not know.
  * - A union without a discriminator takes the branch that drops the fewest unknown fields.
+ * - A value that `wireFallbacks` lists reads a value that this client does not know as its fallback.
  * - All other failures stay failures.
  *
  * The host still checks client input with the strict contract schemas.
@@ -137,6 +139,20 @@ const tolerantUnion = (options: readonly Schema[]): Schema => {
   });
 };
 
+/** The fallback of a value that `wireFallbacks` lists. */
+type WireFallback = { fallback: z.core.output<Schema> };
+
+/** A value that reads a value of a newer host as its fallback, and keeps its other failures. */
+const withFallback = (schema: Schema, { fallback }: WireFallback): Schema =>
+  z.unknown().transform((input, context) => {
+    const result = parse(schema, input);
+    if (result.success) return result.data;
+    if (isUnknownValueFailure(result.error.issues)) return fallback;
+    for (const issue of result.error.issues)
+      context.issues.push({ code: "custom", message: issue.message, path: issue.path, input });
+    return z.NEVER;
+  });
+
 type FieldSchemas = Readonly<Record<string, Schema>>;
 
 const tolerantFields = (fields: FieldSchemas) => {
@@ -153,6 +169,8 @@ type DefinitionChanges = Readonly<
 
 /** The reader of `schema`, or `schema` itself when its reader would read the same values. */
 const build = (schema: Schema): Schema => {
+  const fallback = wireFallbacks.get(schema);
+  if (fallback) return withFallback(schema, fallback);
   // SAFETY: every Zod schema is one of the `$ZodTypes` kinds that `def.type` names.
   const def = (schema as z.core.$ZodTypes)._zod.def;
   const clone = (changes: DefinitionChanges): Schema =>

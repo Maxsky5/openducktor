@@ -75,7 +75,7 @@ function TransitionRows({
                 </span>
                 <ChevronRight
                   aria-hidden="true"
-                  className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+                  className="size-3.5 shrink-0 text-faint-60 transition-colors group-hover:text-foreground"
                 />
               </button>
             </li>

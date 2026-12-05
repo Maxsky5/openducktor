@@ -38,7 +38,7 @@ function WorkflowOption({
       onKeyDown={(event) => {
         if (event.key === "Enter") onContinue();
       }}
-      className="grid grid-cols-[auto_minmax(0,14rem)_minmax(0,1fr)] items-start gap-x-5 rounded-xl pt-4 pb-3 pr-5 pl-5 focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
+      className="grid grid-cols-[auto_minmax(0,14rem)_minmax(0,1fr)] items-start gap-x-5 rounded-xl pt-4 pb-3 pr-5 pl-5 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
     >
       <OptionCardMark className="mt-2" />
       {/* A long name wraps to a second line, so names that start alike stay apart. */}

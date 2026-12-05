@@ -351,7 +351,7 @@ describe("settings config files", () => {
       expect(result.failure.message).toBe(
         [
           `Invalid config file ${configPath}:`,
-          'theme: Invalid option: expected one of "system"|"light"|"dark" (found "blue")',
+          'theme: Invalid option: expected one of "system"|"light"|"dark"|"midnight" (found "blue")',
           "Fix the values in this file, or move it aside to reset OpenDucktor settings.",
         ].join("\n\n"),
       );

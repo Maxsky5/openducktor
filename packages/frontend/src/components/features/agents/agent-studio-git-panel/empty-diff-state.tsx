@@ -48,7 +48,7 @@ export function EmptyDiffState({
       </div>
       <div className="space-y-1">
         <p className="text-sm font-medium text-muted-foreground">{title}</p>
-        {description ? <p className="text-xs text-muted-foreground/70">{description}</p> : null}
+        {description ? <p className="text-xs text-faint-70">{description}</p> : null}
       </div>
     </div>
   );

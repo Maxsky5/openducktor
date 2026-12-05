@@ -20,7 +20,7 @@ export function TableHeader({
       style={gridColumns(runtimes)}
       className={cn(
         GRID,
-        "sticky top-0 z-10 h-10 items-center rounded-t-lg border-b border-border bg-muted px-3 text-xs font-medium text-muted-foreground",
+        "sticky top-0 z-10 h-10 items-center rounded-t-lg border-b border-border bg-table-header px-3 text-xs font-medium text-muted-foreground",
       )}
     >
       <span className="pl-6">Name</span>

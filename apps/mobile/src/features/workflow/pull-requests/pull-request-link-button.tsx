@@ -58,6 +58,6 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.radius.pill,
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
 }));

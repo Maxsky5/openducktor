@@ -87,7 +87,7 @@ describe("Kanban card session shortcuts", () => {
         unavailable.statusUnavailableReason,
       );
       expect(view.queryByText("Running")).toBeNull();
-      expect(view.container.querySelector(".kanban-active-session-ray")).toBeNull();
+      expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
       const next = { ...unavailable, statusUnavailableReason: "Update Claude Code." };
       view.rerender(<Card {...props} taskSessions={[next]} />);
       expect(view.getByText(/Status unavailable/).textContent).toContain(
@@ -131,7 +131,7 @@ describe("Kanban card session shortcuts", () => {
       );
       view.rerender(<Card {...props} taskSessions={[{ ...next, activityState: "error" }]} />);
       expect(view.getByText(/Status unavailable/).textContent).toContain("Builder error.");
-      expect(view.container.querySelector(".kanban-active-session-ray")).toBeNull();
+      expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
     } finally {
       view.unmount();
     }

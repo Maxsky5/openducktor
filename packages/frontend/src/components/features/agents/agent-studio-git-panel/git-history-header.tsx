@@ -144,7 +144,7 @@ export function HistoryColumnsHeader({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "absolute inset-y-1 w-0.5 rounded-full bg-primary",
+                      "absolute inset-y-1 w-0.5 rounded-full bg-primary-emphasis",
                       place === "before" ? "left-0" : "right-0",
                     )}
                   />

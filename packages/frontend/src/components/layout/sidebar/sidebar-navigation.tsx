@@ -171,7 +171,7 @@ export function SidebarFooterLinks({
       className="flex items-center gap-1"
       linkClassName="size-9 justify-center"
       // A quiet tile beside the icon buttons of the footer.
-      activeClassName="bg-accent text-accent-foreground ring-1 ring-border"
+      activeClassName="bg-sidebar-active text-sidebar-active-foreground ring-1 ring-sidebar-active-ring"
       onBeforeNavigate={onBeforeNavigate}
     />
   );

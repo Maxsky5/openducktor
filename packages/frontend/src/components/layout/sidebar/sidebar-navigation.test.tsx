@@ -155,7 +155,7 @@ describe("SidebarNavigation", () => {
     );
 
     expect(screen.getByRole("link", { name: "Workflows" }).className.split(" ")).toContain(
-      "bg-accent",
+      "bg-sidebar-active",
     );
     expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
       "bg-sidebar-accent",
@@ -175,7 +175,9 @@ describe("SidebarNavigation", () => {
     fireEvent.click(screen.getByRole("link", { name: "Usage" }));
 
     expect(screen.getByLabelText("Current route").textContent).toBe("/usage");
-    expect(screen.getByRole("link", { name: "Usage" }).className.split(" ")).toContain("bg-accent");
+    expect(screen.getByRole("link", { name: "Usage" }).className.split(" ")).toContain(
+      "bg-sidebar-active",
+    );
     expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
       "bg-sidebar-accent",
     );

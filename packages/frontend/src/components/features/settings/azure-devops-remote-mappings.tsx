@@ -138,7 +138,7 @@ function AzureDevOpsRemoteMapping({
   );
 
   return (
-    <div className="grid gap-3 rounded-md border border-border bg-muted/20 p-3">
+    <div className="grid gap-3 rounded-md border border-border bg-well-20 p-3">
       <div className="grid gap-3 md:grid-cols-2">
         {(
           [

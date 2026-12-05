@@ -104,7 +104,7 @@ export function AzureDevOpsRepositorySettings({
         </p>
       </div>
 
-      <div className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/30 p-3">
+      <div className="grid min-w-0 gap-3 rounded-lg border border-border bg-well-30 p-3">
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-0.5">
             <p className="truncate text-sm font-medium text-foreground" title={workspaceName}>
@@ -277,7 +277,7 @@ function ManualRepositoryForm({
               htmlFor={`repo-azure-deployment-${deployment}`}
               className={cn(
                 "flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-card p-3 transition-colors hover:bg-accent/50",
-                draft.deployment === deployment && "border-primary hover:bg-card",
+                draft.deployment === deployment && "border-primary-emphasis hover:bg-card",
               )}
             >
               <RadioGroupItem

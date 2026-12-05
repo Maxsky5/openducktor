@@ -214,7 +214,7 @@ export function WorkspaceSessionContent({
     };
   }, [refreshRef, refreshTools]);
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
       <SessionPanelSplit
         ids={TOOLS_PANEL_SPLIT_IDS}
         model={rightPanel}
@@ -224,7 +224,7 @@ export function WorkspaceSessionContent({
         separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
         className="h-full min-h-0 overflow-hidden"
         mainClassName="h-full min-h-0"
-        panelClassName="bg-card"
+        panelClassName="bg-panel"
         main={mainContent}
         panel={
           <SessionPanel model={rightPanel} toolTabs={toolTabs} isShown={rightPanel.isVisible} />

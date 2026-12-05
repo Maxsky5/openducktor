@@ -67,11 +67,11 @@ describe("control focus", () => {
     "%s draws a focus border only on a standalone field",
     (_name, standalone, embedded) => {
       const html = renderToStaticMarkup(standalone);
-      expect(html).toContain("border-input");
+      expect(html).toContain("border-field-border");
       expect(html).toContain("focus-visible:border-ring");
       expect(html).not.toMatch(/focus-visible:(ring|shadow)/);
       expect(renderToStaticMarkup(embedded)).not.toMatch(
-        /border-input|focus-visible:(border-ring|ring|shadow)/,
+        /border-field-border|focus-visible:(border-ring|ring|shadow)/,
       );
     },
   );

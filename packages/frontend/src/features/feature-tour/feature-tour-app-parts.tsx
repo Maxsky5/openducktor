@@ -100,7 +100,7 @@ export function TourStudio({
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="@container/workflow min-w-0 shrink-0 overflow-hidden border-b border-border bg-card px-4 py-2">
+          <div className="@container/workflow min-w-0 shrink-0 overflow-hidden border-b border-border bg-panel px-4 py-2">
             <WorkflowRail
               steps={steps}
               selectedStepId={steps.find((step) => step.role === role)?.id ?? null}

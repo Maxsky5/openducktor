@@ -11,22 +11,22 @@ const ISSUE_TYPE_PRESENTATION = new Map<WorkflowIcon, IssueTypePaint>([
     "feature",
     {
       icon: Sparkles,
-      iconClass:
-        "bg-info-surface text-info-muted dark:bg-info-surface-selected dark:text-info-surface-foreground",
+      iconClass: "bg-info-surface text-info-muted dark:bg-sky-500/(--chip-fill)",
     },
   ],
   [
     "bug",
     {
       icon: Bug,
-      iconClass: "bg-destructive-surface text-destructive-muted",
+      iconClass: "bg-destructive-surface text-destructive-muted dark:bg-rose-500/(--chip-fill)",
     },
   ],
   [
     "task",
     {
       icon: ListTodo,
-      iconClass: "bg-secondary text-foreground",
+      iconClass:
+        "bg-secondary text-foreground dark:bg-emerald-500/(--chip-fill) dark:text-emerald-400",
     },
   ],
 ]);

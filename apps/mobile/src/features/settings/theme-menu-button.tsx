@@ -11,6 +11,7 @@ const THEME_PREFERENCE_LABELS = {
   system: "System default",
   light: "Light",
   dark: "Dark",
+  midnight: "Midnight",
 } satisfies Record<ThemePreference, string>;
 
 /** The desktop theme icons (`client-theme-picker.tsx`). */
@@ -18,11 +19,12 @@ const THEME_ICONS = {
   system: "monitor",
   light: "sun",
   dark: "moon",
+  midnight: "moon-star",
 } satisfies Record<ThemePreference, IconName>;
 
 /**
  * The desktop client theme picker: an outlined icon control that shows the current theme and
- * opens the three choices. It changes the theme of this device.
+ * opens the theme choices. It changes the theme of this device.
  */
 export function ThemeMenuButton(): ReactElement {
   const current = useDevicePreferences((state) => state.preferences.theme);

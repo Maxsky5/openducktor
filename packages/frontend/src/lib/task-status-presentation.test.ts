@@ -32,7 +32,7 @@ describe("task-status-presentation", () => {
     );
     expect(
       statusBadgeClassName(SPEC_PLAN_BUILD_BOARD.states.find(({ id }) => id === "ai_review")!),
-    ).toContain("indigo");
+    ).toContain("review-badge");
     expect(
       laneTheme(SPEC_PLAN_BUILD_BOARD.states.find(({ id }) => id === "ai_review")!.tone)
         .headerAccentClass,
@@ -43,7 +43,7 @@ describe("task-status-presentation", () => {
     );
     expect(
       statusBadgeClassName(SPEC_PLAN_BUILD_BOARD.states.find(({ id }) => id === "human_review")!),
-    ).toContain("cyan");
+    ).toContain("approval-badge");
     expect(
       laneTheme(SPEC_PLAN_BUILD_BOARD.states.find(({ id }) => id === "human_review")!.tone)
         .headerAccentClass,

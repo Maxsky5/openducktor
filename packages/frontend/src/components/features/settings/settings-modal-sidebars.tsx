@@ -30,7 +30,7 @@ export function SettingsSidebar({
   return (
     <aside
       aria-label="Settings sections"
-      className="min-h-0 min-w-0 overflow-y-auto border-b border-border bg-muted/50 p-3 md:border-b-0 md:border-r"
+      className="min-h-0 min-w-0 overflow-y-auto border-b border-border bg-pane/50 p-3 md:border-b-0 md:border-r"
     >
       <div className="md:hidden">
         <Label id={labelId} className="sr-only">
@@ -125,7 +125,7 @@ export function RepositorySidebar({
   ]);
 
   return (
-    <aside className="flex min-h-0 flex-col gap-3 border-b border-border bg-muted p-3 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+    <aside className="flex min-h-0 flex-col gap-3 border-b border-border bg-pane p-3 lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">Repository</Label>
         <WorkspacePicker
@@ -148,6 +148,7 @@ export function RepositorySidebar({
               key={entry.id}
               type="button"
               variant={selectedRepositorySection === entry.id ? "accent" : "ghost"}
+              aria-current={selectedRepositorySection === entry.id ? "page" : undefined}
               className="shrink-0 justify-between lg:w-full"
               disabled={disabled}
               onClick={() => onSelectSection(entry.id)}

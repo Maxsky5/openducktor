@@ -83,7 +83,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
     [definitions, node, source],
   );
   const { variant, muted, italic } = appearance;
-  const sizeKey = `${page.name}:${theme.scheme}:${fontScale}:${variant}:${italic}:${Math.round(width)}:${contentHash(markdown ?? source)}`;
+  const sizeKey = `${page.name}:${theme.name}:${fontScale}:${variant}:${italic}:${Math.round(width)}:${contentHash(markdown ?? source)}`;
   // While the page answers a new message, the frame keeps the last height that it reported.
   const height =
     measured?.key === sizeKey
@@ -106,10 +106,10 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
               foreground: theme.desktop.foreground,
               code: theme.scheme === "dark" ? theme.palette.rose400 : theme.palette.rose600,
               separator: theme.desktop.input,
-              listNumber: theme.palette.slate500,
-              listBullet: theme.palette.slate300,
-              tableRule: theme.palette.slate200,
-              tableHeaderRule: theme.palette.slate300,
+              listNumber: theme.desktop.mutedForeground,
+              listBullet: theme.colors.markdownBullet,
+              tableRule: theme.desktop.border,
+              tableHeaderRule: theme.desktop.input,
               tint: theme.colors.tint,
               fill: theme.colors.fill,
               codeBackground: theme.colors.insetFill,

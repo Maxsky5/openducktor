@@ -180,7 +180,7 @@ function WorkspaceRepositoryChooser({
 }): ReactElement {
   return (
     <div className="mx-auto flex min-h-56 w-full max-w-2xl flex-col items-start justify-center gap-4 rounded-xl border border-border bg-card p-6 sm:p-8">
-      <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+      <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary-emphasis">
         <FolderOpen className="size-6" aria-hidden="true" />
       </div>
       <div className="space-y-1">

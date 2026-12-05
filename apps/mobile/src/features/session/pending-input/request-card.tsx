@@ -138,7 +138,7 @@ const styles = StyleSheet.create((theme) => ({
     boxShadow: theme.shadows.card,
     variants: {
       kind: {
-        question: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
+        question: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
         permission: {
           borderColor: theme.desktop.warningBorder,
           backgroundColor: theme.desktop.warningSurface,

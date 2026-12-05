@@ -112,7 +112,7 @@ function RoleProfile({ entry }: { entry: WorkflowLibraryRole }): ReactElement {
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
             writes
-              ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+              ? "bg-green-500/12 text-green-700 dark:text-green-300"
               : "bg-muted text-muted-foreground",
           )}
         >

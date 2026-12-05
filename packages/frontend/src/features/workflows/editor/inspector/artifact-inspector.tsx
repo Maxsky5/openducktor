@@ -89,7 +89,7 @@ export function ArtifactInspector({
             itemTitle={(verdict) => verdict.label || verdict.id}
             itemLeading={(verdict) =>
               verdict.passes ? (
-                <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-500" />
+                <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-green-600" />
               ) : (
                 <CircleX aria-hidden="true" className="size-4 shrink-0 text-rose-500" />
               )

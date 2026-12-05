@@ -205,8 +205,7 @@ function CommandPaletteView({
         // A light shade keeps the page in view, so the palette feels like part of it.
         overlayClassName="bg-black/20 backdrop-blur-none dark:bg-black/50"
         positionerClassName="items-start pt-[12vh] sm:items-start"
-        // Dark shadows do not show on a dark page, so a lighter edge sets the palette apart.
-        className="max-w-3xl gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl dark:border-foreground/15"
+        className="max-w-3xl gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl"
         closeButton={null}
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(event) => {

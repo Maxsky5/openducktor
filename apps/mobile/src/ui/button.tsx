@@ -200,7 +200,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   filled: { backgroundColor: theme.colors.tintFill, boxShadow: theme.shadows.primary },
   // The desktop outline button: the card color inside the input border.
-  outline: { backgroundColor: theme.desktop.card, borderColor: theme.desktop.input },
+  outline: { backgroundColor: theme.desktop.raised, borderColor: theme.desktop.input },
   tinted: { backgroundColor: theme.colors.tintSoft, borderColor: theme.colors.tintBorder },
   // The desktop secondary button.
   gray: {
@@ -209,7 +209,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   plain: { backgroundColor: "transparent" },
   // The desktop destructive button: solid red with white text.
-  destructive: { backgroundColor: theme.desktop.destructive },
+  destructive: { backgroundColor: theme.desktop.destructiveFill },
   warning: {
     backgroundColor: theme.desktop.warningSurface,
     borderColor: theme.desktop.warningBorder,

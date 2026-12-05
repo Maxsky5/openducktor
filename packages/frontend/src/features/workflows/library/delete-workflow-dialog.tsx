@@ -144,7 +144,7 @@ function TaskRow({ task, onOpen }: { task: OpenTask; onOpen: () => void }): Reac
         <Badge
           variant="outline"
           className={cn(
-            "h-5 shrink-0 rounded-full px-2 py-0 text-[10px] font-medium",
+            "h-5 shrink-0 rounded-full px-2 py-0 text-[10px]",
             toneBadgeClassName(task.state.tone ?? "neutral"),
           )}
         >

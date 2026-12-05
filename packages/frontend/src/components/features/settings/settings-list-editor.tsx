@@ -27,7 +27,7 @@ export function SettingsListEditor({
 }) {
   return (
     <div className="grid h-full min-h-0 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="flex h-full min-h-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
+      <aside className="flex h-full min-h-0 flex-col gap-3 border-r border-border bg-pane/50 p-3">
         <div className="flex shrink-0 flex-col gap-1">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {title}
@@ -40,6 +40,7 @@ export function SettingsListEditor({
               key={item.id}
               type="button"
               variant={item.id === selectedId ? "accent" : "ghost"}
+              aria-current={item.id === selectedId ? "true" : undefined}
               className="w-full shrink-0 justify-between"
               disabled={disabled}
               onClick={() => onSelect(item.id)}

@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 type TaskIdBadgeProps = {
   taskId: string;
   className?: string;
-  iconSize?: number;
   iconOnly?: boolean;
   shortcutAvailable?: boolean;
 };
@@ -19,7 +18,6 @@ const getTaskIdDescription = (value: string): string => value;
 function TaskIdBadgeComponent({
   taskId,
   className,
-  iconSize = 12,
   iconOnly = false,
   shortcutAvailable = false,
 }: TaskIdBadgeProps): ReactElement {
@@ -59,12 +57,9 @@ function TaskIdBadgeComponent({
               aria-label="Copy task ID"
             >
               {copied ? (
-                <Check
-                  className="text-emerald-500 dark:text-emerald-400"
-                  style={{ width: iconSize, height: iconSize }}
-                />
+                <Check className="size-3 text-success-icon" />
               ) : (
-                <Copy style={{ width: iconSize, height: iconSize }} />
+                <Copy className="size-3" />
               )}
             </Button>
           </TooltipTrigger>

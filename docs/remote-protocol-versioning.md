@@ -14,7 +14,7 @@ These changes are breaking:
 - Change the type or the meaning of a field.
 - Make an optional field required.
 - Add a required field to client input or to host data.
-- Add an enum value or a variant to a field of host data outside a list or an event, when an older client reads that field.
+- Add an enum value or a variant to a field of host data outside a list or an event, when an older client reads that field and the field has no wire fallback.
 - Add a value to a host channel control message: the `result`, `result_part`, `error`, `heartbeat`, and `remote_access_state` messages, and the `attached` and `snapshot_required` frames. The connection depends on each of them.
 
 These changes keep the current protocol version:
@@ -22,6 +22,7 @@ These changes keep the current protocol version:
 - Add an optional field to client input. The host uses a default value when the field is missing.
 - Add an optional field to host data. A newer client reads host data that does not have the field.
 - Add an enum value or a variant to a list item of host data. An older client skips that item.
+- Add an enum value to a field of host data that has a wire fallback, such as the theme preference. An older client reads the fallback.
 - Add a host event, or a variant of an event. An older client skips that event.
 - Add a variant of a task event. An older client skips the frame and reads a new task snapshot.
 - Add a command, or an optional field to client input that changes behavior. Add an optional capability for it. The client checks the capability before it uses the command or the field.
@@ -33,6 +34,7 @@ The reader takes the result schema of each command from `HOST_COMMAND_RESULT_SCH
 `readWire` drops unknown fields, also when the contract schema is strict.
 It drops a list item that has an unknown enum value or variant.
 It skips a host event or a host channel message of an unknown kind.
+A value that `wireFallbacks` in `packages/contracts` lists reads an unknown value as its fallback, and the rest of the data stays the same. Give a value a fallback when a client can show a default for it, such as a theme.
 When a check across a list fails after a dropped item, the reader reports newer data.
 A skipped task frame makes its subscription read a new task snapshot, because the task stream applies changes in order.
 A command fails when its error has an unknown kind. The connection stays open, and the next action tells the user to update OpenDucktor on the device.

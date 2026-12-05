@@ -82,7 +82,7 @@ function TaskDocumentPreviewCopyButton({ markdown }: { markdown: string }): Reac
             onClick={handleCopy}
           >
             {copied ? (
-              <Check className="size-3.5 text-emerald-500 dark:text-emerald-400" />
+              <Check className="size-3.5 text-success-icon" />
             ) : (
               <Copy className="size-3.5" />
             )}

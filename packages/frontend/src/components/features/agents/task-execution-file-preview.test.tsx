@@ -261,6 +261,7 @@ const installPreviewFakes = async (): Promise<void> => {
   moduleSpies = [
     spyOn(actualThemeProvider, "useTheme").mockImplementation(() => ({
       theme: previewTheme,
+      appearance: previewTheme,
       themePreference: previewTheme,
       setThemePreference: () => {},
     })),

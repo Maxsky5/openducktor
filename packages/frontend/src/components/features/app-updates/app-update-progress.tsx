@@ -19,7 +19,7 @@ export function AppUpdateProgress({ percent }: AppUpdateProgressProps): ReactEle
         aria-valuetext={`${roundedPercent}% downloaded`}
       >
         <div
-          className="h-full bg-sidebar-accent transition-[width] duration-150 ease-out motion-reduce:transition-none"
+          className="h-full bg-sidebar-accent transition-[width] dark:bg-foreground duration-150 ease-out motion-reduce:transition-none"
           style={{ width: `${percent}%` }}
         />
       </div>

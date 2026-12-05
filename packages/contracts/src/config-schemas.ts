@@ -17,6 +17,7 @@ import {
 } from "./agent-runtime-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { DEFAULT_REMOTE_ACCESS_SETTINGS, remoteAccessSettingsSchema } from "./remote-host-schemas";
+import { wireFallbacks } from "./wire-fallbacks";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import {
   gitProviderConfigSchema,
@@ -60,7 +61,7 @@ export const CHAT_HUNK_SEPARATOR_VALUES = [
   "simple",
 ] as const;
 export const HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES = ["system", "show", "hide"] as const;
-export const THEME_PREFERENCE_VALUES = ["system", "light", "dark"] as const;
+export const THEME_PREFERENCE_VALUES = ["system", "light", "dark", "midnight"] as const;
 export const APP_PLATFORM_VALUES = ["win32", "linux", "darwin"] as const;
 
 const DEFAULT_SOFT_GUARDRAILS = {
@@ -838,12 +839,19 @@ const persistedAutopilotSettingsSchema = autopilotSettingsInputSchema
 export const createDefaultAutopilotSettings = (): AutopilotSettings =>
   normalizeAutopilotSettings({ alwaysStartQaReviewsFresh: false, rules: [] });
 
-const themeValueSchema = z.enum(["light", "dark"]);
-const themePreferenceValueSchema = z.enum(THEME_PREFERENCE_VALUES);
+const themeValueSchema = z.enum(["light", "dark", "midnight"]);
+// An older client reads a theme of a newer host as the system theme, so a new theme breaks no client.
+const themePreferenceValueSchema = z
+  .enum(THEME_PREFERENCE_VALUES)
+  .register(wireFallbacks, { fallback: DEFAULT_THEME_PREFERENCE });
 
 export const themePreferenceSchema = themePreferenceValueSchema.default(DEFAULT_THEME_PREFERENCE);
 export type ThemePreference = z.infer<typeof themePreferenceValueSchema>;
 export type Theme = z.infer<typeof themeValueSchema>;
+
+/** The light or dark look of a theme. Midnight is a dark theme. */
+export const themeAppearance = (theme: Theme): "light" | "dark" =>
+  theme === "light" ? "light" : "dark";
 
 const persistedAgentRuntimesV2Schema = z
   .object({

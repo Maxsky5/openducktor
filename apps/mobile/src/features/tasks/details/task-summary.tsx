@@ -212,7 +212,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingBottom: theme.space.lg,
     borderBottomWidth: theme.hairline,
     borderBottomColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.sm },
   // The mark centers on the first line of the 26-point title.

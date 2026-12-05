@@ -35,14 +35,12 @@ import { TaskSourceIssueLink } from "@/components/features/task-source-issue-lin
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { BorderRay } from "@/components/ui/border-ray";
 import { TaskLabelChip } from "@/components/ui/task-label-chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import {
   AGENT_SESSION_BACKGROUND_ICON,
-  AGENT_SESSION_BACKGROUND_SURFACE_CLASS,
   AGENT_SESSION_BACKGROUND_TEXT_CLASS,
 } from "@/lib/agent-session-background-styles";
 import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
@@ -95,16 +93,15 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
       onBlurCapture={focus.onBlurCapture}
       data-kanban-task-id={task.id}
       className={cn(
-        "kanban-task-card-clickable group min-w-0 cursor-pointer border border-border/90 bg-card/95 hover:border-info-border",
+        // The theme sets the fill, edge, top highlight, and shadow of a board card.
+        "kanban-task-card-clickable group min-w-0 cursor-pointer border border-board-card-border bg-board-card inset-shadow-[0_1px_0_var(--board-card-highlight)] hover:border-board-card-border-hover hover:bg-board-card-hover",
         isCompact
-          ? "rounded-lg shadow-none hover:shadow-sm"
-          : "rounded-xl shadow-sm hover:shadow-md",
+          ? "rounded-lg shadow-none hover:shadow-(--board-card-shadow)"
+          : "rounded-xl shadow-(--board-card-shadow) hover:shadow-(--board-card-shadow-hover)",
         cardActivityClassName,
       )}
     >
-      {cardTone === "running" ? (
-        <BorderRay turnDurationMs={2000} strokeWidth={4} className="kanban-active-session-ray" />
-      ) : null}
+      {cardTone === "running" ? <span aria-hidden="true" className="kanban-running-beam" /> : null}
 
       <div
         className={cn(
@@ -316,20 +313,23 @@ function sameProps(previous: CardProps, next: CardProps): boolean {
 
 type SessionTone = KanbanPrimarySessionState;
 
+/**
+ * The session chip of a card and its menu: the attention colors when the session waits for input,
+ * the running chip colors while it runs, and the tint of a Background session. Each sets the
+ * divider of its split button.
+ */
 const SESSION_CHIP_CLASSES = {
   waiting_input:
-    "border-warning-border bg-warning-surface text-warning-surface-foreground hover:border-warning-border hover:bg-warning-surface",
+    "border-attention-border bg-attention text-attention-foreground hover:border-attention-border hover:bg-attention-hover [--split-divider:var(--attention-divider)]",
   running:
-    "border-info-border bg-info-surface text-info-surface-foreground hover:border-info-border hover:bg-info-surface",
-  background: cn(
-    AGENT_SESSION_BACKGROUND_SURFACE_CLASS,
-    "hover:border-pending-border hover:bg-pending-surface",
-  ),
+    "border-running-chip-border bg-running-chip text-running-chip-foreground hover:border-running-chip-border hover:bg-running-chip-hover [--split-divider:var(--running-chip-divider)]",
+  background:
+    "border-pending-border bg-pending-tint text-pending-muted hover:border-pending-border hover:bg-pending-tint [--split-divider:var(--pending-border)]",
 } satisfies Record<SessionTone, string>;
 
 const SESSION_STATUS_TEXT_CLASSES = {
-  waiting_input: "text-warning-surface-foreground",
-  running: "text-status-running",
+  waiting_input: "text-attention-foreground",
+  running: "text-running-chip-status",
   background: AGENT_SESSION_BACKGROUND_TEXT_CLASS,
 } satisfies Record<SessionTone, string>;
 
@@ -583,10 +583,10 @@ function MergedBadge({ target }: { target: string }): ReactElement {
 }
 
 const taskActionsContainerClassName = (compact: boolean): string =>
-  cn("flex flex-col gap-1", compact ? "mt-1.5" : "mt-2 border-t border-border pt-2.5");
+  cn("flex flex-col gap-1", compact ? "mt-1.5" : "mt-2 border-t border-board-card-divider pt-2.5");
 
 const taskActionsGroupClassName = (compact: boolean): string =>
-  compact ? "gap-1.5 [&_button]:h-7 [&_button]:rounded-md" : "";
+  compact ? "gap-1.5 [&_button]:h-7" : "";
 
 const taskActionsPrimaryClassName = ({
   compact,
@@ -600,15 +600,13 @@ const taskActionsPrimaryClassName = ({
   if (hasActiveSession) {
     return cn(
       compact
-        ? "h-7 rounded-md px-2 py-0 text-xs font-medium shadow-none"
-        : "h-9 rounded-lg px-2 py-1 text-[11px] font-semibold shadow-none",
+        ? "px-2 py-0 text-xs font-medium shadow-none"
+        : "px-2 py-1 text-[11px] font-semibold shadow-none",
       SESSION_CHIP_CLASSES[sessionTone],
     );
   }
 
-  return compact
-    ? "h-7 rounded-md px-2 text-xs font-medium shadow-none"
-    : "h-9 rounded-lg font-semibold shadow-sm";
+  return compact ? "px-2 text-xs font-medium shadow-none" : "font-semibold shadow-none";
 };
 
 const taskActionSessionStatusClassName = (compact: boolean, sessionTone: SessionTone): string =>
@@ -620,6 +618,33 @@ type TaskActionsProps = Omit<CardProps, "onOpenDetails" | "taskCardView"> & {
   hasActiveSession: boolean;
   compact?: boolean;
 };
+
+/** The role and the status of the session of a card, in its session chip. */
+function SessionChipContent({
+  task,
+  session,
+  sessionTone,
+  compact,
+}: {
+  task: TaskCard;
+  session: KanbanTaskSession;
+  sessionTone: SessionTone;
+  compact: boolean;
+}): ReactElement {
+  const SessionIcon = sessionTone === "background" ? AGENT_SESSION_BACKGROUND_ICON : PlayCircle;
+  return (
+    <>
+      <SessionIcon className="size-3" />
+      {workflowRoleLabel(task.taskWorkflow, session.role)}
+      <span
+        className={taskActionSessionStatusClassName(compact, sessionTone)}
+        title={sessionTone === "background" ? AGENT_SESSION_BACKGROUND_DESCRIPTION : undefined}
+      >
+        {taskSessionStatusLabel({ session, isWaitingInput: sessionTone === "waiting_input" })}
+      </span>
+    </>
+  );
+}
 
 /** Open only resolved sessions; use workflow handlers for session starts and task changes. */
 function TaskActions({
@@ -651,9 +676,10 @@ function TaskActions({
     autoCloseFailure,
   });
   const { primaryActiveSession, primarySessionState: sessionTone, leadingCoreAction } = footer;
-  const SessionIcon = sessionTone === "background" ? AGENT_SESSION_BACKGROUND_ICON : PlayCircle;
   if (footer.actions.allActions.length === 0 && footer.shortcuts.length === 0 && !leadingCoreAction)
     return null;
+  // The session chip replaces the next action, unless a core action leads the card.
+  const showsSession = hasActiveSession && !leadingCoreAction;
 
   const runAction = (action: TaskWorkflowAction): void =>
     workflowActions.runAction(task, action, {
@@ -687,9 +713,7 @@ function TaskActions({
                     workflowActions.onOpenSession(task.id, role, options);
                   }}
                 >
-                  <span className="underline decoration-muted-foreground/50 underline-offset-4">
-                    {label}
-                  </span>
+                  <span>{label}</span>
                   <OpenSessionIcon className="size-3.5" />
                 </Button>
               </TooltipTrigger>
@@ -717,28 +741,22 @@ function TaskActions({
         expandPrimary
         compactMenuTrigger
         className={taskActionsGroupClassName(compact)}
+        surface="board"
+        hasActiveSession={showsSession}
         primaryClassName={taskActionsPrimaryClassName({
           compact,
-          hasActiveSession: hasActiveSession && !leadingCoreAction,
+          hasActiveSession: showsSession,
           sessionTone,
         })}
+        menuClassName={showsSession ? SESSION_CHIP_CLASSES[sessionTone] : undefined}
         primaryContent={
           hasActiveSession && primaryActiveSession ? (
-            <>
-              <SessionIcon className="size-3" />
-              {workflowRoleLabel(task.taskWorkflow, primaryActiveSession.role)}
-              <span
-                className={taskActionSessionStatusClassName(compact, sessionTone)}
-                title={
-                  sessionTone === "background" ? AGENT_SESSION_BACKGROUND_DESCRIPTION : undefined
-                }
-              >
-                {taskSessionStatusLabel({
-                  session: primaryActiveSession,
-                  isWaitingInput: sessionTone === "waiting_input",
-                })}
-              </span>
-            </>
+            <SessionChipContent
+              task={task}
+              session={primaryActiveSession}
+              sessionTone={sessionTone}
+              compact={compact}
+            />
           ) : undefined
         }
       />

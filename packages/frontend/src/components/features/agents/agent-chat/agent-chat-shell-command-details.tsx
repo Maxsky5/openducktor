@@ -159,7 +159,7 @@ const CommandSection = ({
       actions={call.command ? <DetailsCopyButton text={call.command} what="command" /> : null}
     >
       <div className={cn(TERMINAL_BLOCK, "flex min-h-0 gap-2 overflow-y-auto px-3 py-2.5")}>
-        <span aria-hidden="true" className="shrink-0 font-semibold text-emerald-400 select-none">
+        <span aria-hidden="true" className="shrink-0 font-semibold text-green-400 select-none">
           $
         </span>
         <CommandText command={call.shownCommand || EMPTY_SHELL_OUTPUT.preparing} />

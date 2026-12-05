@@ -69,13 +69,13 @@ describe("KanbanTaskCard active sessions", () => {
     );
 
     expect(html).toContain("kanban-active-session-card");
-    expect(html).toContain("kanban-active-session-ray");
+    expect(html).toContain("kanban-running-beam");
     expect(html).toContain("Builder");
     expect(html).toContain("Running");
-    expect(html).toContain("text-status-running");
+    expect(html).toContain("text-running-chip-status");
     expect(html).toContain("lucide-circle-play");
     expect(html).not.toContain('data-slot="popover-trigger"');
-    expect(html.split("kanban-active-session-ray")).toHaveLength(2);
+    expect(html.split("kanban-running-beam")).toHaveLength(2);
     expect(html).not.toContain("Start Builder");
     expect(html).not.toContain("Start Spec");
     expect(html).not.toContain("Start Planner");
@@ -115,7 +115,7 @@ describe("KanbanTaskCard active sessions", () => {
     );
 
     expect(html).not.toContain("kanban-active-session-card");
-    expect(html).not.toContain("kanban-active-session-ray");
+    expect(html).not.toContain("kanban-running-beam");
     expect(html).toContain("kanban-background-card");
     expect(html).toContain("border-pending-border");
     expect(html).toContain("Running");
@@ -252,12 +252,12 @@ describe("KanbanTaskCard active sessions", () => {
     );
 
     expect(html).toContain("kanban-waiting-input-card");
-    expect(html).not.toContain("kanban-active-session-ray");
+    expect(html).not.toContain("kanban-running-beam");
     expect(html).toContain("Builder");
     expect(html).toContain("Waiting input");
     expect(html).toContain("lucide-circle-play");
     expect(html).toContain("border-warning-border");
-    expect(html).toContain("bg-warning-surface");
+    expect(html).toContain("bg-attention");
     expect(html).not.toContain("Sessions");
   });
 
@@ -376,7 +376,7 @@ describe("KanbanTaskCard active sessions", () => {
     );
 
     expect(html).toContain("PR #110");
-    expect(html).toContain("text-emerald");
+    expect(html).toContain("text-success-icon");
   });
 
   test("renders compact task identity without labels or visible task id", () => {
@@ -456,7 +456,7 @@ describe("KanbanTaskCard active sessions", () => {
       ),
     );
 
-    expect(html).toContain('text-foreground" aria-label="Issue type: Task"');
+    expect(html).toContain('text-foreground dark:text-emerald-400" aria-label="Issue type: Task"');
     expect(html).not.toContain("text-emerald-600");
   });
 });

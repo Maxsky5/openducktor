@@ -33,7 +33,7 @@ const MICROPHONE_REASON =
  */
 const NATIVE_COLORS = {
   light: { background: "#f1f5f9", accent: "#5100ff" },
-  dark: { background: "#0a101e", accent: "#a684ff" },
+  dark: { background: "#08090a", accent: "#a684ff" },
 };
 
 const googleFont = (family: string, file: string, style: string, weight: number) => ({

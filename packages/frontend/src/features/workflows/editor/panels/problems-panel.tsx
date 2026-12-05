@@ -108,10 +108,7 @@ export function ProblemsPanel(): ReactElement {
         className="flex h-9 w-full items-center gap-2 px-3 text-left text-sm transition-colors enabled:hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {level === null ? (
-          <CircleCheck
-            aria-hidden="true"
-            className="size-4 text-emerald-600 dark:text-emerald-400"
-          />
+          <CircleCheck aria-hidden="true" className="size-4 text-success-icon" />
         ) : (
           <ProblemMarker level={level} className="size-4" />
         )}

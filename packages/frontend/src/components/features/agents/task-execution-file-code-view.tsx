@@ -38,12 +38,12 @@ export function TaskExecutionFileCodeView({
   editorRef,
   onItemEditChange,
 }: TaskExecutionFileCodeViewProps): ReactElement {
-  const { theme } = useTheme();
+  const { appearance } = useTheme();
   const { editorClipboard } = useShellPlatform();
   const options = useMemo<CodeViewOptions<undefined, undefined>>(
     () => ({
       theme: PIERRE_DIFF_THEME,
-      themeType: theme,
+      themeType: appearance,
       overflow: "wrap",
       disableFileHeader: true,
       // A file can turn editable later. The edit mode then reuses the rendered lines.
@@ -61,16 +61,16 @@ export function TaskExecutionFileCodeView({
       },
       unsafeCSS: GUTTER_CSS,
     }),
-    [theme],
+    [appearance],
   );
   const style = useMemo<CSSProperties>(
     () => ({
       ...BASE_STYLE,
       "--file-preview-number-column-width": file.numberColumnWidth,
       backgroundColor: "var(--diffs-bg)",
-      colorScheme: theme,
+      colorScheme: appearance,
     }),
-    [theme, file.numberColumnWidth],
+    [appearance, file.numberColumnWidth],
   );
   const editorOptions = useMemo<TaskExecutionEditorOptions>(() => {
     const editorOptions: TaskExecutionEditorOptions = {

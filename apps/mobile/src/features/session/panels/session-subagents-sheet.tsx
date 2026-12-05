@@ -211,7 +211,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     overflow: "hidden",
   },
   row: {
@@ -271,7 +271,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   sessionLinkText: {
     ...sansWeight("medium"),

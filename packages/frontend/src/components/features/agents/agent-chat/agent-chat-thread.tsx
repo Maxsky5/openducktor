@@ -370,7 +370,7 @@ const AgentChatTranscriptNotice = memo(function AgentChatTranscriptNotice({
             type="button"
             size="sm"
             variant="outline"
-            className="h-8 border-destructive-border bg-card text-destructive-muted hover:bg-destructive-surface"
+            className="h-8 border-destructive-border bg-card text-destructive-muted hover:bg-destructive-hover"
             disabled={action.disabled}
             onClick={action.onAction}
           >

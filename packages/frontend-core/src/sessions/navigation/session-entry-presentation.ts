@@ -3,18 +3,29 @@ import type { WorkflowStepTone } from "../../types/agent-workflow";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
 
 /**
- * The state of the role or chat icon of a session row: a workflow tone, or muted. Each client
- * maps the tone to its own color.
+ * The state of the role or chat icon of a session row: the attention of a session that needs you,
+ * at full strength or read, a workflow tone, or muted. Each client maps the tone to its own color.
  */
-export type SessionEntryIconTone = WorkflowStepTone | "background" | "muted";
+export type SessionEntryIconTone =
+  | WorkflowStepTone
+  | "attention"
+  | "attention_read"
+  | "background"
+  | "muted";
 
 /** A running session that waits on background tasks. It shows the Background style of Running. */
 export const isSessionEntryWaitingOnBackground = (entry: SessionNavigationEntry): boolean =>
   entry.status.kind === "running" && entry.status.waitingOnBackground === true;
 
-/** Task role icons follow the workflow rail. Known attention always keeps its warning cue. */
-export const sessionEntryIconTone = (entry: SessionNavigationEntry): SessionEntryIconTone => {
-  if (entry.attention.length > 0) return "waiting_input";
+/**
+ * Task role icons follow the workflow rail. Known attention always keeps its warning cue, dimmer
+ * when the row does not show at full strength, as its title.
+ */
+export const sessionEntryIconTone = (
+  entry: SessionNavigationEntry,
+  fullStrength: boolean,
+): SessionEntryIconTone => {
+  if (entry.attention.length > 0) return fullStrength ? "attention" : "attention_read";
   if (entry.status.kind === "checking" || entry.status.kind === "unavailable") return "muted";
   if (entry.workflowTone !== null) return entry.workflowTone;
   if (isSessionEntryWaitingOnBackground(entry)) return "background";
@@ -24,14 +35,17 @@ export const sessionEntryIconTone = (entry: SessionNavigationEntry): SessionEntr
 };
 
 /** The state of a session row title. */
-export type SessionEntryTitleTone = "attention" | "read" | "default";
+export type SessionEntryTitleTone = "attention" | "attention_read" | "read" | "default";
 
-/** The title shows attention when the session needs you, and dims when it is read and settled. */
+/**
+ * The title shows attention when the session needs you, and dims when it is read: a read session
+ * that needs you keeps its attention in a dimmer color.
+ */
 export const sessionEntryTitleTone = (
   entry: SessionNavigationEntry,
   unread: boolean,
 ): SessionEntryTitleTone => {
-  if (entry.attention.length > 0) return "attention";
+  if (entry.attention.length > 0) return unread ? "attention" : "attention_read";
   if (entry.status.kind === "settled" && !unread) return "read";
   return "default";
 };

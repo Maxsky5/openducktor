@@ -142,6 +142,7 @@ export const LUCIDE_GLYPHS = {
   "messages-square": "\u{e40d}",
   monitor: "\u{e11d}",
   moon: "\u{e11e}",
+  "moon-star": "\u{e410}",
   "mouse-pointer-click": "\u{e120}",
   "octagon-x": "\u{e128}",
   paintbrush: "\u{e2e7}",

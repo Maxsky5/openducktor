@@ -12,9 +12,9 @@ export const gitPanelColors = (theme: AppTheme) => {
     /** The line totals of the list header, as `text-green-500` and `text-red-500`. */
     totalAdded: theme.palette.green500,
     totalDeleted: theme.palette.red500,
-    /** The commit counts of the branch card, as `text-emerald-600` and `text-rose-600`. */
-    ahead: light ? theme.palette.emerald600 : theme.palette.emerald400,
-    behind: light ? theme.palette.rose600 : theme.palette.rose400,
+    /** The commit counts of the branch card, as `text-success-muted` and `text-destructive-muted`. */
+    ahead: theme.desktop.successMuted,
+    behind: theme.desktop.destructiveMuted,
     /** The conflict warning icon, as `text-amber-600 dark:text-amber-400`. */
     conflict: light ? theme.palette.amber600 : theme.palette.amber400,
   };

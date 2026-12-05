@@ -108,7 +108,7 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
   },
 }));

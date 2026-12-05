@@ -41,27 +41,29 @@ const CONTROL_STYLES = {
 
 const foregroundColor = (theme: AppTheme, appearance: Appearance): string =>
   ({
-    filled: theme.desktop.primaryForeground,
-    outline: theme.desktop.foreground,
+    // The theme sets the colors of a board card action, as on the desktop board.
+    filled: theme.desktop.boardActionForeground,
+    outline: theme.desktop.boardActionSecondaryForeground,
     destructive: theme.desktop.destructiveForeground,
-    running: theme.desktop.infoMuted,
-    waiting: theme.desktop.warningMuted,
+    running: theme.desktop.runningChipForeground,
+    waiting: theme.desktop.attentionForeground,
     background: theme.desktop.pendingMuted,
   })[appearance];
 
 /**
- * The sky chip of a running session, the amber chip of a session that waits for input, or the
- * violet chip of a session that waits on background tasks.
+ * The chip of a live session, in the colors of the same state in the workflow rail: the sky tint
+ * of a running session, the attention colors of a session that waits for input, or the violet tint
+ * of a session that waits on background tasks.
  */
 const liveColors = (theme: AppTheme, state: TaskCardSessionState) => {
   const d = theme.desktop;
   switch (state) {
     case "waiting_input":
-      return { surface: d.warningSurface, border: d.warningBorder, text: d.warningMuted };
+      return { surface: d.attention, border: d.attentionBorder, text: d.attentionForeground };
     case "background":
-      return { surface: d.pendingSurface, border: d.pendingBorder, text: d.pendingMuted };
+      return { surface: d.pendingTint, border: d.pendingBorder, text: d.pendingMuted };
     case "running":
-      return { surface: d.infoSurface, border: d.infoBorder, text: d.infoMuted };
+      return { surface: d.runningChip, border: d.runningChipBorder, text: d.runningChipForeground };
   }
 };
 
@@ -296,37 +298,38 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
   },
   filledControl: {
-    backgroundColor: theme.desktop.primary,
-    borderColor: theme.desktop.primary,
+    backgroundColor: theme.desktop.boardAction,
+    borderColor: theme.desktop.boardAction,
     boxShadow: theme.shadows.card,
   },
+  // A secondary board action and the menu take the theme colors of the desktop board.
   outlineControl: {
-    backgroundColor: theme.desktop.card,
-    borderColor: theme.desktop.input,
+    backgroundColor: theme.desktop.boardActionSecondary,
+    borderColor: theme.desktop.boardActionSecondaryBorder,
     boxShadow: theme.shadows.card,
   },
   destructiveControl: {
-    backgroundColor: theme.desktop.destructive,
-    borderColor: theme.desktop.destructive,
+    backgroundColor: theme.desktop.destructiveFill,
+    borderColor: theme.desktop.destructiveFill,
   },
   runningControl: {
-    backgroundColor: theme.desktop.infoSurface,
-    borderColor: theme.desktop.infoBorder,
+    backgroundColor: theme.desktop.runningChip,
+    borderColor: theme.desktop.runningChipBorder,
   },
   waitingControl: {
-    backgroundColor: theme.desktop.warningSurface,
-    borderColor: theme.desktop.warningBorder,
+    backgroundColor: theme.desktop.attention,
+    borderColor: theme.desktop.attentionBorder,
   },
   backgroundControl: {
-    backgroundColor: theme.desktop.pendingSurface,
+    backgroundColor: theme.desktop.pendingTint,
     borderColor: theme.desktop.pendingBorder,
   },
   label: { flexShrink: 1 },
   status: { flexShrink: 1 },
-  runningStatus: { color: theme.desktop.statusRunning },
-  waitingStatus: { color: theme.desktop.warningSurfaceForeground },
+  runningStatus: { color: theme.desktop.runningChipStatus },
+  waitingStatus: { color: theme.desktop.attentionForeground },
   backgroundStatus: { color: theme.desktop.pendingSurfaceForeground },
-  menuIcon: { color: theme.desktop.foreground },
+  menuIcon: { color: theme.desktop.boardActionSecondaryForeground },
   // About the width of "Start Builder", the most common action of a card.
   placeholderAction: {
     width: 118,
@@ -347,8 +350,8 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    borderColor: theme.desktop.boardActionSecondaryBorder,
+    backgroundColor: theme.desktop.boardActionSecondary,
     boxShadow: theme.shadows.card,
   },
   live: {

@@ -18,6 +18,7 @@ import {
   SESSION_GROUP_ICON_CLASSES,
   SESSION_TITLE_CLASSES,
   sessionEntryIconClassName,
+  sessionEntryTitleWeightClassName,
 } from "@/components/layout/sidebar/session-navigation-styles";
 import {
   SESSION_GROUP_ICONS,
@@ -156,7 +157,7 @@ function ScopeSwitch(): ReactElement {
             <span
               className={cn(
                 "truncate text-[13px] font-medium leading-[18px]",
-                option.selected ? "text-foreground" : "text-muted-foreground",
+                option.selected ? "text-segmented-selected-foreground" : "text-muted-foreground",
               )}
             >
               {option.label}
@@ -238,7 +239,7 @@ function RowMetadata({ entry }: { entry: SessionNavigationEntry }): ReactElement
 /** The role icon of a task session, or the chat icon. */
 function EntryIcon({ entry }: { entry: SessionNavigationEntry }): ReactElement {
   const Icon = sessionEntryIcon(entry);
-  return <Icon aria-hidden="true" size={17} className={sessionEntryIconClassName(entry)} />;
+  return <Icon aria-hidden="true" size={17} className={sessionEntryIconClassName(entry, false)} />;
 }
 
 /** `SessionRow`: the card with the workspace line and the title line. */
@@ -279,7 +280,8 @@ function SessionRow({ entry }: { entry: SessionNavigationEntry }): ReactElement 
           </span>
           <span
             className={cn(
-              "line-clamp-2 min-w-0 flex-1 text-[15px] font-medium leading-[22px]",
+              "line-clamp-2 min-w-0 flex-1 text-[15px] leading-[22px]",
+              sessionEntryTitleWeightClassName(false),
               SESSION_TITLE_CLASSES[sessionEntryTitleTone(entry, false)],
             )}
           >

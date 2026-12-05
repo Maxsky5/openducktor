@@ -19,9 +19,9 @@ describe("tileColorFaceStyle", () => {
 });
 
 describe("noColorTileClasses", () => {
-  test("marks the selected tile with the sidebar accent of the active navigation item", () => {
+  test("marks the selected tile with the active tile colors of the theme", () => {
     expect(noColorTileClasses(true)).toBe(
-      "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
+      "bg-workspace-rail-tile-active text-workspace-rail-tile-active-foreground hover:bg-workspace-rail-tile-active",
     );
   });
 

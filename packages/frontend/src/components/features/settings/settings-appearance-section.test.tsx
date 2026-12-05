@@ -108,7 +108,7 @@ describe("settings appearance section", () => {
     expect(getLatestAppearance().sidebarSessionGrouping).toBe("task");
   });
 
-  test("offers the three theme choices and persists a selection at once", async () => {
+  test("offers the four theme choices and persists a selection at once", async () => {
     const setTheme = mock(async (_theme: ThemePreference) => {});
     const connection = createSettingsConnection({ setTheme });
     renderAppearanceSection(undefined, { connection });
@@ -117,7 +117,7 @@ describe("settings appearance section", () => {
     expect(themeTrigger.textContent).toBe("System default");
     expect(
       screen.getByText(
-        "System default follows the current operating system appearance. Light and Dark keep the chosen appearance on every system.",
+        "System default follows the current operating system appearance. Light, Dark, and Midnight keep the chosen appearance on every system.",
       ),
     ).toBeDefined();
 
@@ -129,6 +129,7 @@ describe("settings appearance section", () => {
       "System default",
       "Light",
       "Dark",
+      "Midnight",
     ]);
     expect(screen.getByRole("combobox").classList.contains("sr-only")).toBe(true);
 

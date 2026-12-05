@@ -17,7 +17,7 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { CollapseChevron } from "@/ui/collapse-chevron";
-import { multiplyAlpha } from "@/theme/color-alpha";
+import { withAlpha } from "@/theme/color-alpha";
 import { ActionMenu, type ActionMenuItem } from "@/ui/action-menu";
 import { SegmentedControl } from "@/ui/fields";
 import { Icon } from "@/ui/icon";
@@ -287,7 +287,7 @@ const styles = StyleSheet.create((theme) => ({
   check: {
     borderBottomWidth: theme.hairline,
     borderBottomColor: theme.desktop.border,
-    backgroundColor: multiplyAlpha(theme.desktop.card, 0.4),
+    backgroundColor: withAlpha(theme.desktop.raised, 0.4),
   },
   checkLine: { flexDirection: "row", alignItems: "center", paddingRight: theme.space.xs },
   checkSummary: {

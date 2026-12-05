@@ -740,7 +740,7 @@ const styles = StyleSheet.create((theme) => ({
   flex: { flex: 1 },
   center: { textAlign: "center" },
   padded: { padding: theme.layout.screenPadding },
-  selectRoot: { flex: 1, backgroundColor: theme.desktop.card },
+  selectRoot: { flex: 1, backgroundColor: theme.desktop.raised },
   toolbar: {
     gap: theme.space.sm,
     paddingHorizontal: theme.layout.screenPadding,

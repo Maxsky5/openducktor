@@ -59,7 +59,9 @@ function IssueTypeIconTile({ issueType }: { issueType?: string | undefined }): R
   const theme = useAppTheme();
   const paint = issueTypePaint(theme, issueType);
   return (
-    <View style={[styles.tile, { backgroundColor: paint.tile.background }]}>
+    // Keep the native view: the fill is transparent in Dark, and Android drops the radius of a view
+    // that Fabric creates later for a new fill.
+    <View collapsable={false} style={[styles.tile, { backgroundColor: paint.tile.background }]}>
       <Icon name={paint.icon} size={17} colorValue={paint.tile.foreground} />
     </View>
   );
@@ -212,7 +214,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  indicatorEmpty: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
+  indicatorEmpty: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
   // The icon, the name, and Change share one centered row, and the guidance spans the card.
   summary: {
     gap: theme.space.sm,
@@ -221,7 +223,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   summaryHeader: { flexDirection: "row", alignItems: "center", gap: theme.space.md },
   summaryName: { flex: 1 },

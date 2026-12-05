@@ -190,6 +190,7 @@ beforeEach(() => {
     spyOn(actualPierreViewerReact, "useWorkerPool").mockImplementation(() => workerPoolMock),
     spyOn(actualThemeProvider, "useTheme").mockImplementation(() => ({
       theme: "light",
+      appearance: "light",
       themePreference: "light",
       setThemePreference: () => undefined,
     })),

@@ -374,7 +374,7 @@ describe("KanbanPageContent", () => {
       const backlog = view.getByRole("button", { name: "Backlog column is empty and collapsed" });
       expect(backlog.getAttribute("type")).toBe("button");
       expect(backlog.hasAttribute("title")).toBe(false);
-      expect(backlog.querySelector(".bg-muted-foreground\\/45")).not.toBeNull();
+      expect(backlog.querySelector(".bg-faint-45")).not.toBeNull();
       expect(view.getByText("In progress")).toBeDefined();
       expect(view.getByText("Visible task")).toBeDefined();
     } finally {

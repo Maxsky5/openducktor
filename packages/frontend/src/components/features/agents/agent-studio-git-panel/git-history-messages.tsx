@@ -132,7 +132,7 @@ export function HistoryMessage({
           <div
             className={cn(
               "mx-auto flex max-w-80 flex-col items-center text-xs",
-              tone === "error" ? "text-destructive" : "text-muted-foreground/70",
+              tone === "error" ? "text-destructive" : "text-faint-70",
             )}
           >
             {children}

@@ -209,7 +209,7 @@ function WorkflowSettingsRow(): ReactElement {
         className={cn(
           OUTLINE_ROW_CLASS,
           // A card: the selection takes the primary border, and the card keeps its surface.
-          "border border-border bg-card px-2.5 py-2 shadow-xs aria-[current=true]:border-primary aria-[current=true]:bg-card",
+          "border border-border bg-card px-2.5 py-2 shadow-xs aria-[current=true]:border-primary-emphasis aria-[current=true]:bg-card",
         )}
         onClick={() => store.getState().select(WORKFLOW_KEY)}
       >

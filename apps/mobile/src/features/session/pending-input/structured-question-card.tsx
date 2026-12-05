@@ -410,7 +410,7 @@ function OptionRow({
   // render loses the corner radius of the row.
   const colors = selected
     ? { borderColor: theme.desktop.mutedForeground, backgroundColor: theme.desktop.secondary }
-    : { borderColor: theme.desktop.border, backgroundColor: theme.desktop.card };
+    : { borderColor: theme.desktop.border, backgroundColor: theme.desktop.raised };
   return (
     <Touchable
       feedback="scale"
@@ -562,7 +562,7 @@ const styles = StyleSheet.create((theme) => ({
           backgroundColor: theme.desktop.selectedControl,
           boxShadow: theme.shadows.card,
         },
-        false: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
+        false: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
       },
     },
   },
@@ -637,7 +637,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     color: theme.desktop.foreground,
     textAlignVertical: "top",
   },
@@ -648,7 +648,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   summaryRow: {
     minHeight: theme.touchTarget,

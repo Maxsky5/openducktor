@@ -513,7 +513,7 @@ function PendingSignIn({ controller }: { controller: GitlabAccountController }):
           </a>
         </Button>
       </div>
-      <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-muted/30 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-well-30 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <p className="text-xs text-muted-foreground">One-time code</p>
           <p className="break-all font-mono text-base font-semibold tracking-wide text-foreground">

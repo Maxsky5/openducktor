@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Theme } from "@openducktor/contracts";
+import { type Theme, themeAppearance } from "@openducktor/contracts";
 import {
   readSystemAppearance,
   resolveThemePreference,
@@ -105,5 +105,11 @@ describe("resolveThemePreference", () => {
   test("keeps an explicit preference regardless of the system appearance", () => {
     expect(resolveThemePreference("light", "dark")).toBe("light");
     expect(resolveThemePreference("dark", "light")).toBe("dark");
+    expect(resolveThemePreference("midnight", "light")).toBe("midnight");
+  });
+
+  test("gives Midnight the dark appearance", () => {
+    expect(themeAppearance("midnight")).toBe("dark");
+    expect(themeAppearance("light")).toBe("light");
   });
 });

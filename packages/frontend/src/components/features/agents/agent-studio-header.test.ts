@@ -1025,7 +1025,7 @@ describe("AgentStudioHeader", () => {
     expect(html).not.toContain('title="Blocked by workflow state" disabled');
   });
 
-  test("highlights selected role with a ring without changing done status color", () => {
+  test("fills the selected role with the solid color of its status", () => {
     const html = renderWorkflow({
       selectedStepId: "planner",
       steps: [
@@ -1045,10 +1045,10 @@ describe("AgentStudioHeader", () => {
       ],
     });
 
-    expect(html).toContain("ring-2 ring-offset-2 ring-offset-card ring-success-ring");
-    expect(html).toContain("border-success-border");
-    expect(html).toContain("bg-success-surface");
-    expect(html).toContain("text-success-muted");
+    expect(html).toContain("bg-solid-success");
+    expect(html).toContain("text-solid-foreground");
+    expect(html).not.toContain("bg-success-tint");
+    expect(html).not.toContain("ring-offset-2");
   });
 
   for (const Rail of [WorkflowRail, WorkflowRailPreview]) {
@@ -1145,7 +1145,7 @@ describe("AgentStudioHeader", () => {
     });
 
     expect(html).toContain('title="Session is waiting for input"');
-    expect(html).toContain("border-warning-border");
+    expect(html).toContain("bg-solid-warning");
     expect(html).toContain("lucide-circle-dashed");
   });
 
@@ -1170,14 +1170,14 @@ describe("AgentStudioHeader", () => {
     });
 
     expect(html).toContain('title="Task is blocked and waiting for user action"');
-    expect(html).toContain("border-warning-border");
+    expect(html).toContain("bg-solid-warning");
     expect(html).toContain("lucide-triangle-alert");
     expect(html).not.toContain("lucide-circle-dashed size-3.5");
   });
 
   test("renders optional workflow step as neutral dashed styling", () => {
     const html = renderWorkflow({
-      selectedStepId: "qa",
+      selectedStepId: null,
       steps: [
         {
           role: "qa" as const,
@@ -1292,7 +1292,7 @@ describe("AgentStudioHeader", () => {
     expect(html).toContain('title="Latest review rejected this task"');
     expect(html).not.toContain("Latest QA review rejected this task");
     expect(html).toContain("border-rejected-border");
-    expect(html).toContain("bg-rejected-surface");
+    expect(html).toContain("bg-rejected-tint");
     expect(html).toContain("text-rejected-muted");
   });
 

@@ -136,7 +136,7 @@ function RepositoryWorkspaceIdentitySection({
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
   return (
-    <div className="grid gap-3 rounded-md border border-border bg-muted/30 p-4">
+    <div className="grid gap-3 rounded-md border border-border bg-well-30 p-4">
       <div className="grid gap-1">
         <p className="text-sm font-medium text-foreground">Workspace identity</p>
         <p className="text-xs text-muted-foreground">
@@ -258,7 +258,7 @@ function RepositoryWorktreeBasePathSection({
       <p className="text-xs text-muted-foreground">
         Leave this blank to use the default worktree location for this repository.
       </p>
-      <div className="rounded-md border border-border bg-muted/50 p-3">
+      <div className="rounded-md border border-border bg-well-50 p-3">
         <p className="text-xs font-medium text-foreground">Worktree location</p>
         <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
           {selectedRepoEffectiveWorktreeBasePath ?? "Not available"}

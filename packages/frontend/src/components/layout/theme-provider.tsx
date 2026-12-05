@@ -1,4 +1,5 @@
 import type { SettingsSnapshot, Theme, ThemePreference } from "@openducktor/contracts";
+import { themeAppearance } from "@openducktor/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -18,6 +19,7 @@ import {
   readSystemAppearance,
   resolveThemePreference,
   subscribeToSystemAppearance,
+  type ThemeAppearance,
 } from "./theme-preference";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
@@ -28,6 +30,8 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   theme: Theme;
+  /** The light or dark mode of the theme, for a library that knows only these two modes. */
+  appearance: ThemeAppearance;
   themePreference: ThemePreference;
   setThemePreference: (preference: ThemePreference) => void;
 };
@@ -51,7 +55,7 @@ export function ThemeProvider({ children, defaultTheme = "light", ...props }: Th
   const fallbackTheme = useMemo(() => readDocumentTheme(defaultTheme), [defaultTheme]);
   const loadedTheme = settingsSnapshot?.theme ?? fallbackTheme;
   const [themePreference, selectOptimisticTheme] = useReducer(replaceTheme, loadedTheme);
-  const [systemAppearance, setSystemAppearance] = useState<Theme>(readSystemAppearance);
+  const [systemAppearance, setSystemAppearance] = useState<ThemeAppearance>(readSystemAppearance);
   const persistedThemeRef = useRef(themePreference);
   const pendingThemeRef = useRef<ThemePreference | null>(null);
   const isPersistingRef = useRef(false);
@@ -202,7 +206,12 @@ export function ThemeProvider({ children, defaultTheme = "light", ...props }: Th
   );
 
   const value = useMemo(
-    () => ({ theme, themePreference, setThemePreference: selectThemePreference }),
+    () => ({
+      theme,
+      appearance: themeAppearance(theme),
+      themePreference,
+      setThemePreference: selectThemePreference,
+    }),
     [selectThemePreference, theme, themePreference],
   );
 

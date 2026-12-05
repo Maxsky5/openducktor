@@ -60,9 +60,11 @@ export function FileListHeader({
         data-testid="agent-studio-git-line-totals"
       >
         {totalAdditions > 0 ? (
-          <span className="mr-1.5 text-green-500">+{totalAdditions}</span>
+          <span className="mr-1.5 text-success-muted">+{totalAdditions}</span>
         ) : null}
-        {totalDeletions > 0 ? <span className="text-red-500">-{totalDeletions}</span> : null}
+        {totalDeletions > 0 ? (
+          <span className="text-destructive-muted">-{totalDeletions}</span>
+        ) : null}
       </span>
       <ToggleIconGroup label="File list view">
         <ToggleIconButton

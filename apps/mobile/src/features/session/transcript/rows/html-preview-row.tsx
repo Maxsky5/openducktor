@@ -205,7 +205,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.md,
     borderTopWidth: 1,
     borderTopColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   moreText: {
     ...theme.type.footnote,
@@ -222,7 +222,7 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
   },
   state: {

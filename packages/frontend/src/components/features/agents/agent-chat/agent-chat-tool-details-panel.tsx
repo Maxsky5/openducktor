@@ -183,7 +183,7 @@ export const ToolCallPanelTabContent = memo(function ToolCallPanelTabContent({
   const state = useToolDetailsState(store);
   const shown = findShownToolCall(state);
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-panel">
       {shown ? (
         <ToolCallDetailsBody key={shown.message.id} state={state} shown={shown} />
       ) : (
@@ -284,7 +284,7 @@ export const AgentChatToolDetailsBeside = memo(function AgentChatToolDetailsBesi
       <aside
         ref={detailsRef}
         aria-label={shown ? `${shown.title} details` : "Tool call details"}
-        className="flex min-h-0 w-[min(520px,48%)] shrink-0 flex-col border-l border-border bg-card"
+        className="flex min-h-0 w-[min(520px,48%)] shrink-0 flex-col border-l border-border bg-panel"
       >
         {shown ? (
           <ToolCallDetailsBody

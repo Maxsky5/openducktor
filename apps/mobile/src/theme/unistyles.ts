@@ -1,9 +1,13 @@
 import { StyleSheet } from "react-native-unistyles";
-import { darkTheme, lightTheme } from "./tokens";
+import { darkTheme, lightTheme, midnightTheme } from "./tokens";
 
 export const breakpoints = { xs: 0, sm: 380, md: 600, lg: 900, xl: 1200 } as const;
 
-type AppThemes = { light: typeof lightTheme; dark: typeof darkTheme };
+type AppThemes = {
+  light: typeof lightTheme;
+  dark: typeof darkTheme;
+  midnight: typeof midnightTheme;
+};
 type AppBreakpoints = typeof breakpoints;
 
 declare module "react-native-unistyles" {
@@ -12,7 +16,7 @@ declare module "react-native-unistyles" {
 }
 
 StyleSheet.configure({
-  themes: { light: lightTheme, dark: darkTheme },
+  themes: { light: lightTheme, dark: darkTheme, midnight: midnightTheme },
   breakpoints,
   settings: { adaptiveThemes: true },
 });

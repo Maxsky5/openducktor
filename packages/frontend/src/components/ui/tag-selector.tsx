@@ -138,7 +138,7 @@ export function TagSelector({
       </div>
 
       {shouldShowSuggestions ? (
-        <div className="rounded-md border border-border bg-popover p-1 shadow-sm">
+        <div className="rounded-md border border-overlay-border bg-popover p-1 shadow-sm">
           {canCreateCandidate ? (
             <button
               type="button"
@@ -146,7 +146,7 @@ export function TagSelector({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => selectSuggestion(candidateTag)}
             >
-              <Plus className="size-4 text-primary" />
+              <Plus className="size-4 text-primary-emphasis" />
               Create "{candidateTag}"
             </button>
           ) : null}
@@ -161,7 +161,7 @@ export function TagSelector({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => selectSuggestion(label)}
             >
-              <Check className="size-4 text-primary" />
+              <Check className="size-4 text-primary-emphasis" />
               <span>{label}</span>
             </button>
           ))}

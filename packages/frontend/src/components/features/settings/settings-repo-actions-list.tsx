@@ -100,7 +100,7 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
           ))}
         </ul>
       ) : (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border bg-muted/40 p-3">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border bg-well-40 p-3">
           <p className="text-sm text-muted-foreground">No actions yet.</p>
           {addButton}
         </div>

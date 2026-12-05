@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
 import { REPO_ACTION_ICONS } from "./repo-action-icons";
 
 type Props = {
@@ -147,7 +148,7 @@ function MenuEntry({
       type="button"
       variant="ghost"
       size="sm"
-      className="w-full justify-start"
+      className={`w-full justify-start ${MENU_ITEM_FOCUS_CLASS_NAME}`}
       onClick={onSelect}
     >
       <Icon aria-hidden="true" />

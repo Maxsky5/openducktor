@@ -21,7 +21,7 @@ export function ScrollToTopButton({ onClick, visible }: ScrollToTopButtonProps):
         type="button"
         size="icon"
         variant="outline"
-        className="size-9 rounded-full border-border bg-card text-muted-foreground shadow-md hover:bg-accent hover:text-foreground"
+        className="size-9 rounded-full border-border bg-panel text-muted-foreground shadow-md hover:bg-accent hover:text-foreground"
         onClick={onClick}
         aria-label="Scroll to top"
       >

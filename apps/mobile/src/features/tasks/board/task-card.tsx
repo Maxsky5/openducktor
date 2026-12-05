@@ -415,15 +415,20 @@ const baseCardStyle = {
 } as const;
 
 const styles = StyleSheet.create((theme) => ({
+  // The theme sets the fill and edge of a board card, as on the desktop board.
   card: isAndroid
-    ? { ...baseCardStyle, backgroundColor: theme.desktop.card }
-    : { ...baseCardStyle, backgroundColor: theme.desktop.card, boxShadow: theme.shadows.card },
-  idleFrame: { borderColor: theme.desktop.border },
+    ? { ...baseCardStyle, backgroundColor: theme.desktop.boardCard }
+    : {
+        ...baseCardStyle,
+        backgroundColor: theme.desktop.boardCard,
+        boxShadow: theme.shadows.card,
+      },
+  idleFrame: { borderColor: theme.desktop.boardCardBorder },
   autoCloseFailure: { color: theme.desktop.warningMuted },
-  // `.kanban-active-session-card`: a sky border and glow under the running ray.
+  // `.kanban-active-session-card`: the running card edge and glow under the running ray.
   runningFrame: {
-    borderColor: withAlpha(theme.palette.sky500, 0.58),
-    boxShadow: `0 0 9px ${withAlpha(theme.palette.sky500, 0.22)}`,
+    borderColor: theme.desktop.runningCardBorder,
+    boxShadow: `0 0 9px ${theme.desktop.runningCardGlow}`,
   },
   // `.kanban-background-card`: the pending ring and its glow, with no ray.
   backgroundFrame: {

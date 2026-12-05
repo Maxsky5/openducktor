@@ -23,7 +23,7 @@ function DropdownMenuContent({
         data-page-occluder=""
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-[12rem] overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
+          "z-50 min-w-[12rem] overflow-hidden rounded-lg border border-overlay-border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
           className,
         )}
         {...props}

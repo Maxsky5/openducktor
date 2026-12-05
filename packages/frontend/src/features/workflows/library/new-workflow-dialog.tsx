@@ -58,7 +58,7 @@ function StartCard({
           <Icon aria-hidden="true" className="size-4" />
         </span>
         {recommended ? (
-          <span className="ml-auto rounded-full bg-primary/10 px-2 py-0.5 text-[11px] leading-4 font-medium text-primary-emphasis dark:bg-primary/20">
+          <span className="ml-auto rounded-full bg-primary/10 px-2 py-0.5 text-[11px] leading-4 font-medium text-primary-emphasis dark:bg-primary/(--tile-tint)">
             Recommended
           </span>
         ) : null}

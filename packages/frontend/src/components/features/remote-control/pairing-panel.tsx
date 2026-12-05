@@ -119,8 +119,8 @@ export function PairingPanel({ bridge, endpoint, pairing, pairingEnd }: PairingP
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <p role="status" className="inline-flex items-center gap-2 text-xs text-muted-foreground">
           <span aria-hidden="true" className="relative flex size-2">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 motion-reduce:animate-none" />
-            <span className="relative inline-flex size-2 rounded-full bg-primary" />
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-emphasis/60 motion-reduce:animate-none" />
+            <span className="relative inline-flex size-2 rounded-full bg-primary-emphasis" />
           </span>
           Waiting for a device...
         </p>
@@ -231,7 +231,7 @@ function PairingStep({
     <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5">
       <span
         aria-hidden="true"
-        className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary dark:bg-primary/20 dark:text-primary-foreground"
+        className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary dark:bg-primary/(--tile-tint) dark:ring-1 dark:ring-inset dark:ring-border/(--tile-edge) dark:text-primary-foreground"
       >
         {number}
       </span>

@@ -50,7 +50,11 @@ function GitActionIconButton({
       type="button"
       size="icon"
       variant="ghost"
-      className="relative size-9 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-auto disabled:cursor-not-allowed"
+      className={cn(
+        "text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-auto disabled:cursor-not-allowed",
+        // A count sits beside the icon, so a long count never covers it.
+        badge ? "h-9 w-auto min-w-9 gap-1 px-2" : "size-9",
+      )}
       onClick={onClick ?? undefined}
       disabled={disabled}
       data-testid={testId}
@@ -60,10 +64,7 @@ function GitActionIconButton({
       <Icon className={cn("size-3.5", isSpinning ? "animate-spin" : "")} />
       {badge ? (
         <span
-          className={cn(
-            "pointer-events-none absolute top-1 right-1 text-[11px] leading-none font-bold tabular-nums",
-            badge.toneClassName,
-          )}
+          className={cn("text-[11px] leading-none font-bold tabular-nums", badge.toneClassName)}
           data-testid={badge.testId}
         >
           {badge.value}
@@ -147,8 +148,8 @@ function DetectPullRequestAction({
   );
 }
 
-const BEHIND_TONE = "text-rose-600 dark:text-rose-400";
-const AHEAD_TONE = "text-emerald-600 dark:text-emerald-400";
+const BEHIND_TONE = "text-destructive-muted";
+const AHEAD_TONE = "text-success-muted";
 
 /** A count badge, or nothing when there is no count to show. */
 const countBadge = (testId: string, value: number | null, toneClassName: string) =>

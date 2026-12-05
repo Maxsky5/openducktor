@@ -80,7 +80,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("border-cancelled-border");
-    expect(html).toContain("bg-cancelled-surface");
+    expect(html).toContain("bg-cancelled-tint");
     expect(html).toContain("Session stopped at your request.");
     expect(html).toContain("Stopped");
     expect(html).not.toContain("border-destructive-border");
@@ -129,7 +129,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain("border-destructive-border");
-    expect(html).toContain("bg-destructive-surface");
+    expect(html).toContain("bg-destructive-tint");
     expect(html).toContain("Our servers are currently overloaded. Please try again later.");
     expect(html).toContain("Error");
     expect(html).toContain('data-notification-attention-kind="error"');

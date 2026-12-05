@@ -135,7 +135,7 @@ export const subagentsMenuDetail = (rows: readonly SubagentView[]): string => {
 export type SubagentPillColors = { surface: string; border: string; text: string };
 
 /**
- * The desktop Subagent status pill colors: sky while running, emerald when done, the cancelled
+ * The desktop Subagent status pill colors: sky while running, green when done, the cancelled
  * family when cancelled, rose on failure, and amber while pending or waiting for input.
  */
 export const subagentPillColors = (theme: AppTheme, tone: SubagentTone): SubagentPillColors => {
@@ -155,11 +155,11 @@ export const subagentPillColors = (theme: AppTheme, tone: SubagentTone): Subagen
       );
     case "success":
       return family(
-        { surface: palette.emerald50, border: palette.emerald200, text: palette.emerald700 },
+        { surface: palette.green50, border: palette.green200, text: palette.green700 },
         {
-          surface: withAlpha(palette.emerald950, 0.4),
-          border: withAlpha(palette.emerald900, 0.6),
-          text: palette.emerald300,
+          surface: withAlpha(palette.green950, 0.4),
+          border: withAlpha(palette.green900, 0.6),
+          text: palette.green300,
         },
       );
     case "cancelled":

@@ -90,7 +90,7 @@ export function TaskDetailsView({
   const [deleting, setDeleting] = useState<ResolvedTaskOwner | null>(null);
   const theme = useAppTheme();
   const grouped = theme.colors.groupedBackground;
-  const card = theme.desktop.card;
+  const card = theme.desktop.raised;
   const stateOptions = useMemo(
     () => ({ ...detailsHeaderOptions(card, grouped), title: taskId, headerRight: () => null }),
     [card, grouped, taskId],
@@ -364,7 +364,7 @@ function TaskDetailsContent({
   );
 
   const grouped = theme.colors.groupedBackground;
-  const card = theme.desktop.card;
+  const card = theme.desktop.raised;
   const screenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({ ...detailsHeaderOptions(card, grouped), title: task.id, headerRight: () => menu }),
     [card, grouped, menu, task.id],
@@ -428,7 +428,7 @@ const styles = StyleSheet.create((theme) => ({
     flexGrow: 0,
     width: "42%",
     maxWidth: 420,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   paneDivider: { width: theme.hairline, backgroundColor: theme.desktop.border },
 }));

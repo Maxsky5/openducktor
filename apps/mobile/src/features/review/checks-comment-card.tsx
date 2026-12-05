@@ -14,7 +14,7 @@ import { DiffRowView } from "@/rich-content/diff/diff-rows";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { CollapseChevron } from "@/ui/collapse-chevron";
-import { multiplyAlpha } from "@/theme/color-alpha";
+import { withAlpha } from "@/theme/color-alpha";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { Text } from "@/ui/text";
@@ -286,7 +286,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.border,
     borderRadius: theme.radius.sm,
     borderCurve: "continuous",
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   header: { flexDirection: "row", alignItems: "center", paddingRight: theme.space.xs },
   headerButton: {
@@ -314,7 +314,7 @@ const styles = StyleSheet.create((theme) => ({
   patch: {
     borderTopWidth: 1,
     borderTopColor: theme.desktop.border,
-    backgroundColor: multiplyAlpha(theme.desktop.muted, 0.2),
+    backgroundColor: withAlpha(theme.desktop.muted, 0.2),
   },
   rawPatch: { padding: theme.space.md, color: theme.desktop.foreground },
   hunkGap: { height: 4, backgroundColor: theme.desktop.muted },
@@ -338,8 +338,8 @@ const styles = StyleSheet.create((theme) => ({
   suggestion: {
     padding: theme.space.md,
     borderTopWidth: 1,
-    borderTopColor: multiplyAlpha(theme.desktop.infoBorder, 0.7),
-    backgroundColor: multiplyAlpha(theme.desktop.infoSurface, 0.4),
+    borderTopColor: withAlpha(theme.desktop.infoBorder, 0.7),
+    backgroundColor: withAlpha(theme.desktop.infoSurface, 0.4),
   },
   suggestionCard: {
     overflow: "hidden",
@@ -347,7 +347,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.infoBorder,
     borderRadius: theme.radius.sm,
     borderCurve: "continuous",
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   suggestionHeader: {
     minHeight: 32,

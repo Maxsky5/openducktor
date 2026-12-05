@@ -72,7 +72,7 @@ function BrowserAnnotationMessageChip({
           variant="secondary"
           tabIndex={0}
           aria-label={`Browser annotation ${annotation.number}: ${annotation.comment}. ${element} on ${page}`}
-          className="inline-flex h-6 max-w-64 items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 text-xs font-medium text-sky-900 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-100"
+          className="inline-flex h-6 max-w-64 items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 text-xs font-medium text-sky-900 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:border-sky-800/(--chip-edge) dark:bg-sky-500/(--chip-fill) dark:text-sky-200"
           data-testid="browser-annotation-message-chip"
         >
           <SquareDashedMousePointer className="size-3.5 shrink-0" aria-hidden />

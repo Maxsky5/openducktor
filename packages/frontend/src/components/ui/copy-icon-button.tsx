@@ -49,7 +49,7 @@ export function CopyIconButton({
             variant="outline"
             size="icon"
             className={cn(
-              "size-7 text-muted-foreground hover:bg-accent hover:text-foreground",
+              "size-7 text-muted-foreground hover:bg-accent hover:text-foreground dark:text-foreground/85",
               className,
             )}
             aria-label={ariaLabel}
@@ -57,7 +57,7 @@ export function CopyIconButton({
             onClick={onClick}
           >
             {copied ? (
-              <Check className="size-3.5 text-emerald-500 dark:text-emerald-400" />
+              <Check className="size-3.5 text-success-icon" />
             ) : (
               <Copy className="size-3.5" />
             )}

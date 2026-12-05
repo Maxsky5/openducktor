@@ -173,7 +173,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   create: { borderStyle: "solid", borderColor: theme.colors.tintBorder },
   createLabel: { flexShrink: 1, color: theme.desktop.primary },

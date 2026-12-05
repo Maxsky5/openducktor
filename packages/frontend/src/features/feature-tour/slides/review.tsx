@@ -179,7 +179,7 @@ function TourDiffPanel(): ReactElement {
         <span className="min-w-0 flex-1 truncate font-medium">use-search-shortcut.ts</span>
         <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] whitespace-nowrap tabular-nums">
           <span className={cn("font-semibold", MODIFIED_COLOR)}>M</span>
-          <span className="text-green-600 dark:text-green-400">+2</span>
+          <span className="text-success-muted">+2</span>
           <span className="text-red-600 dark:text-red-400">-1</span>
         </span>
       </div>

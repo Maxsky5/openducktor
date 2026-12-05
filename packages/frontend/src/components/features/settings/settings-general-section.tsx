@@ -25,7 +25,7 @@ export function GeneralSettingsSection({ disabled }: GeneralSettingsSectionProps
 
       {handoff ? <FeatureTourRow disabled={disabled} handoff={handoff} /> : null}
 
-      <div className="rounded-md border border-border bg-muted/60 p-3 text-xs text-muted-foreground">
+      <div className="rounded-md border border-border bg-well-60 p-3 text-xs text-muted-foreground">
         OpenDucktor saves shared settings to the host database <code>database.sqlite</code> in its
         config folder. <code>config.json</code> in the same folder keeps the personal preferences of
         this host.

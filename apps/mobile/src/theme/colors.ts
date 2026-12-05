@@ -3,11 +3,15 @@ import { desktopColors, paletteColors as palette } from "./desktop-colors";
 
 /**
  * The semantic colors of the app. They come from the desktop theme and its Tailwind palette, so
- * the phone and the desktop app share one brand: slate neutrals, white cards, the OpenDucktor
- * violet, and the desktop status families. Both platforms use the same colors.
+ * the phone and the desktop app share one brand: slate neutrals and white cards in the light
+ * theme, near-black grays in the dark theme, the OpenDucktor violet, and the desktop status
+ * families. Both platforms use the same colors.
  *
  * Every color is a string, because Reanimated, SVG, and the WebView pages read colors too.
  */
+/** The themes of the app. Midnight is a dark theme. */
+export type ThemeName = "light" | "dark" | "midnight";
+
 export type SemanticColors = {
   /** The screen background behind cards and lists. */
   background: string;
@@ -87,7 +91,7 @@ export type SemanticColors = {
   scrimSoft: string;
 };
 
-type Family = "sky" | "emerald" | "amber" | "orange" | "rose" | "violet" | "indigo" | "cyan";
+type Family = "sky" | "green" | "amber" | "orange" | "rose" | "violet" | "indigo" | "cyan";
 
 const shade = (family: Family | "slate", step: string): string => {
   const key = `${family}${step}`;
@@ -114,7 +118,7 @@ const darkFamily = (family: Family) => ({
 
 const statusColors = (family: (name: Family) => ReturnType<typeof lightFamily>) => {
   const sky = family("sky");
-  const emerald = family("emerald");
+  const green = family("green");
   const amber = family("amber");
   const orange = family("orange");
   const rose = family("rose");
@@ -126,10 +130,10 @@ const statusColors = (family: (name: Family) => ReturnType<typeof lightFamily>) 
     blueSoft: sky.soft,
     blueBorder: sky.border,
     blueText: sky.text,
-    green: emerald.accent,
-    greenSoft: emerald.soft,
-    greenBorder: emerald.border,
-    greenText: emerald.text,
+    green: green.accent,
+    greenSoft: green.soft,
+    greenBorder: green.border,
+    greenText: green.text,
     amber: amber.accent,
     amberSoft: amber.soft,
     amberBorder: amber.border,
@@ -160,7 +164,7 @@ const statusColors = (family: (name: Family) => ReturnType<typeof lightFamily>) 
 const light: SemanticColors = {
   background: desktopColors.light.chatBackground,
   groupedBackground: desktopColors.light.chatBackground,
-  surface: desktopColors.light.card,
+  surface: desktopColors.light.raised,
   surfaceRaised: palette.slate50,
   fill: desktopColors.light.muted,
   fillStrong: palette.slate200,
@@ -190,17 +194,17 @@ const light: SemanticColors = {
 const dark: SemanticColors = {
   background: desktopColors.dark.chatBackground,
   groupedBackground: desktopColors.dark.chatBackground,
-  surface: desktopColors.dark.card,
-  surfaceRaised: palette.slate800,
+  surface: desktopColors.dark.raised,
+  surfaceRaised: desktopColors.dark.muted,
   fill: desktopColors.dark.muted,
-  fillStrong: palette.slate700,
+  fillStrong: palette.neutral700,
   label: desktopColors.dark.foreground,
-  secondaryLabel: palette.slate300,
+  secondaryLabel: desktopColors.dark.sidebarForeground,
   tertiaryLabel: desktopColors.dark.mutedForeground,
-  quaternaryLabel: palette.slate600,
-  separator: palette.slate800,
+  quaternaryLabel: palette.neutral600,
+  separator: desktopColors.dark.muted,
   border: desktopColors.dark.border,
-  borderStrong: palette.slate600,
+  borderStrong: palette.neutral600,
   tint: palette.violet400,
   tintFill: desktopColors.dark.primary,
   tintFillPressed: "#4400d6",
@@ -208,6 +212,37 @@ const dark: SemanticColors = {
   tintBorder: palette.violet800,
   onTint: desktopColors.dark.primaryForeground,
   running: desktopColors.dark.statusRunning,
+  ...statusColors(darkFamily),
+  gray: palette.neutral500,
+  graySoft: palette.neutral800,
+  grayBorder: palette.neutral700,
+  grayText: palette.neutral300,
+  scrim: "#000000a6",
+  scrimSoft: "#00000040",
+};
+
+/** Midnight: the blue dark theme that the app had before the black dark theme. */
+const midnight: SemanticColors = {
+  background: desktopColors.midnight.chatBackground,
+  groupedBackground: desktopColors.midnight.chatBackground,
+  surface: desktopColors.midnight.raised,
+  surfaceRaised: palette.slate800,
+  fill: desktopColors.midnight.muted,
+  fillStrong: palette.slate700,
+  label: desktopColors.midnight.foreground,
+  secondaryLabel: palette.slate300,
+  tertiaryLabel: desktopColors.midnight.mutedForeground,
+  quaternaryLabel: palette.slate600,
+  separator: palette.slate800,
+  border: desktopColors.midnight.border,
+  borderStrong: palette.slate600,
+  tint: palette.violet400,
+  tintFill: desktopColors.midnight.primary,
+  tintFillPressed: "#4400d6",
+  tintSoft: withAlpha(palette.violet950, 0.6),
+  tintBorder: palette.violet800,
+  onTint: desktopColors.midnight.primaryForeground,
+  running: desktopColors.midnight.statusRunning,
   ...statusColors(darkFamily),
   gray: palette.slate500,
   graySoft: palette.slate800,
@@ -217,4 +252,4 @@ const dark: SemanticColors = {
   scrimSoft: "#00000040",
 };
 
-export const semanticColors = { light, dark } satisfies Record<"light" | "dark", SemanticColors>;
+export const semanticColors = { light, dark, midnight } satisfies Record<ThemeName, SemanticColors>;
