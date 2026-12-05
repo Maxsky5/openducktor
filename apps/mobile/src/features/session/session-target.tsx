@@ -7,17 +7,7 @@ import type {
 } from "@openducktor/contracts";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useNavigation } from "expo-router";
-import type { NativeStackNavigationProp } from "expo-router/native-stack";
-import {
-  createContext,
-  type PropsWithChildren,
-  type ReactElement,
-  use,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
 import type { WorkOwnerParams } from "@/navigation/routes";
 
 /** The task or chat that owns a session. A Subagent session opened alone has no known owner. */
@@ -75,22 +65,6 @@ type SessionScreenRoute = Pick<
 // context renders only its readers again, not every view of the screen.
 const SessionRouteContext = createContext<SessionScreenRoute | null>(null);
 const SessionInteractionContext = createContext<SessionInteraction | null>(null);
-const SessionOpenedContext = createContext(false);
-
-/** Records the end of the push before the transcript prepares its hidden list. */
-export function SessionOpeningProvider({ children }: PropsWithChildren): ReactElement {
-  const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
-  const [opened, setOpened] = useState(false);
-  useLayoutEffect(() => {
-    if (opened) return;
-    return navigation.addListener("transitionEnd", ({ data }) => {
-      if (!data.closing) setOpened(true);
-    });
-  }, [navigation, opened]);
-  return <SessionOpenedContext value={opened}>{children}</SessionOpenedContext>;
-}
-
-export const useSessionOpened = (): boolean => use(SessionOpenedContext);
 
 export function SessionScreenProvider({
   target,

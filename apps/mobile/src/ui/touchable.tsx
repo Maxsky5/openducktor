@@ -180,7 +180,7 @@ export function Touchable({
     ...accessibilityActions,
   ];
 
-  if (Platform.OS === "android" && (feedback === "scale" || feedback === "opacity")) {
+  if (Platform.OS === "android" && feedback !== "highlight") {
     return (
       <AndroidTapButton
         {...accessibility}

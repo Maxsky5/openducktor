@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { Insets } from "react-native";
+import { type Insets, View } from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -32,7 +32,7 @@ type AndroidTapButtonProps = Pick<
   | "nativeID"
   | "children"
 > & {
-  feedback: "opacity" | "scale";
+  feedback: "none" | "opacity" | "scale";
   disabled?: boolean | undefined;
   dimmed?: boolean | undefined;
   hitSlop?: number | Insets | undefined;
@@ -45,7 +45,7 @@ type GestureProps = {
   hitSlop: number | Insets | undefined;
   reducedMotion: boolean;
   releaseDuration: number;
-  pressProgress: SharedValue<number>;
+  pressProgress: SharedValue<number> | null;
   onPress: () => void;
   children: ReactElement;
 };
@@ -69,10 +69,13 @@ function TapOnlyDetector({
     enabled: !disabled,
     hitSlop,
     maxDuration: HOLD_LIMIT_MS,
-    onBegin: () => pressProgress.set(1),
+    onBegin: () => {
+      pressProgress?.set(1);
+    },
     onActivate: () => scheduleOnRN(onPress),
-    onFinalize: () =>
-      pressProgress.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration })),
+    onFinalize: () => {
+      pressProgress?.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration }));
+    },
   });
   return <GestureDetector gesture={tap}>{children}</GestureDetector>;
 }
@@ -91,10 +94,13 @@ function TapOrHoldDetector({
     enabled: !disabled,
     hitSlop,
     maxDuration: HOLD_LIMIT_MS,
-    onBegin: () => pressProgress.set(1),
+    onBegin: () => {
+      pressProgress?.set(1);
+    },
     onActivate: () => scheduleOnRN(onPress),
-    onFinalize: () =>
-      pressProgress.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration })),
+    onFinalize: () => {
+      pressProgress?.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration }));
+    },
   });
   const hold = useLongPressGesture({
     enabled: !disabled,
@@ -106,8 +112,7 @@ function TapOrHoldDetector({
   return <GestureDetector gesture={tapOrHold}>{children}</GestureDetector>;
 }
 
-/** An Android control sends a completed tap to JavaScript without a Fabric event batch. */
-export function AndroidTapButton({
+function AnimatedTapButton({
   onPress,
   onLongPress,
   feedback,
@@ -122,7 +127,7 @@ export function AndroidTapButton({
   nativeID,
   children,
   ...accessibility
-}: AndroidTapButtonProps): ReactElement {
+}: AndroidTapButtonProps & { feedback: "opacity" | "scale" }): ReactElement {
   const reducedMotion = useReducedMotion();
   const releaseDuration = feedback === "scale" ? 80 : 240;
   const baseOpacity = dimmed ? DISABLED_OPACITY : 1;
@@ -158,28 +163,96 @@ export function AndroidTapButton({
       {children}
     </Animated.View>
   );
-  if (onLongPress) {
-    return (
-      <TapOrHoldDetector
-        disabled={disabled}
-        hitSlop={hitSlop}
-        reducedMotion={reducedMotion}
-        releaseDuration={releaseDuration}
-        pressProgress={pressProgress}
-        onPress={onPress}
-        onLongPress={onLongPress}
-      >
-        {surface}
-      </TapOrHoldDetector>
-    );
-  }
-  return (
+  return onLongPress ? (
+    <TapOrHoldDetector
+      disabled={disabled}
+      hitSlop={hitSlop}
+      reducedMotion={reducedMotion}
+      releaseDuration={releaseDuration}
+      pressProgress={pressProgress}
+      onPress={onPress}
+      onLongPress={onLongPress}
+    >
+      {surface}
+    </TapOrHoldDetector>
+  ) : (
     <TapOnlyDetector
       disabled={disabled}
       hitSlop={hitSlop}
       reducedMotion={reducedMotion}
       releaseDuration={releaseDuration}
       pressProgress={pressProgress}
+      onPress={onPress}
+    >
+      {surface}
+    </TapOnlyDetector>
+  );
+}
+
+/** An Android control sends a completed tap to JavaScript without a Fabric event batch. */
+export function AndroidTapButton(props: AndroidTapButtonProps): ReactElement {
+  if (props.feedback !== "none") {
+    return <AnimatedTapButton {...props} feedback={props.feedback} />;
+  }
+  const {
+    onPress,
+    onLongPress,
+    feedback: _feedback,
+    disabled = false,
+    dimmed: _dimmed,
+    hitSlop,
+    containerStyle,
+    style,
+    accessibilityActions,
+    onAccessibilityAction,
+    testID,
+    nativeID,
+    children,
+    ...accessibility
+  } = props;
+  const surface = (
+    <View
+      {...accessibility}
+      accessible
+      focusable={!disabled}
+      testID={testID}
+      nativeID={nativeID}
+      accessibilityActions={
+        accessibilityActions ?? (onLongPress ? ACTIVATE_AND_LONG_PRESS : ACTIVATE)
+      }
+      onAccessibilityAction={
+        onAccessibilityAction ??
+        ((event) => {
+          if (disabled) return;
+          if (event.nativeEvent.actionName === "activate") onPress();
+          if (event.nativeEvent.actionName === "longpress") onLongPress?.();
+        })
+      }
+      onClick={disabled ? undefined : onPress}
+      style={[containerStyle, style]}
+    >
+      {children}
+    </View>
+  );
+  return onLongPress ? (
+    <TapOrHoldDetector
+      disabled={disabled}
+      hitSlop={hitSlop}
+      reducedMotion={false}
+      releaseDuration={0}
+      pressProgress={null}
+      onPress={onPress}
+      onLongPress={onLongPress}
+    >
+      {surface}
+    </TapOrHoldDetector>
+  ) : (
+    <TapOnlyDetector
+      disabled={disabled}
+      hitSlop={hitSlop}
+      reducedMotion={false}
+      releaseDuration={0}
+      pressProgress={null}
       onPress={onPress}
     >
       {surface}

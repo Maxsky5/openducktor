@@ -43,7 +43,6 @@ import { SessionForkProvider } from "./fork/session-fork";
 import { readSessionRoute, type SessionRoute } from "./session-route";
 import {
   type SessionInteraction,
-  SessionOpeningProvider,
   SessionScreenProvider,
   type SessionTarget,
 } from "./session-target";
@@ -65,11 +64,7 @@ export function SessionScreen({ params }: { params: RawRouteParams }): ReactElem
       </Screen>
     );
   }
-  return (
-    <SessionOpeningProvider>
-      <SessionWorkspaceGate route={parsed.route} />
-    </SessionOpeningProvider>
-  );
+  return <SessionWorkspaceGate route={parsed.route} />;
 }
 
 /**
