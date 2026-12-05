@@ -1,30 +1,29 @@
 import type { OpenCodeRuntimeConnection } from "./types";
-import {
-  createOpenCodeClient,
-  nativeRequest,
-  readMigration,
-  verifySession,
-} from "./opencode-client";
+import { createOpenCodeClient, createOpenCodeRequester } from "./opencode-client";
 import type { SessionRef } from "@openducktor/core";
 
 /** Registry operations share the owned standalone connection. */
 export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnection) => {
-  const client = createOpenCodeClient(connection);
+  const requester = createOpenCodeRequester(createOpenCodeClient(connection), connection.redact);
+  const { client } = requester;
   const verify = (ref: SessionRef, operation: string) =>
-    nativeRequest(ref, operation, async () => {
-      await readMigration(client, ref, operation);
-      return verifySession(await client.session.get({ sessionID: ref.externalSessionId }), ref);
+    requester.request(ref, operation, async () => {
+      await requester.readMigration(ref, operation);
+      return requester.verifySession(
+        await client.session.get({ sessionID: ref.externalSessionId }),
+        ref,
+      );
     });
   return {
-    async stopSession(ref: SessionRef) {
+    stopSession: async (ref: SessionRef) => {
       await verify(ref, "interrupt the conversation");
-      await nativeRequest(ref, "interrupt the conversation", () =>
+      await requester.request(ref, "interrupt the conversation", () =>
         client.session.interrupt({ sessionID: ref.externalSessionId }),
       );
     },
-    async probeSessionStatus(ref: SessionRef) {
+    probeSessionStatus: async (ref: SessionRef) => {
       await verify(ref, "read live status");
-      const [active, inbox] = await nativeRequest(ref, "read live status", () =>
+      const [active, inbox] = await requester.request(ref, "read live status", () =>
         Promise.all([
           client.session.active(),
           client.session.inbox.list({ sessionID: ref.externalSessionId }),
@@ -35,8 +34,8 @@ export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnectio
         hasLiveSession: Boolean(active[ref.externalSessionId]) || inbox.length > 0,
       };
     },
-    async probeMcpStatus(workingDirectory: string, serverName: string) {
-      const servers = await nativeRequest(
+    probeMcpStatus: async (workingDirectory: string, serverName: string) => {
+      const servers = await requester.request(
         { repoPath: workingDirectory, workingDirectory },
         "read MCP status",
         () => client.mcp.list({ location: { directory: workingDirectory } }),
@@ -51,7 +50,7 @@ export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnectio
           server?.status.status === "connected"
             ? "OpenCode V2 reports the connection state but does not expose a public tool ID catalog."
             : server && "error" in server.status
-              ? server.status.error
+              ? requester.redact(server.status.error)
               : `MCP server '${serverName}' is ${server?.status.status ?? "missing"}.`,
         failureKind: server?.status.status === "connected" ? null : ("error" as const),
       };

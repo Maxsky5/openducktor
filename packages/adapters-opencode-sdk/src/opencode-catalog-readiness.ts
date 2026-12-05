@@ -1,18 +1,18 @@
-import type { OpenCodeClient } from "@opencode/client";
-import { nativeRequest, operationError } from "./opencode-client";
+import type { OpenCodeRequester } from "./opencode-client";
 
 const PLUGIN_LOAD_TIMEOUT_MS = 30_000;
 const CATALOG_OPERATION = "load the runtime catalog";
 
 export const createOpenCodeCatalogReadiness = (
-  client: OpenCodeClient,
+  requester: OpenCodeRequester,
   connectionSignal: AbortSignal,
 ) => {
+  const { client } = requester;
   const listeners = new Set<(directory: string) => void>();
 
   return {
     awaitPlugins: (identity: { repoPath: string; workingDirectory: string }): Promise<void> =>
-      nativeRequest(identity, CATALOG_OPERATION, async () => {
+      requester.request(identity, CATALOG_OPERATION, async () => {
         const deadline = AbortSignal.timeout(PLUGIN_LOAD_TIMEOUT_MS);
         const signal = AbortSignal.any([connectionSignal, deadline]);
         signal.throwIfAborted();
@@ -39,7 +39,7 @@ export const createOpenCodeCatalogReadiness = (
           signal.throwIfAborted();
         } catch (cause) {
           if (deadline.aborted && !connectionSignal.aborted)
-            throw operationError(
+            throw requester.operationError(
               identity,
               CATALOG_OPERATION,
               "runtime_unavailable",

@@ -7,6 +7,7 @@ export type OpenCodeRuntimeConnection = {
   runtimeId: string;
   endpoint: string;
   authentication: { type: "basic"; username: "opencode"; password: string };
+  redact?: (text: string) => string;
 };
 type ClientFactory = (
   connection: OpenCodeRuntimeConnection,

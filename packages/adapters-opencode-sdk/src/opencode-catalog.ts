@@ -11,6 +11,7 @@ import type {
   AgentSlashCommandCatalog,
   AgentSubagentCatalog,
 } from "@openducktor/core";
+import type { OpenCodeRequester } from "./opencode-client";
 
 export const readModelCatalog = async (
   client: OpenCodeClient,
@@ -21,10 +22,11 @@ export const readModelCatalog = async (
 };
 
 export const readCatalog = async (
-  client: OpenCodeClient,
+  requester: OpenCodeRequester,
   directory: string,
   pluginsReady?: Promise<void>,
 ): Promise<AgentRuntimeCatalogRead> => {
+  const { client } = requester;
   // Wait before every list so an invalidation during the first read cannot leave
   // pre-activation data in the cache.
   const readSurface = async <Value>(read: () => Promise<Value>) => {
@@ -32,7 +34,7 @@ export const readCatalog = async (
       await pluginsReady;
       return { status: "available" as const, catalog: await read() };
     } catch (cause) {
-      return { status: "failed" as const, cause };
+      return { status: "failed" as const, cause: requester.redactError(cause) };
     }
   };
   const [models, slashCommands, subagents, skills] = await Promise.all([

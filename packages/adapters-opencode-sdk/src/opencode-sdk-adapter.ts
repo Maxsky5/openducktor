@@ -52,11 +52,9 @@ import {
 } from "@openducktor/core";
 import {
   createOpenCodeClient,
-  nativeRequest,
-  operationError,
-  readMigration,
-  verifySession,
+  createOpenCodeRequester,
   type OpenCodeRequestDraft,
+  type OpenCodeRequester,
   type OperationIdentity,
 } from "./opencode-client";
 import {
@@ -146,6 +144,7 @@ const goalOperation = (command: AgentSessionGoalCommand): string => `${command.k
 
 /** One controller for an owned authenticated V2 runtime. */
 export class OpencodeSdkAdapter {
+  readonly requester: OpenCodeRequester;
   readonly client: OpenCodeClient;
   private readonly generations = new Map<string, number>();
   private closed = false;
@@ -156,7 +155,19 @@ export class OpencodeSdkAdapter {
     readonly options: OpencodeSdkAdapterOptions,
     readonly hooks: OpenCodeControlHooks,
   ) {
-    this.client = (options.createClient ?? createOpenCodeClient)(connection, this.abort.signal);
+    this.requester = createOpenCodeRequester(
+      (options.createClient ?? createOpenCodeClient)(connection, this.abort.signal),
+      connection.redact,
+    );
+    this.client = this.requester.client;
+  }
+
+  private request<A>(
+    identity: OperationIdentity,
+    operation: string,
+    run: () => Promise<A>,
+  ): Promise<A> {
+    return this.requester.request(identity, operation, run);
   }
 
   generation(sessionID: string) {
@@ -183,7 +194,7 @@ export class OpencodeSdkAdapter {
   private assertCurrent(ref: SessionRef & AgentWorkStartOptions, generation: number) {
     assertAgentWorkStartCurrent(ref);
     if (this.closed || this.generation(ref.externalSessionId) !== generation)
-      throw operationError(
+      throw this.requester.operationError(
         ref,
         "submit prepared input",
         "runtime_unavailable",
@@ -204,15 +215,15 @@ export class OpencodeSdkAdapter {
   /** Query and import inspection callers hold the host guard. Control and live reads use readSession. */
   async readNativeSession(input: SessionRef, operation: string): Promise<SessionInfo> {
     if (input.runtimeKind !== "opencode")
-      throw operationError(
+      throw this.requester.operationError(
         input,
         operation,
         "identity_mismatch",
         "The selected conversation uses a different runtime.",
       );
-    return nativeRequest(input, operation, async () => {
-      await readMigration(this.client, input, operation);
-      return verifySession(
+    return this.request(input, operation, async () => {
+      await this.requester.readMigration(input, operation);
+      return this.requester.verifySession(
         await this.client.session.get({ sessionID: input.externalSessionId }),
         input,
       );
@@ -220,12 +231,12 @@ export class OpencodeSdkAdapter {
   }
 
   async readSession(input: SessionRef, operation: string): Promise<SessionInfo> {
-    return nativeRequest(input, operation, async () => {
+    return this.request(input, operation, async () => {
       const detail = await this.hooks.readDirectory(input.workingDirectory, async () =>
         this.readNativeSession(input, operation),
       );
       if (!detail)
-        throw operationError(
+        throw this.requester.operationError(
           input,
           operation,
           "runtime_unavailable",
@@ -282,7 +293,7 @@ export class OpencodeSdkAdapter {
         previous.ref.workingDirectory !== ref.workingDirectory ||
         !agentSessionScopesEqual(previous.scope, scope))
     )
-      throw operationError(
+      throw this.requester.operationError(
         ref,
         "attach the conversation",
         "identity_mismatch",
@@ -306,7 +317,7 @@ export class OpencodeSdkAdapter {
         previous.ref.workingDirectory !== input.workingDirectory ||
         !agentSessionScopesEqual(previous.scope, input.sessionScope))
     )
-      throw operationError(
+      throw this.requester.operationError(
         input,
         "attach the conversation",
         "identity_mismatch",
@@ -322,7 +333,7 @@ export class OpencodeSdkAdapter {
     generation = this.generation(input.externalSessionId),
   ): Promise<OpenCodeSessionBinding> {
     const detail = await this.readBinding(input, generation);
-    await nativeRequest(input, "install session controls", async () => {
+    await this.request(input, "install session controls", async () => {
       await this.hooks.ensureMcp(input);
       this.assertCurrent(input, generation);
       const install = detail.parentID ? installOpenCodePolicy : installOpenCodeRootPolicy;
@@ -343,8 +354,8 @@ export class OpencodeSdkAdapter {
 
   async startSession(input: StartAgentSessionInput): Promise<AgentSessionSummary> {
     assertAgentRuntimePolicyBinding(input, "start the OpenCode conversation");
-    return nativeRequest(input, "start the conversation", async () => {
-      await readMigration(this.client, input, "start the conversation");
+    return this.request(input, "start the conversation", async () => {
+      await this.requester.readMigration(input, "start the conversation");
       const settings = await compileCreationSettings(
         this.client,
         input,
@@ -377,7 +388,7 @@ export class OpencodeSdkAdapter {
         externalSessionId: sessionID,
       };
       try {
-        verifySession(detail, input);
+        this.requester.verifySession(detail, input);
         await installOpenCodeRootPolicy({
           client: this.client,
           detail,
@@ -429,7 +440,7 @@ export class OpencodeSdkAdapter {
   async resumeSession(input: ResumeAgentSessionInput): Promise<AgentSessionSummary> {
     const binding = await this.bindForResume(input, this.generation(input.externalSessionId));
     input.onWorkAccepted?.();
-    const active = await nativeRequest(input, "read session activity", () =>
+    const active = await this.request(input, "read session activity", () =>
       this.client.session.active(),
     );
     return this.summary(binding, Boolean(active[binding.detail.id]));
@@ -444,7 +455,7 @@ export class OpencodeSdkAdapter {
   ): Promise<AgentSessionSummary> {
     const generation = this.generation(input.externalSessionId);
     const binding = await this.bindForResume(input, generation);
-    const [active, latestTurn] = await nativeRequest(input, "read the interrupted turn", () =>
+    const [active, latestTurn] = await this.request(input, "read the interrupted turn", () =>
       Promise.all([
         this.client.session.active().then((sessions) => Boolean(sessions[binding.detail.id])),
         readOpenCodeLatestTurn(this.client, binding.detail.id),
@@ -463,7 +474,7 @@ export class OpencodeSdkAdapter {
             ? `OpenCode session '${input.externalSessionId}' has a completed latest turn.`
             : `OpenCode session '${input.externalSessionId}' has no turn to continue.`,
       });
-    await nativeRequest(input, "continue the interrupted turn", async () => {
+    await this.request(input, "continue the interrupted turn", async () => {
       await this.hooks.restoreMcp(input);
       await this.putRootInstructions(input, binding);
       this.assertCurrent(input, generation);
@@ -487,9 +498,9 @@ export class OpencodeSdkAdapter {
       workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
       externalSessionId: input.parentExternalSessionId,
     };
-    return nativeRequest(sourceRef, "fork the conversation", async () => {
+    return this.request(sourceRef, "fork the conversation", async () => {
       if (input.forkPoint && input.runtimeHistoryAnchor)
-        throw operationError(
+        throw this.requester.operationError(
           sourceRef,
           "fork the conversation",
           "unsupported_operation",
@@ -498,7 +509,7 @@ export class OpencodeSdkAdapter {
         );
       const source = await this.readSession(sourceRef, "verify the fork source");
       if (input.forkPoint && source.parentID)
-        throw operationError(
+        throw this.requester.operationError(
           sourceRef,
           "fork the conversation",
           "unsupported_operation",
@@ -524,7 +535,7 @@ export class OpencodeSdkAdapter {
       let detail = await this.client.session.fork(request);
       const sessionID = newSessionIdSchema.parse(detail).id;
       if (sessionID === source.id)
-        throw operationError(
+        throw this.requester.operationError(
           sourceRef,
           "fork the conversation",
           "identity_mismatch",
@@ -536,12 +547,15 @@ export class OpencodeSdkAdapter {
         externalSessionId: sessionID,
       };
       try {
-        verifySession(detail, { ...ref, workingDirectory: sourceRef.workingDirectory });
+        this.requester.verifySession(detail, {
+          ...ref,
+          workingDirectory: sourceRef.workingDirectory,
+        });
         if (boundary) {
           checkReplyForkBoundary(sourceRef, detail, boundary);
           await requireIdleFork(this.client, ref);
         } else if (detail.fork?.sessionID !== source.id)
-          throw operationError(
+          throw this.requester.operationError(
             sourceRef,
             "fork the conversation",
             "identity_mismatch",
@@ -592,7 +606,7 @@ export class OpencodeSdkAdapter {
     assertAgentRuntimePolicyBinding(input, "use the OpenCode conversation");
     const binding = this.bindings.get(input.externalSessionId);
     if (!binding?.prepared)
-      throw operationError(
+      throw this.requester.operationError(
         input,
         "send input",
         "session_not_found",
@@ -603,7 +617,7 @@ export class OpencodeSdkAdapter {
       !agentSessionRefsEqual(binding.ref, input) ||
       !agentSessionScopesEqual(binding.scope, input.sessionScope)
     )
-      throw operationError(
+      throw this.requester.operationError(
         input,
         "send input",
         "identity_mismatch",
@@ -633,7 +647,7 @@ export class OpencodeSdkAdapter {
       options?.onSent?.();
     };
     const generation = this.generation(input.externalSessionId);
-    return nativeRequest<AcceptedAgentInput>(input, "send input", async () => {
+    return this.request<AcceptedAgentInput>(input, "send input", async () => {
       options?.signal?.throwIfAborted();
       const binding = this.requirePreparedBinding(input);
       const commands = input.parts.filter((part) => part.kind === "slash_command");
@@ -660,7 +674,7 @@ export class OpencodeSdkAdapter {
           })
           .parse(await sending);
         if (item.sessionID !== input.externalSessionId)
-          throw operationError(
+          throw this.requester.operationError(
             input,
             "accept compaction",
             "identity_mismatch",
@@ -760,7 +774,7 @@ export class OpencodeSdkAdapter {
       // OpenCode answered OK, so it took the input. Only the answer can be unreadable.
       try {
         if (item.sessionID !== input.externalSessionId)
-          throw operationError(
+          throw this.requester.operationError(
             input,
             "accept input",
             "identity_mismatch",
@@ -786,7 +800,7 @@ export class OpencodeSdkAdapter {
   async generateText(input: AgentTextGenerationInput, signal: AbortSignal): Promise<string> {
     const model = nativeModelSelection(input.model);
     const identity = { repoPath: input.repoPath };
-    return nativeRequest(identity, "generate text", async () => {
+    return this.request(identity, "generate text", async () => {
       await this.hooks.awaitGenerationModel(identity, model, signal);
       return (
         await this.client.experimental.generate.text(
@@ -825,7 +839,7 @@ export class OpencodeSdkAdapter {
     // OpenCode has no /goal command, so it ran nothing and the caller can send it again.
     let commandMissing = false;
     const generation = this.generation(input.externalSessionId);
-    await nativeRequest(input, goalOperation(input.command), async () => {
+    await this.request(input, goalOperation(input.command), async () => {
       const binding = this.requirePreparedBinding(input);
       await this.hooks.restoreMcp(input);
       // A new goal starts a turn, which needs the current instructions, as a new message does.
@@ -880,14 +894,14 @@ export class OpencodeSdkAdapter {
   async updateSessionModel(input: UpdateAgentSessionModelInput): Promise<void> {
     await this.readSession(input, "change the selected model");
     if (!input.model)
-      throw operationError(
+      throw this.requester.operationError(
         input,
         "clear the selected model",
         "unsupported_operation",
         "OpenCode V2 requires an explicit model.",
         "Select a model from the runtime catalog.",
       );
-    await nativeRequest(input, "change the selected model", () =>
+    await this.request(input, "change the selected model", () =>
       this.updateNativeModel(input, input.model!),
     );
     input.onWorkAccepted?.();
@@ -899,7 +913,7 @@ export class OpencodeSdkAdapter {
     const binding = this.bindings.get(input.externalSessionId);
     if (!binding) return { status: "not_attached" };
     await this.readSession(input, "rename the conversation");
-    await nativeRequest(input, "rename the conversation", () =>
+    await this.request(input, "rename the conversation", () =>
       this.client.session.update({ sessionID: input.externalSessionId, title: input.title }),
     );
     binding.detail = { ...binding.detail, title: input.title };
@@ -910,7 +924,7 @@ export class OpencodeSdkAdapter {
   async stopSession(input: SessionRef): Promise<boolean> {
     this.generations.set(input.externalSessionId, this.generation(input.externalSessionId) + 1);
     await this.readSession(input, "interrupt the conversation");
-    return nativeRequest(input, "interrupt the conversation", async () => {
+    return this.request(input, "interrupt the conversation", async () => {
       const result = await this.client.session.interrupt({ sessionID: input.externalSessionId });
       return result.interrupted === true;
     });
@@ -918,7 +932,7 @@ export class OpencodeSdkAdapter {
   async releaseSession(input: SessionRef): Promise<SessionRef[]> {
     const binding = this.bindings.get(input.externalSessionId);
     if (binding && !agentSessionRefsEqual(binding.ref, input))
-      throw operationError(
+      throw this.requester.operationError(
         input,
         "release the conversation",
         "identity_mismatch",
@@ -946,7 +960,7 @@ export class OpencodeSdkAdapter {
   }
   async loadSessionHistory(input: LoadAgentSessionHistoryInput) {
     const detail = await this.readNativeSession(input, "read history");
-    return nativeRequest(input, "read history", async () => {
+    return this.request(input, "read history", async () => {
       const [messages, inbox] = await Promise.all([
         readOpenCodeTranscript(this.client, detail),
         this.client.session.inbox.list({ sessionID: detail.id }),
@@ -978,7 +992,7 @@ export class OpencodeSdkAdapter {
     });
   }
   async loadSessionTodos(input: LoadAgentSessionTodosInput): Promise<never> {
-    throw operationError(
+    throw this.requester.operationError(
       input,
       "read native todos",
       "unsupported_operation",
@@ -990,10 +1004,10 @@ export class OpencodeSdkAdapter {
     return (await this.readNativeSession(input, "read the parent conversation")).parentID ?? null;
   }
   async loadRuntimeCatalog(input: LoadAgentRuntimeCatalogInput) {
-    return readCatalog(this.client, input.workingDirectory);
+    return readCatalog(this.requester, input.workingDirectory);
   }
   async searchFiles(input: SearchAgentFilesInput) {
-    return nativeRequest(input, "search files", async () =>
+    return this.request(input, "search files", async () =>
       (
         await this.client.file.find({
           location: { directory: input.workingDirectory },
@@ -1017,7 +1031,7 @@ export class OpencodeSdkAdapter {
       sessionID: input.externalSessionId,
     };
     if (input.runtimeHistoryAnchor) request.to = input.runtimeHistoryAnchor;
-    return nativeRequest(input, "read session diff", async () =>
+    return this.request(input, "read session diff", async () =>
       (await this.client.session.diff(request)).map((diff) => ({
         file: diff.file,
         type: diff.status,
@@ -1028,7 +1042,7 @@ export class OpencodeSdkAdapter {
     );
   }
   async loadFileStatus(input: LoadAgentFileStatusInput) {
-    return nativeRequest(input, "read file status", async () =>
+    return this.request(input, "read file status", async () =>
       (await this.client.vcs.status({ location: { directory: input.workingDirectory } })).data.map(
         (file) => ({ path: file.file, status: file.status, staged: false }),
       ),

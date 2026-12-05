@@ -34,6 +34,149 @@ import {
 } from "./opencode-turn-generation-rate";
 import { isShellNotice } from "./opencode-shell-projection";
 
+/** An older baseline can miss live timing, or show the previous attempt of a restarted step. */
+const keepLiveStepTiming = (
+  saved: SessionMessageInfo,
+  live: SessionMessageInfo | undefined,
+  legacyRestartAt: number | undefined,
+): SessionMessageInfo => {
+  if (saved.type !== "assistant" || live?.type !== "assistant") return saved;
+  if (saved.time.created < live.time.created) return live;
+  if (saved.time.created !== live.time.created) return saved;
+
+  const savedStreamEnd = saved.time.streamed;
+  const savedCompletion = saved.time.completed;
+  if (
+    legacyRestartAt !== undefined &&
+    ((savedStreamEnd !== undefined && savedStreamEnd < legacyRestartAt) ||
+      (savedCompletion !== undefined && savedCompletion < legacyRestartAt))
+  )
+    return live;
+
+  const message = { ...saved, time: { ...live.time, ...saved.time } };
+  if (live.time.completed !== undefined && savedCompletion === undefined) {
+    if (live.finish !== undefined) message.finish = live.finish;
+    if (live.error !== undefined) message.error = live.error;
+    if (live.tokens !== undefined) message.tokens = live.tokens;
+  }
+  return message;
+};
+
+/** Keep unsaved live progress, but use saved final results. */
+const keepLiveMessage = (
+  message: SessionMessageInfo,
+  live: SessionMessageInfo | undefined,
+  settledInput: ReadonlySet<string>,
+): SessionMessageInfo => {
+  if (
+    message.type === "shell" &&
+    live?.type === "shell" &&
+    message.status === "running" &&
+    live.status !== "running"
+  )
+    return live;
+  if (message.type !== "assistant" || live?.type !== "assistant") return message;
+  const liveTools = new Map(
+    live.content.filter((part) => part.type === "tool").map((part) => [part.id, part] as const),
+  );
+  const content = message.content.map((part) => {
+    if (part.type !== "tool") return part;
+    const prior = liveTools.get(part.id);
+    liveTools.delete(part.id);
+    if (!prior) return part;
+    if (part.state.status === "completed" || part.state.status === "error") {
+      if (prior.state.status === "streaming" || !prior.state.metadata) return part;
+      let metadata = prior.state.metadata;
+      // Progress alone cannot confirm that a foreground call finished in the background.
+      if (
+        part.name === "subagent" &&
+        part.state.status === "completed" &&
+        prior.state.status === "running" &&
+        part.state.input.background !== true
+      ) {
+        const { status: _status, ...progress } = metadata;
+        metadata = progress;
+      }
+      return {
+        ...part,
+        state: { ...part.state, metadata: { ...metadata, ...part.state.metadata } },
+      };
+    }
+    if (part.state.status === "streaming") {
+      if (prior.state.status === "streaming" && !settledInput.has(prior.id)) return part;
+      return prior;
+    }
+    if (prior.state.status === "streaming") return part;
+    if (prior.state.status === "completed" || prior.state.status === "error") return prior;
+    return {
+      ...part,
+      state: { ...part.state, metadata: { ...part.state.metadata, ...prior.state.metadata } },
+    };
+  });
+  return {
+    ...message,
+    content: liveTools.size === 0 ? content : insertMissingTools(content, live.content),
+  };
+};
+
+/** Tool IDs and text or reasoning ordinals stay stable when history omits live tools. */
+const insertMissingTools = (
+  content: SessionMessageAssistant["content"],
+  live: SessionMessageAssistant["content"],
+): SessionMessageAssistant["content"] => {
+  const positions = new Map(contentKeys(content).map((key, index) => [key, index]));
+  const inserts = new Map<number, SessionMessageAssistant["content"]>();
+  const keys = contentKeys(live);
+  let pending: SessionMessageAssistant["content"] = [];
+  let after = 0;
+  for (const [index, part] of live.entries()) {
+    const at = positions.get(keys[index]!);
+    if (at === undefined) {
+      if (part.type === "tool") pending.push(part);
+      continue;
+    }
+    if (pending.length > 0) {
+      const group = inserts.get(at);
+      if (group) group.push(...pending);
+      else inserts.set(at, pending);
+      pending = [];
+    }
+    after = at + 1;
+  }
+  if (pending.length > 0) {
+    const group = inserts.get(after);
+    if (group) group.push(...pending);
+    else inserts.set(after, pending);
+  }
+  const merged = content.flatMap((part, index) => [...(inserts.get(index) ?? []), part]);
+  merged.push(...(inserts.get(content.length) ?? []));
+  return merged;
+};
+
+const contentKeys = (content: SessionMessageAssistant["content"]): string[] => {
+  const ordinals = { text: 0, reasoning: 0 };
+  return content.map((part) =>
+    part.type === "tool" ? `tool:${part.id}` : `${part.type}:${ordinals[part.type]++}`,
+  );
+};
+
+const resultContent = ([first, ...rest]: [ToolContent1, ...ToolContent1[]]): [
+  ToolContent,
+  ...ToolContent[],
+] => {
+  const map = (item: ToolContent1): ToolContent => {
+    if (item.type === "text") return { type: "text", text: item.text };
+    const file: Extract<ToolContent, { type: "file" }> = {
+      type: "file",
+      uri: item.uri,
+      mime: item.mime,
+    };
+    if (item.name !== undefined) file.name = item.name;
+    return file;
+  };
+  return [map(first), ...rest.map(map)];
+};
+
 export class OpenCodeLiveMessageProjector {
   readonly messages = new Map<string, SessionMessageInfo>();
   readonly inbox = new Map<string, SessionInboxInfo>();
@@ -53,7 +196,10 @@ export class OpenCodeLiveMessageProjector {
   private readonly denials = new Map<string, AgentToolDenial>();
   private projectionContext: ReturnType<OpenCodeLiveMessageProjector["createProjectionContext"]>;
 
-  constructor(private readonly legacyTurnBoundaries = false) {
+  constructor(
+    private readonly legacyTurnBoundaries = false,
+    private readonly redactError: (text: string) => string = (text) => text,
+  ) {
     this.projectionContext = this.createProjectionContext(this.messages.values());
   }
 
@@ -119,7 +265,13 @@ export class OpenCodeLiveMessageProjector {
     ]);
     return projectMessages(
       merged,
-      { ...context, completions, completedReplies, denials: this.denials },
+      {
+        ...context,
+        completions,
+        completedReplies,
+        denials: this.denials,
+        redactError: this.redactError,
+      },
       settledInput,
     );
   }
@@ -683,7 +835,7 @@ export class OpenCodeLiveMessageProjector {
                 ? {
                     type: "retry",
                     attempt: event.data.status.attempt,
-                    message: event.data.status.message,
+                    message: this.redactError(event.data.status.message),
                     nextEpochMs: event.data.status.next,
                   }
                 : event.data.status.type === "busy"
@@ -724,6 +876,7 @@ export class OpenCodeLiveMessageProjector {
     return {
       ...messageProjectionContext(messages, this.inbox.values(), this.generationRates),
       denials: this.denials,
+      redactError: this.redactError,
     };
   }
 
@@ -848,146 +1001,3 @@ export class OpenCodeLiveMessageProjector {
     return events;
   }
 }
-
-/** An older baseline can miss live timing, or show the previous attempt of a restarted step. */
-const keepLiveStepTiming = (
-  saved: SessionMessageInfo,
-  live: SessionMessageInfo | undefined,
-  legacyRestartAt: number | undefined,
-): SessionMessageInfo => {
-  if (saved.type !== "assistant" || live?.type !== "assistant") return saved;
-  if (saved.time.created < live.time.created) return live;
-  if (saved.time.created !== live.time.created) return saved;
-
-  const savedStreamEnd = saved.time.streamed;
-  const savedCompletion = saved.time.completed;
-  if (
-    legacyRestartAt !== undefined &&
-    ((savedStreamEnd !== undefined && savedStreamEnd < legacyRestartAt) ||
-      (savedCompletion !== undefined && savedCompletion < legacyRestartAt))
-  )
-    return live;
-
-  const message = { ...saved, time: { ...live.time, ...saved.time } };
-  if (live.time.completed !== undefined && savedCompletion === undefined) {
-    if (live.finish !== undefined) message.finish = live.finish;
-    if (live.error !== undefined) message.error = live.error;
-    if (live.tokens !== undefined) message.tokens = live.tokens;
-  }
-  return message;
-};
-
-/** Keep unsaved live progress, but use saved final results. */
-const keepLiveMessage = (
-  message: SessionMessageInfo,
-  live: SessionMessageInfo | undefined,
-  settledInput: ReadonlySet<string>,
-): SessionMessageInfo => {
-  if (
-    message.type === "shell" &&
-    live?.type === "shell" &&
-    message.status === "running" &&
-    live.status !== "running"
-  )
-    return live;
-  if (message.type !== "assistant" || live?.type !== "assistant") return message;
-  const liveTools = new Map(
-    live.content.filter((part) => part.type === "tool").map((part) => [part.id, part] as const),
-  );
-  const content = message.content.map((part) => {
-    if (part.type !== "tool") return part;
-    const prior = liveTools.get(part.id);
-    liveTools.delete(part.id);
-    if (!prior) return part;
-    if (part.state.status === "completed" || part.state.status === "error") {
-      if (prior.state.status === "streaming" || !prior.state.metadata) return part;
-      let metadata = prior.state.metadata;
-      // Progress alone cannot confirm that a foreground call finished in the background.
-      if (
-        part.name === "subagent" &&
-        part.state.status === "completed" &&
-        prior.state.status === "running" &&
-        part.state.input.background !== true
-      ) {
-        const { status: _status, ...progress } = metadata;
-        metadata = progress;
-      }
-      return {
-        ...part,
-        state: { ...part.state, metadata: { ...metadata, ...part.state.metadata } },
-      };
-    }
-    if (part.state.status === "streaming") {
-      if (prior.state.status === "streaming" && !settledInput.has(prior.id)) return part;
-      return prior;
-    }
-    if (prior.state.status === "streaming") return part;
-    if (prior.state.status === "completed" || prior.state.status === "error") return prior;
-    return {
-      ...part,
-      state: { ...part.state, metadata: { ...part.state.metadata, ...prior.state.metadata } },
-    };
-  });
-  return {
-    ...message,
-    content: liveTools.size === 0 ? content : insertMissingTools(content, live.content),
-  };
-};
-
-/** Tool IDs and text or reasoning ordinals stay stable when history omits live tools. */
-const insertMissingTools = (
-  content: SessionMessageAssistant["content"],
-  live: SessionMessageAssistant["content"],
-): SessionMessageAssistant["content"] => {
-  const positions = new Map(contentKeys(content).map((key, index) => [key, index]));
-  const inserts = new Map<number, SessionMessageAssistant["content"]>();
-  const keys = contentKeys(live);
-  let pending: SessionMessageAssistant["content"] = [];
-  let after = 0;
-  for (const [index, part] of live.entries()) {
-    const at = positions.get(keys[index]!);
-    if (at === undefined) {
-      if (part.type === "tool") pending.push(part);
-      continue;
-    }
-    if (pending.length > 0) {
-      const group = inserts.get(at);
-      if (group) group.push(...pending);
-      else inserts.set(at, pending);
-      pending = [];
-    }
-    after = at + 1;
-  }
-  if (pending.length > 0) {
-    const group = inserts.get(after);
-    if (group) group.push(...pending);
-    else inserts.set(after, pending);
-  }
-  const merged = content.flatMap((part, index) => [...(inserts.get(index) ?? []), part]);
-  merged.push(...(inserts.get(content.length) ?? []));
-  return merged;
-};
-
-const contentKeys = (content: SessionMessageAssistant["content"]): string[] => {
-  const ordinals = { text: 0, reasoning: 0 };
-  return content.map((part) =>
-    part.type === "tool" ? `tool:${part.id}` : `${part.type}:${ordinals[part.type]++}`,
-  );
-};
-
-const resultContent = ([first, ...rest]: [ToolContent1, ...ToolContent1[]]): [
-  ToolContent,
-  ...ToolContent[],
-] => {
-  const map = (item: ToolContent1): ToolContent => {
-    if (item.type === "text") return { type: "text", text: item.text };
-    const file: Extract<ToolContent, { type: "file" }> = {
-      type: "file",
-      uri: item.uri,
-      mime: item.mime,
-    };
-    if (item.name !== undefined) file.name = item.name;
-    return file;
-  };
-  return [map(first), ...rest.map(map)];
-};

@@ -328,6 +328,8 @@ export type OpenCodeMessageProjectionContext = {
   readonly shownFailures: ReadonlySet<string>;
   /** The automatic denials of the calls that failed while the projector observed them live. */
   readonly denials?: ReadonlyMap<string, AgentToolDenial>;
+  /** Scrubs profile secret values from native error notices only. */
+  readonly redactError?: ((text: string) => string) | undefined;
 };
 
 /** The idle records of failed turns whose reply already shows the error. */
@@ -665,7 +667,10 @@ export const projectMessage = (
       parts,
       model: { ...modelSelection(message.model), profileId: message.agent },
     };
-    if (message.error && message.error.type !== "aborted") history.error = message.error.message;
+    if (message.error && message.error.type !== "aborted") {
+      const redactError = context?.redactError ?? ((value: string) => value);
+      history.error = redactError(message.error.message);
+    }
     if (message.time.completed !== undefined && message.finish !== undefined) {
       parts.push({
         kind: "step",
@@ -711,6 +716,7 @@ export const projectMessage = (
         },
       ],
     });
+  const redactError = context?.redactError ?? ((value: string) => value);
   let text: string;
   switch (message.type) {
     case "system":
@@ -722,7 +728,7 @@ export const projectMessage = (
         message.status === "completed"
           ? message.summary
           : message.status === "failed"
-            ? message.error.message
+            ? redactError(message.error.message)
             : "Session compaction is running.";
       break;
     case "idle":
@@ -730,7 +736,9 @@ export const projectMessage = (
         message.outcome === "interrupted"
           ? "Turn interrupted."
           : message.outcome === "failed"
-            ? (message.error?.message ?? "The turn failed.")
+            ? message.error?.message !== undefined
+              ? redactError(message.error.message)
+              : "The turn failed."
             : "Turn completed.";
       break;
     case "agent-switched":

@@ -28,9 +28,7 @@ import type {
 } from "@openducktor/core";
 import {
   OpenCodeOperationError,
-  nativeRequest,
   operationError,
-  readMigration,
   type OpenCodeRequestDraft,
 } from "./opencode-client";
 import { createOpenCodeGenerationModels } from "./opencode-generation-model";
@@ -89,6 +87,7 @@ export type PrepareOpencodeSessionRuntimeInput = {
   readonly runtimeId: string;
   readonly runtimeEndpoint: string;
   readonly connection: OpenCodeRuntimeConnection;
+  readonly globalConfigDirectory?: string;
   readonly signal?: AbortSignal;
 };
 export type OpencodeNativeApprovalReply = {
@@ -155,6 +154,14 @@ export type PrepareOpencodeSessionRuntime = (
   input: PrepareOpencodeSessionRuntimeInput,
 ) => Promise<PreparedOpencodeSessionRuntime>;
 
+const sessionImportMetadata = (detail: SessionInfo) => ({
+  externalSessionId: detail.id,
+  runtimeKind: "opencode" as const,
+  workingDirectory: detail.location.directory,
+  title: detail.title ?? null,
+  updatedAt: detail.time.updated,
+});
+
 /** The conversation that a native event belongs to. */
 const eventSessionId = (event: V2Event): string | undefined =>
   event.type === "form.created"
@@ -184,6 +191,17 @@ export const createPrepareOpencodeSessionRuntime =
         "The private connection does not match the selected runtime route.",
       );
     const runtimeIdentity = { repoPath: "OpenCode runtime" };
+    const runtimeConnection = input.connection;
+    const toRedactedFault = (cause: unknown) => {
+      const error = requester.redactError(cause);
+      return error instanceof OpenCodeOperationError
+        ? {
+            error,
+            message: error.message,
+            runtimeOperationFailure: error.failure.runtimeOperationFailure,
+          }
+        : { error, message: error.message, runtimeOperationFailure: undefined };
+    };
     const abort = new AbortController();
     const abortFromHost = () => abort.abort();
     input.signal?.addEventListener("abort", abortFromHost, { once: true });
@@ -248,28 +266,30 @@ export const createPrepareOpencodeSessionRuntime =
     };
     const fail = (cause: unknown) => {
       if (released || failure) return;
-      failure = cause instanceof Error ? cause : new Error(String(cause));
+      const redacted = toRedactedFault(cause);
+      failure = redacted.error;
       background.close(failure);
       controller.close();
       const fault = {
         type: "fault" as const,
-        message: `OpenCode live event observation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `OpenCode live event observation failed: ${redacted.message}`,
       };
       emit(
-        cause instanceof OpenCodeOperationError
-          ? { ...fault, runtimeOperationFailure: cause.failure.runtimeOperationFailure }
+        redacted.runtimeOperationFailure
+          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
           : fault,
       );
     };
     const failSession = (externalSessionId: string, cause: unknown) => {
+      const redacted = toRedactedFault(cause);
       const fault = {
         type: "session_fault" as const,
         externalSessionId,
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: redacted.message,
       };
       emit(
-        cause instanceof OpenCodeOperationError
-          ? { ...fault, runtimeOperationFailure: cause.failure.runtimeOperationFailure }
+        redacted.runtimeOperationFailure
+          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
           : fault,
       );
     };
@@ -287,32 +307,35 @@ export const createPrepareOpencodeSessionRuntime =
     });
     const generationModels = createOpenCodeGenerationModels({
       client: () => controller.client,
-      globalConfigDirectory: options.globalConfigDirectory,
+      globalConfigDirectory: input.globalConfigDirectory ?? options.globalConfigDirectory,
       isClosed,
     });
     abort.signal.addEventListener("abort", () => {
       mcpBridge.close();
       generationModels.close();
     });
-    controller = new OpencodeSdkAdapter(input.connection, options, {
+    controller = new OpencodeSdkAdapter(runtimeConnection, options, {
       readDirectory: options.readDirectory,
       ensureMcp: mcpBridge.ensure,
       restoreMcp: mcpBridge.restore,
       awaitGenerationModel: generationModels.awaitModel,
       projectHistory: (sessionID, messages, inbox, rateEvidence) =>
-        (projectors.get(sessionID) ?? new OpenCodeLiveMessageProjector()).projectHistory(
-          messages,
-          inbox,
-          rateEvidence,
-        ),
+        (
+          projectors.get(sessionID) ?? new OpenCodeLiveMessageProjector(false, requester.redact)
+        ).projectHistory(messages, inbox, rateEvidence),
       admitted: (binding) => {
         // The events of a faulted conversation apply again only after a read of it.
         if (!faulted.has(binding.detail.id) && !projectors.has(binding.detail.id))
-          projectors.set(binding.detail.id, new OpenCodeLiveMessageProjector(legacyTurnBoundaries));
+          projectors.set(
+            binding.detail.id,
+            new OpenCodeLiveMessageProjector(legacyTurnBoundaries, requester.redact),
+          );
       },
     });
+    const { requester } = controller;
+    const { client } = requester;
     const background = createOpenCodeBackgroundSession({
-      client: controller.client,
+      requester,
       parentOf: (sessionID) => controller.bindings.get(sessionID)?.detail.parentID,
       emit,
       isReplying: (sessionID) => nativeRunning.has(sessionID) || awaitingTurns.has(sessionID),
@@ -323,34 +346,33 @@ export const createPrepareOpencodeSessionRuntime =
      * read of the conversation, such as a reload, observes it again.
      */
     const faultSession = (sessionID: string, cause: unknown) => {
-      const lost = cause instanceof Error ? cause : new Error(String(cause));
+      const redacted = toRedactedFault(cause);
       faulted.add(sessionID);
       cancelRateRead(sessionID);
       projectors.delete(sessionID);
       nativeRunning.delete(sessionID);
-      background.lose(sessionID, lost);
+      background.lose(sessionID, redacted.error);
       const fault = {
         type: "session_fault" as const,
         externalSessionId: sessionID,
-        message: lost.message,
+        message: redacted.message,
         statusUnavailable: true as const,
         backgroundTrackingLost: true as const,
       };
       emit(
-        cause instanceof OpenCodeOperationError
-          ? { ...fault, runtimeOperationFailure: cause.failure.runtimeOperationFailure }
+        redacted.runtimeOperationFailure
+          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
           : fault,
       );
     };
     abort.signal.addEventListener("abort", () => controller.close(), { once: true });
     if (abort.signal.aborted) controller.close();
-    const client = controller.client;
-    const catalogReadiness = createOpenCodeCatalogReadiness(client, abort.signal);
-    const info = await nativeRequest(runtimeIdentity, "verify the V2 server", () =>
+    const catalogReadiness = createOpenCodeCatalogReadiness(requester, abort.signal);
+    const info = await requester.request(runtimeIdentity, "verify the V2 server", () =>
       client.server.info(),
     );
     if (!info.version.startsWith("2."))
-      throw operationError(
+      throw requester.operationError(
         runtimeIdentity,
         "connect to the V2 server",
         "runtime_unavailable",
@@ -387,23 +409,30 @@ export const createPrepareOpencodeSessionRuntime =
       };
 
       // Only the evidence update joins the observation queue. The native log can take longer.
-      void nativeRequest(binding.ref, "read turn generation rate evidence", () =>
-        readOpenCodeRateEvidence(
-          client,
-          binding.detail,
-          messages,
-          () => readMessages(client, id, signal),
-          candidates,
-          signal,
-        ),
-      ).then(
-        ({ rates }) =>
-          settle(() => {
-            for (const event of projector.applyRateEvidence(id, rates))
-              emit({ type: "session_event", externalSessionId: id, event, provenance: "baseline" });
-          }),
-        (cause: unknown) => settle(() => faultSession(id, cause)),
-      );
+      void requester
+        .request(binding.ref, "read turn generation rate evidence", () =>
+          readOpenCodeRateEvidence(
+            client,
+            binding.detail,
+            messages,
+            () => readMessages(client, id, signal),
+            candidates,
+            signal,
+          ),
+        )
+        .then(
+          ({ rates }) =>
+            settle(() => {
+              for (const event of projector.applyRateEvidence(id, rates))
+                emit({
+                  type: "session_event",
+                  externalSessionId: id,
+                  event,
+                  provenance: "baseline",
+                });
+            }),
+          (cause: unknown) => settle(() => faultSession(id, cause)),
+        );
     };
 
     const source = (
@@ -415,7 +444,10 @@ export const createPrepareOpencodeSessionRuntime =
       // The events during the read apply to that projector, and a failed read faults it again.
       const refault = faulted.delete(sessionID);
       if (refault)
-        projectors.set(sessionID, new OpenCodeLiveMessageProjector(legacyTurnBoundaries));
+        projectors.set(
+          sessionID,
+          new OpenCodeLiveMessageProjector(legacyTurnBoundaries, requester.redact),
+        );
       const read = readSource(binding, parentExternalSessionId);
       return refault
         ? read.catch((cause: unknown) => {
@@ -429,7 +461,7 @@ export const createPrepareOpencodeSessionRuntime =
       binding: OpenCodeSessionBinding,
       parentExternalSessionId?: string,
     ): Promise<OpencodeRuntimeSnapshotSource> =>
-      nativeRequest(binding.ref, "read the conversation", async () => {
+      requester.request(binding.ref, "read the conversation", async () => {
         const [active, approvals, forms, location, inbox, messages, goal] = await Promise.all([
           client.session.active(),
           client.permission.list({ sessionID: binding.detail.id }),
@@ -443,7 +475,7 @@ export const createPrepareOpencodeSessionRuntime =
             : undefined,
         ]);
         if (location.directory !== binding.ref.workingDirectory)
-          throw operationError(
+          throw requester.operationError(
             binding.ref,
             "read the conversation",
             "identity_mismatch",
@@ -466,7 +498,7 @@ export const createPrepareOpencodeSessionRuntime =
             projector.recordApprovalAsk(request.id, request.source.id);
         for (const item of inbox) {
           if (item.sessionID !== binding.detail.id)
-            throw operationError(
+            throw requester.operationError(
               binding.ref,
               "read queued messages",
               "identity_mismatch",
@@ -527,7 +559,7 @@ export const createPrepareOpencodeSessionRuntime =
       roots?: AgentSessionAuthorizedRoot[],
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       if (released)
-        throw operationError(
+        throw requester.operationError(
           runtimeIdentity,
           "read live conversations",
           "runtime_unavailable",
@@ -559,7 +591,7 @@ export const createPrepareOpencodeSessionRuntime =
         try {
           const detail = await controller.readSession(ref, "restore the linked conversation");
           if (parent && detail.parentID !== parent)
-            throw operationError(
+            throw requester.operationError(
               ref,
               "restore a child conversation",
               "identity_mismatch",
@@ -567,7 +599,7 @@ export const createPrepareOpencodeSessionRuntime =
             );
           const binding = controller.admit(ref, scope, detail);
           result.sources.push(await source(binding, parent));
-          await nativeRequest(ref, "list child conversations", async () => {
+          await requester.request(ref, "list child conversations", async () => {
             let cursor: string | undefined;
             const cursors = new Set<string>();
             do {
@@ -585,14 +617,15 @@ export const createPrepareOpencodeSessionRuntime =
             } while (cursor);
           });
         } catch (cause) {
+          const redacted = toRedactedFault(cause);
           const failure: OpencodeRuntimeSnapshotFailure = {
             repoPath: ref.repoPath,
             externalSessionId: ref.externalSessionId,
             workingDirectory: ref.workingDirectory,
-            message: cause instanceof Error ? cause.message : String(cause),
+            message: redacted.message,
           };
-          if (cause instanceof OpenCodeOperationError)
-            failure.runtimeOperationFailure = cause.failure.runtimeOperationFailure;
+          if (redacted.runtimeOperationFailure)
+            failure.runtimeOperationFailure = redacted.runtimeOperationFailure;
           result.failures.push(failure);
         }
       };
@@ -611,7 +644,7 @@ export const createPrepareOpencodeSessionRuntime =
       for (const pending of pendingSends)
         if (agentSessionRefsEqual(pending.ref, ref))
           pending.controller.abort(
-            operationError(
+            requester.operationError(
               ref,
               "send prepared input",
               "runtime_unavailable",
@@ -725,27 +758,27 @@ export const createPrepareOpencodeSessionRuntime =
       }
       if (event.type === "tui.toast.show") {
         if (event.data.variant === "warning" || event.data.variant === "error")
-          emit({ type: "runtime_notice", message: event.data.message });
+          emit({ type: "runtime_notice", message: requester.redact(event.data.message) });
         return;
       }
       if (event.type === "plugin.updated") {
         let plugins: Awaited<ReturnType<typeof client.plugin.list>>;
         try {
-          plugins = await nativeRequest(runtimeIdentity, "read plugin diagnostics", () =>
+          plugins = await requester.request(runtimeIdentity, "read plugin diagnostics", () =>
             client.plugin.list(
               event.location ? { location: { directory: event.location.directory } } : {},
             ),
           );
         } catch (cause) {
           if (!(cause instanceof OpenCodeOperationError)) throw cause;
-          emit({ type: "runtime_notice", message: cause.message });
+          emit({ type: "runtime_notice", message: requester.redact(cause.message) });
           return;
         }
         for (const plugin of plugins.data)
           if (plugin.state.status === "failed")
             emit({
               type: "runtime_notice",
-              message: `OpenCode plugin '${plugin.id}' failed: ${plugin.state.error}`,
+              message: `OpenCode plugin '${plugin.id}' failed: ${requester.redact(plugin.state.error)}`,
             });
         return;
       }
@@ -774,13 +807,13 @@ export const createPrepareOpencodeSessionRuntime =
           const detail = await controller.readSession(ref, "verify the child conversation");
           if (!isCurrent()) return;
           if (detail.parentID !== parent.detail.id)
-            throw operationError(
+            throw requester.operationError(
               ref,
               "attach the child conversation",
               "identity_mismatch",
               "The native child parent changed.",
             );
-          await nativeRequest(ref, "install child session controls", () =>
+          await requester.request(ref, "install child session controls", () =>
             installOpenCodePolicy({
               client,
               detail,
@@ -813,7 +846,7 @@ export const createPrepareOpencodeSessionRuntime =
         (event.type === "session.created" || event.type === "session.moved") &&
         event.data.location.directory !== binding.ref.workingDirectory
       )
-        throw operationError(
+        throw requester.operationError(
           binding.ref,
           "apply a native event",
           "identity_mismatch",
@@ -852,7 +885,7 @@ export const createPrepareOpencodeSessionRuntime =
           projectors.get(externalSessionId)?.recordApprovalAsk(event.data.id, event.data.source.id);
         let projectDirectory: string;
         try {
-          projectDirectory = await nativeRequest(
+          projectDirectory = await requester.request(
             binding.ref,
             "read approval location",
             async () => {
@@ -1017,7 +1050,7 @@ export const createPrepareOpencodeSessionRuntime =
             base.timestamp,
           );
       } catch (cause) {
-        const lost = cause instanceof Error ? cause : new Error(String(cause));
+        const lost = requester.redactError(cause);
         background.lose(externalSessionId, lost);
         emit({
           type: "session_fault",
@@ -1078,7 +1111,7 @@ export const createPrepareOpencodeSessionRuntime =
     })();
     const rejectOnAbort = () =>
       readyReject(
-        operationError(
+        requester.operationError(
           runtimeIdentity,
           "observe native events",
           "runtime_unavailable",
@@ -1098,7 +1131,7 @@ export const createPrepareOpencodeSessionRuntime =
     const connection: OpencodeSessionRuntimeConnection = {
       generateText: controller.generateText.bind(controller),
       generateJson: controller.generateJson.bind(controller),
-      agentAssets: createOpenCodeAgentAssets(controller.client, abort.signal),
+      agentAssets: createOpenCodeAgentAssets(requester, abort.signal),
       startSession: async (ref) => {
         const summary = await controller.startSession(ref);
         admittedRoots.set(summary.externalSessionId, {
@@ -1154,7 +1187,7 @@ export const createPrepareOpencodeSessionRuntime =
               (pending) => pending !== turn,
             )
           )
-            throw operationError(
+            throw requester.operationError(
               messageInput,
               "send a custom slash command",
               "unsupported_operation",
@@ -1288,7 +1321,7 @@ export const createPrepareOpencodeSessionRuntime =
       controlGoal: async (goalInput, goalOptions) => {
         if (!goals.available)
           throw new AgentSessionMessageRefusedError(
-            operationError(
+            requester.operationError(
               goalInput,
               "use goals",
               "unsupported_operation",
@@ -1386,122 +1419,115 @@ export const createPrepareOpencodeSessionRuntime =
       },
       readSessionSources,
       loadContextUsage: (ref) =>
-        nativeRequest(ref, "read context usage", async () => {
+        requester.request(ref, "read context usage", async () => {
           const detail = await controller.readSession(ref, "read context usage");
           return projectContextUsage(
             await readMessages(client, detail.id),
             detail.revert?.messageID,
           );
         }),
-      replyApproval: async (request) => {
-        await controller.readSession(request.ref, "answer approval");
-        await nativeRequest(request.ref, "answer approval", async () => {
+      replyApproval: async (requestInput) => {
+        await controller.readSession(requestInput.ref, "answer approval");
+        await requester.request(requestInput.ref, "answer approval", async () => {
           const reply: OpenCodeRequestDraft<Parameters<OpenCodeClient["permission"]["reply"]>[0]> =
             {
-              sessionID: request.ref.externalSessionId,
-              requestID: request.nativeRequestId,
-              decision: permissionDecision(request.outcome),
+              sessionID: requestInput.ref.externalSessionId,
+              requestID: requestInput.nativeRequestId,
+              decision: permissionDecision(requestInput.outcome),
             };
-          if (request.message) reply.message = request.message;
-          if (request.denialSource === "read_only_role")
+          if (requestInput.message) reply.message = requestInput.message;
+          if (requestInput.denialSource === "read_only_role")
             projectors
-              .get(request.ref.externalSessionId)
-              ?.recordRoleReject(request.nativeRequestId);
-          request.onIssued?.();
+              .get(requestInput.ref.externalSessionId)
+              ?.recordRoleReject(requestInput.nativeRequestId);
+          requestInput.onIssued?.();
           await client.permission.reply(reply);
         });
       },
-      replyQuestion: async (request) => {
-        await controller.readSession(request.ref, "answer the form");
-        await nativeRequest(request.ref, "answer the form", async () => {
+      replyQuestion: async (requestInput) => {
+        await controller.readSession(requestInput.ref, "answer the form");
+        await requester.request(requestInput.ref, "answer the form", async () => {
           const form = await client.session.form.get({
-            sessionID: request.ref.externalSessionId,
-            formID: request.nativeRequestId,
+            sessionID: requestInput.ref.externalSessionId,
+            formID: requestInput.nativeRequestId,
           });
           if (
-            form.sessionID !== request.ref.externalSessionId ||
-            form.id !== request.nativeRequestId
+            form.sessionID !== requestInput.ref.externalSessionId ||
+            form.id !== requestInput.nativeRequestId
           )
-            throw operationError(
-              request.ref,
+            throw requester.operationError(
+              requestInput.ref,
               "answer the form",
               "identity_mismatch",
               "The native form does not match this pending request.",
             );
-          await replyForm(client, form, request.answers);
+          await replyForm(client, form, requestInput.answers);
         });
       },
     };
-    const metadata = (detail: SessionInfo) => ({
-      externalSessionId: detail.id,
-      runtimeKind: "opencode" as const,
-      workingDirectory: detail.location.directory,
-      title: detail.title ?? null,
-      updatedAt: detail.time.updated,
-    });
+    const sessionImport: RuntimeSessionImportPort = {
+      async *scanSessions({ repoPath, signal }) {
+        await requester.request({ repoPath }, "list native conversations", () =>
+          requester.readMigration({ repoPath }, "list native conversations"),
+        );
+        let cursor: string | undefined;
+        const cursors = new Set<string>();
+        do {
+          const page = await requester.request({ repoPath }, "list native conversations", () =>
+            client.session.list(
+              { parentID: null, limit: 100, ...(cursor ? { cursor } : { order: "desc" }) },
+              { signal },
+            ),
+          );
+          yield page.data.filter((detail) => !detail.parentID).map(sessionImportMetadata);
+          cursor = page.cursor.next ?? undefined;
+          if (cursor && cursors.has(cursor)) throw new Error("OpenCode repeated an import cursor.");
+          if (cursor) cursors.add(cursor);
+        } while (cursor && !signal.aborted);
+      },
+      inspectSession: async (ref) => {
+        const detail = await controller.readNativeSession(ref, "inspect the native conversation");
+        if (detail.parentID)
+          throw requester.operationError(
+            ref,
+            "import the conversation",
+            "unsupported_operation",
+            "Import the root conversation instead of a delegated child.",
+          );
+        let selectedModel: Awaited<
+          ReturnType<RuntimeSessionImportPort["inspectSession"]>
+        >["selectedModel"] = null;
+        if (detail.model) {
+          selectedModel = { ...modelSelection(detail.model), runtimeKind: "opencode" };
+          if (detail.agent) selectedModel.profileId = detail.agent;
+        }
+        return {
+          metadata: sessionImportMetadata(detail),
+          selectedModel,
+          attach: async () => {
+            await controller.bind({
+              ...ref,
+              runtimeKind: "opencode",
+              runtimePolicy: { kind: "opencode" },
+            });
+            admittedRoots.set(ref.externalSessionId, ref);
+          },
+        };
+      },
+    };
     return {
       connection,
       queries: {
         loadRuntimeCatalog: (target) =>
-          readCatalog(client, target.workingDirectory, catalogReadiness.awaitPlugins(target)),
-        searchFiles: controller.searchFiles.bind(controller),
-        loadSessionHistory: controller.loadSessionHistory.bind(controller),
-        loadSessionTodos: controller.loadSessionTodos.bind(controller),
-        resolveSessionParent: controller.resolveSessionParent.bind(controller),
-        loadSessionDiff: controller.loadSessionDiff.bind(controller),
-        loadFileStatus: controller.loadFileStatus.bind(controller),
+          readCatalog(requester, target.workingDirectory, catalogReadiness.awaitPlugins(target)),
+        searchFiles: (target) => controller.searchFiles(target),
+        loadSessionHistory: (target) => controller.loadSessionHistory(target),
+        loadSessionTodos: (target) => controller.loadSessionTodos(target),
+        resolveSessionParent: (target) => controller.resolveSessionParent(target),
+        loadSessionDiff: (target) => controller.loadSessionDiff(target),
+        loadFileStatus: (target) => controller.loadFileStatus(target),
       },
-      sessionImport: {
-        async *scanSessions({ repoPath, signal }) {
-          await nativeRequest({ repoPath }, "list native conversations", () =>
-            readMigration(client, { repoPath }, "list native conversations"),
-          );
-          let cursor: string | undefined;
-          const cursors = new Set<string>();
-          do {
-            const page = await nativeRequest({ repoPath }, "list native conversations", () =>
-              client.session.list(
-                { parentID: null, limit: 100, ...(cursor ? { cursor } : { order: "desc" }) },
-                { signal },
-              ),
-            );
-            yield page.data.filter((detail) => !detail.parentID).map(metadata);
-            cursor = page.cursor.next ?? undefined;
-            if (cursor && cursors.has(cursor))
-              throw new Error("OpenCode repeated an import cursor.");
-            if (cursor) cursors.add(cursor);
-          } while (cursor && !signal.aborted);
-        },
-        async inspectSession(ref) {
-          const detail = await controller.readNativeSession(ref, "inspect the native conversation");
-          if (detail.parentID)
-            throw operationError(
-              ref,
-              "import the conversation",
-              "unsupported_operation",
-              "Import the root conversation instead of a delegated child.",
-            );
-          let selectedModel: Awaited<
-            ReturnType<RuntimeSessionImportPort["inspectSession"]>
-          >["selectedModel"] = null;
-          if (detail.model) {
-            selectedModel = { ...modelSelection(detail.model), runtimeKind: "opencode" };
-            if (detail.agent) selectedModel.profileId = detail.agent;
-          }
-          return {
-            metadata: metadata(detail),
-            selectedModel,
-            attach: async () => {
-              await controller.bind({
-                ...ref,
-                runtimeKind: "opencode",
-                runtimePolicy: { kind: "opencode" },
-              });
-              admittedRoots.set(ref.externalSessionId, ref);
-            },
-          };
-        },
-      },
+      sessionImport,
       async startForwarding(target) {
         if (released || listener)
           throw new Error("OpenCode live forwarding is unavailable or already started.");
