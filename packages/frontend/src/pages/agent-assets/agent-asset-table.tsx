@@ -204,8 +204,7 @@ const AgentAssetTableRow = memo(function AgentAssetTableRow({
   return (
     <li
       className={cn(
-        // The browser skips the layout and paint of a row out of view, so a long list stays fast.
-        "group/row border-b border-border transition-colors [contain-intrinsic-size:auto_3.25rem] [content-visibility:auto] last:border-b-0",
+        "group/row border-b border-border transition-colors last:border-b-0",
         expanded ? "bg-muted/40" : "hover:bg-muted/30",
       )}
     >
@@ -278,14 +277,11 @@ const AgentAssetTableRow = memo(function AgentAssetTableRow({
 export const AgentAssetTable = memo(function AgentAssetTable({
   rows,
   runtimes,
-  loadingRuntimes,
   empty,
   actions,
 }: {
   rows: readonly AgentAssetRow[];
   runtimes: readonly RuntimeKind[];
-  /** The runtimes whose list is not read yet. Their cells and headers show that they load. */
-  loadingRuntimes: readonly RuntimeKind[];
   empty: ReactElement;
   actions: AgentAssetTableActions;
 }): ReactElement {
@@ -295,7 +291,7 @@ export const AgentAssetTable = memo(function AgentAssetTable({
   }
   return (
     <TableFrame>
-      <TableHeader runtimes={runtimes} loadingRuntimes={loadingRuntimes} />
+      <TableHeader runtimes={runtimes} />
       <ul aria-label="Agent assets">
         {rows.map((row) => (
           <AgentAssetTableRow

@@ -270,9 +270,9 @@ function AgentAssetsContent(): ReactElement {
               className="mt-0 flex min-h-0 flex-1 flex-col"
             >
               <Activity mode={tab === kind ? "visible" : "hidden"}>
-                {/* The table shows the rows of each runtime as soon as it has them. The skeleton
-                    stays only while no row of the kind is known yet. */}
-                {isLoading && matchesByKind[kind].length === 0 ? (
+                {/* A row joins the copies of every runtime, so the table waits for every list.
+                    A row that a later list adds would push the rows below it down. */}
+                {isLoading ? (
                   <AgentAssetTableSkeleton
                     kind={kind}
                     runtimes={runtimes}
@@ -281,7 +281,6 @@ function AgentAssetsContent(): ReactElement {
                 ) : (
                   <AgentAssetTable
                     runtimes={runtimes}
-                    loadingRuntimes={loadingRuntimes}
                     rows={matchesByKind[kind]}
                     empty={emptyByKind[kind]}
                     actions={actions}

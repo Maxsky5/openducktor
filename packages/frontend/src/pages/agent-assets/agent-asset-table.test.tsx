@@ -55,7 +55,7 @@ const renderTable = (definition: AgentAssetDefinition, actions: AgentAssetTableA
           <AgentAssetTable
             rows={buildAgentAssetRows([snapshot], "skill")}
             runtimes={["claude"]}
-            loadingRuntimes={[]}
+
             empty={<p>Empty</p>}
             actions={actions}
           />
