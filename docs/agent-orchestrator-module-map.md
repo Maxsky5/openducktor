@@ -344,7 +344,7 @@ The app shell owns `AgentChatTranscriptCacheProvider`. Task and workspace sessio
 A change updates a model at once when at most 100 messages at the end changed. An append adds rows. Other changes cut the rows at the first changed message and build the rows from there. That message must keep its ID and its row, and the cut must not pass the system prompt row, which shows out of message order. Other changes need a full build in short slices.
 
 - A chat applies a change that updates at once during its render, so a chat that opens or returns shows current rows on its first frame. A transcript of at most 100 messages without a model also builds during render.
-- A full build runs after the render, in slices. Mobile builds the visible transcript in React Native idle callbacks that yield to pending input. A chat keeps its visible rows while it builds a large revision of the same session. A session without rows shows loading until its rows are ready.
+- A full build runs after the render, in slices. A chat keeps its visible rows while it builds a large revision of the same session. A session without rows shows loading until its rows are ready.
 - A mounted chat builds its own session. It registers the session with the keeper while it shows.
 - The keeper updates the cached transcripts out of view. It waits `TRANSCRIPT_KEEP_DELAY_MS` (500 ms) after a store change so that live changes collect, then updates each changed transcript. A small change updates at once. Full builds run in slices, one at a time.
 - The keeper drops the rows of a removed session or a replaced collection at once. It stops a build when a newer revision arrives, the cache drops its entry, or a chat shows the session.
