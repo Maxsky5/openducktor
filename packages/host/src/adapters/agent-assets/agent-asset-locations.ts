@@ -181,19 +181,20 @@ export const loadAgentAssetLocations = (input: {
       { concurrency: "unbounded" },
     );
     const claudeSettings = claudeSettingsPaths(homes.claudeConfigDir, roots.repoRoot);
+    const stores = buildSameStoresOnce(resolved, repoRoot);
     const withReaderRules = (store: AgentAssetStore) => {
       const codex =
         store.kind === "skill" && store.readers.includes("codex")
           ? withCodexSkillPolicy(store)
           : store;
-      return codex.readers.includes("claude")
-        ? withClaudeOffStateCleared(codex, claudeSettings)
-        : codex;
+      if (!codex.readers.includes("claude")) return codex;
+      const others = stores.filter(
+        (other) => other !== store && other.kind === store.kind && other.readers.includes("claude"),
+      );
+      return withClaudeOffStateCleared(codex, claudeSettings, others);
     };
     return {
-      stores: buildSameStoresOnce(resolved, repoRoot)
-        .filter((store) => store.readers.includes(runtimeKind))
-        .map(withReaderRules),
+      stores: stores.filter((store) => store.readers.includes(runtimeKind)).map(withReaderRules),
       antigravitySkillEntries,
     };
   });

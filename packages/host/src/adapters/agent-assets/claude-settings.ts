@@ -124,9 +124,14 @@ export const writeClaudeToggle = (
   });
 };
 
+/**
+ * Claude turns a skill, subagent, or MCP server off by its name, for every copy with that name.
+ * A deleted copy clears that setting only when no other copy of Claude keeps the name.
+ */
 export const withClaudeOffStateCleared = (
   store: AgentAssetStore,
   paths: ClaudeSettingsPaths,
+  others: ReadonlyArray<AgentAssetStore>,
 ): AgentAssetStore => ({
   ...store,
   remove: (entry) =>
@@ -135,6 +140,10 @@ export const withClaudeOffStateCleared = (
         Effect.gen(function* () {
           const path = claudeToggleFile(paths, store.level);
           if (!path) return;
+          const lists = yield* Effect.forEach(others, (other) => other.list(), {
+            concurrency: "unbounded",
+          });
+          if (lists.flat().some((other) => other.name === entry.name)) return;
           const file = yield* readSettingsFile("user", path);
           if (!decide([file], store.kind, entry.name)?.off) return;
           yield* writeClaudeToggle(path, store.root, { kind: store.kind, name: entry.name }, true);

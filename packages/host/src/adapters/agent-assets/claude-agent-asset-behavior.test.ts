@@ -249,6 +249,31 @@ describe("Claude agent assets", () => {
     });
   });
 
+  test("a deleted skill keeps the off state while a copy at another level has its name", async () => {
+    const { home, repo, assets, roots } = await setup();
+    for (const root of [home, repo]) {
+      await mkdir(join(root, ".claude", "skills", "lint"), { recursive: true });
+      await writeFile(
+        join(root, ".claude", "skills", "lint", "SKILL.md"),
+        "---\nname: lint\n---\n",
+      );
+    }
+    await writeFile(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({ skillOverrides: { lint: "off" } }),
+    );
+    const [store] = (await run(assets.stores(roots))).filter(
+      (item) => item.kind === "skill" && item.level === "user",
+    );
+    const [entry] = await run(store!.list());
+
+    await run(store!.remove(entry!));
+
+    expect(JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"))).toEqual({
+      skillOverrides: { lint: "off" },
+    });
+  });
+
   test("a deleted shared skill leaves no Claude off state when OpenCode lists the copy", async () => {
     const { home, roots } = await setup();
     await mkdir(join(home, ".claude", "skills", "lint"), { recursive: true });
