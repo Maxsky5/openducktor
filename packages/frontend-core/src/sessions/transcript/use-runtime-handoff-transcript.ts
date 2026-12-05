@@ -1,30 +1,51 @@
 import {
-  RUNTIME_DESCRIPTORS_BY_KIND,
+  resolveRuntimeProfileId,
   type AgentSessionScope,
   type HandoffLink,
 } from "@openducktor/contracts";
+import type { PolicyBoundSessionRef } from "@openducktor/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   agentSessionIdentityKey,
   matchesAgentSessionIdentity,
 } from "../../lib/agent-session-identity";
+import { formatRuntimeHandoffLabels } from "../../lib/runtime-profile-labels";
 import {
   runtimeSessionHistoryRefQueryOptions,
   sessionHistoryQueryOptions,
 } from "../../queries/agent-session-history";
+import { skippedQueryOptions } from "../../queries/skipped-query";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
-import { useAgentOperationsContext } from "../session-contexts";
+import {
+  useAgentOperationsContext,
+  useHostRuntimeProfiles,
+  useHostRuntimeStatusContext,
+} from "../session-contexts";
 import { createReadonlyTranscriptSession } from "../readonly-transcript/readonly-transcript-session";
 import { buildSessionErrorNoticeMessage } from "../agent-orchestrator/support/session-notice-messages";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
-import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { AgentChatMessage, RuntimeHandoffDirection } from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
 const NO_LINKS: readonly HandoffLink[] = [];
 const collectHistoryReads = <Data>(
   results: readonly { data: Data | undefined; error: Error | null }[],
 ) => results.map(({ data, error }) => ({ data, error }));
+
+type SegmentLabels = {
+  sourceLabel: string;
+  sourceProfileName: string;
+  sourceRemoved: boolean;
+  destinationLabel: string;
+};
+
+const skippedRemovedSegmentRefQueryOptions = (segmentKey: string) =>
+  skippedQueryOptions<PolicyBoundSessionRef>({
+    queryKey: ["runtime-session-history-ref", "removed-profile", segmentKey] as const,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+  });
 
 /** Adds the earlier native segments to the live projection of the active member. */
 export const useRuntimeHandoffTranscript = ({
@@ -40,19 +61,54 @@ export const useRuntimeHandoffTranscript = ({
 }) => {
   const queryClient = useQueryClient();
   const { readSessionHistory } = useAgentOperationsContext();
+  const { profilesById } = useHostRuntimeStatusContext();
+  const profiles = useHostRuntimeProfiles();
   const last = links?.at(-1);
   const segments =
     session && last && matchesAgentSessionIdentity(session, last.to)
       ? (links ?? NO_LINKS)
       : NO_LINKS;
+  const segmentLabelsKey = useMemo(
+    () =>
+      segments.length === 0
+        ? ""
+        : JSON.stringify(
+            segments.map((link): SegmentLabels => {
+              const { source, destination } = formatRuntimeHandoffLabels({
+                fromKind: link.from.runtimeKind,
+                fromProfileId: link.from.runtimeProfileId,
+                toKind: link.to.runtimeKind,
+                toProfileId: link.to.runtimeProfileId,
+                profiles,
+              });
+              return {
+                sourceLabel: source.label,
+                sourceProfileName: source.profileName,
+                sourceRemoved: source.removed,
+                destinationLabel: destination.label,
+              };
+            }),
+          ),
+    [profiles, segments],
+  );
+  const segmentLabels = useMemo<SegmentLabels[]>(() => {
+    if (!segmentLabelsKey) return [];
+    // SAFETY: segmentLabelsKey is serialized directly above from SegmentLabels[].
+    return JSON.parse(segmentLabelsKey) as SegmentLabels[];
+  }, [segmentLabelsKey]);
   const refs = useQueries({
     queries:
       repoPath && scope
-        ? segments.map(({ from }) =>
-            runtimeSessionHistoryRefQueryOptions({ ...from, repoPath, sessionScope: scope }, () =>
-              queryClient.ensureQueryData(settingsSnapshotQueryOptions()),
-            ),
-          )
+        ? segments.map(({ from }) => {
+            const fromProfileId = resolveRuntimeProfileId(from.runtimeKind, from.runtimeProfileId);
+            if (profilesById?.[fromProfileId]?.removed === true) {
+              return skippedRemovedSegmentRefQueryOptions(agentSessionIdentityKey(from));
+            }
+            return runtimeSessionHistoryRefQueryOptions(
+              { ...from, repoPath, sessionScope: scope },
+              () => queryClient.ensureQueryData(settingsSnapshotQueryOptions()),
+            );
+          })
         : [],
     combine: (results) =>
       segments.map((link, index) => ({
@@ -77,14 +133,27 @@ export const useRuntimeHandoffTranscript = ({
     const available = new Map(
       readyRefs.map((ref, index) => [agentSessionIdentityKey(ref), history[index]]),
     );
-    for (const { link, ref, error: refError } of refs) {
+    for (let index = 0; index < refs.length; index += 1) {
+      const { link, ref, error: refError } = refs[index]!;
       const segmentKey = agentSessionIdentityKey(link.from);
       const read = available.get(segmentKey);
       const error = refError ?? read?.error;
-      const source = RUNTIME_DESCRIPTORS_BY_KIND[link.from.runtimeKind].label;
-      const destination = RUNTIME_DESCRIPTORS_BY_KIND[link.to.runtimeKind].label;
+      const labels = segmentLabels[index];
+      const source = labels?.sourceLabel ?? link.from.runtimeKind;
+      const sourceProfileName = labels?.sourceProfileName ?? source;
+      const sourceRemoved = labels?.sourceRemoved ?? false;
+      const destination = labels?.destinationLabel ?? link.to.runtimeKind;
       const contextNote = link.partialHistory ? "Some earlier context was omitted." : undefined;
-      if (read?.data) {
+      if (sourceRemoved) {
+        items.push(
+          buildSessionErrorNoticeMessage(
+            timestamp,
+            `Earlier ${source} history is unavailable because runtime profile '${sourceProfileName}' was removed.`,
+            `${segmentKey}:profile-removed`,
+          ),
+        );
+        version++;
+      } else if (read?.data) {
         const earlier = createReadonlyTranscriptSession({
           ...link.from,
           history: read.data,
@@ -122,6 +191,16 @@ export const useRuntimeHandoffTranscript = ({
         );
         version++;
       }
+      const direction: RuntimeHandoffDirection = {
+        from: link.from.runtimeKind,
+        to: link.to.runtimeKind,
+      };
+      if (link.from.runtimeProfileId !== undefined) {
+        direction.fromProfileId = link.from.runtimeProfileId;
+      }
+      if (link.to.runtimeProfileId !== undefined) {
+        direction.toProfileId = link.to.runtimeProfileId;
+      }
       items.push({
         id: `runtime-handoff:${segmentKey}`,
         role: "system",
@@ -133,13 +212,13 @@ export const useRuntimeHandoffTranscript = ({
           tone: "info",
           reason: "runtime_handoff",
           title: "Handoff",
-          direction: { from: link.from.runtimeKind, to: link.to.runtimeKind },
+          direction,
           contextNote,
         },
       });
     }
     return { items, version };
-  }, [history, readyRefs, refs, repoPath, timestamp]);
+  }, [history, readyRefs, refs, repoPath, segmentLabels, timestamp]);
   const messages = useMemo(() => {
     if (!earlierSegments || !activeMessages) return null;
     return createSessionMessagesState(

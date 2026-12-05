@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
@@ -50,6 +50,9 @@ export const resolveRepoAgentDefaultModelPickerSelection = ({
       providerId: currentValue.providerId,
       modelId: currentValue.modelId,
     };
+    if (currentValue.runtimeProfileId) {
+      currentSelection.runtimeProfileId = currentValue.runtimeProfileId;
+    }
     if (currentValue.variant) {
       currentSelection.variant = currentValue.variant;
     }
@@ -79,6 +82,10 @@ export const resolveRepoAgentDefaultModelPickerSelection = ({
     variant: resolvedPair.selection.variant ?? "",
     profileId: resolvedPair.selection.profileId ?? "",
   };
+  const nextProfileId = resolvedPair.selection.runtimeProfileId ?? value.runtimeProfileId;
+  if (nextProfileId && nextProfileId !== value.runtimeKind) {
+    nextDraft.runtimeProfileId = nextProfileId;
+  }
   if (
     includeSpeed &&
     resolvedPair.selection.speed &&
@@ -126,7 +133,10 @@ export const applyPickedModelDraft = <TConfig>({
   currentConfig: TConfig;
   readCurrent: (config: TConfig) => RepoAgentDefaultDraft | null | undefined;
   resolveRuntimeKind: (config: TConfig) => RuntimeKind | null;
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
   targetCatalog: AgentModelCatalog;
   value: ModelPickerValue;
   applyNext: (config: TConfig, next: ModelDefaultDraft) => TConfig;
@@ -139,7 +149,9 @@ export const applyPickedModelDraft = <TConfig>({
     return resolveRepoAgentDefaultModelPickerSelection({
       currentValue: currentValue ? ensureDraftAgentDefault(currentValue) : null,
       currentRuntimeKind,
-      currentCatalog: currentRuntimeKind ? getCatalogForRuntime(currentRuntimeKind) : null,
+      currentCatalog: currentRuntimeKind
+        ? getCatalogForRuntime(currentRuntimeKind, currentValue?.runtimeProfileId)
+        : null,
       targetCatalog,
       value,
       includeSpeed: true,

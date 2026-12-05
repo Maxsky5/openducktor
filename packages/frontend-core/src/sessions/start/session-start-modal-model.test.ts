@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import type { ModelPickerRuntime } from "../model-selection/model-picker-model";
 import {
   buildSessionStartConfirmDraft,
   resolveSessionStartAvailability,
+  resolveSessionStartPickerPolicy,
   type SessionStartModalModel,
 } from "./session-start-modal-model";
 
@@ -282,5 +285,128 @@ describe("buildSessionStartConfirmDraft", () => {
       sourceSessionOptionValue: "source-1",
       speed: "standard",
     });
+  });
+});
+
+describe("resolveSessionStartPickerPolicy", () => {
+  const claudeRuntime = (
+    status: "ready" | "loading" | "failed",
+    runtimeProfileId?: string,
+  ): ModelPickerRuntime => {
+    const entry: ModelPickerRuntime = {
+      descriptor: CLAUDE_RUNTIME_DESCRIPTOR,
+      isEnabledForFavorites: true,
+      resource:
+        status === "ready"
+          ? { status: "ready", catalog: { models: [], defaultModelsByProvider: {} } }
+          : status === "loading"
+            ? { status: "loading", catalog: null, retry: async () => {} }
+            : {
+                status: "failed",
+                catalog: null,
+                error: "Catalog failed",
+                retry: async () => {},
+              },
+    };
+    if (runtimeProfileId) {
+      entry.runtimeProfileId = runtimeProfileId;
+    }
+    return entry;
+  };
+
+  test("returns read_only while starting and editable for fresh or fork mode", () => {
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: true,
+        isReuseMode: false,
+        readOnlyReason: "Starting session.",
+        selectedModelSelection: null,
+        modelPickerRuntimes: [],
+        speedControl: null,
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({ kind: "read_only", reason: "Starting session." });
+
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: false,
+        isReuseMode: false,
+        readOnlyReason: "Read only.",
+        selectedModelSelection: null,
+        modelPickerRuntimes: [],
+        speedControl: null,
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({ kind: "editable" });
+  });
+
+  test("returns speed_only in reuse mode when runtime supports speed and speed is editable or loading", () => {
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: false,
+        isReuseMode: true,
+        readOnlyReason: "Reuse keeps the existing model.",
+        selectedModelSelection: { runtimeKind: "claude", runtimeProfileId: "claude-work" },
+        modelPickerRuntimes: [claudeRuntime("ready", "claude-work")],
+        speedControl: { levels: [{ id: "fast", label: "Fast" }] },
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({
+      kind: "speed_only",
+      runtimeKind: "claude",
+      runtimeProfileId: "claude-work",
+      reason: "Reuse keeps the existing model.",
+    });
+
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: false,
+        isReuseMode: true,
+        readOnlyReason: "Reuse keeps the existing model.",
+        selectedModelSelection: { runtimeKind: "claude" },
+        modelPickerRuntimes: [claudeRuntime("loading")],
+        speedControl: null,
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({
+      kind: "speed_only",
+      runtimeKind: "claude",
+      reason: "Reuse keeps the existing model.",
+    });
+  });
+
+  test("returns read_only in reuse mode when runtime has no speed support or no editable speed levels", () => {
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: false,
+        isReuseMode: true,
+        readOnlyReason: "Reuse keeps the existing model.",
+        selectedModelSelection: { runtimeKind: "opencode" },
+        modelPickerRuntimes: [
+          {
+            descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+            isEnabledForFavorites: true,
+            resource: {
+              status: "ready",
+              catalog: { models: [], defaultModelsByProvider: {} },
+            },
+          },
+        ],
+        speedControl: { levels: [{ id: "fast", label: "Fast" }] },
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({ kind: "read_only", reason: "Reuse keeps the existing model." });
+
+    expect(
+      resolveSessionStartPickerPolicy({
+        isStarting: false,
+        isReuseMode: true,
+        readOnlyReason: "Reuse keeps the existing model.",
+        selectedModelSelection: { runtimeKind: "claude" },
+        modelPickerRuntimes: [claudeRuntime("ready")],
+        speedControl: { levels: [] },
+        effectiveSpeed: "standard",
+      }),
+    ).toEqual({ kind: "read_only", reason: "Reuse keeps the existing model." });
   });
 });

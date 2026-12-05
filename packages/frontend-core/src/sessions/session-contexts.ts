@@ -1,4 +1,6 @@
-import { type Context, createContext, use } from "react";
+import type { RuntimeProfileEntry } from "@openducktor/contracts";
+import { type Context, createContext, use, useMemo } from "react";
+import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
 import type {
   AgentOperationsContextValue,
   AgentSessionHistoryLoadContextValue,
@@ -25,8 +27,20 @@ const useSessionContext = <T>(context: Context<T | null>, name: string): T => {
   return value;
 };
 
+const EMPTY_HOST_RUNTIME_PROFILES: readonly RuntimeProfileEntry[] = [];
+
 export const useHostRuntimeStatusContext = (): HostRuntimeStatusContextValue =>
   useSessionContext(HostRuntimeStatusContext, "useHostRuntimeStatusContext");
+
+/** Returns the host runtime profiles from context, or an empty list when outside the provider. */
+export const useHostRuntimeProfiles = (): readonly RuntimeProfileEntry[] => {
+  const status = use(HostRuntimeStatusContext);
+  return useMemo(() => {
+    if (!status) return EMPTY_HOST_RUNTIME_PROFILES;
+    if (status.profilesById) return Object.values(status.profilesById);
+    return runtimeProfilesOfSnapshot(status.snapshot);
+  }, [status]);
+};
 
 export const useAgentSessionsContext = (): AgentSessionsStore =>
   useSessionContext(AgentSessionsContext, "useAgentSessions");

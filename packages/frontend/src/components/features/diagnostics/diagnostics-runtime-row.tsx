@@ -16,6 +16,7 @@ function RuntimeAction({ entry }: { entry: DiagnosticsRuntimeEntryModel }): Reac
       return (
         <RuntimeRestartControl
           runtimeKind={entry.kind}
+          runtimeProfileId={entry.runtimeProfileId}
           runtimeLabel={entry.label}
           actionLabel={action.label}
           isLifecycleBusy={entry.isLifecycleBusy}
@@ -39,8 +40,12 @@ export function DiagnosticsRuntimeRow({
   entry: DiagnosticsRuntimeEntryModel;
 }): ReactElement {
   const isDisabled = entry.status.health === "neutral";
+  const testId =
+    entry.runtimeProfileId === entry.kind
+      ? `diagnostics-runtime-${entry.kind}`
+      : `diagnostics-runtime-${entry.runtimeProfileId}`;
   return (
-    <li className="space-y-2.5 px-4 py-3" data-testid={`diagnostics-runtime-${entry.kind}`}>
+    <li className="space-y-2.5 px-4 py-3" data-testid={testId}>
       <div className="flex items-center gap-3">
         <DiagnosticsIconTile muted={isDisabled}>
           <AgentRuntimeIcon runtimeKind={entry.kind} className="size-4.5" />

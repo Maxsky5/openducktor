@@ -1,13 +1,15 @@
-import type {
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveRef,
-  StartupOperationSnapshot,
-  StartupPreparedHandoff,
-  RuntimeKind,
+import {
+  defaultRuntimeProfileId,
+  type AgentSessionLiveEnvelope,
+  type AgentSessionLiveRef,
+  type StartupOperationSnapshot,
+  type StartupPreparedHandoff,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceSessionLiveSource } from "../../workspace-activity/workspace-session-live-source";
+import { runtimeProfilesOfSnapshot } from "../../lib/runtime-profile-labels";
 import { hostRuntimeStatusQueryKeys } from "../../queries/host-runtime-status";
 import type { HostStatusSnapshot } from "../../types/diagnostics";
 
@@ -25,13 +27,33 @@ type Receipt = { handoff: StartupPreparedHandoff; epoch: number };
 type Owner = {
   source: WorkspaceSessionLiveSource | null;
   repositories: Map<string, RepositoryEvidence>;
-  attempts: Map<string, { repoPath: string; epoch: number; runtimes: Map<RuntimeKind, number> }>;
-  runtimeEpochs: Map<RuntimeKind, number>;
-  runtimeStates: Map<RuntimeKind, { state: string; runtimeId: string | null }>;
+  attempts: Map<
+    string,
+    { repoPath: string; epoch: number; runtimes: Map<RuntimeProfileId, number> }
+  >;
+  runtimeEpochs: Map<RuntimeProfileId, number>;
+  runtimeStates: Map<RuntimeProfileId, { state: string; runtimeId: string | null }>;
+  /** Maps a live runtimeId to the profile that owns it so handoffs resolve their profile epoch. */
+  profileByRuntimeId: Map<string, RuntimeProfileId>;
   receipts: Map<string, Receipt>;
   listeners: Set<() => void>;
   stopRuntime: () => void;
   released: boolean;
+};
+
+const handoffProfileId = (
+  owner: Owner,
+  status: HostStatusSnapshot | undefined,
+  handoff: StartupPreparedHandoff,
+): RuntimeProfileId => {
+  const fromStatus = runtimeProfilesOfSnapshot(status).find(
+    (entry) => entry.status?.runtimeId === handoff.runtimeId,
+  )?.id;
+  if (fromStatus) return fromStatus;
+  return (
+    owner.profileByRuntimeId.get(handoff.runtimeId) ??
+    defaultRuntimeProfileId(handoff.ref.runtimeKind)
+  );
 };
 const owners = new WeakMap<QueryClient, Owner>();
 
@@ -78,7 +100,7 @@ export async function observeStartupPreparation(
     evidence = entry;
   }
   const existing = owner.attempts.get(startupAttemptId);
-  const attempt = existing ?? { repoPath, epoch: 0, runtimes: new Map<RuntimeKind, number>() };
+  const attempt = existing ?? { repoPath, epoch: 0, runtimes: new Map<RuntimeProfileId, number>() };
   if (!existing) owner.attempts.set(startupAttemptId, attempt);
   try {
     await evidence.ready;
@@ -115,13 +137,16 @@ export async function adoptStartupPreparedHandoff(
   const key = agentSessionRefKey(handoff.ref);
   await new Promise<void>((resolve, reject) => {
     const check = () => {
+      const status = queryClient.getQueryData<HostStatusSnapshot>(
+        hostRuntimeStatusQueryKeys.snapshot,
+      );
+      const profileId = handoffProfileId(owner, status, handoff);
       if (
         owner.released ||
         evidence.closed ||
         owner.attempts.get(snapshot.context.startupAttemptId) !== attempt ||
         attempt.epoch !== evidence.epoch ||
-        (attempt.runtimes.get(handoff.ref.runtimeKind) ?? 0) !==
-          (owner.runtimeEpochs.get(handoff.ref.runtimeKind) ?? 0) ||
+        (attempt.runtimes.get(profileId) ?? 0) !== (owner.runtimeEpochs.get(profileId) ?? 0) ||
         (evidence.removed.get(key) ?? -1) >= handoff.liveStateSequence ||
         (evidence.baseline >= handoff.liveStateSequence && !evidence.targets.has(key))
       ) {
@@ -133,12 +158,13 @@ export async function adoptStartupPreparedHandoff(
         );
       } else if (isCovered(evidence, handoff)) {
         owner.listeners.delete(check);
-        const status = queryClient.getQueryData<HostStatusSnapshot>(
-          hostRuntimeStatusQueryKeys.snapshot,
+        const profileEntry = runtimeProfilesOfSnapshot(status).find(
+          (item) => item.id === profileId,
         );
-        const runtime = status?.runtimes.find((item) => item.kind === handoff.ref.runtimeKind);
+        const runtime = profileEntry?.status ?? null;
         if (
           (status && status.hostInstanceId !== snapshot.hostInstanceId) ||
+          (profileEntry?.removed ?? false) ||
           (runtime && (runtime.state !== "ready" || runtime.runtimeId !== handoff.runtimeId))
         ) {
           reject(
@@ -182,12 +208,13 @@ export function isStartupPreparedHandoffCurrent(
   const evidence = owner?.repositories.get(handoff.ref.repoPath);
   const receipt = owner?.receipts.get(agentSessionRefKey(handoff.ref));
   if (!owner || !attempt || !evidence || !receipt) return false;
+  const status = queryClient.getQueryData<HostStatusSnapshot>(hostRuntimeStatusQueryKeys.snapshot);
+  const profileId = handoffProfileId(owner, status, handoff);
   return (
     attempt.repoPath === handoff.ref.repoPath &&
     attempt.epoch === evidence.epoch &&
     receipt.epoch === evidence.epoch &&
-    (attempt.runtimes.get(handoff.ref.runtimeKind) ?? 0) ===
-      (owner.runtimeEpochs.get(handoff.ref.runtimeKind) ?? 0) &&
+    (attempt.runtimes.get(profileId) ?? 0) === (owner.runtimeEpochs.get(profileId) ?? 0) &&
     receipt.handoff.runtimeId === handoff.runtimeId &&
     isCovered(evidence, handoff)
   );
@@ -257,6 +284,7 @@ function ownerFor(queryClient: QueryClient): Owner {
     attempts: new Map(),
     runtimeEpochs: new Map(),
     runtimeStates: new Map(),
+    profileByRuntimeId: new Map(),
     receipts: new Map(),
     listeners: new Set(),
     stopRuntime: () => {},
@@ -267,25 +295,35 @@ function ownerFor(queryClient: QueryClient): Owner {
       hostRuntimeStatusQueryKeys.snapshot,
     );
     if (!status) return;
-    const runtimes = new Map(status.runtimes.map((runtime) => [runtime.kind, runtime]));
+    const profiles = runtimeProfilesOfSnapshot(status);
+    const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
     let changed = false;
-    for (const runtime of status.runtimes) {
-      const previous = entry.runtimeStates.get(runtime.kind);
+    for (const profile of profiles) {
+      const runtime = profile.status;
+      if (runtime?.runtimeId) {
+        entry.profileByRuntimeId.set(runtime.runtimeId, profile.id);
+      }
+      const nextState = runtime
+        ? { state: runtime.state, runtimeId: runtime.runtimeId }
+        : { state: "removed", runtimeId: null };
+      const previous = entry.runtimeStates.get(profile.id);
       if (
         previous &&
-        (previous.runtimeId !== runtime.runtimeId ||
-          (previous.state === "ready" && runtime.state !== "ready"))
+        (previous.runtimeId !== nextState.runtimeId ||
+          (previous.state === "ready" && nextState.state !== "ready"))
       ) {
-        entry.runtimeEpochs.set(runtime.kind, (entry.runtimeEpochs.get(runtime.kind) ?? 0) + 1);
+        entry.runtimeEpochs.set(profile.id, (entry.runtimeEpochs.get(profile.id) ?? 0) + 1);
         changed = true;
       }
-      entry.runtimeStates.set(runtime.kind, runtime);
+      entry.runtimeStates.set(profile.id, nextState);
     }
     for (const [key, receipt] of entry.receipts) {
-      const runtime = runtimes.get(receipt.handoff.ref.runtimeKind);
+      const profileId = handoffProfileId(entry, status, receipt.handoff);
+      const profile = profilesById.get(profileId);
+      const runtime = profile?.status;
       if (
-        runtime &&
-        (runtime.state !== "ready" || runtime.runtimeId !== receipt.handoff.runtimeId)
+        profile?.removed ||
+        (runtime && (runtime.state !== "ready" || runtime.runtimeId !== receipt.handoff.runtimeId))
       ) {
         entry.receipts.delete(key);
         changed = true;

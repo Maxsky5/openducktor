@@ -9,6 +9,8 @@ import {
   AGENT_SESSION_BACKGROUND_TEXT_CLASS,
 } from "@/lib/agent-session-background-styles";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { SESSION_DOT_CLASSES } from "./session-navigation-styles";
 import {
   type SessionEntryDotTone,
@@ -57,14 +59,39 @@ export function SessionEntryRuntimeIcon({
 }: {
   entry: SessionNavigationEntry;
 }): ReactElement | null {
+  const profiles = useHostRuntimeProfiles();
   if (entry.runtimeKind === null) return null;
+  const badge = resolveSessionProfileBadge({
+    runtimeKind: entry.runtimeKind,
+    runtimeProfileId: entry.runtimeProfileId,
+    profiles,
+    descriptorLabel: sessionEntryRuntimeLabel(entry) ?? undefined,
+  });
   return (
-    <span
-      role="img"
-      aria-label={`${sessionEntryRuntimeLabel(entry)} runtime`}
-      className="flex shrink-0 items-center justify-center"
-    >
-      <AgentRuntimeIcon runtimeKind={entry.runtimeKind} className="size-3.5" />
+    <span className="flex min-w-0 shrink-0 items-center gap-1">
+      {badge.kind === "removed" ? (
+        <span
+          className="inline-flex shrink-0 items-center rounded border border-warning-border bg-warning-surface px-1 py-0.5 text-[10px] font-medium leading-none text-warning-muted"
+          title={badge.title}
+        >
+          {badge.text}
+        </span>
+      ) : badge.kind === "profile" ? (
+        <span
+          className="max-w-20 truncate text-[10px] font-medium leading-none text-sidebar-muted-foreground"
+          title={badge.title}
+        >
+          {badge.text}
+        </span>
+      ) : null}
+      <span
+        role="img"
+        aria-label={badge.ariaLabel}
+        title={badge.kind !== "none" ? badge.runtimeLabel : undefined}
+        className="flex shrink-0 items-center justify-center"
+      >
+        <AgentRuntimeIcon runtimeKind={entry.runtimeKind} className="size-3.5" />
+      </span>
     </span>
   );
 }

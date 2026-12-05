@@ -22,11 +22,12 @@ import {
   type PeriodPart,
   PERIOD_TEXT,
   periodName,
-  periodTotal,
+  periodSeriesTotal,
   shareOf,
   USAGE_RUNTIME_COLORS,
   USAGE_RUNTIME_LABELS,
   type UsageMetric,
+  type UsageSeriesItem,
 } from "./usage-format";
 import { RuntimeDot } from "./usage-parts";
 
@@ -66,20 +67,20 @@ type StackRow = { index: number; date: Date; low: number; high: number };
 /** The total of one period. `partial` marks a total that can be higher: see `periodTotal`. */
 type TotalRow = { index: number; date: Date; value: number; partial: boolean };
 
-/** The bands of the runtimes, stacked in runtime order, and the total of each period. */
+/** The bands of the series, stacked in order, and the total of each period. */
 const stackOf = (
   periods: readonly UsagePeriod[],
-  runtimes: readonly RuntimeKind[],
+  series: readonly UsageSeriesItem[],
   metric: UsageMetric,
 ) => {
-  const bands = new Map<RuntimeKind, StackRow[]>(runtimes.map((runtime) => [runtime, []]));
+  const bands = new Map<string, StackRow[]>(series.map((item) => [item.id, []]));
   const totals: TotalRow[] = periods.map((period, index) => {
     const date = dateOf(period.start);
-    const total = periodTotal(period, runtimes, metric);
+    const total = periodSeriesTotal(period, series, metric);
     let low = 0;
     for (const part of total.parts) {
       const high = low + (part.value ?? 0);
-      bands.get(part.runtime)?.push({ index, date, low, high });
+      bands.get(part.id)?.push({ index, date, low, high });
       low = high;
     }
     return { index, date, value: total.value, partial: total.partial };
@@ -87,7 +88,7 @@ const stackOf = (
   return { bands, totals };
 };
 
-/** The share of a runtime in the total of its period. A runtime without usage has a zero share. */
+/** The share of a series in the total of its period. A series without usage has a zero share. */
 const partShare = (part: PeriodPart, total: number, metric: UsageMetric): number | null => {
   if (part.figure) return shareOf(part.figure, total, metric);
   return total > 0 ? 0 : null;
@@ -96,18 +97,18 @@ const partShare = (part: PeriodPart, total: number, metric: UsageMetric): number
 /** The values of one period for the tooltip, with their total and what they leave out. */
 function TrendTooltip({
   period,
-  runtimes,
+  series,
   granularity,
   metric,
   inProgress,
 }: {
   period: UsagePeriod;
-  runtimes: readonly RuntimeKind[];
+  series: readonly UsageSeriesItem[];
   granularity: UsageGranularity;
   metric: UsageMetric;
   inProgress: boolean;
 }): ReactElement {
-  const total = periodTotal(period, runtimes, metric);
+  const total = periodSeriesTotal(period, series, metric);
   return (
     // A custom tooltip body owns its surface.
     <div className="flex min-w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover/95 px-3 py-2.5 backdrop-blur-sm text-xs text-popover-foreground shadow-lg">
@@ -115,7 +116,7 @@ function TrendTooltip({
         {periodName(period, granularity)}
         {inProgress ? <span className="font-normal text-muted-foreground"> · so far</span> : null}
       </div>
-      {runtimes.length > 1 ? (
+      {series.length > 1 ? (
         <div className="flex items-center justify-between gap-2 border-b border-border pb-1.5">
           <span className="flex items-center gap-2 font-medium">
             <span className="h-0.5 w-2.5 rounded-full bg-foreground" aria-hidden="true" />
@@ -127,14 +128,12 @@ function TrendTooltip({
         </div>
       ) : null}
       {total.parts.map((part) => {
-        const { runtime, value } = part;
-        const share = runtimes.length > 1 ? partShare(part, total.value, metric) : null;
+        const { id, runtime, label, color, value } = part;
+        const share = series.length > 1 ? partShare(part, total.value, metric) : null;
         return (
-          <div key={runtime} className="flex items-center gap-2">
-            <RuntimeDot runtime={runtime} />
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {USAGE_RUNTIME_LABELS[runtime]}
-            </span>
+          <div key={id} className="flex items-center gap-2">
+            <RuntimeDot runtime={runtime} color={color} />
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
             {share === null ? null : (
               <span className="text-muted-foreground tabular-nums">{formatShare(share)}</span>
             )}
@@ -156,35 +155,49 @@ function TrendTooltip({
 }
 
 /**
- * Usage over time: the runtimes as stacked bands on one zero-based axis, and the total of all of
- * them as a line on top. A period that is still in progress, such as today, ends the total with a
- * dashed segment and an open point.
+ * Usage over time: the runtimes or sources as stacked bands on one zero-based axis, and the total
+ * of all of them as a line on top. A period that is still in progress, such as today, ends the
+ * total with a dashed segment and an open point.
  */
 export function UsageTrendChart({
   periods,
   granularity,
   runtimes,
+  series,
   metric,
   inProgress,
 }: {
   periods: readonly UsagePeriod[];
   granularity: UsageGranularity;
   runtimes: readonly RuntimeKind[];
+  series?: readonly UsageSeriesItem[];
   metric: UsageMetric;
   inProgress: boolean;
 }): ReactElement {
   const { ref, width } = useWidth();
   const narrow = width > 0 && width < 480;
   const labelCount = labelCountFor(width);
+  const effectiveSeries = useMemo<readonly UsageSeriesItem[]>(
+    () =>
+      series ??
+      runtimes.map((runtime) => ({
+        id: runtime,
+        runtime,
+        label: USAGE_RUNTIME_LABELS[runtime],
+        color: USAGE_RUNTIME_COLORS[runtime],
+        isSource: false,
+      })),
+    [runtimes, series],
+  );
   const definition = useMemo(() => {
     const last = periods.length - 1;
     const ticks = labelDates(periods, labelCount, granularity);
     const firstTick = ticks[0]?.getTime();
     const lastTick = ticks.at(-1)?.getTime();
-    const { bands, totals } = stackOf(periods, runtimes, metric);
-    const single = runtimes.length === 1 ? runtimes[0] : undefined;
-    // With one runtime, its band is the total: the line takes its color.
-    const totalColor = single ? USAGE_RUNTIME_COLORS[single] : "var(--foreground)";
+    const { bands, totals } = stackOf(periods, effectiveSeries, metric);
+    const single = effectiveSeries.length === 1 ? effectiveSeries[0] : undefined;
+    // With one series, its band is the total: the line takes its color.
+    const totalColor = single ? single.color : "var(--foreground)";
     const settled = inProgress ? totals.slice(0, -1) : totals;
     const current = inProgress ? totals.slice(-2) : [];
     const today = inProgress ? totals.slice(-1).filter((row) => row.value > 0) : [];
@@ -192,13 +205,13 @@ export function UsageTrendChart({
     return defineChart({
       margin: narrow ? NARROW_MARGIN : MARGIN,
       marks: [
-        ...runtimes.map((runtime) =>
+        ...effectiveSeries.map((item) =>
           decorative(
-            areaY(bands.get(runtime) ?? [], {
+            areaY(bands.get(item.id) ?? [], {
               x: "date",
               y1: "low",
               y2: "high",
-              fill: USAGE_RUNTIME_COLORS[runtime],
+              fill: item.color,
               // The `--chart-area-fill` strength of the theme sets the opacity of the fill.
               curve,
             }),
@@ -207,12 +220,12 @@ export function UsageTrendChart({
         // The top of each band, so neighbors stay apart where their colors meet.
         ...(single
           ? []
-          : runtimes.map((runtime) =>
+          : effectiveSeries.map((item) =>
               decorative(
-                lineY(bands.get(runtime) ?? [], {
+                lineY(bands.get(item.id) ?? [], {
                   x: "date",
                   y: "high",
-                  stroke: USAGE_RUNTIME_COLORS[runtime],
+                  stroke: item.color,
                   strokeWidth: 1.5,
                   curve,
                 }),
@@ -329,7 +342,7 @@ export function UsageTrendChart({
         offset: 16,
       },
     });
-  }, [periods, runtimes, metric, granularity, inProgress, narrow, labelCount]);
+  }, [periods, effectiveSeries, metric, granularity, inProgress, narrow, labelCount]);
 
   const renderTooltipBody = ({ points }: ChartTooltipBodyRenderContext<TotalRow>) => {
     const index = points[0]?.datum.index;
@@ -338,7 +351,7 @@ export function UsageTrendChart({
     return (
       <TrendTooltip
         period={period}
-        runtimes={runtimes}
+        series={effectiveSeries}
         granularity={granularity}
         metric={metric}
         inProgress={inProgress && index === periods.length - 1}

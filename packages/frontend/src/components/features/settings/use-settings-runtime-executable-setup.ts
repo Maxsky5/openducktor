@@ -1,4 +1,8 @@
-import { type AgentRuntimes, knownRuntimeKindValues } from "@openducktor/contracts";
+import {
+  type AgentRuntimes,
+  knownRuntimeKindValues,
+  type RuntimeProfileSettings,
+} from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -43,12 +47,14 @@ export type SettingsRuntimeExecutableSetup = {
 export const useSettingsRuntimeExecutableSetup = ({
   open,
   runtimes,
+  profiles,
 }: {
   open: boolean;
   runtimes: AgentRuntimes | null;
+  profiles?: readonly RuntimeProfileSettings[] | undefined;
 }): SettingsRuntimeExecutableSetup => {
   const queryClient = useQueryClient();
-  const validation = useRuntimeExecutableValidation(runtimes, open);
+  const validation = useRuntimeExecutableValidation(runtimes, open, profiles);
   const discoveryInFlight = useRef(false);
   const visit = useRef(0);
   const [isCheckingDiscovery, setIsCheckingDiscovery] = useState(false);

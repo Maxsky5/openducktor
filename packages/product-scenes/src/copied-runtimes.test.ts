@@ -110,7 +110,7 @@ describe("the copied model picker", () => {
       `${PICKER}/model-picker.tsx`,
       `${PICKER}/model-picker-options-pane.tsx`,
     ]);
-    for (const words of ['"Search models..."', "Effort </span>", "Profile </span>"])
+    for (const words of ['"Search models..."', "Effort </span>", "Agent </span>"])
       expect(picker).toContain(words);
     expect(picker).toContain('{ from: "#006aff", to: "#0059d4"');
     const defaults = await readProductWords([`${DEFAULTS}/repository-model-defaults-fields.tsx`]);

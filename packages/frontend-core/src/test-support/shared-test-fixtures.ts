@@ -43,6 +43,7 @@ import type {
 } from "../types/agent-orchestrator";
 import type { HostRuntimeStatusMap, ObservedCheck } from "../types/diagnostics";
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
+import { toProfileById, toStatusByProfileId } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
 
@@ -509,12 +510,13 @@ export const createHostRuntimeStatusContextValue = (
     codex: createHostRuntimeStatusFixture({ kind: "codex" }),
     claude: createHostRuntimeStatusFixture({ kind: "claude" }),
   };
+  const snapshot = overrides.snapshot ?? {
+    hostInstanceId: "host-1",
+    runtimes: Object.values(statusByKind).filter((status) => status !== undefined),
+    mcpBridge: createHostMcpBridgeStatusFixture(),
+  };
   return {
-    snapshot: {
-      hostInstanceId: "host-1",
-      runtimes: Object.values(statusByKind).filter((status) => status !== undefined),
-      mcpBridge: createHostMcpBridgeStatusFixture(),
-    },
+    snapshot,
     isCurrent: true,
     isLoading: false,
     readError: null,
@@ -525,6 +527,8 @@ export const createHostRuntimeStatusContextValue = (
       subscribeEvents: () => () => {},
       getStreamHealth: () => ({ error: null, epoch: 0 }),
     },
+    statusByProfileId: toStatusByProfileId(snapshot),
+    profilesById: toProfileById(snapshot),
     ...overrides,
     statusByKind,
   };

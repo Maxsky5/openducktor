@@ -1,4 +1,4 @@
-import type { GitTargetBranch, RuntimeKind } from "@openducktor/contracts";
+import type { GitTargetBranch, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentSessionStartMode } from "@openducktor/core";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { SessionStartExistingSessionOption } from "./session-start-types";
@@ -29,6 +29,7 @@ export type SessionStartModalIntent = {
   postStartAction: SessionStartPostAction;
   message?: string;
   requestedRuntimeKind?: RuntimeKind | null;
+  requestedRuntimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
   title: string;
   description?: string;

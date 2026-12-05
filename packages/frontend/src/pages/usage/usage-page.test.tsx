@@ -1,18 +1,26 @@
-import { describe, expect, jest, test } from "bun:test";
-import type { UsageReport } from "@openducktor/contracts";
+import { describe, expect, jest, mock, test } from "bun:test";
+import {
+  defaultRuntimeProfileFromSetting,
+  type UsageReport,
+  type UsageReportReadInput,
+} from "@openducktor/contracts";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { SKELETON_MIN_MS } from "./use-skeleton-hold";
+import { reconcileUsageSelection } from "./use-usage-report";
 import {
   advanceClock,
+  configuredRuntimes,
   emptyFigure,
   figure,
   flushQueryResult,
   type ProgressChannel,
   renderAfterInitialRead,
   renderPage,
+  renderPageWithAppRuntime,
   report,
 } from "./usage-page.test-support";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 
 const NO_COUNTS = "These requests have no token counts.";
 const UNCONFIRMED = "Some history could not be read, so a zero is not confirmed.";
@@ -437,5 +445,117 @@ describe("UsagePage", () => {
     expect(rows[1]).toContain("Nov 21");
     expect(rows[2]).toContain("Nov 20");
     expect(rows[1]).toContain("$12.50");
+  });
+
+  test("renders named source progress rows during a cold first read before any report resolves", async () => {
+    const progress: ProgressChannel = { listener: null };
+    const availableSources = [
+      { id: "codex-default", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
+      { id: "codex-work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
+    ];
+    jest.useFakeTimers();
+    try {
+      renderPage(() => new Promise<UsageReport>(() => {}), progress);
+      await act(() =>
+        progress.listener?.({
+          phase: "preparing",
+          summarized: 0,
+          first: true,
+          startedAt: "2026-11-21T09:59:59.000Z",
+          runtimes: [],
+          availableSources,
+        }),
+      );
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("Codex")).toBeTruthy();
+      expect(screen.getByText("Codex · Work")).toBeTruthy();
+      expect(screen.getAllByText("Finding sessions…")).toHaveLength(2);
+
+      await act(() =>
+        progress.listener?.({
+          phase: "reading",
+          summarized: 0,
+          first: true,
+          startedAt: "2026-11-21T10:00:00.000Z",
+          runtimes: [
+            { runtime: "codex", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
+          ],
+          sources: [
+            { source: "codex-work", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
+          ],
+          availableSources,
+        }),
+      );
+      expect(screen.getByText("Codex")).toBeTruthy();
+      expect(screen.getByText("Codex · Work")).toBeTruthy();
+      expect(screen.getByText("2 of 4 sessions")).toBeTruthy();
+      expect(screen.getByText("No history")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("reconciles usage source selection across inventory changes", () => {
+    const sources = [
+      { id: "codex-default", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
+      { id: "codex-work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
+    ];
+    const selected = { id: "codex-work", runtimeKind: "codex" as const };
+    expect(reconcileUsageSelection("codex", selected, ["codex"], sources, [])).toEqual({
+      runtime: "codex",
+      sourceId: "codex-work",
+    });
+    expect(reconcileUsageSelection("codex", selected, ["codex"], [sources[0]!], [])).toEqual({
+      runtime: null,
+      sourceId: null,
+    });
+    expect(reconcileUsageSelection("codex", selected, ["claude"], sources, [])).toEqual({
+      runtime: null,
+      sourceId: null,
+    });
+  });
+
+  test("clears an obsolete source selection on Refresh and reloads All runtimes", async () => {
+    const runtimes = configuredRuntimes();
+    const codexDefault = defaultRuntimeProfileFromSetting("codex", runtimes.codex, "Codex");
+    const codexWork = { ...codexDefault, id: "codex-work", name: "Work", loginFolder: "/tmp/work" };
+    let profiles = [codexDefault, codexWork];
+    const activeSources = () =>
+      profiles
+        .filter((profile) => profile.enabled)
+        .map((profile) => ({
+          id: `${profile.id}-source`,
+          runtimeKind: profile.runtimeKind,
+          runtimeProfileNames: [profile.name],
+        }));
+    const read = mock(async (_input: UsageReportReadInput) => report({ sources: activeSources() }));
+
+    renderPageWithAppRuntime({
+      workspaceGetSettingsSnapshot: async () =>
+        createSettingsSnapshotFixture({
+          agentRuntimes: runtimes,
+          runtimeProfiles: profiles,
+          usageSources: activeSources(),
+        }),
+      usageReportRead: read,
+    });
+
+    await waitFor(() => expect(screen.getByText("Processed tokens")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+    fireEvent.click(await screen.findByText("Codex · Work"));
+    await waitFor(() =>
+      expect(read.mock.calls.at(-1)?.[0].usageSourceId).toBe("codex-work-source"),
+    );
+
+    profiles = [codexDefault, { ...codexWork, enabled: false }];
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(read.mock.calls.at(-1)?.[0]).toEqual({
+        range: { kind: "last_30_days" },
+        runtime: null,
+        refresh: true,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
   });
 });

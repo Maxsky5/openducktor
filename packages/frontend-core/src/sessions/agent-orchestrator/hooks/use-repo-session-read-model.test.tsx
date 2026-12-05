@@ -3719,7 +3719,7 @@ describe("useRepoSessionReadModel", () => {
 
       expect(invalidateQueries).toHaveBeenCalledTimes(1);
       expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
-        queryKey: ["runtime-catalog", "catalog", "/repo", "claude", "/repo/worktree"],
+        queryKey: ["runtime-catalog", "catalog", "/repo", "claude", "claude", "/repo/worktree"],
       });
     } finally {
       await state.harness.unmount();

@@ -1,16 +1,35 @@
 import {
   type AgentModelFavorite,
   agentModelFavoriteKey,
+  defaultRuntimeProfileId,
   isSameAgentModelFavorite,
+  resolveRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
-import { type AgentModelCatalog, resolveSavedModelAlias } from "@openducktor/core";
+import {
+  type AgentModelCatalog,
+  type AgentModelSelection,
+  resolveSavedModelAlias,
+} from "@openducktor/core";
 
-import type { RuntimeModelCatalogResource } from "../../queries/use-runtime-model-catalogs";
+import {
+  formatHarnessAndProfileName,
+  formatRuntimeProfileLabel,
+  sortRuntimeProfiles,
+  type RuntimeProfileDescriptorLike,
+} from "../../lib/runtime-profile-labels";
+import type {
+  RuntimeCatalogProfileTarget,
+  RuntimeModelCatalogQueryResource,
+  RuntimeModelCatalogResource,
+} from "../../queries/use-runtime-model-catalogs";
 
-export type ModelPickerValue = AgentModelFavorite;
-export type ModelPickerView = "favorites" | RuntimeKind;
+export type ModelPickerValue = AgentModelFavorite & {
+  runtimeProfileId?: RuntimeProfileId | undefined;
+};
+export type ModelPickerView = "favorites" | RuntimeProfileId;
 
 export type ModelPickerCatalogResource =
   | {
@@ -107,10 +126,230 @@ export const modelPickerResourceFromCatalogQuery = (
 
 export type ModelPickerRuntime = {
   descriptor: RuntimeDescriptor;
+  runtimeProfileId?: RuntimeProfileId | undefined;
+  /** Profile display name shown alongside the harness label when the harness has 2+ profiles. */
+  profileLabel?: string | undefined;
   resource: ModelPickerCatalogResource;
   isEnabledForFavorites: boolean;
   disabledReason?: string | null;
 };
+
+export const modelPickerRuntimeProfileId = (
+  runtime: Pick<ModelPickerRuntime, "descriptor" | "runtimeProfileId">,
+): RuntimeProfileId => runtime.runtimeProfileId ?? defaultRuntimeProfileId(runtime.descriptor.kind);
+
+/** Orders model picker runtimes by harness order, with each harness's default profile first. */
+export const sortModelPickerRuntimes = (
+  runtimes: readonly ModelPickerRuntime[],
+  kindOrder: readonly RuntimeKind[],
+): ModelPickerRuntime[] => {
+  const ordered = sortRuntimeProfiles(
+    runtimes.map((runtime, index) => ({
+      index,
+      id: modelPickerRuntimeProfileId(runtime),
+      runtimeKind: runtime.descriptor.kind,
+      name: runtime.profileLabel ?? runtime.descriptor.label,
+    })),
+    kindOrder,
+  );
+  return ordered.map((entry) => runtimes[entry.index]!);
+};
+
+/** Resolves the selectable catalog matching a picked model value across `runtimes`. */
+export const findSelectableCatalogForPickerValue = (
+  runtimes: readonly ModelPickerRuntime[],
+  value: Pick<ModelPickerValue, "runtimeKind" | "runtimeProfileId">,
+): AgentModelCatalog | null => {
+  const targetProfileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+  const runtime = runtimes.find(
+    (candidate) => modelPickerRuntimeProfileId(candidate) === targetProfileId,
+  );
+  return selectableModelPickerCatalog(runtime?.resource);
+};
+
+/** Builds one `ModelPickerRuntime` with consistent profile label formatting. */
+export const buildModelPickerRuntimeEntry = ({
+  descriptor,
+  runtimeProfileId,
+  profiles,
+  isEnabledForFavorites,
+  resource,
+  omitDefaultProfileId = false,
+}: {
+  descriptor: RuntimeDescriptor;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
+  profiles?: readonly RuntimeProfileDescriptorLike[] | undefined;
+  isEnabledForFavorites: boolean;
+  resource: ModelPickerCatalogResource;
+  omitDefaultProfileId?: boolean | undefined;
+}): ModelPickerRuntime => {
+  const formatted = formatRuntimeProfileLabel({
+    runtimeKind: descriptor.kind,
+    runtimeProfileId,
+    profiles,
+    descriptorLabel: descriptor.label,
+  });
+  const entry: ModelPickerRuntime = {
+    descriptor,
+    isEnabledForFavorites,
+    resource,
+  };
+  if (runtimeProfileId && (!omitDefaultProfileId || runtimeProfileId !== descriptor.kind)) {
+    entry.runtimeProfileId = runtimeProfileId;
+  }
+  if (formatted.showProfileName) {
+    entry.profileLabel = formatted.profileName;
+  }
+  return entry;
+};
+
+/** Builds `ModelPickerRuntime[]` from active profile targets and their catalog query resources. */
+export const buildModelPickerRuntimesFromCatalogs = ({
+  runtimeDefinitions,
+  profileTargets,
+  profiles,
+  resources,
+  availableKinds,
+  enabledProfileIds,
+  requireResource = false,
+  omitDefaultProfileId = false,
+  unavailableReason,
+}: {
+  runtimeDefinitions: readonly RuntimeDescriptor[];
+  profileTargets: readonly RuntimeCatalogProfileTarget[];
+  profiles?: readonly RuntimeProfileDescriptorLike[] | undefined;
+  resources: readonly RuntimeModelCatalogQueryResource[];
+  availableKinds?: ReadonlySet<RuntimeKind> | undefined;
+  enabledProfileIds?: ReadonlySet<RuntimeProfileId> | undefined;
+  requireResource?: boolean | undefined;
+  omitDefaultProfileId?: boolean | undefined;
+  unavailableReason?: string | undefined;
+}): ModelPickerRuntime[] =>
+  profileTargets.flatMap((profile): ModelPickerRuntime[] => {
+    const descriptor = runtimeDefinitions.find(
+      (candidate) => candidate.kind === profile.runtimeKind,
+    );
+    if (!descriptor) return [];
+    const resource = resources.find(
+      (candidate) => candidate.runtimeProfileId === profile.runtimeProfileId,
+    );
+    if (requireResource && !resource) return [];
+    return [
+      buildModelPickerRuntimeEntry({
+        descriptor,
+        runtimeProfileId: profile.runtimeProfileId,
+        profiles,
+        isEnabledForFavorites: enabledProfileIds
+          ? enabledProfileIds.has(profile.runtimeProfileId)
+          : availableKinds
+            ? availableKinds.has(descriptor.kind)
+            : true,
+        resource: modelPickerResourceFromCatalogQuery(resource, unavailableReason),
+        omitDefaultProfileId,
+      }),
+    ];
+  });
+
+/** Builds `ModelPickerRuntime[]` for an existing session locked to one runtime profile. */
+export const buildLockedSessionModelPickerRuntimes = ({
+  runtimeDefinitions,
+  availableKinds,
+  sessionRuntimeKind,
+  sessionRuntimeProfileId,
+  profiles,
+  catalog,
+  isLoading,
+  error,
+  unavailableReason,
+  retry,
+}: {
+  runtimeDefinitions: readonly RuntimeDescriptor[];
+  availableKinds: ReadonlySet<RuntimeKind>;
+  sessionRuntimeKind: RuntimeKind | undefined;
+  sessionRuntimeProfileId: RuntimeProfileId | undefined;
+  profiles?: readonly RuntimeProfileDescriptorLike[] | undefined;
+  catalog: AgentModelCatalog | null;
+  isLoading: boolean;
+  error: string | null;
+  unavailableReason: string;
+  retry: () => Promise<void>;
+}): ModelPickerRuntime[] =>
+  runtimeDefinitions.map((descriptor): ModelPickerRuntime => {
+    const isEnabledForFavorites = availableKinds.has(descriptor.kind);
+    if (descriptor.kind !== sessionRuntimeKind) {
+      return {
+        descriptor,
+        isEnabledForFavorites,
+        resource: unavailableModelPickerCatalogResource(
+          "Start a new session to use another runtime.",
+        ),
+      };
+    }
+    return buildModelPickerRuntimeEntry({
+      descriptor,
+      runtimeProfileId: resolveRuntimeProfileId(descriptor.kind, sessionRuntimeProfileId),
+      profiles,
+      isEnabledForFavorites,
+      resource: toModelPickerCatalogResource({
+        catalog,
+        isLoading,
+        error,
+        isAvailable: true,
+        unavailableReason,
+        retry,
+      }),
+    });
+  });
+
+/** Returns true when `runtime` satisfies an optional runtime-kind or profile lock. */
+export const matchesRuntimeProfileLock = (
+  runtime: Pick<ModelPickerRuntime, "descriptor" | "runtimeProfileId">,
+  lockedRuntimeKind: RuntimeKind | null | undefined,
+  lockedRuntimeProfileId?: RuntimeProfileId | null | undefined,
+): boolean => {
+  if (lockedRuntimeProfileId) {
+    return modelPickerRuntimeProfileId(runtime) === lockedRuntimeProfileId;
+  }
+  if (lockedRuntimeKind) {
+    return runtime.descriptor.kind === lockedRuntimeKind;
+  }
+  return true;
+};
+
+export const buildModelPickerSelectionPolicy = (
+  lockedRuntimeKind: RuntimeKind | null | undefined,
+  lockedRuntimeProfileId?: RuntimeProfileId | null | undefined,
+  reason = "An existing session cannot change runtime.",
+): ModelPickerSelectionPolicy => {
+  if (!lockedRuntimeKind) return { kind: "editable" };
+  const policy: ModelPickerSelectionPolicy = {
+    kind: "runtime_locked",
+    runtimeKind: lockedRuntimeKind,
+    reason,
+  };
+  if (lockedRuntimeProfileId) policy.runtimeProfileId = lockedRuntimeProfileId;
+  return policy;
+};
+
+export const buildModelPickerValue = (
+  selection: AgentModelSelection | null,
+  fallbackProfileId?: RuntimeProfileId | null | undefined,
+): ModelPickerValue | null => {
+  if (!selection?.runtimeKind) return null;
+  const value: ModelPickerValue = {
+    runtimeKind: selection.runtimeKind,
+    providerId: selection.providerId,
+    modelId: selection.modelId,
+  };
+  const activeProfileId = selection.runtimeProfileId ?? fallbackProfileId;
+  if (activeProfileId) value.runtimeProfileId = activeProfileId;
+  return value;
+};
+
+export const formatModelPickerRuntimeLabel = (
+  label: string,
+  profileLabel?: string | null | undefined,
+): string => formatHarnessAndProfileName(label, profileLabel);
 
 export type ModelPickerFavoriteState = {
   favorites: AgentModelFavorite[] | null;
@@ -129,13 +368,25 @@ export type ModelPickerFavoriteState = {
 
 export type ModelPickerSelectionPolicy =
   | { kind: "editable" }
-  | { kind: "runtime_locked"; runtimeKind: RuntimeKind; reason: string }
-  | { kind: "speed_only"; runtimeKind: RuntimeKind; reason: string }
+  | {
+      kind: "runtime_locked";
+      runtimeKind: RuntimeKind;
+      runtimeProfileId?: RuntimeProfileId | undefined;
+      reason: string;
+    }
+  | {
+      kind: "speed_only";
+      runtimeKind: RuntimeKind;
+      runtimeProfileId?: RuntimeProfileId | undefined;
+      reason: string;
+    }
   | { kind: "read_only"; reason: string };
 
 export type ModelPickerItem = {
   value: ModelPickerValue;
   runtime: RuntimeDescriptor;
+  runtimeProfileId: RuntimeProfileId;
+  profileLabel?: string | undefined;
   model: AgentModelCatalog["models"][number];
   savedFavorites: AgentModelFavorite[];
   isFavorite: boolean;
@@ -144,13 +395,23 @@ export type ModelPickerItem = {
   catalogIndex: number;
 };
 
-export const modelPickerValueKey = (value: ModelPickerValue): string =>
-  agentModelFavoriteKey(value);
+export const modelPickerValueKey = (value: ModelPickerValue): string => {
+  const baseKey = agentModelFavoriteKey(value);
+  const profileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+  return profileId === value.runtimeKind ? baseKey : `${profileId}::${baseKey}`;
+};
 
 export const isSameModelPickerValue = (
   left: ModelPickerValue | null,
   right: ModelPickerValue | null,
-): boolean => isSameAgentModelFavorite(left, right);
+): boolean => {
+  if (!isSameAgentModelFavorite(left, right)) return false;
+  if (!left || !right) return true;
+  return (
+    resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId) ===
+    resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
+  );
+};
 
 const normalizeSearchTerms = (query: string): string[] =>
   query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -167,14 +428,15 @@ const scoreField = (field: string, term: string, fieldWeight: number): number | 
 };
 
 const scoreItem = (item: ModelPickerItem, terms: string[]): number | null => {
-  const fields = [
+  const fields: ReadonlyArray<readonly [string, number]> = [
     [item.model.modelName, 0],
     [item.model.modelId, 0],
     [item.model.providerName, 4],
     [item.model.providerId, 4],
     [item.runtime.label, 8],
     [item.runtime.kind, 8],
-  ] as const;
+    ...(item.profileLabel ? ([[item.profileLabel, 7]] as const) : []),
+  ];
   let score = 0;
   for (const term of terms) {
     let bestScore: number | null = null;
@@ -201,43 +463,57 @@ export const buildModelPickerItems = ({
   activeView,
   searchQuery,
   lockedRuntimeKind,
+  lockedRuntimeProfileId = null,
 }: {
   runtimes: readonly ModelPickerRuntime[];
   favorites: readonly AgentModelFavorite[] | null;
   activeView: ModelPickerView;
   searchQuery: string;
   lockedRuntimeKind: RuntimeKind | null;
+  lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }): ModelPickerItem[] => {
   const items = runtimes.flatMap((runtime, runtimeIndex) => {
+    const profileId = modelPickerRuntimeProfileId(runtime);
     const catalog = selectableModelPickerCatalog(runtime.resource);
-    if (!catalog || (lockedRuntimeKind && runtime.descriptor.kind !== lockedRuntimeKind)) {
+    if (
+      !catalog ||
+      !matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId)
+    ) {
       return [];
     }
-    // Each favorite resolves its alias once. A model then finds its favorites by key, so a large
-    // catalog does not resolve every favorite again for each model.
+    // Favorites stay keyed by harness and model; each enabled profile of that harness shows the star.
     const favoritesByModel = new Map<string, AgentModelFavorite[]>();
     for (const favorite of favorites ?? []) {
       if (favorite.runtimeKind !== runtime.descriptor.kind) continue;
-      const key = modelPickerValueKey(resolveSavedModelAlias(catalog, favorite));
+      const key = agentModelFavoriteKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
     return catalog.models.map((model, catalogIndex) => {
-      const value = {
+      const favoriteValue = {
         runtimeKind: runtime.descriptor.kind,
         providerId: model.providerId,
         modelId: model.modelId,
       };
-      const savedFavorites = favoritesByModel.get(modelPickerValueKey(value)) ?? [];
-      return {
+      const value: ModelPickerValue =
+        runtime.runtimeProfileId !== undefined
+          ? { ...favoriteValue, runtimeProfileId: runtime.runtimeProfileId }
+          : favoriteValue;
+      const savedFavorites = favoritesByModel.get(agentModelFavoriteKey(favoriteValue)) ?? [];
+      const item: ModelPickerItem = {
         value,
         runtime: runtime.descriptor,
+        runtimeProfileId: profileId,
         model,
         savedFavorites,
         isFavorite: savedFavorites.length > 0,
         isEnabledForFavorites: runtime.isEnabledForFavorites,
         runtimeIndex,
         catalogIndex,
-      } satisfies ModelPickerItem;
+      };
+      if (runtime.profileLabel) {
+        item.profileLabel = runtime.profileLabel;
+      }
+      return item;
     });
   });
   const terms = normalizeSearchTerms(searchQuery);
@@ -261,7 +537,7 @@ export const buildModelPickerItems = ({
       .toSorted(compareStableCatalogOrder);
   }
   return items
-    .filter((item) => item.runtime.kind === activeView)
+    .filter((item) => item.runtimeProfileId === activeView)
     .toSorted(
       (left, right) =>
         Number(right.isFavorite) - Number(left.isFavorite) ||

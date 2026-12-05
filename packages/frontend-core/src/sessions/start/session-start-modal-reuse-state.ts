@@ -1,5 +1,10 @@
 import { type WorkflowLaunchActionId as SessionLaunchActionId } from "@openducktor/workflows";
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type RuntimeDescriptor,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
@@ -22,11 +27,13 @@ const EMPTY_EXISTING_SESSION_OPTIONS: SessionStartExistingSessionOption[] = [];
 
 type SourceSelection = {
   runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   selectedModel: AgentModelSelection | null;
 };
 
 type SourceSelectionDraft = {
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId: RuntimeProfileId | null;
   selection: AgentModelSelection | null;
 };
 
@@ -42,8 +49,13 @@ const resolveSourceSelection = (
   if (!selectedOption) {
     return null;
   }
+  const runtimeKind = selectedOption.sourceSession.runtimeKind;
   return {
-    runtimeKind: selectedOption.sourceSession.runtimeKind,
+    runtimeKind,
+    runtimeProfileId: resolveRuntimeProfileId(
+      runtimeKind,
+      selectedOption.runtimeProfileId ?? selectedOption.selectedModel?.runtimeProfileId,
+    ),
     selectedModel: selectedOption.selectedModel ?? null,
   };
 };
@@ -144,27 +156,42 @@ const buildSourceSelectionDraft = ({
     runtimeDefinitions: filterRuntimeDefinitionsForStartMode(runtimeDefinitions, startMode),
     requestedRuntimeKind: sourceSelection?.runtimeKind ?? null,
   });
+  const runtimeProfileId =
+    runtimeKind && sourceSelection?.runtimeKind === runtimeKind
+      ? sourceSelection.runtimeProfileId
+      : runtimeKind
+        ? resolveRuntimeProfileId(runtimeKind)
+        : null;
 
   if (!sourceSelection?.selectedModel || !runtimeKind) {
     return {
       runtimeKind,
+      runtimeProfileId,
       selection: null,
     };
   }
 
-  const sourceModel = {
+  const explicitProfileId =
+    sourceSelection.selectedModel.runtimeProfileId ??
+    (runtimeProfileId && runtimeProfileId !== runtimeKind ? runtimeProfileId : undefined);
+  const sourceModel: AgentModelSelection = {
     ...sourceSelection.selectedModel,
     runtimeKind,
   };
+  if (explicitProfileId) {
+    sourceModel.runtimeProfileId = explicitProfileId;
+  }
   if (startMode === "reuse") {
     return {
       runtimeKind,
+      runtimeProfileId,
       selection: sourceModel,
     };
   }
   const matchingCatalog = catalog?.runtime?.kind === runtimeKind ? catalog : null;
   return {
     runtimeKind,
+    runtimeProfileId,
     selection: matchingCatalog
       ? coerceVisibleSelectionToCatalog(matchingCatalog, sourceModel)
       : sourceModel,
@@ -176,6 +203,7 @@ type UseSessionStartModalReuseStateArgs = {
   intent: SessionStartModalIntent | null;
   runtimeDefinitions: RuntimeDescriptor[];
   setRequestedRuntimeKind: (runtimeKind: RuntimeKind | null) => void;
+  setRequestedRuntimeProfileId?: (runtimeProfileId: RuntimeProfileId | null) => void;
   setSelection: Dispatch<SetStateAction<AgentModelSelection | null>>;
 };
 
@@ -188,6 +216,7 @@ type UseSessionStartModalReuseStateResult = {
   };
   resetStartState: () => void;
   reuseSelection: AgentModelSelection | null;
+  selectedSourceRuntimeProfileId: RuntimeProfileId | null;
   selectedSourceSessionValue: string;
   selectedStartMode: AgentSessionStartMode;
   handleSelectSourceSessionValue: (sourceSessionValue: string) => void;
@@ -199,6 +228,7 @@ export function useSessionStartModalReuseState({
   intent,
   runtimeDefinitions,
   setRequestedRuntimeKind,
+  setRequestedRuntimeProfileId,
   setSelection,
 }: UseSessionStartModalReuseStateArgs): UseSessionStartModalReuseStateResult {
   const [selectedStartMode, setSelectedStartMode] = useState<AgentSessionStartMode>("fresh");
@@ -240,11 +270,19 @@ export function useSessionStartModalReuseState({
         sourceSessionValue,
       });
       setRequestedRuntimeKind(nextDraft.runtimeKind);
+      setRequestedRuntimeProfileId?.(nextDraft.runtimeProfileId);
       setSelection((current) =>
         isSameSelection(current, nextDraft.selection) ? current : nextDraft.selection,
       );
     },
-    [catalog, existingSessionOptions, runtimeDefinitions, setRequestedRuntimeKind, setSelection],
+    [
+      catalog,
+      existingSessionOptions,
+      runtimeDefinitions,
+      setRequestedRuntimeKind,
+      setRequestedRuntimeProfileId,
+      setSelection,
+    ],
   );
 
   const initializeStartState = useCallback(
@@ -346,12 +384,26 @@ export function useSessionStartModalReuseState({
     [applySourceSessionSelection, effectiveSelectedStartMode, existingSessionOptions],
   );
 
+  const selectedSourceRuntimeProfileId = useMemo<RuntimeProfileId | null>(() => {
+    if (
+      (effectiveSelectedStartMode !== "reuse" && effectiveSelectedStartMode !== "fork") ||
+      !effectiveSelectedSourceSessionValue
+    ) {
+      return null;
+    }
+    return (
+      resolveSourceSelection(existingSessionOptions, effectiveSelectedSourceSessionValue)
+        ?.runtimeProfileId ?? null
+    );
+  }, [effectiveSelectedSourceSessionValue, effectiveSelectedStartMode, existingSessionOptions]);
+
   return {
     availableStartModes,
     existingSessionOptions,
     initializeStartState,
     resetStartState,
     reuseSelection: reuseSelectionDraft.selection,
+    selectedSourceRuntimeProfileId,
     selectedSourceSessionValue: effectiveSelectedSourceSessionValue,
     selectedStartMode: effectiveSelectedStartMode,
     handleSelectSourceSessionValue,

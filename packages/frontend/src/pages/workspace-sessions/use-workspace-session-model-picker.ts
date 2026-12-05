@@ -1,7 +1,10 @@
-import type { AgentModelSelection, RuntimeKind } from "@openducktor/core";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
+import type { AgentModelSelection } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
 import {
-  selectableModelPickerCatalog,
+  buildModelPickerSelectionPolicy,
+  buildModelPickerValue,
+  findSelectableCatalogForPickerValue,
   type ModelPickerRuntime,
   type ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -10,6 +13,7 @@ import { useModelSelectionActions } from "@openducktor/frontend-core/sessions/mo
 import { useSpeedControl } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { useRefreshStaleRuntimeCatalog } from "@openducktor/frontend-core/queries/use-runtime-catalog-query";
 import { useWorkspaceSessionCreateModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-create-model";
@@ -24,6 +28,7 @@ function useModelPickerProps({
   runtimes,
   selection,
   sessionRuntimeKind,
+  sessionRuntimeProfileId,
   onValueChange,
   onOpenChange,
 }: {
@@ -31,6 +36,7 @@ function useModelPickerProps({
   selection: AgentModelSelection | null;
   /** The runtime of an existing session, which the picker cannot change. */
   sessionRuntimeKind: RuntimeKind | undefined;
+  sessionRuntimeProfileId?: RuntimeProfileId | undefined;
   onValueChange: (value: ModelPickerValue) => void;
   onOpenChange: () => void;
 }) {
@@ -41,25 +47,21 @@ function useModelPickerProps({
   return useMemo(
     () => ({
       runtimes,
-      value: selection?.runtimeKind
-        ? {
-            runtimeKind: selection.runtimeKind,
-            providerId: selection.providerId,
-            modelId: selection.modelId,
-          }
-        : null,
-      selectionPolicy: sessionRuntimeKind
-        ? {
-            kind: "runtime_locked" as const,
-            runtimeKind: sessionRuntimeKind,
-            reason: "An existing session cannot change runtime.",
-          }
-        : { kind: "editable" as const },
+      value: buildModelPickerValue(selection, sessionRuntimeProfileId),
+      selectionPolicy: buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
       favoriteState,
       onValueChange,
       onOpenChange,
     }),
-    [runtimes, selection, sessionRuntimeKind, favoriteState, onValueChange, onOpenChange],
+    [
+      runtimes,
+      selection,
+      sessionRuntimeKind,
+      sessionRuntimeProfileId,
+      favoriteState,
+      onValueChange,
+      onOpenChange,
+    ],
   );
 }
 
@@ -94,17 +96,31 @@ export function useWorkspaceSessionCreateModelPicker(
 export function useWorkspaceSessionModelPicker(repoPath: string, session: SessionModelTarget) {
   const { availableRuntimeDefinitions, allRuntimeDefinitions, loadRepoRuntimeCatalog } =
     useRuntimeAvailabilityContext();
+  const profiles = useHostRuntimeProfiles();
   const liveSession = session.identity != null;
   const selection = session.selection;
   const projected = useMemo(
     () =>
-      projectWorkspaceModelResources(allRuntimeDefinitions, availableRuntimeDefinitions, session),
-    [allRuntimeDefinitions, availableRuntimeDefinitions, session],
+      projectWorkspaceModelResources(
+        allRuntimeDefinitions,
+        availableRuntimeDefinitions,
+        session,
+        profiles,
+      ),
+    [allRuntimeDefinitions, availableRuntimeDefinitions, profiles, session],
   );
-  const { catalog, runtimes, runtimeKind, sessionRuntimeKind, supportsProfiles, isLoading } =
-    projected;
+  const {
+    catalog,
+    runtimes,
+    runtimeKind,
+    sessionRuntimeKind,
+    sessionRuntimeProfileId,
+    supportsProfiles,
+    isLoading,
+  } = projected;
   const actions = useModelSelectionActions({
     loadedSessionIdentity: session.identity,
+    loadedSessionProfileId: sessionRuntimeProfileId,
     updateAgentSessionModel: session.update,
     applyDraftSelection: session.updateDraft,
     selectedModelSelection: selection,
@@ -132,8 +148,7 @@ export function useWorkspaceSessionModelPicker(repoPath: string, session: Sessio
   });
   const onValueChange = useCallback(
     (value: ModelPickerValue) => {
-      const runtime = runtimes.find((entry) => entry.descriptor.kind === value.runtimeKind);
-      const catalog = selectableModelPickerCatalog(runtime?.resource);
+      const catalog = findSelectableCatalogForPickerValue(runtimes, value);
       if (catalog) handleSelectModelPair(value, catalog);
     },
     [runtimes, handleSelectModelPair],
@@ -148,6 +163,7 @@ export function useWorkspaceSessionModelPicker(repoPath: string, session: Sessio
     runtimes,
     selection,
     sessionRuntimeKind,
+    sessionRuntimeProfileId,
     onValueChange,
     onOpenChange: onCatalogSelectorOpen,
   });

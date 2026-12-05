@@ -62,6 +62,14 @@ export function ModelPickerTrigger({
             <AgentRuntimeIcon runtimeKind={summary.runtime.kind} />
           </span>
         ) : null}
+        {summary.runtimeProfileLabel ? (
+          <span
+            data-slot="trigger-runtime-profile"
+            className="shrink-0 rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium leading-none text-foreground/85"
+          >
+            {summary.runtimeProfileLabel}
+          </span>
+        ) : null}
         {summary.profileLabel ? (
           <>
             <span

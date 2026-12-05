@@ -37,9 +37,15 @@ export const createRuntimeDefinitionsContextValue = (
   return {
     runtimeDefinitions,
     agentRuntimes,
+    runtimeProfiles: overrides.runtimeProfiles,
+    usageSources: overrides.usageSources,
     availableRuntimeDefinitions:
       overrides.availableRuntimeDefinitions ??
-      getAvailableRuntimeDefinitions({ runtimeDefinitions, agentRuntimes }),
+      getAvailableRuntimeDefinitions({
+        runtimeDefinitions,
+        agentRuntimes,
+        runtimeProfiles: overrides.runtimeProfiles,
+      }),
     isLoadingRuntimeDefinitions: overrides.isLoadingRuntimeDefinitions ?? false,
     runtimeDefinitionsError: overrides.runtimeDefinitionsError ?? null,
     refreshRuntimeDefinitions:

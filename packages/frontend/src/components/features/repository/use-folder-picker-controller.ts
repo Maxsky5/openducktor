@@ -8,7 +8,7 @@ export type FolderPickerCommonProps = {
   title: string;
   description: string;
   confirmLabel: string;
-  initialPath?: string;
+  initialPath?: string | undefined;
   requireGitRepo?: boolean;
   selectionMode?: "directory" | "file";
   onConfirm: (path: string) => Promise<void> | void;

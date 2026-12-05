@@ -4,11 +4,15 @@ import type {
   HostRuntimeSnapshot,
   HostRuntimeStatus,
   RuntimeKind,
+  RuntimeProfileEntry,
+  RuntimeProfileId,
 } from "@openducktor/contracts";
 
 export type DiagnosticsFailureKind = FailureKind | null;
 
 export type HostRuntimeStatusMap = Partial<Record<RuntimeKind, HostRuntimeStatus>>;
+export type HostRuntimeProfileStatusMap = Record<RuntimeProfileId, HostRuntimeStatus>;
+export type HostRuntimeProfileEntryMap = Record<RuntimeProfileId, RuntimeProfileEntry>;
 
 /**
  * The cached host status. An event can arrive before the baseline read, so the cache can hold the

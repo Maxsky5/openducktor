@@ -13,8 +13,10 @@ import {
   PERIOD_TEXT,
   shareOf,
   shownValue,
+  USAGE_RUNTIME_COLORS,
   USAGE_RUNTIME_LABELS,
   type UsageMetric,
+  type UsageSeriesItem,
 } from "./usage-format";
 import { IncompleteMark, MetricValue, RuntimeDot } from "./usage-parts";
 import { UsageTrendChart } from "./usage-trend-chart";
@@ -30,12 +32,12 @@ const otherMetricText = (figure: UsageFigure, metric: UsageMetric): string | nul
 };
 
 function RuntimeRow({
-  runtime,
+  item,
   figure,
   totals,
   metric,
 }: {
-  runtime: RuntimeKind;
+  item: UsageSeriesItem;
   figure: UsageFigure;
   totals: UsageFigure;
   metric: UsageMetric;
@@ -46,9 +48,9 @@ function RuntimeRow({
   return (
     <li className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
-        <RuntimeDot runtime={runtime} />
-        <AgentRuntimeIcon runtimeKind={runtime} className="size-4 shrink-0" />
-        <span className="truncate text-sm font-medium">{USAGE_RUNTIME_LABELS[runtime]}</span>
+        <RuntimeDot runtime={item.runtime} color={item.color} />
+        <AgentRuntimeIcon runtimeKind={item.runtime} className="size-4 shrink-0" />
+        <span className="truncate text-sm font-medium">{item.label}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
           <IncompleteMark figure={figure} />
           <MetricValue figure={figure} metric={metric} />
@@ -75,20 +77,32 @@ function RuntimeRow({
   );
 }
 
-/** The total of the range, each runtime's part of it, and the trend. */
+/** The total of the range, each runtime or source's part of it, and the trend. */
 export function UsageOverview({
   report,
   runtimes,
+  series,
   metric,
 }: {
   report: UsageReport;
   runtimes: readonly RuntimeKind[];
+  series?: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
   const { totals } = report;
   const summary = [formatCountOf(totals.sessions, "session"), otherMetricText(totals, metric)];
   const note = leftOutNote(totals, metric);
-  const figures = new Map(report.byRuntime.map((row) => [row.runtime, row.figure]));
+  const effectiveSeries: readonly UsageSeriesItem[] =
+    series ??
+    runtimes.map((runtime) => ({
+      id: runtime,
+      runtime,
+      label: USAGE_RUNTIME_LABELS[runtime],
+      color: USAGE_RUNTIME_COLORS[runtime],
+      isSource: false,
+    }));
+  const runtimeFigures = new Map(report.byRuntime.map((row) => [row.runtime, row.figure]));
+  const sourceFigures = new Map((report.bySource ?? []).map((row) => [row.source, row.figure]));
   const chartTitle = `${PERIOD_TEXT[report.granularity].adjective} ${METRIC_TEXT[metric].trend}`;
   return (
     <section
@@ -116,12 +130,14 @@ export function UsageOverview({
           aria-label="By runtime"
           className="grid grid-cols-1 gap-x-8 gap-y-4 @3xl:grid-cols-3 @4xl:grid-cols-1"
         >
-          {runtimes.map((runtime) => {
-            const figure = figures.get(runtime);
+          {effectiveSeries.map((item) => {
+            const figure = item.isSource
+              ? sourceFigures.get(item.id)
+              : runtimeFigures.get(item.runtime);
             return figure ? (
               <RuntimeRow
-                key={runtime}
-                runtime={runtime}
+                key={item.id}
+                item={item}
                 figure={figure}
                 totals={totals}
                 metric={metric}
@@ -133,7 +149,7 @@ export function UsageOverview({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold">{chartTitle}</h2>
-          {runtimes.length > 1 ? (
+          {effectiveSeries.length > 1 ? (
             // The runtime list is the legend of the bands; the total line needs its own.
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="h-0.5 w-3 rounded-full bg-foreground" aria-hidden="true" />
@@ -145,6 +161,7 @@ export function UsageOverview({
           periods={report.periods}
           granularity={report.granularity}
           runtimes={runtimes}
+          series={effectiveSeries}
           metric={metric}
           inProgress={endsToday(report)}
         />

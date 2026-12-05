@@ -1,5 +1,9 @@
-import type { RuntimeKind } from "@openducktor/contracts";
-import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
+import {
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
+import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { type AgentDeliveryAvailability, resolveRuntimeGoalAvailability } from "@openducktor/core";
 import { useMemo } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
@@ -11,13 +15,21 @@ const MISSING_RUNTIME: AgentDeliveryAvailability = {
   reason: MISSING_RUNTIME_REASON,
 };
 
-/** Tells if the runtime of a kind has native goals, with its read version. */
+/** Tells if the runtime of a kind or profile has native goals, with its read version. */
 export const useRuntimeGoalAvailability = (
   runtimeKind: RuntimeKind | null,
+  runtimeProfileId?: RuntimeProfileId | null,
 ): AgentDeliveryAvailability | null => {
   const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
-  const { statusByKind } = useHostRuntimeStatusContext();
-  const version = runtimeKind ? (statusByKind[runtimeKind]?.version ?? null) : null;
+  const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
+  const resolvedProfileId = runtimeKind
+    ? resolveRuntimeProfileId(runtimeKind, runtimeProfileId ?? undefined)
+    : null;
+  const version = runtimeKind
+    ? ((resolvedProfileId ? statusByProfileId?.[resolvedProfileId]?.version : undefined) ??
+      statusByKind[runtimeKind]?.version ??
+      null)
+    : null;
   return useMemo(() => {
     if (!runtimeKind) return null;
     const descriptor = allRuntimeDefinitions.find(({ kind }) => kind === runtimeKind);
@@ -27,5 +39,7 @@ export const useRuntimeGoalAvailability = (
 
 /** Tells if the runtime of a selected session has goals. Without a session, it has none. */
 export const useSessionGoalsAvailable = (
-  session: Pick<AgentSessionIdentity, "runtimeKind"> | null,
-): boolean => useRuntimeGoalAvailability(session?.runtimeKind ?? null)?.available === true;
+  session: Pick<AgentSessionState, "runtimeKind" | "runtimeProfileId"> | null,
+): boolean =>
+  useRuntimeGoalAvailability(session?.runtimeKind ?? null, session?.runtimeProfileId)?.available ===
+  true;

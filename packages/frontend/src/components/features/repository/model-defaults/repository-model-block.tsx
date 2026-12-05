@@ -1,4 +1,4 @@
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { type ReactElement, useId } from "react";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -28,8 +28,14 @@ export type RepositoryModelBlockProps = {
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
   loadingState: { isLoadingSettings: boolean; isSaving: boolean };
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
   /** Takes the picker choice. Resolve it with `selectPickedModel` against the current draft. */
   onSelectModel: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
   onUpdateField: (field: "variant" | "profileId" | "speed", value: string) => void;
@@ -60,13 +66,15 @@ export function RepositoryModelBlock({
   const runtimeDescriptor = runtimeKind
     ? findRuntimeDefinition(runtimeDefinitions, runtimeKind)
     : null;
-  const isCatalogLoading = runtimeKind ? isCatalogLoadingForRuntime(runtimeKind) : false;
+  const isCatalogLoading = runtimeKind
+    ? isCatalogLoadingForRuntime(runtimeKind, model?.runtimeProfileId)
+    : false;
   const value = ensureDraftAgentDefault(model);
   const controls = buildRepositoryAgentControls({
     value,
     runtimeKind,
     runtimeDescriptor,
-    catalog: runtimeKind ? getCatalogForRuntime(runtimeKind) : null,
+    catalog: runtimeKind ? getCatalogForRuntime(runtimeKind, model?.runtimeProfileId) : null,
     isCatalogLoading,
     isSaving,
     includeSpeed: optionScope === "full",

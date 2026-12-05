@@ -456,13 +456,14 @@ export function useNewSessionDraftLaunch({
   const runtimeReadiness = useRuntimeReadiness({
     hasWorkspace: true,
     runtimeTarget: model.runtimeKind
-      ? runtimeReadinessTargetForRuntime(model.runtimeKind)
+      ? runtimeReadinessTargetForRuntime(model.runtimeKind, model.runtimeProfileId)
       : { kind: "resolving" },
   });
 
   const promptInput = useSessionPromptInput({
     repoPath,
     runtimeKind: model.runtimeKind,
+    runtimeProfileId: model.runtimeProfileId,
     workingDirectory: resolvePromptWorkingDirectory(options, repoPath),
     identity: null,
     runtimeReadinessState: runtimeReadiness.state,

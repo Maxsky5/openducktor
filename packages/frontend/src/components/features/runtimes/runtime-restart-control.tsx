@@ -1,6 +1,7 @@
 import type {
   RuntimeKind,
   RuntimeLifecycleImpact,
+  RuntimeProfileId,
   RuntimeRestartResult,
 } from "@openducktor/contracts";
 import { RotateCcw } from "lucide-react";
@@ -13,26 +14,35 @@ import { type RuntimeImpactAction, useRuntimeImpactReview } from "./runtime-impa
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 export type RuntimeRestartPorts = {
-  runtimeRestartImpact: (runtimeKind: RuntimeKind) => Promise<RuntimeLifecycleImpact>;
-  runtimeRestart: (runtimeKind: RuntimeKind, confirmation: string) => Promise<RuntimeRestartResult>;
+  runtimeRestartImpact: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => Promise<RuntimeLifecycleImpact>;
+  runtimeRestart: (
+    runtimeKind: RuntimeKind,
+    confirmation: string,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => Promise<RuntimeRestartResult>;
 };
 
 type RuntimeRestartControlProps = {
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId;
   runtimeLabel: string;
   /** `Retry apply` retries a saved runtime setting through the same restart command. */
   actionLabel: "Restart" | "Retry apply";
-  /** True while the host runs a lifecycle action for this kind. */
+  /** True while the host runs a lifecycle action for this runtime profile. */
   isLifecycleBusy: boolean;
   ports?: RuntimeRestartPorts;
 };
 
 /**
- * Reviews live-session impact, then restarts one runtime kind. The review stays current through
+ * Reviews live-session impact, then restarts one runtime profile. The review stays current through
  * host events while it is open. Progress comes from status events.
  */
 export function RuntimeRestartControl({
   runtimeKind,
+  runtimeProfileId,
   runtimeLabel,
   actionLabel,
   isLifecycleBusy,
@@ -46,7 +56,10 @@ export function RuntimeRestartControl({
 
   const restart: RuntimeImpactAction = async (impact) => {
     try {
-      const result = await ports.runtimeRestart(runtimeKind, impact.confirmation);
+      const result =
+        runtimeProfileId !== undefined
+          ? await ports.runtimeRestart(runtimeKind, impact.confirmation, runtimeProfileId)
+          : await ports.runtimeRestart(runtimeKind, impact.confirmation);
       // The diagnostics entry shows the new state, or the failed stage and reason.
       return result.type === "impact_changed" ? result : { type: "completed" };
     } catch (cause) {
@@ -55,7 +68,13 @@ export function RuntimeRestartControl({
   };
 
   const openReview = (): void => {
-    void open({ readImpact: () => ports.runtimeRestartImpact(runtimeKind), run: restart });
+    void open({
+      readImpact: () =>
+        runtimeProfileId !== undefined
+          ? ports.runtimeRestartImpact(runtimeKind, runtimeProfileId)
+          : ports.runtimeRestartImpact(runtimeKind),
+      run: restart,
+    });
   };
 
   const isActionDisabled = isLifecycleBusy || (review?.isPending ?? false);

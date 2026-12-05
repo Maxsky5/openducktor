@@ -62,6 +62,7 @@ export const generateSessionStartGoal = async ({
     providerId: model.providerId,
     modelId: model.modelId,
   };
+  if (model.runtimeProfileId) generationModel.runtimeProfileId = model.runtimeProfileId;
   if (model.variant) generationModel.variant = model.variant;
   const { text } = await connectionHost(queryClient).agentRuntimeGenerateText({
     repoPath: workspace.repoPath,

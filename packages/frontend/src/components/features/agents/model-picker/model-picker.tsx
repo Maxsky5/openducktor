@@ -1,4 +1,10 @@
+import { RUNTIME_DESCRIPTORS_BY_KIND, resolveRuntimeProfileId } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
+import {
+  formatRuntimeProfileLabel,
+  type RuntimeProfileDescriptorLike,
+} from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   buildModelPickerItems,
   isSameModelPickerValue,
@@ -7,6 +13,7 @@ import {
   type ModelPickerSelectionPolicy,
   type ModelPickerValue,
   type ModelPickerView,
+  modelPickerRuntimeProfileId,
   modelPickerValueKey,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
@@ -51,6 +58,7 @@ const buildTriggerSelection = (
     providerId: value.providerId,
     modelId: value.modelId,
   };
+  if (value.runtimeProfileId) selection.runtimeProfileId = value.runtimeProfileId;
   if (options.effort.value) selection.variant = options.effort.value;
   if (options.profile?.value) selection.profileId = options.profile.value;
   if (options.speed?.control?.choice && options.speed.control.choice !== STANDARD_SPEED) {
@@ -61,19 +69,35 @@ const buildTriggerSelection = (
 
 const resolveModelPickerSummary = ({
   selectedRuntime,
+  hostProfiles,
   value,
   options,
   placeholder,
   closedDisabledReason,
 }: {
   selectedRuntime: ModelPickerRuntime | undefined;
+  hostProfiles: readonly RuntimeProfileDescriptorLike[];
   value: ModelPickerValue | null;
   options: ModelPickerOptionsPaneModel;
   placeholder: string;
   closedDisabledReason: string | null;
-}) =>
-  resolveModelTriggerSummary({
-    runtime: selectedRuntime?.descriptor ?? null,
+}) => {
+  const runtimeDescriptor =
+    selectedRuntime?.descriptor ?? (value ? RUNTIME_DESCRIPTORS_BY_KIND[value.runtimeKind] : null);
+  const formattedFallback =
+    !selectedRuntime && value
+      ? formatRuntimeProfileLabel({
+          runtimeKind: value.runtimeKind,
+          runtimeProfileId: value.runtimeProfileId,
+          profiles: hostProfiles,
+          descriptorLabel: runtimeDescriptor?.label,
+        })
+      : null;
+  return resolveModelTriggerSummary({
+    runtime: runtimeDescriptor,
+    runtimeProfileLabel:
+      selectedRuntime?.profileLabel ??
+      (formattedFallback?.showProfileName ? formattedFallback.profileName : null),
     catalog: selectedRuntime?.resource.catalog ?? null,
     selection: buildTriggerSelection(value, options),
     speed: options.speed?.control ?? null,
@@ -83,13 +107,13 @@ const resolveModelPickerSummary = ({
     disabledReason: closedDisabledReason,
     supportsProfiles:
       Boolean(options.profile) &&
-      (selectedRuntime?.descriptor.capabilities.optionalSurfaces.supportsProfiles ?? false),
-    supportsVariants:
-      selectedRuntime?.descriptor.capabilities.optionalSurfaces.supportsVariants ?? true,
+      (runtimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles ?? false),
+    supportsVariants: runtimeDescriptor?.capabilities.optionalSurfaces.supportsVariants ?? true,
     supportsSpeed:
       Boolean(options.speed) &&
-      (selectedRuntime ? selectedRuntime.descriptor.capabilities.speed.support !== "none" : false),
+      (runtimeDescriptor ? runtimeDescriptor.capabilities.speed.support !== "none" : false),
   });
+};
 
 const EMPTY_PRESENTATION = {
   visibleResources: [],
@@ -130,6 +154,7 @@ function useModelPickerController({
       favoriteState.favorites,
       selectionPolicy,
       value?.runtimeKind,
+      value ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId) : undefined,
     ),
   );
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
@@ -154,6 +179,10 @@ function useModelPickerController({
   const lockedRuntimeKind =
     selectionPolicy.kind === "runtime_locked" || selectionPolicy.kind === "speed_only"
       ? selectionPolicy.runtimeKind
+      : null;
+  const lockedRuntimeProfileId =
+    selectionPolicy.kind === "runtime_locked" || selectionPolicy.kind === "speed_only"
+      ? (selectionPolicy.runtimeProfileId ?? null)
       : null;
 
   const effectiveGetModelDisabledReason = useMemo(
@@ -184,9 +213,18 @@ function useModelPickerController({
             activeView,
             searchQuery,
             lockedRuntimeKind,
+            lockedRuntimeProfileId,
           })
         : [],
-    [effectiveOpen, activeView, favoriteState.favorites, lockedRuntimeKind, runtimes, searchQuery],
+    [
+      effectiveOpen,
+      activeView,
+      favoriteState.favorites,
+      lockedRuntimeKind,
+      lockedRuntimeProfileId,
+      runtimes,
+      searchQuery,
+    ],
   );
 
   useModelPickerFocusRecovery({
@@ -210,16 +248,30 @@ function useModelPickerController({
             searchQuery,
             favoriteState,
             lockedRuntimeKind,
+            lockedRuntimeProfileId,
           })
         : EMPTY_PRESENTATION,
-    [effectiveOpen, runtimes, activeView, searchQuery, favoriteState, lockedRuntimeKind],
+    [
+      effectiveOpen,
+      runtimes,
+      activeView,
+      searchQuery,
+      favoriteState,
+      lockedRuntimeKind,
+      lockedRuntimeProfileId,
+    ],
   );
 
-  const selectedRuntime = runtimes.find(
-    (runtime) => runtime.descriptor.kind === value?.runtimeKind,
-  );
+  const hostProfiles = useHostRuntimeProfiles();
+  const selectedProfileId = value
+    ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId)
+    : null;
+  const selectedRuntime = selectedProfileId
+    ? runtimes.find((runtime) => modelPickerRuntimeProfileId(runtime) === selectedProfileId)
+    : undefined;
   const summary = resolveModelPickerSummary({
     selectedRuntime,
+    hostProfiles,
     value,
     options,
     placeholder,
@@ -293,6 +345,7 @@ function useModelPickerController({
           favoriteState.favorites,
           selectionPolicy,
           value?.runtimeKind,
+          value ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId) : undefined,
         ),
       );
       const activeElement = document.activeElement;
@@ -434,9 +487,16 @@ function ModelPickerPopoverPanel({
   selectionPolicy: ModelPickerSelectionPolicy;
   options: ModelPickerOptionsPaneModel;
 }): ReactElement {
+  const hasProfileLabels = runtimes.some((runtime) => Boolean(runtime.profileLabel));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 flex-1 grid-cols-[3.5rem_minmax(0,1fr)]">
+      <div
+        className={
+          hasProfileLabels
+            ? "grid min-h-0 flex-1 grid-cols-[10rem_minmax(0,1fr)]"
+            : "grid min-h-0 flex-1 grid-cols-[3.5rem_minmax(0,1fr)]"
+        }
+      >
         <ModelPickerRail
           runtimes={runtimes}
           activeView={ctrl.activeView}
@@ -475,7 +535,10 @@ function ModelPickerPopoverPanel({
           <div className="flex min-h-0 max-h-80 flex-1 flex-col overflow-y-auto overflow-x-hidden">
             <ModelPickerLoadingNotice runtimes={ctrl.visibleResources} />
             {ctrl.visibleResources.map((runtime) => (
-              <ModelPickerResourceNotice key={runtime.descriptor.kind} runtime={runtime} />
+              <ModelPickerResourceNotice
+                key={modelPickerRuntimeProfileId(runtime)}
+                runtime={runtime}
+              />
             ))}
             <ModelPickerList
               items={ctrl.items}

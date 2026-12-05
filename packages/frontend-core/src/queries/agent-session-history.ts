@@ -1,4 +1,9 @@
-import type { RuntimeKind, SettingsSnapshot } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+  type SettingsSnapshot,
+} from "@openducktor/contracts";
 import type {
   AgentSessionHistoryMessage,
   AgentSessionScope,
@@ -48,6 +53,7 @@ export const agentSessionHistoryQueryKeys = {
 };
 
 export type RuntimeSessionHistoryRefInput = AgentSessionIdentity & {
+  runtimeProfileId?: RuntimeProfileId | undefined;
   repoPath: string;
   sessionScope: AgentSessionScope | null;
 };
@@ -61,6 +67,7 @@ export const runtimeSessionHistoryRefQueryOptions = (
       "runtime-session-history-ref",
       normalizeWorkingDirectory(input.repoPath),
       input.runtimeKind,
+      resolveRuntimeProfileId(input.runtimeKind, input.runtimeProfileId),
       normalizeWorkingDirectory(input.workingDirectory),
       input.externalSessionId,
       input.sessionScope,

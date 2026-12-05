@@ -1,6 +1,7 @@
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { formatTokenCompact } from "@openducktor/frontend-core/lib/format-token-count";
 import {
+  formatModelPickerRuntimeLabel,
   isSameModelPickerValue,
   type ModelPickerFavoriteState,
   type ModelPickerItem,
@@ -50,7 +51,8 @@ export function ModelPickerLoadingNotice({
   if (!first) {
     return null;
   }
-  const subject = others.length === 0 ? `${first.descriptor.label} models` : "models";
+  const firstLabel = formatModelPickerRuntimeLabel(first.descriptor.label, first.profileLabel);
+  const subject = others.length === 0 ? `${firstLabel} models` : "models";
   return (
     <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground" role="status">
       <LoaderCircle className="animate-spin" aria-hidden="true" />
@@ -68,17 +70,21 @@ export function ModelPickerResourceNotice({
   if (resource.status === "loading" || resource.status === "ready") {
     return null;
   }
+  const runtimeLabel = formatModelPickerRuntimeLabel(
+    runtime.descriptor.label,
+    runtime.profileLabel,
+  );
   if (resource.status === "unavailable") {
     return (
       <div className="px-3 py-2 text-sm text-muted-foreground" role="status">
-        {runtime.descriptor.label}: {resource.reason}
+        {runtimeLabel}: {resource.reason}
       </div>
     );
   }
   return (
     <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm" role="alert">
       <span className="min-w-0 text-destructive">
-        {runtime.descriptor.label}: {resource.error}
+        {runtimeLabel}: {resource.error}
       </span>
       <Button type="button" variant="outline" size="xs" onClick={() => void resource.retry()}>
         Retry
@@ -191,13 +197,20 @@ const ModelSelectionButton = ({
   const contextWindowLabel = formatTokenCompact(item.model.contextWindow);
   const metadataDescription = modelPickerMetadataDescription(item);
   const selectionDescription = [metadataDescription, disabledReason].filter(Boolean).join(". ");
+  const runtimeTargetLabel =
+    item.profileLabel && item.profileLabel !== item.runtime.label
+      ? `${item.runtime.label} ${item.profileLabel}`
+      : item.profileLabel;
+  const ariaLabel = runtimeTargetLabel
+    ? `Select ${item.model.modelName} model on ${runtimeTargetLabel}`
+    : `Select ${item.model.modelName} model`;
   return (
     <Button
       ref={buttonRef}
       type="button"
       variant="ghost"
       disabled={disabledReason !== null}
-      aria-label={`Select ${item.model.modelName} model`}
+      aria-label={ariaLabel}
       aria-pressed={selected}
       aria-description={selectionDescription || undefined}
       data-model-select=""
@@ -241,6 +254,10 @@ const ModelSelectionButton = ({
           {item.model.modelName}
         </span>
         <span className="w-full truncate text-[11.5px] leading-tight text-muted-foreground">
+          {item.profileLabel &&
+          item.profileLabel.trim().toLowerCase() !== item.model.providerName.trim().toLowerCase()
+            ? `${item.profileLabel} · `
+            : ""}
           {item.model.providerName} · {item.model.modelId}
         </span>
       </span>

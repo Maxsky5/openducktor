@@ -1,12 +1,9 @@
 import type { PromptView } from "./settings-prompt-owners";
-import { RefreshCw, Save } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { RuntimeImpactDialog } from "@/components/features/runtimes/runtime-impact-dialog";
-import { runtimeImpactPathChanges } from "./settings-save/runtime-settings-application";
 import {
   useSettingsModalRequests,
   type SettingsModalOpenRequest,
 } from "./use-settings-modal-requests";
+import { SettingsConfirmationDialogs, SettingsRefreshErrorAlert } from "./settings-modal-dialogs";
 import type { RuntimeKind } from "@openducktor/contracts";
 import {
   type PropsWithChildren,
@@ -36,7 +33,10 @@ import { INITIAL_NAVIGATION, getOpenState, type Navigation } from "./settings-mo
 import { SettingsSidebar } from "./settings-modal-sidebars";
 import { SettingsModalOpenButton, SettingsModalTrigger } from "./settings-modal-trigger";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
-import { useSettingsModalController } from "./use-settings-modal-controller";
+import {
+  type SettingsModalController,
+  useSettingsModalController,
+} from "./use-settings-modal-controller";
 import { type ShortcutDraft, ShortcutDraftContext, useShortcutDraft } from "./use-shortcut-draft";
 
 import {
@@ -97,7 +97,7 @@ export function SettingsModalProvider({ children }: PropsWithChildren): ReactEle
           open
           focusReturn={{ kind: "opener", element: activeRequest.trigger }}
           initialNavigation={navigation}
-          {...(activeRequest.deepLink ? { deepLink: activeRequest.deepLink } : {})}
+          deepLink={activeRequest.deepLink}
           onOpenChange={handleDialogOpenChange}
         />
       ) : null}
@@ -187,6 +187,51 @@ function useSettingsDialogHandoffState(
   }, [close, hasOpener, opener]);
 }
 
+function shouldLoadSettingsCatalog(open: boolean, navigation: Navigation): boolean {
+  return open && navigation.section === "repositories" && navigation.repositorySection === "agents";
+}
+
+function isSettingsPreparing(open: boolean, controller: SettingsModalController): boolean {
+  return open && controller.isLoadingSettings && controller.snapshotDraft === null;
+}
+
+function buildSettingsFooterProps(
+  controller: SettingsModalController,
+  form: SettingsFormHandle,
+  navigation: Navigation,
+) {
+  return {
+    saveState: {
+      isSaving: form.isSaving,
+      isLoadingSettings: controller.isLoadingSettings,
+      hasSnapshotDraft: Boolean(controller.snapshotDraft),
+      settingsError: controller.settingsError,
+      isLoadingRuntimeConfiguration:
+        controller.isLoadingRuntimeDefinitions || controller.isLoadingRuntimeExecutables,
+    },
+    validationSummary: {
+      openCodePermissionErrorCount: controller.openCodePermissionErrorCount,
+      customAgentRoleFieldErrorCount: controller.customAgentRoleValidationState.totalErrorCount,
+      promptPlaceholderErrorCount: controller.promptValidationState.totalErrorCount,
+      promptPlaceholderErrorPlace: controller.promptValidationState.firstErrorPlace,
+      reusablePromptFieldErrorCount: controller.reusablePromptValidationState.totalErrorCount,
+      runtimeAvailabilityErrorCount: controller.runtimeAvailabilityValidationState.totalErrorCount,
+      runtimeProfileErrorCount: controller.runtimeProfiles.validation.totalErrorCount,
+      claudeSettingsError: controller.claudeSettingsSaveError,
+      hasUnacknowledgedCodexDangerousSettings: controller.hasUnacknowledgedCodexDangerousSettings,
+    },
+    errors: {
+      saveError: form.saveError,
+      catalogError: controller.runtimeDefinitionsError,
+      runtimeExecutablesError: controller.runtimeExecutablesError,
+    },
+    location: {
+      section: navigation.section,
+      repositorySection: navigation.repositorySection,
+    },
+  };
+}
+
 function SettingsDialog({
   children,
   deepLink,
@@ -209,16 +254,14 @@ function SettingsDialog({
   }, []);
   const controller = useSettingsModalController({
     open,
-    shouldLoadCatalog:
-      open && navigation.section === "repositories" && navigation.repositorySection === "agents",
+    shouldLoadCatalog: shouldLoadSettingsCatalog(open, navigation),
     workspaceSelectionPolicy,
     onRuntimeAvailabilityError: handleRuntimeAvailabilityError,
   });
   // Keyboard shortcuts have their own host API, so their draft saves after the settings snapshot.
   const shortcutDraft = useShortcutDraft();
-  const isPreparing = open && controller.isLoadingSettings && controller.snapshotDraft === null;
+  const isPreparing = isSettingsPreparing(open, controller);
   const isInteractionDisabled = isSettingsInteractionDisabled(controller) || shortcutDraft.saving;
-  const { runtimeReview } = controller;
   const sectionPresentation = settingsSectionPresentation(
     navigation.section,
     isPreparing,
@@ -257,6 +300,7 @@ function SettingsDialog({
   }, [navigation, onOpenChange]);
 
   const form = settingsForm(controller, shortcutDraft, close);
+  const footerProps = buildSettingsFooterProps(controller, form, navigation);
 
   // The shortcut save runs after the settings save, so Settings stays open until both finish.
   const { isSaving } = form;
@@ -298,15 +342,11 @@ function SettingsDialog({
         <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-6 pr-14">
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>Manage your agents, workspaces and app preferences.</DialogDescription>
-          {controller.settingsError && controller.snapshotDraft ? (
-            <p role="alert" className="text-sm text-destructive">
-              Settings could not refresh: {controller.settingsError}
-              <Button variant="outline" size="sm" onClick={controller.retrySettings}>
-                <RefreshCw data-icon="inline-start" />
-                Retry settings
-              </Button>
-            </p>
-          ) : null}
+          <SettingsRefreshErrorAlert
+            settingsError={controller.settingsError}
+            hasSnapshotDraft={Boolean(controller.snapshotDraft)}
+            onRetry={controller.retrySettings}
+          />
         </DialogHeader>
 
         <DialogBody className="min-h-0 flex-1 overflow-clip">
@@ -346,55 +386,22 @@ function SettingsDialog({
         </DialogBody>
 
         <SettingsModalFooter
-          saveState={{
-            isSaving: form.isSaving,
-            isLoadingSettings: controller.isLoadingSettings,
-            hasSnapshotDraft: Boolean(controller.snapshotDraft),
-            settingsError: controller.settingsError,
-            isLoadingRuntimeConfiguration:
-              controller.isLoadingRuntimeDefinitions || controller.isLoadingRuntimeExecutables,
-          }}
-          validationSummary={{
-            openCodePermissionErrorCount: controller.openCodePermissionErrorCount,
-            customAgentRoleFieldErrorCount:
-              controller.customAgentRoleValidationState.totalErrorCount,
-            promptPlaceholderErrorCount: controller.promptValidationState.totalErrorCount,
-            promptPlaceholderErrorPlace: controller.promptValidationState.firstErrorPlace,
-            reusablePromptFieldErrorCount: controller.reusablePromptValidationState.totalErrorCount,
-            runtimeAvailabilityErrorCount:
-              controller.runtimeAvailabilityValidationState.totalErrorCount,
-            claudeSettingsError: controller.claudeSettingsSaveError,
-            hasUnacknowledgedCodexDangerousSettings:
-              controller.hasUnacknowledgedCodexDangerousSettings,
-          }}
-          errors={{
-            saveError: form.saveError,
-            catalogError: controller.runtimeDefinitionsError,
-            runtimeExecutablesError: controller.runtimeExecutablesError,
-          }}
-          location={{
-            section: navigation.section,
-            repositorySection: navigation.repositorySection,
-          }}
+          saveState={footerProps.saveState}
+          validationSummary={footerProps.validationSummary}
+          errors={footerProps.errors}
+          location={footerProps.location}
           onCancel={form.cancel}
           onSave={form.save}
         />
       </DialogContent>
-      <RuntimeImpactDialog
-        open={runtimeReview !== null}
-        title="Apply runtime changes"
-        description="Saving these settings stops or replaces agent runtimes."
-        confirmLabel="Save and apply"
-        confirmIcon={Save}
-        impact={runtimeReview?.impact ?? null}
-        isLoadingImpact={runtimeReview?.isLoadingImpact ?? false}
-        impactError={runtimeReview?.impactError ?? null}
-        notice={runtimeReview?.notice ?? null}
-        pathChanges={runtimeReview?.impact ? runtimeImpactPathChanges(runtimeReview.impact) : []}
-        isPending={runtimeReview?.isPending ?? false}
-        error={null}
-        onConfirm={controller.confirmRuntimeReview}
-        onCancel={controller.cancelRuntimeReview}
+      <SettingsConfirmationDialogs
+        profileConfirmEntries={controller.runtimeProfiles.confirmEntries}
+        onConfirmProfileConfirm={controller.runtimeProfiles.confirm}
+        onCancelProfileConfirm={controller.runtimeProfiles.cancelConfirm}
+        runtimeProfiles={controller.runtimeProfiles.draft}
+        runtimeReview={controller.runtimeReview}
+        onConfirmRuntimeReview={controller.confirmRuntimeReview}
+        onCancelRuntimeReview={controller.cancelRuntimeReview}
       />
     </Dialog>
   );
@@ -410,18 +417,22 @@ const focusActiveSection = (event: Event): void => {
   active.focus({ preventScroll: true });
 };
 
+type SettingsFormHandle = {
+  isSaving: boolean;
+  saveError: string | null;
+  save: () => void;
+  cancel: () => void;
+};
+
 /**
  * Saves or discards the whole Settings form: the settings snapshot, then the keyboard shortcut
  * draft, which has its own host API. The dialog closes only when both saved.
  */
 function settingsForm(
-  controller: Pick<
-    ReturnType<typeof useSettingsModalController>,
-    "submit" | "discardDraft" | "isSaving" | "saveError"
-  >,
+  controller: Pick<SettingsModalController, "submit" | "discardDraft" | "isSaving" | "saveError">,
   shortcuts: ShortcutDraft,
   close: () => void,
-) {
+): SettingsFormHandle {
   return {
     isSaving: controller.isSaving || shortcuts.saving,
     saveError: controller.saveError ?? shortcuts.saveError,

@@ -1,7 +1,13 @@
-import type { HostRuntimeSnapshot, HostRuntimeStatus, RuntimeKind } from "@openducktor/contracts";
+import type {
+  HostRuntimeSnapshot,
+  HostRuntimeStatus,
+  RuntimeKind,
+  RuntimeProfileId,
+} from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { errorMessage } from "../lib/errors";
+import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import type { RuntimeChangeListener } from "../connection/host-connection";
 import {
@@ -9,7 +15,7 @@ import {
   hostRuntimeStatusQueryKeys,
   hostRuntimeStatusQueryOptions,
 } from "../queries/host-runtime-status";
-import { invalidateRuntimeKindQueries } from "../queries/runtime-query-invalidation";
+import { invalidateRuntimeProfileQueries } from "../queries/runtime-query-invalidation";
 import type { HostStatusSnapshot } from "../types/diagnostics";
 import type { HostRuntimeEventListener, HostRuntimeEvents } from "../types/session-slices";
 import { withRuntimeStatusTimeout } from "./host-runtime-status-timeout";
@@ -32,6 +38,7 @@ type HostRuntimeStatusConnection = {
 export type RuntimeGenerationChangeHandler = (
   runtimeKind: RuntimeKind,
   status: HostRuntimeStatus,
+  runtimeProfileId?: RuntimeProfileId,
 ) => void;
 
 /** Owns the one host runtime event subscription. It shares each event and the stream health. */
@@ -61,7 +68,7 @@ export const createHostRuntimeStatusOwner = ({
   const options = hostRuntimeStatusQueryOptions(ports.runtimeStatus, scheduler);
   const connectionListeners = new Set<() => void>();
   const eventListeners = new Set<HostRuntimeEventListener>();
-  const observedGenerations = new Map<RuntimeKind, ObservedGeneration>();
+  const observedGenerations = new Map<RuntimeProfileId, ObservedGeneration>();
   let connection: HostRuntimeStatusConnection = {
     streamError: null,
     readError: null,
@@ -98,20 +105,22 @@ export const createHostRuntimeStatusOwner = ({
     for (const listener of eventListeners) listener.onStreamChange();
   };
 
-  // Reports each kind whose runtime generation or readiness changed since the last observation.
+  // Reports each profile whose runtime generation or readiness changed since the last observation.
   const observeGenerations = (): void => {
     const snapshot = queryClient.getQueryData<HostStatusSnapshot>(
       hostRuntimeStatusQueryKeys.snapshot,
     );
-    for (const status of snapshot?.runtimes ?? []) {
+    for (const entry of runtimeProfilesOfSnapshot(snapshot)) {
+      if (!entry.status) continue;
+      const status = entry.status;
       const next = { runtimeId: status.runtimeId, isReady: status.state === "ready" };
-      const previous = observedGenerations.get(status.kind);
-      observedGenerations.set(status.kind, next);
+      const previous = observedGenerations.get(entry.id);
+      observedGenerations.set(entry.id, next);
       if (
         previous !== undefined &&
         (previous.runtimeId !== next.runtimeId || previous.isReady !== next.isReady)
       ) {
-        onRuntimeGenerationChange(status.kind, status);
+        onRuntimeGenerationChange(status.kind, status, entry.id);
       }
     }
   };
@@ -185,8 +194,12 @@ export const createHostRuntimeStatusOwner = ({
         changeStream(null, { hasBaseline: false });
         return;
       }
-      // A runtime or MCP bridge change updates the cache. Impact changes concern open reviews only.
-      if (event.type === "runtime_changed" || event.type === "mcp_bridge_changed") {
+      // A runtime, profile, or MCP bridge change updates the cache. Impact changes concern open reviews only.
+      if (
+        event.type === "runtime_changed" ||
+        event.type === "runtime_profile_changed" ||
+        event.type === "mcp_bridge_changed"
+      ) {
         queryClient.setQueryData<HostStatusSnapshot>(options.queryKey, (current) =>
           applyHostStatusEvent(current, event),
         );
@@ -306,10 +319,11 @@ export const createHostRuntimeStatusOwner = ({
 
 const invalidateForGeneration =
   (queryClient: QueryClient): RuntimeGenerationChangeHandler =>
-  (runtimeKind, status) => {
-    void invalidateRuntimeKindQueries(
+  (runtimeKind, status, runtimeProfileId) => {
+    void invalidateRuntimeProfileQueries(
       queryClient,
       runtimeKind,
+      runtimeProfileId ?? runtimeKind,
       status.state === "ready" ? "ready" : "stopped",
     );
   };

@@ -29,17 +29,27 @@ const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): Runtim
 const usageReportQueryKey = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
+  sourceScopeKey = "",
 ) =>
-  [USAGE_REPORT_KEY, canonicalUsageRuntimes(enabledRuntimes), input.range, input.runtime] as const;
+  [
+    USAGE_REPORT_KEY,
+    canonicalUsageRuntimes(enabledRuntimes),
+    input.range,
+    input.runtime,
+    input.usageSourceId ?? null,
+    sourceScopeKey,
+  ] as const;
 
 /** True when a Usage report query key belongs to the given enabled runtime set. */
 export const sameUsageReportRuntimes = (
   queryKey: readonly unknown[] | undefined,
   enabledRuntimes: readonly RuntimeKind[],
+  sourceScopeKey = "",
 ): boolean => {
   const keyRuntimes = queryKey?.[1];
   const canonical = canonicalUsageRuntimes(enabledRuntimes);
   if (!Array.isArray(keyRuntimes) || keyRuntimes.length !== canonical.length) return false;
+  if ((queryKey?.[5] ?? "") !== sourceScopeKey) return false;
   return canonical.every((runtime, index) => keyRuntimes[index] === runtime);
 };
 
@@ -48,11 +58,12 @@ export const markUsageReportRefresh = (
   queryClient: QueryClient,
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
+  sourceScopeKey = "",
 ): void => {
   const canonical = canonicalUsageRuntimes(enabledRuntimes);
   pendingRefreshKeys.set(queryClient, {
-    keyHash: hashKey(usageReportQueryKey(input, canonical)),
-    runtimesKey: canonical.join(","),
+    keyHash: hashKey(usageReportQueryKey(input, canonical, sourceScopeKey)),
+    runtimesKey: `${canonical.join(",")}|${sourceScopeKey}`,
   });
 };
 
@@ -64,9 +75,10 @@ export const clearPendingUsageRefresh = (queryClient: QueryClient): void => {
 export const usageReportQueryOptions = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
+  sourceScopeKey = "",
 ) =>
   queryOptions({
-    queryKey: usageReportQueryKey(input, enabledRuntimes),
+    queryKey: usageReportQueryKey(input, enabledRuntimes, sourceScopeKey),
     // A read of a selection that has a result is a refresh: it checks the history again. A new
     // selection can use a recent check of the host and answers from its index at once, unless an
     // explicit Refresh changed the eligible runtime set and marked this key for refresh.
@@ -102,16 +114,17 @@ export const clearUsageReports = (queryClient: QueryClient): Promise<void> => {
 export const pruneUsageReportsForRuntimes = (
   queryClient: QueryClient,
   enabledRuntimes: readonly RuntimeKind[],
+  sourceScopeKey = "",
 ): void => {
   const canonical = canonicalUsageRuntimes(enabledRuntimes);
-  const runtimesKey = canonical.join(",");
+  const runtimesKey = `${canonical.join(",")}|${sourceScopeKey}`;
   const pending = pendingRefreshKeys.get(queryClient);
   if (pending && pending.runtimesKey !== runtimesKey) {
     pendingRefreshKeys.delete(queryClient);
   }
   queryClient.removeQueries({
     queryKey: [USAGE_REPORT_KEY],
-    predicate: (query) => !sameUsageReportRuntimes(query.queryKey, canonical),
+    predicate: (query) => !sameUsageReportRuntimes(query.queryKey, canonical, sourceScopeKey),
   });
 };
 

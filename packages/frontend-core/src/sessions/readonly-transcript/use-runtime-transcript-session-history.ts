@@ -122,10 +122,11 @@ export function useRuntimeTranscriptSessionHistory({
         : toRuntimeWorkingDirectoryRef({
             repoPath: runtimeSessionRef.repoPath,
             runtimeKind: runtimeSessionRef.runtimeKind,
+            runtimeProfileId: stableTarget?.runtimeProfileId,
             workingDirectory: runtimeSessionRef.workingDirectory,
             action: "read the transcript runtime catalog",
           }),
-    [runtimeSessionRef],
+    [runtimeSessionRef, stableTarget?.runtimeProfileId],
   );
   const runtimePolicyError = runtimeSessionRefQuery.error
     ? errorMessageFromUnknown(runtimeSessionRefQuery.error, "Failed to resolve runtime policy.")
@@ -252,6 +253,7 @@ const useTranscriptTargetResolution = ({
 }) => {
   const targetExternalSessionId = target?.externalSessionId ?? null;
   const targetRuntimeKind = target?.runtimeKind ?? null;
+  const targetRuntimeProfileId = target?.runtimeProfileId;
   const targetWorkingDirectory = target?.workingDirectory ?? null;
   const targetSessionScope = useStableAgentSessionScope(target?.sessionScope);
   const stableTarget = useMemo<AgentSessionTranscriptTarget | null>(() => {
@@ -267,11 +269,20 @@ const useTranscriptTargetResolution = ({
       runtimeKind: targetRuntimeKind,
       workingDirectory: targetWorkingDirectory,
     };
+    if (targetRuntimeProfileId !== undefined) {
+      stableTarget.runtimeProfileId = targetRuntimeProfileId;
+    }
     if (targetSessionScope) {
       stableTarget.sessionScope = targetSessionScope;
     }
     return stableTarget;
-  }, [targetExternalSessionId, targetRuntimeKind, targetSessionScope, targetWorkingDirectory]);
+  }, [
+    targetExternalSessionId,
+    targetRuntimeKind,
+    targetRuntimeProfileId,
+    targetSessionScope,
+    targetWorkingDirectory,
+  ]);
   let emptyReason: AgentSessionTranscriptEmptyReason | null = null;
   if (!isOpen) {
     emptyReason = "inactive";

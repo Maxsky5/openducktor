@@ -22,6 +22,7 @@ import {
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { SettingsModalContent } from "./settings-modal-content";
+import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
 
 const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot =>
   createSettingsSnapshotFixture(overrides);
@@ -142,6 +143,21 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   updateNotificationSettings: () => {},
   updateGlobalAppearanceSettings: () => {},
   updateAgentRuntimes: () => {},
+  updateRuntimeProfiles: () => {},
+  runtimeProfiles: {
+    draft: [],
+    baseline: undefined,
+    supportsRuntimeProfiles: true,
+    pendingSecrets: {},
+    validation: EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT,
+    confirmEntries: null,
+    confirm: () => {},
+    cancelConfirm: () => {},
+    updateProfiles: () => {},
+    setSecretValue: () => {},
+    clearSecretDraft: () => {},
+    setActiveIncompleteEnvironmentRow: () => {},
+  },
   setCodexDangerAcknowledged: () => {},
   updateReusablePrompts: () => {},
   updateGlobalKanbanSettings: () => {},

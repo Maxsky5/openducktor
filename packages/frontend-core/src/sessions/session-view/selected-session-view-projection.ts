@@ -1,9 +1,10 @@
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import {
   getAgentSessionActivityStateFromSession,
   visibleSessionActivity,
 } from "../../lib/agent-session-activity-state";
 import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
-import { resolveConfiguredAgentRuntimeKind } from "../../lib/repo-agent-defaults";
+import { pickRepoAgentDefault } from "../../lib/repo-agent-defaults";
 import {
   inactiveRuntimeReadinessTarget,
   type RuntimeReadinessState,
@@ -37,25 +38,38 @@ export type SelectedSessionViewProjection = {
 
 export const deriveSelectedSessionRuntimeTarget = ({
   selectedSessionIdentity,
+  selectedSessionProfileId,
   selectedTask,
   role,
   repoSettings,
   isLoadingRepoSettings,
 }: {
   selectedSessionIdentity: AgentSessionIdentity | null;
+  selectedSessionProfileId?: RuntimeProfileId | null | undefined;
   selectedTask: TaskCard | null;
   role: AgentRole | null;
   repoSettings: RepoSettingsInput | null;
   isLoadingRepoSettings: boolean;
 }): RuntimeReadinessTarget => {
   if (selectedSessionIdentity) {
-    return runtimeReadinessTargetForRuntime(selectedSessionIdentity.runtimeKind);
+    return runtimeReadinessTargetForRuntime(
+      selectedSessionIdentity.runtimeKind,
+      selectedSessionProfileId,
+    );
   }
 
   if (selectedTask && role) {
-    return isLoadingRepoSettings
-      ? resolvingRuntimeReadinessTarget
-      : runtimeReadinessTargetForRuntime(resolveConfiguredAgentRuntimeKind(repoSettings, role));
+    if (isLoadingRepoSettings) {
+      return resolvingRuntimeReadinessTarget;
+    }
+    const configuredDefault = pickRepoAgentDefault(
+      repoSettings?.agentDefaults[role],
+      repoSettings?.defaultModel,
+    );
+    return runtimeReadinessTargetForRuntime(
+      configuredDefault?.runtimeKind ?? null,
+      configuredDefault?.runtimeProfileId,
+    );
   }
 
   return inactiveRuntimeReadinessTarget;

@@ -16,7 +16,13 @@ import {
   RefreshButton,
   RuntimeFilter,
 } from "./usage-filters";
-import { formatRange, formatTime, reportRuntimes, type UsageMetric } from "./usage-format";
+import {
+  formatRange,
+  formatTime,
+  reportRuntimes,
+  reportSeries,
+  type UsageMetric,
+} from "./usage-format";
 import { UsagePageFrame } from "./usage-layout";
 import { UsageHighlights } from "./usage-highlights";
 import { UsageOverview } from "./usage-overview";
@@ -76,6 +82,7 @@ const UsageReportView = memo(function UsageReportView({
   // A refresh with the same runtimes keeps the chart definition.
   const { byRuntime } = report;
   const runtimes = useMemo(() => reportRuntimes(byRuntime), [byRuntime]);
+  const series = useMemo(() => reportSeries(report), [report]);
   if (!hasActivity(report)) {
     const { title, text } = emptyStateOf(report);
     return (
@@ -89,10 +96,10 @@ const UsageReportView = memo(function UsageReportView({
   }
   return (
     <div className="flex flex-col gap-12">
-      <UsageOverview report={report} runtimes={runtimes} metric={metric} />
+      <UsageOverview report={report} runtimes={runtimes} series={series} metric={metric} />
       <UsageHighlights report={report} metric={metric} />
       <UsageTokenTypes figure={report.totals} />
-      <UsageBreakdown report={report} runtimes={runtimes} metric={metric} />
+      <UsageBreakdown report={report} runtimes={runtimes} series={series} metric={metric} />
       <UsageCoverage report={report} />
     </div>
   );
@@ -173,7 +180,7 @@ function UsageResult({
   // A read that parses new history reports its progress.
   return progress ? (
     <Reveal key="progress">
-      <UsageFirstRead state={progress} runtimes={configuredRuntimes} />
+      <UsageFirstRead state={progress} runtimes={configuredRuntimes} sources={state.usageSources} />
     </Reveal>
   ) : (
     <UsagePageSkeleton />
@@ -246,7 +253,10 @@ export function UsagePage(): ReactElement {
             <RuntimeFilter
               runtime={selectedRuntime}
               runtimes={configuredRuntimes}
+              sources={usage.usageSources}
+              selectedSourceId={usage.selectedSourceId}
               onRuntime={usage.selectRuntime}
+              onSource={usage.selectSource}
             />
           </div>
           <ResultLine

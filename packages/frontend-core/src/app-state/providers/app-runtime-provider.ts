@@ -1,4 +1,8 @@
-import { DEFAULT_AGENT_RUNTIMES, type RuntimeDescriptor } from "@openducktor/contracts";
+import {
+  DEFAULT_AGENT_RUNTIMES,
+  type RuntimeDescriptor,
+  type SettingsSnapshot,
+} from "@openducktor/contracts";
 import type {
   AgentFileSearchResult,
   AgentRuntimeCatalog,
@@ -57,6 +61,8 @@ export function AppRuntimeProvider({
   const runtimeDefinitionsError = error ? errorMessage(error) : null;
   const runtimeSettingsError = settingsSnapshotError ? errorMessage(settingsSnapshotError) : null;
   const agentRuntimes = settingsSnapshot?.agentRuntimes ?? DEFAULT_AGENT_RUNTIMES;
+  const runtimeProfiles = settingsSnapshot?.runtimeProfiles;
+  const usageSources = settingsSnapshot?.usageSources;
   const hasSettingsSnapshot = settingsSnapshot !== undefined;
   // The settings load while no snapshot exists, also on a retry after an error. A refresh of a
   // loaded snapshot keeps this value, so it does not render every reader of the runtime context.
@@ -64,9 +70,9 @@ export function AppRuntimeProvider({
   const availableRuntimeDefinitions = useMemo(
     () =>
       hasSettingsSnapshot
-        ? getAvailableRuntimeDefinitions({ runtimeDefinitions, agentRuntimes })
+        ? getAvailableRuntimeDefinitions({ runtimeDefinitions, agentRuntimes, runtimeProfiles })
         : [],
-    [agentRuntimes, hasSettingsSnapshot, runtimeDefinitions],
+    [agentRuntimes, hasSettingsSnapshot, runtimeDefinitions, runtimeProfiles],
   );
 
   const runtimeDefinitionsValue = useMemo<RuntimeDefinitionsContextValue>(
@@ -74,6 +80,8 @@ export function AppRuntimeProvider({
       runtimeDefinitions,
       availableRuntimeDefinitions,
       agentRuntimes,
+      runtimeProfiles,
+      usageSources,
       isLoadingRuntimeDefinitions,
       runtimeDefinitionsError,
       refreshRuntimeDefinitions: async (): Promise<RuntimeDescriptor[]> => {
@@ -89,11 +97,12 @@ export function AppRuntimeProvider({
       isLoadingRuntimeSettings,
       runtimeSettingsError,
       hasRuntimeSettingsSnapshot: hasSettingsSnapshot,
-      refreshRuntimeSettings: async (): Promise<void> => {
+      refreshRuntimeSettings: async (): Promise<SettingsSnapshot | void> => {
         const refreshResult = await refetchRuntimeSettings();
         if (refreshResult.error) {
           throw refreshResult.error;
         }
+        return refreshResult.data;
       },
       loadRepoRuntimeCatalog,
       loadRepoRuntimeFileSearch,
@@ -111,7 +120,9 @@ export function AppRuntimeProvider({
       refetchRuntimeSettings,
       runtimeDefinitions,
       runtimeDefinitionsError,
+      runtimeProfiles,
       runtimeSettingsError,
+      usageSources,
     ],
   );
 

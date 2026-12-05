@@ -16,6 +16,7 @@ const makeResource = (
   overrides: Partial<RuntimeModelCatalogQueryResource> = {},
 ): RuntimeModelCatalogQueryResource => ({
   runtimeKind: descriptor.kind,
+  runtimeProfileId: descriptor.kind,
   catalog,
   isLoading: false,
   unavailableReason: null,

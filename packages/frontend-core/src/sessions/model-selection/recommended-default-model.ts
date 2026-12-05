@@ -1,9 +1,10 @@
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelDescriptor } from "@openducktor/core";
 import type { RuntimeModelCatalogQueryResource } from "../../queries/use-runtime-model-catalogs";
 
 export type RecommendedDefaultModelSelection = {
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   providerId: string;
   modelId: string;
   variant: string;
@@ -218,13 +219,17 @@ export const resolveRecommendedDefaultModel = ({
     if (!model) continue;
 
     const variant = supportsPreferredEffort(model) ? PREFERRED_EFFORT : (model.variants[0] ?? "");
-    return {
+    const recommended: RecommendedDefaultModelSelection = {
       runtimeKind,
       providerId: model.providerId,
       modelId: model.modelId,
       variant,
       profileId: "",
     };
+    if (resource.runtimeProfileId !== runtimeKind) {
+      recommended.runtimeProfileId = resource.runtimeProfileId;
+    }
+    return recommended;
   }
   return null;
 };

@@ -1,4 +1,8 @@
-import { knownRuntimeKindValues, type RuntimeKind } from "@openducktor/contracts";
+import {
+  knownRuntimeKindValues,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { agentSessionContextQueryKeys } from "./agent-session-context";
@@ -26,6 +30,33 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
  * workspace and directory of the kind. An active read refetches when the kind is ready; a read
  * of a kind that is not ready stays invalidated until the next read.
  */
+/**
+ * A new runtime profile generation cannot serve reads cached from the old one.
+ * Catalog and external-import queries match by exact profile so restarting one profile
+ * never cancels or refetches another profile's catalog. Session-level reads (history, todos,
+ * context) match by runtime kind as before.
+ */
+export const invalidateRuntimeProfileQueries = async (
+  queryClient: QueryClient,
+  runtimeKind: RuntimeKind,
+  runtimeProfileId: RuntimeProfileId,
+  state: "ready" | "stopped",
+): Promise<void> => {
+  const filters = {
+    predicate: (query: { queryKey: QueryKey }) =>
+      runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, runtimeProfileId) ||
+      workspaceSessionExternalQueryKeys.matchesRuntimeProfile(query.queryKey, runtimeProfileId) ||
+      agentSessionHistoryQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+      agentSessionTodosQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind) ||
+      agentSessionContextQueryKeys.matchesRuntimeKind(query.queryKey, runtimeKind),
+  };
+  await queryClient.cancelQueries(filters);
+  await queryClient.invalidateQueries({
+    ...filters,
+    refetchType: state === "ready" ? "active" : "none",
+  });
+};
+
 export const invalidateRuntimeKindQueries = async (
   queryClient: QueryClient,
   runtimeKind: RuntimeKind,

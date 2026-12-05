@@ -24,7 +24,7 @@ export function ModelOptions({
         </div>
         {value.profile !== undefined && (
           <div className="mo-profile">
-            <span className="mo-label">Profile</span>
+            <span className="mo-label">Agent</span>
             <Combobox className="mo-combobox">
               <span>{value.profile}</span>
             </Combobox>

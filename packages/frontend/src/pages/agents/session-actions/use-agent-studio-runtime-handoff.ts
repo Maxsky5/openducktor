@@ -38,5 +38,9 @@ export function useAgentStudioRuntimeHandoff(
       navigate(toAgentStudioSessionSelection({ ...to, taskId, role }));
     });
   }, [connection, source, repoPath, role, sessions, taskId]);
-  return useRuntimeHandoff(active ? (handoff?.chat ?? null) : null, source);
+  return useRuntimeHandoff(
+    active ? (handoff?.chat ?? null) : null,
+    source,
+    handoff?.activeRuntimeProfileId,
+  );
 }

@@ -22,7 +22,7 @@ const MODEL_CATALOG: AgentModelCatalog = {
 const runtimeCatalog = createRuntimeCatalogFixture({ models: MODEL_CATALOG });
 
 const repoCatalogKey = (repoPath: string) =>
-  ["runtime-catalog", "catalog", repoPath, "opencode", repoPath] as const;
+  ["runtime-catalog", "catalog", repoPath, "opencode", "opencode", repoPath] as const;
 
 const createHarness = (
   client: QueryClient,

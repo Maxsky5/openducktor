@@ -34,6 +34,7 @@ type UseSettingsModalDirtyStateArgs = {
   open: boolean;
   baseline: SettingsSnapshot | null;
   draft: SettingsSnapshot | null;
+  hasPendingSecrets?: boolean;
 };
 
 /** Dirty sections follow field values, including the baseline of a partial save. */
@@ -41,6 +42,7 @@ export const useSettingsModalDirtyState = ({
   open,
   baseline,
   draft,
+  hasPendingSecrets = false,
 }: UseSettingsModalDirtyStateArgs) => {
   const dirtySections: DirtySections =
     !open || !baseline || !draft
@@ -55,7 +57,10 @@ export const useSettingsModalDirtyState = ({
           notifications: different(baseline.notifications, draft.notifications),
           reusablePrompts: different(baseline.reusablePrompts, draft.reusablePrompts),
           globalGit: different(baseline.git, draft.git),
-          agentRuntimes: different(baseline.agentRuntimes, draft.agentRuntimes),
+          agentRuntimes:
+            different(baseline.agentRuntimes, draft.agentRuntimes) ||
+            different(baseline.runtimeProfiles ?? [], draft.runtimeProfiles ?? []) ||
+            hasPendingSecrets,
           kanban: different(baseline.kanban, draft.kanban),
           autopilot: different(baseline.autopilot, draft.autopilot),
           globalPrompts:

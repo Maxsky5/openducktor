@@ -39,8 +39,16 @@ export function RepositoryNamingModelBlock({
             includeSpeed: false,
           });
           if (!next) return repoConfig;
-          const { runtimeKind, providerId, modelId, variant } = next;
-          return { ...repoConfig, namingModel: { runtimeKind, providerId, modelId, variant } };
+          const nextNaming: NonNullable<WorkspaceModelDefaultsDraft["namingModel"]> = {
+            runtimeKind: next.runtimeKind,
+            providerId: next.providerId,
+            modelId: next.modelId,
+            variant: next.variant,
+          };
+          if (next.runtimeProfileId) {
+            nextNaming.runtimeProfileId = next.runtimeProfileId;
+          }
+          return { ...repoConfig, namingModel: nextNaming };
         })
       }
       onUpdateField={(field, value) =>

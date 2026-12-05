@@ -15,6 +15,7 @@ type SettingsModalFooterValidationSummary = {
   promptPlaceholderErrorPlace: string | null;
   reusablePromptFieldErrorCount: number;
   runtimeAvailabilityErrorCount: number;
+  runtimeProfileErrorCount?: number | undefined;
   claudeSettingsError?: string | null | undefined;
   openCodePermissionErrorCount: number;
   hasUnacknowledgedCodexDangerousSettings: boolean;
@@ -55,6 +56,7 @@ const validationMessage = (summary: SettingsModalFooterValidationSummary): strin
   promptErrors(summary.promptPlaceholderErrorCount, summary.promptPlaceholderErrorPlace) ??
   fieldErrors(summary.reusablePromptFieldErrorCount, "reusable prompt field") ??
   fieldErrors(summary.runtimeAvailabilityErrorCount, "runtime executable") ??
+  fieldErrors(summary.runtimeProfileErrorCount ?? 0, "runtime profile field") ??
   summary.claudeSettingsError ??
   (summary.hasUnacknowledgedCodexDangerousSettings
     ? "Confirm the Codex safety acknowledgement before saving."
@@ -79,6 +81,7 @@ export function resolveSettingsModalFooter({
     validationSummary.reusablePromptFieldErrorCount > 0 ||
     validationSummary.customAgentRoleFieldErrorCount > 0 ||
     validationSummary.runtimeAvailabilityErrorCount > 0 ||
+    (validationSummary.runtimeProfileErrorCount ?? 0) > 0 ||
     Boolean(validationSummary.claudeSettingsError) ||
     validationSummary.hasUnacknowledgedCodexDangerousSettings;
   const messages: Array<{ id: string; text: string }> = [];

@@ -1,5 +1,6 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
-import type { RuntimeWorkingDirectoryRef, WorkspaceSession } from "@openducktor/contracts";
+import type { WorkspaceSession } from "@openducktor/contracts";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useQuery } from "@tanstack/react-query";
 import { Archive, ArrowUpRight, Bot, CircleAlert, Folder, MessagesSquare } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
@@ -240,6 +241,42 @@ function SessionPreviewArchiveButton({
   );
 }
 
+function resolveSessionPreviewRuntimeRef(
+  entry: SessionNavigationEntry,
+  draftModel: SessionPreviewModel["model"],
+): RuntimeCatalogRef | null {
+  if (entry.target.kind === "task_session") {
+    const { runtimeKind, workingDirectory } = entry.target.identity;
+    const ref: RuntimeCatalogRef = {
+      repoPath: entry.workspace.repoPath,
+      runtimeKind,
+      workingDirectory,
+    };
+    if (entry.runtimeProfileId) ref.runtimeProfileId = entry.runtimeProfileId;
+    return ref;
+  }
+  if (entry.context.kind === "workspace") {
+    const { runtimeKind, runtimeProfileId, executionTarget } = entry.context.session;
+    const ref: RuntimeCatalogRef = {
+      repoPath: entry.workspace.repoPath,
+      runtimeKind,
+      workingDirectory: executionTarget.workingDirectory,
+    };
+    if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
+    return ref;
+  }
+  if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind) {
+    const ref: RuntimeCatalogRef = {
+      repoPath: entry.workspace.repoPath,
+      runtimeKind: draftModel.runtimeKind,
+      workingDirectory: entry.workspace.repoPath,
+    };
+    if (draftModel.runtimeProfileId) ref.runtimeProfileId = draftModel.runtimeProfileId;
+    return ref;
+  }
+  return null;
+}
+
 function SessionPreviewModelDetails({
   entry,
   model,
@@ -259,24 +296,7 @@ function SessionPreviewModelDetails({
           .selectedModel ?? null)
       : null;
   const effectiveModel = model ?? draftModel;
-  let runtimeRef: RuntimeWorkingDirectoryRef | null = null;
-  if (entry.target.kind === "task_session") {
-    const { runtimeKind, workingDirectory } = entry.target.identity;
-    runtimeRef = { repoPath: entry.workspace.repoPath, runtimeKind, workingDirectory };
-  } else if (entry.context.kind === "workspace") {
-    const { runtimeKind, executionTarget } = entry.context.session;
-    runtimeRef = {
-      repoPath: entry.workspace.repoPath,
-      runtimeKind,
-      workingDirectory: executionTarget.workingDirectory,
-    };
-  } else if (entry.context.kind === "workspace_draft" && draftModel) {
-    runtimeRef = {
-      repoPath: entry.workspace.repoPath,
-      runtimeKind: draftModel.runtimeKind,
-      workingDirectory: entry.workspace.repoPath,
-    };
-  }
+  const runtimeRef = resolveSessionPreviewRuntimeRef(entry, draftModel);
   const modelCatalog = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog,

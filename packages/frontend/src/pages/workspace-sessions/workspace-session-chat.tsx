@@ -87,6 +87,7 @@ function useWorkspaceChatHandoff(workspace: ActiveWorkspace, savedRecord: Worksp
         }
       : null,
     savedIdentity,
+    savedRecord.runtimeProfileId,
   );
   const { acceptedLink, acceptedModel } = handoff;
   const record = useMemo(
@@ -133,7 +134,7 @@ function useWorkspaceSessionChatSurface({
   const runtime = useRuntimeAvailabilityContext();
   const runtimeReadiness = useRuntimeReadiness({
     hasWorkspace: true,
-    runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind),
+    runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind, record.runtimeProfileId),
   });
   const actions = useWorkspaceSessionChatActions(
     workspace,
@@ -172,6 +173,7 @@ function useWorkspaceSessionChatSurface({
       identity && !isStarting
         ? {
             identity,
+            runtimeProfileId: record.runtimeProfileId,
             selectedModel: chatState.selectedModel,
             sessionAssociation: { kind: "repository", workspaceId: workspace.workspaceId },
           }
@@ -213,6 +215,7 @@ function useWorkspaceSessionChatSurface({
   const promptInput = useSessionPromptInput({
     repoPath: workspace.repoPath,
     runtimeKind: record.runtimeKind,
+    runtimeProfileId: record.runtimeProfileId,
     workingDirectory: record.executionTarget.workingDirectory,
     identity,
     runtimeReadinessState: runtimeReadiness.state,

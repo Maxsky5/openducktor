@@ -27,7 +27,7 @@ type RuntimeExecutablePanelProps = {
   onCheckAgain: () => void;
 };
 
-const executableDirectory = (executablePath: string): string | undefined => {
+export const executableDirectory = (executablePath: string): string | undefined => {
   const path = executablePath.trim();
   if (!path) return undefined;
 
@@ -45,7 +45,7 @@ type RuntimeStatusProps = {
   enabled: boolean;
 };
 
-function RuntimeStatusBadge({
+export function RuntimeStatusBadge({
   result,
   isChecking,
   showInvalidState,
@@ -59,7 +59,7 @@ function RuntimeStatusBadge({
   return <Badge variant="outline">Not found</Badge>;
 }
 
-function RuntimeStatusMessage({
+export function RuntimeStatusMessage({
   result,
   isChecking,
   showInvalidState,

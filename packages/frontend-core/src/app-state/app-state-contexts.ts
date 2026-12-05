@@ -2,6 +2,9 @@ import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentRuntimes,
   RuntimeDescriptor,
+  RuntimeProfileSettings,
+  SettingsSnapshot,
+  UsageSource,
   WorkspaceRecord,
   WorkspaceRef,
 } from "@openducktor/contracts";
@@ -42,13 +45,15 @@ export type RuntimeDefinitionsContextValue = {
   runtimeDefinitions: RuntimeDescriptor[];
   availableRuntimeDefinitions: RuntimeDescriptor[];
   agentRuntimes: AgentRuntimes;
+  runtimeProfiles?: readonly RuntimeProfileSettings[] | undefined;
+  usageSources?: readonly UsageSource[] | undefined;
   isLoadingRuntimeDefinitions: boolean;
   runtimeDefinitionsError: string | null;
   refreshRuntimeDefinitions: () => Promise<RuntimeDescriptor[]>;
   isLoadingRuntimeSettings: boolean;
   runtimeSettingsError: string | null;
   hasRuntimeSettingsSnapshot: boolean;
-  refreshRuntimeSettings: () => Promise<void>;
+  refreshRuntimeSettings: () => Promise<SettingsSnapshot | void>;
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
   loadRepoRuntimeFileSearch: (
     runtimeRef: RuntimeWorkingDirectoryRef,
@@ -107,6 +112,8 @@ export const useRuntimeAvailabilityContext = (): RuntimeAvailabilityContextValue
       availableRuntimeDefinitions: runtimeContext.availableRuntimeDefinitions,
       allRuntimeDefinitions: runtimeContext.runtimeDefinitions,
       agentRuntimes: runtimeContext.agentRuntimes,
+      runtimeProfiles: runtimeContext.runtimeProfiles,
+      usageSources: runtimeContext.usageSources,
       isLoadingRuntimeDefinitions: runtimeContext.isLoadingRuntimeDefinitions,
       runtimeDefinitionsError: runtimeContext.runtimeDefinitionsError,
       refreshRuntimeDefinitions: runtimeContext.refreshRuntimeDefinitions,

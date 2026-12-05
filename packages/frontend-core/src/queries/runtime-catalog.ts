@@ -1,4 +1,9 @@
-import type { RepoRuntimeRef, RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type RepoRuntimeRef,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import type {
   AgentFileSearchResult,
   AgentModelCatalog,
@@ -11,6 +16,10 @@ import { errorMessage } from "../lib/errors";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
+export type RuntimeCatalogRef = RuntimeWorkingDirectoryRef & {
+  runtimeProfileId?: RuntimeProfileId | undefined;
+};
+
 export const RUNTIME_CATALOG_STALE_TIME_MS = 30 * 60_000;
 const RUNTIME_FILE_SEARCH_STALE_TIME_MS = 15_000;
 
@@ -20,35 +29,44 @@ export const runtimeCatalogQueryKeys = {
   all: runtimeCatalogKey,
   skipped: [...runtimeCatalogKey, SKIPPED_QUERY_KEY_SEGMENT] as const,
   allCatalogs: [...runtimeCatalogKey, "catalog"] as const,
-  // Exact key for one runtime working directory read.
-  catalog: ({ repoPath, runtimeKind, workingDirectory }: RuntimeWorkingDirectoryRef) =>
+  // Exact key for one runtime profile working directory read.
+  catalog: ({ repoPath, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef) =>
     [
       ...runtimeCatalogQueryKeys.all,
       "catalog",
       normalizeWorkingDirectory(repoPath),
       runtimeKind,
+      resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
       normalizeWorkingDirectory(workingDirectory),
     ] as const,
   /** True for a catalog key of this runtime kind in any workspace or directory. */
   matchesCatalogRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[3] === runtimeKind,
+  /** True for a catalog key of this runtime profile in any workspace or directory. */
+  matchesCatalogRuntimeProfile: (key: QueryKey, runtimeProfileId: RuntimeProfileId): boolean =>
+    key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[4] === runtimeProfileId,
   repoCatalogScope: (repoPath: string) =>
     [...runtimeCatalogQueryKeys.all, "catalog", normalizeWorkingDirectory(repoPath)] as const,
-  // Prefix key for invalidation. Omit workingDirectory to cover all directories.
+  // Prefix key for invalidation. Omit workingDirectory to cover all directories of the profile.
   runtimeCatalogScope: ({
     repoPath,
     runtimeKind,
+    runtimeProfileId,
     workingDirectory,
   }: RepoRuntimeRef & {
+    runtimeProfileId?: RuntimeProfileId | undefined;
     workingDirectory?: string | undefined;
   }) =>
     [
       ...runtimeCatalogQueryKeys.repoCatalogScope(repoPath),
       runtimeKind,
+      ...(runtimeProfileId !== undefined || workingDirectory !== undefined
+        ? [resolveRuntimeProfileId(runtimeKind, runtimeProfileId)]
+        : []),
       ...(workingDirectory !== undefined ? [normalizeWorkingDirectory(workingDirectory)] : []),
     ] as const,
   repoFileSearch: (
-    { repoPath, runtimeKind, workingDirectory }: RuntimeWorkingDirectoryRef,
+    { repoPath, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef,
     query: string,
   ) =>
     [
@@ -56,6 +74,7 @@ export const runtimeCatalogQueryKeys = {
       "file-search",
       normalizeWorkingDirectory(repoPath),
       runtimeKind,
+      resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
       normalizeWorkingDirectory(workingDirectory),
       query,
     ] as const,
@@ -91,8 +110,8 @@ export const catalogQueryOptions = (
   });
 
 export const runtimeCatalogQueryOptions = (
-  runtimeRef: RuntimeWorkingDirectoryRef,
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>,
+  runtimeRef: RuntimeCatalogRef,
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>,
 ): ReturnType<typeof catalogQueryOptions> => ({
   ...catalogQueryOptions(runtimeCatalogQueryKeys.catalog(runtimeRef), () =>
     loadRuntimeCatalog(runtimeRef),
@@ -100,10 +119,10 @@ export const runtimeCatalogQueryOptions = (
   gcTime: Number.POSITIVE_INFINITY,
 });
 
-export const skippedRuntimeCatalogQueryOptions = (runtimeKind?: RuntimeKind) =>
+export const skippedRuntimeCatalogQueryOptions = (keySegment?: string) =>
   skippedQueryOptions<CachedRuntimeCatalog>({
-    queryKey: runtimeKind
-      ? [...runtimeCatalogQueryKeys.skipped, runtimeKind]
+    queryKey: keySegment
+      ? [...runtimeCatalogQueryKeys.skipped, keySegment]
       : runtimeCatalogQueryKeys.skipped,
     staleTime: RUNTIME_CATALOG_STALE_TIME_MS,
   });
@@ -126,8 +145,8 @@ export const retryCatalogRead = async (
 
 export type RetryRuntimeCatalogArgs = {
   queryClient: QueryClient;
-  runtimeRef: RuntimeWorkingDirectoryRef;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  runtimeRef: RuntimeCatalogRef;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 export const retryRuntimeCatalog = ({
@@ -175,10 +194,10 @@ export const resolveRuntimeModelCatalogSurface = (
 };
 
 export const repoRuntimeFileSearchQueryOptions = (
-  runtimeRef: RuntimeWorkingDirectoryRef,
+  runtimeRef: RuntimeCatalogRef,
   query: string,
   loadRepoRuntimeFileSearch: (
-    runtimeRef: RuntimeWorkingDirectoryRef,
+    runtimeRef: RuntimeCatalogRef,
     query: string,
   ) => Promise<AgentFileSearchResult[]>,
 ) =>

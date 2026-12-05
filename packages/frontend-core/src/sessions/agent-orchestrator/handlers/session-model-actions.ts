@@ -1,3 +1,4 @@
+import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentEnginePort,
   AgentModelSelection,
@@ -35,6 +36,19 @@ const toSessionModelSettings = (
   if (selection.runtimeKind && selection.runtimeKind !== session.runtimeKind) {
     throw new Error(
       `Session '${session.externalSessionId}' cannot move from '${session.runtimeKind}' to '${selection.runtimeKind}'.`,
+    );
+  }
+  const sessionProfileId = resolveRuntimeProfileId(
+    session.runtimeKind,
+    session.runtimeProfileId ?? session.selectedModel?.runtimeProfileId,
+  );
+  const selectionProfileId = resolveRuntimeProfileId(
+    session.runtimeKind,
+    selection.runtimeProfileId,
+  );
+  if (selection.runtimeProfileId && selectionProfileId !== sessionProfileId) {
+    throw new Error(
+      `Session '${session.externalSessionId}' cannot move from profile '${sessionProfileId}' to '${selectionProfileId}'.`,
     );
   }
   const model: NonNullable<UpdateControlledAgentSessionModelInput["model"]> = {

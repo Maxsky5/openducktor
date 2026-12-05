@@ -1,4 +1,9 @@
-import type { AgentMessageSubmitMode, RuntimeDescriptor } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type AgentMessageSubmitMode,
+  type RuntimeDescriptor,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentUserMessagePart,
@@ -66,6 +71,7 @@ export type AgentChatSendTarget = {
 
 type UseAgentChatSendArgs = {
   identity: AgentSessionIdentity | null;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
   repoPath: string | null;
   runtimeDescriptor: RuntimeDescriptor | null;
   /** Resolves the model of the running turn. */
@@ -97,6 +103,7 @@ const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
  */
 export function useAgentChatSend({
   identity,
+  runtimeProfileId,
   repoPath,
   runtimeDescriptor,
   modelCatalog,
@@ -117,7 +124,7 @@ export function useAgentChatSend({
     [stageAttachment],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
-  const { statusByKind } = useHostRuntimeStatusContext();
+  const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
   const sessionRef = useMemo(
     () =>
       identity && repoPath
@@ -131,7 +138,14 @@ export function useAgentChatSend({
     [repoPath, identity],
   );
   const queue = useAgentMessageQueue(sessionRef);
-  const runtimeVersion = identity ? (statusByKind[identity.runtimeKind]?.version ?? null) : null;
+  const resolvedProfileId = identity
+    ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId ?? undefined)
+    : null;
+  const runtimeVersion = identity
+    ? ((resolvedProfileId ? statusByProfileId?.[resolvedProfileId]?.version : undefined) ??
+      statusByKind[identity.runtimeKind]?.version ??
+      null)
+    : null;
 
   // Without goals, a typed `/goal …` goes to the runtime as text.
   const goalsAvailable = useMemo(

@@ -28,7 +28,7 @@ const EFFORT_FILLS: readonly StepTrackSliderFill[] = [
   { from: "#006aff", to: "#0059d4", tick: "#66a6ff" },
 ];
 
-const LIVE_LOCKED_PROFILE_DESCRIPTION = "Start a new session to change the agent profile.";
+const LIVE_LOCKED_PROFILE_DESCRIPTION = "Start a new session to change the agent.";
 
 const resolveEffortSectionStatus = (
   isCatalogLoading: boolean,
@@ -45,8 +45,8 @@ const resolveProfileSectionStatus = (
   isCatalogLoading: boolean,
   optionCount: number,
 ): string | null => {
-  if (isCatalogLoading && optionCount === 0) return "Loading agent profiles…";
-  if (optionCount === 0) return "No visible agent profiles are available.";
+  if (isCatalogLoading && optionCount === 0) return "Loading agents…";
+  if (optionCount === 0) return "No visible agents are available.";
   return null;
 };
 
@@ -248,7 +248,7 @@ function ProfileSection({
 
   return (
     <section
-      aria-label="Agent profile"
+      aria-label="Agent"
       className={cn("flex min-w-0 flex-col", alignWithTrack ? "pt-[20px]" : "pt-2")}
     >
       <div className="flex items-center gap-2.5">
@@ -256,7 +256,7 @@ function ProfileSection({
           id={labelId}
           className="flex h-7 shrink-0 items-center text-xs font-medium text-muted-foreground"
         >
-          Profile
+          Agent
         </span>
         {statusText ? (
           <p className="flex h-7 items-center text-xs text-muted-foreground" role="status">
@@ -272,9 +272,9 @@ function ProfileSection({
                 }
               }}
               options={comboboxOptions}
-              placeholder="Select profile"
-              searchPlaceholder="Search profiles..."
-              emptyText="No profile found."
+              placeholder="Select agent"
+              searchPlaceholder="Search agents..."
+              emptyText="No agent found."
               searchable={options.length > 4}
               disabled={disabledReason !== null}
               popoverSide="top"

@@ -65,7 +65,10 @@ export const deriveAgentChatReadiness = ({
 }: DeriveAgentChatReadinessInput): AgentChatReadiness => {
   let transcriptNotice: AgentChatTranscriptNotice | null = null;
 
-  if (transcriptState.kind === "runtime_waiting" && runtimeReadiness.state === "blocked") {
+  if (
+    (transcriptState.kind === "runtime_waiting" || transcriptState.kind === "visible") &&
+    runtimeReadiness.state === "blocked"
+  ) {
     const notice: AgentChatTranscriptNotice = {
       kind: "runtime_blocked",
       severity: "error",

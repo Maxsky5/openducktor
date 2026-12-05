@@ -11,6 +11,7 @@ import {
   isSameModelPickerValue,
   modelPickerResourceFromCatalogQuery,
   modelPickerValueKey,
+  sortModelPickerRuntimes,
   toModelPickerCatalogResource,
 } from "./model-picker-model";
 
@@ -243,5 +244,48 @@ describe("model-picker-model", () => {
       catalog: null,
       reason: "Not loaded.",
     });
+  });
+
+  test("groups model picker runtimes by harness order with default profiles first", () => {
+    const ordered = sortModelPickerRuntimes(
+      [
+        {
+          descriptor: CODEX_RUNTIME_DESCRIPTOR,
+          runtimeProfileId: "codex:work",
+          profileLabel: "Work",
+          resource: resource("codex"),
+          isEnabledForFavorites: true,
+        },
+        {
+          descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+          runtimeProfileId: "opencode:fast",
+          profileLabel: "Fast",
+          resource: resource("opencode"),
+          isEnabledForFavorites: true,
+        },
+        {
+          descriptor: CODEX_RUNTIME_DESCRIPTOR,
+          runtimeProfileId: "codex",
+          profileLabel: "Codex",
+          resource: resource("codex"),
+          isEnabledForFavorites: true,
+        },
+        {
+          descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+          runtimeProfileId: "opencode",
+          profileLabel: "OpenCode",
+          resource: resource("opencode"),
+          isEnabledForFavorites: true,
+        },
+      ],
+      ["opencode", "codex"],
+    );
+
+    expect(ordered.map((entry) => entry.runtimeProfileId)).toEqual([
+      "opencode",
+      "opencode:fast",
+      "codex",
+      "codex:work",
+    ]);
   });
 });

@@ -1,9 +1,9 @@
+import type { RepoRuntimeRef, RuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentSessionRuntimePolicy,
   AgentSessionRef,
   AgentSessionScope,
   PolicyBoundSessionRef,
-  RuntimeWorkingDirectoryRef,
   SessionRef,
 } from "@openducktor/core";
 import {
@@ -11,11 +11,16 @@ import {
   requireSessionWorkingDirectory,
   toAgentRuntimePolicyBinding,
 } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 
 type RuntimeSessionContextSource = Pick<
   AgentSessionState,
-  "externalSessionId" | "runtimeKind" | "workingDirectory" | "sessionAssociation"
+  | "externalSessionId"
+  | "runtimeKind"
+  | "runtimeProfileId"
+  | "workingDirectory"
+  | "sessionAssociation"
 > & {
   selectedModel?: AgentSessionState["selectedModel"];
 };
@@ -23,35 +28,40 @@ type RuntimeSessionContextSource = Pick<
 export const toRuntimeWorkingDirectoryRef = ({
   repoPath,
   runtimeKind,
+  runtimeProfileId,
   workingDirectory,
   action,
 }: {
   repoPath: string;
   runtimeKind: AgentSessionIdentity["runtimeKind"];
+  runtimeProfileId?: RuntimeProfileId | undefined;
   workingDirectory: AgentSessionIdentity["workingDirectory"];
   action: string;
-}): RuntimeWorkingDirectoryRef => {
-  const runtimeRef = requireRepoRuntimeRef(
-    {
-      repoPath,
-      runtimeKind,
-    },
-    action,
-  );
-  return {
+}): RuntimeCatalogRef => {
+  const rawRef: RepoRuntimeRef = {
+    repoPath,
+    runtimeKind,
+  };
+  const runtimeRef = requireRepoRuntimeRef(rawRef, action);
+  const result: RuntimeCatalogRef = {
     ...runtimeRef,
     workingDirectory: requireSessionWorkingDirectory(workingDirectory, action),
   };
+  if (runtimeProfileId !== undefined) {
+    result.runtimeProfileId = runtimeProfileId;
+  }
+  return result;
 };
 
 export const toRuntimeSessionRef = (
   repoPath: string,
-  session: AgentSessionIdentity,
+  session: AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined },
 ): SessionRef => {
   return {
     ...toRuntimeWorkingDirectoryRef({
       repoPath,
       runtimeKind: session.runtimeKind,
+      runtimeProfileId: session.runtimeProfileId,
       workingDirectory: session.workingDirectory,
       action: `reach session '${session.externalSessionId}'`,
     }),
@@ -99,7 +109,10 @@ export const toBoundRuntimeSessionRef = (
 
 export const toRuntimeSessionRefWithPolicy = (
   repoPath: string,
-  session: AgentSessionIdentity & { selectedModel?: AgentSessionState["selectedModel"] },
+  session: AgentSessionIdentity & {
+    runtimeProfileId?: RuntimeProfileId | undefined;
+    selectedModel?: AgentSessionState["selectedModel"];
+  },
   runtimePolicy: AgentSessionRuntimePolicy,
 ): PolicyBoundSessionRef => {
   const sessionRef: PolicyBoundSessionRef = {

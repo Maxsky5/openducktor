@@ -1,6 +1,7 @@
 import type {
   GitTargetBranch,
   RuntimeKind,
+  RuntimeProfileId,
   AgentSessionUserMessagePart,
 } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentSessionStartMode } from "@openducktor/core";
@@ -22,6 +23,7 @@ export type SessionStartExistingSessionOption = {
   description: string;
   secondaryLabel?: string;
   runtimeKind?: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
 };
 

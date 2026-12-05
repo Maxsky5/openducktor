@@ -20,6 +20,7 @@ export type RepoAgentDefaultsInput = Partial<
 
 export type RepoAgentDefaultField =
   | "runtimeKind"
+  | "runtimeProfileId"
   | "providerId"
   | "modelId"
   | "variant"
@@ -36,6 +37,7 @@ export const ensureDraftAgentDefault = (
     profileId: value?.profileId ?? "",
   };
   if (value?.runtimeKind) draft.runtimeKind = value.runtimeKind;
+  if (value?.runtimeProfileId) draft.runtimeProfileId = value.runtimeProfileId;
   const speed = value?.speed?.trim();
   if (speed && speed !== STANDARD_SPEED) draft.speed = speed;
   return draft;
@@ -52,6 +54,15 @@ export const applyRepoAgentDefaultField = <T extends RepoAgentDefaultDraft>(
     delete next.speed;
     if (trimmed && trimmed !== STANDARD_SPEED) {
       next.speed = trimmed;
+    }
+    return next;
+  }
+  if (field === "runtimeProfileId") {
+    const trimmed = value.trim();
+    const next: T = { ...current };
+    delete next.runtimeProfileId;
+    if (trimmed) {
+      next.runtimeProfileId = trimmed;
     }
     return next;
   }

@@ -52,7 +52,7 @@ const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
     return baseline.promise;
   });
   const onRuntimeGenerationChange = mock(
-    (_kind: HostRuntimeStatus["kind"], _status: HostRuntimeStatus) => {},
+    (_kind: HostRuntimeStatus["kind"], _status: HostRuntimeStatus, _profileId?: string) => {},
   );
   const owner = createHostRuntimeStatusOwner({
     queryClient,
@@ -548,8 +548,8 @@ describe("createHostRuntimeStatusOwner", () => {
     harness.emit({ type: "runtime_changed", hostInstanceId: "host-1", status: replaced });
 
     expect(harness.onRuntimeGenerationChange.mock.calls).toEqual([
-      ["opencode", restarting],
-      ["opencode", replaced],
+      ["opencode", restarting, "opencode"],
+      ["opencode", replaced, "opencode"],
     ]);
     harness.owner.stop();
   });

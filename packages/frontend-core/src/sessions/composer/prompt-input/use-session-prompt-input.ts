@@ -1,9 +1,12 @@
-import type { ReusablePrompt, RuntimeKind } from "@openducktor/contracts";
+import type { ReusablePrompt, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useRuntimeAvailabilityContext } from "../../../app-state/app-state-contexts";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
-import { resolveChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
+import {
+  type ChatComposerPromptInputRuntimeSource,
+  resolveChatComposerPromptInputRuntime,
+} from "./chat-composer-prompt-input-runtime";
 import { createChatComposerFileSearch } from "./create-chat-composer-file-search";
 import { resolveRuntimePromptInputSupport } from "./runtime-prompt-input-support";
 import { useChatComposerCatalogRefresh } from "./use-chat-composer-catalog-refresh";
@@ -19,6 +22,7 @@ import { useRuntimeGoalAvailability } from "../../goals/use-runtime-goal-availab
 export function useSessionPromptInput({
   repoPath,
   runtimeKind,
+  runtimeProfileId,
   workingDirectory,
   identity,
   runtimeReadinessState,
@@ -26,6 +30,7 @@ export function useSessionPromptInput({
 }: {
   repoPath: string;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
   workingDirectory: string;
   /** The runtime session, or null before the chat has one. */
   identity: AgentSessionIdentity | null;
@@ -37,10 +42,13 @@ export function useSessionPromptInput({
   const runtime = useRuntimeAvailabilityContext();
   const queryClient = useQueryClient();
   const promptInputRuntime = useMemo(() => {
+    const source: ChatComposerPromptInputRuntimeSource = identity
+      ? { kind: "session", session: identity, runtimeProfileId }
+      : { kind: "repo", runtimeKind, runtimeProfileId };
     const resolved = resolveChatComposerPromptInputRuntime({
       workspaceRepoPath: repoPath,
       runtimeReadinessState,
-      source: identity ? { kind: "session", session: identity } : { kind: "repo", runtimeKind },
+      source,
     });
     if (resolved.state !== "available") return resolved;
     return {
@@ -50,12 +58,12 @@ export function useSessionPromptInput({
         workingDirectory,
       },
     };
-  }, [identity, runtimeReadinessState, repoPath, runtimeKind, workingDirectory]);
+  }, [identity, runtimeProfileId, runtimeReadinessState, repoPath, runtimeKind, workingDirectory]);
   const support = resolveRuntimePromptInputSupport({
     runtimeDefinitions: runtime.allRuntimeDefinitions,
     runtimeKind,
   });
-  const goals = useRuntimeGoalAvailability(runtimeKind);
+  const goals = useRuntimeGoalAvailability(runtimeKind, runtimeProfileId);
   const slashCommands = useChatComposerSlashCommands({
     promptInputRuntime,
     runtimeSupportsSlashCommands: support.runtimeSupportsSlashCommands,

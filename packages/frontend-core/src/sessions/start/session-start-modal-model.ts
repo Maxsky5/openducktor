@@ -1,21 +1,31 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelSelection,
   type AgentSessionStartMode,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import type { SelectOption } from "../../lib/select-option";
-import { selectableModelPickerCatalog } from "../model-selection/model-picker-model";
+import {
+  modelPickerRuntimeProfileId,
+  selectableModelPickerCatalog,
+} from "../model-selection/model-picker-model";
 import type {
   ModelPickerFavoriteState,
   ModelPickerRuntime,
+  ModelPickerSelectionPolicy,
   ModelPickerValue,
 } from "../model-selection/model-picker-model";
+import type { SpeedControlModel } from "../model-selection/use-speed-control";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 
 /** A session that a reuse or fork can start from. */
 export type SessionStartSourceOption = SelectOption & {
   sourceSession: AgentSessionIdentity;
+  runtimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
 };
 
@@ -74,6 +84,7 @@ export type SessionStartModalModel = {
   /** Uncoerced initial fresh-session speed from explicit launch intent or saved repo/role defaults. */
   initialFreshSpeed?: string | undefined;
   selectedRuntimeKind: RuntimeKind | null;
+  selectedRuntimeProfileId?: RuntimeProfileId | null;
   modelPickerRuntimes: ModelPickerRuntime[];
   favoriteState: ModelPickerFavoriteState;
   supportsProfiles: boolean;
@@ -123,13 +134,22 @@ export type SessionStartAvailability = {
   variantDisabled: boolean;
 };
 
-/** The selectable catalog of the selected runtime. */
-const selectedRuntimeCatalog = (model: SessionStartModalModel) =>
-  selectableModelPickerCatalog(
-    model.modelPickerRuntimes.find(
-      (runtime) => runtime.descriptor.kind === model.selectedRuntimeKind,
+/** The selectable catalog of the selected runtime profile. */
+const selectedRuntimeCatalog = (model: SessionStartModalModel) => {
+  const targetProfileId = model.selectedRuntimeKind
+    ? resolveRuntimeProfileId(
+        model.selectedRuntimeKind,
+        model.selectedRuntimeProfileId ?? model.selectedModelSelection?.runtimeProfileId,
+      )
+    : null;
+  return selectableModelPickerCatalog(
+    model.modelPickerRuntimes.find((runtime) =>
+      targetProfileId
+        ? modelPickerRuntimeProfileId(runtime) === targetProfileId
+        : runtime.descriptor.kind === model.selectedRuntimeKind,
     )?.resource,
   );
+};
 
 /** The first cause that blocks Start, in the order that the user can fix the causes. */
 const sessionStartBlockedReason = (
@@ -160,7 +180,7 @@ const sessionStartBlockedReason = (
     return "Choose a model to start.";
   }
   if (!reuse && model.supportsProfiles && selectedRuntimeCatalog(model)?.profiles?.length === 0) {
-    return "The runtime has no profiles to start a session.";
+    return "The runtime has no agents to start a session.";
   }
   if (
     needsSource &&
@@ -276,4 +296,62 @@ export const buildSessionStartConfirmDraft = ({
     confirmInput.targetBranch = model.selectedTargetBranch ?? "";
   }
   return confirmInput;
+};
+
+/** Resolves whether the session start model picker is editable, speed-only (reuse), or read-only. */
+export const resolveSessionStartPickerPolicy = ({
+  isStarting,
+  isReuseMode,
+  readOnlyReason,
+  selectedModelSelection,
+  modelPickerRuntimes,
+  speedControl,
+  effectiveSpeed,
+}: {
+  isStarting: boolean;
+  isReuseMode: boolean;
+  readOnlyReason: string;
+  selectedModelSelection: Pick<AgentModelSelection, "runtimeKind" | "runtimeProfileId"> | null;
+  modelPickerRuntimes: readonly ModelPickerRuntime[];
+  speedControl: Pick<SpeedControlModel, "levels"> | null;
+  effectiveSpeed: string;
+}): ModelPickerSelectionPolicy => {
+  if (isStarting) {
+    return { kind: "read_only", reason: readOnlyReason };
+  }
+  if (!isReuseMode) {
+    return { kind: "editable" };
+  }
+  const reusedProfileId = selectedModelSelection?.runtimeKind
+    ? resolveRuntimeProfileId(
+        selectedModelSelection.runtimeKind,
+        selectedModelSelection.runtimeProfileId,
+      )
+    : null;
+  const reusedRuntime = reusedProfileId
+    ? modelPickerRuntimes.find(
+        (runtime) => modelPickerRuntimeProfileId(runtime) === reusedProfileId,
+      )
+    : undefined;
+  const runtimeSupportsSpeed =
+    reusedRuntime !== undefined && reusedRuntime.descriptor.capabilities.speed.support !== "none";
+  if (!runtimeSupportsSpeed) {
+    return { kind: "read_only", reason: readOnlyReason };
+  }
+  const catalogLoadingOrFailed =
+    reusedRuntime.resource.status === "loading" || reusedRuntime.resource.status === "failed";
+  const hasEditableSpeed =
+    (speedControl !== null && speedControl.levels.length > 0) || effectiveSpeed !== STANDARD_SPEED;
+  if (!catalogLoadingOrFailed && !hasEditableSpeed) {
+    return { kind: "read_only", reason: readOnlyReason };
+  }
+  const policy: ModelPickerSelectionPolicy = {
+    kind: "speed_only",
+    runtimeKind: reusedRuntime.descriptor.kind,
+    reason: readOnlyReason,
+  };
+  if (reusedRuntime.runtimeProfileId) {
+    policy.runtimeProfileId = reusedRuntime.runtimeProfileId;
+  }
+  return policy;
 };

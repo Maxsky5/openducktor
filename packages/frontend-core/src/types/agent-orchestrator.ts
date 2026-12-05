@@ -14,6 +14,7 @@ import type {
   FileContent,
   FileDiff,
   RuntimeKind,
+  RuntimeProfileId,
   SessionHistoryFailure,
 } from "@openducktor/contracts";
 import type {
@@ -164,7 +165,12 @@ export type AgentChatMessageMeta =
       contextNote: string | undefined;
     };
 
-export type RuntimeHandoffDirection = { from: RuntimeKind; to: RuntimeKind };
+export type RuntimeHandoffDirection = {
+  from: RuntimeKind;
+  to: RuntimeKind;
+  fromProfileId?: RuntimeProfileId | undefined;
+  toProfileId?: RuntimeProfileId | undefined;
+};
 
 export type AgentChatMessage = {
   id: string;
@@ -269,6 +275,7 @@ export type AgentSessionState = {
   title?: string;
   sessionAssociation: AgentSessionAssociation;
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   status: "starting" | "running" | "idle" | "error" | "stopped";
   runtimeStatusMessage: string | null;
   /** Native foreground activity, separate from background work and delivery. */

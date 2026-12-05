@@ -1,10 +1,12 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
 import { type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import {
+  isDefaultRuntimeProfileId,
   resolveClaudePolicy,
   type ClaudeRuntimeConfig,
   type ClaudeToolAvailability,
   type ClaudeToolCatalog,
+  type RuntimeProfileEntry,
 } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type ReactElement } from "react";
@@ -12,11 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { runtimeProfilesOfSnapshot } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   claudeToolCatalogQueryOptions,
   skippedClaudeToolCatalogQueryOptions,
 } from "@openducktor/frontend-core/queries/claude-tool-catalog";
+import type { HostRuntimeStatusContextValue } from "@openducktor/frontend-core/types/session-slices";
 
 import { ClaudeToolList } from "./settings-claude-tool-list";
 import {
@@ -27,6 +31,55 @@ import {
 } from "./settings-runtime-policy-layout";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
+function isReadyClaudeProfile(profile: RuntimeProfileEntry): boolean {
+  return profile.status?.state === "ready" && profile.status.runtimeId !== null;
+}
+
+type ClaudeCatalogTarget = {
+  runtimeId: string | null;
+  sourceProfileName: string | null;
+  hostInstanceId: string | undefined;
+};
+
+function resolveClaudeCatalogTarget(status: HostRuntimeStatusContextValue): ClaudeCatalogTarget {
+  const claudeProfiles = runtimeProfilesOfSnapshot(status.snapshot).filter(
+    (profile) => profile.runtimeKind === "claude" && !profile.removed,
+  );
+  const readyClaudeProfile =
+    claudeProfiles.find(
+      (profile) => isDefaultRuntimeProfileId("claude", profile.id) && isReadyClaudeProfile(profile),
+    ) ??
+    claudeProfiles.find(isReadyClaudeProfile) ??
+    null;
+  const runtime = readyClaudeProfile?.status ?? status.statusByKind.claude;
+  const runtimeId = status.isCurrent && runtime?.state === "ready" ? runtime.runtimeId : null;
+  const sourceProfileName =
+    claudeProfiles.length >= 2 && readyClaudeProfile ? readyClaudeProfile.name : null;
+  return {
+    runtimeId,
+    sourceProfileName,
+    hostInstanceId: status.snapshot?.hostInstanceId,
+  };
+}
+
+function resolveClaudeCatalogError(
+  status: HostRuntimeStatusContextValue,
+  runtimeId: string | null,
+  queryIsError: boolean,
+  queryError: Error | null,
+): string | null {
+  if (status.readError || status.streamError) {
+    return status.readError ?? status.streamError;
+  }
+  if (!status.isLoading && !runtimeId) {
+    return "Claude is not ready. Check Claude in Diagnostics, then reopen tool availability.";
+  }
+  if (queryIsError) {
+    return errorMessage(queryError);
+  }
+  return null;
+}
+
 export function ClaudeToolAvailabilitySettings({
   config,
   disabled,
@@ -34,9 +87,8 @@ export function ClaudeToolAvailabilitySettings({
 }: SettingsProps): ReactElement {
   const status = useHostRuntimeStatusContext();
   const hostClient = useHostClient();
-  const runtime = status.statusByKind.claude;
-  const runtimeId = status.isCurrent && runtime?.state === "ready" ? runtime.runtimeId : null;
-  const hostInstanceId = status.snapshot?.hostInstanceId;
+  const { runtimeId, sourceProfileName, hostInstanceId } = resolveClaudeCatalogTarget(status);
+  const canQueryCatalog = Boolean(runtimeId && hostInstanceId);
   const query = useQuery(
     runtimeId && hostInstanceId
       ? claudeToolCatalogQueryOptions(hostInstanceId, runtimeId, (input) =>
@@ -44,23 +96,20 @@ export function ClaudeToolAvailabilitySettings({
         )
       : skippedClaudeToolCatalogQueryOptions(),
   );
-  let error: string | null = null;
-  if (status.readError || status.streamError) error = status.readError ?? status.streamError;
-  else if (!status.isLoading && !runtimeId)
-    error = "Claude is not ready. Check Claude in Diagnostics, then reopen tool availability.";
-  else if (query.isError) error = errorMessage(query.error);
+  const error = resolveClaudeCatalogError(status, runtimeId, query.isError, query.error);
   const catalog = !error && query.data?.runtimeId === runtimeId ? query.data : undefined;
+  const hasStatusError = Boolean(status.readError || status.streamError);
   return (
     <ClaudeToolAvailabilityEditor
       config={config}
       disabled={disabled}
       onChange={onChange}
       catalog={catalog}
+      sourceProfileName={sourceProfileName}
       error={error}
       loading={!error && query.isPending}
       onRetry={() => {
-        if (runtimeId && hostInstanceId && !status.readError && !status.streamError)
-          void query.refetch();
+        if (canQueryCatalog && !hasStatusError) void query.refetch();
         else void status.refresh();
       }}
     />
@@ -72,6 +121,7 @@ export function ClaudeToolAvailabilityEditor({
   disabled,
   onChange,
   catalog,
+  sourceProfileName = null,
   error,
   loading,
   onRetry,
@@ -130,6 +180,12 @@ export function ClaudeToolAvailabilityEditor({
           Claude keeps Artifact tools off by default in SDK sessions. These switches do not turn on
           Claude's native Artifact feature.
         </p>
+        {sourceProfileName ? (
+          <p className="text-sm">
+            Tool catalog read from Claude profile "{sourceProfileName}". Policy settings apply to
+            all Claude profiles.
+          </p>
+        ) : null}
       </RuntimePolicyInfo>
       {error && (
         <div className="flex flex-col gap-2">
@@ -238,6 +294,7 @@ type SettingsProps = {
 
 type EditorProps = SettingsProps & {
   catalog: ClaudeToolCatalog | undefined;
+  sourceProfileName?: string | null;
   error: string | null;
   loading: boolean;
   onRetry: () => void;

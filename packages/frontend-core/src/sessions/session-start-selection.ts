@@ -7,7 +7,7 @@ import {
   type RuntimeWorkingDirectoryRef,
   STANDARD_SPEED,
 } from "@openducktor/core";
-import { resolveRuntimeCatalogSurface } from "../queries/runtime-catalog";
+import { resolveRuntimeCatalogSurface, type RuntimeCatalogRef } from "../queries/runtime-catalog";
 import { findRuntimeDefinition } from "../lib/agent-runtime";
 import { errorMessage } from "../lib/errors";
 import {
@@ -33,6 +33,9 @@ const toAgentModelSelection = (value: RepoAgentDefaultDraft): RuntimeBoundModelS
     providerId: value.providerId,
     modelId: value.modelId,
   };
+  if (value.runtimeProfileId) {
+    selection.runtimeProfileId = value.runtimeProfileId;
+  }
   if (value.variant) {
     selection.variant = value.variant;
   }
@@ -95,13 +98,18 @@ export const resolveRequiredDefaultSessionSelection = async ({
   }
 
   const runtimeKind = savedDefaultSelection.runtimeKind;
+  const runtimeProfileId = savedDefaultSelection.runtimeProfileId;
   let catalog: AgentModelCatalog;
   try {
-    const runtimeCatalog = await loadRepoRuntimeCatalog({
+    const catalogRef: RuntimeCatalogRef = {
       repoPath,
       runtimeKind,
       workingDirectory: repoPath,
-    });
+    };
+    if (runtimeProfileId) {
+      catalogRef.runtimeProfileId = runtimeProfileId;
+    }
+    const runtimeCatalog = await loadRepoRuntimeCatalog(catalogRef);
     const modelSurface = resolveRuntimeCatalogSurface(runtimeCatalog.models, null);
     if (modelSurface.catalog === null) {
       throw new Error(modelSurface.error ?? `Runtime '${runtimeKind}' returned no model catalog.`);
@@ -136,7 +144,14 @@ export const resolveRequiredDefaultSessionSelection = async ({
       );
     }
   }
-  return { ...validatedSelection, runtimeKind };
+  const result: RuntimeBoundModelSelection = {
+    ...validatedSelection,
+    runtimeKind,
+  };
+  if (runtimeProfileId) {
+    result.runtimeProfileId = runtimeProfileId;
+  }
+  return result;
 };
 
 export const availableDefaultSessionSelectionFor = ({

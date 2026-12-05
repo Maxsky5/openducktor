@@ -3,6 +3,7 @@ import type {
   PathCheck,
   RuntimeDescriptor,
   RuntimeKind,
+  RuntimeProfileId,
   TaskStoreCheck,
   WorkspaceRecord,
 } from "@openducktor/contracts";
@@ -160,6 +161,7 @@ export type DiagnosticsRuntimeFailureModel = {
 
 export type DiagnosticsRuntimeEntryModel = {
   kind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   label: string;
   status: DiagnosticsStatus;
   version: string | null;
@@ -229,7 +231,14 @@ export type BuildDiagnosticsPanelModelInput = {
   runtimeDefinitionsError: string | null;
   runtimeStatus: Pick<
     HostRuntimeStatusContextValue,
-    "snapshot" | "statusByKind" | "isCurrent" | "isLoading" | "readError" | "streamError"
+    | "snapshot"
+    | "statusByKind"
+    | "statusByProfileId"
+    | "profilesById"
+    | "isCurrent"
+    | "isLoading"
+    | "readError"
+    | "streamError"
   >;
   pathCheck: ObservedCheck<PathCheck>;
   gitCheck: ObservedCheck<GitCheck>;

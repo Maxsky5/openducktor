@@ -1,5 +1,11 @@
 import { supportsTaskTargetBranchSelection } from "@openducktor/workflows";
-import type { GitBranch, RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type GitBranch,
+  type RuntimeDescriptor,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
@@ -13,8 +19,8 @@ import { useCallback, useMemo, useState } from "react";
 import { toPrimaryAgentOptions } from "../model-selection/catalog-select-options";
 import type { ModelPickerRuntime, ModelPickerValue } from "../model-selection/model-picker-model";
 import {
-  modelPickerResourceFromCatalogQuery,
-  selectableModelPickerCatalog,
+  buildModelPickerRuntimesFromCatalogs,
+  findSelectableCatalogForPickerValue,
 } from "../model-selection/model-picker-model";
 import type { SelectOption } from "../../lib/select-option";
 import {
@@ -26,6 +32,7 @@ import {
   targetBranchSelectionValueOrEmpty,
 } from "../../lib/target-branch";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
+import { useHostRuntimeProfiles } from "../session-contexts";
 import type { RepoSettingsInput } from "../../types/session-slices";
 import { orderStartModesForDisplay } from "./session-start-display";
 import { useSessionStartModalReuseState } from "./session-start-modal-reuse-state";
@@ -55,6 +62,7 @@ type UseSessionStartModalStateResult = {
   eligibleRuntimeDefinitions: RuntimeDescriptor[];
   selectedRuntimeDescriptor: RuntimeDescriptor | null;
   selectedRuntimeKind: RuntimeKind | null;
+  selectedRuntimeProfileId: RuntimeProfileId | null;
   modelPickerRuntimes: ModelPickerRuntime[];
   supportsProfiles: boolean;
   supportsVariants: boolean;
@@ -107,6 +115,10 @@ export function useSessionStartModalState({
     runtimeDefinitionsError,
     runtimeSettingsError,
   } = useRuntimeAvailabilityContext();
+  const allProfiles = useHostRuntimeProfiles();
+  const retryRuntimeSettings = useCallback(async (): Promise<void> => {
+    await refreshRuntimeSettings();
+  }, [refreshRuntimeSettings]);
   const loadRuntimeCatalog = loadCatalog ?? loadRepoRuntimeCatalog;
   const [intent, setIntent] = useState<SessionStartModalIntent | null>(null);
   const [selection, setSelection] = useState<AgentModelSelection | null>(null);
@@ -119,6 +131,7 @@ export function useSessionStartModalState({
     targetBranch ?? targetBranchSelectionValueOrEmpty(selectedInitialTargetBranch);
   const [selectedStartModeForRuntime, setSelectedStartModeForRuntime] =
     useState<AgentSessionStartMode>("fresh");
+  const [forkLockedProfileId, setForkLockedProfileId] = useState<RuntimeProfileId | null>(null);
   const activeRole = intent?.role ?? null;
   const activeRoleDefaultSelection = useMemo(
     () => (activeRole ? defaultSessionSelectionFor(repoSettings, activeRole) : null),
@@ -129,19 +142,36 @@ export function useSessionStartModalState({
     catalogResources,
     catalogError,
     eligibleRuntimeDefinitions,
+    eligibleRuntimeProfiles,
     isCatalogLoading,
     selectedRuntimeDescriptor,
     selectedRuntimeKind,
+    selectedRuntimeProfileId,
     setRequestedRuntimeKind,
+    setRequestedRuntimeProfileId,
   } = useSessionStartModalRuntimeState({
     initialCatalog,
     defaultRuntimeKind: activeRoleDefaultSelection?.runtimeKind ?? null,
+    defaultRuntimeProfileId: activeRoleDefaultSelection?.runtimeKind
+      ? resolveRuntimeProfileId(
+          activeRoleDefaultSelection.runtimeKind,
+          activeRoleDefaultSelection.runtimeProfileId,
+        )
+      : null,
+    lockedRuntimeProfileId: selectedStartModeForRuntime === "fork" ? forkLockedProfileId : null,
     isOpen: intent !== null,
     loadRuntimeCatalog,
     runtimeDefinitions: availableRuntimeDefinitions,
     selectedStartMode: selectedStartModeForRuntime,
     workspaceRepoPath,
   });
+  const handleSetReuseRequestedProfileId = useCallback(
+    (profileId: RuntimeProfileId | null): void => {
+      setRequestedRuntimeProfileId(profileId);
+      setForkLockedProfileId(profileId);
+    },
+    [setRequestedRuntimeProfileId],
+  );
   const {
     availableStartModes,
     existingSessionOptions,
@@ -157,6 +187,7 @@ export function useSessionStartModalState({
     intent,
     runtimeDefinitions: availableRuntimeDefinitions,
     setRequestedRuntimeKind,
+    setRequestedRuntimeProfileId: handleSetReuseRequestedProfileId,
     setSelection,
   });
 
@@ -174,6 +205,7 @@ export function useSessionStartModalState({
     isSelectionActive: activeRole !== null,
     selection,
     selectedRuntimeKind,
+    selectedRuntimeProfileId,
     selectedStartMode,
     setSelection,
   });
@@ -184,16 +216,25 @@ export function useSessionStartModalState({
     setIntent(null);
     setSelectedTargetBranch(null);
     setSelectedStartModeForRuntime("fresh");
+    setForkLockedProfileId(null);
+    setRequestedRuntimeKind(null);
+    setRequestedRuntimeProfileId(null);
     resetSelection();
     resetStartState();
-  }, [resetSelection, resetStartState]);
+  }, [resetSelection, resetStartState, setRequestedRuntimeKind, setRequestedRuntimeProfileId]);
 
   const openStartModal = useCallback(
     (nextIntent: SessionStartModalIntent) => {
+      const roleDefault = defaultSessionSelectionFor(repoSettings, nextIntent.role);
       const requestedRuntimeKind =
         nextIntent.requestedRuntimeKind ??
         nextIntent.selectedModel?.runtimeKind ??
-        defaultSessionSelectionFor(repoSettings, nextIntent.role)?.runtimeKind ??
+        roleDefault?.runtimeKind ??
+        null;
+      const requestedRuntimeProfileId =
+        nextIntent.requestedRuntimeProfileId ??
+        nextIntent.selectedModel?.runtimeProfileId ??
+        roleDefault?.runtimeProfileId ??
         null;
       const initialStartState = initializeStartState(nextIntent);
       const initialStartMode = initialStartState.selectedStartMode;
@@ -205,7 +246,14 @@ export function useSessionStartModalState({
         requestedRuntimeKind,
       });
       if (initialStartMode === "fresh") {
+        setForkLockedProfileId(null);
         setRequestedRuntimeKind(requestedRuntimeKind);
+        setRequestedRuntimeProfileId(
+          requestedRuntimeProfileId ??
+            (nextIntent.requestedRuntimeKind
+              ? resolveRuntimeProfileId(nextIntent.requestedRuntimeKind)
+              : null),
+        );
       }
       setSelectedStartModeForRuntime(initialStartMode);
       setIntent(nextIntent);
@@ -222,9 +270,10 @@ export function useSessionStartModalState({
       if (initialStartMode === "fresh") {
         if (repoSettings || nextIntent.selectedModel) {
           initializeSelection(
-            defaultSessionSelectionFor(repoSettings, nextIntent.role),
+            roleDefault,
             initialRuntimeKind,
             nextIntent.selectedModel ?? null,
+            requestedRuntimeProfileId,
           );
         } else {
           setSelection(null);
@@ -237,29 +286,27 @@ export function useSessionStartModalState({
       availableRuntimeDefinitions,
       repoSettings,
       setRequestedRuntimeKind,
+      setRequestedRuntimeProfileId,
     ],
   );
 
   const modelPickerRuntimes = useMemo<ModelPickerRuntime[]>(
     () =>
-      eligibleRuntimeDefinitions.flatMap((descriptor) => {
-        const resource = catalogResources.find(
-          (candidate) => candidate.runtimeKind === descriptor.kind,
-        );
-        if (!resource) {
-          return [];
-        }
-        return [
-          {
-            descriptor,
-            isEnabledForFavorites: availableRuntimeDefinitions.some(
-              (runtime) => runtime.kind === descriptor.kind,
-            ),
-            resource: modelPickerResourceFromCatalogQuery(resource),
-          },
-        ];
+      buildModelPickerRuntimesFromCatalogs({
+        runtimeDefinitions: eligibleRuntimeDefinitions,
+        profileTargets: eligibleRuntimeProfiles,
+        profiles: allProfiles,
+        resources: catalogResources,
+        availableKinds: new Set(availableRuntimeDefinitions.map((candidate) => candidate.kind)),
+        requireResource: true,
       }),
-    [availableRuntimeDefinitions, catalogResources, eligibleRuntimeDefinitions],
+    [
+      allProfiles,
+      availableRuntimeDefinitions,
+      catalogResources,
+      eligibleRuntimeDefinitions,
+      eligibleRuntimeProfiles,
+    ],
   );
 
   const handleSelectModelPair = useCallback(
@@ -267,17 +314,23 @@ export function useSessionStartModalState({
       if (selectedStartMode === "reuse") {
         return;
       }
-      const runtime = modelPickerRuntimes.find(
-        (candidate) => candidate.descriptor.kind === value.runtimeKind,
-      );
-      const catalog = selectableModelPickerCatalog(runtime?.resource);
+      const catalog = findSelectableCatalogForPickerValue(modelPickerRuntimes, value);
       if (!catalog) {
         return;
       }
       setRequestedRuntimeKind(value.runtimeKind);
+      setRequestedRuntimeProfileId(
+        resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId),
+      );
       handleSelectPair(value, catalog);
     },
-    [handleSelectPair, modelPickerRuntimes, selectedStartMode, setRequestedRuntimeKind],
+    [
+      handleSelectPair,
+      modelPickerRuntimes,
+      selectedStartMode,
+      setRequestedRuntimeKind,
+      setRequestedRuntimeProfileId,
+    ],
   );
 
   const handleSelectedStartModeChange = useCallback(
@@ -312,7 +365,7 @@ export function useSessionStartModalState({
     const fallbackOption: SelectOption = {
       value: fallbackProfileId,
       label: fallbackProfileId,
-      description: "Current default runtime profile",
+      description: "Current default agent",
     };
     return [fallbackOption];
   }, [catalog, selectedStartMode, visibleSelection?.profileId]);
@@ -362,6 +415,7 @@ export function useSessionStartModalState({
     eligibleRuntimeDefinitions,
     selectedRuntimeDescriptor,
     selectedRuntimeKind,
+    selectedRuntimeProfileId,
     modelPickerRuntimes,
     supportsProfiles:
       selectedRuntimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles ?? false,
@@ -375,7 +429,7 @@ export function useSessionStartModalState({
     runtimeSettingsError,
     isRuntimeSettingsLoading: isLoadingRuntimeSettings,
     hasRuntimeSettingsSnapshot,
-    retryRuntimeSettings: refreshRuntimeSettings,
+    retryRuntimeSettings,
     runtimeProfileOptions,
     variantOptions,
     availableStartModes: orderedStartModes,

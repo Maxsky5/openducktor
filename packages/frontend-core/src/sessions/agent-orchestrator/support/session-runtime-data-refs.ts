@@ -1,16 +1,18 @@
-import type { RuntimeDescriptor } from "@openducktor/contracts";
+import type { RuntimeDescriptor, RuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentSessionRuntimePolicy,
   PolicyBoundSessionRef,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { findRuntimeDefinition, runtimeSupportsCapability } from "../../../lib/agent-runtime";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { toRuntimeSessionRefWithPolicy } from "./session-runtime-ref";
 import { resolveSessionRuntimeScope } from "./session-runtime-scope";
 
 export type SessionRuntimeDataTarget = {
   identity: AgentSessionIdentity;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   selectedModel: AgentSessionState["selectedModel"];
   sessionAssociation: AgentSessionState["sessionAssociation"];
 };
@@ -65,11 +67,16 @@ export const resolveSessionRuntimeDataRefs = ({
     };
   }
 
-  const catalogRef: RuntimeWorkingDirectoryRef = {
+  const runtimeProfileId =
+    selectedSession.runtimeProfileId ?? selectedSession.selectedModel?.runtimeProfileId;
+  const catalogRef: RuntimeCatalogRef = {
     repoPath,
     runtimeKind: selectedSession.identity.runtimeKind,
     workingDirectory: selectedSession.identity.workingDirectory,
   };
+  if (runtimeProfileId !== undefined) {
+    catalogRef.runtimeProfileId = runtimeProfileId;
+  }
 
   if (!runtimeSupportsTodos(runtimeDefinitions, selectedSession.identity)) {
     return {
@@ -87,11 +94,17 @@ export const resolveSessionRuntimeDataRefs = ({
     };
   }
 
-  const todosRef = toRuntimeSessionRefWithPolicy(
-    repoPath,
-    { ...selectedSession.identity, selectedModel: selectedSession.selectedModel },
-    runtimePolicy,
-  );
+  const sessionForTodos: AgentSessionIdentity & {
+    runtimeProfileId?: RuntimeProfileId | undefined;
+    selectedModel?: AgentSessionState["selectedModel"];
+  } = {
+    ...selectedSession.identity,
+    selectedModel: selectedSession.selectedModel,
+  };
+  if (runtimeProfileId !== undefined) {
+    sessionForTodos.runtimeProfileId = runtimeProfileId;
+  }
+  const todosRef = toRuntimeSessionRefWithPolicy(repoPath, sessionForTodos, runtimePolicy);
   const sessionScope = resolveSessionRuntimeScope(selectedSession.sessionAssociation);
   return {
     kind: "available",

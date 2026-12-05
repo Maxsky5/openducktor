@@ -3,6 +3,7 @@ import {
   USAGE_LAST_DATE,
   type RuntimeKind,
   type UsageRangeInput,
+  type UsageSource,
 } from "@openducktor/contracts";
 import { ChevronDown, Layers, RefreshCw } from "lucide-react";
 import { type ReactElement, useMemo, useState } from "react";
@@ -13,7 +14,15 @@ import { Input } from "@/components/ui/input";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { formatDate, METRIC_TEXT, USAGE_RUNTIME_LABELS, type UsageMetric } from "./usage-format";
+import {
+  formatDate,
+  formatUsageSourceLabel,
+  hasMultipleUsageSourcesForAnyRuntime,
+  METRIC_TEXT,
+  orderUsageSources,
+  USAGE_RUNTIME_LABELS,
+  type UsageMetric,
+} from "./usage-format";
 
 export type RangeKind = UsageRangeInput["kind"];
 
@@ -27,19 +36,46 @@ const RANGE_OPTIONS: { kind: RangeKind; label: string; short: string }[] = [
 ];
 
 const ALL_RUNTIMES = "all";
+const EMPTY_USAGE_SOURCES: readonly UsageSource[] = [];
 
-/** The runtime of the report, as a menu beside the page title. */
+/** The runtime or usage source of the report, as a menu beside the page title. */
 export function RuntimeFilter({
   runtime,
   runtimes,
+  sources = EMPTY_USAGE_SOURCES,
+  selectedSourceId = null,
   onRuntime,
+  onSource,
 }: {
   runtime: RuntimeKind | null;
   runtimes: readonly RuntimeKind[];
+  sources?: readonly UsageSource[];
+  selectedSourceId?: string | null;
   onRuntime: (runtime: RuntimeKind | null) => void;
+  onSource?: (sourceId: string | null, runtimeKind: RuntimeKind | null) => void;
 }): ReactElement {
-  const options = useMemo<ComboboxOption[]>(
-    () => [
+  const showSources = Boolean(onSource) && hasMultipleUsageSourcesForAnyRuntime(sources);
+  const orderedSources = useMemo(
+    () => (showSources ? orderUsageSources(sources) : []),
+    [showSources, sources],
+  );
+
+  const options = useMemo<ComboboxOption[]>(() => {
+    if (showSources) {
+      return [
+        {
+          value: ALL_RUNTIMES,
+          label: "All runtimes",
+          icon: <Layers className="size-4 text-muted-foreground" />,
+        },
+        ...orderedSources.map((source) => ({
+          value: `source:${source.id}`,
+          label: formatUsageSourceLabel(source, orderedSources),
+          icon: <AgentRuntimeIcon runtimeKind={source.runtimeKind} className="size-4" />,
+        })),
+      ];
+    }
+    return [
       {
         value: ALL_RUNTIMES,
         label: "All runtimes",
@@ -50,20 +86,47 @@ export function RuntimeFilter({
         label: USAGE_RUNTIME_LABELS[candidate],
         icon: <AgentRuntimeIcon runtimeKind={candidate} className="size-4" />,
       })),
-    ],
-    [runtimes],
-  );
-  const disabled = runtimes.length === 0;
+    ];
+  }, [orderedSources, runtimes, showSources]);
+
+  const activeSource =
+    showSources && selectedSourceId
+      ? (orderedSources.find((source) => source.id === selectedSourceId) ?? null)
+      : null;
+  const comboboxValue = activeSource
+    ? `source:${activeSource.id}`
+    : !showSources && runtime
+      ? runtime
+      : ALL_RUNTIMES;
+  const triggerRuntime = activeSource?.runtimeKind ?? runtime;
+  const triggerLabel = activeSource
+    ? formatUsageSourceLabel(activeSource, orderedSources)
+    : runtime
+      ? USAGE_RUNTIME_LABELS[runtime]
+      : "All runtimes";
+
+  const disabled = showSources ? orderedSources.length === 0 : runtimes.length === 0;
   return (
     <Combobox
-      value={runtime ?? ALL_RUNTIMES}
+      value={comboboxValue}
       options={options}
       searchable={false}
       disabled={disabled}
-      className="min-w-48"
-      onValueChange={(value) =>
-        onRuntime(runtimes.find((candidate) => candidate === value) ?? null)
-      }
+      className="w-auto min-w-56 max-w-80"
+      onValueChange={(value) => {
+        if (value === ALL_RUNTIMES) {
+          if (onSource) onSource(null, null);
+          else onRuntime(null);
+          return;
+        }
+        if (showSources && onSource && value.startsWith("source:")) {
+          const id = value.slice("source:".length);
+          const matched = orderedSources.find((source) => source.id === id) ?? null;
+          onSource(matched ? matched.id : null, matched ? matched.runtimeKind : null);
+          return;
+        }
+        onRuntime(runtimes.find((candidate) => candidate === value) ?? null);
+      }}
       trigger={
         <Button
           type="button"
@@ -73,12 +136,12 @@ export function RuntimeFilter({
           disabled={disabled}
           className="-ml-2 gap-1.5 px-2 text-base font-semibold"
         >
-          {runtime ? (
-            <AgentRuntimeIcon runtimeKind={runtime} className="size-4" />
+          {triggerRuntime ? (
+            <AgentRuntimeIcon runtimeKind={triggerRuntime} className="size-4" />
           ) : (
             <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
           )}
-          {runtime ? USAGE_RUNTIME_LABELS[runtime] : "All runtimes"}
+          {triggerLabel}
           <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
         </Button>
       }
