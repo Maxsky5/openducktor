@@ -3,16 +3,21 @@ import { codeHighlighter } from "@/components/ui/markdown-code";
 
 /** Loads the code highlighter in `act`, so its late state change does not update a test's views. */
 const loadCodeHighlighter = async (): Promise<void> => {
-  if (codeHighlighter.getState().status !== "loading") return;
-  const settled = new Promise<void>((resolve) => {
-    const stop = codeHighlighter.subscribe(() => {
-      stop();
-      resolve();
+  if (codeHighlighter.getState().status === "loading") {
+    const settled = new Promise<void>((resolve) => {
+      const stop = codeHighlighter.subscribe(() => {
+        stop();
+        resolve();
+      });
     });
-  });
-  const hook = renderHook(() => codeHighlighter.useModule(true));
-  await act(() => settled);
-  hook.unmount();
+    const hook = renderHook(() => codeHighlighter.useModule(true));
+    await act(() => settled);
+    hook.unmount();
+  }
+  const state = codeHighlighter.getState();
+  if (state.status === "failed") {
+    throw new Error(`Code highlighter failed to load: ${state.message}`);
+  }
 };
 
 /**

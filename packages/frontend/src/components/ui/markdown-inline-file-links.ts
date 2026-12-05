@@ -6,8 +6,8 @@ const MAX_PATH_LENGTH = 255;
 // An extension needs a letter, so versions such as `HTTP/1.1` or `release/1.2.3` stay code.
 const RELATIVE_FILE =
   /^(?:[\w.-]+\/)+[\w.-]*\.(?=\d*[a-z])[a-z\d]{1,12}(?::[1-9]\d*(?::[1-9]\d*)?)?$/i;
-// Reject `.` segments and every `..`, which also covers Git ranges such as `main..HEAD`.
-const DOT_SEGMENT = /\.\.|(?:^|\/)\.\//;
+// Reject every `..`, such as in `../a.ts` or the Git range `main..HEAD`, and every `/./` segment.
+const DOTS_OR_DOT_SEGMENT = /\.\.|\/\.\//;
 const WEB_ADDRESS = /^www\./i;
 
 // Skip links and fences. Words marks its own elements in formatted output.
@@ -42,7 +42,7 @@ function* fileSpans(
     if (
       !WEB_ADDRESS.test(relative) &&
       RELATIVE_FILE.test(relative) &&
-      !DOT_SEGMENT.test(relative.startsWith("./") ? relative.slice(2) : relative)
+      !DOTS_OR_DOT_SEGMENT.test(relative)
     ) {
       yield { markup, path, block, tag, code, offset: from.offset + match.index + markup.length };
     }
