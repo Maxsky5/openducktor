@@ -10,7 +10,7 @@ Each agent role has a default model, and you can change the model, effort, or sp
 
 <Steps>
 <Step>Open [**Settings**](/settings-reference/#open-settings), then **Repositories**, your repository, and **Agents**.</Step>
-<Step>Under **Default model**, open the model picker and select a model. In the options at the bottom of the picker, set the **Effort**, the **Profile** for OpenCode, or the **Speed**.</Step>
+<Step>Under **Default model**, open the model picker and select a model. In the options at the bottom of the picker, set the **Effort**, the **Agent** for OpenCode, or the **Speed**.</Step>
 <Step>Optional: to give a role another model, select it under **Agent defaults by role**.</Step>
 <Step>Select <Action>Save settings</Action>.</Step>
 </Steps>
@@ -37,8 +37,8 @@ A new task session uses the first model that is set.
 
 <Steps>
 <Step>In the [start dialog](/coding-sessions/#start-a-session), open **Runtime and model**. In the composer of a running session, select the model under the message box.</Step>
-<Step>Select a harness in the rail on the left, then a model in the list.</Step>
-<Step>If the model has options, set them at the bottom of the picker: **Effort**, **Profile**, or **Speed**.</Step>
+<Step>Select a harness or runtime profile in the rail on the left, then a model in the list.</Step>
+<Step>If the model has options, set them at the bottom of the picker: **Effort**, **Agent**, or **Speed**.</Step>
 </Steps>
 
 <AnnotatedScreenshot
@@ -67,7 +67,7 @@ The start dialog, the composer, and Settings use the same picker. When you have 
 />
 
 - **Effort** sets how much the model thinks before it answers. Only some models have it.
-- **Profile** chooses an agent profile of the harness. To change it, start a new session.
+- **Agent** chooses an agent preset of OpenCode. To change it, start a new session.
 - **Speed** shows only for the models that have it. **Standard** is the normal speed. A faster speed can cost more.
 
 For the options of each harness, see [What each harness supports](/harnesses/#capabilities).
@@ -76,7 +76,7 @@ A change in the composer applies to the next turn.
 
 ## Continue a session in another harness [#runtime-handoff]
 
-You can move a session to a model of another harness. The new harness continues in the same checkout, with the same role.
+You can move a session to a model of another harness or another runtime profile of the same harness. The target profile continues in the same checkout, with the same role.
 
 <Steps>
 <Step>In the composer of a session, open the model picker. On mobile, open **Message options** first.</Step>

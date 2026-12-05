@@ -6,7 +6,7 @@ OpenDucktor stores shared workspace data and execution settings in `<config-root
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspace registration, settings and lifecycle; task data with the workflow and version of each task; agent session turns; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
+| `database.sqlite` | Workspace registration, settings and lifecycle; task data with the workflow and version of each task; agent session turns; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime profiles and runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
 | `config.json` | Theme, appearance, chat, Kanban, general UI, notifications, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
@@ -36,6 +36,13 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 - `tasks.workflow_id` and `tasks.workflow_version` name the workflow version of a task. A NULL version means the built-in workflow that ships with the app. No foreign key goes from `tasks` to `workflow_versions`, so the library service checks the references before a delete.
 - A workflow delete and a role delete remove the settings keyed by the workflow or the role in the same transaction.
 - Each host caches compiled versions by workflow ID and version. A task read loads a version that the cache lacks in the same database session. The latest versions, the availability, the default, and the roles come from database reads.
+
+### Runtime profiles
+
+- `runtime_profiles` stores one row for each runtime profile, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
+- `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by profile ID, with no plain-file fallback.
+- `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration.
+- Permission policies in `agent_runtime_settings.policy_json` remain per runtime kind and apply to every profile of that kind.
 
 ### GitLab accounts
 

@@ -1,12 +1,12 @@
 # Usage
 
-The Usage page shows how much the user used the enabled and configured runtimes (Claude Code, Codex, OpenCode, and Antigravity) on one host. It reads the native history of each enabled and configured runtime, including sessions that started outside OpenDucktor. Disabled or unconfigured runtimes stay out of the report, and Usage never reads their history.
+The Usage page shows how much the user used the enabled and configured runtime profiles (Claude Code, Codex, OpenCode, and Antigravity) on one host. It reads the native history of each enabled and configured runtime profile, including sessions that started outside OpenDucktor. Disabled or unconfigured profiles stay out of the report, and Usage never reads their history.
 
 This document gives the data flow, the sources, the counting rules, the rates, and the index.
 
 ## Data flow
 
-The page sends one `usage_report_read` command for a selection of a date range and a runtime. The host answers with aggregates and labels only. Paths, transcripts, and raw records stay on the host.
+The page sends one `usage_report_read` command for a selection of a date range and a runtime or usage source (`usageSourceId`). The host answers with aggregates and labels only. Paths, transcripts, and raw records stay on the host.
 
 This diagram shows the modules of one read.
 
@@ -54,7 +54,7 @@ flowchart TD
 | OpenCode | `<data-home>/opencode/opencode*.db` | `XDG_DATA_HOME`, else `~/.local/share`; `OPENCODE_DB` names one file |
 | Antigravity | `~/.gemini/antigravity-cli/conversations/*.db`, one SQLite database for each conversation and sub-agent | None. The CLI reads no variable that moves this folder |
 
-The usage index adapter reads the variables from the environment of the login shell at each read. Parsers open native history read-only. They never write or migrate it.
+The usage index adapter resolves one usage source per distinct history folder. Claude Code and Codex profiles with different login folders produce separate usage sources, each identified by an opaque source ID and labeled with the profiles that read that folder. Profiles that share the same history folder share one usage source. OpenCode and Antigravity keep one usage source per harness. The adapter reads login-shell variables when a profile has no custom login folder. Parsers open native history read-only. They never write or migrate it.
 
 A folder or file that the host cannot read gives an `unreadable` issue for its runtime. The readable sources of that runtime stay in the report, and the index keeps the stored sources under the unreadable paths until the host can read them again.
 
@@ -193,7 +193,7 @@ stateDiagram-v2
 ## Page
 
 - The page waits for the workspace list, as other pages do, and shows the onboarding frame when the list has no workspaces or fails. It mounts once: a second mount would cancel its read.
-- The header has the runtime menu beside the title, then the range tabs, the metric tabs (`Tokens` and `Cost`), and Refresh. The filters use `ToggleTabs`, a radio group with the look of `TabsList`.
+- The header has the runtime or source menu beside the title, then the range tabs, the metric tabs (`Tokens` and `Cost`), and Refresh. When any runtime has two or more usage sources, the menu lists sources alongside runtimes and the report splits overview, chart, and period breakdown series by source. The filters use `ToggleTabs`, a radio group with the look of `TabsList`.
 - The overview shows the total, the sessions, and each runtime's part, beside the trend chart. The runtime list is also the chart legend.
 - The trend chart uses TanStack Charts (`@tanstack/charts`): SVG, the runtimes as stacked bands with smooth monotone edges, and the total of all runtimes as a line on top, with a `Total` legend beside the title. One tooltip shows the total, then each runtime with its share. With one runtime, its band is the total and the line takes its color. The chart code loads with the page chunk only.
 - Highlights is one card of four tiles: the cache hit rate (cache reads over all input-side tokens) with a meter, the busiest period with one column for each period, the average per period with a strip of active periods, and the value per session with the sessions of each runtime. A tile whose value leaves out usage has an info mark that names what it leaves out.

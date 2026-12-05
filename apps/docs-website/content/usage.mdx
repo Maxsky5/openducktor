@@ -21,7 +21,7 @@ The first visit reads all the history of the host. On a large history, it can ta
 
 | Filter | Values |
 |---|---|
-| Harness menu, beside the title | **All runtimes**, or one harness. |
+| Harness menu, beside the title | **All runtimes**, one harness, or one usage source when a harness has multiple login folders. |
 | Range | **7 days**, **30 days**, **90 days**, **All time**, or **Custom** with a start date and an end date. The default is **30 days**. |
 | Metric | **Tokens** or **Cost**. |
 
@@ -41,7 +41,7 @@ A value with a warning mark leaves out some usage, for example history that Usag
 
 ## Where the data comes from [#sources]
 
-Usage reads the history files of each harness on the host. It opens them read-only and sends no path or transcript to the page.
+Usage reads the history files of each enabled runtime profile on the host. Claude Code and Codex profiles with different login folders appear as separate usage sources, while profiles that share a folder share one source. It opens them read-only and sends no path or transcript to the page.
 
 | Harness | History that Usage reads |
 |---|---|

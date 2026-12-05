@@ -35,6 +35,22 @@ The setup wizard turns on the harnesses that you choose. Use these steps to turn
 
 If the harness shows **Needs attention**, see [Troubleshooting](/troubleshooting/#harness-needs-attention).
 
+## Use named runtime profiles [#runtime-profiles]
+
+Each harness has a built-in default profile, and you can add more named profiles in **Settings** > **Agent runtimes** to run separate accounts or launch settings at the same time.
+
+<Steps>
+<Step>Open [**Settings**](/settings-reference/#open-settings), then **Agent runtimes**, then the harness.</Step>
+<Step>Select <Action>Add profile</Action> and enter a profile name.</Step>
+<Step>Configure the executable, optional login folder, environment variables, or launch arguments, then turn on **Enabled**.</Step>
+<Step>Select <Action>Save settings</Action>.</Step>
+</Steps>
+
+- **Login folder**: Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) accept a separate login folder per profile. Sign in from a terminal using that folder first, then save the profile. OpenCode and Antigravity share one login across profiles.
+- **Environment variables**: Add ordinary variables or secret variables. Secret values stay in the operating system secure store and are never returned to the interface or logs.
+- **Launch arguments**: OpenCode, Codex, and Claude Code accept ordered launch arguments. Antigravity accepts no custom launch arguments. OpenDucktor blocks arguments and environment variables that conflict with its protocol, MCP wiring, or role permissions.
+- **Permissions**: The harness permission policy applies to every profile of that harness.
+
 ## What each harness supports [#capabilities]
 
 All four harnesses run every agent role. Each one supports questions, permission requests, attachments, skills with `$`, and slash commands. They differ in these features:
@@ -51,7 +67,7 @@ All four harnesses run every agent role. Each one supports questions, permission
 | [Auto-resume after a usage limit](/coding-sessions/#usage-limit) | No | Yes, with a ChatGPT sign-in | Yes | No |
 | [Stop one background task](/coding-sessions/#stop-background-task) | Yes | 0.140.0 or later | Yes | No. Stop the session. |
 | [**Speed** choice](/models/#session-model) | No | Some models | Some models | No |
-| [**Profile** choice](/models/#session-model) | Yes | No | No | No |
+| [**Agent** choice](/models/#session-model) | Yes | No | No | No |
 | Todo list in the session | No | Yes | Yes | No |
 | Subagents in the background | Yes | No | Yes | No. A subagent shows as a tool call. |
 | Mention a subagent with `@` | Yes | No | No | No |

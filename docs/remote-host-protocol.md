@@ -175,6 +175,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
 | `git.pull_request_search.v1` | The host serves `repo_pull_requests_search`, the read of the `#` pull request picker of the composer. A client without it shows the picker with a notice to update the host. |
 | `workflows.designer.v1` | The host has the built-in `Workflow designer` role. It reads `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. |
+| `runtime.profiles.v1` | The host supports named runtime profiles, optional `runtimeProfileId` fields on runtime and session commands, `runtimeProfiles` in settings and runtime status, and `usageSourceId` / `sources` / `bySource` on usage reports. Older clients without this capability continue on protocol 22 using the default profile projection. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -194,7 +195,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1"]
+  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1"]
 }
 ```
 
