@@ -9,6 +9,7 @@ import type { WorkflowLaunchActionId as SessionLaunchActionId } from "@openduckt
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { ChangedFileGroup } from "@/features/review/changes-model";
 import type { ChangesFocus } from "@/features/review/changes-view-state";
+import type { TerminalRouteParams } from "./terminal-route-params";
 
 type NewChatParams = {
   workspaceId: string;
@@ -162,8 +163,9 @@ export const routes = {
     ({ pathname: "/work/artifact", params: { workspaceId, taskId, code } }) as const,
   checks: (workspaceId: string, taskId: string) =>
     ({ pathname: "/work/checks", params: { workspaceId, taskId } }) as const,
-  terminals: (owner: WorkOwnerParams) => ({ pathname: "/work/terminals", params: owner }) as const,
-  terminal: (owner: WorkOwnerParams, tabId: string) =>
+  terminals: (owner: WorkOwnerParams | TerminalRouteParams) =>
+    ({ pathname: "/work/terminals", params: owner }) as const,
+  terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>
     ({ pathname: "/work/terminal", params: { ...owner, tabId } }) as const,
   hosts: () => ({ pathname: "/host" }) as const,
   diagnostics: () => ({ pathname: "/host/diagnostics" }) as const,

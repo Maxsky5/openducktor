@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
+  appendTerminalExcerptToDraft,
   applyComposerDraftEdit,
   createFileReferenceSegment,
   createSkillReferenceSegment,
@@ -65,6 +66,33 @@ describe("buildComposerTokens", () => {
       fileKind: "code",
     });
     expect(composerDraftPreview(draft)).toBe("/review check app.ts with @worker $lint");
+  });
+
+  test("includes terminal excerpts as inline chip tokens in segment order", () => {
+    const draft = appendTerminalExcerptToDraft(
+      { segments: [createTextSegment("Explain ", "t0")], attachments: [] },
+      {
+        terminalName: "Build",
+        firstRow: 12,
+        lastRow: 14,
+        text: "error: boom\n  at line 2",
+      },
+      "ex1",
+    );
+
+    expect(buildComposerTokens(draft)).toEqual([
+      { kind: "text", segmentId: "t0", text: "Explain " },
+      {
+        kind: "chip",
+        segmentId: "ex1",
+        chip: "terminal_excerpt",
+        label: "Build lines 12-14",
+        text: "Build (lines 12-14)",
+        fileKind: "default",
+      },
+      expect.objectContaining({ kind: "text", text: "" }),
+    ]);
+    expect(composerDraftPreview(draft)).toBe("Explain Build (lines 12-14)");
   });
 });
 

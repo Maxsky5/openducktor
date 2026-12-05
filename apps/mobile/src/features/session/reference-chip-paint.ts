@@ -3,8 +3,17 @@ import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 import type { IconName } from "@/ui/icon";
 
-/** The kinds of reference chip: the desktop file, skill, subagent, Slash Command, and goal chips. */
-export type ReferenceChipKind = "file" | "skill" | "subagent" | "slash_command" | "goal";
+/**
+ * The kinds of reference chip: the desktop file, skill, subagent, Slash Command, goal, and
+ * terminal excerpt chips.
+ */
+export type ReferenceChipKind =
+  | "file"
+  | "skill"
+  | "subagent"
+  | "slash_command"
+  | "goal"
+  | "terminal_excerpt";
 
 /** The desktop file reference icon of each file kind. */
 const FILE_ICONS = {
@@ -32,6 +41,8 @@ export const referenceChipIcon = (
       return null;
     case "goal":
       return "target";
+    case "terminal_excerpt":
+      return "terminal";
   }
 };
 
@@ -77,6 +88,12 @@ export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) =>
         backgroundColor: desktop.infoSurface,
         borderColor: desktop.infoBorder,
         color: desktop.infoSurfaceForeground,
+      };
+    case "terminal_excerpt":
+      return {
+        backgroundColor: dark ? withAlpha(palette.emerald950, 0.5) : palette.emerald100,
+        borderColor: dark ? palette.emerald800 : palette.emerald200,
+        color: dark ? palette.emerald200 : palette.emerald800,
       };
   }
 };

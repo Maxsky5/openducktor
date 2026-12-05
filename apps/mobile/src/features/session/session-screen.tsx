@@ -22,9 +22,7 @@ import { routes, switchedSessionParams } from "@/navigation/routes";
 import {
   projectAcceptedWorkspaceChat,
   subscribeHandoffCommit,
-  useRuntimeHandoff,
 } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
-import { useTaskRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/use-task-runtime-handoff";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { findChatRecord } from "@/features/work-owner/work-owner-model";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
@@ -48,6 +46,10 @@ import {
 } from "./session-target";
 import { SessionView } from "./session-view";
 import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
+import {
+  type SessionHandoffOwner,
+  useSessionHandoffEditability,
+} from "@openducktor/frontend-core/sessions/send/use-session-handoff-editability";
 import { shallowEqual, useSessionSelector } from "./use-session-selector";
 import { useSessionPreparation } from "./use-session-preparation";
 
@@ -250,24 +252,21 @@ function SessionTargetResolver({
     owner?.kind === "chat" ? owner.record : null,
     readOnly,
   );
-  const taskHandoff = useTaskRuntimeHandoff(
-    owner?.kind === "task" ? { ...chatRef, taskId: owner.taskId, role: owner.role } : null,
-    identity,
-  );
-  const handoff = useRuntimeHandoff(
-    owner?.kind === "chat"
-      ? { ...chatRef, kind: "workspace_session", sessionId: owner.record.id }
-      : (taskHandoff?.chat ?? null),
-    identity,
-  );
-  const historical =
-    owner?.kind === "chat"
-      ? owner.record.handoff?.links.some(
-          ({ from }) => agentSessionIdentityKey(from) === agentSessionIdentityKey(identity),
-        )
-      : taskHandoff &&
-        agentSessionIdentityKey(taskHandoff.savedActive) !== agentSessionIdentityKey(identity);
+  const handoffOwner = useMemo<SessionHandoffOwner | null>(() => {
+    if (owner?.kind === "chat") {
+      return { kind: "chat", ...chatRef, record: owner.record };
+    }
+    if (owner?.kind === "task") {
+      return { kind: "task", ...chatRef, taskId: owner.taskId, role: owner.role };
+    }
+    return null;
+  }, [chatRef, owner]);
   const followsHandoff = !readOnly && !route.pinSession;
+  const { handoff, acceptedLink, isReadOnlyByHandoff } = useSessionHandoffEditability(
+    handoffOwner,
+    identity,
+    followsHandoff,
+  );
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
   useEffect(() => {
@@ -284,8 +283,7 @@ function SessionTargetResolver({
     workspace.repoPath,
     workspace.workspaceId,
   ]);
-  const { acceptedModel, waitingForLocalDraft } = handoff;
-  const acceptedLink = followsHandoff && !handoff.committedLink ? handoff.acceptedLink : undefined;
+  const { acceptedModel } = handoff;
   const displayIdentity = acceptedLink?.to ?? identity;
 
   const target = useMemo<SessionTarget | null>(() => {
@@ -295,7 +293,7 @@ function SessionTargetResolver({
       repoPath: workspace.repoPath,
       identity: displayIdentity,
       sessionKey: agentSessionIdentityKey(displayIdentity),
-      readOnly: readOnly || (Boolean(historical) && !acceptedLink && !waitingForLocalDraft),
+      readOnly: readOnly || isReadOnlyByHandoff,
       owner:
         resolution.owner.kind === "chat"
           ? {
@@ -316,11 +314,10 @@ function SessionTargetResolver({
     acceptedLink,
     acceptedModel,
     displayIdentity,
-    historical,
+    isReadOnlyByHandoff,
     readOnly,
     resolution,
     transcriptScope,
-    waitingForLocalDraft,
     workOwner,
     workspace,
   ]);

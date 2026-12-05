@@ -31,7 +31,8 @@ import {
   type TerminalPageColors,
   type TerminalPageInbound,
 } from "../terminal-page-messages";
-import { startPageChannel } from "./shared/page-runtime";
+import { pageDocument, startPageChannel } from "./shared/page-runtime";
+import { createTerminalChatAction } from "./shared/terminal-chat-action";
 import { installTerminalTextInput, type TerminalTextInput } from "./shared/terminal-text-input";
 import { installTerminalTouchSelection } from "./shared/terminal-touch-selection";
 import { installTerminalScroll } from "./shared/terminal-scroll";
@@ -74,6 +75,7 @@ let restoringScreen = false;
 let restoreGeneration = 0;
 let heldInput: string[] = [];
 let reportedSelection = false;
+let selectionSyncCount = 0;
 // The last configuration, so a change that arrives while the terminal opens still applies.
 let latestConfiguration: Extract<TerminalPageInbound, { type: "terminal_configure" }> | null = null;
 
@@ -84,6 +86,34 @@ const post = startPageChannel(TERMINAL_PAGE_CHANNEL, {
 
 const reportError = (message: string): void => {
   post({ type: "terminal_error", message: message.slice(0, 4_000) || "The terminal failed." });
+};
+
+const clearSelection = (current: Terminal): void => {
+  chatAction.invalidate();
+  current.clearSelection();
+  document.getSelection()?.removeAllRanges();
+};
+
+const chatAction = createTerminalChatAction({
+  root: screenRoot,
+  createButton: () => pageDocument.createElement("button"),
+  getSource: () => terminal,
+  clearSelection: () => {
+    if (terminal !== null) clearSelection(terminal);
+  },
+  post: (message) => post(message),
+  reportError,
+});
+
+/** Reports selection start/end to the app and updates the Add to chat button once a gesture settles. */
+const syncSelectionState = (): void => {
+  selectionSyncCount += 1;
+  const current = terminal;
+  chatAction.syncSelection(current);
+  const hasSelection = current?.hasSelection() ?? false;
+  if (hasSelection === reportedSelection) return;
+  reportedSelection = hasSelection;
+  post({ type: "terminal_selection", hasSelection });
 };
 const failure =
   (title: string) =>
@@ -150,13 +180,6 @@ const releaseHeldInput = (): void => {
   for (const data of input) sendInput(data);
 };
 
-/** Reports only the start and the end of a selection, so a drag does not render the app. */
-const reportSelection = (): void => {
-  const hasSelection = terminal?.hasSelection() ?? false;
-  if (hasSelection === reportedSelection) return;
-  reportedSelection = hasSelection;
-  post({ type: "terminal_selection", hasSelection });
-};
 const copySelection = (text: string): void => {
   if (text.length > 0)
     post({ type: "terminal_copy", text: text.slice(0, MAX_TERMINAL_PAGE_TEXT_LENGTH) });
@@ -204,7 +227,10 @@ const openTerminal = async (message: ConfigureMessage): Promise<void> => {
   if (latestConfiguration !== null) applyConfiguration(created, latestConfiguration);
   installLinks(created);
   installTerminalScroll(created, screenRoot);
-  installTerminalTouchSelection(created);
+  installTerminalTouchSelection(created, {
+    onGestureStart: () => chatAction.setTouchGestureActive(true),
+    onGestureEnd: () => chatAction.setTouchGestureActive(false),
+  });
   created.onData((data) => {
     if (pasting || (!heldModifiers.ctrl && !heldModifiers.alt)) {
       sendInput(data);
@@ -218,7 +244,7 @@ const openTerminal = async (message: ConfigureMessage): Promise<void> => {
   created.onResize(({ cols, rows }) => {
     if (!restoringScreen) post({ type: "terminal_resize", columns: cols, rows });
   });
-  created.onSelectionChange(reportSelection);
+  created.onSelectionChange(syncSelectionState);
   let lastViewport: { row: number; follow: boolean } | null = null;
   created.onScroll((row) => {
     if (!latestConfiguration?.trackViewport) return;
@@ -280,6 +306,7 @@ const restore = (
       message.sequenceEnd,
       decodeBase64(message.bytes),
       () => {
+        chatAction.invalidate();
         current.reset();
         current.resize(message.columns, message.rows);
       },
@@ -303,6 +330,9 @@ const applyConfiguration = (current: Terminal, message: ConfigureMessage): void 
   current.options.theme = themeOf(message.colors);
   current.options.screenReaderMode = message.screenReaderMode ?? true;
   screenRoot.style.setProperty("--terminal-selection-handle", message.colors.foreground);
+  screenRoot.style.setProperty("--terminal-action-bg", message.colors.foreground);
+  screenRoot.style.setProperty("--terminal-action-fg", message.colors.background);
+  screenRoot.style.setProperty("--terminal-action-border", message.colors.foreground);
   setInputEnabled(current, message.inputEnabled);
   if (current.options.fontSize !== message.fontSize) {
     current.options.fontSize = message.fontSize;
@@ -314,6 +344,7 @@ function receive(message: TerminalPageInbound): void {
   if (message.type === "terminal_configure") {
     platform = message.platform;
     latestConfiguration = message;
+    chatAction.configure(message.chatAction);
     const current = terminal;
     if (current !== null) applyConfiguration(current, message);
     else if (!opening) void openTerminal(message).catch(failure("The terminal did not open"));
@@ -363,19 +394,21 @@ function receive(message: TerminalPageInbound): void {
       }
       textInput?.fieldReplaced();
       return;
-    case "terminal_select_all":
+    case "terminal_select_all": {
+      const beforeSyncCount = selectionSyncCount;
+      chatAction.invalidate();
       current.selectAll();
+      if (selectionSyncCount === beforeSyncCount) syncSelectionState();
       return;
+    }
     case "terminal_clear_selection":
-      current.clearSelection();
-      document.getSelection()?.removeAllRanges();
+      clearSelection(current);
       return;
     case "terminal_copy_selection":
       copySelection(current.getSelection());
       // The copy ends the selection, as Copy in a selection menu does. A screen reader selection of
       // the page text ends too, so no highlight stays on a screen row that new output reuses.
-      current.clearSelection();
-      document.getSelection()?.removeAllRanges();
+      clearSelection(current);
       return;
     case "terminal_read_output": {
       const buffer = current.buffer.active;

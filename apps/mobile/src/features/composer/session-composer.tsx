@@ -6,7 +6,7 @@ import type {
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useRouter } from "expo-router";
-import { memo, type ReactElement, useCallback, useMemo, useRef } from "react";
+import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
@@ -31,6 +31,7 @@ import {
   ComposerControlsBar,
   ComposerDock,
 } from "./composer-card";
+import { TerminalExcerptLogSheet } from "./composer-terminal-excerpt-sheet";
 import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
 import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
@@ -130,6 +131,9 @@ function SessionComposerView({
   const compact = useCompactHeight();
   const { target, draft, editor, policy, primaryMode, submit, delivery, gateOpen } = composer;
   const stop = useSessionStop();
+  useLayoutEffect(() => {
+    if (editor.inspectedExcerpt) blurFocusedField();
+  }, [editor.inspectedExcerpt]);
 
   const attachments = resolveAttachmentCapabilities(composer);
   const queuePickers = useMemo(
@@ -252,6 +256,10 @@ function SessionComposerView({
           }
         />
       </View>
+      <TerminalExcerptLogSheet
+        excerpt={editor.inspectedExcerpt}
+        onClose={editor.closeInspectedExcerpt}
+      />
     </ComposerDock>
   );
 }
