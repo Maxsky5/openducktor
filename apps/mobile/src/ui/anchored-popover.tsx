@@ -157,12 +157,11 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const close = useCallback(
     (after?: () => void) => {
       openTokenRef.current += 1;
-      if (after && Platform.OS === "ios") {
+      const deferUntilDismiss = after !== undefined && Platform.OS === "ios";
+      if (deferUntilDismiss) {
         // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
         // during the fade keeps the chosen action.
         afterClose.current = after;
-      } else {
-        after?.();
       }
       progress.set(
         withTiming(
@@ -173,6 +172,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
           },
         ),
       );
+      if (!deferUntilDismiss) after?.();
     },
     [hide, progress],
   );

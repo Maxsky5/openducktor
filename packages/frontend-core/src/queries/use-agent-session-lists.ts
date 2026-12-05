@@ -6,6 +6,7 @@ import {
   workspaceRefSchema,
 } from "@openducktor/contracts";
 import {
+  type DefaultedQueryObserverOptions,
   notifyManager,
   QueryObserver,
   type QueryClient,
@@ -107,7 +108,13 @@ export function useAgentSessionListQueries<Result>({
   return combined;
 }
 
-type ListQueryOptions = ReturnType<typeof agentSessionListQueryOptions>;
+type DefaultedListQueryOptions = DefaultedQueryObserverOptions<
+  AgentSessionRecord[],
+  Error,
+  AgentSessionRecord[],
+  AgentSessionRecord[],
+  ReturnType<typeof agentSessionQueryKeys.list>
+>;
 
 type ListObserver = QueryObserver<
   AgentSessionRecord[],
@@ -122,14 +129,13 @@ const activeObservers = new WeakMap<object, WeakMap<AgentSessionReadPort, ListOb
 
 function getListObserver(
   queryClient: QueryClient,
-  options: ListQueryOptions,
+  options: DefaultedListQueryOptions,
   readPort: AgentSessionReadPort | undefined,
 ): ListObserver {
   if (!readPort) return new QueryObserver(queryClient, options);
-  const defaulted = queryClient.defaultQueryOptions(options);
-  const query = queryClient.getQueryCache().get(defaulted.queryHash);
+  const query = queryClient.getQueryCache().get(options.queryHash);
   const active = query && activeObservers.get(query)?.get(readPort);
-  return active ?? new QueryObserver(queryClient, defaulted);
+  return active ?? new QueryObserver(queryClient, options);
 }
 
 function subscribeToListObserver(
@@ -224,15 +230,22 @@ const useQueryList = (
           });
         }
       };
-      const optionsAt = (index: number) => {
+      const defaultOptionsAt = (index: number): DefaultedListQueryOptions => {
         const { workspaceId, repoPath, taskId } = targets[index]!;
-        return agentSessionListQueryOptions({ workspaceId, repoPath }, taskId, readPort);
+        return queryClient.defaultQueryOptions(
+          agentSessionListQueryOptions({ workspaceId, repoPath }, taskId, readPort),
+        );
       };
+      let defaultedOptions: DefaultedListQueryOptions[] | undefined;
       const subscribeNext = () => {
         frame = undefined;
         const end = Math.min(stops.length + LIST_OBSERVERS_PER_FRAME, targets.length);
         for (let index = stops.length; index < end; index += 1) {
-          const observer = getListObserver(queryClient, optionsAt(index), readPort);
+          const observer = getListObserver(
+            queryClient,
+            defaultedOptions?.[index] ?? defaultOptionsAt(index),
+            readPort,
+          );
           stops.push(
             subscribeToListObserver(observer, readPort, (result) => update(index, result)),
           );
@@ -241,12 +254,14 @@ const useQueryList = (
         if (end < targets.length) {
           frame = requestAnimationFrame(subscribeNext);
         } else {
+          defaultedOptions = undefined;
           stopWatchingPending?.();
           stopWatchingPending = undefined;
         }
       };
       const startLargeRead = () => {
         const indices = new Map<string, number>();
+        const nextOptions: DefaultedListQueryOptions[] = [];
         stopWatchingPending = cache.subscribe((event) => {
           if (event.type !== "updated" && event.type !== "removed") return;
           const index = indices.get(event.query.queryHash);
@@ -259,12 +274,14 @@ const useQueryList = (
         // Start missing reads together. The host batches them by workspace while the observers
         // attach across frames. Cache updates reach the reader before its observer attaches.
         for (let index = 0; index < targets.length; index += 1) {
-          const options = queryClient.defaultQueryOptions(optionsAt(index));
+          const options = defaultOptionsAt(index);
+          nextOptions.push(options);
           indices.set(options.queryHash, index);
           const current = cache.get<AgentSessionRecord[]>(options.queryHash)?.state;
           if (current) update(index, current);
           if (!current || current.status === "pending") void queryClient.prefetchQuery(options);
         }
+        defaultedOptions = nextOptions;
         subscribeNext();
       };
       if (targets.length > LIST_OBSERVERS_PER_FRAME) {

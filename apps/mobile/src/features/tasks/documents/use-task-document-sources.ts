@@ -6,7 +6,6 @@ import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { TASK_DOCUMENT_SECTION_COPY } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
 import { useTaskDocuments } from "@openducktor/frontend-core/tasks/details/use-task-documents";
 import { useCallback, useMemo } from "react";
-import { VIEWPORT_MARKDOWN_CHUNK_SIZE } from "@/rich-content/markdown/markdown-chunks";
 import { taskDescriptionForReading } from "../presentation/task-document-paint";
 import type { ChunkedDocumentSource, DocumentSource, HostDocumentKey } from "./document-rows";
 import type { WorkflowDocumentSource } from "./documents-panel-model";
@@ -23,10 +22,8 @@ export function useTaskDescriptionSource(
   );
   const revision = `${workspaceId}:${task.id}:description`;
   const content = useMemo(() => {
-    if (description.length > VIEWPORT_MARKDOWN_CHUNK_SIZE) {
-      const chunks = splitCompleteMarkdown(description, revision);
-      if (chunks.length > 1) return { chunks, revision };
-    }
+    const chunks = splitCompleteMarkdown(description, revision);
+    if (chunks.length > 1) return { chunks, revision };
     const { blocks, definitions } = readMarkdownDocument(description, revision);
     return { blocks, definitions };
   }, [description, revision]);

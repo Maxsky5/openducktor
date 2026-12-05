@@ -3,7 +3,11 @@ import {
   useAutoCloseFailures,
   useMergedTaskTargets,
 } from "@openducktor/frontend-core/tasks/board/use-merged-task-targets";
-import { DEFAULT_KANBAN_SETTINGS, type WorkspaceRecord } from "@openducktor/contracts";
+import {
+  DEFAULT_KANBAN_SETTINGS,
+  type WorkspaceRecord,
+  type WorkspaceRef,
+} from "@openducktor/contracts";
 import {
   TasksStateContext,
   useRequiredContext,
@@ -24,10 +28,18 @@ import type {
 import type { KanbanBoardFilterModel } from "@openducktor/frontend-core/tasks/board/use-kanban-board-filter-model";
 import { useKanbanBoardColumns } from "@openducktor/frontend-core/tasks/board/use-kanban-board-columns";
 import { useKanbanBoardTasks } from "@openducktor/frontend-core/tasks/board/use-kanban-board-data";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryFilters, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type BoardColumn, buildBoardColumns } from "./board-columns";
 import { resolveTaskBoardState, type TaskBoardState } from "./task-board-state";
+
+export const failedActiveSessionListFilters = (scope: WorkspaceRef) =>
+  ({
+    queryKey: agentSessionQueryKeys.repoLists(scope),
+    type: "active",
+    exact: false,
+    predicate: ({ state }) => state.status === "error",
+  }) satisfies QueryFilters;
 
 const EMPTY_SESSIONS: KanbanTaskSession[] = [];
 
@@ -149,11 +161,7 @@ export function useTaskBoard(workspace: WorkspaceRecord): TaskBoard {
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshTasks(), refetchSettings()]);
-    await queryClient.refetchQueries({
-      queryKey: agentSessionQueryKeys.repoLists({ workspaceId, repoPath }),
-      type: "active",
-      predicate: ({ state }) => state.status === "error",
-    });
+    await queryClient.refetchQueries(failedActiveSessionListFilters({ workspaceId, repoPath }));
   }, [queryClient, refreshTasks, refetchSettings, repoPath, workspaceId]);
 
   return {

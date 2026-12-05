@@ -1,5 +1,10 @@
 import type { ReactElement } from "react";
-import { type Insets, View } from "react-native";
+import {
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+  type Insets,
+  View,
+} from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -16,7 +21,12 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 import type { TouchableProps } from "./touchable";
 
-type AndroidTapButtonProps = Pick<
+export const LONG_PRESS_MS = 420;
+/** The opacity of a disabled control. */
+export const DISABLED_OPACITY = 0.5;
+export const PRESS_RELEASE_MS = 240;
+
+type SurfaceAccessibilityProps = Pick<
   TouchableProps,
   | "accessibilityRole"
   | "accessibilityLabel"
@@ -24,38 +34,45 @@ type AndroidTapButtonProps = Pick<
   | "accessibilityHint"
   | "accessibilityValue"
   | "accessibilityState"
-  | "accessibilityActions"
-  | "onAccessibilityAction"
-  | "containerStyle"
-  | "style"
   | "testID"
   | "nativeID"
-  | "children"
-> & {
-  feedback: "none" | "opacity" | "scale";
-  disabled?: boolean | undefined;
-  dimmed?: boolean | undefined;
-  hitSlop?: number | Insets | undefined;
+>;
+
+type AndroidTapButtonProps = SurfaceAccessibilityProps &
+  Pick<TouchableProps, "style" | "children"> & {
+    feedback: "none" | "opacity" | "scale";
+    disabled?: boolean | undefined;
+    dimmed?: boolean | undefined;
+    hitSlop?: number | Insets | undefined;
+    accessibilityActions: readonly AccessibilityActionInfo[];
+    onAccessibilityAction: (event: AccessibilityActionEvent) => void;
+    onPress: () => void;
+    onLongPress?: (() => void) | undefined;
+  };
+
+type SurfaceProps = SurfaceAccessibilityProps & {
+  accessible: true;
+  focusable: boolean;
+  accessibilityActions: readonly AccessibilityActionInfo[];
+  onAccessibilityAction: (event: AccessibilityActionEvent) => void;
+  onClick: (() => void) | undefined;
+};
+
+type GestureBase = {
+  disabled: boolean;
+  hitSlop: number | Insets | undefined;
   onPress: () => void;
   onLongPress?: (() => void) | undefined;
 };
 
-type GestureProps = {
-  disabled: boolean;
-  hitSlop: number | Insets | undefined;
+type GestureProps = GestureBase & {
   reducedMotion: boolean;
   releaseDuration: number;
   pressProgress: SharedValue<number> | null;
-  onPress: () => void;
-  onLongPress?: (() => void) | undefined;
   children: ReactElement;
 };
 
-const ACTIVATE = [{ name: "activate" }] as const;
-const ACTIVATE_AND_LONG_PRESS = [...ACTIVATE, { name: "longpress" }] as const;
 const HOLD_LIMIT_MS = 0x7fff_ffff;
-const LONG_PRESS_MS = 420;
-const DISABLED_OPACITY = 0.5;
 
 function useDirectTapGesture({
   disabled,
@@ -106,74 +123,23 @@ function TapGestureWrapper({ onLongPress, ...rest }: GestureProps): ReactElement
   );
 }
 
-const buildSurfaceProps = ({
-  onPress,
-  onLongPress,
-  disabled,
-  accessibilityActions,
-  onAccessibilityAction,
-  testID,
-  nativeID,
-  accessibility,
-}: {
-  onPress: () => void;
-  onLongPress: (() => void) | undefined;
-  disabled: boolean;
-  accessibilityActions: AndroidTapButtonProps["accessibilityActions"];
-  onAccessibilityAction: AndroidTapButtonProps["onAccessibilityAction"];
-  testID: string | undefined;
-  nativeID: string | undefined;
-  accessibility: Omit<
-    AndroidTapButtonProps,
-    | "onPress"
-    | "onLongPress"
-    | "feedback"
-    | "disabled"
-    | "dimmed"
-    | "hitSlop"
-    | "containerStyle"
-    | "style"
-    | "accessibilityActions"
-    | "onAccessibilityAction"
-    | "testID"
-    | "nativeID"
-    | "children"
-  >;
-}) => ({
-  ...accessibility,
-  accessible: true as const,
-  focusable: !disabled,
-  testID,
-  nativeID,
-  accessibilityActions: accessibilityActions ?? (onLongPress ? ACTIVATE_AND_LONG_PRESS : ACTIVATE),
-  onAccessibilityAction:
-    onAccessibilityAction ??
-    ((event) => {
-      if (disabled) return;
-      if (event.nativeEvent.actionName === "activate") onPress();
-      if (event.nativeEvent.actionName === "longpress") onLongPress?.();
-    }),
-  onClick: disabled ? undefined : onPress,
-});
-
 function AnimatedTapButton({
-  onPress,
-  onLongPress,
   feedback,
-  disabled = false,
-  dimmed = false,
-  hitSlop,
-  containerStyle,
+  dimmed,
   style,
-  accessibilityActions,
-  onAccessibilityAction,
-  testID,
-  nativeID,
+  surfaceProps,
+  gestureBase,
   children,
-  ...accessibility
-}: AndroidTapButtonProps & { feedback: "opacity" | "scale" }): ReactElement {
+}: {
+  feedback: "opacity" | "scale";
+  dimmed: boolean;
+  style: TouchableProps["style"];
+  surfaceProps: SurfaceProps;
+  gestureBase: GestureBase;
+  children: TouchableProps["children"];
+}): ReactElement {
   const reducedMotion = useReducedMotion();
-  const releaseDuration = feedback === "scale" ? 80 : 240;
+  const releaseDuration = feedback === "scale" ? 80 : PRESS_RELEASE_MS;
   const baseOpacity = dimmed ? DISABLED_OPACITY : 1;
   const pressProgress = useSharedValue(0);
   const pressedStyle = useAnimatedStyle(() => {
@@ -183,27 +149,14 @@ function AnimatedTapButton({
       ? { opacity: baseOpacity * (1 - pressed * 0.25) }
       : { transform: [{ scale: 1 - pressed * 0.03 }] };
   });
-  const surfaceProps = buildSurfaceProps({
-    onPress,
-    onLongPress,
-    disabled,
-    accessibilityActions,
-    onAccessibilityAction,
-    testID,
-    nativeID,
-    accessibility,
-  });
   return (
     <TapGestureWrapper
-      disabled={disabled}
-      hitSlop={hitSlop}
+      {...gestureBase}
       reducedMotion={reducedMotion}
       releaseDuration={releaseDuration}
       pressProgress={pressProgress}
-      onPress={onPress}
-      onLongPress={onLongPress}
     >
-      <Animated.View {...surfaceProps} style={[containerStyle, style, pressedStyle]}>
+      <Animated.View {...surfaceProps} style={[style, pressedStyle]}>
         {children}
       </Animated.View>
     </TapGestureWrapper>
@@ -211,47 +164,53 @@ function AnimatedTapButton({
 }
 
 /** An Android control sends a completed tap to JavaScript without a Fabric event batch. */
-export function AndroidTapButton(props: AndroidTapButtonProps): ReactElement {
-  if (props.feedback !== "none") {
-    return <AnimatedTapButton {...props} feedback={props.feedback} />;
+export function AndroidTapButton({
+  onPress,
+  onLongPress,
+  feedback,
+  disabled = false,
+  dimmed = false,
+  hitSlop,
+  style,
+  accessibilityActions,
+  onAccessibilityAction,
+  testID,
+  nativeID,
+  children,
+  ...accessibility
+}: AndroidTapButtonProps): ReactElement {
+  const surfaceProps: SurfaceProps = {
+    ...accessibility,
+    accessible: true,
+    focusable: !disabled,
+    testID,
+    nativeID,
+    accessibilityActions,
+    onAccessibilityAction,
+    onClick: disabled ? undefined : onPress,
+  };
+  const gestureBase: GestureBase = { disabled, hitSlop, onPress, onLongPress };
+  if (feedback !== "none") {
+    return (
+      <AnimatedTapButton
+        feedback={feedback}
+        dimmed={dimmed}
+        style={style}
+        surfaceProps={surfaceProps}
+        gestureBase={gestureBase}
+      >
+        {children}
+      </AnimatedTapButton>
+    );
   }
-  const {
-    onPress,
-    onLongPress,
-    feedback: _feedback,
-    disabled = false,
-    dimmed: _dimmed,
-    hitSlop,
-    containerStyle,
-    style,
-    accessibilityActions,
-    onAccessibilityAction,
-    testID,
-    nativeID,
-    children,
-    ...accessibility
-  } = props;
-  const surfaceProps = buildSurfaceProps({
-    onPress,
-    onLongPress,
-    disabled,
-    accessibilityActions,
-    onAccessibilityAction,
-    testID,
-    nativeID,
-    accessibility,
-  });
   return (
     <TapGestureWrapper
-      disabled={disabled}
-      hitSlop={hitSlop}
+      {...gestureBase}
       reducedMotion={false}
       releaseDuration={0}
       pressProgress={null}
-      onPress={onPress}
-      onLongPress={onLongPress}
     >
-      <View {...surfaceProps} style={[containerStyle, style]}>
+      <View {...surfaceProps} style={style}>
         {children}
       </View>
     </TapGestureWrapper>

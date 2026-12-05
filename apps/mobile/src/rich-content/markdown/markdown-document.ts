@@ -325,6 +325,14 @@ const readDefinitions = (blocks: readonly MarkdownBlock[]): MarkdownDefinitions 
 
 const MAX_CACHED_DOCUMENTS = 128;
 const documents = createHostContentCache<string, MarkdownDocument>(MAX_CACHED_DOCUMENTS);
+type CachedDefinitionChunk = {
+  text: string;
+  definitionSource: string;
+  document: MarkdownDocument;
+};
+const definitionChunks = createHostContentCache<string, CachedDefinitionChunk>(
+  MAX_CACHED_DOCUMENTS,
+);
 
 /**
  * Returns the parse of `markdown` from a bounded module cache. `revision` names the text source,
@@ -355,6 +363,7 @@ export const splitCompleteMarkdown = (
   revision: string,
 ): readonly MarkdownChunk[] => {
   const size = VIEWPORT_MARKDOWN_CHUNK_SIZE;
+  if (markdown.length <= size) return [{ start: 0, text: markdown }];
   const marker = markdown.indexOf("]:");
   if (marker === -1) return splitMarkdownChunks(markdown, size).chunks;
 
@@ -395,11 +404,21 @@ export const readMarkdownChunk = (
   if (chunk.definitionSource === undefined) {
     return readMarkdownDocument(chunk.text, key, hasFollowingBlocks);
   }
+  const cached = definitionChunks.get(key);
+  if (cached && cached.text === chunk.text && cached.definitionSource === chunk.definitionSource) {
+    return cached.document;
+  }
   // The parser needs the definitions before it can recognize references in the visible text.
-  const document = readMarkdownDocument(`${chunk.text}\n\n${chunk.definitionSource}`, key, true);
-  return {
+  const parsed = readMarkdownDocument(`${chunk.text}\n\n${chunk.definitionSource}`, key, true);
+  const document: MarkdownDocument = {
     markdown: chunk.text,
-    blocks: document.blocks.filter((block) => block.start < chunk.text.length),
-    definitions: document.definitions,
+    blocks: parsed.blocks.filter((block) => block.start < chunk.text.length),
+    definitions: parsed.definitions,
   };
+  definitionChunks.set(key, {
+    text: chunk.text,
+    definitionSource: chunk.definitionSource,
+    document,
+  });
+  return document;
 };

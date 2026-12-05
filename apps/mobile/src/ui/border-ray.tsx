@@ -1,6 +1,6 @@
 import { requireNativeView } from "expo";
-import { useFocusEffect } from "expo-router";
-import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { memo, type ReactElement, useMemo } from "react";
 import { type ViewProps } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { hexColorToArgbInt } from "@/theme/color-alpha";
@@ -38,13 +38,7 @@ export const BorderRay = memo(function BorderRay({
   strokeWidth?: number | undefined;
 }): ReactElement {
   const reducedMotion = useReducedMotion();
-  const [focused, setFocused] = useState(true);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
+  const focused = useIsFocused();
   const outset = Math.ceil(strokeWidth / 2 + 1);
   const frameStyle = useMemo(
     () => ({

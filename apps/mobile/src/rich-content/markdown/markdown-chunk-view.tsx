@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { View, type ViewStyle } from "react-native";
 import type { MarkdownChunkRow } from "./markdown-chunks";
 import { readMarkdownChunk } from "./markdown-document";
@@ -6,7 +6,7 @@ import { markdownBlockGap } from "./markdown-spacing";
 import { MarkdownBlocks } from "./markdown-view";
 
 /** Parse a list row with the same spacing it would have in the whole document. */
-export function MarkdownChunkView({
+export const MarkdownChunkView = memo(function MarkdownChunkView({
   row,
   revision,
   selectable,
@@ -26,4 +26,4 @@ export function MarkdownChunkView({
       <MarkdownBlocks document={document} selectable={selectable} />
     </View>
   );
-}
+});

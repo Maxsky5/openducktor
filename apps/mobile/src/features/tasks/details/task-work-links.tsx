@@ -28,8 +28,16 @@ function WorkRow({
   androidDirectTap?: boolean;
 }): ReactElement {
   const theme = useAppTheme();
-  const contents = (
-    <>
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback={Platform.OS === "android" && androidDirectTap ? "opacity" : "highlight"}
+      radius={theme.radius.sm}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${title}, ${value}` : title}
+      accessibilityHint={`Opens the ${title} view of the task.`}
+      style={styles.row}
+    >
       {first ? null : <View style={styles.separator} />}
       <View style={styles.tile}>
         <Icon name={icon} size={16} colorValue={theme.desktop.foreground} />
@@ -43,22 +51,6 @@ function WorkRow({
         </Text>
       ) : null}
       <Icon name="chevron-right" size={15} colorValue={theme.desktop.mutedForeground} />
-    </>
-  );
-  const control = {
-    onPress,
-    accessibilityRole: "button",
-    accessibilityLabel: value ? `${title}, ${value}` : title,
-    accessibilityHint: `Opens the ${title} view of the task.`,
-    style: styles.row,
-  } as const;
-  return (
-    <Touchable
-      {...control}
-      feedback={Platform.OS === "android" && androidDirectTap ? "opacity" : "highlight"}
-      radius={theme.radius.sm}
-    >
-      {contents}
     </Touchable>
   );
 }

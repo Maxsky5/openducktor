@@ -1,16 +1,11 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
-import {
-  matchQuery,
-  notifyManager,
-  type QueryFilters,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { matchQuery, notifyManager, useQueryClient } from "@tanstack/react-query";
 import { memo, type ReactElement, useMemo, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Callout } from "@/ui/callout";
+import { failedActiveSessionListFilters } from "./use-task-board";
 
 /** One notice for failed session reads that a view observes in this workspace. */
 export const BoardHistoryNotice = memo(function BoardHistoryNotice({
@@ -19,12 +14,7 @@ export const BoardHistoryNotice = memo(function BoardHistoryNotice({
 }: WorkspaceRef): ReactElement | null {
   const cache = useQueryClient().getQueryCache();
   const source = useMemo(() => {
-    const filters = {
-      queryKey: agentSessionQueryKeys.repoLists({ workspaceId, repoPath }),
-      type: "active",
-      exact: false,
-      predicate: ({ state }) => state.status === "error",
-    } satisfies QueryFilters;
+    const filters = failedActiveSessionListFilters({ workspaceId, repoPath });
     let failed = cache.find(filters);
     let error = failed?.state.error ?? null;
 

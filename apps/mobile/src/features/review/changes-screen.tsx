@@ -92,7 +92,7 @@ export function ChangesScreen(): ReactElement {
   return (
     <WorkOwnerScreen title="Changes" diffs>
       {(owner) => (
-        <ChangesContent key={JSON.stringify([owner.ref, focus])} owner={owner} focus={focus} />
+        <ChangesContent key={JSON.stringify([owner.key, focus])} owner={owner} focus={focus} />
       )}
     </WorkOwnerScreen>
   );

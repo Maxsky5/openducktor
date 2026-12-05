@@ -10,12 +10,22 @@ export function streamedCodeSections(code: string): CodeSection[] | null {
   const sections: CodeSection[] = [];
   let start = 0;
   let lines = 0;
-  for (const ending of code.matchAll(/\r\n|[\r\n]/g)) {
+  let lineFeed = code.indexOf("\n");
+  let carriageReturn = code.indexOf("\r");
+  while (lineFeed !== -1 || carriageReturn !== -1) {
+    const endsAtCarriageReturn =
+      carriageReturn !== -1 && (lineFeed === -1 || carriageReturn < lineFeed);
+    const lineEnd = endsAtCarriageReturn ? carriageReturn : lineFeed;
+    const isCrLf = endsAtCarriageReturn && lineFeed === lineEnd + 1;
+    const nextStart = lineEnd + (isCrLf ? 2 : 1);
     lines += 1;
-    if (lines < LINES_PER_SECTION) continue;
-    sections.push({ start, text: code.slice(start, ending.index) });
-    start = ending.index + ending[0].length;
-    lines = 0;
+    if (lines === LINES_PER_SECTION) {
+      sections.push({ start, text: code.slice(start, lineEnd) });
+      start = nextStart;
+      lines = 0;
+    }
+    if (endsAtCarriageReturn) carriageReturn = code.indexOf("\r", nextStart);
+    if (!endsAtCarriageReturn || isCrLf) lineFeed = code.indexOf("\n", nextStart);
   }
   if (sections.length === 0) return null;
   sections.push({ start, text: code.slice(start) });

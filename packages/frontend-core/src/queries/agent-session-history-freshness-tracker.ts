@@ -164,6 +164,7 @@ const createSessionHistoryFreshnessTracker = (
     let localRevision = 0;
     if (previous) notifyReset(repo);
     const invalidate = (identity?: AgentSessionIdentity): void => {
+      if (historyQueries.size === 0) return;
       const key = identity
         ? [
             "agent-session-history",
@@ -174,10 +175,11 @@ const createSessionHistoryFreshnessTracker = (
           ]
         : ["agent-session-history", repo];
       notifyManager.batch(() => {
-        const matchingHistories = Array.from(historyQueries).filter(({ queryKey }) =>
-          partialMatchKey(queryKey, key),
-        );
-        for (const query of matchingHistories) query.invalidate();
+        for (const query of historyQueries) {
+          if (!query.state.isInvalidated && partialMatchKey(query.queryKey, key)) {
+            query.invalidate();
+          }
+        }
       });
     };
     invalidate();

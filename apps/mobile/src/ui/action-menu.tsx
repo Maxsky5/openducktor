@@ -113,9 +113,9 @@ export function ActionMenu<Id extends string = string>({
   );
 
   // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
-  // On Android and for immediate choices, run at once so navigation and sheets start without delay.
+  // On Android, `useAnchoredPopover`'s `close(after)` runs the action right after starting the fade.
   const choose = (id: Id) => {
-    if (runImmediately || Platform.OS === "android") {
+    if (runImmediately) {
       close();
       onSelect(id);
       return;

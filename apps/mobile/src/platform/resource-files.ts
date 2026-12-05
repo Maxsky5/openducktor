@@ -37,8 +37,12 @@ export const createResourceFiles = (connectionKey: number) => {
   const parts = [CACHE_ROOT, String(connectionKey)];
   const directory = localFiles.cacheUri(parts);
   let next = 0;
+  let directoryReady = false;
   const nextFile = (mediaType: string) => {
-    localFiles.createDirectory(directory);
+    if (!directoryReady) {
+      localFiles.createDirectory(directory);
+      directoryReady = true;
+    }
     next += 1;
     return localFiles.cacheUri([...parts, `${next}${EXTENSIONS.get(mediaType) ?? ""}`]);
   };
@@ -77,6 +81,7 @@ export const createResourceFiles = (connectionKey: number) => {
       localFiles.removeFile(uri);
     },
     dispose(): void {
+      directoryReady = false;
       localFiles.removeDirectory(directory);
     },
   };

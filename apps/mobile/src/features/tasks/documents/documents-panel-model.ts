@@ -1,8 +1,4 @@
-import {
-  type MarkdownChunkRow,
-  markdownChunkRows,
-  VIEWPORT_MARKDOWN_CHUNK_SIZE,
-} from "@/rich-content/markdown/markdown-chunks";
+import { type MarkdownChunkRow, markdownChunkRows } from "@/rich-content/markdown/markdown-chunks";
 import {
   readMarkdownChunk,
   readMarkdownDocument,
@@ -81,11 +77,9 @@ export const documentPanelState = (source: WorkflowDocumentSource): DocumentPane
   if (source.error) return { kind: "error", message: source.error };
   if (!source.exists) return { kind: "empty" };
   if (source.markdown === null || source.isLoading) return { kind: "loading" };
-  if (source.markdown.length > VIEWPORT_MARKDOWN_CHUNK_SIZE) {
-    const chunks = splitCompleteMarkdown(source.markdown, source.revision);
-    if (chunks.length > 1) {
-      return { kind: "chunked", rows: markdownChunkRows(chunks), revision: source.revision };
-    }
+  const chunks = splitCompleteMarkdown(source.markdown, source.revision);
+  if (chunks.length > 1) {
+    return { kind: "chunked", rows: markdownChunkRows(chunks), revision: source.revision };
   }
   const { blocks, definitions } = readMarkdownDocument(source.markdown, source.revision);
   if (blocks.length === 0) return { kind: "empty" };

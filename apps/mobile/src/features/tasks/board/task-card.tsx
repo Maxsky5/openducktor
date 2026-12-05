@@ -19,10 +19,8 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { useFontScale } from "@/ui/window-metrics";
 import { withAlpha } from "@/theme/color-alpha";
 import { ActionMenu, type ActionMenuHandle, type ActionMenuItem } from "@/ui/action-menu";
-import { AndroidTapButton } from "@/ui/android-tap-button";
 import { BadgePlaceholder } from "@/ui/badge";
 import { BorderRay } from "@/ui/border-ray";
-import { haptics } from "@/ui/haptics";
 import { TextPlaceholder } from "@/ui/placeholders";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -189,42 +187,22 @@ export const TaskCard = memo(function TaskCard({
 
   const { primary, liveSession } = model;
   const primaryShowsSession = primary !== null && primary.activeSession !== null;
-  const openDetails = () => onOpenDetails(task);
-  const openMenu = () => menuRef.current?.show();
-  const pressAccessibility = {
-    accessibilityRole: "button",
-    accessibilityLabel: model.accessibilityLabel,
-    accessibilityHint: "Opens the task details. Long press for more actions.",
-    accessibilityState: { selected },
-  } as const;
   return (
     <View style={[styles.card, isAndroid && styles.pressBackdrop, frame]}>
       {/* The press layer fills the card under its content, so the action controls stay apart. */}
-      {isAndroid ? (
-        <AndroidTapButton
-          {...pressAccessibility}
-          feedback="opacity"
-          onPress={openDetails}
-          onLongPress={() => {
-            haptics.light();
-            openMenu();
-          }}
-          style={[styles.pressLayer, styles.androidPressLayer]}
-        >
-          {null}
-        </AndroidTapButton>
-      ) : (
-        <Touchable
-          {...pressAccessibility}
-          feedback="highlight"
-          onPress={openDetails}
-          onLongPress={openMenu}
-          radius={CARD_RADIUS - 1}
-          style={styles.pressLayer}
-        >
-          {null}
-        </Touchable>
-      )}
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={model.accessibilityLabel}
+        accessibilityHint="Opens the task details. Long press for more actions."
+        accessibilityState={{ selected }}
+        feedback={isAndroid ? "opacity" : "highlight"}
+        onPress={() => onOpenDetails(task)}
+        onLongPress={() => menuRef.current?.show()}
+        radius={CARD_RADIUS - 1}
+        style={styles.pressLayer}
+      >
+        {null}
+      </Touchable>
       <View pointerEvents="box-none" style={styles.content}>
         <View
           pointerEvents="none"
@@ -472,7 +450,6 @@ const styles = StyleSheet.create((theme) => ({
     left: 0,
     backgroundColor: isAndroid ? theme.desktop.card : undefined,
   },
-  androidPressLayer: { borderRadius: CARD_RADIUS - 1 },
   content: {
     gap: theme.space.sm,
     paddingHorizontal: theme.space.md,

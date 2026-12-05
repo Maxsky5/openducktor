@@ -12,7 +12,12 @@ import { Touchable as GestureTouchable } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 import { createUnistylesElement, StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { AndroidTapButton } from "./android-tap-button";
+import {
+  AndroidTapButton,
+  DISABLED_OPACITY,
+  LONG_PRESS_MS,
+  PRESS_RELEASE_MS,
+} from "./android-tap-button";
 import { haptics } from "./haptics";
 import { MenuTriggerContext } from "./menu-trigger-context";
 
@@ -45,7 +50,6 @@ export type TouchableProps = Pick<
   /** The corner radius, so the highlight follows the shape. */
   radius?: number | undefined;
   hitSlop?: number | Insets | undefined;
-  touchSoundDisabled?: boolean | undefined;
   /** Extra screen reader actions, such as the actions of a row menu. Activate presses. */
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
@@ -54,11 +58,8 @@ export type TouchableProps = Pick<
   children: ReactNode;
 };
 
-const LONG_PRESS = 420;
-/** The opacity of a disabled control. */
-const DISABLED_OPACITY = 0.5;
 /** Show the pressed state at once. Ease back after release. */
-const PRESS_DURATION = { tap: { in: 0, out: 240 }, hover: { in: 0, out: 0 } } as const;
+const PRESS_DURATION = { tap: { in: 0, out: PRESS_RELEASE_MS }, hover: { in: 0, out: 0 } } as const;
 
 const roundings = new Map<number, ViewStyle>();
 /** One style object for each corner radius, so the style of a control keeps its identity. */
@@ -119,7 +120,6 @@ export function Touchable({
   containerStyle,
   radius = 0,
   hitSlop,
-  touchSoundDisabled = true,
   accessibilityActions = NO_ACTIONS,
   onAccessibilityAction,
   testID,
@@ -215,10 +215,10 @@ export function Touchable({
       nativeID={nativeID}
       disabled={disabled}
       hitSlop={hitSlop}
-      touchSoundDisabled={touchSoundDisabled}
+      touchSoundDisabled
       onPress={press}
       onLongPress={hasLongPress ? longPress : undefined}
-      delayLongPress={LONG_PRESS}
+      delayLongPress={LONG_PRESS_MS}
       animationDuration={PRESS_DURATION}
       defaultOpacity={dimmed ? DISABLED_OPACITY : 1}
       // On Android the button applies `defaultOpacity` only when it mounts or after a press, so a

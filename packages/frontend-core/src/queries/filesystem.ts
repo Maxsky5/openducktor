@@ -321,32 +321,59 @@ const applyRefresh = (
   };
 };
 
+type LoweredFileTreeEntry = { entry: WorkspaceFileTreeEntry; lower: string };
+
 const orderPatchedEntries = (
-  entries: readonly WorkspaceFileTreeEntry[],
+  entries: WorkspaceFileTreeEntry[],
   additions: WorkspaceFileTreeEntry[],
 ): WorkspaceFileTreeEntry[] => {
   // The device locale can change between patches. Reuse the collator within this patch.
   // react-doctor-disable-next-line react-doctor/js-hoist-intl
   const comparePath = new Intl.Collator().compare;
-  const compare = (a: WorkspaceFileTreeEntry, b: WorkspaceFileTreeEntry): number => {
+  const compareEntries = (
+    a: WorkspaceFileTreeEntry,
+    aLower: string,
+    b: WorkspaceFileTreeEntry,
+    bLower: string,
+  ): number => {
     if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
-    return comparePath(a.path.toLowerCase(), b.path.toLowerCase()) || comparePath(a.path, b.path);
+    return comparePath(aLower, bLower) || comparePath(a.path, b.path);
   };
-  additions.sort(compare);
-  const merged: WorkspaceFileTreeEntry[] = [];
+  const compareLowered = (a: LoweredFileTreeEntry, b: LoweredFileTreeEntry): number =>
+    compareEntries(a.entry, a.lower, b.entry, b.lower);
+  const sortedAdditions = additions
+    .map((entry) => ({ entry, lower: entry.path.toLowerCase() }))
+    .sort(compareLowered);
+  const sortAll = (): WorkspaceFileTreeEntry[] =>
+    entries
+      .map((entry) => ({ entry, lower: entry.path.toLowerCase() }))
+      .concat(sortedAdditions)
+      .sort(compareLowered)
+      .map(({ entry }) => entry);
+
+  const merged: WorkspaceFileTreeEntry[] | null = sortedAdditions.length > 0 ? [] : null;
   let previous: WorkspaceFileTreeEntry | undefined;
+  let previousLower = "";
   let next = 0;
-  let addition = additions[next];
+  let addition = sortedAdditions[next];
   for (const entry of entries) {
+    const entryLower = entry.path.toLowerCase();
     // A snapshot can use the host's locale. A replacement can also change the entry kind.
-    if (previous && compare(previous, entry) > 0) return entries.concat(additions).sort(compare);
-    while (addition && compare(addition, entry) < 0) {
-      merged.push(addition);
-      next += 1;
-      addition = additions[next];
+    if (previous && compareEntries(previous, previousLower, entry, entryLower) > 0) {
+      return sortAll();
     }
-    merged.push(entry);
+    if (merged) {
+      while (addition && compareEntries(addition.entry, addition.lower, entry, entryLower) < 0) {
+        merged.push(addition.entry);
+        next += 1;
+        addition = sortedAdditions[next];
+      }
+      merged.push(entry);
+    }
     previous = entry;
+    previousLower = entryLower;
   }
-  return merged.concat(additions.slice(next));
+  if (!merged) return entries;
+  for (; next < sortedAdditions.length; next += 1) merged.push(sortedAdditions[next]!.entry);
+  return merged;
 };

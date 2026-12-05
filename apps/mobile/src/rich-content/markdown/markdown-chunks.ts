@@ -48,69 +48,72 @@ const CONTINUES_BLOCK = /^(?:[ \t]|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|[>|<]
 const lineKeepsWhole = (line: string): boolean =>
   line.includes("]:") || line.includes("\uFEFF") || RAW_HTML_BLOCK.test(line);
 
-const keepsWholeOutsideFences = (markdown: string, from: number): boolean => {
-  let fence: string | null = null;
-  let lineStart = from;
-  while (lineStart <= markdown.length) {
-    const lineFeed = markdown.indexOf("\n", lineStart);
-    const carriageReturn = markdown.indexOf("\r", lineStart);
-    const hasBreak = lineFeed !== -1 || carriageReturn !== -1;
-    const endsAtCarriageReturn =
-      carriageReturn !== -1 && (lineFeed === -1 || carriageReturn < lineFeed);
-    const lineEnd = hasBreak ? (endsAtCarriageReturn ? carriageReturn : lineFeed) : markdown.length;
-    const line = markdown.slice(lineStart, lineEnd);
-    if (fence !== null) {
-      if (closesFence(line, fence)) fence = null;
-    } else {
-      if (lineKeepsWhole(line)) return true;
-      fence = FENCE.exec(line)?.[1] ?? null;
-    }
-    if (!hasBreak) break;
-    const isCrLf = endsAtCarriageReturn && lineFeed === lineEnd + 1;
-    lineStart = lineEnd + (isCrLf ? 2 : 1);
-  }
-  return false;
-};
-
 const closesFence = (line: string, fence: string): boolean => {
   const closing = CLOSING_FENCE.exec(line)?.[1];
   return closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length;
 };
 
-/** The chunks of `markdown` from `from`, where a chunk starts outside any fence. */
-const splitFrom = (markdown: string, from: number, size: number): MarkdownChunk[] => {
-  const chunks: MarkdownChunk[] = [];
-  let chunkStart = from;
+/** Scans lines outside fenced code/math with incremental newline cursors (O(N)). */
+const forEachLineOutsideFences = (
+  markdown: string,
+  from: number,
+  includeLast: boolean,
+  visit: (line: string, lineStart: number) => boolean | void,
+): boolean => {
   let fence: string | null = null;
-  let afterBlank = false;
   let lineStart = from;
   let lineFeed = markdown.indexOf("\n", from);
   let carriageReturn = markdown.indexOf("\r", from);
-  // The last line can still grow while text streams, so no chunk starts on it.
+  const step = (line: string, start: number): boolean => {
+    if (fence !== null) {
+      if (closesFence(line, fence)) fence = null;
+      return false;
+    }
+    if (visit(line, start) === true) return true;
+    fence = FENCE.exec(line)?.[1] ?? null;
+    return false;
+  };
   while (lineFeed !== -1 || carriageReturn !== -1) {
     const endsAtCarriageReturn =
       carriageReturn !== -1 && (lineFeed === -1 || carriageReturn < lineFeed);
     const lineEnd = endsAtCarriageReturn ? carriageReturn : lineFeed;
     const isCrLf = endsAtCarriageReturn && lineFeed === lineEnd + 1;
-    const line = markdown.slice(lineStart, lineEnd);
-    if (fence !== null) {
-      if (closesFence(line, fence)) fence = null;
-    } else if (!/[^ \t]/.test(line)) {
-      afterBlank = true;
-    } else {
-      if (afterBlank && lineStart - chunkStart >= size && !CONTINUES_BLOCK.test(line)) {
-        // Check the whole document at its first split. A suffix has already been checked.
-        if (chunkStart === 0 && keepsWholeOutsideFences(markdown, 0)) break;
-        chunks.push({ start: chunkStart, text: markdown.slice(chunkStart, lineStart) });
-        chunkStart = lineStart;
-      }
-      afterBlank = false;
-      fence = FENCE.exec(line)?.[1] ?? null;
-    }
+    if (step(markdown.slice(lineStart, lineEnd), lineStart)) return true;
     lineStart = lineEnd + (isCrLf ? 2 : 1);
     if (endsAtCarriageReturn) carriageReturn = markdown.indexOf("\r", lineStart);
     if (!endsAtCarriageReturn || isCrLf) lineFeed = markdown.indexOf("\n", lineStart);
   }
+  return includeLast ? step(markdown.slice(lineStart), lineStart) : false;
+};
+
+const keepsWholeOutsideFences = (markdown: string, from: number): boolean =>
+  forEachLineOutsideFences(markdown, from, true, lineKeepsWhole);
+
+/** The chunks of `markdown` from `from`, where a chunk starts outside any fence. */
+const splitFrom = (markdown: string, from: number, size: number): MarkdownChunk[] => {
+  const chunks: MarkdownChunk[] = [];
+  let chunkStart = from;
+  let afterBlank = false;
+  let prefixKeepsWhole = false;
+  // The last line can still grow while text streams, so no chunk starts on it.
+  forEachLineOutsideFences(markdown, from, false, (line, lineStart) => {
+    if (!/[^ \t]/.test(line)) {
+      afterBlank = true;
+      return;
+    }
+    if (afterBlank && lineStart - chunkStart >= size && !CONTINUES_BLOCK.test(line)) {
+      // Check only the unseen suffix at the first split; the prefix was tracked inline.
+      if (chunkStart === 0 && (prefixKeepsWhole || keepsWholeOutsideFences(markdown, lineStart))) {
+        return true;
+      }
+      chunks.push({ start: chunkStart, text: markdown.slice(chunkStart, lineStart) });
+      chunkStart = lineStart;
+    }
+    if (chunkStart === 0 && !prefixKeepsWhole && lineKeepsWhole(line)) {
+      prefixKeepsWhole = true;
+    }
+    afterBlank = false;
+  });
   chunks.push({ start: chunkStart, text: markdown.slice(chunkStart) });
   return chunks;
 };

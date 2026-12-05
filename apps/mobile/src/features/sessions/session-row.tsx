@@ -354,7 +354,6 @@ export const SessionRow = memo(function SessionRow({
             onPress={open}
             disabled={starting}
             dimWhenDisabled={false}
-            touchSoundDisabled={Platform.OS === "android"}
             radius={radius.lg}
             accessibilityRole="button"
             accessibilityLabel={label}
