@@ -8,6 +8,7 @@ import {
 import { agentToolDataSchema } from "./agent-session-event-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 
 type ZodSchemaFields = Parameters<typeof z.object>[0];
 
@@ -24,6 +25,7 @@ const nonEmptyStringSchema = z.string().trim().min(1);
 
 export const agentSessionModelSelectionSchema = z.object({
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: optionalFromNullable(runtimeProfileIdSchema),
   providerId: z.string(),
   modelId: z.string(),
   variant: optionalFromNullable(z.string()),
@@ -94,6 +96,7 @@ const agentSessionRecordFields = {
   startedAt: z.string(),
   lastActivityAt: z.number().int().nonnegative().optional(),
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: optionalFromNullable(runtimeProfileIdSchema),
   workingDirectory: nonEmptyStringSchema,
   handoff: chatHandoffReadSchema.optional(),
   selectedModel: z.preprocess(

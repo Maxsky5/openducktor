@@ -36,6 +36,11 @@ export const REMOTE_PULL_REQUEST_SEARCH_CAPABILITY = "git.pull_request_search.v1
  * because an older host rejects the unknown role ID and input fields.
  */
 export const REMOTE_WORKFLOW_DESIGNER_CAPABILITY = "workflows.designer.v1";
+/**
+ * The optional capability of a host that serves named runtime profiles and accepts
+ * `runtimeProfileId` fields on profile-aware commands and settings patches.
+ */
+export const REMOTE_RUNTIME_PROFILES_CAPABILITY = "runtime.profiles.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

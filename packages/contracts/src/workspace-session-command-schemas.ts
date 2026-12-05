@@ -3,6 +3,7 @@ import { startupOperationContextSchema } from "./session-startup-context-schemas
 import { startupOperationSnapshotSchema } from "./session-startup-schemas";
 import { agentSessionControlSummarySchema } from "./agent-session-summary-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { type GitTargetBranch, gitTargetBranchSchema, UPSTREAM_TARGET_BRANCH } from "./git-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { agentSessionForkPointSchema } from "./agent-session-schemas";
@@ -202,6 +203,7 @@ export const workspaceSessionExternalReleaseInputSchema = workspaceSessionListIn
 export const workspaceSessionExternalListInputSchema =
   workspaceSessionExternalReleaseInputSchema.extend({
     runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     search: z.string().max(1000).default(""),
     cursor: z.string().max(200).optional(),
     pageSize: z.number().int().min(1).max(100).default(50),
@@ -220,6 +222,7 @@ export type WorkspaceSessionExternalListResult = z.infer<
 export const workspaceSessionImportInputSchema = workspaceSessionListInputSchema.extend({
   catalogRequestId: z.string().uuid(),
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: runtimeProfileIdSchema.optional(),
   externalSessionId: z.string().min(1),
   workingDirectory: z.string().min(1),
 });

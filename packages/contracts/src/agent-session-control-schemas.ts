@@ -3,6 +3,7 @@ import { startupOperationContextSchema } from "./session-startup-context-schemas
 import { startupOperationSnapshotSchema } from "./session-startup-schemas";
 import { agentSessionControlSummarySchema } from "./agent-session-summary-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import {
   type AgentSessionTranscriptEvent,
   type AcceptedAgentUserMessage,
@@ -99,6 +100,7 @@ export const goalCommandParts = (argument: string): AgentSessionUserMessagePart[
 export const agentSessionControlStartInputSchema = z
   .object({
     ...agentSessionControlWorkingDirectoryFields,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     sessionScope: agentSessionScopeSchema,
     systemPrompt: z.string(),
     model: agentModelSelectionSchema.optional(),
@@ -118,6 +120,7 @@ export const agentWorkflowSessionStartInputSchema = z
   .object({
     repoPath: nonEmptyStringSchema,
     runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     sessionScope: agentSessionWorkflowScopeSchema,
     systemPrompt: z.string(),
     model: agentModelSelectionSchema,
@@ -131,6 +134,21 @@ export const agentWorkflowSessionStartInputSchema = z
         code: "custom",
         path: ["model", "runtimeKind"],
         message: "Selected model runtimeKind must match the workflow session runtimeKind.",
+      });
+    }
+    if (
+      (!input.model.runtimeKind || input.model.runtimeKind === input.runtimeKind) &&
+      !matchesSessionRuntimeProfile(
+        input.runtimeKind,
+        input.runtimeProfileId,
+        input.model.runtimeProfileId,
+      )
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["model", "runtimeProfileId"],
+        message:
+          "Selected model runtimeProfileId must match the workflow session runtimeProfileId.",
       });
     }
   });
@@ -171,6 +189,7 @@ export type AgentWorkflowSessionForkInput = z.infer<typeof agentWorkflowSessionF
 export const agentSessionControlForkInputSchema = z
   .object({
     ...agentSessionControlWorkingDirectoryFields,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     sessionScope: agentSessionScopeSchema,
     systemPrompt: z.string(),
     model: agentModelSelectionSchema.optional(),
@@ -248,7 +267,7 @@ export const agentSessionControlUpdateModelInputSchema = agentSessionLiveRefSche
   })
   .strict()
   .refine((input) => input.model?.profileId === undefined || input.runtimeKind === "opencode", {
-    message: "Only OpenCode supports changing the profile of an existing session.",
+    message: "Only OpenCode supports changing the agent of an existing session.",
     path: ["model", "profileId"],
   });
 export type AgentSessionControlUpdateModelInput = z.infer<

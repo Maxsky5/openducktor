@@ -12,6 +12,7 @@ import {
 } from "./agent-engine-schemas";
 import { agentFileReferenceSchema, agentToolPartSchema } from "./agent-session-event-schemas";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import {
   agentTextGenerationInputSchema,
   agentTextGenerationResultSchema,
@@ -32,6 +33,7 @@ export const agentRuntimePreviewModelsInputSchema = z
   .object({
     repoPath: z.string().trim().min(1),
     runtimeKind: knownRuntimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
   })
   .strict();
 export type AgentRuntimePreviewModelsInput = z.infer<typeof agentRuntimePreviewModelsInputSchema>;

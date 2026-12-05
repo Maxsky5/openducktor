@@ -2,10 +2,13 @@ import { z } from "zod";
 import { agentSessionLiveRefSchema, agentModelSelectionSchema } from "./agent-session-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 
 const id = z.string().trim().min(1);
-export const handoffNativeSessionSchema = agentSessionLiveRefSchema.omit({ repoPath: true });
+export const handoffNativeSessionSchema = agentSessionLiveRefSchema
+  .omit({ repoPath: true })
+  .extend({ runtimeProfileId: runtimeProfileIdSchema.optional() });
 export type HandoffNativeSession = z.infer<typeof handoffNativeSessionSchema>;
 
 export const agentChatRefSchema = z.discriminatedUnion("kind", [

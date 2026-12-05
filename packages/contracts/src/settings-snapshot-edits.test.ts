@@ -18,6 +18,18 @@ describe("settings snapshot edits", () => {
   test("round-trips a change of every editable field through diff and apply", () => {
     const before = settingsSnapshotSchema.parse({
       theme: "light",
+      runtimeProfiles: [
+        {
+          id: "opencode",
+          runtimeKind: "opencode",
+          name: "OpenCode",
+          enabled: false,
+          executablePath: "",
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+        },
+      ],
       workspaces: {
         repo: {
           workspaceId: "repo",
@@ -39,6 +51,18 @@ describe("settings snapshot edits", () => {
     after.kanban.doneVisibleDays = 3;
     after.notifications.volumePercent = 50;
     after.agentRuntimes.opencode.executablePath = "/bin/opencode";
+    after.runtimeProfiles = [
+      {
+        id: "opencode",
+        runtimeKind: "opencode",
+        name: "OpenCode Work",
+        enabled: true,
+        executablePath: "/bin/opencode",
+        loginFolder: null,
+        arguments: ["--print-logs"],
+        environment: [{ name: "API_HOST", secret: false, value: "https://example.test" }],
+      },
+    ];
     after.globalPromptOverrides = {
       [promptOverrideKey({
         ownerKind: "workflow",
@@ -64,7 +88,12 @@ describe("settings snapshot edits", () => {
         },
       ],
     };
-    const model = { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" };
+    const model = {
+      runtimeKind: "opencode" as const,
+      runtimeProfileId: "opencode-work",
+      providerId: "openai",
+      modelId: "gpt-5",
+    };
     after.workspaces.repo = {
       workspaceId: "repo",
       workspaceName: "Renamed",
@@ -302,5 +331,176 @@ describe("settings snapshot edits", () => {
       update: { build: { speed: { type: "set", value: "fast" } } },
     });
     expect(applySettingsSnapshotPatch(before, edits, { preferences: true })).toEqual(after);
+  });
+
+  test("applies model default runtimeProfileId patch rules", () => {
+    const before = settingsSnapshotSchema.parse({
+      theme: "light",
+      workspaces: {
+        repo: {
+          workspaceId: "repo",
+          workspaceName: "Repo",
+          repoPath: "/repo",
+          defaultTargetBranch: { remote: "origin", branch: "main" },
+          defaultModel: {
+            runtimeKind: "codex",
+            runtimeProfileId: "codex-work",
+            providerId: "openai",
+            modelId: "gpt-5",
+          },
+        },
+      },
+    });
+
+    // Changing runtimeKind without runtimeProfileId resets to default profile of new kind.
+    const kindChange = applySettingsSnapshotPatch(
+      before,
+      {
+        workspaces: {
+          repo: {
+            expectedRepoPath: "/repo",
+            defaultModel: {
+              type: "set",
+              value: { runtimeKind: "claude", providerId: "anthropic", modelId: "claude-opus-4" },
+            },
+          },
+        },
+      },
+      { preferences: true },
+    );
+    expect(kindChange.workspaces.repo?.defaultModel?.runtimeProfileId).toBe("claude");
+
+    // Changing only modelId keeps the saved runtimeProfileId.
+    const modelChange = applySettingsSnapshotPatch(
+      before,
+      {
+        workspaces: {
+          repo: {
+            expectedRepoPath: "/repo",
+            defaultModel: {
+              type: "set",
+              value: { modelId: "gpt-5.2" },
+            },
+          },
+        },
+      },
+      { preferences: true },
+    );
+    expect(modelChange.workspaces.repo?.defaultModel?.runtimeProfileId).toBe("codex-work");
+  });
+
+  test("injects pending runtime profile secrets and keeps acknowledged creates in sync", () => {
+    const before = settingsSnapshotSchema.parse({
+      theme: "light",
+      runtimeProfiles: [
+        {
+          id: "claude",
+          runtimeKind: "claude",
+          name: "Claude",
+          enabled: true,
+          executablePath: "/bin/claude",
+          loginFolder: null,
+          arguments: [],
+          environment: [
+            { name: "EXISTING_KEY", secret: true },
+            { name: "ROTATED_KEY", secret: true },
+            { name: "PLAIN_VAR", secret: false, value: "one" },
+          ],
+        },
+      ],
+    });
+    const after = structuredClone(before);
+    after.runtimeProfiles = [
+      ...before.runtimeProfiles!,
+      {
+        id: "draft-codex-1",
+        runtimeKind: "codex",
+        name: "Work Codex",
+        enabled: true,
+        executablePath: "/bin/codex",
+        loginFolder: null,
+        arguments: [],
+        environment: [{ name: "API_TOKEN", secret: true }],
+      },
+    ];
+
+    const saveInput = diffSettingsSnapshot(before, after, {
+      pendingSecrets: {
+        claude: { ROTATED_KEY: "rotated-secret-123" },
+        "draft-codex-1": { API_TOKEN: "new-codex-secret" },
+      },
+    });
+    expect(saveInput.global?.runtimeProfiles).toEqual({
+      create: [
+        {
+          runtimeKind: "codex",
+          name: "Work Codex",
+          enabled: true,
+          executablePath: "/bin/codex",
+          loginFolder: null,
+          arguments: [],
+          environment: [{ name: "API_TOKEN", secret: true, value: "new-codex-secret" }],
+        },
+      ],
+      update: [
+        {
+          id: "claude",
+          environment: [
+            { name: "EXISTING_KEY", secret: true, keep: true },
+            { name: "ROTATED_KEY", secret: true, value: "rotated-secret-123" },
+            { name: "PLAIN_VAR", secret: false, value: "one" },
+          ],
+        },
+      ],
+    });
+    expect(JSON.stringify(after)).not.toContain("rotated-secret-123");
+    expect(JSON.stringify(after)).not.toContain("new-codex-secret");
+
+    const acknowledgedBaseline = applySettingsSnapshotPatch(before, saveInput, {
+      preferences: false,
+    });
+    const acknowledgedDraft = applySettingsSnapshotPatch(before, saveInput, { preferences: true });
+    expect(
+      diffSettingsSnapshot(acknowledgedBaseline, acknowledgedDraft).global?.runtimeProfiles,
+    ).toBeUndefined();
+  });
+
+  test("acknowledges newly created runtime profiles with a 64-character name without exceeding ID length", () => {
+    const before = settingsSnapshotSchema.parse({
+      theme: "light",
+      runtimeProfiles: [
+        {
+          id: "codex",
+          runtimeKind: "codex",
+          name: "Codex",
+          enabled: true,
+          executablePath: "/bin/codex",
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+        },
+      ],
+    });
+    const maxLengthName = "a".repeat(64);
+    const after = structuredClone(before);
+    after.runtimeProfiles = [
+      ...before.runtimeProfiles!,
+      {
+        id: "draft-codex-1",
+        runtimeKind: "codex",
+        name: maxLengthName,
+        enabled: true,
+        executablePath: "/bin/codex",
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
+    ];
+
+    const saveInput = diffSettingsSnapshot(before, after);
+    const acknowledged = applySettingsSnapshotPatch(before, saveInput, { preferences: true });
+    const created = acknowledged.runtimeProfiles?.find((profile) => profile.name === maxLengthName);
+    expect(created).toBeDefined();
+    expect(created?.id.length).toBeLessThanOrEqual(64);
   });
 });

@@ -51,4 +51,5 @@ export * from "./services/session-launch-failure";
 export * from "./services/model-catalog-selection";
 export * from "./services/model-selection-state";
 export * from "./services/model-selection-policy";
+export * from "./services/runtime-profile-rules";
 export * from "./services/saved-session-model";

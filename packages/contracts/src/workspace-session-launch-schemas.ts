@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { agentSessionControlSendInputSchema } from "./agent-session-control-schemas";
 import { gitTargetBranchSchema } from "./git-schemas";
 import { sessionLaunchResultSchema } from "./session-launch-schemas";
@@ -22,6 +23,7 @@ const workspaceSessionLaunchBaseFields = {
   repoPath: z.string().min(1),
   draftId: z.string().min(1),
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: runtimeProfileIdSchema.optional(),
   selectedModel: agentSessionModelSelectionSchema.nullable(),
   customAgentRoleId: z.string().min(1).nullable(),
   targetBranch: gitTargetBranchSchema,
@@ -57,6 +59,20 @@ export const workspaceSessionLaunchRequestSchema = z
     {
       path: ["selectedModel", "runtimeKind"],
       message: "Model Runtime must match the Workspace Session Runtime.",
+    },
+  )
+  .refine(
+    (input) =>
+      input.selectedModel === null ||
+      input.selectedModel.runtimeKind !== input.runtimeKind ||
+      matchesSessionRuntimeProfile(
+        input.runtimeKind,
+        input.runtimeProfileId,
+        input.selectedModel.runtimeProfileId,
+      ),
+    {
+      path: ["selectedModel", "runtimeProfileId"],
+      message: "Model runtime profile must match the Workspace Session runtime profile.",
     },
   );
 export type WorkspaceSessionLaunchRequest = z.infer<typeof workspaceSessionLaunchRequestSchema>;

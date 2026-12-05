@@ -1,4 +1,9 @@
-import type { AgentModelFavorite, RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type AgentModelFavorite,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
 import {
   findCatalogModel,
@@ -20,6 +25,7 @@ export type ResolvedModelPair = {
 
 export const pickDefaultVisibleSelectionForCatalog = (
   catalog: AgentModelCatalog | null,
+  runtimeProfileId?: RuntimeProfileId | null,
 ): AgentModelSelection | null => {
   if (!catalog) {
     return null;
@@ -41,6 +47,9 @@ export const pickDefaultVisibleSelectionForCatalog = (
     providerId: defaultModel.providerId,
     modelId: defaultModel.modelId,
   };
+  if (runtimeProfileId) {
+    selection.runtimeProfileId = runtimeProfileId;
+  }
   if (variant) {
     selection.variant = variant;
   }
@@ -82,6 +91,9 @@ export const coerceVisibleSelectionToCatalog = (
     providerId: model.providerId,
     modelId: model.modelId,
   };
+  if (selection.runtimeProfileId) {
+    normalizedSelection.runtimeProfileId = selection.runtimeProfileId;
+  }
   if (variant) {
     normalizedSelection.variant = variant;
   }
@@ -107,10 +119,17 @@ export const isSameSelection = (
   }
   // OpenCode treats an omitted variant and "default" as the same native model settings.
   const defaultVariant = a.runtimeKind === "opencode" ? "default" : "";
+  const aProfile = a.runtimeKind
+    ? resolveRuntimeProfileId(a.runtimeKind, a.runtimeProfileId)
+    : (a.runtimeProfileId ?? "");
+  const bProfile = b.runtimeKind
+    ? resolveRuntimeProfileId(b.runtimeKind, b.runtimeProfileId)
+    : (b.runtimeProfileId ?? "");
   return (
     a.providerId === b.providerId &&
     a.modelId === b.modelId &&
     a.runtimeKind === b.runtimeKind &&
+    aProfile === bProfile &&
     (a.variant ?? defaultVariant) === (b.variant ?? defaultVariant) &&
     (a.profileId ?? "") === (b.profileId ?? "") &&
     a.speed === b.speed
@@ -140,26 +159,39 @@ export const resolveInitialModelSelection = ({
   catalog,
   defaultSelection,
   runtimeKind,
+  runtimeProfileId,
   selectedModel,
 }: {
   catalog: AgentModelCatalog | null;
   defaultSelection: AgentModelSelection | null;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
   selectedModel: AgentModelSelection | null;
 }): AgentModelSelection | null => {
   if (!runtimeKind) {
     return null;
   }
 
+  const targetProfileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
+  const matchesTargetProfile = (selection: AgentModelSelection | null): boolean => {
+    if (!selection) return false;
+    if (selection.runtimeKind && selection.runtimeKind !== runtimeKind) return false;
+    return resolveRuntimeProfileId(runtimeKind, selection.runtimeProfileId) === targetProfileId;
+  };
+  const withProfile = (selection: AgentModelSelection): AgentModelSelection => {
+    const next: AgentModelSelection = { ...selection, runtimeKind };
+    if (runtimeProfileId) {
+      next.runtimeProfileId = runtimeProfileId;
+    }
+    return next;
+  };
+
   const runtimeCatalog = catalog?.runtime?.kind === runtimeKind ? catalog : null;
   const requestedSelection =
-    selectedModel && (!selectedModel.runtimeKind || selectedModel.runtimeKind === runtimeKind)
-      ? { ...selectedModel, runtimeKind }
-      : null;
+    selectedModel && matchesTargetProfile(selectedModel) ? withProfile(selectedModel) : null;
   const runtimeDefault =
-    defaultSelection &&
-    (!defaultSelection.runtimeKind || defaultSelection.runtimeKind === runtimeKind)
-      ? { ...defaultSelection, runtimeKind }
+    defaultSelection && matchesTargetProfile(defaultSelection)
+      ? withProfile(defaultSelection)
       : null;
   const normalizedRequested = runtimeCatalog
     ? coerceVisibleSelectionToCatalog(runtimeCatalog, requestedSelection)
@@ -175,7 +207,7 @@ export const resolveInitialModelSelection = ({
   if (runtimeDefault) {
     return null;
   }
-  return pickDefaultVisibleSelectionForCatalog(runtimeCatalog);
+  return pickDefaultVisibleSelectionForCatalog(runtimeCatalog, runtimeProfileId);
 };
 
 export const resolveModelSelectionForRuntimeChange = ({
@@ -184,14 +216,20 @@ export const resolveModelSelectionForRuntimeChange = ({
   defaultSelection,
   selectedModel,
   runtimeKind,
+  runtimeProfileId,
 }: {
   catalog: AgentModelCatalog | null;
   currentSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   selectedModel: AgentModelSelection | null;
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
 }): AgentModelSelection | null => {
-  if (currentSelection?.runtimeKind === runtimeKind) {
+  const targetProfileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
+  const currentProfileId = currentSelection?.runtimeKind
+    ? resolveRuntimeProfileId(currentSelection.runtimeKind, currentSelection.runtimeProfileId)
+    : null;
+  if (currentSelection?.runtimeKind === runtimeKind && currentProfileId === targetProfileId) {
     return currentSelection;
   }
 
@@ -199,6 +237,7 @@ export const resolveModelSelectionForRuntimeChange = ({
     catalog,
     defaultSelection,
     runtimeKind,
+    runtimeProfileId,
     selectedModel,
   });
 };
@@ -217,7 +256,7 @@ export const resolveModelSelectionForPair = ({
   currentSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   selectedModel: AgentModelSelection | null;
-  value: AgentModelFavorite;
+  value: AgentModelFavorite & { runtimeProfileId?: RuntimeProfileId | undefined };
 }): ResolvedModelPair | null => {
   if (!catalog || (catalog.runtime?.kind && catalog.runtime.kind !== value.runtimeKind)) {
     return null;
@@ -234,12 +273,14 @@ export const resolveModelSelectionForPair = ({
     defaultSelection,
     selectedModel,
     runtimeKind: value.runtimeKind,
+    runtimeProfileId: value.runtimeProfileId,
   });
   const selection = resolveModelSelectionForModelChange({
     catalog,
     currentSelection: runtimeSelection,
     modelKey: `${model.providerId}/${model.modelId}`,
     runtimeKind: value.runtimeKind,
+    runtimeProfileId: value.runtimeProfileId,
     // Keep only the effort and speed of the replaced selection, never a runtime default.
     preferredVariant: currentSelection?.variant,
     preferredSpeed: selectionSpeedPreference(currentCatalog, currentSelection),
@@ -290,6 +331,7 @@ export const resolveModelSelectionForModelChange = ({
   currentSelection,
   modelKey,
   runtimeKind,
+  runtimeProfileId,
   preferredVariant,
   preferredSpeed,
 }: {
@@ -297,6 +339,7 @@ export const resolveModelSelectionForModelChange = ({
   currentSelection: AgentModelSelection | null;
   modelKey: string;
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   preferredVariant: string | undefined;
   preferredSpeed: SpeedPreference | undefined;
 }): AgentModelSelection | null => {
@@ -316,11 +359,17 @@ export const resolveModelSelectionForModelChange = ({
     catalog,
     currentSelection?.profileId ?? pickVisibleCatalogDefaultProfileId(catalog),
   );
+  const resolvedProfileId =
+    runtimeProfileId ??
+    (currentSelection?.runtimeKind === runtimeKind ? currentSelection.runtimeProfileId : undefined);
   const selection: AgentModelSelection = {
     runtimeKind,
     providerId: model.providerId,
     modelId: model.modelId,
   };
+  if (resolvedProfileId) {
+    selection.runtimeProfileId = resolvedProfileId;
+  }
   if (variant) {
     selection.variant = variant;
   }

@@ -52,6 +52,28 @@ describe("Workspace Session contracts", () => {
     ).toBe(false);
   });
 
+  test("accepts an omitted model runtimeProfileId on a named profile session and rejects a conflicting one", () => {
+    expect(
+      workspaceSessionSchema.safeParse({
+        ...session(),
+        runtimeProfileId: "codex:work",
+        selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "model" },
+      }).success,
+    ).toBe(true);
+    expect(
+      workspaceSessionSchema.safeParse({
+        ...session(),
+        runtimeProfileId: "codex:work",
+        selectedModel: {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex:personal",
+          providerId: "openai",
+          modelId: "model",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   test("keeps live and Task-owned fields outside the durable record", () => {
     for (const field of [
       "taskId",

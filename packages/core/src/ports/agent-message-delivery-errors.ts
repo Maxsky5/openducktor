@@ -25,6 +25,7 @@ export class AgentSessionMessageRefusedError extends Error {
  * can still have accepted it. A live `user_message` with `messageId` proves that it did.
  */
 export class AgentSessionMessageAcceptanceUnknownError extends Error {
+  readonly externalSessionId: string;
   readonly messageId: string;
 
   constructor(input: { externalSessionId: string; messageId: string; cause: unknown }) {
@@ -34,6 +35,7 @@ export class AgentSessionMessageAcceptanceUnknownError extends Error {
       { cause: input.cause },
     );
     this.name = "AgentSessionMessageAcceptanceUnknownError";
+    this.externalSessionId = input.externalSessionId;
     this.messageId = input.messageId;
   }
 }

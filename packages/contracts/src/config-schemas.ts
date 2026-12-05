@@ -16,6 +16,12 @@ import {
   runtimeKindSchema,
 } from "./agent-runtime-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
+import {
+  runtimeProfileIdSchema,
+  runtimeProfileSettingsSchema,
+  runtimeProfilesPatchSchema,
+} from "./runtime-profile-schemas";
+import { usageSourceSchema } from "./usage-schemas";
 import { DEFAULT_REMOTE_ACCESS_SETTINGS, remoteAccessSettingsSchema } from "./remote-host-schemas";
 import { wireFallbacks } from "./wire-fallbacks";
 import { agentRoleSchema } from "./agent-workflow-schemas";
@@ -586,6 +592,7 @@ const checkAgentModelDefaultSpeed = (
 
 const agentModelDefaultBaseSchema = z.object({
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: nullableToOptional(runtimeProfileIdSchema),
   providerId: z.string().min(1),
   modelId: z.string().min(1),
   variant: nullableToOptional(z.string().min(1)),
@@ -954,6 +961,8 @@ const globalConfigSharedFields = {
   autopilot: autopilotSettingsSchema.default(() => createDefaultAutopilotSettings()),
   notifications: notificationSettingsSchema.default(() => createDefaultNotificationSettings()),
   agentRuntimes: agentRuntimesSchema,
+  runtimeProfiles: z.array(runtimeProfileSettingsSchema).optional(),
+  usageSources: z.array(usageSourceSchema).optional(),
   agentModelFavorites: agentModelFavoritesSchema,
   workspaces: z.record(workspaceIdSchema, repoConfigSchema).default({}),
   globalPromptOverrides: repoPromptOverridesSchema.default({}),
@@ -1045,6 +1054,8 @@ export const settingsSnapshotSchema = z.object({
   autopilot: autopilotSettingsSchema.default(() => createDefaultAutopilotSettings()),
   notifications: notificationSettingsSchema.default(() => createDefaultNotificationSettings()),
   agentRuntimes: agentRuntimesSchema,
+  runtimeProfiles: z.array(runtimeProfileSettingsSchema).optional(),
+  usageSources: z.array(usageSourceSchema).optional(),
   agentModelFavorites: agentModelFavoritesSchema,
   workspaces: z.record(workspaceIdSchema, settingsRepoConfigSchema).default({}),
   globalPromptOverrides: repoPromptOverridesSchema.default({}),
@@ -1164,6 +1175,7 @@ export const globalSettingsPatchSchema = z.strictObject({
   kanban: settingsFieldsPatchSchema(kanbanSettingsSchema).optional(),
   notifications: settingsFieldsPatchSchema(notificationSettingsSchema.removeDefault()).optional(),
   agentRuntimes: agentRuntimesPatchSchema.optional(),
+  runtimeProfiles: runtimeProfilesPatchSchema.optional(),
   globalPromptOverrides: promptOverrideEditsSchema.optional(),
   globalPromptAppends: promptAppendEditsSchema.optional(),
 });

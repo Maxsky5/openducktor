@@ -61,7 +61,7 @@ const checkRuntimeExecutable = ({
   Effect.gen(function* () {
     // The health probe validates a supplied path, so only discovery needs a first step.
     if (input.mode === "validate") {
-      return yield* checkHealth(runtimeHealth, kind, input.paths[kind] ?? "");
+      return yield* checkHealth(runtimeHealth, kind, input.paths?.[kind] ?? "");
     }
     const discovery = yield* Effect.result(discoverToolFresh(toolDiscovery, kind));
     if (discovery._tag === "Failure") {
@@ -91,7 +91,8 @@ export const createRuntimeExecutableCheckService = ({
           }),
       });
       const definitionsToCheck = definitions.filter(
-        (definition) => input.mode === "discover" || Object.hasOwn(input.paths, definition.kind),
+        (definition) =>
+          input.mode === "discover" || Object.hasOwn(input.paths ?? {}, definition.kind),
       );
       const runtimes = yield* Effect.forEach(
         definitionsToCheck,
