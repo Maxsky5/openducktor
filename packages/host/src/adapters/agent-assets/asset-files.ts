@@ -6,6 +6,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -175,8 +176,10 @@ export const copyAssetFolder = (input: {
   Effect.tryPromise({
     try: async () => {
       await requireInside(input.root, dirname(input.to));
-      const skipped = join(input.from, input.skip);
-      await cp(input.from, input.to, {
+      // A linked skill folder must give its files. A copy of the link would share the source file.
+      const from = await realpath(input.from);
+      const skipped = join(from, input.skip);
+      await cp(from, input.to, {
         recursive: true,
         errorOnExist: true,
         force: false,

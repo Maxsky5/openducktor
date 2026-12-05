@@ -2,6 +2,7 @@ import { CLAUDE_MODEL } from "./agent-asset-settings";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   access,
+  lstat,
   mkdtemp,
   mkdir,
   readdir,
@@ -322,6 +323,35 @@ describe("skill folder store", () => {
     );
     expect(await readFile(join(root, "lint", "scripts", "check.py"), "utf8")).toBe("print('ok')\n");
     expect(await readFile(join(root, "lint", "SKILL.md"), "utf8")).toContain("Do the work.");
+  });
+
+  test("a new skill copy of a linked folder takes the files of the linked folder", async () => {
+    const real = await tempFolder();
+    await writeFile(join(real, "SKILL.md"), "---\nname: lint\ndescription: Old\n---\nOld\n");
+    await writeFile(join(real, "notes.md"), "Notes\n");
+    const skills = await tempFolder();
+    await symlink(real, join(skills, "lint"), "junction");
+    const root = await tempFolder();
+    const store = createSkillFolderStore({
+      level: "user",
+      source: "user",
+      path: root,
+      readers: ["claude"],
+      root: null,
+    });
+    await run(
+      store.write({
+        previous: null,
+        draft: skillDraft("lint"),
+        nativeText: "",
+        options: {},
+        model: null,
+        sourceFile: join(skills, "lint", "SKILL.md"),
+      }),
+    );
+    expect((await lstat(join(root, "lint"))).isDirectory()).toBe(true);
+    expect(await readFile(join(root, "lint", "notes.md"), "utf8")).toBe("Notes\n");
+    expect(await readFile(join(real, "SKILL.md"), "utf8")).toContain("Old");
   });
 
   test("fails a write when the file changed after the read", async () => {
