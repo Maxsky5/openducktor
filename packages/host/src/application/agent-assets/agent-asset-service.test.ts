@@ -985,6 +985,50 @@ describe("agent asset service", () => {
     );
   });
 
+  test("renames a skill and adds a copy with the files of its folder in one save", async () => {
+    const { home, service, workspace } = await setup();
+    const folder = join(home, ".claude", "skills", "lint");
+    await mkdir(join(folder, "scripts"), { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), "---\nname: lint\ndescription: Lint\n---\nRun it.\n");
+    await writeFile(join(folder, "scripts", "check.py"), "print('ok')\n");
+    const lint = (await run(service.list({ workspace, runtimeKind: "claude" }))).definitions.find(
+      (definition) => definition.name === "lint",
+    )!;
+    const codex = (await run(service.list({ workspace, runtimeKind: "codex" }))).creatable.find(
+      (item) => item.kind === "skill" && item.level === "user" && item.readers.join() === "codex",
+    )!;
+    const file = { nativeText: "", options: {}, model: null };
+
+    const save = await run(
+      service.save({
+        workspace,
+        level: "user",
+        draft: {
+          kind: "skill",
+          name: "check",
+          description: "Lint",
+          instructions: "Run it.\n",
+          invocation: "agent_and_user",
+        },
+        files: [
+          {
+            ...file,
+            runtimes: ["claude"],
+            target: { update: { runtimeKind: "claude", id: lint.id, revision: lint.revision } },
+          },
+          { ...file, runtimes: ["codex"], target: { location: codex.location } },
+        ],
+      }),
+    );
+    if (save.status !== "applied") throw new Error("The save was rejected.");
+    expect(save.results.map((result) => result.outcome)).toEqual(["saved", "saved"]);
+    const added = save.results[1];
+    if (added?.outcome !== "saved") throw new Error("The copy was not saved.");
+    expect(await readFile(join(dirname(added.path), "scripts", "check.py"), "utf8")).toBe(
+      "print('ok')\n",
+    );
+  });
+
   test("an edit of several copies keeps the secret value of each copy", async () => {
     const { home, service, workspace } = await setup();
     await writeFile(

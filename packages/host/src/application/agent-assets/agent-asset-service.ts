@@ -245,38 +245,50 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
           }
           const { kind, name } = input.draft;
           const secrets = plan.writes.flatMap((write) => secretValues(write.draft));
-          const results = yield* Effect.forEach(
-            plan.writes,
-            (write) =>
-              Effect.gen(function* () {
-                const runtimeKinds = [...write.runtimeKinds];
-                let effect = write.store.write({
-                  previous: write.previous,
-                  draft: write.draft,
-                  nativeText: write.nativeText,
-                  options: write.options,
-                  model: write.model,
-                  sourceFile: write.sourceFile,
-                });
-                if (write.previous && write.previous.name !== name) {
-                  for (const { runtimeKind, record } of write.copies) {
-                    const assets = yield* runtimeAssets(runtimeKind, plan.roots);
-                    effect = assets.keepOffState(plan.roots, record, name, effect);
-                  }
+          const saveWrite = (write: (typeof plan.writes)[number]) =>
+            Effect.gen(function* () {
+              const runtimeKinds = [...write.runtimeKinds];
+              let effect = write.store.write({
+                previous: write.previous,
+                draft: write.draft,
+                nativeText: write.nativeText,
+                options: write.options,
+                model: write.model,
+                sourceFile: write.sourceFile,
+              });
+              if (write.previous && write.previous.name !== name) {
+                for (const { runtimeKind, record } of write.copies) {
+                  const assets = yield* runtimeAssets(runtimeKind, plan.roots);
+                  effect = assets.keepOffState(plan.roots, record, name, effect);
                 }
-                const outcome = yield* Effect.result(effect);
-                yield* notifyChanged(plan.roots, write.store.readers, kind);
-                return outcome._tag === "Failure"
-                  ? ({
-                      outcome: "failed",
-                      runtimeKinds,
-                      path: write.store.targetPath(write.previous, name),
-                      message: redact(errorMessage(outcome.failure), secrets),
-                    } as const)
-                  : ({ outcome: "saved", runtimeKinds, path: outcome.success.path } as const);
-              }),
+              }
+              const outcome = yield* Effect.result(effect);
+              yield* notifyChanged(plan.roots, write.store.readers, kind);
+              return outcome._tag === "Failure"
+                ? ({
+                    outcome: "failed",
+                    runtimeKinds,
+                    path: write.store.targetPath(write.previous, name),
+                    message: redact(errorMessage(outcome.failure), secrets),
+                  } as const)
+                : ({ outcome: "saved", runtimeKinds, path: outcome.success.path } as const);
+            });
+          // A new skill copy reads the folder of its source, which an update can rename. So the new
+          // copies come first, and the results keep the order of the plan.
+          const isNew = (write: (typeof plan.writes)[number]) => write.previous === null;
+          const created = yield* Effect.forEach(plan.writes.filter(isNew), saveWrite, {
+            concurrency: "unbounded",
+          });
+          const updated = yield* Effect.forEach(
+            plan.writes.filter((write) => !isNew(write)),
+            saveWrite,
             { concurrency: "unbounded" },
           );
+          const results = plan.writes.map((write) => {
+            const result = isNew(write) ? created.shift() : updated.shift();
+            if (!result) throw new Error("Each write gives one result.");
+            return result;
+          });
           return { status: "applied", results } as const;
         }),
       ),
