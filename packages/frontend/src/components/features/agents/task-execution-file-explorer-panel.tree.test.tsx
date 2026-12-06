@@ -55,7 +55,7 @@ const panelTest = (name: string, body: () => Promise<void>): void => {
   });
 };
 
-const renderPanel = () => {
+const renderPanel = (onOpenFile: (file: { relativePath: string }) => void = () => {}) => {
   const connection = createTestClientConnection();
   const client = connection.queryClient;
   client.setQueryData(workspaceFileTreeQueryOptions(ROOT_PATH, null).queryKey, TREE);
@@ -68,7 +68,7 @@ const renderPanel = () => {
           targetBranch: null,
           unavailableReason: null,
           isActive: false,
-          onOpenFile: () => {},
+          onOpenFile,
         }}
       />
     );
@@ -130,6 +130,22 @@ describe("TaskExecutionFileExplorerPanel", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 });
     await flushTree();
     expect(treeRowPaths()).toContain("src/lib/util.ts");
+  });
+
+  panelTest("opens one file when the user selects all rows", async () => {
+    const opened: string[] = [];
+    renderPanel((file) => opened.push(file.relativePath));
+    await flushTree();
+    await clickRow("src/");
+    const row = screen
+      .getByLabelText("Workspace file explorer")
+      .shadowRoot?.querySelector('[role="treeitem"][data-item-path="README.md"]');
+    if (!row) throw new Error("Tree row not found: README.md");
+
+    fireEvent.keyDown(row, { key: "a", ctrlKey: true });
+    await flushTree();
+
+    expect(opened).toHaveLength(1);
   });
 
   panelTest("keeps open folders while a full refresh replaces the cached tree", async () => {

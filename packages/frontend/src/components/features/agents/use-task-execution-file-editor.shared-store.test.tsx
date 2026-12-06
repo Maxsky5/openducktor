@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import type { WorkspaceTextFileWriteResult } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { createRef, type ReactNode } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { createFileEditorStore, type FileEditorStore } from "./file-preview/file-editor-state";
 import { useTaskExecutionFileEditor } from "./use-task-execution-file-editor";
 
@@ -49,6 +50,18 @@ const renderEditor = (
   );
 };
 
+/** Runs a test body that renders editors. The next test starts after this body ends. */
+const editorTest = (name: string, body: () => void | Promise<void>): void => {
+  test(name, async () => {
+    const endBody = restoreAfterTestBody(cleanup);
+    try {
+      await body();
+    } finally {
+      endBody();
+    }
+  });
+};
+
 const heldWrite = () => {
   const write = Promise.withResolvers<WorkspaceTextFileWriteResult>();
   const connection = createTestClientConnection({
@@ -57,7 +70,7 @@ const heldWrite = () => {
   return { write, connection };
 };
 
-test("the background copy of a chat draft is the draft object of the store", () => {
+editorTest("the background copy of a chat draft is the draft object of the store", () => {
   const store = createFileEditorStore();
   const archiveDraftRef = createRef<ArchiveFileDraft>();
   const view = renderEditor(store, { archiveDraftRef });
@@ -68,7 +81,7 @@ test("the background copy of a chat draft is the draft object of the store", () 
   expect(store.draft() === archiveDraftRef.current).toBe(true);
 });
 
-test("a view that mounts again shows the draft that the earlier view edited", () => {
+editorTest("a view that mounts again shows the draft that the earlier view edited", () => {
   const store = createFileEditorStore();
   const first = renderEditor(store);
   act(() => first.result.current.onContentsChange("edited"));
@@ -81,7 +94,7 @@ test("a view that mounts again shows the draft that the earlier view edited", ()
   expect(second.result.current.session?.source.contents).toBe("edited");
 });
 
-test("a save that ends after its view left clears the draft of the store", async () => {
+editorTest("a save that ends after its view left clears the draft of the store", async () => {
   const store = createFileEditorStore();
   const { write, connection } = heldWrite();
   const view = renderEditor(store, { connection });
@@ -104,7 +117,7 @@ test("a save that ends after its view left clears the draft of the store", async
   expect(store.draft()).toBeNull();
 });
 
-test("a save that ends after a move keeps the edits of the new view", async () => {
+editorTest("a save that ends after a move keeps the edits of the new view", async () => {
   const store = createFileEditorStore();
   const { write, connection } = heldWrite();
   const first = renderEditor(store, { connection });

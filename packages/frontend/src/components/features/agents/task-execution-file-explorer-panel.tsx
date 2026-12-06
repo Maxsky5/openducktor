@@ -253,14 +253,20 @@ export function TaskExecutionFileExplorerPanel({
     };
   }, [entriesByPath, onOpenFile, requestedRootPath, treeData?.rootPath]);
 
-  useEffect(
-    () =>
-      fileTree.subscribe(() => {
+  useEffect(() => {
+    // Each deselect of the selection clear tells the listener at once, such as after Ctrl+A.
+    let isOpening = false;
+    return fileTree.subscribe(() => {
+      if (isOpening) return;
+      isOpening = true;
+      try {
         const selectedPath = fileTree.getSelectedPaths().at(-1);
         openSelectedTreeFile(fileTree, selectedPath, selectionRef.current);
-      }),
-    [fileTree],
-  );
+      } finally {
+        isOpening = false;
+      }
+    });
+  }, [fileTree]);
 
   useEffect(() => {
     if (!preparedInput) {

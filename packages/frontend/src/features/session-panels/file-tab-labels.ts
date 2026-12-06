@@ -8,7 +8,9 @@ const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") +
 const parentFolder = (file: ChatLinkedFile): string => {
   const slash = file.relativePath.lastIndexOf("/");
   if (slash > 0) return lastSegment(file.relativePath.slice(0, slash));
-  return lastSegment(file.rootPath.replace(/\/$/, ""));
+  // A Windows root path uses backslashes.
+  const root = file.rootPath.replace(/[\\/]$/, "");
+  return root.slice(Math.max(root.lastIndexOf("/"), root.lastIndexOf("\\")) + 1);
 };
 
 /** The labels of the file tabs of an owner, by entry ID. */

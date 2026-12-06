@@ -144,6 +144,77 @@ describe("useFileTabsLeaveController", () => {
     ).toEqual(draftOf(repoFile));
   });
 
+  test("a done archive drops the drafts that the user gave up and did not change after", async () => {
+    const { view } = renderController();
+    const { registry } = view.result.current;
+    edit(registry, repoFile);
+    edit(registry, worktreeFile);
+    const archived = Promise.withResolvers<boolean>();
+    act(() =>
+      view.result.current.leave.requestContextTransition(() => archived.promise, undefined, {
+        waitForSuccess: true,
+        kind: "archive_chat",
+      }),
+    );
+    act(() => view.result.current.leave.dialog.onDiscard());
+    act(() => editFileTab(registry, OWNER, worktreeFile, "edited again"));
+
+    await act(async () => archived.resolve(true));
+
+    expect(registry.read(OWNER, taskExecutionSelectedFileKey(repoFile))?.draft).toBeNull();
+    expect(registry.read(OWNER, taskExecutionSelectedFileKey(worktreeFile))?.draft?.contents).toBe(
+      "edited again",
+    );
+  });
+
+  test("a failed archive keeps the drafts in their tabs", async () => {
+    const { view } = renderController();
+    const { registry } = view.result.current;
+    edit(registry, repoFile);
+    act(() =>
+      view.result.current.leave.requestContextTransition(async () => false, undefined, {
+        waitForSuccess: true,
+        kind: "archive_chat",
+      }),
+    );
+    await act(async () => view.result.current.leave.dialog.onDiscard());
+
+    expect(registry.read(OWNER, taskExecutionSelectedFileKey(repoFile))?.draft).toEqual(
+      draftOf(repoFile),
+    );
+  });
+
+  test("a discard after a switch gives the drafts to the cleanup of their owner", async () => {
+    const first = mock((_drafts: readonly ArchiveFileDraft[]) => {});
+    const second = mock((_drafts: readonly ArchiveFileDraft[]) => {});
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryProvider>{children}</QueryProvider>
+    );
+    const view = renderHook(
+      ({ ownerKey, onDiscardDrafts }) => ({
+        registry: useFileTabRegistry(),
+        leave: useFileTabsLeaveController({ ownerKey, repoPath: "/repo", onDiscardDrafts }),
+      }),
+      { wrapper, initialProps: { ownerKey: OWNER, onDiscardDrafts: first } },
+    );
+    edit(view.result.current.registry, repoFile);
+    // A workspace switch shows the next workspace before its selection ends.
+    const apply = async () => {
+      view.rerender({ ownerKey: "other", onDiscardDrafts: second });
+      return true;
+    };
+    act(() =>
+      view.result.current.leave.requestContextTransition(apply, undefined, {
+        waitForSuccess: true,
+      }),
+    );
+
+    await act(async () => view.result.current.leave.dialog.onDiscard());
+
+    expect(first.mock.calls).toEqual([[[draftOf(repoFile)]]]);
+    expect(second).not.toHaveBeenCalled();
+  });
+
   test("a failed action keeps the edits", async () => {
     const { view } = renderController();
     edit(view.result.current.registry, repoFile);

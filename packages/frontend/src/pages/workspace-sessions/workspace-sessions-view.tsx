@@ -46,10 +46,10 @@ import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
-  TERMINAL_PANEL_SPLIT_IDS,
   WorkspaceSessionContent,
   WorkspaceSessionReadModelNotice,
 } from "./workspace-session-content";
+import { TERMINAL_PANEL_SPLIT_IDS } from "./workspace-session-panel-split-ids";
 import { WorkspaceSessionDraftView } from "./workspace-session-draft-view";
 import { WorkspaceSessionEmptyState } from "./workspace-session-empty-state";
 import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialog";
@@ -574,7 +574,7 @@ function useWorkspaceSessionArchive({
     worktreeConfirmation?: { workingDirectory: string; branchName: string },
   ) => {
     const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
-      archive.submit(
+      const archived = archive.submit(
         {
           workspaceId: workspace.workspaceId,
           repoPath: workspace.repoPath,
@@ -590,10 +590,11 @@ function useWorkspaceSessionArchive({
         archiveDrafts,
       );
       setArchiveTarget(null);
+      return archived;
     };
     if (sessionId === selectedId)
       guardWorkspaceChange(apply, undefined, { waitForSuccess: true, kind: "archive_chat" });
-    else apply();
+    else void apply();
   };
   return { archive, archiveTarget, setArchiveTarget, beginArchive };
 }

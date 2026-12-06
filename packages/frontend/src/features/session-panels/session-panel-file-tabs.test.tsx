@@ -31,10 +31,15 @@ const fileTabs = (renderView: SessionFileTabs["renderView"] = () => null): Sessi
   renderView,
 });
 
-const renderPanel = (model: SessionPanelModel, tabs: SessionFileTabs = fileTabs()) => {
+const renderPanel = (
+  model: SessionPanelModel,
+  tabs: SessionFileTabs = fileTabs(),
+  /** The root that the host returns for the tree of `ROOT`. */
+  treeRoot = ROOT,
+) => {
   const connection = createTestClientConnection();
   const tree: WorkspaceFileTree = {
-    rootPath: ROOT,
+    rootPath: treeRoot,
     entries: ["src/app.tsx", "src/panel/index.ts", "docs/index.md", "README.md"].map((path) => ({
       kind: "file",
       path,
@@ -223,6 +228,46 @@ describe("file tabs in a session panel", () => {
       "index",
       "p",
     ]);
+  });
+
+  test("opens a picked file in the root that the host read", () => {
+    const onPickFile = mock((_file: { rootPath: string; relativePath: string }) => {});
+    renderPanel(
+      createSessionPanelFixture({
+        tabs: [{ id: "new_tab:right", kind: "new_tab" }],
+        selectedTabId: "new_tab:right",
+        onPickFile,
+      }),
+      fileTabs(),
+      "/private/repo",
+    );
+    const field = screen.getByRole("combobox", { name: "Search files" });
+
+    fireEvent.change(field, { target: { value: "readme" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(onPickFile.mock.calls).toEqual([
+      [{ rootPath: "/private/repo", relativePath: "README.md" }],
+    ]);
+  });
+
+  test("Enter of an input method picks its text and opens no file", () => {
+    const onPickFile = mock((_file: { rootPath: string; relativePath: string }) => {});
+    renderPanel(
+      createSessionPanelFixture({
+        tabs: [{ id: "new_tab:right", kind: "new_tab" }],
+        selectedTabId: "new_tab:right",
+        onPickFile,
+      }),
+    );
+    const field = screen.getByRole("combobox", { name: "Search files" });
+
+    fireEvent.change(field, { target: { value: "index" } });
+    fireEvent.keyDown(field, { key: "ArrowDown", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+
+    expect(onPickFile).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("option")[0]?.getAttribute("aria-selected")).toBe("true");
   });
 
   test("Enter opens nothing when the current text matches no file", () => {

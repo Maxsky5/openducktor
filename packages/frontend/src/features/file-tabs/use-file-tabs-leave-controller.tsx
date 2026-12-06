@@ -57,6 +57,8 @@ type PendingLeave = {
   options: LeaveOptions;
   ownerKey: string;
   includes: ((file: ChatLinkedFile) => boolean) | undefined;
+  /** The copy cleanup of the owner, because the page can show another owner when the edits go. */
+  onDiscardDrafts: FileTabsLeaveInput["onDiscardDrafts"];
 };
 
 type LeavePhase = "idle" | "waiting" | "asking" | "applying";
@@ -114,7 +116,7 @@ export function useFileTabsLeaveController({
         states.map((state) => taskExecutionSelectedFileKey(state.file)),
       );
       const drafts = draftsOf(states);
-      if (drafts.length > 0) latest.current.onDiscardDrafts?.(drafts);
+      if (drafts.length > 0) leave.onDiscardDrafts?.(drafts);
     },
     [registry, statesOf],
   );
@@ -127,9 +129,23 @@ export function useFileTabsLeaveController({
       pending.current = null;
       if (leave.options.kind === "archive_chat") {
         // The archive keeps the drafts until it ends. The editors keep them too, so a failed
-        // archive leaves them in their tabs.
+        // archive leaves them in their tabs. A done archive drops each draft that the user gave
+        // up and did not change after, so a restored chat opens its files without them.
         moveTo("idle");
-        void leave.apply(draftsOf(unsavedStates(statesOf(leave))));
+        const given = unsavedStates(statesOf(leave));
+        void Promise.resolve(leave.apply(draftsOf(given))).then((archived) => {
+          if (archived !== true) return;
+          const unchanged = given.filter(
+            (state) =>
+              registry.read(leave.ownerKey, taskExecutionSelectedFileKey(state.file))?.draft ===
+              state.draft,
+          );
+          if (unchanged.length === 0) return;
+          registry.discard(
+            leave.ownerKey,
+            unchanged.map((state) => taskExecutionSelectedFileKey(state.file)),
+          );
+        });
         return;
       }
       if (!discards || !leave.options.waitForSuccess) {
@@ -149,7 +165,7 @@ export function useFileTabsLeaveController({
         })
         .finally(() => moveTo("idle"));
     },
-    [discardEdits, moveTo, statesOf],
+    [discardEdits, moveTo, registry, statesOf],
   );
   /** Asks, waits, or runs the pending action, from the current state of its files. */
   const advance = useCallback(
@@ -187,12 +203,13 @@ export function useFileTabsLeaveController({
       }
       // A new action replaces the one that waits.
       pending.current?.cancel?.();
-      const { repoPath: currentRepoPath } = latest.current;
+      const { repoPath: currentRepoPath, onDiscardDrafts: ownerDiscardDrafts } = latest.current;
       const leave: PendingLeave = {
         apply,
         cancel: cancel ?? null,
         options,
         ownerKey: owner,
+        onDiscardDrafts: ownerDiscardDrafts,
         includes:
           options.kind === "root_branch_switch"
             ? (file) => file.access !== "local" && file.rootPath === currentRepoPath

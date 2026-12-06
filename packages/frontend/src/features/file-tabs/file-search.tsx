@@ -57,11 +57,12 @@ export function FileSearch({
   }, [focusRequest, isActive, onFocusDone]);
 
   const pick = (match: FilePathMatch | undefined): void => {
-    if (!match || !context.rootPath) return;
-    onPickFile({ rootPath: context.rootPath, relativePath: match.path });
+    if (!match || results.kind !== "matches") return;
+    onPickFile({ rootPath: results.rootPath, relativePath: match.path });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (matches.length === 0) return;
+    // Enter and the arrow keys of an input method pick its text, not a file.
+    if (matches.length === 0 || event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -120,7 +121,12 @@ export function FileSearch({
 
 type FileSearchResults =
   | { kind: "message"; message: string; role: "status" | "alert" }
-  | { kind: "matches"; matches: FilePathMatch[] };
+  | {
+      kind: "matches";
+      matches: FilePathMatch[];
+      /** The root of the tree that the host read. A symlink makes it differ from the requested path. */
+      rootPath: string;
+    };
 
 const useFileSearchResults = (
   context: SessionFileContext,
@@ -143,7 +149,7 @@ const useFileSearchResults = (
   // Enter never opens a result of an earlier query.
   const matches = useMemo(() => searchFilePaths(index, query), [index, query]);
   const { isError, error } = tree;
-  const hasTree = tree.data !== undefined;
+  const treeRootPath = tree.data?.rootPath;
   // The list scrolls its active row into view when the results change, so they keep their
   // identity while nothing changes.
   return useMemo((): FileSearchResults => {
@@ -152,9 +158,11 @@ const useFileSearchResults = (
       return { kind: "message", message: "No repository is selected.", role: "status" };
     }
     if (isError) return { kind: "message", message: errorMessage(error), role: "alert" };
-    if (!hasTree) return { kind: "message", message: "Loading files…", role: "status" };
-    return { kind: "matches", matches };
-  }, [error, hasTree, isError, matches, rootPath, unavailableReason]);
+    if (treeRootPath === undefined) {
+      return { kind: "message", message: "Loading files…", role: "status" };
+    }
+    return { kind: "matches", matches, rootPath: treeRootPath };
+  }, [error, isError, matches, rootPath, treeRootPath, unavailableReason]);
 };
 
 function FileSearchBody({

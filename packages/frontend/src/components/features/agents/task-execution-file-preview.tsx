@@ -223,6 +223,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     focus,
     isActive,
     isLoading,
+    isSwitchingFiles,
     message,
     snapshot: visibleSnapshot,
     root,
@@ -333,6 +334,7 @@ function useFocusRequest({
   focus,
   isActive,
   isLoading,
+  isSwitchingFiles,
   message,
   snapshot,
   root,
@@ -342,6 +344,8 @@ function useFocusRequest({
   isActive: boolean;
   /** The view waits for the first read of its file, so it has nothing to focus yet. */
   isLoading: boolean;
+  /** A replaced preview shows its previous file until the selected file opens. */
+  isSwitchingFiles: boolean;
   /** The text that the view shows in place of the file, such as a read error. */
   message: string | null;
   snapshot: FilePreviewSnapshot | null;
@@ -350,7 +354,7 @@ function useFocusRequest({
 }): TakeFocusOnOpen {
   const request = focus?.request ?? 0;
   const onDone = focus?.onDone;
-  const isContentReady = !isLoading && (message !== null || snapshot !== null);
+  const isContentReady = !isLoading && !isSwitchingFiles && (message !== null || snapshot !== null);
   const expectsEditor = message === null && snapshot?.result.kind === "text";
   const pending = useRef(false);
   useEffect(() => {

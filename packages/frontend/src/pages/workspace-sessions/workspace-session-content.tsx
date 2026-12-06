@@ -47,12 +47,8 @@ import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
 import { useQueryClient } from "@tanstack/react-query";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
+import { TERMINAL_PANEL_SPLIT_IDS } from "./workspace-session-panel-split-ids";
 
-export const TERMINAL_PANEL_SPLIT_IDS: SessionPanelSplitIds = {
-  group: "workspace-session-terminal-layout",
-  main: "workspace-session-content-panel",
-  panel: "workspace-session-terminal-panel",
-};
 const TOOLS_PANEL_SPLIT_IDS: SessionPanelSplitIds = {
   group: "workspace-session-tools-layout",
   main: "workspace-session-main-panel",

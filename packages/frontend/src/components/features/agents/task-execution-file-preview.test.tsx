@@ -194,6 +194,7 @@ type PreviewInput = {
   selectedFile: TaskExecutionSelectedFile | null;
   onClose: () => void;
   preservePreviousSnapshot?: boolean;
+  focus?: { request: number; onDone: () => void };
 } & Partial<FilePreviewLeave>;
 
 /** The editor state of the previews of a test. Each test starts with a new one. */
@@ -226,6 +227,7 @@ const renderPreview = (
         selectedFile={model.selectedFile}
         onClose={model.onClose}
         preservePreviousSnapshot={model.preservePreviousSnapshot ?? false}
+        focus={model.focus}
         leave={{
           hasPendingDiscard: model.hasPendingDiscard ?? false,
           onKeepEditing: model.onKeepEditing ?? (() => {}),
@@ -2186,6 +2188,34 @@ describe("TaskExecutionSelectedFilePreview", () => {
     expect(writeTextFileMock).toHaveBeenCalledWith(
       expect.objectContaining({ contents: "unsaved draft" }),
     );
+  });
+
+  previewTest("keeps a focus request for the next file while the previous file shows", async () => {
+    const onClose = mock(() => {});
+    const onDone = mock(() => {});
+    const view = render(
+      renderPreview({ selectedFile: firstFile, onClose, focus: { request: 0, onDone } }),
+    );
+    await screen.findByText("const first = true;");
+    await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
+    const editorOptions = latestCodeViewProps?.editorOptions;
+    const firstEditor = createAttachedEditor(editorOptions);
+    const focus = spyOn(firstEditor, "focus").mockImplementation(() => {});
+    attachEditor(editorOptions, firstEditor);
+
+    view.rerender(
+      renderPreview({
+        selectedFile: secondFile,
+        preservePreviousSnapshot: true,
+        onClose,
+        focus: { request: 1, onDone },
+      }),
+    );
+    await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByText("const first = true;")).toBeTruthy();
+    expect(focus).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   previewTest("focuses the first visible line when the editor attaches", async () => {
