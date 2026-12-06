@@ -15,7 +15,7 @@ import { AgentChatComposer, type AgentChatComposerHandle } from "./agent-chat-co
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { AgentChatThreads } from "./agent-chat-threads";
 import { ChatWorkflowContext } from "./agent-chat-workflow-context";
-import { ChatCitationOwnerContext } from "@/features/chat-citations/citation-surface";
+import { ChatCitationOwnerContext } from "@/features/chat-citations/chat-citation-owner";
 import {
   ChatCitationNavigatorContext,
   ChatCitationNavigatorSlotContext,

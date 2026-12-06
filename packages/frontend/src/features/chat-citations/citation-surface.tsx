@@ -1,14 +1,11 @@
 import type { ChatCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
-import { createContext, type ReactElement, type ReactNode, type RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { PassageCommentLayer } from "@/features/feedback/passage-comment-layer";
 import { CitationSelectionButton } from "./citation-selection-button";
 import {
   type CitationSourceRegistry,
   CitationSourceRegistryContext,
 } from "./citation-source-registry";
-
-/** The citation owner key of the chat whose composer takes new citations, or null. */
-export const ChatCitationOwnerContext = createContext<string | null>(null);
 
 /**
  * A surface whose text the user can comment on, such as a transcript or the Artifacts tab. Its

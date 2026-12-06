@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import {
+  formatCitationsBlock,
+  type SentChatCitation,
+} from "@openducktor/frontend-core/citations/chat-citation-block";
+import { readQueuedMessageEdit } from "@openducktor/frontend-core/citations/queued-message-citations";
+import {
+  appendTextToDraft,
+  draftToSerializedText,
+  draftToUserMessageParts,
+  userMessagePartsToComposerDraft,
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import {
   buildBrowserAnnotationAttachments,
   formatBrowserAnnotationsMessage,
   readSentBrowserAnnotations,
+  withQueuedMessageCitationsBeforeAnnotations,
 } from "./browser-annotation-message";
 import { buildAnnotation, buildCapture } from "./browser-annotation-test-support";
 
@@ -204,5 +216,35 @@ describe("buildBrowserAnnotationAttachments", () => {
       },
       { name: "annotation-4.png", kind: "image", mime: "image/png", path: "/staged/four.png" },
     ]);
+  });
+});
+
+describe("queued message edit with annotations", () => {
+  const citations: SentChatCitation[] = [
+    {
+      source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
+      selector: { quote: "Run the build.", occurrence: 0 },
+      markdown: "Run the build.",
+      comment: "Which build?",
+    },
+  ];
+
+  test("saves the citations block before the annotations block, so both read back", () => {
+    // The composer sends the user text, then the citations block, then the annotations block.
+    const block = formatBrowserAnnotationsMessage([buildAnnotation()], null);
+    const sent = appendTextToDraft(
+      appendTextToDraft(
+        userMessagePartsToComposerDraft([{ kind: "text", text: "Fix this." }]),
+        formatCitationsBlock(citations),
+      ),
+      block,
+    );
+    const edit = readQueuedMessageEdit(draftToUserMessageParts(sent));
+
+    const saved = withQueuedMessageCitationsBeforeAnnotations(edit.draft, edit.citations);
+
+    expect(draftToSerializedText(saved)).toBe(draftToSerializedText(sent));
+    expect(readSentBrowserAnnotations(draftToSerializedText(saved))?.annotations).toHaveLength(1);
+    expect(readQueuedMessageEdit(draftToUserMessageParts(saved)).citations).toEqual(citations);
   });
 });

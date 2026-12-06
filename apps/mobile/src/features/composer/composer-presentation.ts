@@ -10,6 +10,10 @@ import {
   resolveModelTriggerSummary,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import { resolveModelSelectionOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
+import type {
+  AgentChatPendingSendGroup,
+  AgentChatPendingSendGroupKey,
+} from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 /** The placeholder of the message field and the hint that a screen reader reads with it. */
 export type ComposerFieldText = { placeholder: string; hint: string | null };
@@ -177,6 +181,16 @@ export const sendDeliveryMenu = ({
     hint: deliveryMenuHint({ openOnTap, primaryBlocked, baseHint }),
   };
 };
+
+/**
+ * The save warnings of the pending items that the next message carries, as the desktop composer
+ * shows them: one for each group, such as the review comments or the cited passages, that the
+ * device could not save. The user can then send the items before the app closes.
+ */
+export const pendingSendWarnings = (
+  groups: readonly AgentChatPendingSendGroup[],
+): { key: AgentChatPendingSendGroupKey; warning: string }[] =>
+  groups.flatMap((group) => (group.warning ? [{ key: group.key, warning: group.warning }] : []));
 
 /** The look of the composer card: the warning outline while the session waits for input. */
 export type ComposerCardState = "waiting" | "muted" | "active";

@@ -5,11 +5,13 @@ import {
   createCitationSelector,
   resolveCitationSelector,
 } from "@openducktor/frontend-core/citations/chat-citations";
+import { citeMarkdownPassage } from "@openducktor/frontend-core/citations/markdown-citations";
 import { CITATION_TEXT_CASES } from "@openducktor/frontend-core/test-support/citation-text-cases";
 import { AgentChatMarkdownRenderer } from "@/components/features/agents/agent-chat/agent-chat-markdown-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { readCitationText, readRangeOffsets, toDomRange } from "./citation-dom";
+import { findCitedRange } from "./citation-highlights";
 
 await loadMarkdownModules();
 
@@ -68,5 +70,27 @@ describe("math in a selection", () => {
     expect(range?.endContainer).toBe(body.querySelector("p")!);
     expect(range?.toString()).toContain("Area ");
     expect(selector?.quote).toBe("Area a^2");
+  });
+});
+
+describe("a file link with a short label in a selection", () => {
+  test("cites the passage with the path label of the Markdown", () => {
+    const markdown = "Read [src/auth.ts](src/auth.ts) now.";
+    const paragraph = renderMarkdown(markdown).querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+
+    const citation = readCitationText(paragraph);
+    const { start, end } = readRangeOffsets(citation, range);
+    const selector = createCitationSelector(citation.text, start, end);
+
+    expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+  });
+
+  test("marks a cited passage with the link", () => {
+    const paragraph = renderMarkdown("Read [src/auth.ts](src/auth.ts) now.").querySelector("p")!;
+
+    const range = findCitedRange(paragraph, { quote: "src/auth.ts now", occurrence: 0 });
+    expect(range?.toString()).toBe("auth.ts now");
   });
 });

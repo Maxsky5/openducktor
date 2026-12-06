@@ -6,8 +6,8 @@ import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
 /**
- * The save warning of the pending review comments, as the desktop composer line. The feedback
- * chips of the composer show the comments.
+ * The save warning of a group of pending comments, such as review comments or comments on cited
+ * passages, as the desktop composer line. The feedback chips of the composer show the comments.
  */
 export function PendingCommentsWarning({ warning }: { warning: string }): ReactElement {
   const theme = useAppTheme();

@@ -17,6 +17,19 @@ const REVEAL_TOP_SHARE = 0.25;
  */
 const COVERED_EDGE = 56;
 
+/** The most scrolls that one reveal makes while the rows around the passage settle. */
+const REVEAL_PASSES = 3;
+/** FlashList holds back its offset correction for 200 ms after a programmatic scroll. */
+const REVEAL_SETTLE_MS = 250;
+
+/** Where a passage is when a reveal measures it: the scroll offset, the list frame, and the line. */
+export type RevealPlace = {
+  offset: number;
+  inverted: boolean;
+  frame: WindowBox;
+  mark: WindowBox;
+};
+
 /**
  * The scroll offset that shows the passage, or null when it already shows whole and clear of the
  * jump buttons. The `latest` list is inverted, so its offset grows toward older rows, up the
@@ -27,16 +40,40 @@ export const revealScrollOffset = ({
   inverted,
   frame,
   mark,
-}: {
-  offset: number;
-  inverted: boolean;
-  frame: WindowBox;
-  mark: WindowBox;
-}): number | null => {
+}: RevealPlace): number | null => {
   const top = mark.top - frame.top;
   if (top >= COVERED_EDGE && top + mark.height <= frame.height - COVERED_EDGE) return null;
   const delta = top - frame.height * REVEAL_TOP_SHARE;
   return Math.max(0, inverted ? offset - delta : offset + delta);
+};
+
+/** A list that a reveal scrolls. */
+export type RevealScroller = {
+  /** Measures the place of the passage. It does nothing when the list does not show it now. */
+  measure: (done: (place: RevealPlace) => void) => void;
+  scrollToOffset: (offset: number) => void;
+};
+
+/** How a reveal waits: for the next frame, and for a time. Tests give their own. */
+export type RevealTimers = {
+  nextFrame: (run: () => void) => void;
+  after: (ms: number, run: () => void) => void;
+};
+
+/**
+ * Scrolls the list so that the line of the passage shows, from the next frame. Rows that come into
+ * view settle their size, and the list corrects its offset for them, so the reveal measures the
+ * line again after that and stops when the line shows.
+ */
+export const scrollToReveal = (scroller: RevealScroller, timers: RevealTimers): void => {
+  const pass = (count: number): void =>
+    scroller.measure((place) => {
+      const offset = revealScrollOffset(place);
+      if (offset === null) return;
+      scroller.scrollToOffset(offset);
+      if (count < REVEAL_PASSES) timers.after(REVEAL_SETTLE_MS, () => pass(count + 1));
+    });
+  timers.nextFrame(() => pass(1));
 };
 
 /** One pending reveal at a time: a new citation drops the reveal of the last one. */

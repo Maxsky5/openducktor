@@ -257,6 +257,17 @@ describe("citation mark start", () => {
     expect(blockCitationMarks(marks, 0)?.markStart).toMatchObject({ blockIndex: 0, inText: true });
     expect(blockCitationMarks(marks, 1)?.markStart).toBeNull();
   });
+
+  test("brings the whole block into view only where no text view or page reports the line", () => {
+    const code = marksOf("Intro.\n\n```ts\nconst a = 1;\n```\n\nAfter.", "const a = 1;\n\nAfter");
+    expect(blockCitationMarks(code.marks, 1)?.revealsBlock).toBe(true);
+    expect(blockCitationMarks(code.marks, 2)?.revealsBlock).toBe(false);
+    const text = marksOf("First line.\n\nSecond line.", "line.\n\nSecond");
+    expect(blockCitationMarks(text.marks, 0)?.revealsBlock).toBe(false);
+    const math = marksOf("1. Compute $x^2$.\n2. Check the result.", "Check the result.");
+    expect(blockCitationMarks(math.marks, 0)?.pageMark?.reveals).toBe(true);
+    expect(blockCitationMarks(math.marks, 0)?.revealsBlock).toBe(false);
+  });
 });
 
 describe("math page mark", () => {

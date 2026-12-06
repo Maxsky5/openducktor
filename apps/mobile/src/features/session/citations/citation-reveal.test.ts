@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createCitationReveal, revealScrollOffset } from "./citation-reveal";
+import {
+  createCitationReveal,
+  type RevealPlace,
+  revealScrollOffset,
+  type RevealTimers,
+  scrollToReveal,
+} from "./citation-reveal";
 
 const frame = { top: 100, height: 800 };
 
@@ -68,5 +74,75 @@ describe("createCitationReveal", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(revealed).toEqual([null]);
+  });
+});
+
+describe("scrollToReveal", () => {
+  /** Timers that run when the test says so. */
+  const manualTimers = () => {
+    const waiting: Array<() => void> = [];
+    const timers: RevealTimers = {
+      nextFrame: (run) => waiting.push(run),
+      after: (_ms, run) => waiting.push(run),
+    };
+    const runNext = () => waiting.shift()?.();
+    return { timers, runNext, waiting };
+  };
+
+  test("scrolls to the line of a passage deep in a long block, not to the block start", () => {
+    // A plan is one long list block. Its start shows on screen, and step 51 is far below it.
+    let offset = 0;
+    const lineInContent = 2500;
+    const scrolls: number[] = [];
+    const { timers, runNext, waiting } = manualTimers();
+    scrollToReveal(
+      {
+        measure: (done) =>
+          done({
+            offset,
+            inverted: false,
+            frame,
+            mark: { top: frame.top + lineInContent - offset, height: 24 },
+          }),
+        scrollToOffset: (next) => {
+          offset = next;
+          scrolls.push(next);
+        },
+      },
+      timers,
+    );
+    expect(scrolls).toEqual([]);
+    runNext();
+    // The line goes to 200 below the frame top.
+    expect(scrolls).toEqual([2300]);
+    runNext();
+    expect(scrolls).toEqual([2300]);
+    expect(waiting).toEqual([]);
+  });
+
+  test("measures again while the rows settle, at most three times", () => {
+    const scrolls: number[] = [];
+    const { timers, runNext } = manualTimers();
+    const place: RevealPlace = {
+      offset: 0,
+      inverted: false,
+      frame,
+      mark: { top: 1600, height: 24 },
+    };
+    scrollToReveal(
+      { measure: (done) => done(place), scrollToOffset: (next) => scrolls.push(next) },
+      timers,
+    );
+    for (let run = 0; run < 5; run += 1) runNext();
+    expect(scrolls).toEqual([1300, 1300, 1300]);
+  });
+
+  test("does nothing when the list does not show the passage now", () => {
+    const scrolls: number[] = [];
+    const { timers, runNext, waiting } = manualTimers();
+    scrollToReveal({ measure: () => {}, scrollToOffset: (next) => scrolls.push(next) }, timers);
+    runNext();
+    expect(scrolls).toEqual([]);
+    expect(waiting).toEqual([]);
   });
 });

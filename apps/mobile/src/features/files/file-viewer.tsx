@@ -3,20 +3,22 @@ import type { ChatCitationSelector } from "@openducktor/frontend-core/citations/
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 import { workspaceFilePreviewQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
-import { type ListRenderItem } from "@shopify/flash-list";
+import type { FlashListRef, ListRenderItem } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { type ReactElement, useCallback, useMemo, useState } from "react";
+import { type ReactElement, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import {
   useDocumentPassageMarks,
   useMissingPassageNotice,
 } from "@/features/session/citations/use-passage-marks";
+import { useListMarkReveal } from "@/features/session/citations/use-list-mark-reveal";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { highlightLines, languageForFilePath } from "@/rich-content/code/highlight";
-import { blockCitationMarks } from "@/rich-content/markdown/citation-text";
+import { type BlockCitationMarks, blockCitationMarks } from "@/rich-content/markdown/citation-text";
+import { MarkdownMarkRevealContext } from "@/rich-content/markdown/markdown-context";
 import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
 import { type MarkdownChunkRow, markdownChunkRows } from "@/rich-content/markdown/markdown-chunks";
 import {
@@ -29,6 +31,7 @@ import {
   type MarkdownBlock,
   type MarkdownDefinitions,
   MarkdownBlockView,
+  useBlockMarkReveal,
 } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { PIERRE_COLORS } from "@/rich-content/diff/pierre-colors";
@@ -276,6 +279,20 @@ function MarkdownPreview({
     onFrameLayout,
     onScroll: onViewportScroll,
   } = useListViewport();
+  // The list opens at the row of a cited passage. A long block, such as a numbered plan, can hold
+  // the passage far below its start, so the text view of the passage reports the line where it
+  // starts, and the list scrolls that line into the upper part of the screen.
+  const listRef = useRef<FlashListRef<MarkdownRow>>(null);
+  const { start: startReveal, report: reportMark } = useListMarkReveal(frameRef);
+  const startRow = marks?.startRow ?? null;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (startRow === null || list === null) return;
+    startReveal(Promise.resolve(), {
+      offset: () => list.getAbsoluteLastScrollOffset(),
+      scrollToOffset: (offset) => list.scrollToOffset({ offset, animated: false }),
+    });
+  }, [startReveal, startRow]);
   const renderItem = useCallback<ListRenderItem<MarkdownRow>>(
     ({ item, index }) => {
       if (item.kind === "chunk") {
@@ -290,14 +307,10 @@ function MarkdownPreview({
         );
       }
       return (
-        <View style={styles.markdownBlock(item.gap)}>
-          <MarkdownBlockView
-            block={item.block}
-            definitions={item.definitions}
-            selectable
-            marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
-          />
-        </View>
+        <MarkdownBlockRow
+          row={item}
+          marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
+        />
       );
     },
     [marks, path],
@@ -305,21 +318,41 @@ function MarkdownPreview({
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <FlashList
-          data={rows}
-          renderItem={renderItem}
-          keyExtractor={markdownRowKey}
-          getItemType={markdownRowType}
-          extraData={renderItem}
-          initialScrollIndex={marks?.startRow ?? null}
-          initialScrollIndexParams={MARK_SCROLL}
-          onScroll={onViewportScroll}
-          scrollEventThrottle={32}
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[styles.document, { paddingBottom: endSpace }]}
-        />
+        <MarkdownMarkRevealContext value={reportMark}>
+          <FlashList
+            ref={listRef}
+            data={rows}
+            renderItem={renderItem}
+            keyExtractor={markdownRowKey}
+            getItemType={markdownRowType}
+            extraData={renderItem}
+            initialScrollIndex={marks?.startRow ?? null}
+            initialScrollIndexParams={MARK_SCROLL}
+            onScroll={onViewportScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={[styles.document, { paddingBottom: endSpace }]}
+          />
+        </MarkdownMarkRevealContext>
       </View>
     </ViewportProvider>
+  );
+}
+
+/** One block of a Markdown file that does not split. */
+function MarkdownBlockRow({
+  row,
+  marks,
+}: {
+  row: Extract<MarkdownRow, { kind: "block" }>;
+  /** The marks of a cited passage in this block, or null. */
+  marks: BlockCitationMarks | null;
+}): ReactElement {
+  const ref = useBlockMarkReveal(marks);
+  return (
+    <View ref={ref} style={styles.markdownBlock(row.gap)}>
+      <MarkdownBlockView block={row.block} definitions={row.definitions} selectable marks={marks} />
+    </View>
   );
 }
 

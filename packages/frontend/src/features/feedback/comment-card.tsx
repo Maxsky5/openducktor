@@ -3,7 +3,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { FEEDBACK_KIND_ICONS, type FeedbackKind } from "./feedback-chip";
+import { FEEDBACK_KIND_ICONS, type FeedbackKind } from "./feedback-kind";
 
 /**
  * The card takes the app font by name: inside the diff viewer, the diff styles set their own

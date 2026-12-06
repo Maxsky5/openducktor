@@ -18,6 +18,7 @@ import {
   type ComponentRef,
   memo,
   type ReactElement,
+  type RefObject,
   use,
   useEffect,
   useId,
@@ -210,6 +211,25 @@ export const MarkdownBlockView = memo(
     sameImageContext(previous.imageContext ?? null, next.imageContext ?? null),
 );
 
+/**
+ * The ref for the view of one block. A passage that starts in a paragraph or a heading reports its
+ * line from that text view, and one that starts in a math page reports its line from the page. In
+ * any other block, such as code, this view reports itself, so the list brings the whole block into
+ * view.
+ */
+export const useBlockMarkReveal = (
+  marks: BlockCitationMarks | null,
+): RefObject<ComponentRef<typeof View> | null> => {
+  const revealMark = use(MarkdownMarkRevealContext);
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  // Each opened citation gives new marks, so the block reports again.
+  useEffect(() => {
+    const view = ref.current;
+    if (marks?.revealsBlock && view !== null) revealMark?.({ view, top: 0, height: null });
+  }, [marks, revealMark]);
+  return ref;
+};
+
 export type MarkdownBlocksProps = MarkdownAppearanceProps & {
   document: MarkdownDocument;
   onFileLinkPress?: FileLinkHandler | undefined;
@@ -251,18 +271,10 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
     () => (highlight === null ? null : documentCitationMarks(document, highlight)),
     [document, highlight],
   );
-  const revealMark = use(MarkdownMarkRevealContext);
-  const startBlockRef = useRef<ComponentRef<typeof View>>(null);
   const start = marks?.start ?? null;
-  // A passage that starts in a paragraph or a heading reports its line from that text view, and
-  // one that starts in a math page reports its line from the page. In any other block, such as
-  // code, the list brings the whole block into view.
-  const wholeStart =
-    start !== null && !start.inText && !blockCitationMarks(marks, start.blockIndex)?.pageMark;
-  useEffect(() => {
-    const view = startBlockRef.current;
-    if (wholeStart && view !== null) revealMark?.({ view, top: 0, height: null });
-  }, [revealMark, wholeStart, start]);
+  const startBlockRef = useBlockMarkReveal(
+    start === null ? null : blockCitationMarks(marks, start.blockIndex),
+  );
   return (
     <View>
       {document.blocks.map((block, index) => (

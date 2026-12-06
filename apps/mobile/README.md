@@ -147,6 +147,7 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - The transcript list reuses its rows, so the rows hold no sheets. `TranscriptCitationsScope` shows one sheet of each kind, and a row opens it through `TranscriptCitations`. The composer is outside the transcript list, so its `SentFeedback` has its own sheet.
 - A sent message shows its citations. A tap on one scrolls to the source row, or to the part of a long reply where the passage starts, and marks the passage. When the transcript does not have the passage, a notice says so, and the message keeps the quote.
 - A citation of a task document or artifact opens its screen with the `citeTo` and `mark` route params. `src/navigation/citation-params.ts` writes and reads them as base64url text, because the router decodes `%` escapes in param values.
+- The task document and the Markdown artifact mark the passage and scroll to the line where it starts, as the transcript does. `src/features/session/citations/use-list-mark-reveal.ts` connects their lists to `MarkdownMarkRevealContext`.
 
 ### Transport rules
 

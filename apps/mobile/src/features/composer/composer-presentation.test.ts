@@ -9,6 +9,7 @@ import {
   composerCardState,
   composerFieldText,
   composerModelText,
+  pendingSendWarnings,
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
@@ -391,5 +392,37 @@ describe("composerModelText", () => {
         catalog,
       }),
     ).toMatchObject({ label: "gpt-5", effort: null, profile: null, speedTone: "standard" });
+  });
+});
+
+describe("pendingSendWarnings", () => {
+  test("shows the save warning of each pending group, also of the cited passages", () => {
+    expect(
+      pendingSendWarnings([
+        {
+          key: "review_comments",
+          count: 2,
+          accessibleLabel: "2 pending review comments",
+          warning: "These comments are not saved for this session.",
+        },
+        {
+          key: "citations",
+          count: 1,
+          accessibleLabel: "1 pending cited passage",
+          warning: "These cited passages are too large to save for later.",
+        },
+      ]),
+    ).toEqual([
+      { key: "review_comments", warning: "These comments are not saved for this session." },
+      { key: "citations", warning: "These cited passages are too large to save for later." },
+    ]);
+  });
+
+  test("shows nothing for the groups that saved", () => {
+    expect(
+      pendingSendWarnings([
+        { key: "citations", count: 1, accessibleLabel: "1 pending cited passage" },
+      ]),
+    ).toEqual([]);
   });
 });

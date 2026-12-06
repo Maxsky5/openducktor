@@ -31,6 +31,11 @@ export const CITATION_TEXT_CASES: readonly { name: string; markdown: string; tex
     text: "Name Size a.ts 12",
   },
   {
+    name: "a file link with a path label",
+    markdown: "Read [src/auth.ts](src/auth.ts) now.",
+    text: "Read src/auth.ts now.",
+  },
+  {
     name: "an image in a paragraph",
     markdown: "See ![a chart](chart.png) above.",
     text: "See above.",

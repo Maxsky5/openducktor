@@ -64,10 +64,8 @@ import {
   ChatCitationNavigatorContext,
   useTranscriptCitations,
 } from "@/features/chat-citations/chat-citation-navigator";
-import {
-  ChatCitationOwnerContext,
-  CitationSurface,
-} from "@/features/chat-citations/citation-surface";
+import { ChatCitationOwnerContext } from "@/features/chat-citations/chat-citation-owner";
+import { CitationSurface } from "@/features/chat-citations/citation-surface";
 import { ArtifactCitationsContext } from "@/features/chat-citations/artifact-citations";
 
 export function AgentChatThread({

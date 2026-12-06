@@ -37,6 +37,7 @@ import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
   composerCardState,
   composerModelText,
+  pendingSendWarnings,
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
@@ -101,8 +102,6 @@ function resolveAttachmentCapabilities(composer: SessionComposerModel) {
 function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): ReactElement {
   const theme = useAppTheme();
   const { target, delivery } = composer;
-  const pendingComments =
-    composer.pendingSendItems.find((group) => group.key === "review_comments") ?? null;
   return (
     <>
       {composer.isWorking && !composer.isWaitingInput ? (
@@ -117,9 +116,9 @@ function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): R
         workOwner={target.workOwner}
       />
       {delivery.messageQueue ? <QueuePauseNotice model={delivery.messageQueue} /> : null}
-      {pendingComments?.warning ? (
-        <PendingCommentsWarning warning={pendingComments.warning} />
-      ) : null}
+      {pendingSendWarnings(composer.pendingSendItems).map(({ key, warning }) => (
+        <PendingCommentsWarning key={key} warning={warning} />
+      ))}
     </>
   );
 }

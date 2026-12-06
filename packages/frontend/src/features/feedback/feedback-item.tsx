@@ -2,7 +2,8 @@ import { LocateFixed } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PendingCommentCard, SentCommentCard, useCommentEditing } from "./comment-card";
-import { FeedbackChip, type FeedbackKind } from "./feedback-chip";
+import { FeedbackChip } from "./feedback-chip";
+import type { FeedbackKind } from "./feedback-kind";
 
 /** The actions of a pending item. While it sends, it cannot change. */
 type PendingActions = {

@@ -1,9 +1,14 @@
 import type { BrowserAnnotationElement } from "@openducktor/contracts";
 import { toDisplayRelativePath } from "@openducktor/path-support";
 import { z } from "zod";
+import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
+import { withQueuedMessageCitations } from "@openducktor/frontend-core/citations/queued-message-citations";
 import {
   type AgentChatComposerAttachment,
+  type AgentChatComposerDraft,
+  appendTextToDraft,
   createComposerAttachment,
+  normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { BrowserAnnotation } from "./browser-annotation-store";
 
@@ -141,6 +146,32 @@ export const readSentBrowserAnnotations = (
     annotations.push(annotation);
   }
   return { textEnd: start, annotations };
+};
+
+/**
+ * The edited text of a queued message with its citations block again. The citations block goes
+ * before the annotations block, because the annotations block must end the message text.
+ */
+export const withQueuedMessageCitationsBeforeAnnotations = (
+  draft: AgentChatComposerDraft,
+  citations: readonly SentChatCitation[],
+): AgentChatComposerDraft => {
+  const normalized = normalizeComposerDraft(draft);
+  const last = normalized.segments.at(-1);
+  const sent =
+    last?.kind === "text" && citations.length > 0 ? readSentBrowserAnnotations(last.text) : null;
+  if (last?.kind !== "text" || sent === null) return withQueuedMessageCitations(draft, citations);
+  const text = {
+    ...normalized,
+    segments: [
+      ...normalized.segments.slice(0, -1),
+      { ...last, text: last.text.slice(0, sent.textEnd).trimEnd() },
+    ],
+  };
+  return appendTextToDraft(
+    withQueuedMessageCitations(text, citations),
+    last.text.slice(sent.textEnd),
+  );
 };
 
 /** Image attachments of the annotations that send their screenshot. */

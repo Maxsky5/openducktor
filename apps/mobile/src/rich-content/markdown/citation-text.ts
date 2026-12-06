@@ -262,6 +262,11 @@ export type BlockCitationMarks = {
   readonly markStart: CitationMarkStart | null;
   /** The part of the passage that the math page of this block marks, or null. */
   readonly pageMark: BlockPageMark | null;
+  /**
+   * True for the block where the passage starts when no text view or math page of the block
+   * reports the line of the start, such as a code block. The list brings the whole block into view.
+   */
+  readonly revealsBlock: boolean;
 };
 
 /** The marks of a cited passage in a parsed text. */
@@ -289,10 +294,12 @@ export const documentCitationMarks = (
     const block = document.blocks[index];
     // The math page finds and marks its part of the passage in the text that it draws.
     const passage = block?.route === "math" ? isolatedBlockPassage(block.node, highlights) : null;
+    const starts = index === start.blockIndex;
     blocks.set(index, {
       highlights,
-      markStart: index === start.blockIndex && start.inText ? start : null,
-      pageMark: passage === null ? null : { passage, reveals: index === start.blockIndex },
+      markStart: starts && start.inText ? start : null,
+      pageMark: passage === null ? null : { passage, reveals: starts },
+      revealsBlock: starts && !start.inText && passage === null,
     });
   }
   return { start, blocks };

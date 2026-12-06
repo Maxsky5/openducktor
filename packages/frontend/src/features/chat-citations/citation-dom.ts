@@ -23,7 +23,21 @@ const CHROME_SELECTOR = [
  */
 const MATH_SELECTOR = "svg[data-markdown='math'], svg[data-markdown='math-display']";
 
-/** A text node, or a formula that counts as its TeX source. */
+/**
+ * An element that shows other text than its Markdown, such as a file link with a short label. Its
+ * citation text is the value of this attribute. A selection takes or leaves the element whole.
+ */
+const CITATION_TEXT_ATTRIBUTE = "data-citation-text";
+
+/** Elements that count as one unit of citation text. */
+const UNIT_SELECTOR = `${MATH_SELECTOR}, [${CITATION_TEXT_ATTRIBUTE}]`;
+
+const unitElementText = (element: Element): string =>
+  (element.matches(MATH_SELECTOR)
+    ? element.getAttribute("aria-label")
+    : element.getAttribute(CITATION_TEXT_ATTRIBUTE)) ?? "";
+
+/** A text node, or an element that counts as one unit, such as a formula. */
 type CitationUnit = { node: Text | Element; start: number; text: string };
 
 export type CitationText = { text: string; units: CitationUnit[] };
@@ -37,10 +51,10 @@ export const readCitationText = (root: Element): CitationText => {
     {
       acceptNode: (node) => {
         if (node instanceof Element) {
-          return node.matches(MATH_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+          return node.matches(UNIT_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
         }
         const parent = node.parentElement;
-        if (parent?.closest(MATH_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        if (parent?.closest(UNIT_SELECTOR)) return NodeFilter.FILTER_REJECT;
         const chrome = parent?.closest(CHROME_SELECTOR);
         return chrome && root.contains(chrome)
           ? NodeFilter.FILTER_REJECT
@@ -49,9 +63,9 @@ export const readCitationText = (root: Element): CitationText => {
     },
   );
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    // SAFETY: The walker accepts text nodes and math elements only.
+    // SAFETY: The walker accepts text nodes and unit elements only.
     const unit = node as Text | Element;
-    const unitText = unit instanceof Element ? (unit.getAttribute("aria-label") ?? "") : unit.data;
+    const unitText = unit instanceof Element ? unitElementText(unit) : unit.data;
     units.push({ node: unit, start: text.length, text: unitText });
     text += unitText;
   }
@@ -59,8 +73,8 @@ export const readCitationText = (root: Element): CitationText => {
 };
 
 /**
- * The offset of a DOM boundary point in the citation text. A point inside a formula moves to the
- * start of the formula, or to its end for the end of a range.
+ * The offset of a DOM boundary point in the citation text. A point inside a unit element, such as
+ * a formula, moves to the start of the element, or to its end for the end of a range.
  */
 const offsetOf = (
   citation: CitationText,
@@ -93,7 +107,7 @@ export const readRangeOffsets = (citation: CitationText, range: Range): Citation
 
 type CitationPoint = { node: Text | Element; offset: number };
 
-/** The DOM point of an offset. An offset inside a formula gives the edge of the whole formula. */
+/** The DOM point of an offset. An offset inside a unit element gives the edge of the whole element. */
 const pointAt = (citation: CitationText, offset: number, atEnd: boolean): CitationPoint | null => {
   for (const { node, start, text } of citation.units) {
     const end = start + text.length;

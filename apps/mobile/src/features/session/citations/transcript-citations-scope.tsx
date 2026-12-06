@@ -32,7 +32,8 @@ import {
   type MarkdownMarkLayout,
   MarkdownMarkRevealContext,
 } from "@/rich-content/markdown/markdown-context";
-import { createCitationReveal, revealScrollOffset } from "./citation-reveal";
+import { createCitationReveal, scrollToReveal } from "./citation-reveal";
+import { measureMark, REVEAL_TIMERS } from "./use-list-mark-reveal";
 import { useCitationOwnerKey, usePublishTranscriptCitations } from "./session-citation-slots";
 import { type CitationMark, openCitation, replyCiteRequest } from "./transcript-citations";
 import { SentCommentSheet, SentFeedbackSheets } from "./sent-citations";
@@ -45,11 +46,6 @@ import { useCiteIntoChat } from "./use-cite-into-chat";
 import { createValueSlot } from "./value-slot";
 
 type ArtifactSource = Extract<ChatCitationSource, { kind: "artifact" }>;
-
-/** The most scrolls that one reveal makes while the rows around the passage settle. */
-const REVEAL_PASSES = 3;
-/** FlashList holds back its offset correction for 200 ms after a programmatic scroll. */
-const REVEAL_SETTLE_MS = 250;
 
 type CitationActionsInput = {
   frameRef: RefObject<ComponentRef<typeof View> | null>;
@@ -97,30 +93,27 @@ function useTranscriptCitationActions({
   // loads. A list that stops showing drops the reveal, so a measure never moves another list.
   const [reveal] = useState(createCitationReveal<MarkdownMarkLayout | null>);
   const scrollToMark = useCallback(
-    (mark: MarkdownMarkLayout, target: ShownTranscriptList["list"]) => {
-      const revealPass = (pass: number): void => {
-        const frame = frameRef.current;
-        if (frame === null || live.current.shown.list !== target) return;
-        frame.measureInWindow((_frameX, frameTop, _frameWidth, frameHeight) =>
-          mark.view.measureInWindow((_x, viewTop, _width, viewHeight) => {
-            const shownList = target.current;
-            if (shownList === null || live.current.shown.list !== target) return;
-            const offset = revealScrollOffset({
-              offset: shownList.getAbsoluteLastScrollOffset(),
-              inverted: live.current.shown.kind === "latest",
-              frame: { top: frameTop, height: frameHeight },
-              mark: { top: viewTop + mark.top, height: mark.height ?? viewHeight },
+    (mark: MarkdownMarkLayout, target: ShownTranscriptList["list"]) =>
+      scrollToReveal(
+        {
+          measure: (done) => {
+            const frame = frameRef.current;
+            if (frame === null || live.current.shown.list !== target) return;
+            measureMark(frame, mark, (frameBox, markBox) => {
+              const shownList = target.current;
+              if (shownList === null || live.current.shown.list !== target) return;
+              done({
+                offset: shownList.getAbsoluteLastScrollOffset(),
+                inverted: live.current.shown.kind === "latest",
+                frame: frameBox,
+                mark: markBox,
+              });
             });
-            if (offset === null) return;
-            shownList.scrollToOffset({ offset, animated: false });
-            // Rows that come into view settle their size, and the list corrects its offset for
-            // them, so the reveal checks the passage again after that.
-            if (pass < REVEAL_PASSES) setTimeout(() => revealPass(pass + 1), REVEAL_SETTLE_MS);
-          }),
-        );
-      };
-      requestAnimationFrame(() => revealPass(1));
-    },
+          },
+          scrollToOffset: (offset) => target.current?.scrollToOffset({ offset, animated: false }),
+        },
+        REVEAL_TIMERS,
+      ),
     [frameRef],
   );
   const { feedback } = useFeedbackStore();

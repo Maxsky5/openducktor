@@ -177,7 +177,13 @@ export function renderMarkdownLocalLink(
   const chip = renderChip?.(destination, labelHtml, source);
   const openTag = `${WORDS_LINK} href="#" ${LOCAL_LINK_ATTRIBUTE}="${escaped}" title="${escaped}"${attributes}`;
   if (!chip) return `${openTag}>${labelHtml}</a>`;
-  return `${openTag} data-file-link-chip="">${chip.iconHtml}<span>${chip.labelHtml}</span></a>`;
+  // A chip can show a short label, such as the file name of a path. Its citation text stays the
+  // label of the Markdown, so a passage with the chip matches its source.
+  const citationText =
+    chip.labelHtml === labelHtml
+      ? ""
+      : ` data-citation-text="${labelHtml.replace(/<[^>]*>/g, "").replaceAll('"', "&quot;")}"`;
+  return `${openTag} data-file-link-chip="">${chip.iconHtml}<span${citationText}>${chip.labelHtml}</span></a>`;
 }
 
 const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {

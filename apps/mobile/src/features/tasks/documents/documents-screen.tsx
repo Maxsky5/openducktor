@@ -6,6 +6,7 @@ import {
   type ReactElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,7 +19,8 @@ import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
 import type { MarkdownChunkRow } from "@/rich-content/markdown/markdown-chunks";
 import { type BlockCitationMarks, blockCitationMarks } from "@/rich-content/markdown/citation-text";
-import { MarkdownBlockView } from "@/rich-content/markdown/markdown-view";
+import { MarkdownMarkRevealContext } from "@/rich-content/markdown/markdown-context";
+import { MarkdownBlockView, useBlockMarkReveal } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { ActionMenu, type ActionMenuItem } from "@/ui/action-menu";
@@ -45,6 +47,7 @@ import {
 } from "./documents-panel-model";
 import { useTaskDocumentSources } from "./use-task-document-sources";
 import type { DocumentPassageMarks } from "@/rich-content/markdown/passage-marks";
+import { useListMarkReveal } from "@/features/session/citations/use-list-mark-reveal";
 import { useDocumentCitation } from "./use-document-citation";
 
 /** The blocks that render with the page, so the first screen shows at once. */
@@ -390,20 +393,8 @@ function DocumentPage({
 }): ReactElement {
   const theme = useAppTheme();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollOffset = useRef(0);
   const listRef = useRef<FlashListRef<MarkdownChunkRow>>(null);
-  const frameHeight = useRef(0);
-  // A cited passage scrolls into the upper part of the screen once its row lays out.
-  const revealRow = useCallback((y: number) => {
-    scrollRef.current?.scrollTo({
-      y: Math.max(0, y - frameHeight.current * 0.25),
-      animated: false,
-    });
-  }, []);
-  const chunkStart = marks?.kind === "chunked" ? marks.startRow : null;
-  useEffect(() => {
-    if (chunkStart === null) return;
-    void listRef.current?.scrollToIndex({ index: chunkStart, viewPosition: 0.25, animated: false });
-  }, [chunkStart]);
   const endSpace = useScreenEndSpace(theme.space.huge);
   // Document images and isolated pages load near this viewport.
   const {
@@ -412,6 +403,29 @@ function DocumentPage({
     onFrameLayout,
     onScroll: onViewportScroll,
   } = useListViewport();
+  // A long block, such as a numbered plan, can hold a cited passage far below its start. The text
+  // view of the passage reports the line where it starts, and the page scrolls that line into the
+  // upper part of the screen. A layout effect starts the reveal before a block can report.
+  const { start: startReveal, report: reportMark } = useListMarkReveal(frameRef);
+  const startRow = marks?.startRow ?? null;
+  const chunked = marks?.kind === "chunked";
+  useLayoutEffect(() => {
+    if (startRow === null) return;
+    if (!chunked) {
+      // Every block of a document that does not split renders with the mark.
+      startReveal(Promise.resolve(), {
+        offset: () => scrollOffset.current,
+        scrollToOffset: (y) => scrollRef.current?.scrollTo({ y, animated: false }),
+      });
+      return;
+    }
+    const list = listRef.current;
+    if (list === null) return;
+    startReveal(list.scrollToIndex({ index: startRow, viewPosition: 0.25, animated: false }), {
+      offset: () => list.getAbsoluteLastScrollOffset(),
+      scrollToOffset: (offset) => list.scrollToOffset({ offset, animated: false }),
+    });
+  }, [chunked, startReveal, startRow]);
   const progressive = useProgressiveCount(document.kind === "ready" ? document.rows.length : 0);
   // A marked passage needs every block in place, so its row has its final place.
   const shown = marks?.kind === "ready" ? document.rows.length : progressive;
@@ -432,50 +446,45 @@ function DocumentPage({
   const contentStyle = [styles.content, { paddingBottom: endSpace }];
   return (
     <ViewportProvider value={viewportStore}>
-      <View
-        ref={frameRef}
-        style={styles.fill}
-        onLayout={(event) => {
-          frameHeight.current = event.nativeEvent.layout.height;
-          onFrameLayout();
-        }}
-      >
-        {document.kind === "chunked" ? (
-          <FlashList
-            ref={listRef}
-            data={document.rows}
-            renderItem={renderChunk}
-            keyExtractor={documentChunkKey}
-            extraData={renderChunk}
-            onScroll={onViewportScroll}
-            scrollEventThrottle={32}
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={contentStyle}
-          />
-        ) : (
-          <ScrollView
-            ref={scrollRef}
-            removeClippedSubviews={selectable}
-            onScroll={onViewportScroll}
-            scrollEventThrottle={32}
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={contentStyle}
-          >
-            {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
-            {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-            {document.rows.slice(0, shown).map((row, index) => (
-              <DocumentBlock
-                key={row.key}
-                row={row}
-                selectable={selectable}
-                marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
-                onStartLayout={
-                  marks?.kind === "ready" && index === marks.startRow ? revealRow : null
-                }
-              />
-            ))}
-          </ScrollView>
-        )}
+      <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
+        <MarkdownMarkRevealContext value={reportMark}>
+          {document.kind === "chunked" ? (
+            <FlashList
+              ref={listRef}
+              data={document.rows}
+              renderItem={renderChunk}
+              keyExtractor={documentChunkKey}
+              extraData={renderChunk}
+              onScroll={onViewportScroll}
+              scrollEventThrottle={32}
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerStyle={contentStyle}
+            />
+          ) : (
+            <ScrollView
+              ref={scrollRef}
+              removeClippedSubviews={selectable}
+              onScroll={(event) => {
+                scrollOffset.current = event.nativeEvent.contentOffset.y;
+                onViewportScroll();
+              }}
+              scrollEventThrottle={32}
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerStyle={contentStyle}
+            >
+              {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
+              {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
+              {document.rows.slice(0, shown).map((row, index) => (
+                <DocumentBlock
+                  key={row.key}
+                  row={row}
+                  selectable={selectable}
+                  marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
+                />
+              ))}
+            </ScrollView>
+          )}
+        </MarkdownMarkRevealContext>
       </View>
     </ViewportProvider>
   );
@@ -487,20 +496,15 @@ const DocumentBlock = memo(function DocumentBlock({
   row,
   selectable,
   marks,
-  onStartLayout,
 }: {
   row: DocumentBlockRow;
   selectable: boolean;
   /** The marks of a cited passage in this block, or null. */
   marks: BlockCitationMarks | null;
-  /** Gets the place of the block where the passage starts, or null for any other block. */
-  onStartLayout: ((y: number) => void) | null;
 }) {
+  const ref = useBlockMarkReveal(marks);
   return (
-    <View
-      style={styles.block(row.gap)}
-      onLayout={onStartLayout ? (event) => onStartLayout(event.nativeEvent.layout.y) : undefined}
-    >
+    <View ref={ref} style={styles.block(row.gap)}>
       <MarkdownBlockView
         block={row.block}
         definitions={row.definitions}
