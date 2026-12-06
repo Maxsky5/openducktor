@@ -7,7 +7,15 @@ import { expect, mock, spyOn, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { act, memo, type ReactElement, useEffect, useLayoutEffect, useState } from "react";
+import {
+  act,
+  memo,
+  type ReactElement,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useState,
+} from "react";
 import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { workspaceConflictChatKey } from "./workspace-git-conflict-assistance";
 import { toast } from "sonner";
@@ -46,7 +54,13 @@ import {
   WorkspaceSessionReadModelNotice,
 } from "./workspace-session-content";
 import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
-import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
+import {
+  createSessionPanelFixture,
+  createSessionPanelsFixture,
+  resolvedFileTab,
+} from "@/test-utils/session-panel-fixtures";
+import { sessionPanelOwnerKey } from "@/features/session-panels";
+import { fileEntryId } from "@/features/session-panels/session-panel-layout";
 import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 function mockTools(
@@ -55,6 +69,7 @@ function mockTools(
   return spyOn(toolsModule, "useWorkspaceSessionTools").mockImplementation((props) => ({
     diffsContent: <></>,
     filesContent: renderTools(props),
+    fileContext: { rootPath: "/repo", targetBranch: null, unavailableReason: null },
     refresh: null,
   }));
 }
@@ -108,14 +123,42 @@ function renderClosedSession(
   },
   switchWorkspace?: () => Promise<boolean>,
   panelOpen = false,
-  onSafeToLeave?: () => void,
 ) {
   let currentWorkspace: ActiveWorkspace = workspace;
   let currentRecord = sessionRecord;
   let currentFile = selectedFile;
   let visible = true;
-  // As in a session view, hidden content is also inactive.
+  // As in a session view, hidden content is also inactive. The file shows in a bottom file tab.
   function Content(): ReactElement {
+    const [, showOpenedFile] = useReducer((count: number) => count + 1, 0);
+    const ownerKey = sessionPanelOwnerKey({
+      kind: "chat",
+      workspaceId: currentWorkspace.workspaceId,
+      sessionId: currentRecord.id,
+    });
+    const fileTab = currentFile ? resolvedFileTab(currentFile, false) : null;
+    const panels = createSessionPanelsFixture({
+      right: createSessionPanelFixture({
+        isVisible: panelOpen,
+        selectedTabId: "files",
+        ownerKey,
+      }),
+      bottom: createSessionPanelFixture({
+        panel: "bottom",
+        ownerKey,
+        isVisible: fileTab !== null,
+        tabs: fileTab ? [fileTab] : [],
+        selectedTabId: fileTab ? fileEntryId(fileTab.file) : null,
+      }),
+      files: {
+        open: (file) => {
+          currentFile = file;
+          showOpenedFile();
+        },
+        openFiles: currentFile ? [currentFile] : [],
+        openRootPaths: currentFile ? [currentFile.rootPath] : [],
+      },
+    });
     return (
       <SessionViewContext value={{ id: "view", isActive: visible }}>
         <SessionViewShownContext value={visible}>
@@ -124,13 +167,7 @@ function renderClosedSession(
               workspace={currentWorkspace}
               record={currentRecord}
               isActive={visible}
-              rightPanel={createSessionPanelFixture({
-                isVisible: panelOpen,
-                selectedTabId: "files",
-              })}
-              selectedFile={currentFile}
-              onSelectedFileChange={() => {}}
-              {...(onSafeToLeave ? { onSafeToLeave } : {})}
+              panels={panels}
             />
           </Tabs>
         </SessionViewShownContext>
@@ -302,8 +339,8 @@ test("conflict assistance follows the selected chat after switching away and bac
 });
 
 test("changing the chat owner resets its input and file preview", () => {
-  const preview = mockFilePreview(({ model }) => (
-    <div>Preview: {model.selectedFile?.relativePath}</div>
+  const preview = mockFilePreview(({ selectedFile }) => (
+    <div>Preview: {selectedFile?.relativePath}</div>
   ));
   const tools = mockTools(({ onSelectFile }) => (
     <div>
@@ -469,117 +506,6 @@ test("opening and closing tools preserves question drafts, tabs, and collapse ch
   }
 });
 
-test.each(["clean", "close"])("a kept file preview is safe after it is %s", async (finish) => {
-  const onSafeToLeave = mock(() => {});
-  const preview = mockFilePreview(({ model }) => (
-    <>
-      <button onClick={() => model.onLeavePolicyChange("confirm")}>Edit file</button>
-      <button onClick={() => model.onLeavePolicyChange("allow")}>Save file</button>
-      <button onClick={model.onClose}>Close file</button>
-      <button onClick={model.onKeepEditing}>Keep editing</button>
-      {model.hasPendingDiscard ? <button onClick={model.onDiscard}>Discard file</button> : null}
-    </>
-  ));
-  const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
-  const queryClient = newQueryClient();
-  const view = renderClosedSession(
-    queryClient,
-    "main",
-    undefined,
-    record,
-    undefined,
-    undefined,
-    false,
-    onSafeToLeave,
-  );
-  try {
-    fireEvent.click(screen.getByRole("button", { name: "Edit file" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close file" }));
-    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-    expect(onSafeToLeave).not.toHaveBeenCalled();
-
-    if (finish === "clean") {
-      fireEvent.click(screen.getByRole("button", { name: "Save file" }));
-      expect(onSafeToLeave).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole("button", { name: "Close file" }));
-      expect(onSafeToLeave).toHaveBeenCalledTimes(2);
-    } else {
-      fireEvent.click(screen.getByRole("button", { name: "Close file" }));
-      fireEvent.click(screen.getByRole("button", { name: "Discard file" }));
-      expect(onSafeToLeave).toHaveBeenCalledTimes(1);
-    }
-  } finally {
-    view.unmount();
-    queryClient.clear();
-    preview.mockRestore();
-    chat.mockRestore();
-  }
-});
-
-test("a failed switch keeps the dirty draft guarded until a new file opens", async () => {
-  const finishChanges: Array<(changed: boolean) => void> = [];
-  const switchWorkspace = () =>
-    new Promise<boolean>((resolve) => {
-      finishChanges.push(resolve);
-    });
-  const onSafeToLeave = mock(() => {});
-  const preview = mockFilePreview(({ model }) => (
-    <>
-      <button onClick={() => model.onLeavePolicyChange("confirm")}>Edit file</button>
-      <button onClick={model.onClose}>Close file</button>
-      <button onClick={model.onKeepEditing}>Keep editing</button>
-      {model.hasPendingDiscard ? <button onClick={model.onDiscard}>Discard draft</button> : null}
-    </>
-  ));
-  const tools = mockTools(({ onSelectFile }) => (
-    <button onClick={() => onSelectFile({ rootPath: "/repo", relativePath: "next.ts" })}>
-      Open next file
-    </button>
-  ));
-  const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
-  const queryClient = newQueryClient();
-  const view = renderClosedSession(
-    queryClient,
-    "main",
-    undefined,
-    record,
-    undefined,
-    switchWorkspace,
-    true,
-    onSafeToLeave,
-  );
-  try {
-    fireEvent.click(screen.getByRole("button", { name: "Edit file" }));
-    fireEvent.click(screen.getByRole("button", { name: "Change workspace" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }));
-    await waitFor(() => expect(finishChanges).toHaveLength(1));
-    await act(async () => finishChanges[0]?.(false));
-    await waitFor(() =>
-      expect(preview.mock.calls.at(-1)?.[0].model.isApplyingTransition).toBe(false),
-    );
-    expect(preview.mock.calls.at(-1)?.[0].model.selectedFile?.relativePath).toBe("file.ts");
-    expect(onSafeToLeave).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Close file" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
-    expect(onSafeToLeave).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Open next file" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }));
-    await waitFor(() =>
-      expect(preview.mock.calls.at(-1)?.[0].model.selectedFile?.relativePath).toBe("next.ts"),
-    );
-    expect(onSafeToLeave).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Close file" }));
-    expect(onSafeToLeave).toHaveBeenCalledTimes(1);
-  } finally {
-    view.unmount();
-    queryClient.clear();
-    chat.mockRestore();
-    preview.mockRestore();
-    tools.mockRestore();
-  }
-});
-
 function newQueryClient(client: Partial<HostClient> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Workspace queries find their host through the query client.
@@ -621,11 +547,7 @@ test.each([
       <AgentChatMarkdownRenderer markdown="[outside](../secret.md) [README](./README.md)" />
     ));
     const error = spyOn(toast, "error").mockReturnValue("error");
-    const preview = mockFilePreview(({ model }) => (
-      <div>
-        File preview<button onClick={model.onClose}>Close preview</button>
-      </div>
-    ));
+    const preview = mockFilePreview(() => <div>File preview</div>);
     const queryClient = newQueryClient(hostClient);
     queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {
       name: "main",
@@ -635,24 +557,22 @@ test.each([
     try {
       fireEvent.click(screen.getByRole("link", { name: "outside" }));
       await waitFor(() =>
-        expect(preview.mock.calls.at(-1)?.[0].model.selectedFile).toEqual({
+        expect(preview.mock.calls.at(-1)?.[0].selectedFile).toEqual({
           rootPath: outsideRoot,
           relativePath: "secret.md",
           access: "local",
         }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
       fireEvent.click(screen.getByRole("link", { name: "README" }));
       await waitFor(() =>
-        expect(screen.getByTestId("workspace-session-file-preview")).toBeTruthy(),
+        expect(preview.mock.calls.at(-1)?.[0].selectedFile).toEqual({
+          rootPath,
+          relativePath: "README.md",
+        }),
       );
-      expect(screen.getByTestId("workspace-session-file-preview").textContent).toContain(
-        "File preview",
-      );
-      expect(preview.mock.calls.at(-1)?.[0].model.selectedFile).toEqual({
-        rootPath,
-        relativePath: "README.md",
-      });
+      expect(screen.getByText("File preview")).toBeTruthy();
+      // A chat link keeps focus in the chat.
+      expect(preview.mock.calls.at(-1)?.[0].focus?.request).toBe(0);
       // The preview sends the chat session, so the host checks its saved directory.
       expect(preview.mock.calls.at(-1)?.[0].workspaceSession).toEqual({
         workspaceId: "workspace",
@@ -703,56 +623,6 @@ test("an outside branch change keeps a dirty preview and refreshes file queries"
   }
 });
 
-test("a guarded workspace change locks the preview and file selection until it fails", async () => {
-  const finishChanges: Array<(changed: boolean) => void> = [];
-  const switchWorkspace = () =>
-    new Promise<boolean>((resolve) => {
-      finishChanges.push(resolve);
-    });
-  const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
-  const preview = mockFilePreview(() => <input aria-label="File draft" />);
-  const tools = mockTools(({ onSelectFile }) => (
-    <button onClick={() => onSelectFile({ rootPath: "/repo", relativePath: "next.ts" })}>
-      Open next file
-    </button>
-  ));
-  const queryClient = newQueryClient();
-  queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {
-    name: "main",
-    detached: false,
-  });
-  const view = renderClosedSession(
-    queryClient,
-    "main",
-    undefined,
-    record,
-    undefined,
-    switchWorkspace,
-    true,
-  );
-  try {
-    const file = screen.getByTestId("workspace-session-file-preview");
-    expect(file.querySelector("[inert]")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Change workspace" }));
-    await waitFor(() => expect(finishChanges).toHaveLength(1));
-    expect(file.querySelector("[inert]")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open next file" }));
-    expect(preview.mock.calls.at(-1)?.[0].model.selectedFile?.relativePath).toBe("file.ts");
-
-    await act(async () => finishChanges[0]?.(false));
-    await waitFor(() => expect(file.querySelector("[inert]")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Open next file" }));
-    expect(preview.mock.calls.at(-1)?.[0].model.selectedFile?.relativePath).toBe("next.ts");
-  } finally {
-    view.unmount();
-    queryClient.clear();
-    chat.mockRestore();
-    preview.mockRestore();
-    tools.mockRestore();
-  }
-});
-
 test("the tools panel stays beside the chat", () => {
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div>Chat</div>);
   const tools = mockTools(() => <div>Tools</div>);
@@ -780,9 +650,7 @@ test("the tools panel stays beside the chat", () => {
               workspace={workspace}
               record={record}
               isActive
-              rightPanel={createSessionPanelFixture()}
-              selectedFile={null}
-              onSelectedFileChange={() => {}}
+              panels={createSessionPanelsFixture()}
             />
           </Tabs>
         </WorkspacePreviewTransitionGuardProvider>
@@ -790,11 +658,14 @@ test("the tools panel stays beside the chat", () => {
     </ClientConnectionProvider>,
   );
   try {
-    const panels = view.container.querySelectorAll('[data-slot="resizable-panel"]');
-    expect(panels.length).toBe(2);
-    expect(screen.getByText("Chat").closest('[data-slot="resizable-panel"]')).toBe(panels.item(0));
-    expect(panels[0]?.textContent).not.toContain("Tools");
-    expect(panels[1]?.textContent).toContain("Tools");
+    const chatPanel = screen.getByText("Chat").closest('[data-slot="resizable-panel"]');
+    const panels = chatPanel?.parentElement?.querySelectorAll(
+      ':scope > [data-slot="resizable-panel"]',
+    );
+    expect(panels?.length).toBe(2);
+    expect(panels?.item(0) === chatPanel).toBe(true);
+    expect(panels?.item(0)?.textContent).not.toContain("Tools");
+    expect(panels?.item(1)?.textContent).toContain("Tools");
   } finally {
     view.unmount();
     queryClient.clear();
@@ -1012,7 +883,7 @@ test("a root chat waits for its first branch before opening a file draft", async
   const view = renderClosedSession(queryClient, undefined);
   try {
     expect(screen.queryByRole("textbox", { name: "File draft" })).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("Checking repository branch");
+    expect(screen.getByText("Checking repository branch…").getAttribute("role")).toBe("status");
 
     act(() => {
       queryClient.setQueryData(currentBranchQueryOptions("/repo").queryKey, {

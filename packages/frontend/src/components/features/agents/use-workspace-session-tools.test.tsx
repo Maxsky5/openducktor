@@ -123,7 +123,7 @@ function PanelHarness({
 }: {
   isVisible?: boolean;
   workingDirectory?: string;
-  onSelectFile?: (file: TaskExecutionSelectedFile) => false | void;
+  onSelectFile?: (file: TaskExecutionSelectedFile) => void;
   sessionId?: string;
   branchKey?: string;
   branchReady?: boolean;
@@ -154,7 +154,6 @@ function PanelHarness({
       readBranch,
     }),
     isFilesActive: isVisible && activeTabId === "files",
-    selectedFile: null,
     onSelectFile,
   });
   // A small stand-in for the right panel tabs. The tools hook does not own tabs.

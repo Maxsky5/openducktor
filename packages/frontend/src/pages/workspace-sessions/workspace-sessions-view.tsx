@@ -1,6 +1,7 @@
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
 import type { BrowserTabOwner, WorkspaceSession } from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
 import {
@@ -17,15 +18,20 @@ import {
 import type { SetURLSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
-import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
 import {
   BottomPanelSplit,
   type SessionPanelOwner,
-  type SessionPanelSplitIds,
   SessionPanelsRoot,
   type SessionPanelsModel,
+  sessionPanelOwnerKey,
   useSessionPanels,
 } from "@/features/session-panels";
+import { useOwnerHasUnsavedFiles } from "@/features/file-tabs/file-tab-registry";
+import {
+  FileTabsLeaveDialog,
+  useFileTabsLeaveController,
+  useFileTabsLeaveGuard,
+} from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { SessionNavigationError } from "@/features/session-navigation/session-navigation-error";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
@@ -40,6 +46,7 @@ import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
+  TERMINAL_PANEL_SPLIT_IDS,
   WorkspaceSessionContent,
   WorkspaceSessionReadModelNotice,
 } from "./workspace-session-content";
@@ -222,10 +229,7 @@ export function WorkspaceSessions({
     toolCallTab: toolDetails.toolCallTab,
     deferRightReveal,
   });
-  const { selectedFile, onSelectedFileChange } = useSelectedFiles(
-    workspace.workspaceId,
-    selectedId,
-  );
+  const fileTabsLeave = useChatFileTabsLeave(workspace, panelOwner, leaveRemovedChat);
   useEffect(() => {
     if (
       !isDraftMode &&
@@ -295,7 +299,7 @@ export function WorkspaceSessions({
           />
         ) : null
       ) : (
-        <ComposerTerminalTargetProvider disabled={selectedFile !== null}>
+        <ComposerTerminalTargetProvider>
           <PageToolDetailsProvider details={toolDetails}>
             <WorkspaceSessionActiveContent
               workspace={workspace}
@@ -308,11 +312,9 @@ export function WorkspaceSessions({
               selection={{
                 missingSessionId,
                 onDismissMissing: () => updateNavigation({ sessionId: null }),
-                onSafeToLeave: leaveRemovedChat,
                 hasSessions: effectiveSessions.length > 0,
                 onCreate: handleCreate,
               }}
-              fileSelection={{ selectedFile, onSelectedFileChange }}
               header={{
                 onArchive: (onCloseAutoFocus) => {
                   if (!selected) return;
@@ -332,6 +334,14 @@ export function WorkspaceSessions({
           if (archiveTarget !== null) setArchiveTarget(null);
         }}
       />
+      {isActive && (
+        <WhileSessionViewShown>
+          <FileTabsLeaveDialog
+            dialog={fileTabsLeave.dialog}
+            onShowFile={(file) => panels.files.open(file, { focus: true })}
+          />
+        </WhileSessionViewShown>
+      )}
       {isActive && (
         <WhileSessionViewShown>
           <WorkspaceSessionDialogs
@@ -375,14 +385,8 @@ function WorkspaceSessionRecordsRefreshNotice({
 type WorkspaceSessionActiveSelection = {
   missingSessionId: string | null;
   onDismissMissing: () => void;
-  onSafeToLeave: () => void;
   hasSessions: boolean;
   onCreate: () => void;
-};
-
-type WorkspaceSessionActiveFileSelection = {
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectedFileChange: (sessionId: string, selectedFile: TaskExecutionSelectedFile | null) => void;
 };
 
 type WorkspaceSessionActiveHeader = {
@@ -399,7 +403,6 @@ function WorkspaceSessionActiveContent({
   panels,
   viewControls,
   selection,
-  fileSelection,
   header,
 }: {
   workspace: ActiveWorkspace;
@@ -408,7 +411,6 @@ function WorkspaceSessionActiveContent({
   panels: SessionPanelsModel;
   viewControls: ReactNode;
   selection: WorkspaceSessionActiveSelection;
-  fileSelection: WorkspaceSessionActiveFileSelection;
   header: WorkspaceSessionActiveHeader;
 }): ReactElement {
   const isChatActive = isActive && selected !== null;
@@ -438,35 +440,32 @@ function WorkspaceSessionActiveContent({
           />
         </WhileSessionViewShown>
       )}
-      <SessionPanelsRoot panels={panels} isActive={isChatActive}>
-        <BottomPanelSplit
-          ids={TERMINAL_PANEL_SPLIT_IDS}
-          model={panels.bottom}
-          className="min-h-0 min-w-0 flex-1 overflow-hidden"
-          mainClassName="flex h-full min-h-0 flex-col"
-        >
-          {selected && (
-            <WorkspaceSessionContent
-              workspace={workspace}
-              record={selected}
-              selectedFile={fileSelection.selectedFile}
-              onSelectedFileChange={fileSelection.onSelectedFileChange}
-              onSafeToLeave={selection.onSafeToLeave}
-              isActive={isChatActive}
-              rightPanel={panels.right}
-            />
-          )}
-          {!selected &&
-            (selection.missingSessionId !== null ? (
+      {selected ? (
+        <WorkspaceSessionContent
+          workspace={workspace}
+          record={selected}
+          isActive={isChatActive}
+          panels={panels}
+        />
+      ) : (
+        <SessionPanelsRoot panels={panels} isActive={isChatActive}>
+          <BottomPanelSplit
+            ids={TERMINAL_PANEL_SPLIT_IDS}
+            model={panels.bottom}
+            className="min-h-0 min-w-0 flex-1 overflow-hidden"
+            mainClassName="flex h-full min-h-0 flex-col"
+          >
+            {selection.missingSessionId !== null ? (
               <WorkspaceSessionUnavailable onDismiss={selection.onDismissMissing} />
             ) : (
               <WorkspaceSessionEmptyState
                 hasSessions={selection.hasSessions}
                 onCreate={selection.onCreate}
               />
-            ))}
-        </BottomPanelSplit>
-      </SessionPanelsRoot>
+            )}
+          </BottomPanelSplit>
+        </SessionPanelsRoot>
+      )}
     </>
   );
 }
@@ -489,12 +488,6 @@ function WorkspaceSessionUnavailable({ onDismiss }: { onDismiss: () => void }): 
   );
 }
 
-const TERMINAL_PANEL_SPLIT_IDS: SessionPanelSplitIds = {
-  group: "workspace-session-terminal-layout",
-  main: "workspace-session-content-panel",
-  panel: "workspace-session-terminal-panel",
-};
-
 function useVisibleSessionRecord(
   workspaceId: string,
   sessions: WorkspaceSession[],
@@ -514,28 +507,36 @@ function useVisibleSessionRecord(
   );
 }
 
-/** Keeps the previewed file of each chat in the workspace while the page shows. */
-function useSelectedFiles(workspaceId: string, selectedId: string | null) {
-  const [scope, setScope] = useState<{
-    workspaceId: string;
-    files: Record<string, TaskExecutionSelectedFile | null>;
-  }>({ workspaceId, files: {} });
-  if (scope.workspaceId !== workspaceId) setScope({ workspaceId, files: {} });
-  const files = scope.workspaceId === workspaceId ? scope.files : {};
-  const selectedFile = selectedId ? (files[selectedId] ?? null) : null;
-  const onSelectedFileChange = useCallback(
-    (sessionId: string, file: TaskExecutionSelectedFile | null) => {
-      setScope((current) => {
-        if (current.workspaceId !== workspaceId) return current;
-        const previous = current.files[sessionId] ?? null;
-        if (previous?.rootPath === file?.rootPath && previous?.relativePath === file?.relativePath)
-          return current;
-        return { ...current, files: { ...current.files, [sessionId]: file } };
-      });
+/**
+ * Asks before an action leaves unsaved file tabs of the shown chat. A removed chat that waited for
+ * its unsaved files leaves once none is left.
+ */
+function useChatFileTabsLeave(
+  workspace: ActiveWorkspace,
+  panelOwner: SessionPanelOwner | null,
+  leaveRemovedChat: () => void,
+) {
+  const { backgroundOperations } = useClientConnection();
+  const ownerKey = panelOwner ? sessionPanelOwnerKey(panelOwner) : null;
+  const sessionId = panelOwner?.kind === "chat" ? panelOwner.sessionId : null;
+  const fileTabsLeave = useFileTabsLeaveController({
+    ownerKey,
+    repoPath: workspace.repoPath,
+    onDiscardDrafts: (drafts) => {
+      if (sessionId === null) return;
+      dropChatArchiveDrafts(
+        backgroundOperations,
+        { workspaceId: workspace.workspaceId, sessionId },
+        drafts,
+      );
     },
-    [workspaceId],
-  );
-  return { selectedFile, onSelectedFileChange };
+  });
+  useFileTabsLeaveGuard(fileTabsLeave);
+  const hasUnsavedFiles = useOwnerHasUnsavedFiles(ownerKey);
+  useEffect(() => {
+    if (!hasUnsavedFiles) leaveRemovedChat();
+  }, [hasUnsavedFiles, leaveRemovedChat]);
+  return fileTabsLeave;
 }
 
 function useWorkspaceSessionArchive({
@@ -572,7 +573,7 @@ function useWorkspaceSessionArchive({
     removeWorktree: boolean,
     worktreeConfirmation?: { workingDirectory: string; branchName: string },
   ) => {
-    const apply = (draft?: ArchiveFileDraft) => {
+    const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
       archive.submit(
         {
           workspaceId: workspace.workspaceId,
@@ -586,7 +587,7 @@ function useWorkspaceSessionArchive({
           workspaceLabel: workspace.workspaceName,
           targetLabel: archiveTarget ? workspaceSessionTitle(archiveTarget) : sessionId,
         },
-        draft,
+        archiveDrafts,
       );
       setArchiveTarget(null);
     };

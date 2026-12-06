@@ -3,6 +3,7 @@ import { specPlanBuildWorkflow, roleDefaultPanel } from "@openducktor/workflows"
 import { describe, expect, test } from "bun:test";
 import type { BrowserTabSummary, TerminalSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import { sessionPanelContext as context } from "@/test-utils/session-panel-fixtures";
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
@@ -16,7 +17,6 @@ import {
   emptySessionPanelLayout,
   findPanelTab,
   findTerminalEntry,
-  type HostTabSource,
   movePanelTab,
   type PanelTabEntry,
   pickPanelTabKind,
@@ -30,29 +30,6 @@ import {
   showViewPanelTab,
   shownPanelTabs,
 } from "./session-panel-layout";
-
-const hostTabSource = <Tab>(overrides: Partial<HostTabSource<Tab>> = {}): HostTabSource<Tab> => ({
-  tabs: [],
-  synced: true,
-  closingIds: new Set(),
-  openingIds: new Set(),
-  ...overrides,
-});
-
-const context = ({
-  terminal,
-  browser,
-  ...overrides
-}: Partial<Omit<SessionPanelContext, "hostTabs">> & {
-  terminal?: Partial<HostTabSource<TerminalTab>>;
-  browser?: Partial<HostTabSource<BrowserTabSummary>>;
-} = {}): SessionPanelContext => ({
-  ownerKind: "task",
-  selectionKey: "build",
-  unavailableKinds: new Set(["ci_checks"]),
-  hostTabs: { terminal: hostTabSource(terminal), browser: hostTabSource(browser) },
-  ...overrides,
-});
 
 const readyTab = (terminalId: string, tabId = `tab:${terminalId}`): TerminalTab => {
   const summary: TerminalSummary = {

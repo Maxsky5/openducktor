@@ -11,8 +11,8 @@ type UseAgentStudioRightPanelBridgeArgs = {
   panel: UseAgentsPageRightPanelModelArgs["panel"];
   pullRequestReviewUnavailableReason: string | null;
   documentsModel: UseAgentsPageRightPanelModelArgs["documentsModel"];
-  selectedFile: UseAgentsPageRightPanelModelArgs["selectedFile"];
-  onSelectFile: UseAgentsPageRightPanelModelArgs["onSelectFile"];
+  fileContext: UseAgentsPageRightPanelModelArgs["fileContext"];
+  files: UseAgentsPageRightPanelModelArgs["files"];
   setTaskTargetBranch: NonNullable<UseAgentsPageRightPanelModelArgs["setTaskTargetBranch"]>;
   detectingPullRequestTaskIds: UseAgentsPageRightPanelModelArgs["detectingPullRequestTaskIds"];
   onDetectPullRequest: UseAgentsPageRightPanelModelArgs["onDetectPullRequest"];
@@ -27,8 +27,8 @@ type AgentStudioRightPanelRuntimeModel = {
   panel: UseAgentsPageRightPanelModelArgs["panel"];
   pullRequestReviewUnavailableReason: UseAgentsPageRightPanelModelArgs["pullRequestReviewUnavailableReason"];
   documentsModel: UseAgentsPageRightPanelModelArgs["documentsModel"];
-  selectedFile: UseAgentsPageRightPanelModelArgs["selectedFile"];
-  onSelectFile: UseAgentsPageRightPanelModelArgs["onSelectFile"];
+  fileContext: UseAgentsPageRightPanelModelArgs["fileContext"];
+  files: UseAgentsPageRightPanelModelArgs["files"];
   setTaskTargetBranch: NonNullable<UseAgentsPageRightPanelModelArgs["setTaskTargetBranch"]>;
   detectingPullRequestTaskIds: UseAgentsPageRightPanelModelArgs["detectingPullRequestTaskIds"];
   onDetectPullRequest: UseAgentsPageRightPanelModelArgs["onDetectPullRequest"];
@@ -45,7 +45,8 @@ export type AgentStudioBuildWorktreeRefreshModel = {
 };
 
 export type AgentStudioSelectedFileRefreshModel = {
-  selectedFile: NonNullable<UseAgentsPageRightPanelModelArgs["selectedFile"]>;
+  /** The folders of the open file tabs. */
+  rootPaths: readonly string[];
   selectedView: AgentStudioBuildWorktreeRefreshModel["selectedView"];
 };
 
@@ -66,8 +67,8 @@ export function useAgentStudioRightPanelBridge({
   panel,
   pullRequestReviewUnavailableReason,
   documentsModel,
-  selectedFile,
-  onSelectFile,
+  fileContext,
+  files,
   setTaskTargetBranch,
   detectingPullRequestTaskIds,
   onDetectPullRequest,
@@ -97,8 +98,8 @@ export function useAgentStudioRightPanelBridge({
         panel,
         pullRequestReviewUnavailableReason,
         documentsModel,
-        selectedFile,
-        onSelectFile,
+        fileContext,
+        files,
         setTaskTargetBranch,
         detectingPullRequestTaskIds,
         onDetectPullRequest,
@@ -116,27 +117,28 @@ export function useAgentStudioRightPanelBridge({
     hasTask,
     isPanelOpen,
     onDetectPullRequest,
-    onSelectFile,
+    fileContext,
+    files,
     panel,
     pullRequestReviewUnavailableReason,
-    selectedFile,
     selection.view,
     setTaskTargetBranch,
   ]);
 
+  const rootPaths = files.openRootPaths;
   const selectedFileRefresh = useMemo<AgentStudioSelectedFileRefreshModel | null>(() => {
-    if (isPanelOpen || !selectedFile) {
+    if (isPanelOpen || rootPaths.length === 0) {
       return null;
     }
 
     return {
-      selectedFile,
+      rootPaths,
       selectedView: {
         role: selection.view.role,
         loadedSession: selection.view.selectedSession.loadedSession,
       },
     };
-  }, [isPanelOpen, selectedFile, selection.view]);
+  }, [isPanelOpen, rootPaths, selection.view]);
 
   return {
     rightPanelBridge,

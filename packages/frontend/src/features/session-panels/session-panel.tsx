@@ -10,6 +10,7 @@ import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dn
 import { CSS } from "@dnd-kit/utilities";
 import { Loader2, type LucideIcon, Plus, X } from "lucide-react";
 import {
+  Fragment,
   memo,
   use,
   type ReactElement,
@@ -26,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
@@ -34,7 +36,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { horizontalTabSortTransition } from "@/components/ui/use-horizontal-sortable-tabs";
 import { TerminalRestartButton, TerminalStatusMessages } from "@/features/terminals";
-import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
+  useOnSessionViewHide,
+  useSessionViewShown,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { terminalTabLifecycle } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { cn } from "@/lib/utils";
 import {
@@ -48,7 +53,15 @@ import {
 } from "./panel-tab-kinds";
 import type { ResolvedPanelTab } from "./session-panel-layout";
 import { SessionPanelViewTabsContext } from "./session-panel-view-tabs";
-import { SessionPanelLauncher } from "./session-panel-launcher";
+import { type LauncherFileSearch, SessionPanelLauncher } from "./session-panel-launcher";
+import { useContentFocusRequest } from "./panel-content-focus";
+import {
+  useFileTabDiscardCount,
+  useFileTabHasUnsavedEdits,
+} from "@/features/file-tabs/file-tab-registry";
+import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
+import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
+import type { FileTabEntry } from "./session-panel-layout";
 import { PanelTabBadgeView, PanelTabIcon } from "./session-panel-tab-icon";
 import { type PanelTabPresentation, panelTabPresentation } from "./session-panel-tab-presentation";
 import type { PanelDragData } from "./session-panel-drop";
@@ -131,7 +144,7 @@ export const SessionPanel = memo(function SessionPanel({
         pendingShortcutClose.current = null;
         const focus = Array.from(
           root.current?.querySelectorAll<HTMLElement>(
-            '[role="tab"][aria-selected="true"], [aria-label="Open a tab"] button:not([disabled])',
+            '[role="tab"][aria-selected="true"], [aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled])',
           ) ?? [],
         ).find((element) => element.getClientRects().length > 0);
         if (focus) focus.focus();
@@ -237,7 +250,8 @@ function SessionPanelBody({
         {isShown &&
           model.tabs.map((tab) => (
             <PanelTabContent
-              key={tab.id}
+              // The preview tab keeps its view while it shows another file and when it is kept.
+              key={tab.kind === "file" ? (tab.viewKey ?? tab.id) : tab.id}
               tab={tab}
               isSelected={tab.id === model.selectedTabId}
               model={model}
@@ -245,7 +259,7 @@ function SessionPanelBody({
             />
           ))}
         {isShown && isEmpty && !isLoadingEmptyBottom ? (
-          <SessionPanelLauncher entries={model.launcher} onPick={model.onPick} />
+          <PanelLauncher model={model} isSelected entryId={null} />
         ) : null}
         {isShown && isLoadingEmptyBottom ? (
           <p
@@ -278,7 +292,14 @@ function PanelTabContent({
   if (tab.kind === "new_tab") {
     return (
       <TabsContent value={tab.id} {...ids} className={className}>
-        <SessionPanelLauncher entries={model.launcher} onPick={model.onPick} />
+        <PanelLauncher model={model} isSelected={isSelected} entryId={tab.id} />
+      </TabsContent>
+    );
+  }
+  if (tab.kind === "file") {
+    return (
+      <TabsContent value={tab.id} {...ids} forceMount hidden={!isSelected} className={className}>
+        <FileTabContent tab={tab} isSelected={isSelected} model={model} />
       </TabsContent>
     );
   }
@@ -290,7 +311,9 @@ function PanelTabContent({
           isShown: isSelected && model.presence !== "closed",
           addressFocusRequest: addressFocusRequestOf(model, tab),
         }) ?? null)
-      : (toolTabs?.[tab.kind]?.content ?? null);
+      : isToolTabKind(tab.kind) || isViewTabKind(tab.kind)
+        ? (toolTabs?.[tab.kind]?.content ?? null)
+        : null;
   if (PANEL_TAB_KIND_RULES[tab.kind].keepMounted) {
     return (
       <TabsContent value={tab.id} {...ids} forceMount hidden={!isSelected} className={className}>
@@ -302,6 +325,65 @@ function PanelTabContent({
     <TabsContent value={tab.id} {...ids} className={className}>
       {content}
     </TabsContent>
+  );
+}
+
+/**
+ * The launcher of the panel. Its file search reads files only while the launcher shows. The search
+ * field of a New tab takes keyboard focus when the tab opens.
+ */
+function PanelLauncher({
+  model,
+  isSelected,
+  entryId,
+}: {
+  model: SessionPanelModel;
+  isSelected: boolean;
+  /** The New tab entry, or null for the launcher of an empty panel. */
+  entryId: string | null;
+}): ReactElement {
+  const focusRequest = useContentFocusRequest(model.contentFocus, entryId);
+  const search: LauncherFileSearch = {
+    isActive: isSelected && model.presence !== "closed",
+    focusRequest,
+    onFocusDone: model.contentFocus.done,
+    onPickFile: model.onPickFile,
+  };
+  return <SessionPanelLauncher entries={model.launcher} onPick={model.onPick} search={search} />;
+}
+
+/**
+ * The view that the page gives for a file tab. A view of another owner, or a view from before a
+ * Discard, never comes back, so the key holds the owner and the discard count.
+ */
+function FileTabContent({
+  tab,
+  isSelected,
+  model,
+}: {
+  tab: FileTabEntry;
+  isSelected: boolean;
+  model: SessionPanelModel;
+}): ReactElement | null {
+  const fileTabs = useSessionFileTabs();
+  const { ownerKey } = model;
+  const discardCount = useFileTabDiscardCount(ownerKey);
+  const focusRequest = useContentFocusRequest(model.contentFocus, tab.id);
+  // Kept session views of one task share its file tabs. Only the shown view mounts the editors, so
+  // one editor at a time shows the shared state of a file.
+  const isViewShown = useSessionViewShown();
+  if (!fileTabs || ownerKey === null || !isViewShown) return null;
+  return (
+    <Fragment key={`${ownerKey}:${discardCount}`}>
+      {fileTabs.renderView({
+        tab,
+        ownerKey,
+        isShown: isSelected && model.presence !== "closed",
+        focusRequest,
+        onFocusDone: model.contentFocus.done,
+        onKeep: model.onKeepFile,
+      })}
+    </Fragment>
   );
 }
 
@@ -533,6 +615,7 @@ function SessionPanelTab({
     transition: horizontalTabSortTransition,
   });
   const presentation = tabViewPresentation(tab, view);
+  const hasUnsavedEdits = useTabHasUnsavedEdits(model.ownerKey, tab);
   const shortcutOwner = useRef<HTMLDivElement>(null);
   const menuRef = useShortcutPortalOwner(shortcutOwner, () => setMenuOpen(false));
   const setTabRef = useCallback(
@@ -542,9 +625,6 @@ function SessionPanelTab({
     },
     [setNodeRef, isSelected],
   );
-  const otherPanel = OTHER_PANEL[panel];
-  const moves = useSessionPanelMoves();
-  const canMoveToOtherPanel = moves.canMove(tab.id, otherPanel);
   // The strip stays mounted with the hidden view, so an open menu would show again and take
   // keyboard focus when the user returns to the session.
   const [isMenuOpen, setMenuOpen] = useState(false);
@@ -572,6 +652,7 @@ function SessionPanelTab({
             transition: transition ?? DROP_GAP_TRANSITION,
           }}
           {...listeners}
+          onDoubleClick={() => keepPreviewFile(tab, model)}
         >
           <SessionPanelTabTrigger
             entryId={tab.id}
@@ -580,6 +661,7 @@ function SessionPanelTab({
             view={view}
             isSelected={isSelected}
             tooltipSide={TAB_TOOLTIP_SIDES[panel]}
+            hasUnsavedEdits={hasUnsavedEdits}
           />
           <SessionPanelTabCloseButton
             label={presentation.label}
@@ -590,29 +672,68 @@ function SessionPanelTab({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent ref={menuRef}>
-        {canMoveToOtherPanel ? (
-          <>
-            <ShortcutMenuItem
-              shortcutId={isSelected ? "move-panel-tab" : undefined}
-              onSelect={() => moves.onMove(tab.id, otherPanel)}
-            >
-              Move to {PANEL_NAMES[otherPanel]}
-            </ShortcutMenuItem>
-            <ContextMenuSeparator />
-          </>
-        ) : null}
-        <ShortcutMenuItem
-          shortcutId={isSelected ? "close-panel-tab" : undefined}
-          onSelect={() => model.onClose(tab.id)}
-        >
-          Close tab
-        </ShortcutMenuItem>
+        <SessionPanelTabMenuItems tab={tab} panel={panel} isSelected={isSelected} model={model} />
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
+/** A double-click on the label of a preview tab keeps it. */
+const keepPreviewFile = (tab: ResolvedPanelTab, model: SessionPanelModel): void => {
+  if (tab.kind === "file" && tab.isPreview) model.onKeepFile(tab.id);
+};
+
+function SessionPanelTabMenuItems({
+  tab,
+  panel,
+  isSelected,
+  model,
+}: {
+  tab: ResolvedPanelTab;
+  panel: PanelId;
+  isSelected: boolean;
+  model: SessionPanelModel;
+}): ReactElement {
+  const otherPanel = OTHER_PANEL[panel];
+  const moves = useSessionPanelMoves();
+  const canMoveToOtherPanel = moves.canMove(tab.id, otherPanel);
+  return (
+    <>
+      {tab.kind === "file" && tab.isPreview ? (
+        <>
+          <ContextMenuItem onSelect={() => model.onKeepFile(tab.id)}>Keep open</ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
+      {canMoveToOtherPanel ? (
+        <>
+          <ShortcutMenuItem
+            shortcutId={isSelected ? "move-panel-tab" : undefined}
+            onSelect={() => moves.onMove(tab.id, otherPanel)}
+          >
+            Move to {PANEL_NAMES[otherPanel]}
+          </ShortcutMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
+      <ShortcutMenuItem
+        shortcutId={isSelected ? "close-panel-tab" : undefined}
+        onSelect={() => model.onClose(tab.id)}
+      >
+        Close tab
+      </ShortcutMenuItem>
+    </>
+  );
+}
+
 const PROMPTS_DESCRIPTION = "waits for your answer";
+
+/** Tells whether the file of a file tab has unsaved edits. Other tabs have none. */
+const useTabHasUnsavedEdits = (ownerKey: string | null, tab: ResolvedPanelTab): boolean =>
+  useFileTabHasUnsavedEdits(
+    ownerKey,
+    tab.kind === "file" ? taskExecutionSelectedFileKey(tab.file) : null,
+  );
 
 function SessionPanelTabTrigger({
   entryId,
@@ -621,6 +742,7 @@ function SessionPanelTabTrigger({
   view,
   isSelected,
   tooltipSide,
+  hasUnsavedEdits,
 }: {
   entryId: string;
   /** The ID base of the panel. A terminal content renders under another `Tabs` root. */
@@ -630,6 +752,8 @@ function SessionPanelTabTrigger({
   isSelected: boolean;
   /** The tooltip never opens below the tab row, over the page of the panel. */
   tooltipSide: "left" | "top";
+  /** The file of the tab has unsaved edits. */
+  hasUnsavedEdits: boolean;
 }): ReactElement {
   const labelRef = useRef<HTMLSpanElement | null>(null);
   // The tooltip shows the full label when the tab cuts it off, and it always shows a tooltip text
@@ -644,7 +768,8 @@ function SessionPanelTabTrigger({
   };
   // A selected tab shows its prompts in its content, so only another tab needs the mark.
   const showsPromptMark = presentation.hasPrompts && !isSelected;
-  const ariaLabel = view?.ariaLabel ?? presentation.ariaLabel;
+  const baseAriaLabel = view?.ariaLabel ?? presentation.ariaLabel;
+  const ariaLabel = hasUnsavedEdits ? `${baseAriaLabel}, unsaved changes` : baseAriaLabel;
   return (
     <Tooltip open={isTooltipOpen} onOpenChange={onTooltipOpenChange}>
       <TooltipTrigger asChild>
@@ -657,14 +782,30 @@ function SessionPanelTabTrigger({
           <PanelTabIcon presentation={presentation} showsPromptMark={showsPromptMark}>
             {view?.indicator}
           </PanelTabIcon>
-          <span ref={labelRef} className="min-w-0 truncate">
+          <span
+            ref={labelRef}
+            className={cn("min-w-0 truncate", presentation.isPreview && "italic")}
+          >
             {presentation.label}
+            {presentation.detail ? (
+              <span className="ml-1.5 font-normal text-muted-foreground">
+                {presentation.detail}
+              </span>
+            ) : null}
           </span>
+          {hasUnsavedEdits ? (
+            <span
+              aria-hidden="true"
+              data-panel-tab-mark="unsaved"
+              className="size-1.5 shrink-0 rounded-full bg-foreground"
+            />
+          ) : null}
           {presentation.badge ? <PanelTabBadgeView badge={presentation.badge} /> : null}
         </TabsTrigger>
       </TooltipTrigger>
       <TooltipContent side={tooltipSide} className="max-w-80 break-words">
         {presentation.label}
+        {presentation.isPreview ? <span className="opacity-80"> (preview)</span> : null}
         {presentation.tooltip ? (
           <span className="block whitespace-pre-line opacity-80">{presentation.tooltip}</span>
         ) : null}

@@ -115,7 +115,6 @@ test("returning to a session checks fresh comparison data while its previous rea
     retryTarget: async () => {},
     readBranch: async () => currentBranch,
     isFilesActive: false,
-    selectedFile: null,
     onSelectFile: () => {},
   };
   const connection = createTestClientConnection({ client: toolsHost });
@@ -230,7 +229,6 @@ test("keeps a rebase lock and captured target while the panel closes and reopens
             retryTarget={async () => {}}
             readBranch={async () => "feature"}
             isFilesActive={false}
-            selectedFile={null}
             onSelectFile={() => {}}
           />
         </SettingsModalProvider>
@@ -335,7 +333,6 @@ test.each(["session", "directory", "branch"] as const)(
               retryTarget={async () => {}}
               readBranch={async () => branchKey}
               isFilesActive={activeTab === "files"}
-              selectedFile={null}
               onSelectFile={() => {}}
             />
           </SettingsModalProvider>

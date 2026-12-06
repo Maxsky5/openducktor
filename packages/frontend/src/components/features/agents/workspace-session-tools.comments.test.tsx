@@ -50,7 +50,6 @@ function ToolsOwner({
     }),
     applyTarget: async () => {},
     isFilesActive: isVisible,
-    selectedFile: null,
     onSelectFile: () => {},
   });
   return isVisible ? filesContent : null;

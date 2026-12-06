@@ -1,6 +1,6 @@
 import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
 import type { EditorFocus } from "@/types/editor-focus";
-import { type ReactElement, type RefObject, useMemo, useState } from "react";
+import { type ReactElement, type RefObject, useCallback, useMemo, useState } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
 import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { isChatLocalDestination } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
@@ -9,7 +9,11 @@ import {
   type TaskExecutionSelectedFile,
   taskExecutionSelectedFileKey,
 } from "./task-execution-file-explorer-model";
-import { TaskExecutionFileCodeView, type CodeViewFile } from "./task-execution-file-code-view";
+import {
+  TaskExecutionFileCodeView,
+  type CodeViewFile,
+  type TakeFocusOnOpen,
+} from "./task-execution-file-code-view";
 import type { useTaskExecutionFileEditor } from "./use-task-execution-file-editor";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 
@@ -22,7 +26,6 @@ export type FilePreviewSnapshot = {
 type FilePreviewBodyProps = {
   snapshot: FilePreviewSnapshot | null;
   message: string | null;
-  previewSessionKey: number;
   editor: Pick<
     ReturnType<typeof useTaskExecutionFileEditor>,
     "draftContents" | "isSaving" | "session" | "onContentsChange" | "onItemEditChange"
@@ -30,16 +33,17 @@ type FilePreviewBodyProps = {
   editable: boolean;
   hasPendingDiscard: boolean;
   editorRef: RefObject<EditorFocus | null>;
+  takeFocusOnOpen: TakeFocusOnOpen;
 };
 
 export function FilePreviewBody({
   snapshot,
   message,
-  previewSessionKey,
   editor,
   editable,
   hasPendingDiscard,
   editorRef,
+  takeFocusOnOpen,
 }: FilePreviewBodyProps): ReactElement {
   const fileId = snapshot ? taskExecutionSelectedFileKey(snapshot.selectedFile) : null;
   if (message !== null) {
@@ -47,32 +51,31 @@ export function FilePreviewBody({
   }
   if (snapshot?.result.kind === "image") {
     return (
-      <ImageFilePreview
-        key={`${previewSessionKey}:${fileId}:${snapshot.result.revision}`}
-        result={snapshot.result}
-      />
+      <ImageFilePreview key={`${fileId}:${snapshot.result.revision}`} result={snapshot.result} />
     );
   }
   if (snapshot?.result.kind === "text" && isMarkdownFile(snapshot.selectedFile.relativePath)) {
     return (
       <MarkdownFileEditor
-        key={`${previewSessionKey}:${fileId}:${snapshot.result.revision}`}
+        key={`${fileId}:${snapshot.result.revision}`}
         contents={editable ? editor.draftContents : snapshot.result.contents}
         file={snapshot.selectedFile}
         disabled={!editable || hasPendingDiscard || editor.isSaving}
         onChange={editor.onContentsChange}
         editorRef={editorRef}
+        takeFocusOnOpen={takeFocusOnOpen}
       />
     );
   }
   if (snapshot?.codeViewFile) {
     return (
       <TaskExecutionFileCodeView
-        key={`${previewSessionKey}:${fileId}`}
+        key={fileId}
         file={snapshot.codeViewFile}
         editable={editable}
         version={editable ? (editor.session?.version ?? 0) + 1 : 0}
         editorRef={editorRef}
+        takeFocusOnOpen={takeFocusOnOpen}
         onItemEditChange={editor.onItemEditChange}
       />
     );
@@ -111,13 +114,22 @@ function MarkdownFileEditor({
   disabled,
   onChange,
   editorRef,
+  takeFocusOnOpen,
 }: {
   contents: string;
   file: TaskExecutionSelectedFile;
   disabled: boolean;
   onChange(contents: string): void;
   editorRef: RefObject<EditorFocus | null>;
+  takeFocusOnOpen: TakeFocusOnOpen;
 }): ReactElement {
+  const setEditor = useCallback(
+    (handle: EditorFocus | null) => {
+      editorRef.current = handle;
+      if (handle && takeFocusOnOpen("markdown")) handle.focus({ preventScroll: true });
+    },
+    [editorRef, takeFocusOnOpen],
+  );
   const imageSource = useMemo<MarkdownImageSource>(
     () => ({
       handles: isChatLocalDestination,
@@ -144,7 +156,7 @@ function MarkdownFileEditor({
         previews={EMPTY_PREVIEWS}
         imageSource={imageSource}
         onChange={onChange}
-        editorRef={editorRef}
+        editorRef={setEditor}
       />
     </div>
   );

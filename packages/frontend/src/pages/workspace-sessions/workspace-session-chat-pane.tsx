@@ -29,7 +29,7 @@ type ChatPane = {
   onActionsReady?:
     | ((ownerKey: string, actions: WorkspaceConflictChatActions | null) => void)
     | undefined;
-  onSelectFile: (file: TaskExecutionSelectedFile) => false | void;
+  onSelectFile: (file: TaskExecutionSelectedFile) => void;
 };
 
 /** Keep admitted sends live while the hidden chat surface stops its effects. */

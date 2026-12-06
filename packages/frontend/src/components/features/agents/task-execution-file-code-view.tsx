@@ -17,6 +17,12 @@ import {
   type TaskExecutionEditorOptions,
 } from "./task-execution-file-preview-pierre";
 
+/**
+ * Tells whether an editor that opens takes keyboard focus. A view without focus requests gives it
+ * to the code editor and not to the Markdown editor.
+ */
+export type TakeFocusOnOpen = (editor: "code" | "markdown") => boolean;
+
 export type CodeViewFile = {
   id: string;
   file: FileContents;
@@ -28,6 +34,7 @@ type TaskExecutionFileCodeViewProps = {
   editable: boolean;
   version: number;
   editorRef: RefObject<EditorFocus | null>;
+  takeFocusOnOpen: TakeFocusOnOpen;
   onItemEditChange(item: CodeViewItem<undefined>, file: FileContents): void;
 };
 
@@ -36,6 +43,7 @@ export function TaskExecutionFileCodeView({
   editable,
   version,
   editorRef,
+  takeFocusOnOpen,
   onItemEditChange,
 }: TaskExecutionFileCodeViewProps): ReactElement {
   const { appearance } = useTheme();
@@ -76,14 +84,16 @@ export function TaskExecutionFileCodeView({
     const editorOptions: TaskExecutionEditorOptions = {
       onAttach(attachedEditor) {
         editorRef.current = attachedEditor;
-        attachedEditor.focus({ lineNumber: "first-visible", preventScroll: true });
+        if (takeFocusOnOpen("code")) {
+          attachedEditor.focus({ lineNumber: "first-visible", preventScroll: true });
+        }
       },
     };
     if (editorClipboard) {
       editorOptions.clipboard = editorClipboard;
     }
     return editorOptions;
-  }, [editorClipboard, editorRef]);
+  }, [editorClipboard, editorRef, takeFocusOnOpen]);
 
   const items = useMemo<CodeViewFileItem[]>(
     () => [{ id: file.id, type: "file", file: file.file, edit: editable, version }],

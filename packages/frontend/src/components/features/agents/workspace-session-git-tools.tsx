@@ -71,7 +71,7 @@ type WorkspaceSessionGitToolsProps = {
   workingDirectory: string | null;
   manualRefresh: ManualRefresh;
   /** Opens the file preview, as the Files tab does. */
-  onSelectFile: (file: TaskExecutionSelectedFile) => false | void;
+  onSelectFile: (file: TaskExecutionSelectedFile) => void;
 };
 
 // Keep file explorer updates from redrawing unchanged Git data.

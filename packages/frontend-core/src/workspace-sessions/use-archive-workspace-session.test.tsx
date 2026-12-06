@@ -247,7 +247,7 @@ test.each(["failure reply", "event after a lost reply"] as const)(
             worktreeConfirmation: { workingDirectory: alias, branchName: "chat-branch" },
           },
           { workspaceLabel: "Workspace", targetLabel: "Chat" },
-          draft,
+          [draft],
         );
         operationId = await dispatched.promise;
       });

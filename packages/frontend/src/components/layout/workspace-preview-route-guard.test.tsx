@@ -1,46 +1,66 @@
 import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
 import { createMemoryRouter, Outlet, RouterProvider, useNavigate } from "react-router";
-import { useTaskExecutionFilePreviewController } from "@/components/features/agents/file-preview/use-task-execution-file-preview-controller";
+import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
+import {
+  useFileTabsLeaveController,
+  useFileTabsLeaveGuard,
+} from "@/features/file-tabs/use-file-tabs-leave-controller";
+import { endFileTabSave, editFileTab, startFileTabSave } from "@/test-utils/file-tab-edits";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   useWorkspacePreviewTransitionGuard,
   WorkspacePreviewRouteGuard,
   WorkspacePreviewTransitionGuardProvider,
 } from "./workspace-preview-transition-guard";
 
+const OWNER_KEY = "chat";
+const DRAFT_FILE = { rootPath: "/repo", relativePath: "draft.txt" };
+
+/** A page whose file tab registers the leave guard, as the Sessions page does. */
 function PreviewPage() {
-  const { register, run } = useWorkspacePreviewTransitionGuard();
+  const { run } = useWorkspacePreviewTransitionGuard();
   const navigate = useNavigate();
-  const preview = useTaskExecutionFilePreviewController({
-    rootPath: "/repo",
-    relativePath: "draft.txt",
-  });
-  useEffect(
-    () => register((apply, cancel) => preview.requestContextTransition(apply, cancel)),
-    [preview, register],
-  );
+  const registry = useFileTabRegistry();
+  const leave = useFileTabsLeaveController({ ownerKey: OWNER_KEY, repoPath: "/repo" });
+  useFileTabsLeaveGuard(leave);
   return (
     <div>
       <p>Chat preview</p>
-      <button type="button" onClick={() => preview.model.onLeavePolicyChange("confirm")}>
+      <button type="button" onClick={() => editFileTab(registry, OWNER_KEY, DRAFT_FILE)}>
         Make dirty
       </button>
-      <button type="button" onClick={() => preview.model.onLeavePolicyChange("defer")}>
+      <button
+        type="button"
+        onClick={() => {
+          editFileTab(registry, OWNER_KEY, DRAFT_FILE);
+          startFileTabSave(registry, OWNER_KEY, DRAFT_FILE);
+        }}
+      >
         Start save
       </button>
-      <button type="button" onClick={() => preview.model.onLeavePolicyChange("allow")}>
+      <button
+        type="button"
+        onClick={() => endFileTabSave(registry, OWNER_KEY, DRAFT_FILE, "saved")}
+      >
         Finish save
+      </button>
+      <button
+        type="button"
+        onClick={() => endFileTabSave(registry, OWNER_KEY, DRAFT_FILE, "failed")}
+      >
+        Fail save
       </button>
       <button type="button" onClick={() => run(() => navigate("/kanban"))}>
         Open Kanban
       </button>
-      {preview.model.hasPendingDiscard ? (
+      {leave.dialog.open ? (
         <div role="dialog" aria-label="Unsaved edits">
-          <button type="button" onClick={preview.model.onKeepEditing}>
+          <button type="button" onClick={() => leave.dialog.onKeepEditing()}>
             Keep editing
           </button>
-          <button type="button" onClick={preview.model.onDiscard}>
+          <button type="button" onClick={leave.dialog.onDiscard}>
             Discard edits
           </button>
         </div>
@@ -77,7 +97,11 @@ function renderHistoryExit(
       initialIndex: initialEntries.length - 1,
     },
   );
-  const view = render(<RouterProvider router={router} useTransitions={false} />);
+  const view = render(
+    <QueryProvider connection={createTestClientConnection()}>
+      <RouterProvider router={router} useTransitions={false} />
+    </QueryProvider>,
+  );
   const goBack = () => act(() => router.navigate(-1));
   return { ...view, router, goBack };
 }
@@ -169,7 +193,7 @@ test("a failed save returns the blocked history exit to the discard choice", asy
     );
     expect(view.router.state.location.search).toBe("?workspace=w&kind=workspace&session=chat-1");
 
-    fireEvent.click(screen.getByRole("button", { name: "Make dirty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fail save" }));
     await screen.findByRole("dialog", { name: "Unsaved edits" });
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(view.router.state.location.search).toBe("?workspace=w&kind=workspace&session=chat-1");

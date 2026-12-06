@@ -11,10 +11,6 @@ import { resolvePullRequestReviewAvailability } from "@openducktor/frontend-core
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import type { AgentStudioTaskQuickAction } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { useMergedTaskTarget } from "@openducktor/frontend-core/tasks/board/use-merged-task-targets";
-import type {
-  TaskExecutionSelectedFile,
-  TaskExecutionSelectedFilePreviewModel,
-} from "@/components/features/agents";
 import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import type { RunSessionStartWorkflow } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
 import { useWorkspaceStateContext } from "@/state/app-state-contexts";
@@ -32,7 +28,6 @@ import { useAgentStudioArtifacts } from "./use-agent-studio-artifacts";
 import { useAgentStudioPageModels } from "./use-agent-studio-page-models";
 import type { AgentStudioSelectionControllerResult } from "./use-agent-studio-selection-controller";
 import { useAgentStudioSessionActions } from "./use-agent-studio-session-actions";
-import type { UseTaskExecutionFilePreviewControllerResult } from "@/components/features/agents/file-preview/use-task-execution-file-preview-controller";
 
 export type AgentStudioOrchestrationSelectionContext = AgentStudioSelectionControllerResult;
 
@@ -67,7 +62,6 @@ type UseAgentStudioOrchestrationControllerArgs = {
   gitProviderReadError: string | null;
   workspaceRepoPath: string | null;
   selection: AgentStudioOrchestrationSelectionContext;
-  taskExecutionFilePreview: UseTaskExecutionFilePreviewControllerResult;
   composer: AgentStudioOrchestrationComposerContext;
   actions: AgentStudioOrchestrationActionsContext;
 };
@@ -86,8 +80,6 @@ type UseAgentStudioOrchestrationControllerResult = {
   >["taskExecutionDocumentPanelModel"];
   agentChatModel: ReturnType<typeof useAgentStudioPageModels>["agentChatModel"];
   pullRequestReview: ReturnType<typeof resolvePullRequestReviewAvailability>;
-  taskExecutionSelectedFilePreviewModel: TaskExecutionSelectedFilePreviewModel;
-  onSelectTaskExecutionFile: (file: TaskExecutionSelectedFile) => void;
   startSessionRequest: ReturnType<typeof useAgentStudioSessionActions>["startSessionRequest"];
 };
 
@@ -180,7 +172,6 @@ export function useAgentStudioOrchestrationController({
   gitProviderReadError,
   workspaceRepoPath,
   selection,
-  taskExecutionFilePreview,
   composer,
   actions,
 }: UseAgentStudioOrchestrationControllerArgs): UseAgentStudioOrchestrationControllerResult {
@@ -466,8 +457,6 @@ export function useAgentStudioOrchestrationController({
     gitProviderReadError,
     linkedPullRequest: view.selectedTask?.pullRequest,
   });
-  const { model: taskExecutionSelectedFilePreviewModel, onSelectFile: onSelectTaskExecutionFile } =
-    taskExecutionFilePreview;
 
   return {
     repoSettings,
@@ -480,8 +469,6 @@ export function useAgentStudioOrchestrationController({
     taskExecutionDocumentPanelModel,
     agentChatModel,
     pullRequestReview,
-    taskExecutionSelectedFilePreviewModel,
-    onSelectTaskExecutionFile,
     startSessionRequest,
   };
 }

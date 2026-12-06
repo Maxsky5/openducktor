@@ -165,8 +165,7 @@ const basePanelModel = {
     targetBranch: null,
     unavailableReason: "No repository is selected.",
     isActive: false,
-    selectedFile: null,
-    onSelectFile: () => {},
+    onOpenFile: () => {},
   },
   ciChecksModel: {
     isActive: false,

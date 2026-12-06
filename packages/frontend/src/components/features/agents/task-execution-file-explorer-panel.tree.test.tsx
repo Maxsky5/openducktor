@@ -68,8 +68,7 @@ const renderPanel = () => {
           targetBranch: null,
           unavailableReason: null,
           isActive: false,
-          selectedFile: null,
-          onSelectFile: () => {},
+          onOpenFile: () => {},
         }}
       />
     );
@@ -337,8 +336,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
               targetBranch: null,
               unavailableReason: null,
               isActive: false,
-              selectedFile: null,
-              onSelectFile: () => {},
+              onOpenFile: () => {},
             }}
           />
         </SessionViewShownContext>

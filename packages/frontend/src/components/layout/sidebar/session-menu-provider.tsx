@@ -232,7 +232,7 @@ function SavedSessionMenuDialogs({
     removeWorktree: boolean,
     worktreeConfirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
   ) => {
-    const apply = (draft?: ArchiveFileDraft) => {
+    const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
       archive.submit(
         {
           workspaceId: workspace.workspaceId,
@@ -243,7 +243,7 @@ function SavedSessionMenuDialogs({
           worktreeConfirmation,
         },
         { workspaceLabel: workspace.workspaceName, targetLabel: workspaceSessionTitle(record) },
-        draft,
+        archiveDrafts,
       );
       onClose();
     };

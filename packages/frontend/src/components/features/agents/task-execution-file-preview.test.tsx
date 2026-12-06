@@ -30,7 +30,13 @@ import {
   type TaskExecutionSelectedFile,
   taskExecutionSelectedFileKey,
 } from "./task-execution-file-explorer-model";
-import type { TaskExecutionSelectedFilePreviewModel } from "./task-execution-file-preview";
+import type { FilePreviewLeave } from "./task-execution-file-preview";
+import {
+  createFileEditorStore,
+  type FileEditorStore,
+  leavePolicyOf,
+  type TaskExecutionFilePreviewLeavePolicy,
+} from "./file-preview/file-editor-state";
 
 // Load the real editor before timed test bodies start.
 await Promise.all([
@@ -184,42 +190,59 @@ function PreviewTestProviders({ children }: PropsWithChildren): ReactElement {
   );
 }
 
+type PreviewInput = {
+  selectedFile: TaskExecutionSelectedFile | null;
+  onClose: () => void;
+  preservePreviousSnapshot?: boolean;
+} & Partial<FilePreviewLeave>;
+
+/** The editor state of the previews of a test. Each test starts with a new one. */
+let previewStore = createFileEditorStore();
+
+/** The leave policies of a store, from now on, each change once. */
+const recordLeavePolicies = (store: FileEditorStore): TaskExecutionFilePreviewLeavePolicy[] => {
+  const policies = [leavePolicyOf(store.get())];
+  store.subscribe(() => {
+    const next = leavePolicyOf(store.get());
+    if (next !== policies.at(-1)) policies.push(next);
+  });
+  return policies;
+};
+
 const renderPreview = (
-  model: Pick<TaskExecutionSelectedFilePreviewModel, "selectedFile" | "onClose"> &
-    Partial<Omit<TaskExecutionSelectedFilePreviewModel, "selectedFile" | "onClose">>,
+  model: PreviewInput,
   theme: "light" | "dark" = "light",
   onFileSaved: () => void = () => {},
   branch: string | null = null,
   requireBranch = false,
   workspaceSession?: { workspaceId: string; sessionId: string },
+  store?: FileEditorStore,
 ) => {
-  const fullModel: TaskExecutionSelectedFilePreviewModel = {
-    selectedFile: model.selectedFile,
-    onClose: model.onClose,
-    previewSessionKey: model.previewSessionKey ?? 0,
-    preservePreviousSnapshot: model.preservePreviousSnapshot ?? false,
-    hasPendingDiscard: model.hasPendingDiscard ?? false,
-    isApplyingTransition: model.isApplyingTransition ?? false,
-    onLeavePolicyChange: model.onLeavePolicyChange ?? (() => {}),
-    onKeepEditing: model.onKeepEditing ?? (() => {}),
-    onDiscard: model.onDiscard ?? (() => {}),
-  };
   previewTheme = theme;
 
   return (
     <PreviewTestProviders>
       <TaskExecutionSelectedFilePreview
-        model={fullModel}
+        selectedFile={model.selectedFile}
+        onClose={model.onClose}
+        preservePreviousSnapshot={model.preservePreviousSnapshot ?? false}
+        leave={{
+          hasPendingDiscard: model.hasPendingDiscard ?? false,
+          onKeepEditing: model.onKeepEditing ?? (() => {}),
+          onDiscard: model.onDiscard ?? (() => {}),
+        }}
         onFileSaved={onFileSaved}
         branch={branch}
         requireBranch={requireBranch}
         workspaceSession={workspaceSession}
+        store={store ?? previewStore}
       />
     </PreviewTestProviders>
   );
 };
 
 const installPreviewFakes = async (): Promise<void> => {
+  previewStore = createFileEditorStore();
   codeViewMountCount = 0;
   codeViewUnmountCount = 0;
   latestCodeViewProps = null;
@@ -355,8 +378,9 @@ function ChatPreviewHarness(): ReactElement {
         </div>
       </ChatFileLinkProvider>
       <TaskExecutionSelectedFilePreview
-        key={preview.model.previewSessionKey}
-        model={preview.model}
+        key={preview.sessionKey}
+        {...preview.model}
+        store={preview.store}
         onFileSaved={() => {}}
       />
     </>
@@ -385,7 +409,11 @@ function WindowsTranscriptPreview({
       <ChatFileLinkProvider owner={owner}>
         <AgentChatMarkdownRenderer markdown={`[outside file](${href})`} />
       </ChatFileLinkProvider>
-      <TaskExecutionSelectedFilePreview model={preview.model} onFileSaved={() => {}} />
+      <TaskExecutionSelectedFilePreview
+        {...preview.model}
+        store={preview.store}
+        onFileSaved={() => {}}
+      />
     </>
   );
 }
@@ -742,16 +770,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
         relativePath: "report.md",
         access: "local",
       };
-      const onLeavePolicyChange = mock(() => {});
       readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "# Report\n"));
       const view = render(
-        renderPreview(
-          { selectedFile, onClose: () => {}, onLeavePolicyChange },
-          "light",
-          () => {},
-          null,
-          true,
-        ),
+        renderPreview({ selectedFile, onClose: () => {} }, "light", () => {}, null, true),
       );
       await screen.findByRole("heading", { name: "Report" });
       expect(screen.queryByLabelText("Code editor")).toBeNull();
@@ -772,7 +793,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(source).toHaveProperty("value", "Report");
       fireEvent.change(source, { target: { value: "# Changed\n" } });
       await waitForDirtyFile();
-      expect(onLeavePolicyChange).toHaveBeenCalledWith("confirm");
+      expect(leavePolicyOf(previewStore.get())).toBe("confirm");
       await dispatchPreviewSaveShortcut();
       await waitForCleanFile();
       expect(writeTextFileMock).toHaveBeenCalledWith({
@@ -933,13 +954,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
     "does not reuse a previous snapshot when a fresh open keeps the same render key",
     async () => {
       const onClose = mock(() => {});
-      const view = render(
-        renderPreview({ selectedFile: firstFile, onClose, previewSessionKey: 0 }),
-      );
+      const view = render(renderPreview({ selectedFile: firstFile, onClose }));
 
       await screen.findByText("const first = true;");
 
-      view.rerender(renderPreview({ selectedFile: secondFile, onClose, previewSessionKey: 0 }));
+      view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
 
       await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
       expect(screen.queryAllByText("src/first.ts").length).toBe(0);
@@ -949,20 +968,6 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(screen.queryAllByText("Loading...").length).toBe(0);
     },
   );
-
-  previewTest("remounts CodeView when the preview session changes", async () => {
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose, previewSessionKey: 0 }));
-
-    await screen.findByText("const first = true;");
-    expect(codeViewMountCount).toBe(1);
-
-    view.rerender(renderPreview({ selectedFile: firstFile, onClose, previewSessionKey: 1 }));
-
-    await screen.findByText("const first = true;");
-    expect(codeViewMountCount).toBe(2);
-    expect(codeViewUnmountCount).toBe(1);
-  });
 
   previewTest(
     "remounts CodeView when the loaded file changes so scroll starts at the top",
@@ -1281,16 +1286,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
     "opens in edit mode and saves without replacing Pierre's editor document",
     async () => {
       const onClose = mock(() => {});
-      const onLeavePolicyChange = mock(() => {});
+      const policies = recordLeavePolicies(previewStore);
       const onFileSaved = mock(() => {});
 
-      render(
-        renderPreview(
-          { selectedFile: firstFile, onClose, onLeavePolicyChange },
-          "light",
-          onFileSaved,
-        ),
-      );
+      render(renderPreview({ selectedFile: firstFile, onClose }, "light", onFileSaved));
 
       await screen.findByText("const first = true;");
       await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
@@ -1343,9 +1342,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(latestCodeViewProps?.editorOptions).toBe(editorOptions);
       expect(focus).toHaveBeenCalledTimes(1);
       expect(codeViewMountCount).toBe(1);
-      expect(onLeavePolicyChange).toHaveBeenCalledWith("confirm");
-      expect(onLeavePolicyChange).toHaveBeenCalledWith("defer");
-      expect(onLeavePolicyChange).toHaveBeenLastCalledWith("allow");
+      expect(policies).toEqual(["allow", "confirm", "defer", "allow"]);
       expect(onFileSaved).toHaveBeenCalledTimes(1);
     },
   );
@@ -1474,8 +1471,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
     writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
     const onClose = mock(() => {});
-    const onLeavePolicyChange = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose, onLeavePolicyChange }));
+    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
     await screen.findByText("const first = true;");
     const item = firstCodeViewItem();
     act(() => {
@@ -1486,9 +1482,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
     );
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
 
-    view.rerender(renderPreview({ selectedFile: secondFile, onClose, onLeavePolicyChange }));
+    view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
     await screen.findByText("const second = true;");
-    const leavePolicyCallCount = onLeavePolicyChange.mock.calls.length;
+    const policies = recordLeavePolicies(previewStore);
     await act(async () => {
       pendingWrite.resolve(textFileWriteResult(firstFile, "first draft", "saved-first"));
       await pendingWrite.promise;
@@ -1499,7 +1495,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         true,
       ),
     );
-    expect(onLeavePolicyChange).toHaveBeenCalledTimes(leavePolicyCallCount);
+    expect(policies).toEqual(["allow"]);
     expect(screen.getByText("const second = true;")).toBeTruthy();
   });
 
@@ -1554,7 +1550,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
           >
             <AgentChatMarkdownRenderer markdown="[first file](/repo/src/first.ts)" />
             <TaskExecutionSelectedFilePreview
-              model={preview.model}
+              {...preview.model}
+              store={preview.store}
               onFileSaved={() => {}}
               branch={branch}
               requireBranch
@@ -1649,6 +1646,27 @@ describe("TaskExecutionSelectedFilePreview", () => {
       contents: "draft",
       expectedBranch: "branch:feature",
     });
+  });
+
+  previewTest("a view that opens a draft of a shared store shows the draft text", async () => {
+    const store = createFileEditorStore();
+    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const renderView = () =>
+      renderPreview(model, "light", undefined, null, false, undefined, store);
+    const first = render(renderView());
+    await screen.findByText("const first = true;");
+    const item = firstCodeViewItem();
+    act(() => {
+      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
+    });
+    await waitForDirtyFile();
+    first.unmount();
+    latestCodeViewProps = null;
+
+    await runAsyncUiAction(() => render(renderView()));
+
+    expect(firstCodeViewItem().file.contents).toBe("draft");
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
   });
 
   previewTest("lets a clean preview start a draft after a branch change", async () => {
@@ -2194,32 +2212,6 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(writeTextFileMock).not.toHaveBeenCalled();
-  });
-
-  previewTest("holds the discard choice while branch checkout runs", async () => {
-    const onKeepEditing = mock(() => {});
-    const onDiscard = mock(() => {});
-    await act(async () =>
-      render(
-        renderPreview({
-          selectedFile: firstFile,
-          onClose: () => {},
-          hasPendingDiscard: true,
-          isApplyingTransition: true,
-          onKeepEditing,
-          onDiscard,
-        }),
-      ),
-    );
-
-    await screen.findByRole("dialog");
-    expect(screen.getByRole("button", { name: "Keep editing" }).hasAttribute("disabled")).toBe(
-      true,
-    );
-    expect(screen.getByRole("button", { name: "Working…" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(onKeepEditing).not.toHaveBeenCalled();
-    expect(onDiscard).not.toHaveBeenCalled();
   });
 });
 

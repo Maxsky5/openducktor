@@ -8,12 +8,14 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { toast } from "sonner";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { type MountedTerminal, type TerminalCloseDialogModel } from "@/features/terminals";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import {
+  FILE_TAB_KIND,
   type HostTabKind,
   isHostTabKind,
   isToolTabKind,
@@ -25,6 +27,7 @@ import {
 } from "./panel-tab-kinds";
 import {
   addNewPanelTab,
+  newTabEntryId,
   appendPanelTab,
   canMovePanelTab,
   canPlacePanelTab,
@@ -56,6 +59,12 @@ import {
 import type { TerminalListStatus } from "./session-panel-bottom-rules";
 import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
 import {
+  type FileCloseDialogModel,
+  type SessionPanelFiles,
+  useSessionPanelFileTabs,
+} from "./use-session-panel-file-tabs";
+import { type PanelContentFocusStore, usePanelContentFocus } from "./panel-content-focus";
+import {
   type BrowserAddressFocus,
   type BrowserTabView,
   type LatestBrowserState,
@@ -73,6 +82,7 @@ import {
 } from "./use-session-panel-visibility";
 
 export type { SessionPanelBrowserModel } from "./use-session-panel-browser-tabs";
+export type { SessionPanelFiles } from "./use-session-panel-file-tabs";
 export type { PanelPresence } from "./use-session-panel-visibility";
 
 /** An action that removes the cause of a disabled launcher card, such as Retry for a failed read. */
@@ -86,6 +96,8 @@ export type PanelLauncherEntry = {
 
 export type SessionPanelModel = {
   panel: PanelId;
+  /** The key of the owner, or null without an owner. */
+  ownerKey: string | null;
   /** How the panel shows. The page calls `onSettled` when an opening or closing slide ends. */
   presence: PanelPresence;
   onSettled: () => void;
@@ -100,6 +112,11 @@ export type SessionPanelModel = {
   selectedTabId: string | null;
   launcher: PanelLauncherEntry[];
   focusRequest: number;
+  /**
+   * The tab whose content waits for keyboard focus, such as a file tab or a New tab. The content
+   * calls `done` when it has it.
+   */
+  contentFocus: PanelContentFocusStore;
   /** The last browser tab that the user opened from a launcher. Its address bar takes focus. */
   browserAddressFocus: BrowserAddressFocus | null;
   /** Renders browser tabs, or null when the page has no browser model. */
@@ -112,6 +129,10 @@ export type SessionPanelModel = {
   onClose: (entryId: string) => void;
   onAddTab: () => void;
   onPick: (kind: PanelTabKind) => void;
+  /** Opens a file that the user picked in the New tab search, in place of the New tab. */
+  onPickFile: (file: ChatLinkedFile) => void;
+  /** Makes the preview tab a normal tab. */
+  onKeepFile: (entryId: string) => void;
   /** Hides the panel. Only the bottom panel has it, for the narrow layout. */
   onHide: (() => void) | null;
   /** The base of the IDs that link each tab to its content. A terminal content is in a portal. */
@@ -132,6 +153,8 @@ export type SessionPanelsModel = {
   onMove: (entryId: string, to: PanelId) => void;
   onDrop: (entryId: string, to: PanelId, target: PanelDropTarget) => void;
   terminalClose: TerminalCloseDialogModel;
+  files: SessionPanelFiles;
+  fileClose: FileCloseDialogModel;
   platformError: string | null;
 };
 
@@ -180,8 +203,11 @@ const launcherFor = (
   blocks: LauncherBlocks,
 ): PanelLauncherEntry[] =>
   PANEL_TAB_KINDS.flatMap((kind): PanelLauncherEntry[] => {
-    // A view kind shows what the page opens for a moment, so the launcher does not offer it.
-    if (isViewTabKind(kind) || context.unavailableKinds.has(kind)) return [];
+    // A view kind shows what the page opens for a moment, so the launcher does not offer it. The
+    // launcher offers files through its search field.
+    if (isViewTabKind(kind) || kind === FILE_TAB_KIND || context.unavailableKinds.has(kind)) {
+      return [];
+    }
     if (!canPlacePanelTab(layout, context, kind, panel)) return [];
     return [isHostTabKind(kind) ? { kind, ...blocks[kind] } : { kind, disabledReason: null }];
   });
@@ -239,6 +265,8 @@ type PanelActions = {
   closeTab: (panel: PanelId, entryId: string) => void;
   addTab: (panel: PanelId) => void;
   pickKind: (panel: PanelId, kind: PanelTabKind) => void;
+  pickFile: (panel: PanelId, file: ChatLinkedFile) => void;
+  keepFile: (entryId: string) => void;
   hideBottom: () => void;
 };
 
@@ -254,6 +282,7 @@ const usePanelModel = (
     context: SessionPanelContext;
     ownerKey: string | null;
     focusRequest: number;
+    contentFocus: PanelContentFocusStore;
     browserAddressFocus: BrowserAddressFocus | null;
     blockedReasons: LauncherBlocks;
     browserTabView: BrowserTabView | null;
@@ -264,16 +293,17 @@ const usePanelModel = (
 ): SessionPanelModel => {
   const { presence, onSettled, onCollapsed, layout, tabs, selectedTabId, context, ownerKey } =
     state;
-  const { focusRequest, browserAddressFocus, blockedReasons } = state;
+  const { focusRequest, contentFocus, browserAddressFocus, blockedReasons } = state;
   const { browserTabView } = state;
   const { terminals, terminalMounts } = state;
-  const { selectTab, closeTab, addTab, pickKind, hideBottom } = actions;
+  const { selectTab, closeTab, addTab, pickKind, pickFile, keepFile, hideBottom } = actions;
   const tabIdBase = useId();
   return useMemo(() => {
     const isVisible = presence !== "closed";
     const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
     return {
       panel,
+      ownerKey,
       presence,
       onSettled,
       onCollapsed,
@@ -283,6 +313,7 @@ const usePanelModel = (
       selectedTabId,
       launcher: launcherFor(panel, layout, context, blockedReasons),
       focusRequest,
+      contentFocus,
       browserAddressFocus,
       browserTabView,
       terminals,
@@ -295,6 +326,8 @@ const usePanelModel = (
       onClose: (entryId) => closeTab(panel, entryId),
       onAddTab: () => addTab(panel),
       onPick: (kind) => pickKind(panel, kind),
+      onPickFile: (file) => pickFile(panel, file),
+      onKeepFile: keepFile,
       onHide: panel === "bottom" ? hideBottom : null,
       tabIdBase,
     };
@@ -304,14 +337,17 @@ const usePanelModel = (
     browserAddressFocus,
     browserTabView,
     closeTab,
+    contentFocus,
     context,
     focusRequest,
     hideBottom,
+    keepFile,
     layout,
     onCollapsed,
     onSettled,
     ownerKey,
     panel,
+    pickFile,
     pickKind,
     presence,
     selectTab,
@@ -499,6 +535,8 @@ export function useSessionPanels({
     update((current, ctx) => showViewPanelTab(current, ctx, "tool_call"));
     latestShowRight.current();
   }, [toolCallRevealRevision, update]);
+  const contentFocus = usePanelContentFocus();
+  const requestContentFocus = contentFocus.request;
   const { actions: terminalActions, terminalClose } = useSessionPanelTerminalTabs({
     ownerKey,
     latest,
@@ -587,6 +625,31 @@ export function useSessionPanels({
     () => ({ terminal: terminalActions, browser: browserActions }),
     [browserActions, terminalActions],
   );
+  const showPanel = useCallback(
+    (panel: PanelId): void => {
+      if (panel === "bottom") {
+        pendingBottomOpen.current = null;
+        if (!latest.current.isBottomOpen) setBottomOpen(true);
+      } else if (!latest.current.isRightOpen) {
+        showRight();
+      }
+    },
+    [setBottomOpen, showRight],
+  );
+  const {
+    files,
+    fileClose,
+    pickFile,
+    keepFile,
+    requestClose: requestFileClose,
+  } = useSessionPanelFileTabs({
+    layout,
+    ownerKey,
+    latest,
+    update,
+    showPanel,
+    requestFileFocus: requestContentFocus,
+  });
   const closeTab = useCallback(
     (panel: PanelId, entryId: string): void => {
       const tab = latest.current.tabs[panel].find((candidate) => candidate.id === entryId);
@@ -595,19 +658,21 @@ export function useSessionPanels({
         closeHostTab(hostTabActions, tab.kind, panel, tab);
         return;
       }
+      if (tab.kind === "file" && !requestFileClose(panel, tab)) return;
       update((current, ctx) => closePanelTab(current, ctx, panel, entryId));
       if (tab.kind === "tool_call") latestToolCallTab.current?.onClose();
     },
-    [hostTabActions, update],
+    [hostTabActions, requestFileClose, update],
   );
   const addTab = useCallback(
     (panel: PanelId): void => {
       pendingBottomOpen.current = null;
       update((current, ctx) => addNewPanelTab(current, ctx, panel));
+      requestContentFocus(newTabEntryId(panel));
       if (panel === "bottom") setBottomOpen(true);
       else showRight();
     },
-    [setBottomOpen, showRight, update],
+    [requestContentFocus, setBottomOpen, showRight, update],
   );
   const pickKind = useCallback(
     (panel: PanelId, kind: PanelTabKind): void => {
@@ -658,7 +723,15 @@ export function useSessionPanels({
     () => placeMountedTerminals(terminals.mountedTabs, ownerKey, layout, layouts),
     [layout, layouts, ownerKey, terminals.mountedTabs],
   );
-  const actions: PanelActions = { selectTab, closeTab, addTab, pickKind, hideBottom };
+  const actions: PanelActions = {
+    selectTab,
+    closeTab,
+    addTab,
+    pickKind,
+    pickFile,
+    keepFile,
+    hideBottom,
+  };
   const terminalBlockedReason = terminals.startBlockedReason;
   const { onRetryDiscovery } = terminals;
   const browserBlockedReason = browser?.startBlockedReason ?? null;
@@ -705,6 +778,7 @@ export function useSessionPanels({
       tabs: rightTabs,
       selectedTabId: rightSelected,
       focusRequest: visibility.focusRequest.right,
+      contentFocus,
       terminalMounts: terminalMounts.right,
     },
     actions,
@@ -719,6 +793,7 @@ export function useSessionPanels({
       tabs: bottomTabs,
       selectedTabId: bottomSelected,
       focusRequest: visibility.focusRequest.bottom,
+      contentFocus,
       terminalMounts: terminalMounts.bottom,
     },
     actions,
@@ -736,12 +811,16 @@ export function useSessionPanels({
       onMove: moveTab,
       onDrop: dropTab,
       terminalClose,
+      files,
+      fileClose,
       platformError: terminals.platformError,
     }),
     [
       bottom,
       canMove,
       dropTab,
+      fileClose,
+      files,
       hasOwner,
       isBottomOpen,
       isRightOpen,

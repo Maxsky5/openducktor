@@ -1,4 +1,5 @@
 import {
+  File,
   FileDiff,
   FileText,
   FolderTree,
@@ -26,8 +27,19 @@ export type HostTabKind = (typeof HOST_TAB_KINDS)[number];
 const VIEW_TAB_KINDS = ["tool_call"] as const;
 export type ViewTabKind = (typeof VIEW_TAB_KINDS)[number];
 
+/**
+ * The kind whose tabs each show one file of the session. A page opens them, and the launcher
+ * offers them through its file search, not as a card.
+ */
+export const FILE_TAB_KIND = "file";
+
 /** All kinds in launcher order. */
-export const PANEL_TAB_KINDS = [...TOOL_TAB_KINDS, ...HOST_TAB_KINDS, ...VIEW_TAB_KINDS] as const;
+export const PANEL_TAB_KINDS = [
+  ...TOOL_TAB_KINDS,
+  ...HOST_TAB_KINDS,
+  ...VIEW_TAB_KINDS,
+  FILE_TAB_KIND,
+] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 export type PanelTabKindRule = {
@@ -115,6 +127,16 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: false,
+  },
+  file: {
+    label: "File",
+    description: "Shows and edits one file.",
+    icon: File,
+    cardinality: "many",
+    panels: ["right", "bottom"],
+    owners: ["task", "chat"],
+    openByDefault: false,
+    keepMounted: true,
   },
 } as const satisfies Record<PanelTabKind, PanelTabKindRule>;
 

@@ -2,7 +2,7 @@ import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import type { WorkspaceActivityState } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
@@ -11,8 +11,7 @@ import { createWorkspaceActivityObserverStub } from "@/test-utils/shared-test-fi
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { WorkspaceRail } from "./workspace-rail";
 import { WorkspacePreviewTransitionGuardProvider } from "./workspace-preview-transition-guard";
-import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
-import { useWorkspaceSessionPreview } from "@/pages/workspace-sessions/use-workspace-session-preview";
+import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ProcessesProvider } from "@/components/features/processes/processes-context";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -68,21 +67,6 @@ const withProviders = (children: ReactElement): ReactElement => (
 
 const renderRail = (onOpenRepositoryModal = () => {}): ReturnType<typeof render> =>
   render(withProviders(<WorkspaceRail onOpenRepositoryModal={onOpenRepositoryModal} />));
-
-function DirtyPreview() {
-  const [file, setFile] = useState<TaskExecutionSelectedFile | null>({
-    rootPath: "/alpha",
-    relativePath: "draft.ts",
-  });
-  const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
-  return (
-    <>
-      <output data-testid="draft">{preview.model.selectedFile?.relativePath ?? "none"}</output>
-      <button onClick={() => preview.model.onLeavePolicyChange("confirm")}>Edit draft</button>
-      <button onClick={onDiscard}>Discard draft</button>
-    </>
-  );
-}
 
 describe("WorkspaceRail", () => {
   beforeEach(() => {
@@ -196,7 +180,7 @@ describe("WorkspaceRail", () => {
       withProviders(
         <>
           <WorkspaceRail onOpenRepositoryModal={() => {}} />
-          <DirtyPreview />
+          <DirtyFileTabs rootPath="/alpha" />
         </>,
       ),
     );
@@ -230,7 +214,7 @@ describe("WorkspaceRail", () => {
       withProviders(
         <>
           <WorkspaceRail onOpenRepositoryModal={() => {}} />
-          <DirtyPreview />
+          <DirtyFileTabs rootPath="/alpha" />
         </>,
       ),
     );

@@ -8,21 +8,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import type {
   TaskExecutionDocumentPanelModel,
-  TaskExecutionFileSelectionResult,
-  TaskExecutionSelectedFile,
   TaskExecutionToolsModel,
 } from "@/components/features/agents";
 import { useGitCommentDraftValidation } from "@openducktor/frontend-core/git/use-git-comment-draft-validation";
-import {
-  resolveTaskExecutionFileExplorerRoot,
-  resolveTaskExecutionFileExplorerTargetBranch,
-} from "@openducktor/frontend-core/git/task/task-worktree-paths";
+import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 import { useSessionComparisonControl } from "@/features/agent-studio-git/use-session-comparison-control";
 import type { BuildToolsSelectedView } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-bootstrap";
 import type { AgentStudioBuildToolsWorktreeSnapshot } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot";
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import { withFileQueries } from "@openducktor/frontend-core/git/refresh/git-file-refresh";
-import type { SessionPanelModel } from "@/features/session-panels";
+import type { SessionPanelFiles, SessionPanelModel } from "@/features/session-panels";
 import { pullRequestHealthError } from "@openducktor/frontend-core/review/git-provider-health";
 import { canDetectTaskPullRequest } from "@openducktor/frontend-core/tasks/presentation/task-display";
 import type { useTasksState } from "@/state";
@@ -44,8 +39,9 @@ export type UseAgentsPageRightPanelModelArgs = {
   panel: SessionPanelModel;
   pullRequestReviewUnavailableReason: string | null;
   documentsModel: TaskExecutionDocumentPanelModel | null;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectFile: (file: TaskExecutionSelectedFile) => TaskExecutionFileSelectionResult;
+  /** The folder of the Files tab, which the file search of the panels shares. */
+  fileContext: SessionFileContext;
+  files: SessionPanelFiles;
   setTaskTargetBranch?: ReturnType<typeof useTasksState>["setTaskTargetBranch"];
   detectingPullRequestTaskIds: ReadonlySet<string>;
   onDetectPullRequest: (taskId: string) => void;
@@ -156,8 +152,8 @@ export function useAgentsPageRightPanelModel({
   panel,
   pullRequestReviewUnavailableReason,
   documentsModel,
-  selectedFile,
-  onSelectFile,
+  fileContext,
+  files,
   setTaskTargetBranch,
   detectingPullRequestTaskIds,
   onDetectPullRequest,
@@ -207,61 +203,25 @@ export function useAgentsPageRightPanelModel({
     taskId: selectedView.taskId,
     sessionIdentity: selectedView.selectedSession.identity,
   });
-  const fileExplorerRoot = useMemo(
-    () =>
-      resolveTaskExecutionFileExplorerRoot({
-        workspaceRepoPath,
-        contextMode: buildToolsSnapshot.gitPanelContextMode,
-        worktreePath: buildToolsSnapshot.worktree.path,
-        isWorktreeResolving: buildToolsSnapshot.worktree.isResolving,
-        worktreeError: buildToolsSnapshot.worktree.error,
-      }),
-    [
-      buildToolsSnapshot.gitPanelContextMode,
-      buildToolsSnapshot.worktree.error,
-      buildToolsSnapshot.worktree.isResolving,
-      buildToolsSnapshot.worktree.path,
-      workspaceRepoPath,
-    ],
-  );
-  const fileExplorerTargetBranch = resolveTaskExecutionFileExplorerTargetBranch({
-    contextMode: buildToolsSnapshot.gitPanelContextMode,
-    targetBranch: diffData.comparisonReference ?? null,
-    upstreamStatus: diffData.upstreamStatus,
-    hasLoadedRepositoryStatus: diffData.loadedScopesByScope.uncommitted,
-    targetBranchValidationError: buildToolsSnapshot.targetBranchState.validationError,
-  });
-  const fileExplorerBranchKey = buildToolsSnapshot.repositoryBranchIdentityKey?.startsWith(
-    "detached:",
-  )
-    ? buildToolsSnapshot.repositoryBranchIdentityKey
-    : (buildToolsSnapshot.resolvedGitPanelBranch ?? "__unknown_branch__");
+  const openFile = files.open;
   const fileExplorerModel = useMemo(
     () => ({
-      ...fileExplorerRoot,
-      targetBranch: fileExplorerTargetBranch,
-      branchKey: fileExplorerBranchKey,
+      ...fileContext,
       isActive: activeKind === "files",
-      selectedFile,
-      onSelectFile,
+      onOpenFile: (file: { rootPath: string; relativePath: string }) =>
+        openFile(file, { focus: true }),
     }),
-    [
-      activeKind,
-      fileExplorerRoot,
-      fileExplorerTargetBranch,
-      fileExplorerBranchKey,
-      onSelectFile,
-      selectedFile,
-    ],
+    [activeKind, fileContext, openFile],
   );
-  // The Git panel opens the same preview as the Files tab, from the same root.
-  const fileRootPath = fileExplorerRoot.rootPath;
+  // The Git panel opens files from the root of the Files tab.
+  const fileRootPath = fileContext.rootPath;
   const viewFile = useMemo(
     () =>
       fileRootPath
-        ? (relativePath: string) => void onSelectFile({ rootPath: fileRootPath, relativePath })
+        ? (relativePath: string) =>
+            openFile({ rootPath: fileRootPath, relativePath }, { focus: true })
         : null,
-    [fileRootPath, onSelectFile],
+    [fileRootPath, openFile],
   );
   const hasCiChecksTab = panel.tabs.some((tab) => tab.kind === "ci_checks");
   const linkedPullRequestProviderId = selectedView.selectedTask?.pullRequest?.providerId ?? null;
@@ -314,24 +274,21 @@ export function useAgentsPageRightPanelModel({
         : null,
     [activeKind, ciReviewQueryInput, hasCiChecksTab, pullRequestReviewUnavailableReason],
   );
-  const fileQueryRoots = useMemo(
-    () => [
-      ...new Set(
-        [fileExplorerRoot.rootPath, selectedFile?.rootPath ?? null].filter(
-          (rootPath): rootPath is string => rootPath !== null,
-        ),
-      ),
-    ],
-    [fileExplorerRoot.rootPath, selectedFile?.rootPath],
-  );
+  const { openRootPaths } = files;
+  // The Git job runs in the first folder, so the Files folder comes first.
+  const fileQueryRoots = useMemo(() => {
+    const filesRoot = fileContext.rootPath;
+    if (filesRoot === null) return openRootPaths;
+    return [filesRoot, ...openRootPaths.filter((rootPath) => rootPath !== filesRoot)];
+  }, [fileContext.rootPath, openRootPaths]);
   const withFiles = useMemo(
     () =>
       withFileQueries(
         queryClient,
         fileQueryRoots,
-        JSON.stringify([gitPanelSubjectKey, diffData.worktreePath, fileExplorerBranchKey]),
+        JSON.stringify([gitPanelSubjectKey, diffData.worktreePath, fileContext.branchKey]),
       ),
-    [diffData.worktreePath, fileExplorerBranchKey, fileQueryRoots, gitPanelSubjectKey, queryClient],
+    [diffData.worktreePath, fileContext.branchKey, fileQueryRoots, gitPanelSubjectKey, queryClient],
   );
   const refreshWorktree = useCallback<GitDiffRefresh>(
     (mode) => refreshBuildToolsWorktree(mode, withFiles),

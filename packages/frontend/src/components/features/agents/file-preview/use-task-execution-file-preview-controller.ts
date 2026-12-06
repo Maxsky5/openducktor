@@ -7,216 +7,159 @@ import {
   useRef,
   useState,
 } from "react";
-import { toast } from "sonner";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type {
-  TaskExecutionFilePreviewLeavePolicy,
-  TaskExecutionFileSelectionResult,
   TaskExecutionSelectedFile,
   TaskExecutionSelectedFilePreviewModel,
 } from "@/components/features/agents";
 import {
+  createFileEditorStore,
+  type FileEditorStore,
+  leavePolicyOf,
+} from "@/components/features/agents/file-preview/file-editor-state";
+import {
   createTaskExecutionFilePreviewState,
   taskExecutionFilePreviewReducer,
-  type TaskExecutionFilePreviewAction,
 } from "@/components/features/agents/file-preview/task-execution-file-preview-state";
 
 export type UseTaskExecutionFilePreviewControllerResult = {
   model: TaskExecutionSelectedFilePreviewModel;
-  hasUnsavedChanges: boolean;
-  onSelectFile(file: TaskExecutionSelectedFile): TaskExecutionFileSelectionResult;
-  requestContextTransition(
-    applyTransition: () => void | Promise<void | boolean>,
-    cancelTransition?: () => void,
-    options?: { force?: boolean; waitForSuccess?: boolean },
-  ): void;
+  /** The editor state of the preview. The controller reads the leave policy from it. */
+  store: FileEditorStore;
+  /** Grows with each new preview session. The view mounts again for each session. */
+  sessionKey: number;
+  onSelectFile(file: TaskExecutionSelectedFile): void;
+  /**
+   * Runs a change of context, such as a new transcript, once the preview can leave its file. With
+   * `force`, the preview drops its draft, but a running save still ends first.
+   */
+  requestContextTransition(applyTransition: () => void, options?: { force?: boolean }): void;
 };
 
-type PendingContextTransition = {
-  apply: () => void | Promise<void | boolean>;
-  cancel: (() => void) | null;
-  force: boolean;
-  waitForSuccess: boolean;
-};
+type PendingContextTransition = { apply: () => void; force: boolean };
 
-export const useTaskExecutionFilePreviewController = (
-  initialSelectedFile: TaskExecutionSelectedFile | null = null,
-): UseTaskExecutionFilePreviewControllerResult => {
-  const [state, dispatch] = useReducer(
-    taskExecutionFilePreviewReducer,
-    initialSelectedFile,
-    createTaskExecutionFilePreviewState,
-  );
-  const stateRef = useRef(state);
-  const pendingContextTransitionRef = useRef<PendingContextTransition | null>(null);
-  const applyingTransitionRef = useRef(false);
-  const [isApplyingTransition, setIsApplyingTransition] = useState(false);
+export const useTaskExecutionFilePreviewController =
+  (): UseTaskExecutionFilePreviewControllerResult => {
+    const [state, dispatch] = useReducer(
+      taskExecutionFilePreviewReducer,
+      null,
+      createTaskExecutionFilePreviewState,
+    );
+    const stateRef = useRef(state);
+    const pendingContextTransitionRef = useRef<PendingContextTransition | null>(null);
+    const [store] = useState(createFileEditorStore);
 
-  useLayoutEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+    useLayoutEffect(() => {
+      stateRef.current = state;
+    }, [state]);
 
-  const onSelectFile = useCallback((file: TaskExecutionSelectedFile) => {
-    const currentState = stateRef.current;
-    const keepsCurrentSelection =
-      currentState.pendingIntent !== null || currentState.leavePolicy !== "allow";
-    dispatch({ type: "request", intent: { type: "select", file } });
-    return keepsCurrentSelection ? false : undefined;
-  }, []);
-  const onClose = useCallback(() => {
-    dispatch({ type: "request", intent: { type: "close" } });
-  }, []);
-  const onLeavePolicyChange = useCallback((policy: TaskExecutionFilePreviewLeavePolicy) => {
-    dispatch({ type: "report_leave_policy", policy });
-  }, []);
-  const onKeepEditing = useCallback(() => {
-    if (applyingTransitionRef.current) return;
-    const transition = pendingContextTransitionRef.current;
-    pendingContextTransitionRef.current = null;
-    dispatch({ type: "keep_editing" });
-    transition?.cancel?.();
-  }, []);
-  const applyAfterSuccess = useCallback(
-    (apply: () => void | Promise<void | boolean>, success: TaskExecutionFilePreviewAction) => {
-      applyingTransitionRef.current = true;
-      setIsApplyingTransition(true);
-      void Promise.resolve()
-        .then(async () => (await apply()) === true)
-        .then((switched) => {
+    useEffect(() => {
+      let policy = leavePolicyOf(store.get());
+      return store.subscribe(() => {
+        const next = leavePolicyOf(store.get());
+        if (next === policy) return;
+        policy = next;
+        dispatch({ type: "report_leave_policy", policy: next });
+      });
+    }, [store]);
+    // A closed preview drops its edits, so the next preview starts from the file on disk.
+    const hasFile = state.selectedFile !== null;
+    useLayoutEffect(() => {
+      if (!hasFile) store.dispatch({ type: "reset" });
+    }, [hasFile, store]);
+
+    const onSelectFile = useCallback((file: TaskExecutionSelectedFile) => {
+      dispatch({ type: "request", intent: { type: "select", file } });
+    }, []);
+    const onClose = useCallback(() => {
+      dispatch({ type: "request", intent: { type: "close" } });
+    }, []);
+    const onKeepEditing = useCallback(() => {
+      pendingContextTransitionRef.current = null;
+      dispatch({ type: "keep_editing" });
+    }, []);
+    useEffect(() => {
+      if (state.pendingIntent?.type !== "leave_context" || state.leavePolicy === "defer") {
+        return;
+      }
+      const transition = pendingContextTransitionRef.current;
+      if (!transition || (!transition.force && state.leavePolicy !== "allow")) {
+        return;
+      }
+      pendingContextTransitionRef.current = null;
+      dispatch({ type: transition.force ? "force_clear" : "discard" });
+      transition.apply();
+    }, [state.leavePolicy, state.pendingIntent]);
+    const onDiscard = useCallback(() => {
+      const pendingIntent = stateRef.current.pendingIntent;
+      const transition = pendingContextTransitionRef.current;
+      pendingContextTransitionRef.current = null;
+      dispatch({ type: "discard" });
+      if (pendingIntent?.type === "leave_context") transition?.apply();
+    }, []);
+    const requestContextTransition = useCallback(
+      (applyTransition: () => void, options?: { force?: boolean }) => {
+        const currentState = stateRef.current;
+        if (currentState.selectedFile === null) {
+          applyTransition();
+          return;
+        }
+        const storedTransition = pendingContextTransitionRef.current;
+        if (options?.force && currentState.leavePolicy !== "defer") {
           pendingContextTransitionRef.current = null;
-          dispatch(switched ? success : { type: "keep_editing" });
-        })
-        .catch((error) => {
+          dispatch({ type: "force_clear" });
+          applyTransition();
+          return;
+        }
+        if (
+          storedTransition !== null &&
+          (currentState.pendingIntent === null ||
+            currentState.pendingIntent.type === "leave_context")
+        ) {
+          pendingContextTransitionRef.current = {
+            apply: applyTransition,
+            force: options?.force === true || storedTransition.force,
+          };
+          return;
+        }
+        if (currentState.pendingIntent !== null || storedTransition !== null) {
           pendingContextTransitionRef.current = null;
-          dispatch({ type: "keep_editing" });
-          toast.error("Could not complete action", { description: errorMessage(error) });
-        })
-        .finally(() => {
-          applyingTransitionRef.current = false;
-          setIsApplyingTransition(false);
-        });
-    },
-    [],
-  );
-  useEffect(() => {
-    if (state.pendingIntent?.type !== "leave_context" || state.leavePolicy === "defer") {
-      return;
-    }
-    const transition = pendingContextTransitionRef.current;
-    if (!transition || (!transition.force && state.leavePolicy !== "allow")) {
-      return;
-    }
-    const clear = { type: transition.force ? "force_clear" : "discard" } as const;
-    if (transition.waitForSuccess) {
-      applyAfterSuccess(transition.apply, clear);
-      return;
-    }
-    pendingContextTransitionRef.current = null;
-    dispatch(clear);
-    transition.apply();
-  }, [applyAfterSuccess, state.leavePolicy, state.pendingIntent]);
-  const onDiscard = useCallback(() => {
-    if (applyingTransitionRef.current) return;
-    const pendingIntent = stateRef.current.pendingIntent;
-    const transition = pendingContextTransitionRef.current;
-    if (pendingIntent?.type === "leave_context" && transition?.waitForSuccess) {
-      applyAfterSuccess(transition.apply, { type: "discard" });
-      return;
-    }
-    pendingContextTransitionRef.current = null;
-    dispatch({ type: "discard" });
-    if (pendingIntent?.type === "leave_context") {
-      transition?.apply();
-      return;
-    }
-    transition?.cancel?.();
-  }, [applyAfterSuccess]);
-  const requestContextTransition = useCallback(
-    (
-      applyTransition: () => void | Promise<void | boolean>,
-      cancelTransition?: () => void,
-      options?: { force?: boolean; waitForSuccess?: boolean },
-    ) => {
-      if (applyingTransitionRef.current) {
-        cancelTransition?.();
-        return;
-      }
-      const currentState = stateRef.current;
-      if (currentState.selectedFile === null) {
-        applyTransition();
-        return;
-      }
-      const storedTransition = pendingContextTransitionRef.current;
-      if (options?.force && currentState.leavePolicy !== "defer") {
-        pendingContextTransitionRef.current = null;
-        dispatch({ type: "force_clear" });
-        storedTransition?.cancel?.();
-        applyTransition();
-        return;
-      }
-      if (
-        storedTransition !== null &&
-        (currentState.pendingIntent === null || currentState.pendingIntent.type === "leave_context")
-      ) {
-        storedTransition.cancel?.();
-        pendingContextTransitionRef.current = {
-          apply: applyTransition,
-          cancel: cancelTransition ?? null,
-          force: options?.force === true || storedTransition.force,
-          waitForSuccess: options?.waitForSuccess === true,
-        };
-        return;
-      }
-      if (currentState.pendingIntent !== null || storedTransition !== null) {
-        storedTransition?.cancel?.();
-        pendingContextTransitionRef.current = null;
-        cancelTransition?.();
-        return;
-      }
-      if (currentState.leavePolicy === "allow") {
-        if (options?.waitForSuccess) {
-          applyAfterSuccess(applyTransition, {
-            type: "request",
-            intent: { type: "leave_context" },
-          });
-        } else {
+          return;
+        }
+        if (currentState.leavePolicy === "allow") {
           dispatch({ type: "request", intent: { type: "leave_context" } });
           applyTransition();
+          return;
         }
-        return;
-      }
-      pendingContextTransitionRef.current = {
-        apply: applyTransition,
-        cancel: cancelTransition ?? null,
-        force: options?.force === true,
-        waitForSuccess: options?.waitForSuccess === true,
-      };
-      dispatch({ type: "request", intent: { type: "leave_context" } });
-    },
-    [applyAfterSuccess],
-  );
-  const model = useMemo<TaskExecutionSelectedFilePreviewModel>(
-    () => ({
-      selectedFile: state.selectedFile,
-      previewSessionKey: state.previewSessionKey,
-      preservePreviousSnapshot: state.preservePreviousSnapshot,
-      hasPendingDiscard: state.pendingIntent !== null && state.leavePolicy === "confirm",
-      isApplyingTransition,
-      onClose,
-      onLeavePolicyChange,
-      onKeepEditing,
-      onDiscard,
-    }),
-    [isApplyingTransition, onClose, onDiscard, onKeepEditing, onLeavePolicyChange, state],
-  );
+        pendingContextTransitionRef.current = {
+          apply: applyTransition,
+          force: options?.force === true,
+        };
+        dispatch({ type: "request", intent: { type: "leave_context" } });
+      },
+      [],
+    );
+    const model = useMemo<TaskExecutionSelectedFilePreviewModel>(
+      () => ({
+        selectedFile: state.selectedFile,
+        preservePreviousSnapshot: state.preservePreviousSnapshot,
+        onClose,
+        leave: {
+          hasPendingDiscard: state.pendingIntent !== null && state.leavePolicy === "confirm",
+          onKeepEditing,
+          onDiscard,
+        },
+      }),
+      [onClose, onDiscard, onKeepEditing, state],
+    );
 
-  return useMemo(
-    () => ({
-      model,
-      hasUnsavedChanges: state.leavePolicy === "confirm",
-      onSelectFile,
-      requestContextTransition,
-    }),
-    [model, onSelectFile, requestContextTransition, state.leavePolicy],
-  );
-};
+    return useMemo(
+      () => ({
+        model,
+        store,
+        sessionKey: state.previewSessionKey,
+        onSelectFile,
+        requestContextTransition,
+      }),
+      [model, onSelectFile, requestContextTransition, state.previewSessionKey, store],
+    );
+  };

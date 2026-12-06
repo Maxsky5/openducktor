@@ -6,6 +6,7 @@ import {
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { browserTabIdFixture } from "@/test-utils/session-panel-fixtures";
 import {
+  fileEntryId,
   type SessionPanelLayout,
   type SessionPanelOwner,
   sessionPanelOwnerKey,
@@ -516,5 +517,46 @@ describe("session panel layout store", () => {
       selectedRight: { spec: "files", build: null },
       selectedBottom: null,
     });
+  });
+});
+
+describe("file tabs", () => {
+  test("saves the file, panel, order, and selection of file tabs, and restores previews as normal tabs", () => {
+    const owner = taskOwner();
+    const repoFile = { rootPath: "/repo", relativePath: "src/a.ts" };
+    const localFile = { rootPath: "/tmp", relativePath: "notes.md", access: "local" as const };
+    store.update(owner, (layout) => ({
+      ...layout,
+      panels: {
+        right: [
+          { id: "diffs", kind: "diffs" },
+          { id: fileEntryId(repoFile), kind: "file", file: repoFile, isPreview: true },
+        ],
+        bottom: [{ id: fileEntryId(localFile), kind: "file", file: localFile, isPreview: false }],
+      },
+      selectedRight: { build: fileEntryId(repoFile) },
+      selectedBottom: fileEntryId(localFile),
+    }));
+
+    expect(savedRecord(owner).panels).toEqual({
+      right: [{ kind: "diffs" }, { kind: "file", file: repoFile }],
+      bottom: [{ kind: "file", file: localFile }],
+    });
+
+    const restored = createSessionPanelLayoutStore(storage).read(owner);
+    expect(restored.panels.right[1]).toEqual({
+      id: fileEntryId(repoFile),
+      kind: "file",
+      file: repoFile,
+      isPreview: false,
+    });
+    expect(restored.panels.bottom[0]).toEqual({
+      id: fileEntryId(localFile),
+      kind: "file",
+      file: localFile,
+      isPreview: false,
+    });
+    expect(restored.selectedRight).toEqual({ build: fileEntryId(repoFile) });
+    expect(restored.selectedBottom).toBe(fileEntryId(localFile));
   });
 });

@@ -12,7 +12,7 @@ import { type Location, useBlocker } from "react-router";
 import { SESSIONS_PATH } from "@/features/session-navigation/sessions-route";
 
 type RequestTransition = (
-  apply: (archiveDraft?: ArchiveFileDraft) => void | Promise<void | boolean>,
+  apply: (archiveDrafts?: readonly ArchiveFileDraft[]) => void | Promise<void | boolean>,
   cancel?: () => void,
   options?: { waitForSuccess?: boolean; kind?: "root_branch_switch" | "archive_chat" },
 ) => void;

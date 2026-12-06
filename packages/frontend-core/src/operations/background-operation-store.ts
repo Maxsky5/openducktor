@@ -23,12 +23,13 @@ type Origin = {
   action: string;
   workspaceLabel?: string;
   targetLabel?: string;
-  archiveDraft?: ArchiveFileDraft;
+  /** The unsaved file drafts that the user gave up for a chat archive. */
+  archiveDrafts?: readonly ArchiveFileDraft[];
 };
 
 type Phase = "running" | "succeeded" | "failed" | "unconfirmed";
 
-export type BackgroundAttempt = Omit<Origin, "archiveDraft"> & {
+export type BackgroundAttempt = Omit<Origin, "archiveDrafts"> & {
   id: string;
   phase: Phase;
   progress?: BackgroundOperationSnapshot;
@@ -86,7 +87,7 @@ export const createBackgroundOperationStore = (
 ) => {
   type Entry = OperationHandlers & {
     attempt: BackgroundAttempt;
-    consentedArchiveDraft?: ArchiveFileDraft;
+    consentedArchiveDrafts?: readonly ArchiveFileDraft[];
     hostInstanceId?: string;
   };
   const entries = new Map<string, Entry>();
@@ -151,10 +152,11 @@ export const createBackgroundOperationStore = (
     const { archiveDraftFileIds, workspace, target } = attempt;
     if (target.kind === "chat" && phase === "succeeded") completedArchives.add(key);
     if (target.kind === "chat" && archiveDraftFileIds) {
-      const consented = entry.consentedArchiveDraft;
-      if (phase === "succeeded" && consented) {
-        const key = draftKey(workspace.workspaceId, target.sessionId, consented.fileId);
-        if (archiveDrafts.get(key) === consented) archiveDrafts.delete(key);
+      if (phase === "succeeded") {
+        for (const consented of entry.consentedArchiveDrafts ?? []) {
+          const key = draftKey(workspace.workspaceId, target.sessionId, consented.fileId);
+          if (archiveDrafts.get(key) === consented) archiveDrafts.delete(key);
+        }
       }
       const retained = archiveDraftFileIds.filter((fileId) =>
         archiveDrafts.has(draftKey(workspace.workspaceId, target.sessionId, fileId)),
@@ -164,7 +166,7 @@ export const createBackgroundOperationStore = (
     }
     const notifySettled = entry.onSettled;
     if (phase !== "unconfirmed") {
-      delete entry.consentedArchiveDraft;
+      delete entry.consentedArchiveDrafts;
       delete entry.onSettled;
     }
     expireSuccess(entry.attempt);
@@ -310,19 +312,21 @@ export const createBackgroundOperationStore = (
       if (origin.target.kind === "chat") completedArchives.delete(key);
       const id = crypto.randomUUID();
       const expectedHostEpoch = host.backgroundOperationHostEpoch?.();
-      const { archiveDraft: consented, ...displayOrigin } = origin;
+      const { archiveDrafts: consented, ...displayOrigin } = origin;
       const entry: Entry = {
         attempt: { ...displayOrigin, id, phase: "running" },
         ...(expectedHostEpoch && { hostInstanceId: expectedHostEpoch }),
         ...handlers,
       };
-      if (consented && origin.target.kind === "chat") {
-        entry.consentedArchiveDraft = consented;
-        entry.attempt.archiveDraftFileIds = [consented.fileId];
-        archiveDrafts.set(
-          draftKey(origin.workspace.workspaceId, origin.target.sessionId, consented.fileId),
-          consented,
-        );
+      if (consented && consented.length > 0 && origin.target.kind === "chat") {
+        entry.consentedArchiveDrafts = consented;
+        entry.attempt.archiveDraftFileIds = consented.map((draft) => draft.fileId);
+        for (const draft of consented) {
+          archiveDrafts.set(
+            draftKey(origin.workspace.workspaceId, origin.target.sessionId, draft.fileId),
+            draft,
+          );
+        }
       }
       entries.set(id, entry);
       running.set(key, id);

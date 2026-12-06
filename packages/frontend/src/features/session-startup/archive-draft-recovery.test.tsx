@@ -12,7 +12,8 @@ import {
 import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { HostChannelRequestError, hostChannelInvokeError } from "@openducktor/host-client/channel";
 import { act, fireEvent, render, waitForElementToBeRemoved, within } from "@testing-library/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { createFileEditorStore } from "@/components/features/agents/file-preview/file-editor-state";
 import { Toaster } from "sonner";
 import { BackgroundOperationNotifications } from "./background-operation-notifications";
 
@@ -32,6 +33,7 @@ const branch = "chat-branch";
 
 function ArchiveEditor() {
   const archiveDraftRef = useRef<ArchiveFileDraft | null>(null);
+  const [store] = useState(createFileEditorStore);
   const editor = useTaskExecutionFileEditor({
     selectedFile: file,
     readyResult: baseline,
@@ -40,8 +42,8 @@ function ArchiveEditor() {
     scope: { kind: "chat", session: workspaceSession },
     workspaceSession,
     archiveDraftRef,
+    store,
     onFileSaved: () => {},
-    onLeavePolicyChange: () => {},
   });
   const archive = useArchiveWorkspaceSession(workspace.workspaceId, target.sessionId);
 
@@ -64,7 +66,7 @@ function ArchiveEditor() {
               worktreeConfirmation: { workingDirectory: file.rootPath, branchName: branch },
             },
             { workspaceLabel: "Workspace", targetLabel: "Chat" },
-            archiveDraftRef.current ?? undefined,
+            archiveDraftRef.current ? [archiveDraftRef.current] : undefined,
           )
         }
       >

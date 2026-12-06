@@ -4,12 +4,14 @@ import type { GitStatusEntry } from "@pierre/trees";
 
 export type TaskExecutionSelectedFile = ChatLinkedFile;
 
-// biome-ignore lint/suspicious/noConfusingVoidType: Event handlers may omit a result; false reports a rejected selection.
-// false means the selection was not applied now, including changes queued behind a draft or save.
-export type TaskExecutionFileSelectionResult = false | void;
-
 export const taskExecutionSelectedFileKey = (file: TaskExecutionSelectedFile): string =>
   JSON.stringify([file.rootPath, file.relativePath, ...(file.access ? [file.access] : [])]);
+
+/** The path that a view shows: relative to the session folder, or absolute for a local file. */
+export const taskExecutionFileDisplayPath = (file: TaskExecutionSelectedFile): string =>
+  file.access === "local"
+    ? `${file.rootPath.replace(/\/$/, "")}/${file.relativePath}`
+    : file.relativePath;
 
 export type TaskExecutionFileExplorerPanelModel = {
   rootPath: string | null;
@@ -19,8 +21,8 @@ export type TaskExecutionFileExplorerPanelModel = {
   targetBranch: string | null;
   unavailableReason: string | null;
   isActive: boolean;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectFile: (file: TaskExecutionSelectedFile) => TaskExecutionFileSelectionResult;
+  /** Opens a file in a file tab. */
+  onOpenFile: (file: TaskExecutionSelectedFile) => void;
 };
 
 export const buildTaskExecutionFileTreeInputPaths = (

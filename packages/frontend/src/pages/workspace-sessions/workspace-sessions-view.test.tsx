@@ -19,15 +19,16 @@ import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { type QueryClient, notifyManager, useQueryClient } from "@tanstack/react-query";
 import {
   act,
+  type ReactElement,
   type ReactNode,
   StrictMode,
   startTransition,
   useEffect,
   useLayoutEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Link, MemoryRouter, useLocation, useNavigate } from "react-router";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { installPanelLayout } from "@/test-utils/panel-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
@@ -74,7 +75,10 @@ import { BrowserRuntimeProvider } from "@/features/browser";
 import type { SessionPanelOwner } from "@/features/session-panels";
 import { createSessionPanelLayoutStore } from "@/features/session-panels/session-panel-layout-store";
 import WorkspaceSessionsPage from "./workspace-sessions-page";
-import { useWorkspaceSessionPreview } from "./use-workspace-session-preview";
+import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
+import { cleanFileTab, editFileTab } from "@/test-utils/file-tab-edits";
+import { sessionPanelOwnerKey } from "@/features/session-panels";
+import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
 import { workspaceSessionSelectionStorageKey } from "./use-workspace-session-selection";
 import {
   updateWorkspaceSessionQueries,
@@ -1157,42 +1161,34 @@ function SeedChatLists({
   return null;
 }
 
-function DirtyPreview({ startOpen = true }: { startOpen?: boolean }) {
-  const draft = {
-    rootPath: "/repo",
-    relativePath: "draft.ts",
-  };
-  const [file, setFile] = useState<{ rootPath: string; relativePath: string } | null>(
-    startOpen ? draft : null,
+const DRAFT_FILE = { rootPath: "/repo", relativePath: "draft.ts" };
+
+/**
+ * A file tab of `draft.ts` in a chat. "Edit draft" gives it unsaved edits, as an edit in its
+ * editor does. The `draft` output shows the file while it has unsaved edits.
+ */
+function DirtyChatFile({
+  workspaceId,
+  sessionId,
+}: {
+  workspaceId: string;
+  sessionId: string;
+}): ReactElement {
+  const registry = useFileTabRegistry();
+  const ownerKey = sessionPanelOwnerKey({ kind: "chat", workspaceId, sessionId });
+  const fileKey = taskExecutionSelectedFileKey(DRAFT_FILE);
+  const hasDraft = useSyncExternalStore(
+    registry.subscribe,
+    () => registry.read(ownerKey, fileKey)?.leavePolicy === "confirm",
   );
-  const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
   return (
     <>
-      <output data-testid="draft">{preview.model.selectedFile?.relativePath ?? "none"}</output>
-      <button
-        onClick={() => {
-          preview.onSelectFile(draft);
-          setFile(draft);
-        }}
-      >
-        Open draft
+      <output data-testid="draft">{hasDraft ? DRAFT_FILE.relativePath : "none"}</output>
+      <button onClick={() => editFileTab(registry, ownerKey, DRAFT_FILE)}>Edit draft</button>
+      <button onClick={() => cleanFileTab(registry, ownerKey, DRAFT_FILE)}>Make draft clean</button>
+      <button onClick={() => registry.discard(ownerKey, [fileKey])}>
+        Close draft with Discard
       </button>
-      <button onClick={() => preview.model.onLeavePolicyChange("confirm")}>Edit draft</button>
-      <Dialog open={preview.model.hasPendingDiscard}>
-        <DialogContent>
-          <DialogTitle>Unsaved changes</DialogTitle>
-          <DialogDescription>Confirm that you want to discard the changes.</DialogDescription>
-          <button
-            disabled={preview.model.isApplyingTransition}
-            onClick={preview.model.onKeepEditing}
-          >
-            Keep editing
-          </button>
-          <button disabled={preview.model.isApplyingTransition} onClick={onDiscard}>
-            Discard draft
-          </button>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
@@ -1279,29 +1275,10 @@ test("an externally removed chat keeps its draft until the user leaves", async (
   }
   const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
     function SessionContent({ record }) {
-      const [file, setFile] = useState<{ rootPath: string; relativePath: string } | null>(null);
-      const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
       return (
         <div data-testid="visible-draft">
-          {record.id}:{preview.model.selectedFile?.relativePath ?? "none"}
-          {record.id === "First" ? (
-            <button
-              onClick={() => {
-                const draft = { rootPath: "/repo", relativePath: "draft.ts" };
-                preview.onSelectFile(draft);
-                setFile(draft);
-              }}
-            >
-              Open draft
-            </button>
-          ) : null}
-          <button onClick={() => preview.model.onLeavePolicyChange("confirm")}>Edit draft</button>
-          {preview.model.hasPendingDiscard ? (
-            <>
-              <button onClick={preview.model.onKeepEditing}>Keep editing</button>
-              <button onClick={onDiscard}>Discard draft</button>
-            </>
-          ) : null}
+          {record.id}:
+          <DirtyChatFile workspaceId={workspaceId} sessionId={record.id} />
         </div>
       );
     },
@@ -1315,8 +1292,7 @@ test("an externally removed chat keeps its draft until the user leaves", async (
   );
   try {
     const draft = await view.findByTestId("visible-draft");
-    await act(async () => fireEvent.click(view.getByRole("button", { name: "Open draft" })));
-    expect(draft.textContent).toContain("First:draft.ts");
+    expect(draft.textContent).toContain("First:none");
     await act(async () => fireEvent.click(view.getByRole("button", { name: "Edit draft" })));
     expect(draft.textContent).toContain("First:draft.ts");
     await act(async () => fireEvent.click(view.getByRole("button", { name: "Remove first chat" })));
@@ -1326,10 +1302,10 @@ test("an externally removed chat keeps its draft until the user leaves", async (
     expect(draft.textContent).toContain("First:draft.ts");
 
     await act(async () => fireEvent.click(view.getByRole("button", { name: "Keep editing" })));
-    expect(view.queryByRole("button", { name: "Discard draft" })).toBeNull();
+    await waitFor(() => expect(view.queryByRole("button", { name: "Discard" })).toBeNull());
     await act(async () => fireEvent.click(view.getByRole("link", { name: "Open second chat" })));
-    await view.findByRole("button", { name: "Discard draft" });
-    await act(async () => fireEvent.click(view.getByRole("button", { name: "Discard draft" })));
+    await view.findByRole("button", { name: "Discard" });
+    await act(async () => fireEvent.click(view.getByRole("button", { name: "Discard" })));
     await waitFor(() =>
       expect(view.getByTestId("visible-draft").textContent).toContain("Second:none"),
     );
@@ -1356,48 +1332,11 @@ test.each(["clean", "close"])(
       );
     }
     const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
-      function SessionContent({ record, onSafeToLeave }) {
-        const [file, setFile] = useState<{ rootPath: string; relativePath: string } | null>(null);
-        const [canLeave, setCanLeave] = useState(true);
-        const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
-        useEffect(() => {
-          if (canLeave || preview.model.selectedFile === null) onSafeToLeave?.();
-        }, [canLeave, onSafeToLeave, preview.model.selectedFile]);
+      function SessionContent({ record }) {
         return (
           <div data-testid="visible-draft">
-            {record.id}:{preview.model.selectedFile?.relativePath ?? "none"}
-            <button
-              onClick={() => {
-                const draft = { rootPath: "/repo", relativePath: "draft.ts" };
-                preview.onSelectFile(draft);
-                setFile(draft);
-              }}
-            >
-              Open draft
-            </button>
-            <button
-              onClick={() => {
-                preview.model.onLeavePolicyChange("confirm");
-                setCanLeave(false);
-              }}
-            >
-              Edit draft
-            </button>
-            <button
-              onClick={() => {
-                preview.model.onLeavePolicyChange("allow");
-                setCanLeave(true);
-              }}
-            >
-              Make draft clean
-            </button>
-            <button onClick={preview.model.onClose}>Close draft</button>
-            {preview.model.hasPendingDiscard ? (
-              <>
-                <button onClick={preview.model.onKeepEditing}>Keep editing</button>
-                <button onClick={onDiscard}>Discard draft</button>
-              </>
-            ) : null}
+            {record.id}:
+            <DirtyChatFile workspaceId={workspaceId} sessionId={record.id} />
           </div>
         );
       },
@@ -1415,7 +1354,6 @@ test.each(["clean", "close"])(
     );
     try {
       await view.findByTestId("visible-draft");
-      fireEvent.click(view.getByRole("button", { name: "Open draft" }));
       fireEvent.click(view.getByRole("button", { name: "Edit draft" }));
       fireEvent.click(view.getByRole("button", { name: "Remove last chat" }));
       await view.findByRole("button", { name: "Keep editing" });
@@ -1425,8 +1363,7 @@ test.each(["clean", "close"])(
       if (finish === "clean") {
         fireEvent.click(view.getByRole("button", { name: "Make draft clean" }));
       } else {
-        fireEvent.click(view.getByRole("button", { name: "Close draft" }));
-        fireEvent.click(await view.findByRole("button", { name: "Discard draft" }));
+        fireEvent.click(view.getByRole("button", { name: "Close draft with Discard" }));
       }
       await waitFor(() => expect(view.queryByTestId("visible-draft")).toBeNull());
       expect(view.getByText("This session is unavailable")).toBeTruthy();
@@ -1707,7 +1644,7 @@ describe("Archive commands", () => {
       await act(async () => {
         const result = view.backgroundOperations
           .run(
-            { workspace, target, action: "Archive session", archiveDraft: consented },
+            { workspace, target, action: "Archive session", archiveDrafts: [consented] },
             ({ operationId }) => {
               started.resolve(operationId);
               return reply.promise;
@@ -1780,13 +1717,14 @@ describe("Archive commands", () => {
           rejectArchive = reject;
         }),
     };
+    const workspaceId = crypto.randomUUID();
     const view = renderSessions(
       hostClient,
       undefined,
       "/chats?session=First",
-      crypto.randomUUID(),
+      workspaceId,
       null,
-      <DirtyPreview />,
+      <DirtyChatFile workspaceId={workspaceId} sessionId="First" />,
     );
     try {
       await view.findByRole("heading", { name: "First", level: 2 }, { timeout: 800 });
@@ -1794,7 +1732,7 @@ describe("Archive commands", () => {
       await openArchive(view, "First");
       fireEvent.click(await view.findByRole("button", { name: "Archive session" }));
       expect(view.getByTestId("draft").textContent).toBe("draft.ts");
-      fireEvent.click(view.getByRole("button", { name: "Discard draft" }));
+      fireEvent.click(await view.findByRole("button", { name: "Discard" }));
       await waitFor(() => expect(rejectArchive).toBeDefined());
       expect(view.getByTestId("draft").textContent).toBe("draft.ts");
       await act(async () =>
@@ -1817,6 +1755,7 @@ describe("Archive commands", () => {
   test.each([true, false])(
     "a successful archive leaves the previewed chat when another chat exists=%s",
     async (hasNextChat) => {
+      const workspaceId = crypto.randomUUID();
       const first = sessionRecord("First");
       const archiveDone = Promise.withResolvers<WorkspaceSession>();
       const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
@@ -1824,7 +1763,7 @@ describe("Archive commands", () => {
           return (
             <div data-testid="visible-chat">
               {record.id}
-              <DirtyPreview startOpen={false} />
+              <DirtyChatFile workspaceId={workspaceId} sessionId={record.id} />
             </div>
           );
         },
@@ -1835,7 +1774,7 @@ describe("Archive commands", () => {
         workspaceGetSettingsSnapshot: () => new Promise(() => {}),
         workspaceSessionArchive: () => archiveDone.promise,
       };
-      const view = renderSessions(hostClient, undefined, "/chats?session=First");
+      const view = renderSessions(hostClient, undefined, "/chats?session=First", workspaceId);
       try {
         const heading = await view.findByRole(
           "heading",
@@ -1843,13 +1782,12 @@ describe("Archive commands", () => {
           { timeout: 800 },
         );
         expect(heading.closest("[data-panel]") === null).toBe(true);
-        fireEvent.click(view.getByRole("button", { name: "Open draft" }));
         fireEvent.click(view.getByRole("button", { name: "Edit draft" }));
         expect(view.getByTestId("draft").textContent).toBe("draft.ts");
         await openArchive(view, "First");
         fireEvent.click(await view.findByRole("button", { name: "Archive session" }));
         expect(view.getByTestId("draft").textContent).toBe("draft.ts");
-        fireEvent.click(view.getByRole("button", { name: "Discard draft" }));
+        fireEvent.click(await view.findByRole("button", { name: "Discard" }));
         expect(view.getByRole("heading", { name: "First", level: 2, hidden: true })).toBeTruthy();
         expect(view.getByTestId("draft").textContent).toBe("draft.ts");
 

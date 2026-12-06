@@ -1,12 +1,50 @@
 import { ArrowRight } from "lucide-react";
+import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { type ReactElement, useId } from "react";
+import { FileSearch } from "@/features/file-tabs/file-search";
+import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
 import { Button } from "@/components/ui/button";
 import { PANEL_TAB_KIND_RULES, type PanelTabKind } from "./panel-tab-kinds";
 import type { PanelLauncherEntry } from "./use-session-panels";
 
-/** Shows one card for each tab kind that a panel can open now, with the recovery of a blocked card. */
+/** The file search of a launcher. A page without file tabs gives none. */
+export type LauncherFileSearch = {
+  isActive: boolean;
+  focusRequest: number;
+  onFocusDone: () => void;
+  onPickFile: (file: ChatLinkedFile) => void;
+};
+
+/**
+ * Shows a file search, and one card for each tab kind that a panel can open now, with the recovery
+ * of a blocked card. The search results replace the cards while the search field has text.
+ */
 export function SessionPanelLauncher({
+  entries,
+  onPick,
+  search,
+}: {
+  entries: readonly PanelLauncherEntry[];
+  onPick: (kind: PanelTabKind) => void;
+  search: LauncherFileSearch;
+}): ReactElement {
+  const fileTabs = useSessionFileTabs();
+  const cards = <SessionPanelLauncherCards entries={entries} onPick={onPick} />;
+  return (
+    <section aria-label="Open a tab" className="h-full min-h-0 bg-panel">
+      {fileTabs ? (
+        <FileSearch context={fileTabs.context} {...search}>
+          {cards}
+        </FileSearch>
+      ) : (
+        <div className="h-full overflow-y-auto">{cards}</div>
+      )}
+    </section>
+  );
+}
+
+function SessionPanelLauncherCards({
   entries,
   onPick,
 }: {
@@ -14,7 +52,7 @@ export function SessionPanelLauncher({
   onPick: (kind: PanelTabKind) => void;
 }): ReactElement {
   return (
-    <section aria-label="Open a tab" className="h-full min-h-0 overflow-y-auto bg-panel p-4">
+    <div className="p-4">
       {entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">All tabs that this panel can show are open.</p>
       ) : (
@@ -38,7 +76,7 @@ export function SessionPanelLauncher({
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
 

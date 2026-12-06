@@ -26,7 +26,7 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
     submit(
       { repoPath, ...input }: ArchiveWorkspaceSessionInput,
       labels: { workspaceLabel: string; targetLabel: string },
-      archiveDraft?: ArchiveFileDraft,
+      archiveDrafts?: readonly ArchiveFileDraft[],
     ): void {
       const workspace = { workspaceId: input.workspaceId, repoPath };
       const target = { kind: "chat", sessionId: input.sessionId } as const;
@@ -54,7 +54,7 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
             target,
             action: "Archive session",
             ...labels,
-            ...(archiveDraft && { archiveDraft }),
+            ...(archiveDrafts && { archiveDrafts }),
           },
           (tracking) => host.client.workspaceSessionArchive(input, tracking),
           {

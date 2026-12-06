@@ -16,6 +16,7 @@ import type {
 } from "./task-execution-file-explorer-model";
 import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-panel";
 import { WorkspaceSessionGitTools } from "./workspace-session-git-tools";
+import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 
 const missingWorkingDirectoryReason = "The selected working directory is unavailable.";
 
@@ -32,8 +33,8 @@ type WorkspaceSessionToolsProps = {
   applyTarget: (target: GitTargetBranch) => Promise<void>;
   /** True while the Files tab is selected in the shown right panel. */
   isFilesActive: boolean;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectFile: (file: TaskExecutionSelectedFile) => false | void;
+  /** Opens a file of the Files tab or the Diffs tab in a file tab. */
+  onSelectFile: (file: TaskExecutionSelectedFile) => void;
   /** Replaces the read-only repository branch label for a repository-root session. */
   repositoryBranchControl?: ReactNode;
 };
@@ -50,7 +51,6 @@ export function useWorkspaceSessionTools({
   git,
   applyTarget,
   isFilesActive,
-  selectedFile,
   onSelectFile,
   repositoryBranchControl,
 }: WorkspaceSessionToolsProps) {
@@ -115,8 +115,7 @@ export function useWorkspaceSessionTools({
       resolvedTarget: markerTarget,
       branchReady,
       isFilesActive,
-      selectedFile,
-      onSelectFile,
+      onOpenFile: onSelectFile,
     }),
     branchKey,
   };
@@ -138,7 +137,24 @@ export function useWorkspaceSessionTools({
     />
   );
   const filesContent = <TaskExecutionFileExplorerPanel model={fileModel} />;
-  return { diffsContent, filesContent, refresh: isVisible ? refreshTools : null };
+  const { rootPath, targetBranch, unavailableReason: fileUnavailableReason } = fileModel;
+  const fileContext = useMemo<SessionFileContext>(
+    () => ({
+      rootPath,
+      targetBranch,
+      branchKey,
+      workspaceSession,
+      unavailableReason: fileUnavailableReason,
+    }),
+    [branchKey, fileUnavailableReason, rootPath, targetBranch, workspaceSession],
+  );
+  return {
+    diffsContent,
+    filesContent,
+    /** The folder of the Files tab, which the file search of the panels shares. */
+    fileContext,
+    refresh: isVisible ? refreshTools : null,
+  };
 }
 
 function workspaceFileModel({
@@ -147,16 +163,14 @@ function workspaceFileModel({
   resolvedTarget,
   branchReady,
   isFilesActive,
-  selectedFile,
-  onSelectFile,
+  onOpenFile,
 }: {
   workingDirectory: string | null;
   workspaceSession: WorkspaceSessionRefInput;
   resolvedTarget: string | null;
   branchReady: boolean;
   isFilesActive: boolean;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectFile: (file: TaskExecutionSelectedFile) => false | void;
+  onOpenFile: (file: TaskExecutionSelectedFile) => void;
 }): TaskExecutionFileExplorerPanelModel {
   let unavailableReason: string | null = null;
   if (!workingDirectory) {
@@ -170,7 +184,6 @@ function workspaceFileModel({
     targetBranch: resolvedTarget,
     unavailableReason,
     isActive: isFilesActive && branchReady,
-    selectedFile,
-    onSelectFile,
+    onOpenFile,
   };
 }

@@ -1,19 +1,39 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
-import { type ReactElement, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
 import { useWorkspaceSessionTools } from "@/components/features/agents/use-workspace-session-tools";
 import { RepositoryBranchSwitcher } from "@/components/features/repository/repository-branch-switcher";
 import { Button } from "@/components/ui/button";
 import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
 import {
+  BottomPanelSplit,
   SessionPanel,
-  type SessionPanelModel,
   SessionPanelSplit,
   type SessionPanelSplitIds,
   type SessionPanelSplitSizes,
+  SessionPanelsRoot,
+  type SessionPanelsModel,
   type ToolTabViews,
   useNarrowWindow,
 } from "@/features/session-panels";
+import { FileTabView } from "@/features/file-tabs/file-tab-view";
+import {
+  type FileTabViewProps,
+  type SessionFileTabs,
+  SessionFileTabsContext,
+} from "@/features/file-tabs/session-file-tabs-context";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -27,11 +47,12 @@ import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
 import { useQueryClient } from "@tanstack/react-query";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
-import {
-  WorkspaceSessionFilePreview,
-  type WorkspaceSessionFilePreviewHandle,
-} from "./workspace-session-file-preview";
 
+export const TERMINAL_PANEL_SPLIT_IDS: SessionPanelSplitIds = {
+  group: "workspace-session-terminal-layout",
+  main: "workspace-session-content-panel",
+  panel: "workspace-session-terminal-panel",
+};
 const TOOLS_PANEL_SPLIT_IDS: SessionPanelSplitIds = {
   group: "workspace-session-tools-layout",
   main: "workspace-session-main-panel",
@@ -54,21 +75,17 @@ type WorkspaceSessionContentProps = {
   workspace: ActiveWorkspace;
   record: WorkspaceSession;
   isActive: boolean;
-  rightPanel: SessionPanelModel;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectedFileChange: (sessionId: string, selectedFile: TaskExecutionSelectedFile | null) => void;
-  onSafeToLeave?: () => void;
+  panels: SessionPanelsModel;
 };
 
+/** The chat of a session, its right and bottom panels, and the file tabs of the panels. */
 export function WorkspaceSessionContent({
   workspace,
   record,
   isActive,
-  rightPanel,
-  selectedFile,
-  onSelectedFileChange,
-  onSafeToLeave,
+  panels,
 }: WorkspaceSessionContentProps): ReactElement {
+  const rightPanel = panels.right;
   const isPanelOpen = isActive && rightPanel.isVisible;
   const { activeBranch, isSwitchingBranch } = useWorkspaceBranchState();
   const [chatActions, setChatActions] = useState<WorkspaceConflictChatActions | null>(null);
@@ -108,7 +125,7 @@ export function WorkspaceSessionContent({
     isSwitchingBranch,
     visibility: windowReturnVisibility,
   });
-  const { branch, workingDirectory, isWorktree, hasRootBranch } = sessionGit;
+  const { branch, workingDirectory } = sessionGit;
   const { branchKey, refreshBranch } = branch;
   const queryClient = useQueryClient();
   // The tools hook below gives the panel refresh, and the views above it need this callback first.
@@ -127,64 +144,41 @@ export function WorkspaceSessionContent({
     // File queries render their own refresh errors.
     void refreshWorkspaceFileQueries(queryClient, workingDirectory).catch(() => {});
   }, [isPanelOpen, queryClient, refreshBranch, workingDirectory, workspace.repoPath]);
-  const previewRef = useRef<WorkspaceSessionFilePreviewHandle | null>(null);
   const isNarrow = useNarrowWindow();
-  const onSelectFile = useCallback((file: TaskExecutionSelectedFile) => {
-    const actions = previewRef.current;
-    if (!actions) throw new Error("The file preview is not ready. Open the session again.");
-    return actions.onSelectFile(file);
-  }, []);
-  const onFileSaved = refreshAfterChange;
-  const onToolRefresh = refreshAfterChange;
-  const onSelectionChange = useCallback(
-    (file: TaskExecutionSelectedFile | null) => onSelectedFileChange(record.id, file),
-    [onSelectedFileChange, record.id],
+  const openFile = panels.files.open;
+  // A chat link keeps focus in the chat, so the user can keep reading.
+  const onSelectLinkedFile = useCallback(
+    (file: TaskExecutionSelectedFile) => openFile(file, { focus: false }),
+    [openFile],
   );
+  const onOpenToolFile = useCallback(
+    (file: TaskExecutionSelectedFile) => openFile(file, { focus: true }),
+    [openFile],
+  );
+  const onToolRefresh = refreshAfterChange;
   const workspaceSession = useMemo(
     () => ({ workspaceId: workspace.workspaceId, sessionId: record.id }),
     [workspace.workspaceId, record.id],
   );
-  const previewContent = (
-    <WorkspaceSessionFilePreview
-      key={selectedKey}
-      ref={previewRef}
-      initialFile={selectedFile}
-      onSelectionChange={onSelectionChange}
-      onSafeToLeave={onSafeToLeave}
-      isWorktree={isWorktree}
-      branch={branch}
-      hasRootBranch={hasRootBranch}
-      onFileSaved={onFileSaved}
-      workspaceSession={workspaceSession}
-    />
-  );
   const mainContent = (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {previewContent}
-        <div
-          className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-          style={{ visibility: selectedFile ? "hidden" : undefined }}
-          inert={selectedFile !== null}
-        >
-          <WorkspaceSessionChatPane
-            key={selectedKey}
-            workspace={workspace}
-            record={record}
-            isActive={isActive}
-            onToolRefresh={onToolRefresh}
-            onSelectFile={onSelectFile}
-            workingDirectory={workingDirectory}
-            branchKey={branchKey}
-            onActionsReady={onActionsReady}
-          />
-        </div>
-      </div>
+      <WorkspaceSessionChatPane
+        key={selectedKey}
+        workspace={workspace}
+        record={record}
+        isActive={isActive}
+        onToolRefresh={onToolRefresh}
+        onSelectFile={onSelectLinkedFile}
+        workingDirectory={workingDirectory}
+        branchKey={branchKey}
+        onActionsReady={onActionsReady}
+      />
     </div>
   );
   const {
     diffsContent,
     filesContent,
+    fileContext,
     refresh: refreshTools,
   } = useWorkspaceSessionTools({
     isVisible: isPanelOpen,
@@ -200,8 +194,7 @@ export function WorkspaceSessionContent({
     git: sessionGit,
     applyTarget: sessionGit.applyTarget,
     isFilesActive: rightPanel.activeKind === "files",
-    selectedFile,
-    onSelectFile,
+    onSelectFile: onOpenToolFile,
   });
   const toolTabs: ToolTabViews = {
     diffs: { content: diffsContent },
@@ -213,23 +206,149 @@ export function WorkspaceSessionContent({
       refreshRef.current = null;
     };
   }, [refreshRef, refreshTools]);
+  const { backgroundOperations } = useClientConnection();
+  const fileTabs = useMemo<SessionFileTabs>(
+    () => ({
+      context: fileContext,
+      renderView: (props) => (
+        <WorkspaceSessionFileTabView
+          {...props}
+          git={sessionGit}
+          workspaceSession={workspaceSession}
+          onFileSaved={refreshAfterChange}
+        />
+      ),
+      onDiscardDrafts: (drafts: readonly ArchiveFileDraft[]) =>
+        dropChatArchiveDrafts(backgroundOperations, workspaceSession, drafts),
+    }),
+    [backgroundOperations, fileContext, refreshAfterChange, sessionGit, workspaceSession],
+  );
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
-      <SessionPanelSplit
-        ids={TOOLS_PANEL_SPLIT_IDS}
-        model={rightPanel}
-        keepPanelMounted
-        direction={isNarrow ? "vertical" : "horizontal"}
-        sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
-        separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
-        className="h-full min-h-0 overflow-hidden"
-        mainClassName="h-full min-h-0"
-        panelClassName="bg-panel"
-        main={mainContent}
-        panel={
-          <SessionPanel model={rightPanel} toolTabs={toolTabs} isShown={rightPanel.isVisible} />
-        }
-      />
+    <SessionFileTabsContext value={fileTabs}>
+      <SessionPanelsRoot panels={panels} isActive={isActive}>
+        <BottomPanelSplit
+          ids={TERMINAL_PANEL_SPLIT_IDS}
+          model={panels.bottom}
+          className="min-h-0 min-w-0 flex-1 overflow-hidden"
+          mainClassName="flex h-full min-h-0 flex-col"
+        >
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
+            <SessionPanelSplit
+              ids={TOOLS_PANEL_SPLIT_IDS}
+              model={rightPanel}
+              keepPanelMounted
+              direction={isNarrow ? "vertical" : "horizontal"}
+              sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
+              separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
+              className="h-full min-h-0 overflow-hidden"
+              mainClassName="h-full min-h-0"
+              panelClassName="bg-panel"
+              main={mainContent}
+              panel={
+                <SessionPanel
+                  model={rightPanel}
+                  toolTabs={toolTabs}
+                  isShown={rightPanel.isVisible}
+                />
+              }
+            />
+          </div>
+        </BottomPanelSplit>
+      </SessionPanelsRoot>
+    </SessionFileTabsContext>
+  );
+}
+
+type WorkspaceSessionGitModel = ReturnType<typeof useWorkspaceSessionGit>;
+
+/**
+ * A file tab of a chat. A file in the chat folder waits for the branch of the folder, so a save
+ * can check it. A local file outside the folder has no branch.
+ */
+function WorkspaceSessionFileTabView({
+  git,
+  workspaceSession,
+  onFileSaved,
+  ...props
+}: FileTabViewProps & {
+  git: WorkspaceSessionGitModel;
+  workspaceSession: { workspaceId: string; sessionId: string };
+  onFileSaved: () => void;
+}): ReactElement {
+  if (props.tab.file.access === "local") {
+    return <FileTabView {...props} workspaceSession={workspaceSession} onFileSaved={onFileSaved} />;
+  }
+  const view = (
+    <FileTabView
+      {...props}
+      branch={git.branch.previewBranch}
+      requireBranch
+      workspaceSession={workspaceSession}
+      onFileSaved={onFileSaved}
+    />
+  );
+  const { rootBranch, worktreeBranch, refreshBranch } = git.branch;
+  if (git.isWorktree) {
+    return (
+      <BranchCheckedFileView
+        label="worktree"
+        hasBranch={worktreeBranch.data !== undefined}
+        isError={worktreeBranch.isError}
+        error={worktreeBranch.error}
+        onRetry={() => void worktreeBranch.refetch()}
+      >
+        {view}
+      </BranchCheckedFileView>
+    );
+  }
+  return (
+    <BranchCheckedFileView
+      label="repository"
+      hasBranch={git.hasRootBranch}
+      isError={rootBranch.isError}
+      error={rootBranch.error}
+      onRetry={refreshBranch}
+    >
+      {view}
+    </BranchCheckedFileView>
+  );
+}
+
+/** Shows the file once the branch of its folder is known, with a retry for a failed read. */
+function BranchCheckedFileView({
+  label,
+  hasBranch,
+  isError,
+  error,
+  onRetry,
+  children,
+}: {
+  label: "worktree" | "repository";
+  hasBranch: boolean;
+  isError: boolean;
+  error: unknown;
+  onRetry: () => void;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {isError ? (
+        <div role="alert" className="flex items-center gap-2 border-b border-border p-2 text-sm">
+          <span className="min-w-0 flex-1 text-destructive">
+            Could not read {label} branch: {errorMessage(error)}
+          </span>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            Retry branch
+          </Button>
+        </div>
+      ) : null}
+      {hasBranch ? (
+        <div className="min-h-0 flex-1">{children}</div>
+      ) : !isError ? (
+        <p role="status" className="p-3 text-sm">
+          Checking {label} branch…
+        </p>
+      ) : null}
     </div>
   );
 }
