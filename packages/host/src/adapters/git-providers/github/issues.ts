@@ -12,6 +12,7 @@ import { HostOperationError, HostValidationError } from "../../../effect/host-er
 import type { GitProviderRepositoryPort, IssueReaderPort } from "../../../ports/git-provider-port";
 import { detectIssueImageMediaType } from "../issue-image";
 import { runGithubApi, type GithubCli } from "./cli";
+import { githubGraphqlErrorsSchema, isGithubGraphqlNotFound } from "./graphql-errors";
 import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
 
 const githubIssueSchema = z.object({
@@ -51,15 +52,7 @@ const githubIssueLookupSchema = z.object({
         .nullable(),
     })
     .nullable(),
-  errors: z
-    .array(
-      z.object({
-        type: z.string().optional(),
-        path: z.array(z.union([z.string(), z.number()])).optional(),
-        message: z.string(),
-      }),
-    )
-    .optional(),
+  errors: githubGraphqlErrorsSchema,
 });
 
 const scopeForRepository = (repository: GithubGitProviderRepository, id: number): string =>
@@ -236,9 +229,7 @@ export const createGithubIssueReader = ({
         );
         const missingIssue =
           response.data?.repository?.issue === null &&
-          response.errors?.length === 1 &&
-          response.errors[0]?.type === "NOT_FOUND" &&
-          response.errors[0].path?.join("/") === "repository/issue";
+          isGithubGraphqlNotFound(response.errors, "repository/issue");
         if (
           !missingIssue &&
           (!result.ok || response.errors?.length || !response.data?.repository)

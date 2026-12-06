@@ -154,7 +154,9 @@ function SessionComposerView({
   );
   const sendPrimary = useCallback(() => send(primaryMode), [primaryMode, send]);
 
+  const { pullRequestSource } = composer;
   const interactions = useComposerInteractions({
+    pullRequestSource,
     draft,
     editor,
     promptInput: composer.promptInput,
@@ -206,6 +208,7 @@ function SessionComposerView({
       notices={<ComposerNotices composer={composer} stopFailure={stop.failure} />}
       trigger={interactions.trigger}
       suggestions={interactions.suggestions}
+      activeSuggestionIndex={interactions.activeSuggestionIndex}
       supportsSubagentReferences={composer.promptInput.support.supportsSubagentReferences}
       onPickSuggestion={interactions.pickSuggestion}
     >
@@ -223,6 +226,7 @@ function SessionComposerView({
             commandsOpen={commandsOpen}
             pickers={queuePickers}
             attachmentSupport={attachments.sourceSupport}
+            pullRequestSource={pullRequestSource}
           />
         ) : null}
         <BackgroundTaskBar model={composer.backgroundTasks} commandsOpen={commandsOpen} />
@@ -239,6 +243,8 @@ function SessionComposerView({
           maxHeight={cardMaxHeight}
           focused={interactions.focused}
           onHardwareEnter={interactions.onHardwareEnter}
+          navigationKeys={interactions.navigationKeys}
+          onHardwareNavigation={interactions.onHardwareNavigation}
           onFocusChange={interactions.onFocusChange}
           editor={editor}
           placeholder={composer.isWaitingInput ? "Waiting" : composer.fieldText.placeholder}

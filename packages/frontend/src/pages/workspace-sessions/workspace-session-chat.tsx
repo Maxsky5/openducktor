@@ -112,6 +112,10 @@ function useWorkspaceSessionChatSurface({
   onActionsReady,
 }: WorkspaceSessionChatProps) {
   const { record, handoff } = useWorkspaceChatHandoff(workspace, savedRecord);
+  const pullRequestSource = useMemo(
+    () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
+    [workspace.repoPath, workspace.workspaceId],
+  );
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
   useWorkspaceSessionToolRefresh(session, onToolRefresh);
@@ -386,6 +390,7 @@ function useWorkspaceSessionChatSurface({
       promptInput,
       contextUsage,
       stopSession: operations.stopAgentSession,
+      pullRequestSource,
     }),
   });
   const pendingSubmittedComposer =

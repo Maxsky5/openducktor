@@ -64,6 +64,7 @@ const buildComposerConfig = (
   retrySubagents: null,
   onCatalogMenuOpen: () => {},
   searchFiles: async () => [],
+  pullRequestSource: null,
   agentOptions: [],
   modelPicker: {
     runtimes: [],

@@ -28,6 +28,8 @@ export const REMOTE_AGENT_ASSETS_CAPABILITY = "agent.assets.v1";
  * `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`.
  */
 export const REMOTE_BROWSER_VIEWPORT_CAPABILITY = "browser.viewport.v1";
+/** The host serves `repo_pull_requests_search`. */
+export const REMOTE_PULL_REQUEST_SEARCH_CAPABILITY = "git.pull_request_search.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

@@ -1,6 +1,8 @@
 import {
   AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
   type AzureDevOpsRepository,
+  PULL_REQUEST_SEARCH_LIMIT,
+  type PullRequestSearchQuery,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { checkoutBranch } from "../../../domain/task";
@@ -10,14 +12,23 @@ import type {
   ProviderPullRequest,
   PullRequestProviderPort,
 } from "../../../ports/git-provider-port";
+import type { AzureDevOpsJson } from "./json";
 import {
   headRef,
   parseAzurePullRequest,
   parseAzureRepository,
   requireAzureLinkedRepository,
+  requireRecord,
+  requireString,
   type ResolvedAzureDevOpsRepository,
 } from "./models";
 import type { AzureDevOpsRestClient } from "./rest-client";
+import { parsePullRequestSearchItems } from "../pull-request-search-items";
+
+// A title search reads at most this many of the newest pull requests, because the REST API has
+// no title filter.
+const TITLE_SEARCH_PAGE_SIZE = 100;
+const PULL_REQUEST_NOT_FOUND_TYPE_KEY = "GitPullRequestNotFoundException";
 
 const PROVIDER_ID = AZURE_DEVOPS_PROVIDER_DESCRIPTOR.id;
 
@@ -207,8 +218,105 @@ export const createAzureDevOpsPullRequestPort = ({
         });
       });
     },
+    search(input) {
+      return Effect.gen(function* () {
+        const repository = yield* resolve(input.repoConfig);
+        return yield* searchPullRequests(client, input.repoConfig, repository, input.query);
+      });
+    },
   };
 };
+
+type RepoConfigInput = Parameters<PullRequestProviderPort["getByNumber"]>[0]["repoConfig"];
+
+const searchPullRequests = (
+  client: AzureDevOpsRestClient,
+  repoConfig: RepoConfigInput,
+  repository: ResolvedAzureDevOpsRepository,
+  query: PullRequestSearchQuery,
+) =>
+  Effect.gen(function* () {
+    const listPath = `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`;
+    const readPage = (top: number, skip: number) =>
+      client.readOffsetPage(
+        repoConfig,
+        repository,
+        {
+          operation: "search pull requests",
+          path: listPath,
+          query: { "searchCriteria.status": "all" },
+        },
+        { top, skip },
+      );
+
+    switch (query.kind) {
+      case "recent": {
+        const values = yield* readPage(PULL_REQUEST_SEARCH_LIMIT, 0);
+        return { items: yield* toSearchItems(values, repository), recentOnly: false };
+      }
+      case "number": {
+        const found = yield* client
+          .request(repoConfig, repository, {
+            operation: "read pull request",
+            path: `${listPath}/${query.number}`,
+          })
+          .pipe(
+            Effect.map((response) => [response.body]),
+            Effect.catchTag("HostOperationError", (error) =>
+              error.details !== undefined &&
+              "typeKey" in error.details &&
+              error.details.typeKey === PULL_REQUEST_NOT_FOUND_TYPE_KEY
+                ? Effect.succeed([])
+                : Effect.fail(error),
+            ),
+          );
+        return { items: yield* toSearchItems(found, repository), recentOnly: false };
+      }
+      case "title": {
+        const values = yield* readPage(TITLE_SEARCH_PAGE_SIZE, 0);
+        let olderUnread = false;
+        if (values.length === TITLE_SEARCH_PAGE_SIZE) {
+          // The second page asks for one more row. That row only tells that older pull requests
+          // exist, so the search does not match it.
+          const second = yield* readPage(TITLE_SEARCH_PAGE_SIZE + 1, TITLE_SEARCH_PAGE_SIZE);
+          olderUnread = second.length > TITLE_SEARCH_PAGE_SIZE;
+          values.push(...second.slice(0, TITLE_SEARCH_PAGE_SIZE));
+        }
+        const text = query.text.toLowerCase();
+        const items = yield* toSearchItems(values, repository);
+        return {
+          items: items
+            .filter((item) => item.title.toLowerCase().includes(text))
+            .slice(0, PULL_REQUEST_SEARCH_LIMIT),
+          recentOnly: olderUnread,
+        };
+      }
+    }
+  });
+
+/** Maps pull requests to search rows, newest first by creation date. */
+const toSearchItems = (
+  values: readonly AzureDevOpsJson[],
+  repository: ResolvedAzureDevOpsRepository,
+) =>
+  Effect.try({
+    try: () =>
+      values
+        .map((value) => {
+          const { record } = parseAzurePullRequest(value, repository);
+          const title = requireString(
+            requireRecord(value, "pullRequest").title,
+            "pullRequest.title",
+          );
+          return {
+            createdAt: Date.parse(record.createdAt),
+            item: { number: record.number, title, url: record.url, state: record.state },
+          };
+        })
+        .toSorted((left, right) => right.createdAt - left.createdAt)
+        .map(({ item }) => item),
+    catch: asValidationError,
+  }).pipe(Effect.flatMap((items) => parsePullRequestSearchItems("Azure DevOps", items)));
 
 const listPullRequests = (
   client: AzureDevOpsRestClient,

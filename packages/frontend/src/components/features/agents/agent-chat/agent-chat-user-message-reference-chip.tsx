@@ -1,7 +1,9 @@
 import type { UserMessageReferencePart } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
+import type { PullRequestReference } from "@openducktor/contracts";
 import { AgentChatFileReferenceChip } from "./agent-chat-file-reference-chip";
+import { AgentChatPullRequestReferenceChip } from "./agent-chat-pull-request-reference-chip";
 import { AgentChatSkillReferenceChip } from "./agent-chat-skill-reference-chip";
 import { AgentChatSubagentReferenceChip } from "./agent-chat-subagent-reference-chip";
 
@@ -27,4 +29,19 @@ export function renderUserMessageReferenceChip(
     );
   }
   return <AgentChatFileReferenceChip key={key} file={part.file} className={className} tooltip />;
+}
+
+/** Shows a pull request of a user message, in the transcript and in the message queue. */
+export function renderUserMessagePullRequestChip(
+  pullRequest: PullRequestReference,
+  key: string,
+  size: UserMessageReferenceChipSize = "default",
+): ReactElement {
+  return (
+    <AgentChatPullRequestReferenceChip
+      key={key}
+      pullRequest={pullRequest}
+      className={referenceChipClassName(size)}
+    />
+  );
 }

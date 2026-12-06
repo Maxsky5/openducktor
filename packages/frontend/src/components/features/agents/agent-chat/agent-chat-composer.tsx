@@ -655,6 +655,7 @@ function AgentChatComposerFormView({
     retrySubagents,
     onCatalogMenuOpen,
     searchFiles,
+    pullRequestSource,
     agentOptions,
     modelPicker,
     variantOptions,
@@ -693,6 +694,7 @@ function AgentChatComposerFormView({
       retrySubagents,
       onCatalogMenuOpen,
       searchFiles,
+      pullRequestSource,
     }),
     [
       supportsSlashCommands,
@@ -713,6 +715,7 @@ function AgentChatComposerFormView({
       retrySubagents,
       onCatalogMenuOpen,
       searchFiles,
+      pullRequestSource,
     ],
   );
 

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
-import { GOAL_SLASH_COMMAND, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  GOAL_SLASH_COMMAND,
+  OPENCODE_RUNTIME_DESCRIPTOR,
+  type RepositoryGitProviderContext,
+} from "@openducktor/contracts";
 import type { AgentFileSearchResult } from "@openducktor/core";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useReducer } from "react";
@@ -16,6 +20,12 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { buildFileSearchResult, createComposerDraft } from "./agent-chat-test-fixtures";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
 let AgentChatComposerEditor: typeof import("./agent-chat-composer-editor").AgentChatComposerEditor;
 const actualComposerSelectionModule = await import("./agent-chat-composer-selection");
@@ -187,6 +197,8 @@ const EditorHarness = ({
   disabled = false,
   onAddFiles,
   onCatalogMenuOpen = () => {},
+  connection,
+  pullRequestSource = null,
 }: {
   slashCommandsError: string | null;
   slashCommands: typeof COMMANDS;
@@ -207,6 +219,8 @@ const EditorHarness = ({
   disabled?: boolean;
   onAddFiles?: (files: File[]) => void;
   onCatalogMenuOpen?: () => void;
+  connection?: ClientConnection;
+  pullRequestSource?: PullRequestPickerSource | null;
 }): ReactElement => {
   const [localDraft, setDraft] = useReducer(
     (_current: AgentChatComposerDraft, next: AgentChatComposerDraft) => next,
@@ -225,7 +239,7 @@ const EditorHarness = ({
   });
 
   return (
-    <>
+    <QueryProvider {...(connection ? { connection } : {})}>
       <AgentChatComposerEditor
         draft={draft}
         onDraftChange={handleDraftChange}
@@ -242,6 +256,7 @@ const EditorHarness = ({
           slashCommandsError,
           isSlashCommandsLoading: false,
           searchFiles,
+          pullRequestSource,
           supportsSkillReferences,
           skills,
           skillsError,
@@ -257,7 +272,7 @@ const EditorHarness = ({
         onAddFiles={onAddFiles ?? (() => {})}
       />
       <output data-testid="draft-state">{JSON.stringify(draft)}</output>
-    </>
+    </QueryProvider>
   );
 };
 
@@ -591,6 +606,166 @@ describe("AgentChatComposerEditor", () => {
     );
     expect(onSend).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(editor);
+  });
+
+  describe("pull request picker", () => {
+    const PULL_REQUEST = {
+      number: 42,
+      title: "Fix login",
+      url: "https://github.com/example/repo/pull/42",
+      state: "open" as const,
+    };
+    const SOURCE = { workspace: { workspaceId: "workspace-1", repoPath: "/repo" } };
+    const pullRequestConnection = (
+      provider: RepositoryGitProviderContext = createGitProviderContextFixture(),
+    ) =>
+      createTestClientConnection({
+        client: {
+          workspaceGetGitProviderContext: async () => provider,
+          repoPullRequestsSearch: async () => ({ items: [PULL_REQUEST], recentOnly: false }),
+        },
+      });
+    const readDraftState = (): AgentChatComposerDraft =>
+      JSON.parse(screen.getByTestId("draft-state").textContent ?? "{}");
+
+    test("inserts the highlighted pull request as a chip on enter", async () => {
+      const onSend = mock(() => {});
+      const rendered = render(
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          onSend={onSend}
+          connection={pullRequestConnection()}
+          pullRequestSource={SOURCE}
+        />,
+      );
+      const editor = screen.getByRole("combobox", { name: "Message composer" });
+      editor.focus();
+      typeIntoEditor(rendered.container, "Look at #");
+
+      await waitFor(
+        () => expect(screen.getByRole("option", { name: /Fix login.*#42 · Open/ })).toBeDefined(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+      fireEvent.keyDown(editor, { key: "Enter" });
+
+      await waitFor(
+        () =>
+          expect(
+            rendered.container.querySelector("[data-pull-request-url]")?.textContent,
+          ).toContain("#42"),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+      expect(onSend).not.toHaveBeenCalled();
+      expect(readDraftState().segments).toContainEqual(
+        expect.objectContaining({
+          kind: "pull_request_reference",
+          pullRequest: { number: 42, title: "Fix login", url: PULL_REQUEST.url },
+        }),
+      );
+    });
+
+    test("keeps the # text closed after escape while the caret stays in it", async () => {
+      const rendered = render(
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          connection={pullRequestConnection()}
+          pullRequestSource={SOURCE}
+        />,
+      );
+      const editor = screen.getByRole("combobox", { name: "Message composer" });
+      editor.focus();
+      typeIntoEditor(rendered.container, "#");
+      await waitFor(
+        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+
+      fireEvent.keyDown(editor, { key: "Escape" });
+      await waitFor(
+        () => expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
+        {
+          timeout: COMPOSER_WAIT_TIMEOUT_MS,
+        },
+      );
+
+      typeIntoEditor(rendered.container, "#4");
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 150)));
+      expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull();
+    });
+
+    test("opens the picker again when the focus comes back to the # text", async () => {
+      const rendered = render(
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          connection={pullRequestConnection()}
+          pullRequestSource={SOURCE}
+        />,
+      );
+      const editor = screen.getByRole("combobox", { name: "Message composer" });
+      editor.focus();
+      typeIntoEditor(rendered.container, "#");
+      await waitFor(
+        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+
+      // Another window or dialog takes the focus, such as Open Settings.
+      fireEvent.blur(editor, { relatedTarget: null });
+      await waitFor(
+        () => expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+
+      fireEvent.focus(editor);
+      await waitFor(
+        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+    });
+
+    test("sends the # text on enter when the repository has no Git provider", async () => {
+      const onSend = mock(() => {});
+      const openSettings = mock(() => {});
+      const rendered = render(
+        <SettingsModalContext.Provider value={{ openSettings }}>
+          <EditorHarness
+            slashCommands={COMMANDS}
+            slashCommandsError={null}
+            onSend={onSend}
+            connection={pullRequestConnection(null)}
+            pullRequestSource={SOURCE}
+          />
+        </SettingsModalContext.Provider>,
+      );
+      const editor = screen.getByRole("combobox", { name: "Message composer" });
+      editor.focus();
+      typeIntoEditor(rendered.container, "#42");
+      await waitFor(
+        () =>
+          expect(
+            screen.getByText("Set up a Git provider in Settings to reference pull requests"),
+          ).toBeDefined(),
+        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      );
+
+      // Tab moves the focus to the action, and the picker stays open.
+      const openSettingsButton = screen.getByRole("button", { name: "Open Settings" });
+      act(() => openSettingsButton.focus());
+      expect(document.activeElement).toBe(openSettingsButton);
+      expect(screen.getByRole("button", { name: "Open Settings" })).toBe(openSettingsButton);
+      fireEvent.click(openSettingsButton);
+      expect(openSettings).toHaveBeenCalledWith({
+        deepLink: { kind: "repository-git", repositoryPath: "/repo" },
+      });
+
+      act(() => editor.focus());
+      fireEvent.keyDown(editor, { key: "Enter" });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(rendered.container.querySelector("[data-pull-request-url]")).toBeNull();
+    });
   });
 
   test("owns slash popup state through escape and enter selection", async () => {

@@ -16,7 +16,7 @@ An agent works on a task in a session. Each role of a task, such as the Spec age
     { at: "workflow-rail", title: "Workflow rail", text: "The roles of the task, in order. A check marks a finished role. Select a role to open its session." },
     { at: "next-step", title: "Next step", text: "The button that starts the next step of the task, for example Start Spec." },
     { at: "transcript", title: "Transcript", text: "The agent works here. You see its messages, its commands, its file edits, and its questions." },
-    { at: "composer", title: "Composer", text: "Type a message to the agent. Type @ for files, / for commands, and $ for skills." },
+    { at: "composer", title: "Composer", text: "Type a message to the agent. Type @ for files, / for commands, $ for skills, and # for pull requests." },
     { at: "right-panel", title: "Right panel", text: "The artifacts, diffs, files, and CI checks of the task. Select + to open a terminal or a web page." },
   ]}
 />
@@ -55,8 +55,21 @@ To add a reference to a message, type its key in the composer, then select an it
 | `/` | A command of the harness, `/goal`, or one of your [reusable prompts](/customize-openducktor/#add-a-reusable-prompt). With some harnesses, also a skill. |
 | `@` | A file of the task worktree. With some harnesses, also a subagent. |
 | `$` | A skill. |
+| `#` | A pull request of the repository. |
 
 A reusable prompt must be at the start of the message. A message with a reusable prompt cannot also have files, skills, subagents, or attachments.
+
+### Reference a pull request [#pull-request]
+
+Type `#` to list the newest pull requests of the repository. Type a number, such as `#42`, to find that pull request. Type a word to find pull requests by title. The list shows the state, the number, and the title of each pull request.
+
+Select a pull request to add it as a chip, such as **#42**. Point to the chip to see the title. The agent gets the title and the link of the pull request. In the transcript, select the chip to open the pull request in the browser.
+
+In a task session, the pull request of the task shows first. On GitHub, a title search finds whole words in all pull requests and parts of words in recent pull requests. On Azure DevOps, a title search finds only recent pull requests. The list tells you when the search covers recent pull requests only.
+
+To keep `#` as text, press <kbd>Esc</kbd>, or type a space. When the list shows no pull request, <kbd>Enter</kbd> sends the message with the `#` text.
+
+The list needs a [Git provider](/git-and-pull-requests/) for the repository. Without one, it shows <Action>Open Settings</Action>.
 
 ### Queue a message [#queue]
 

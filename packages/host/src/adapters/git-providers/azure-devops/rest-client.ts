@@ -1,6 +1,7 @@
 import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { azureDevOpsCollectionUrl } from "@openducktor/core";
 import { Effect } from "effect";
+import { z } from "zod";
 import { type HostError, HostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-connection-port";
 import {
@@ -37,6 +38,13 @@ export type AzureDevOpsRestClient = {
     repoConfig: GitProviderWorkspace,
     repository: AzureDevOpsRepository,
     request: AzureDevOpsRequest,
+  ): Effect.Effect<AzureDevOpsJson[], HostError>;
+  /** Reads one page of a list: `top` rows after the first `skip` rows. */
+  readOffsetPage(
+    repoConfig: GitProviderWorkspace,
+    repository: AzureDevOpsRepository,
+    request: AzureDevOpsRequest,
+    page: { top: number; skip: number },
   ): Effect.Effect<AzureDevOpsJson[], HostError>;
   readOffsetPages(
     repoConfig: GitProviderWorkspace,
@@ -81,13 +89,18 @@ export const createAzureDevOpsRestClient = ({
             );
           }
           if (!response.ok) {
-            const detail = (yield* readErrorDetail(response)).slice(0, 1_000);
+            const errorText = yield* readErrorDetail(response);
+            const detail = errorText.slice(0, 1_000);
             const guidance = failureGuidance(response.status);
+            const typeKey = errorTypeKey(errorText);
             return yield* Effect.fail(
-              new HostOperationError({
+              new HostOperationError<{ status: number; typeKey?: string }>({
                 operation: input.operation,
                 message: `Azure DevOps ${input.operation} failed with HTTP ${response.status}. ${guidance}${detail ? ` Server response: ${detail}` : ""}`,
-                details: { status: response.status },
+                details:
+                  typeKey === undefined
+                    ? { status: response.status }
+                    : { status: response.status, typeKey },
               }),
             );
           }
@@ -141,8 +154,20 @@ export const createAzureDevOpsRestClient = ({
       );
     });
 
+  const readOffsetPage: AzureDevOpsRestClient["readOffsetPage"] = (
+    repoConfig,
+    repository,
+    input,
+    { top, skip },
+  ) =>
+    request(repoConfig, repository, {
+      ...input,
+      query: { ...input.query, $top: top, $skip: skip },
+    }).pipe(Effect.flatMap((response) => readList(response.body, input.operation)));
+
   return {
     request,
+    readOffsetPage,
     readContinuationPages(repoConfig, repository, input) {
       return Effect.gen(function* () {
         const values: AzureDevOpsJson[] = [];
@@ -164,11 +189,10 @@ export const createAzureDevOpsRestClient = ({
         const pageSize = 100;
         let offset = 0;
         while (true) {
-          const response = yield* request(repoConfig, repository, {
-            ...input,
-            query: { ...input.query, $top: pageSize, $skip: offset },
+          const page = yield* readOffsetPage(repoConfig, repository, input, {
+            top: pageSize,
+            skip: offset,
           });
-          const page = yield* readList(response.body, input.operation);
           values.push(...page);
           if (page.length < pageSize) {
             return values;
@@ -209,6 +233,18 @@ const readErrorDetail = (response: Response) =>
     try: () => response.text(),
     catch: () => new HostOperationError({ operation: "azureDevOps.readError", message: "" }),
   }).pipe(Effect.catch(() => Effect.succeed("")));
+
+const errorBodySchema = z.object({ typeKey: z.string() });
+
+/** The server error type, such as `GitPullRequestNotFoundException`, of a JSON error body. */
+const errorTypeKey = (text: string): string | undefined => {
+  try {
+    return errorBodySchema.safeParse(JSON.parse(text)).data?.typeKey;
+  } catch {
+    // A proxy or an old server can answer with HTML or plain text, which has no error type.
+    return undefined;
+  }
+};
 
 const failureGuidance = (status: number): string => {
   if (status === 401) {

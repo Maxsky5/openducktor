@@ -5,6 +5,7 @@ import {
   createFileReferenceSegment,
   createSkillReferenceSegment,
   createSlashCommandSegment,
+  createPullRequestReferenceSegment,
   createSubagentReferenceSegment,
   createTextSegment,
 } from "./agent-chat-composer-draft";
@@ -81,6 +82,11 @@ const buildStructuredDraft = (): AgentChatComposerDraft => ({
     createSkillReferenceSegment(skill, "skill-1"),
     createTextSegment(" and ", "text-4"),
     createSubagentReferenceSegment(subagent, "subagent-1"),
+    createTextSegment(" about ", "text-5"),
+    createPullRequestReferenceSegment(
+      { number: 42, title: "Fix login", url: "https://github.com/acme/app/pull/42" },
+      "pull-request-1",
+    ),
   ],
   attachments: [
     createComposerAttachment(

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
@@ -88,6 +89,7 @@ const createAutocompleteProps = (
   skills: options.skills ? [...options.skills] : [],
   subagents: options.subagents ? [...options.subagents] : [],
   searchFiles,
+  pullRequestSource: null,
 });
 
 const createHarness = (
@@ -97,6 +99,7 @@ const createHarness = (
   return createHookHarness(
     useAgentChatComposerEditorAutocomplete,
     createAutocompleteProps(searchFiles, options),
+    { wrapper: QueryProvider },
   );
 };
 

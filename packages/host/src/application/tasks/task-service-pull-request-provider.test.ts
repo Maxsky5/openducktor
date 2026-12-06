@@ -108,6 +108,7 @@ const createPullRequestPort = (
   refresh: () => unexpected(),
   resolvePublishRemote: () => unexpected(),
   upsert: () => unexpected(),
+  search: () => unexpected(),
   ...overrides,
 });
 

@@ -6,6 +6,8 @@ import type {
   GitProviderRepository,
   SourceIssue,
   PullRequest,
+  PullRequestSearchQuery,
+  PullRequestsSearchResult,
   TaskApprovalContext,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
@@ -70,6 +72,10 @@ export type RefreshPullRequestInput = PullRequestProviderInput & {
   linkedPullRequest: PullRequest;
 };
 
+type SearchPullRequestsInput = PullRequestProviderInput & {
+  query: PullRequestSearchQuery;
+};
+
 export type PullRequestProviderPort = {
   providerId: GitProviderId;
   findOpenForSourceBranch(
@@ -90,6 +96,13 @@ export type PullRequestProviderPort = {
   upsert(
     input: UpsertPullRequestInput,
   ): Effect.Effect<PullRequest, HostError | GitProviderRepositoryError>;
+  /**
+   * Finds pull requests of the repository, newest first by creation date. Only the provider's
+   * own not-found answer for a number gives no items. Each other failure stays an error.
+   */
+  search(
+    input: SearchPullRequestsInput,
+  ): Effect.Effect<PullRequestsSearchResult, HostError | GitProviderRepositoryError>;
 };
 
 export type IssueReaderPort = {

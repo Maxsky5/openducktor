@@ -44,7 +44,7 @@ To archive a workspace session, you can also swipe its row to the left.
     { at: "title", title: "Title", text: "Tap it to open the task details." },
     { at: "header-buttons", title: "Header buttons", text: "Task sessions, Quick actions, and Session actions. See the list under the screenshot." },
     { at: "workflow-steps", title: "Workflow steps", text: "Spec, Planner, Builder, and QA. Tap a step to open its last session, or its start sheet." },
-    { at: "message", title: "Message", text: "Type @ for files and subagents, / for commands, and $ for skills." },
+    { at: "message", title: "Message", text: "Type @ for files and subagents, / for commands, $ for skills, and # for pull requests." },
     { at: "composer-buttons", title: "Composer buttons", text: "Attachments, Message options, Context, and Send. See the list under the screenshot." },
   ]}
 />
@@ -88,6 +88,14 @@ While the agent works, you choose when it reads your message:
 - <Action>Stop session</Action> stops the turn.
 
 With [Steer messages by default](/settings-reference/#chat-steer-messages-by-default) on the host, **Send** steers, and holding **Send** offers **Queue message**. When steering is blocked for a draft, tapping **Send** opens the send menu so you can queue the draft.
+
+### Reference a pull request [#pull-request]
+
+Type `#` in the composer to find a pull request of the repository by number or by title, then tap it. The message shows the pull request as a chip, such as **#42**, and the agent gets its title and link. Tap the chip in the transcript to open the pull request in the browser.
+
+With a hardware keyboard, the up and down arrow keys move through the list, <kbd>Enter</kbd> or <kbd>Tab</kbd> adds the selected pull request, and <kbd>Esc</kbd> closes the list and keeps the `#` text.
+
+The list needs a Git provider for the repository. You set it up in the repository settings of the desktop or web app.
 
 ### Follow a goal [#goal]
 

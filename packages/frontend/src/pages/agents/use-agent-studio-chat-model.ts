@@ -1,3 +1,4 @@
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import {
   useSessionGoalRow,
@@ -429,6 +430,12 @@ export function useAgentStudioChatModel({
     ],
   );
   const pendingSendItems = pendingSendContext.pendingSendItems;
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const selectedTaskId = selectedSession.taskId;
+  const pullRequestSource = useMemo<PullRequestPickerSource | null>(() => {
+    if (workspaceId === null || repoPath === null) return null;
+    return { workspace: { workspaceId, repoPath }, taskId: selectedTaskId || undefined };
+  }, [repoPath, selectedTaskId, workspaceId]);
 
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
     const config: AgentChatComposerConfig = {
@@ -487,6 +494,7 @@ export function useAgentStudioChatModel({
       retrySubagents: modelSelection.retrySubagents,
       onCatalogMenuOpen: modelSelection.onCatalogMenuOpen,
       searchFiles: modelSelection.searchFiles,
+      pullRequestSource,
       agentOptions: modelSelection.agentOptions,
       modelPicker: modelSelection.modelPicker,
       variantOptions: modelSelection.variantOptions,
@@ -514,6 +522,7 @@ export function useAgentStudioChatModel({
     modelSelection.retrySlashCommands,
     modelSelection.retrySubagents,
     modelSelection.searchFiles,
+    pullRequestSource,
     modelSelection.selectedModelDescriptor,
     modelSelection.selectedModelSelection,
     modelSelection.speed,

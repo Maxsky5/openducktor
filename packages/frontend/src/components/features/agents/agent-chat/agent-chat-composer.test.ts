@@ -4,9 +4,10 @@ import {
   DEFAULT_CHAT_SETTINGS,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { act, createElement, createRef } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { fireEvent, render as renderView, waitFor } from "@testing-library/react";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { act, createElement, createRef, type ReactElement } from "react";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
@@ -14,6 +15,11 @@ import type { AgentChatComposerModel } from "./agent-chat.types";
 import type { AgentChatMessageQueueModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
+
+const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
+
+const renderToStaticMarkup = (element: ReactElement): string =>
+  renderMarkup(createElement(QueryProvider, null, element));
 
 const readComposerCard = (html: string): Element => {
   const card = new DOMParser().parseFromString(html, "text/html").body.querySelector("form > div");
@@ -68,6 +74,7 @@ const buildModel = () => ({
   retrySubagents: null,
   onCatalogMenuOpen: () => {},
   searchFiles: async () => [],
+  pullRequestSource: null,
   agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
   modelPicker: {
     runtimes: [

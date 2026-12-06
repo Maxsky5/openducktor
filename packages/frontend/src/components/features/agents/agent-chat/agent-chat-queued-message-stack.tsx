@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
+  Fragment,
   type FocusEvent,
   type ReactElement,
   type ReactNode,
@@ -41,8 +42,14 @@ import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
-import { renderUserMessageReferenceChip } from "./agent-chat-user-message-reference-chip";
-import { isUserMessageReferencePart } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import {
+  renderUserMessagePullRequestChip,
+  renderUserMessageReferenceChip,
+} from "./agent-chat-user-message-reference-chip";
+import {
+  buildTextContentNodes,
+  isUserMessageReferencePart,
+} from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 
 export type QueuedMessageEntryAction = Exclude<AgentChatMessageQueueAction, { kind: "resume" }>;
 
@@ -309,7 +316,20 @@ const renderInlinePart = (
   if (part.kind === "slash_command" && isGoalSlashCommand(part.command)) {
     return <AgentChatGoalChip key={key} size="compact" />;
   }
-  return <span key={key}>{part.kind === "text" ? part.text : `/${part.command.trigger}`}</span>;
+  if (part.kind === "text") {
+    return (
+      <Fragment key={key}>
+        {buildTextContentNodes(part.text, key).map((node) =>
+          node.kind === "pull_request" ? (
+            renderUserMessagePullRequestChip(node.pullRequest, node.key, "compact")
+          ) : (
+            <span key={node.key}>{node.text}</span>
+          ),
+        )}
+      </Fragment>
+    );
+  }
+  return <span key={key}>{`/${part.command.trigger}`}</span>;
 };
 
 /** The start of the message on one line, or the whole message with its attachments. */

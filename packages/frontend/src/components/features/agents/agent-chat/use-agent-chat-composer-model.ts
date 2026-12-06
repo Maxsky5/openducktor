@@ -85,6 +85,7 @@ export type AgentChatComposerConfig = {
   retrySubagents: (() => void) | null;
   onCatalogMenuOpen: () => void;
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
+  pullRequestSource: AgentChatComposerModel["pullRequestSource"];
   agentOptions: ComboboxOption[];
   modelPicker: AgentChatComposerModel["modelPicker"];
   variantOptions: ComboboxOption[];
@@ -168,6 +169,7 @@ export function useAgentChatComposerModel({
       retrySubagents: composer.retrySubagents,
       onCatalogMenuOpen: composer.onCatalogMenuOpen,
       searchFiles: composer.searchFiles,
+      pullRequestSource: composer.pullRequestSource,
       agentOptions: composer.agentOptions,
       modelPicker: composer.modelPicker,
       variantOptions: composer.variantOptions,

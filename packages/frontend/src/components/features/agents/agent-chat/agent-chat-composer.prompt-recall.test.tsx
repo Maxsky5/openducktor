@@ -1,10 +1,12 @@
+import type { ReactElement } from "react";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
   draftToSerializedText,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
+import { QueryProvider } from "@/test-utils/query-provider";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import {
   AgentChatComposer,
@@ -16,6 +18,8 @@ import {
   getCaretOffsetWithinElement,
   readEditableTextContent,
 } from "./agent-chat-composer-selection";
+
+const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
 const COMPACT_SLASH_COMMAND = {
   id: "compact",

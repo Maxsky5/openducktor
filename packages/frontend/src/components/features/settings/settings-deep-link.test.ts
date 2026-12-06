@@ -31,6 +31,14 @@ describe("resolveSettingsDeepLink", () => {
     });
   });
 
+  test("opens the Git section of a repository", () => {
+    expect(resolveSettingsDeepLink({ kind: "repository-git", repositoryPath: "/repo" })).toEqual({
+      scope: "repository",
+      navigation: { section: "repositories", repositorySection: "git" },
+      workspaceSelectionPolicy: { kind: "required", repoPath: "/repo" },
+    });
+  });
+
   test("preserves an explicit missing repository without choosing a fallback", () => {
     expect(resolveSettingsDeepLink({ kind: "repository-actions", repositoryPath: null })).toEqual({
       scope: "repository",

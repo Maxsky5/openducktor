@@ -5,14 +5,18 @@ import {
   applyComposerDraftEdit,
   createComposerAttachment,
   createFileReferenceSegment,
+  createPullRequestReferenceSegment,
   createSlashCommandSegment,
   createSubagentReferenceSegment,
   createTextSegment,
   draftToSerializedText,
+  draftToUserMessageParts,
   normalizeComposerDraft,
   readFileTriggerMatchForDraft,
+  readPullRequestTriggerMatchForDraft,
   readSkillTriggerMatchForDraft,
   readSlashTriggerMatchForDraft,
+  userMessagePartsToComposerDraft,
 } from "./agent-chat-composer-draft";
 
 const COMMAND = {
@@ -469,5 +473,112 @@ describe("applyComposerDraftEdit", () => {
     expect(draftToSerializedText(appendTextToDraft(draft, "## Git Diff Comments"))).toBe(
       "## Git Diff Comments",
     );
+  });
+});
+
+describe("pull request references", () => {
+  const PULL_REQUEST = {
+    number: 42,
+    title: "Fix [auth] login",
+    url: "https://github.com/acme/app/pull/42",
+  };
+  const LINK = "[PR #42: Fix \\[auth\\] login](https://github.com/acme/app/pull/42)";
+
+  test.each([
+    ["#", 1, ""],
+    ["See #4", 6, "4"],
+    ["(#login", 7, "login"],
+    ['"#12', 4, "12"],
+    ["a\n#x", 4, "x"],
+  ])("opens the # trigger in %p", (text, caret, query) => {
+    const segment = createTextSegment(text, "text-1");
+    expect(
+      readPullRequestTriggerMatchForDraft({ segments: [segment] }, segment.id, caret)?.query,
+    ).toBe(query);
+  });
+
+  test.each([
+    ["C#", 2],
+    ["abc#1", 5],
+    ["https://x.dev/page#top", 22],
+    ["# Heading", 9],
+    ["issue #12 is", 12],
+    ["#12.", 4],
+    ["#12)", 4],
+    ["##", 2],
+  ])("does not open the # trigger in %p", (text, caret) => {
+    const segment = createTextSegment(text, "text-1");
+    expect(readPullRequestTriggerMatchForDraft({ segments: [segment] }, segment.id, caret)).toBe(
+      null,
+    );
+  });
+
+  test("replaces the trigger with a chip that the agent gets as text in one part", () => {
+    const draft = { segments: [createTextSegment("Review #fix now", "text-1")] };
+    const result = applyComposerDraftEdit(draft, {
+      type: "insert_pull_request_reference",
+      textSegmentId: "text-1",
+      rangeStart: 7,
+      rangeEnd: 11,
+      pullRequest: PULL_REQUEST,
+    });
+    expect(result?.draft.segments.map((segment) => segment.kind)).toEqual([
+      "text",
+      "pull_request_reference",
+      "text",
+    ]);
+    expect(draftToUserMessageParts(result?.draft ?? draft)).toEqual([
+      { kind: "text", text: `Review ${LINK} now` },
+    ]);
+  });
+
+  test("keeps file references as their own parts around the pull request text", () => {
+    const draft = normalizeComposerDraft({
+      segments: [
+        createPullRequestReferenceSegment(PULL_REQUEST),
+        createTextSegment(" and "),
+        createFileReferenceSegment(FILE),
+      ],
+    });
+    expect(draftToUserMessageParts(draft)).toEqual([
+      { kind: "text", text: `${LINK} and ` },
+      { kind: "file_reference", file: FILE },
+    ]);
+  });
+
+  test("puts a space between the chip and a word or chip next to it", () => {
+    const draft = normalizeComposerDraft({
+      segments: [
+        createPullRequestReferenceSegment(PULL_REQUEST),
+        createTextSegment("and"),
+        createPullRequestReferenceSegment(PULL_REQUEST),
+        createPullRequestReferenceSegment(PULL_REQUEST),
+        createTextSegment(", done"),
+      ],
+    });
+    expect(draftToUserMessageParts(draft)).toEqual([
+      { kind: "text", text: `${LINK} and ${LINK} ${LINK}, done` },
+    ]);
+  });
+
+  test("removes the whole chip", () => {
+    const chip = createPullRequestReferenceSegment(PULL_REQUEST, "chip");
+    const draft = normalizeComposerDraft({
+      segments: [createTextSegment("a ", "before"), chip, createTextSegment(" b", "after")],
+    });
+    const result = applyComposerDraftEdit(draft, {
+      type: "remove_pull_request_reference",
+      segmentId: "chip",
+    });
+    expect(draftToSerializedText(result?.draft ?? draft)).toBe("a  b");
+  });
+
+  test("turns reference text of sent parts back into chips", () => {
+    const draft = userMessagePartsToComposerDraft([{ kind: "text", text: `Review ${LINK} now` }]);
+    expect(draft.segments).toEqual([
+      expect.objectContaining({ kind: "text", text: "Review " }),
+      expect.objectContaining({ kind: "pull_request_reference", pullRequest: PULL_REQUEST }),
+      expect.objectContaining({ kind: "text", text: " now" }),
+    ]);
   });
 });

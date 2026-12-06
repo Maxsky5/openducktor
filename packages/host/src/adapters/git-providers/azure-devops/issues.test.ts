@@ -81,6 +81,7 @@ const fixture = (ids: number[] = [17]) => {
       return Effect.succeed({ body, continuationToken: null });
     },
     readContinuationPages: () => Effect.die("Unexpected continuation request"),
+    readOffsetPage: () => Effect.die("Unexpected offset page request"),
     readOffsetPages: () => Effect.die("Unexpected offset request"),
   };
   return {
@@ -201,6 +202,7 @@ describe("Azure DevOps issue reader", () => {
           continuationToken: null,
         }),
       readContinuationPages: () => Effect.die("Unexpected continuation request"),
+      readOffsetPage: () => Effect.die("Unexpected offset page request"),
       readOffsetPages: () => Effect.die("Unexpected offset request"),
     };
     const movedReader = createAzureDevOpsIssueReader({ client, repositoryPort });

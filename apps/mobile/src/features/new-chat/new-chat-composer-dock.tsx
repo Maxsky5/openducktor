@@ -70,6 +70,7 @@ export function NewChatComposerDock({
       keyboardPadding={composer.keyboardPadding}
       trigger={composer.trigger}
       suggestions={composer.suggestions}
+      activeSuggestionIndex={composer.activeSuggestionIndex}
       supportsSubagentReferences={composer.promptInput.support.supportsSubagentReferences}
       onPickSuggestion={composer.pickSuggestion}
     >
@@ -83,6 +84,8 @@ export function NewChatComposerDock({
         compact={compact}
         focused={composer.focused}
         onHardwareEnter={composer.onHardwareEnter}
+        navigationKeys={composer.navigationKeys}
+        onHardwareNavigation={composer.onHardwareNavigation}
         onFocusChange={composer.onFocusChange}
         editor={composer.editor}
         placeholder={composer.fieldText.placeholder}

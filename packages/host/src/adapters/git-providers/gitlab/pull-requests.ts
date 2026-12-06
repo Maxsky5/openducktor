@@ -1,4 +1,8 @@
-import type { GitlabRepository } from "@openducktor/contracts";
+import {
+  type GitlabRepository,
+  PULL_REQUEST_SEARCH_LIMIT,
+  type PullRequestSearchQuery,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { checkoutBranch } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -11,11 +15,13 @@ import {
   gitlabMergeRequestDetailSchema,
   gitlabMergeRequestSchema,
   gitlabPullRequest,
+  gitlabPullRequestState,
   requireGitlabLinkedPullRequest,
   requireSameProjectMergeRequest,
 } from "./models";
 import { type GitlabProjectContext, type GitlabRestClient, gitlabProjectPath } from "./rest-client";
 import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import { parsePullRequestSearchItems } from "../pull-request-search-items";
 
 // GitLab reads the draft state of a merge request from these title prefixes only.
 const DRAFT_TITLE_PREFIX = /^(\[draft\]|\(draft\)|draft:)/i;
@@ -82,6 +88,50 @@ const findSingleOpen = (
       );
     return open[0];
   });
+
+const searchFilter = (query: PullRequestSearchQuery) => {
+  switch (query.kind) {
+    case "recent":
+      return { order_by: "created_at", sort: "desc" };
+    case "number":
+      return { "iids[]": [String(query.number)] };
+    case "title":
+      return { search: query.text, in: "title", order_by: "created_at", sort: "desc" };
+  }
+};
+
+/** Lists merge requests of the project, also from forks, because they target this project. */
+const searchMergeRequests = (
+  client: GitlabRestClient,
+  context: GitlabProjectContext,
+  query: PullRequestSearchQuery,
+) =>
+  client
+    .page(
+      context,
+      {
+        operation: "search pull requests",
+        path: mergeRequestsPath(context),
+        query: { state: "all", ...searchFilter(query) },
+        page: 1,
+        perPage: PULL_REQUEST_SEARCH_LIMIT,
+      },
+      gitlabMergeRequestSchema,
+    )
+    .pipe(
+      Effect.flatMap(({ items }) =>
+        parsePullRequestSearchItems(
+          "GitLab",
+          items.map((mergeRequest) => ({
+            number: mergeRequest.iid,
+            title: mergeRequest.title,
+            url: mergeRequest.web_url,
+            state: gitlabPullRequestState(mergeRequest),
+          })),
+        ),
+      ),
+      Effect.map((items) => ({ items, recentOnly: false })),
+    );
 
 export const createGitlabPullRequestPort = ({
   client,
@@ -187,5 +237,9 @@ export const createGitlabPullRequestPort = ({
         );
         return gitlabPullRequest(saved, context.identity).record;
       }),
+    search: (input) =>
+      resolve(input.repoConfig).pipe(
+        Effect.flatMap((context) => searchMergeRequests(client, context, input.query)),
+      ),
   };
 };

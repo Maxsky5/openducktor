@@ -11,6 +11,10 @@ import { canUnlinkTaskPullRequest } from "../presentation/task-display";
 export const pullRequestLabel = (pullRequest: Pick<PullRequest, "number">): string =>
   `PR #${pullRequest.number}`;
 
+/** The chip text of a pull request in a message, such as "#42". */
+export const pullRequestChipLabel = (pullRequest: Pick<PullRequest, "number">): string =>
+  `#${pullRequest.number}`;
+
 export const PULL_REQUEST_STATE_LABELS = {
   open: "Open",
   draft: "Draft",

@@ -18,10 +18,14 @@ class OpenDucktorKeyboardModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     View(HardwareKeyboardView::class) {
-      Events("onHardwareEnter")
+      Events("onHardwareEnter", "onHardwareNavigation")
 
       Prop("enabled") { view: HardwareKeyboardView, enabled: Boolean ->
         view.reportsHardwareEnter = enabled
+      }
+
+      Prop("navigationKeys") { view: HardwareKeyboardView, navigationKeys: String ->
+        view.navigationKeys = navigationKeys
       }
     }
 

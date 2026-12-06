@@ -1,6 +1,8 @@
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type GitTargetBranch,
+  type PullRequestSearchItem,
+  type PullRequestSearchQuery,
   type RepositoryGitProviderContext,
   type TaskApprovalContext,
   type TaskCard,
@@ -48,6 +50,23 @@ const DOCUMENT_NAMES = {
   plan: "Implementation Plan",
   qaReport: "QA Report",
 } as const satisfies Record<DemoDocumentCode, string>;
+
+/** The demo pull requests that a `#` search finds. */
+const demoSearchMatches = (
+  items: readonly PullRequestSearchItem[],
+  query: PullRequestSearchQuery,
+): readonly PullRequestSearchItem[] => {
+  switch (query.kind) {
+    case "number":
+      return items.filter((item) => item.number === query.number);
+    case "title": {
+      const text = query.text.toLowerCase();
+      return items.filter((item) => item.title.toLowerCase().includes(text));
+    }
+    case "recent":
+      return items;
+  }
+};
 
 const isDocumentCode = (code: string): code is DemoDocumentCode =>
   code === "spec" || code === "plan" || code === "qaReport";
@@ -770,6 +789,17 @@ export const createDemoTaskStore = (
         reviewThreads: { openCount: 0 },
         refreshedAt: clock.nowIso(),
       };
+    },
+    repoPullRequestsSearch: async ({ workspaceId, query }) => {
+      const items = [...findWorkspace(world, workspaceId).tasks.values()]
+        .flatMap((task) => {
+          const linked = task.record.pullRequest;
+          if (!linked) return [];
+          const title = task.pullRequestDraft?.title ?? task.record.title;
+          return [{ number: linked.number, title, url: linked.url, state: linked.state }];
+        })
+        .toSorted((left, right) => right.number - left.number);
+      return { items: demoSearchMatches(items, query).slice(0, 20), recentOnly: false };
     },
     issueItemsList: async ({ workspaceId, search }) => {
       const query = search.trim().toLowerCase();

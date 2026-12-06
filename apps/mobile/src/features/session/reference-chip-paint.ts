@@ -4,8 +4,8 @@ import type { AppTheme } from "@/theme/tokens";
 import type { IconName } from "@/ui/icon";
 
 /**
- * The kinds of reference chip: the desktop file, skill, subagent, Slash Command, goal, and
- * terminal excerpt chips.
+ * The kinds of reference chip: the desktop file, skill, subagent, Slash Command, goal, terminal
+ * excerpt, and pull request chips.
  */
 export type ReferenceChipKind =
   | "file"
@@ -13,7 +13,8 @@ export type ReferenceChipKind =
   | "subagent"
   | "slash_command"
   | "goal"
-  | "terminal_excerpt";
+  | "terminal_excerpt"
+  | "pull_request";
 
 /** The desktop file reference icon of each file kind. */
 const FILE_ICONS = {
@@ -43,13 +44,15 @@ export const referenceChipIcon = (
       return "target";
     case "terminal_excerpt":
       return "terminal";
+    case "pull_request":
+      return "git-pull-request";
   }
 };
 
 /**
  * The desktop chip colors. File: `bg-sky-200`, and in a dark theme `bg-sky-500/(--chip-fill)
  * border-sky-800/(--chip-edge) text-sky-200`. Skill: the purple family. Subagent: the teal family.
- * Slash Command: `bg-yellow-300`, and in a dark theme `bg-yellow-500/(--chip-fill) text-yellow-200`
+ * Pull request: the emerald family. Slash Command: `bg-yellow-300`, and in a dark theme `bg-yellow-500/(--chip-fill) text-yellow-200`
  * without an edge. The mobile palette has no purple, teal, or yellow family, so the chips use violet,
  * cyan, and amber.
  */
@@ -85,6 +88,12 @@ export const referenceChipColors = (
         backgroundColor: dark ? fill(palette.amber500) : palette.amber300,
         borderColor: "transparent",
         color: dark ? palette.amber200 : desktop.secondaryForeground,
+      };
+    case "pull_request":
+      return {
+        backgroundColor: dark ? fill(palette.emerald500) : palette.emerald100,
+        borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
+        color: dark ? palette.emerald200 : palette.emerald800,
       };
     case "goal":
       return {

@@ -117,3 +117,16 @@ test("names a /goal message by its objective", () => {
     "Ship the feature",
   );
 });
+
+test("names a pull request reference by its number without its URL", () => {
+  expect(
+    titleOf(
+      message([
+        {
+          kind: "text",
+          text: "Review [PR #42: Fix \\[login\\]](https://github.com/acme/app/pull/42) and [PR #7: Docs](https://github.com/acme/app/pull/7) now",
+        },
+      ]),
+    ),
+  ).toBe("Review #42 and #7 now");
+});

@@ -14,6 +14,7 @@ import {
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
 import * as caretLineModule from "./agent-chat-composer-caret-line";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
+import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydown";
 import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import type {
@@ -45,6 +46,7 @@ type KeyDownTestSetupOverrides = {
   activeSlashIndex?: number;
   activeSkillIndex?: number;
   activeReferenceIndex?: number;
+  pullRequestMenu?: Partial<PullRequestMenuKeyboard>;
   disabled?: boolean;
   key?: string;
   shiftKey?: boolean;
@@ -139,6 +141,16 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
   const closeSlashMenu = mock(() => {});
   const closeReferenceMenu = mock(() => {});
   const closeSkillMenu = mock(() => {});
+  const closePullRequestMenu = mock(() => {});
+  const pullRequestMenu = {
+    state: null,
+    items: [],
+    activeIndex: 0,
+    moveActiveIndex: mock(() => false),
+    select: mock(() => {}),
+    dismiss: mock(() => {}),
+    ...overrides.pullRequestMenu,
+  } satisfies PullRequestMenuKeyboard;
   const onSend = mock((_mode: AgentMessageSubmitMode) => {});
   const clearComposerContents = mock(() => true);
   const insertNewlineAtSelectionTarget = mock(() => true);
@@ -157,6 +169,8 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
+    closePullRequestMenu,
+    pullRequestMenu,
     onSend,
     clearComposerContents,
     insertNewlineAtSelectionTarget,
@@ -193,6 +207,8 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         closeSlashMenu,
         closeReferenceMenu,
         closeSkillMenu,
+        closePullRequestMenu,
+        pullRequestMenu,
         onSend,
         clearComposerContents,
         insertNewlineAtSelectionTarget,
@@ -214,6 +230,48 @@ const steerModifier = (): Pick<KeyDownTestSetupOverrides, "metaKey" | "ctrlKey">
   isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 describe("agent-chat-composer-editor-keydown", () => {
+  describe("pull request picker", () => {
+    const item = {
+      number: 42,
+      title: "Fix login",
+      url: "https://github.com/acme/app/pull/42",
+      state: "open" as const,
+    };
+    const state = { textSegmentId: "text-1", query: "4", rangeStart: 0, rangeEnd: 2 };
+
+    test("inserts the highlighted pull request on enter", () => {
+      const setup = createKeyDownTestSetup({
+        key: "Enter",
+        pullRequestMenu: { state, items: [item] },
+      });
+      expect(setup.handled()).toBe(true);
+      expect(setup.pullRequestMenu.select).toHaveBeenCalledWith(item);
+      expect(setup.onSend).not.toHaveBeenCalled();
+    });
+
+    test("sends the # text on enter when the picker has no pull request row", () => {
+      const setup = createKeyDownTestSetup({ key: "Enter", pullRequestMenu: { state, items: [] } });
+      expect(setup.handled()).toBe(true);
+      expect(setup.pullRequestMenu.select).not.toHaveBeenCalled();
+      expect(setup.onSend).toHaveBeenCalledWith("default");
+    });
+
+    test("leaves tab to the composer when the picker has no pull request row", () => {
+      const setup = createKeyDownTestSetup({ key: "Tab", pullRequestMenu: { state, items: [] } });
+      expect(setup.handled()).toBe(false);
+      expect(setup.event.preventDefault).not.toHaveBeenCalled();
+    });
+
+    test("dismisses the picker on escape", () => {
+      const setup = createKeyDownTestSetup({
+        key: "Escape",
+        pullRequestMenu: { state, items: [] },
+      });
+      expect(setup.handled()).toBe(true);
+      expect(setup.pullRequestMenu.dismiss).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("sends a default message on enter", () => {
     const setup = createKeyDownTestSetup();
 

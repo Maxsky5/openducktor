@@ -203,7 +203,7 @@ function TourComposer({ role, pendingComments, draft }: TourComposerProps): Reac
           )}
         >
           {/* The composer policy builds this placeholder from a full session state. */}
-          {draft ?? "@ for files and subagents; / for commands; $ for skills"}
+          {draft ?? "@ for files and subagents; / for commands; $ for skills; # for PRs"}
         </p>
         <div className="flex items-end gap-2 px-2 pb-2 pt-1">
           <div className="flex min-w-0 flex-auto items-center gap-1 text-xs text-muted-foreground">

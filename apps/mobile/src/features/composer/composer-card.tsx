@@ -6,7 +6,11 @@ import { withAlpha } from "@/theme/color-alpha";
 import { touchSlop } from "@/theme/tokens";
 import type { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
 import { Text } from "@/ui/text";
-import { HardwareKeyboardView } from "../../../modules/openducktor-keyboard";
+import {
+  HardwareKeyboardView,
+  type HardwareNavigationEvent,
+  type HardwareNavigationKeys,
+} from "../../../modules/openducktor-keyboard";
 import { ComposerAttachButton } from "./composer-attach-button";
 import { ComposerAttachmentStrip } from "./composer-attachment-strip";
 import type { AttachmentPickers } from "./composer-attachments";
@@ -35,6 +39,7 @@ export function ComposerDock({
   notices,
   trigger,
   suggestions,
+  activeSuggestionIndex,
   supportsSubagentReferences,
   onPickSuggestion,
   children,
@@ -43,6 +48,7 @@ export function ComposerDock({
   notices?: ReactNode;
   trigger: ReturnType<typeof readComposerTrigger>;
   suggestions: ReturnType<typeof useComposerSuggestions>;
+  activeSuggestionIndex: number;
   supportsSubagentReferences: boolean;
   onPickSuggestion: (suggestion: ComposerSuggestion) => void;
   children: ReactNode;
@@ -50,10 +56,11 @@ export function ComposerDock({
   return (
     <Animated.View style={[styles.container, keyboardPadding]}>
       {notices}
-      {trigger ? (
+      {trigger && suggestions.visible ? (
         <ComposerSuggestionList
           trigger={trigger}
           suggestions={suggestions}
+          activeIndex={activeSuggestionIndex}
           supportsSubagentReferences={supportsSubagentReferences}
           onPick={onPickSuggestion}
         />
@@ -76,6 +83,8 @@ export function ComposerCard({
   maxHeight,
   focused,
   onHardwareEnter,
+  navigationKeys,
+  onHardwareNavigation,
   onFocusChange,
   editor,
   placeholder,
@@ -94,6 +103,9 @@ export function ComposerCard({
   maxHeight?: number | undefined;
   focused: boolean;
   onHardwareEnter: (event: { nativeEvent: { shift: boolean } }) => void;
+  /** The hardware navigation keys that the shown suggestion list takes. */
+  navigationKeys: HardwareNavigationKeys;
+  onHardwareNavigation: (event: HardwareNavigationEvent) => void;
   onFocusChange: (focused: boolean) => void;
   editor: Pick<
     ReturnType<typeof useComposerDraftEditor>,
@@ -128,6 +140,8 @@ export function ComposerCard({
         <HardwareKeyboardView
           enabled={focused}
           onHardwareEnter={onHardwareEnter}
+          navigationKeys={navigationKeys}
+          onHardwareNavigation={onHardwareNavigation}
           style={[styles.field, compact && styles.inlineField]}
         >
           <ComposerTextField

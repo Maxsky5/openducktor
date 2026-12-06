@@ -87,8 +87,13 @@ export function useWorkspaceSessionDraftController({
     searchFiles: promptSearchFiles,
   } = promptInput;
 
+  const pullRequestSource = useMemo(
+    () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
+    [workspace.repoPath, workspace.workspaceId],
+  );
   const composerModel = useMemo<AgentChatComposerModel>(
     () => ({
+      pullRequestSource,
       displayedSessionKey: `workspace-draft:${draft.id}`,
       isInteractionEnabled: !isStarting,
       isReadOnly: showingTranscript,
@@ -141,6 +146,7 @@ export function useWorkspaceSessionDraftController({
       scrollToBottomOnSendRef,
     }),
     [
+      pullRequestSource,
       composerPersistence,
       draft.id,
       handleSend,

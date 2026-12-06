@@ -173,6 +173,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.html_previews.v1` | The host stores published session HTML previews in a workspace folder and serves `session_html_preview_read`. |
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
 | `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
+| `git.pull_request_search.v1` | The host serves `repo_pull_requests_search`, the read of the `#` pull request picker of the composer. A client without it shows the picker with a notice to update the host. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -192,7 +193,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1"]
+  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1"]
 }
 ```
 

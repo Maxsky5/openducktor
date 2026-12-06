@@ -2,6 +2,7 @@ import {
   WORKSPACE_SESSION_GENERATED_TITLE_LIMIT,
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
+  shortenPullRequestReferences,
   textAfterLeadingGoalCommand,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -67,7 +68,7 @@ const visiblePartText = (part: VisiblePart): string => {
  * of the items that it references.
  */
 export const visibleMessageText = (parts: readonly VisiblePart[]): string =>
-  normalizeTitleText(parts.map(visiblePartText).join(" "));
+  normalizeTitleText(shortenPullRequestReferences(parts.map(visiblePartText).join(" ")));
 
 const normalizeTitleText = (text: string): string => text.trim().replace(/\s+/g, " ");
 

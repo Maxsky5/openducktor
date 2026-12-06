@@ -5,7 +5,7 @@ import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-sele
 export type SettingsDeepLink =
   | { kind: "custom-agent-roles" }
   | {
-      kind: "repository-configuration" | "repository-actions";
+      kind: "repository-configuration" | "repository-actions" | "repository-git";
       repositoryPath: string | null;
     }
   | {
@@ -61,6 +61,18 @@ export const resolveSettingsDeepLink = (deepLink: SettingsDeepLink): SettingsDee
         navigation: {
           section: "repositories",
           repositorySection: "configuration",
+        },
+        workspaceSelectionPolicy: {
+          kind: "required",
+          repoPath: deepLink.repositoryPath,
+        },
+      };
+    case "repository-git":
+      return {
+        scope: "repository",
+        navigation: {
+          section: "repositories",
+          repositorySection: "git",
         },
         workspaceSelectionPolicy: {
           kind: "required",

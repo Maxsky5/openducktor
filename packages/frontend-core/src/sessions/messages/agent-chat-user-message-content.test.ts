@@ -156,3 +156,45 @@ describe("goal command node", () => {
     expect(nodesOf("Set a /goal", [])?.map((node) => node.kind)).toEqual(["text"]);
   });
 });
+
+describe("pull request references in user messages", () => {
+  const LINK = "[PR #42: Bump @types/node](https://github.com/acme/app/pull/42)";
+  const pullRequest = {
+    number: 42,
+    title: "Bump @types/node",
+    url: "https://github.com/acme/app/pull/42",
+  };
+
+  test("shows reference text as a pull request chip with stable keys", () => {
+    const text = `See ${LINK} now`;
+    const nodes = nodesOf(text, [{ kind: "text", text }]);
+    expect(nodes).toEqual([
+      { kind: "text", key: "text-0", text: "See " },
+      { kind: "pull_request", key: "text-pull-request-4", pullRequest },
+      { kind: "text", key: `text-${4 + LINK.length}`, text: " now" },
+    ]);
+    expect(nodesOf(text, [{ kind: "text", text }])).toEqual(nodes);
+  });
+
+  test("names the pull request by its chip text in the message summary", () => {
+    const text = `Review ${LINK} now`;
+    const message = buildMessage("user", text, {
+      meta: { kind: "user", state: "read", parts: [{ kind: "text", text }] },
+    });
+    expect(readUserMessageSummary(message)).toBe("Review #42 now");
+  });
+
+  test("drops a file reference that history found inside the pull request title", () => {
+    const text = `See ${LINK}`;
+    const start = text.indexOf("@types/node");
+    const nodes = nodesOf(text, [
+      { kind: "text", text },
+      {
+        ...file,
+        file: { ...file.file, path: "types/node", name: "node" },
+        sourceText: { value: "@types/node", start, end: start + "@types/node".length },
+      },
+    ]);
+    expect(nodes?.map((node) => node.kind)).toEqual(["text", "pull_request"]);
+  });
+});

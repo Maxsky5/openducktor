@@ -1,6 +1,7 @@
 # OpenDucktor keyboard
 
 This local Expo module reports hardware keyboard Enter presses with their Shift state.
+While a suggestion list shows, it also reports Escape, and Up Arrow, Down Arrow, and Tab while the list has rows.
 React Native key events do not include the Shift state.
 Expo autolinking finds the module in `apps/mobile/modules`.
 
@@ -15,6 +16,9 @@ Put one multiline `TextInput` inside it.
 
 - `enabled` turns the reports on or off.
 - `onHardwareEnter` receives `{ nativeEvent: { shift } }` for each hardware Enter press.
+- `navigationKeys` sets the keys that the view takes from the text input while `enabled` is `true`: `none` (the default), `escape`, or `all` for Escape, Up Arrow, Down Arrow, and Tab.
+- Use `escape` while a suggestion list shows without rows, so that Tab and the arrow keys keep their usual action.
+- `onHardwareNavigation` receives `{ nativeEvent: { key } }` for each of these keys, with `key` as `up`, `down`, `tab`, or `escape`.
 - The view also accepts all `ViewProps`.
 
 ## Rules
@@ -25,6 +29,9 @@ Put one multiline `TextInput` inside it.
 - The software keyboard Return key always inserts a newline and sends no event.
 - When `enabled` is `false`, the text input gets all keys as usual.
 - A held Enter key sends one event.
+- A held arrow key sends an event for each repeat. On Android, Tab and Escape send one event for each press.
+- A navigation key with Shift, Alt, Control, or Command goes to the text input.
+- While the text input has unfinished input method text, the navigation keys go to the input method and send no event.
 
 ## Platforms
 

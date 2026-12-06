@@ -1,4 +1,9 @@
-import type { AgentSessionUserMessagePart } from "@openducktor/contracts";
+import {
+  type AgentSessionUserMessagePart,
+  splitPullRequestReferences,
+  formatPullRequestReferenceText,
+  type PullRequestReference,
+} from "@openducktor/contracts";
 import type {
   AgentAttachmentKind,
   AgentFileReference,
@@ -54,13 +59,21 @@ export type AgentChatComposerTerminalExcerptSegment = {
   excerpt: TerminalExcerpt;
 };
 
+/** A pull request chip. The agent gets it as text, so it works with every runtime. */
+export type AgentChatComposerPullRequestReferenceSegment = {
+  id: string;
+  kind: "pull_request_reference";
+  pullRequest: PullRequestReference;
+};
+
 export type AgentChatComposerSegment =
   | AgentChatComposerTextSegment
   | AgentChatComposerSlashCommandSegment
   | AgentChatComposerFileReferenceSegment
   | AgentChatComposerSkillReferenceSegment
   | AgentChatComposerSubagentReferenceSegment
-  | AgentChatComposerTerminalExcerptSegment;
+  | AgentChatComposerTerminalExcerptSegment
+  | AgentChatComposerPullRequestReferenceSegment;
 
 export type AgentChatComposerAttachment = {
   id: string;
@@ -95,6 +108,7 @@ export type AgentChatSkillTriggerMatch = {
   rangeStart: number;
   rangeEnd: number;
 };
+
 type AgentChatTriggerMatch = AgentChatSkillTriggerMatch;
 
 const hasExistingSlashCommandSegment = (draft: AgentChatComposerDraft): boolean => {
@@ -160,6 +174,13 @@ export type AgentChatComposerDraftEdit =
       subagent: AgentSubagentReference;
     }
   | {
+      type: "insert_pull_request_reference";
+      textSegmentId: string;
+      rangeStart: number;
+      rangeEnd: number;
+      pullRequest: PullRequestReference;
+    }
+  | {
       type: "remove_slash_command";
       segmentId: string;
     }
@@ -177,6 +198,10 @@ export type AgentChatComposerDraftEdit =
     }
   | {
       type: "remove_terminal_excerpt";
+      segmentId: string;
+    }
+  | {
+      type: "remove_pull_request_reference";
       segmentId: string;
     }
   | {
@@ -256,6 +281,15 @@ export const createTerminalExcerptSegment = (
     lastRow: excerpt.lastRow,
     text: excerpt.text,
   },
+});
+
+export const createPullRequestReferenceSegment = (
+  pullRequest: PullRequestReference,
+  id = createSegmentId(),
+): AgentChatComposerPullRequestReferenceSegment => ({
+  id,
+  kind: "pull_request_reference",
+  pullRequest,
 });
 
 export const createComposerAttachment = (
@@ -646,6 +680,14 @@ export const applyComposerDraftEdit = (
         edit.rangeEnd,
         edit.subagent,
       );
+    case "insert_pull_request_reference":
+      return replaceTextRangeWithSegment(
+        draft,
+        edit.textSegmentId,
+        edit.rangeStart,
+        edit.rangeEnd,
+        createPullRequestReferenceSegment(edit.pullRequest),
+      );
     case "remove_slash_command":
       return removeSlashCommandSegmentFromDraft(draft, edit.segmentId);
     case "remove_file_reference":
@@ -656,6 +698,8 @@ export const applyComposerDraftEdit = (
       return removeSubagentReferenceSegmentFromDraft(draft, edit.segmentId);
     case "remove_terminal_excerpt":
       return removeTerminalExcerptSegmentFromDraft(draft, edit.segmentId);
+    case "remove_pull_request_reference":
+      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "pull_request_reference");
     case "remove_segment_range":
       return removeSegmentRangeFromDraft(
         draft,
@@ -667,44 +711,74 @@ export const applyComposerDraftEdit = (
   }
 };
 
+const segmentToReferencePart = (
+  segment: Exclude<
+    AgentChatComposerSegment,
+    | AgentChatComposerTextSegment
+    | AgentChatComposerTerminalExcerptSegment
+    | AgentChatComposerPullRequestReferenceSegment
+  >,
+): AgentUserMessagePart => {
+  switch (segment.kind) {
+    case "file_reference":
+      return { kind: "file_reference", file: segment.file };
+    case "skill_mention":
+      return { kind: "skill_mention", skill: segment.skill };
+    case "subagent_reference":
+      return { kind: "subagent_reference", subagent: segment.subagent };
+    case "slash_command":
+      return { kind: "slash_command", command: segment.command };
+  }
+};
+
+const WORDLIKE_TEXT_START_PATTERN = /^[\p{L}\p{N}_]/u;
+const WORDLIKE_TEXT_END_PATTERN = /[\p{L}\p{N}_]$/u;
+
+/**
+ * The message parts of the segments. A terminal excerpt or a pull request chip becomes its text
+ * inside the text part around it, because some runtimes send one input for each text part.
+ */
+export const segmentsToUserMessageParts = (
+  segments: readonly AgentChatComposerSegment[],
+): AgentUserMessagePart[] => {
+  const parts: AgentUserMessagePart[] = [];
+  let text = "";
+  // A space goes between a pull request and a word or a pull request next to it. The chip margin
+  // in the editor shows that space, so the agent reads the same words.
+  let afterPullRequest = false;
+  for (const segment of segments) {
+    if (segment.kind === "text") {
+      if (afterPullRequest && segment.text.length > 0) {
+        if (WORDLIKE_TEXT_START_PATTERN.test(segment.text)) text += " ";
+        afterPullRequest = false;
+      }
+      text += segment.text;
+      continue;
+    }
+    if (segment.kind === "terminal_excerpt") {
+      text += formatTerminalExcerptMessage(segment.excerpt);
+      afterPullRequest = false;
+      continue;
+    }
+    if (segment.kind === "pull_request_reference") {
+      if (afterPullRequest || WORDLIKE_TEXT_END_PATTERN.test(text)) text += " ";
+      text += formatPullRequestReferenceText(segment.pullRequest);
+      afterPullRequest = true;
+      continue;
+    }
+    afterPullRequest = false;
+    if (text.length > 0) parts.push({ kind: "text", text });
+    text = "";
+    parts.push(segmentToReferencePart(segment));
+  }
+  if (text.length > 0) parts.push({ kind: "text", text });
+  return parts;
+};
+
 export const draftToUserMessageParts = (draft: AgentChatComposerDraft): AgentUserMessagePart[] => {
   const normalizedDraft = normalizeComposerDraft(draft);
-  const parts: AgentUserMessagePart[] = [];
-  const pushTextPart = (text: string): void => {
-    if (text.length === 0) return;
-    const previous = parts[parts.length - 1];
-    if (previous?.kind === "text") {
-      previous.text += text;
-      return;
-    }
-    parts.push({ kind: "text", text });
-  };
-
-  for (const segment of normalizedDraft.segments) {
-    switch (segment.kind) {
-      case "text":
-        pushTextPart(segment.text);
-        break;
-      case "terminal_excerpt":
-        pushTextPart(formatTerminalExcerptMessage(segment.excerpt));
-        break;
-      case "file_reference":
-        parts.push({ kind: "file_reference", file: segment.file });
-        break;
-      case "skill_mention":
-        parts.push({ kind: "skill_mention", skill: segment.skill });
-        break;
-      case "subagent_reference":
-        parts.push({ kind: "subagent_reference", subagent: segment.subagent });
-        break;
-      case "slash_command":
-        parts.push({ kind: "slash_command", command: segment.command });
-        break;
-    }
-  }
-
   return [
-    ...parts,
+    ...segmentsToUserMessageParts(normalizedDraft.segments),
     ...(normalizedDraft.attachments ?? []).flatMap<AgentUserMessagePart>((attachment) => {
       if (!attachment.path) {
         return [];
@@ -760,6 +834,18 @@ export const resolveDraftToUserMessageParts = async (
   return [...parts, ...attachmentParts];
 };
 
+/** The segments of a message text: terminal excerpts and pull request references become chips. */
+const textToComposerSegments = (text: string): AgentChatComposerSegment[] =>
+  splitTextWithTerminalExcerpts(text).flatMap((excerptPiece): AgentChatComposerSegment[] =>
+    excerptPiece.kind === "terminal_excerpt"
+      ? [createTerminalExcerptSegment(excerptPiece.excerpt)]
+      : splitPullRequestReferences(excerptPiece.text).map((piece) =>
+          piece.kind === "text"
+            ? createTextSegment(piece.text)
+            : createPullRequestReferenceSegment(piece.reference),
+        ),
+  );
+
 /** Builds an editable draft from message parts. Attachments keep their staged paths. */
 export const userMessagePartsToComposerDraft = (
   parts: readonly AgentSessionUserMessagePart[],
@@ -767,11 +853,7 @@ export const userMessagePartsToComposerDraft = (
   const segments = parts.flatMap((part): AgentChatComposerSegment[] => {
     switch (part.kind) {
       case "text":
-        return splitTextWithTerminalExcerpts(part.text).map((piece): AgentChatComposerSegment =>
-          piece.kind === "terminal_excerpt"
-            ? createTerminalExcerptSegment(piece.excerpt)
-            : createTextSegment(piece.text),
-        );
+        return textToComposerSegments(part.text);
       case "slash_command":
         return [{ id: createSegmentId(), kind: "slash_command", command: part.command }];
       case "file_reference":
@@ -985,6 +1067,7 @@ export const readSlashTriggerMatchForDraft = (
 const SLASH_QUERY_ALLOWED_PATTERN = /^[a-zA-Z0-9._:-]*$/;
 const SKILL_QUERY_ALLOWED_PATTERN = /^[a-zA-Z0-9._:-]*$/;
 const FILE_QUERY_ALLOWED_PATTERN = /^[^\s)\]}",'`:;!?]*$/;
+const PULL_REQUEST_QUERY_ALLOWED_PATTERN = /^[^\s#)\]},.;:!?"'`]*$/;
 
 const isTriggerBoundaryCharacter = (value: string | undefined): boolean => {
   return value === undefined || /[\s([{"'`]/.test(value);
@@ -1081,4 +1164,22 @@ const readFileTriggerMatch = (
   caretOffset: number,
 ): AgentChatFileTriggerMatch | null => {
   return readTriggerMatch(text, caretOffset, "@", FILE_QUERY_ALLOWED_PATTERN);
+};
+
+/**
+ * The `#` pull request trigger at the caret. A `#` inside a word or URL does not start it, and
+ * whitespace or closing punctuation after the query ends it.
+ */
+export const readPullRequestTriggerMatchForDraft = (
+  draft: AgentChatComposerDraft,
+  textSegmentId: string,
+  caretOffset: number,
+  textOverride?: string,
+): AgentChatTriggerMatch | null => {
+  const text = textSegmentValueForTrigger(draft, textSegmentId, textOverride);
+  if (text === null) {
+    return null;
+  }
+
+  return readTriggerMatch(text, caretOffset, "#", PULL_REQUEST_QUERY_ALLOWED_PATTERN);
 };

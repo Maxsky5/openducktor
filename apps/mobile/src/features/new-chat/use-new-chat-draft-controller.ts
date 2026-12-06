@@ -128,6 +128,10 @@ export function useNewChatDraftController({
     ],
   );
 
+  const pullRequestSource = useMemo(
+    () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
+    [workspace.repoPath, workspace.workspaceId],
+  );
   const isReadOnly = core.startup.showingTranscript;
   const policyModel: ComposerPolicyModel = {
     selectedModelDescriptor: model.selectedModelEntry,
@@ -148,6 +152,7 @@ export function useNewChatDraftController({
     supportsSubagentReferences: core.promptInput.support.supportsSubagentReferences,
     supportsSlashCommands: core.promptInput.slashCommands.supportsSlashCommands,
     supportsSkillReferences: core.promptInput.support.supportsSkillReferences,
+    pullRequestSource,
     readOnlyReason: core.startup.readOnlyReason,
     externalSendBlockedReason: core.startup.showingTranscript
       ? null
@@ -259,6 +264,7 @@ export function useNewChatDraftController({
   }, [model]);
 
   const interactions = useComposerInteractions({
+    pullRequestSource,
     draft: draftState.draft,
     editor,
     promptInput: core.promptInput,

@@ -76,9 +76,7 @@ import { IssueReviewCard } from "./issue-review-card";
 import { IssueRow, IssueRowPlaceholder } from "./issue-row";
 import { type IssueImportReads, useIssueImportReads } from "./use-issue-import-reads";
 import { closeScreen } from "@/navigation/close-screen";
-
-/** Mobile has no repository settings, so the texts tell where they are. */
-const SETTINGS_ELSEWHERE = "The repository settings are in the desktop or web app.";
+import { REPOSITORY_SETTINGS_ELSEWHERE } from "@/features/repository-settings-elsewhere";
 
 const SHEET_TITLE = "Import issues";
 const keyOf = (item: SourceIssue): string => item.sourceId;
@@ -132,7 +130,7 @@ function ImportIssuesContent({ workspace }: { workspace: WorkspaceRecord }): Rea
             <EmptyState
               icon="settings"
               title="No issue provider"
-              message={`Turn on GitHub, GitLab, or Azure DevOps with issue access in the repository settings. Then open Import Issues again. ${SETTINGS_ELSEWHERE}`}
+              message={`Turn on GitHub, GitLab, or Azure DevOps with issue access in the repository settings. Then open Import Issues again. ${REPOSITORY_SETTINGS_ELSEWHERE}`}
             />
           </ScrollView>
         </GroupedSheet>
@@ -218,7 +216,7 @@ function IssueImportFlow({
           <Callout
             tone="warning"
             title={`${issueImportSourceLabel(provider.config.id)} are not available`}
-            message={`${unavailableReason} ${SETTINGS_ELSEWHERE}`}
+            message={`${unavailableReason} ${REPOSITORY_SETTINGS_ELSEWHERE}`}
           />
         </View>
         {inlineFooter}

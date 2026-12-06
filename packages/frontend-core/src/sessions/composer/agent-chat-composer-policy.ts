@@ -1,3 +1,4 @@
+import type { PullRequestPickerSource } from "./pull-request-picker";
 import type { AgentMessageSubmitMode, AgentSessionGoalStatus } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport, AgentModelCatalog } from "@openducktor/core";
 import { useMemo } from "react";
@@ -45,6 +46,8 @@ export type ComposerPolicyModel = {
   supportsSubagentReferences: boolean;
   supportsSlashCommands: boolean;
   supportsSkillReferences: boolean;
+  /** Where `#` finds pull requests, with every runtime, or null for a composer without one. */
+  pullRequestSource: PullRequestPickerSource | null;
   readOnlyReason: string | null;
   waitingInputPlaceholder?: string | null | undefined;
   messageQueue: AgentChatMessageQueueModel | null;
@@ -276,6 +279,7 @@ const composerPlaceholderFor = (
     supportsSubagentReferences,
     supportsSlashCommands,
     supportsSkillReferences,
+    pullRequestSource,
     isReadOnly,
     readOnlyReason,
     isWaitingInput,
@@ -302,6 +306,7 @@ const composerPlaceholderFor = (
     referenceHint,
     supportsSlashCommands ? "/ for commands" : null,
     supportsSkillReferences ? "$ for skills" : null,
+    pullRequestSource !== null ? "# for PRs" : null,
     ...(steerShortcutLabel === null
       ? []
       : queuePlaceholderParts(model, primaryMode, steerShortcutLabel)),

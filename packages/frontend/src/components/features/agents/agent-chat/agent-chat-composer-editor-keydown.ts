@@ -14,7 +14,9 @@ import {
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-caret-line";
+import type { PullRequestSearchItem } from "@openducktor/contracts";
 import type {
+  PullRequestMenuState,
   ReferenceMenuState,
   SkillMenuState,
   SlashMenuState,
@@ -48,6 +50,16 @@ type ComposerKeyboardEvent = {
   preventDefault(): void;
 };
 
+/** The keyboard view of the `#` pull request picker. */
+export type PullRequestMenuKeyboard = {
+  state: PullRequestMenuState | null;
+  items: PullRequestSearchItem[];
+  activeIndex: number;
+  moveActiveIndex: (direction: 1 | -1) => boolean;
+  select: (item: PullRequestSearchItem) => void;
+  dismiss: () => void;
+};
+
 type HandleComposerEditorKeyDownArgs = {
   event: ComposerKeyboardEvent;
   root: HTMLDivElement;
@@ -60,6 +72,7 @@ type HandleComposerEditorKeyDownArgs = {
   referenceMenuState: ReferenceMenuState | null;
   slashMenuState: SlashMenuState | null;
   skillMenuState: SkillMenuState | null;
+  pullRequestMenu: PullRequestMenuKeyboard;
   filteredSlashCommands: AgentSlashCommand[];
   filteredSkills: AgentSkillReference[];
   referenceMenuItems: ReferenceMenuItem[];
@@ -72,6 +85,7 @@ type HandleComposerEditorKeyDownArgs = {
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
   primaryMode?: AgentMessageSubmitMode;
   onSend: (mode: AgentMessageSubmitMode) => void;
   clearComposerContents: () => boolean;
@@ -86,6 +100,50 @@ type HandleComposerEditorKeyDownArgs = {
 
 const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
   return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a";
+};
+
+/**
+ * Only the insert of a pull request changes the typed text. Without a pull request row, Enter and
+ * Tab act as if no picker were open, so that ordinary `#` text stays usable.
+ */
+const handlePullRequestMenuKeyDown = (
+  event: ComposerKeyboardEvent,
+  pullRequestMenu: PullRequestMenuKeyboard,
+): boolean => {
+  if (!pullRequestMenu.state) {
+    return false;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    pullRequestMenu.dismiss();
+    return true;
+  }
+
+  if (pullRequestMenu.items.length === 0) {
+    return false;
+  }
+
+  if (event.key === "ArrowDown" && pullRequestMenu.moveActiveIndex(1)) {
+    event.preventDefault();
+    return true;
+  }
+
+  if (event.key === "ArrowUp" && pullRequestMenu.moveActiveIndex(-1)) {
+    event.preventDefault();
+    return true;
+  }
+
+  if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+    const item = pullRequestMenu.items[pullRequestMenu.activeIndex] ?? pullRequestMenu.items[0];
+    if (item) {
+      event.preventDefault();
+      pullRequestMenu.select(item);
+      return true;
+    }
+  }
+
+  return false;
 };
 
 const handleReferenceMenuKeyDown = ({
@@ -229,14 +287,18 @@ const removeChipEditType = (
     | "file_reference"
     | "skill_mention"
     | "subagent_reference"
-    | "terminal_excerpt",
+    | "terminal_excerpt"
+    | "pull_request_reference",
 ):
   | "remove_slash_command"
   | "remove_file_reference"
   | "remove_skill_reference"
   | "remove_subagent_reference"
-  | "remove_terminal_excerpt" => {
+  | "remove_terminal_excerpt"
+  | "remove_pull_request_reference" => {
   switch (kind) {
+    case "pull_request_reference":
+      return "remove_pull_request_reference";
     case "slash_command":
       return "remove_slash_command";
     case "file_reference":
@@ -258,6 +320,7 @@ const removeAdjacentChip = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
@@ -266,6 +329,7 @@ const removeAdjacentChip = ({
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
 }): boolean => {
   if (event.key !== "Backspace" || repairedSelection.caretOffset !== 0) {
     return false;
@@ -275,13 +339,7 @@ const removeAdjacentChip = ({
     (segment) => segment.id === repairedSelection.segmentId,
   );
   const previousSegment = currentIndex > 0 ? sourceDraft.segments[currentIndex - 1] : null;
-  if (
-    previousSegment?.kind !== "slash_command" &&
-    previousSegment?.kind !== "file_reference" &&
-    previousSegment?.kind !== "skill_mention" &&
-    previousSegment?.kind !== "subagent_reference" &&
-    previousSegment?.kind !== "terminal_excerpt"
-  ) {
+  if (!previousSegment || previousSegment.kind === "text") {
     return false;
   }
 
@@ -293,7 +351,12 @@ const removeAdjacentChip = ({
     }),
   );
   if (didApply) {
-    closeComposerAutocompleteMenus({ closeSlashMenu, closeReferenceMenu, closeSkillMenu });
+    closeComposerAutocompleteMenus({
+      closeSlashMenu,
+      closeReferenceMenu,
+      closeSkillMenu,
+      closePullRequestMenu,
+    });
   }
   return true;
 };
@@ -306,6 +369,7 @@ const removeTrailingLineBreak = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
@@ -314,6 +378,7 @@ const removeTrailingLineBreak = ({
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
 }): boolean => {
   if (
     event.key !== "Backspace" ||
@@ -335,7 +400,12 @@ const removeTrailingLineBreak = ({
     }),
   );
   if (didApply) {
-    closeComposerAutocompleteMenus({ closeSlashMenu, closeReferenceMenu, closeSkillMenu });
+    closeComposerAutocompleteMenus({
+      closeSlashMenu,
+      closeReferenceMenu,
+      closeSkillMenu,
+      closePullRequestMenu,
+    });
   }
   return true;
 };
@@ -392,6 +462,7 @@ const removeCurrentLineText = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
@@ -400,6 +471,7 @@ const removeCurrentLineText = ({
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
 }): boolean => {
   if (event.key !== "Backspace" || !event.metaKey || repairedSelection.caretOffset === null) {
     return false;
@@ -428,7 +500,12 @@ const removeCurrentLineText = ({
     }),
   );
   if (didApply) {
-    closeComposerAutocompleteMenus({ closeSlashMenu, closeReferenceMenu, closeSkillMenu });
+    closeComposerAutocompleteMenus({
+      closeSlashMenu,
+      closeReferenceMenu,
+      closeSkillMenu,
+      closePullRequestMenu,
+    });
   }
   return true;
 };
@@ -441,6 +518,7 @@ const removeSelectedTextRange = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
@@ -449,6 +527,7 @@ const removeSelectedTextRange = ({
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
 }): boolean => {
   if (
     !selectedRange ||
@@ -470,7 +549,12 @@ const removeSelectedTextRange = ({
     }),
   );
   if (didApply) {
-    closeComposerAutocompleteMenus({ closeSlashMenu, closeReferenceMenu, closeSkillMenu });
+    closeComposerAutocompleteMenus({
+      closeSlashMenu,
+      closeReferenceMenu,
+      closeSkillMenu,
+      closePullRequestMenu,
+    });
   }
   return true;
 };
@@ -483,6 +567,7 @@ const handlePromptRecallKeyDown = ({
   referenceMenuState,
   slashMenuState,
   skillMenuState,
+  pullRequestMenuState,
   promptRecall,
   applyEditResult,
 }: {
@@ -493,6 +578,7 @@ const handlePromptRecallKeyDown = ({
   referenceMenuState: ReferenceMenuState | null;
   slashMenuState: SlashMenuState | null;
   skillMenuState: SkillMenuState | null;
+  pullRequestMenuState: PullRequestMenuState | null;
   promptRecall: AgentChatComposerPromptRecall | undefined;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
 }): boolean => {
@@ -502,6 +588,7 @@ const handlePromptRecallKeyDown = ({
     referenceMenuState !== null ||
     slashMenuState !== null ||
     skillMenuState !== null ||
+    pullRequestMenuState !== null ||
     event.shiftKey ||
     event.altKey ||
     event.ctrlKey ||
@@ -546,6 +633,7 @@ export const handleComposerEditorKeyDown = ({
   referenceMenuState,
   slashMenuState,
   skillMenuState,
+  pullRequestMenu,
   filteredSlashCommands,
   filteredSkills,
   referenceMenuItems,
@@ -558,6 +646,7 @@ export const handleComposerEditorKeyDown = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
   primaryMode = "default",
   onSend,
   clearComposerContents,
@@ -603,6 +692,10 @@ export const handleComposerEditorKeyDown = ({
   ) {
     event.preventDefault();
     void clearComposerContents();
+    return true;
+  }
+
+  if (handlePullRequestMenuKeyDown(event, pullRequestMenu)) {
     return true;
   }
 
@@ -673,6 +766,7 @@ export const handleComposerEditorKeyDown = ({
       referenceMenuState,
       slashMenuState,
       skillMenuState,
+      pullRequestMenuState: pullRequestMenu.state,
       promptRecall,
       applyEditResult,
     })
@@ -705,6 +799,7 @@ export const handleComposerEditorKeyDown = ({
       closeSlashMenu,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
     })
   ) {
     return true;
@@ -735,6 +830,7 @@ export const handleComposerEditorKeyDown = ({
       closeSlashMenu,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
     })
   ) {
     return true;
@@ -749,6 +845,7 @@ export const handleComposerEditorKeyDown = ({
       closeSlashMenu,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
     })
   ) {
     return true;
@@ -762,5 +859,6 @@ export const handleComposerEditorKeyDown = ({
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
+    closePullRequestMenu,
   });
 };
