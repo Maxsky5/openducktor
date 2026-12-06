@@ -157,6 +157,9 @@ export const createElectronShellBridge = (): ShellBridge => {
       connect: (onFrame, onStateChange) =>
         connectFrameChannel(electronApi.browser, onFrame, onStateChange),
       setSurface: (input) => electronApi.browser.setSurface(input),
+      setPan: (input) => electronApi.browser.setPan(input),
+      subscribePan: (listener) => electronApi.browser.subscribePan(listener),
+      zoomFactor: () => electronApi.browser.zoomFactor(),
       focusPage: (tabId) => electronApi.browser.focusPage(tabId),
       capturePage: (tabId) => electronApi.browser.capturePage(tabId),
       pickFiles: (input) => electronApi.browser.pickFiles(input),

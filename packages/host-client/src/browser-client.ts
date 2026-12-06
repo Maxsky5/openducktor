@@ -15,6 +15,7 @@ import {
   type BrowserTabOpenRequest,
   type BrowserTabRef,
   type BrowserTabSetSharedRequest,
+  type BrowserTabSetViewportRequest,
   type BrowserTabSummary,
   type BrowserTabsListResponse,
   type HostCommandArgs,
@@ -31,6 +32,7 @@ import {
   browserTabOpenRequestSchema,
   browserTabRefSchema,
   browserTabSetSharedRequestSchema,
+  browserTabSetViewportRequestSchema,
 } from "@openducktor/contracts";
 import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
 
@@ -98,6 +100,10 @@ export class HostBrowserClient {
 
   async browserTabSetShared(input: BrowserTabSetSharedRequest): Promise<BrowserTabSummary> {
     return this.invoke("browser_tab_set_shared", browserTabSetSharedRequestSchema.parse(input));
+  }
+
+  async browserTabSetViewport(input: BrowserTabSetViewportRequest): Promise<BrowserTabSummary> {
+    return this.invoke("browser_tab_set_viewport", browserTabSetViewportRequestSchema.parse(input));
   }
 
   async browserPromptAnswer(input: BrowserPromptAnswerRequest): Promise<void> {

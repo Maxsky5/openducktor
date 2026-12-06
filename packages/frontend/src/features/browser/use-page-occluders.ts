@@ -17,7 +17,7 @@ type PageBox = {
 };
 
 const OCCLUDER_SELECTOR = "[data-page-occluder]";
-export const NO_PAGE_OCCLUDERS: readonly PageOccluderBox[] = [];
+const NO_PAGE_OCCLUDERS: readonly PageOccluderBox[] = [];
 
 let occluders: readonly PageOccluderBox[] = NO_PAGE_OCCLUDERS;
 /** The overlay elements of the document. Only a change of the document can change them. */

@@ -11,16 +11,11 @@ import {
 } from "./browser-runtime";
 import type { BrowserSlot, BrowserSurfaceRegistry } from "./browser-surface-registry";
 import { browserSurfaceKey, devToolsSurfaceKey } from "./browser-surface-registry";
+import { visiblePageBox } from "./browser-page-geometry";
 import { ElectronPageSurface } from "./electron-page-surface";
 import { FrameBrowserSurface } from "./frame-surface";
 import { useBrowserSurfacePlacement } from "./use-browser-surface-placement";
-import {
-  NO_PAGE_OCCLUDERS,
-  type PageOccluderBox,
-  pageIsOccluded,
-  refreshPageOccluders,
-  usePageOccluders,
-} from "./use-page-occluders";
+import { pageIsOccluded, refreshPageOccluders, usePageOccluders } from "./use-page-occluders";
 import { DevToolsWebviewSurface } from "./devtools-webview-surface";
 
 /**
@@ -45,7 +40,7 @@ export function BrowserLayer() {
 /** The native page view of each started panel tab, and the docked DevTools that show. */
 function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
   const { tabs } = useBrowserTabs();
-  const { bridge, focus, overlays, slots } = runtime;
+  const { bridge, focus, overlays, pans, slots } = runtime;
   const occluders = usePageOccluders();
   const devToolsDocks = useBrowserDevToolsStore((state) => state.docks);
   const devToolsTabIds = Object.keys(devToolsDocks).filter(
@@ -58,20 +53,20 @@ function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
         if (tab.surface !== "panel" || !tab.started) return null;
         const key = browserSurfaceKey(tab.tabId);
         return (
-          <SurfaceFrame
-            key={key}
-            slots={slots}
-            overlaps={overlays}
-            surfaceKey={key}
-            occluders={occluders}
-          >
-            {(placement, occluded) => (
+          <SurfaceFrame key={key} slots={slots} overlaps={overlays} surfaceKey={key}>
+            {(placement) => (
               <ElectronPageSurface
                 bridge={bridge}
                 focus={focus}
-                occluded={occluded}
+                // An overlay over the empty part of a slot, beside a small page, leaves the page.
+                occluded={pageIsOccluded(
+                  occluders,
+                  visiblePageBox(placement, tab.viewport, pans.zoomFactor()),
+                )}
                 placement={placement}
+                pans={pans}
                 tabId={tab.tabId}
+                viewport={tab.viewport}
               />
             )}
           </SurfaceFrame>
@@ -98,13 +93,7 @@ function FrameSurfaces({ runtime }: { runtime: FrameBrowserRuntime }) {
     const key = browserSurfaceKey(tab.tabId);
     if (!placed.has(key)) return null;
     return (
-      <SurfaceFrame
-        key={key}
-        slots={runtime.slots}
-        overlaps={null}
-        surfaceKey={key}
-        occluders={NO_PAGE_OCCLUDERS}
-      >
+      <SurfaceFrame key={key} slots={runtime.slots} overlaps={null} surfaceKey={key}>
         {() => (
           <FrameBrowserSurface
             frames={frames}
@@ -119,30 +108,21 @@ function FrameSurfaces({ runtime }: { runtime: FrameBrowserRuntime }) {
   });
 }
 
-/**
- * Places one surface over its panel slot. A native page view draws above the host page, so a
- * surface gives its place to an overlay when the overlay box covers the page box.
- */
+/** Places one surface over its panel slot. */
 function SurfaceFrame({
   slots,
   surfaceKey,
-  occluders,
   overlaps,
   children,
 }: {
   slots: BrowserSurfaceRegistry<BrowserSlot>;
   surfaceKey: string;
-  occluders: readonly PageOccluderBox[];
   /** The registry of host overlay elements, or null for a surface that draws no overlays. */
   overlaps: BrowserSurfaceRegistry<HTMLElement> | null;
-  children: (
-    placement: ReturnType<typeof useBrowserSurfacePlacement>,
-    occluded: boolean,
-  ) => ReactNode;
+  children: (placement: ReturnType<typeof useBrowserSurfacePlacement>) => ReactNode;
 }) {
   const placement = useBrowserSurfacePlacement(slots, surfaceKey);
   const hidden = !placement.visible;
-  const occluded = pageIsOccluded(occluders, placement);
   // A hidden surface keeps its overlays mounted, so a shown surface must read them again.
   useEffect(() => {
     refreshPageOccluders();
@@ -168,7 +148,7 @@ function SurfaceFrame({
         height: placement.height,
       }}
     >
-      {children(placement, occluded)}
+      {children(placement)}
       {overlaps ? (
         <div ref={overlayRef} className="pointer-events-none absolute inset-0 z-10" />
       ) : null}
@@ -185,12 +165,7 @@ function DevToolsSurface({
 }) {
   const { data: frontendUrl } = useQuery(browserDevToolsUrlQueryOptions(browserTabId));
   return (
-    <SurfaceFrame
-      slots={slots}
-      surfaceKey={devToolsSurfaceKey(browserTabId)}
-      occluders={NO_PAGE_OCCLUDERS}
-      overlaps={null}
-    >
+    <SurfaceFrame slots={slots} surfaceKey={devToolsSurfaceKey(browserTabId)} overlaps={null}>
       {() =>
         frontendUrl === undefined ? null : <DevToolsWebviewSurface frontendUrl={frontendUrl} />
       }

@@ -1,7 +1,7 @@
-import type {
-  BrowserTabSummary,
-  BrowserWaitCondition,
-  OdtBrowserToolResult,
+import {
+  type BrowserTabSummary,
+  type BrowserWaitCondition,
+  type OdtBrowserToolResult,
 } from "@openducktor/contracts";
 import type { BrowserAgentActionOutcome } from "./browser-agent-pages";
 import type { BrowserConsoleEntry } from "./browser-console";
@@ -33,8 +33,8 @@ export const actionResult = (
 };
 
 /** One line of `odt_browser_list`. */
-export const describeTab = (summary: BrowserTabSummary): string =>
-  `${summary.tabId} [${summary.createdBy === "agent" ? "agent" : "shared"}] ${loadState(summary)} ${JSON.stringify(summary.title ?? "")} ${summary.url}`;
+export const describeTab = (summary: BrowserTabSummary, size: string): string =>
+  `${summary.tabId} [${summary.createdBy === "agent" ? "agent" : "shared"}] ${loadState(summary)} ${JSON.stringify(summary.title ?? "")} ${summary.url} Page size: ${size}.`;
 
 export const formatConsole = (entries: BrowserConsoleEntry[]): string =>
   entries

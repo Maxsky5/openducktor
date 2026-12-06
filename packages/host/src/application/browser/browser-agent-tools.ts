@@ -19,6 +19,7 @@ import type { BrowserEnginePort } from "../../ports/browser-engine-port";
 import type { BrowserScreenshotStorePort } from "../../ports/browser-screenshot-store-port";
 import { readyBrowserEngineForAgent } from "./browser-agent-engine";
 import type { BrowserAgentPages } from "./browser-agent-pages";
+import { createBrowserAgentViewports, requestedBrowserViewport } from "./browser-agent-viewports";
 import {
   actionResult,
   describeCondition,
@@ -68,6 +69,8 @@ export const createBrowserAgentTools = ({
       .ownerTabs(owner)
       .filter((record) => record.summary.createdBy === "agent" || record.summary.shared)
       .map((record) => record.summary);
+
+  const viewports = createBrowserAgentViewports({ engine, registry, tabs });
 
   /** Waits until the tab loads or closes, or until the time limit. It follows registry events. */
   const waitForLoad = (tabId: string): Effect.Effect<void> =>
@@ -159,6 +162,19 @@ export const createBrowserAgentTools = ({
       return `Tab ${tabId}: ${JSON.stringify(summary.title ?? "")} ${summary.url}.${status}${error}`;
     });
 
+  /** Runs an agent action without the automation client. A dialog that it opens is its result. */
+  const pageRun = (
+    owner: BrowserTabOwner,
+    tabId: string,
+    operation: string,
+    action: Effect.Effect<OdtBrowserToolResult, BrowserServiceError>,
+  ) =>
+    Effect.gen(function* () {
+      const check = requirePage(owner, tabId, operation);
+      yield* check;
+      return actionResult(tabId, yield* pages.run(tabId, check, action));
+    });
+
   const pageAction = (
     owner: BrowserTabOwner,
     tabId: string,
@@ -207,7 +223,7 @@ export const createBrowserAgentTools = ({
         textResult(
           listed.length === 0
             ? "No browser tabs are available to you. Open one with odt_browser_open."
-            : listed.map(describeTab).join("\n"),
+            : listed.map((summary) => describeTab(summary, viewports.sizeText(summary))).join("\n"),
         ),
       );
     },
@@ -230,24 +246,19 @@ export const createBrowserAgentTools = ({
         return actionResult(tabId, outcome);
       }),
     odt_browser_navigate: (owner, params, operation) =>
-      Effect.gen(function* () {
-        const check = requirePage(owner, params.tabId, operation);
-        yield* check;
-        // A navigation is an agent action: a `beforeunload` dialog that it opens is its result.
-        const outcome = yield* pages.run(
-          params.tabId,
-          check,
-          tabs
-            .navigate(
-              params.tabId,
-              params.url === undefined
-                ? { kind: params.action ?? "reload" }
-                : { kind: "address", address: params.url },
-            )
-            .pipe(Effect.andThen(settle(params.tabId, operation)), Effect.map(textResult)),
-        );
-        return actionResult(params.tabId, outcome);
-      }),
+      pageRun(
+        owner,
+        params.tabId,
+        operation,
+        tabs
+          .navigate(
+            params.tabId,
+            params.url === undefined
+              ? { kind: params.action ?? "reload" }
+              : { kind: "address", address: params.url },
+          )
+          .pipe(Effect.andThen(settle(params.tabId, operation)), Effect.map(textResult)),
+      ),
     odt_browser_close: (owner, { tabId }, operation) =>
       Effect.gen(function* () {
         const summary = yield* requireTab(owner, tabId, operation);
@@ -333,6 +344,12 @@ export const createBrowserAgentTools = ({
           : page.scrollIntoView(params.ref, ACTION_TIMEOUT_MS)
         ).pipe(Effect.as(textResult(`Scrolled in tab ${params.tabId}.`))),
       ),
+    odt_browser_set_viewport: (owner, params, operation) =>
+      requestedBrowserViewport(params, operation).pipe(
+        Effect.flatMap((viewport) =>
+          pageRun(owner, params.tabId, operation, viewports.resize(params.tabId, viewport)),
+        ),
+      ),
     odt_browser_screenshot: (owner, params, operation) =>
       pageAction(owner, params.tabId, operation, (page) =>
         page.screenshot(params.ref ?? null, ACTION_TIMEOUT_MS).pipe(
@@ -356,7 +373,7 @@ export const createBrowserAgentTools = ({
               {
                 type: "text",
                 // The file URL lets a reply show the screenshot with Markdown.
-                text: `Screenshot of ${params.ref === undefined ? "the visible page" : `element ${params.ref}`} in tab ${params.tabId}. Saved to ${fileUrl}.`,
+                text: `Screenshot of ${params.ref === undefined ? "the page viewport" : `element ${params.ref}`} in tab ${params.tabId}. Page size: ${viewports.sizeTextOf(params.tabId)}. Saved to ${fileUrl}.`,
               },
               {
                 type: "image",

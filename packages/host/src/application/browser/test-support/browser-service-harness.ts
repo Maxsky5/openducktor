@@ -190,6 +190,7 @@ export const tabSummary = (change: Partial<BrowserTabSummary> = {}): BrowserTabS
   prompts: [],
   downloads: [],
   agentActive: false,
+  viewport: null,
   ...change,
 });
 

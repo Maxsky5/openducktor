@@ -172,6 +172,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `history.tool_details.v1` | The host reads `toolDetails: "on_demand"` in a session history read and serves `agent_runtime_load_session_tool_part`. See [reply size and compact history](#reply-size-and-compact-history). |
 | `session.html_previews.v1` | The host stores published session HTML previews in a workspace folder and serves `session_html_preview_read`. |
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
+| `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.

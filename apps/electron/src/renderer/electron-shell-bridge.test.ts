@@ -33,6 +33,7 @@ import { createTaskStreamController } from "@openducktor/frontend-core/tasks/tas
 import type { TaskSnapshotResult } from "@openducktor/frontend-core/queries/task-view-sync";
 import { createTaskEventStream } from "../../../../packages/host/src/events/task-event-stream";
 import type {
+  ElectronBrowserPan,
   ElectronBrowserSetSurfaceRequest,
   OpenDucktorElectronApi,
 } from "../shared/electron-bridge-contract";
@@ -222,6 +223,9 @@ const createElectronApi = () => {
       send: mock(async (_clientId: string, _frame: Uint8Array) => {}),
       subscribe: mock((_clientId: string, _listener: (frame: Uint8Array) => void) => unsubscribe),
       setSurface: mock(async (_input: ElectronBrowserSetSurfaceRequest) => {}),
+      setPan: mock(async (_input: ElectronBrowserPan) => {}),
+      subscribePan: mock((_listener: (pan: ElectronBrowserPan) => void) => unsubscribe),
+      zoomFactor: mock(() => 1.25),
       focusPage: mock(async (_tabId: string) => {}),
       capturePage: mock(async (_tabId: string) => "data:image/png;base64,AAAA"),
       pickFiles: mock(async (_input: { multiple: boolean; accept: readonly string[] }) => [
@@ -632,6 +636,9 @@ describe("electron shell bridge", () => {
     const tabId = "11111111-1111-4111-8111-111111111111";
     const bounds = { x: 1, y: 2, width: 300, height: 200 };
     await bridge.browser.setSurface({ tabId, visible: true, bounds });
+    await bridge.browser.setPan({ tabId, x: 40, y: 0 });
+    const onPan = mock(() => {});
+    bridge.browser.subscribePan(onPan)();
     await bridge.browser.focusPage(tabId);
     const snapshot = await bridge.browser.capturePage(tabId);
     const paths = await bridge.browser.pickFiles({ multiple: true, accept: [".png"] });
@@ -641,9 +648,12 @@ describe("electron shell bridge", () => {
     expect(electronApi.browser.subscribe).toHaveBeenCalledWith(clientId, onFrame);
     expect(electronApi.browser.send).toHaveBeenCalledWith(clientId, new Uint8Array([1]));
     expect(electronApi.browser.disconnect).toHaveBeenCalledWith(clientId);
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
     expect(onStateChange.mock.calls).toEqual([["connected"], ["disconnected"]]);
     expect(electronApi.browser.setSurface).toHaveBeenCalledWith({ tabId, visible: true, bounds });
+    expect(electronApi.browser.setPan).toHaveBeenCalledWith({ tabId, x: 40, y: 0 });
+    expect(electronApi.browser.subscribePan).toHaveBeenCalledWith(onPan);
+    expect(bridge.browser.zoomFactor()).toBe(1.25);
     expect(electronApi.browser.focusPage).toHaveBeenCalledWith(tabId);
     expect(electronApi.browser.capturePage).toHaveBeenCalledWith(tabId);
     expect(snapshot).toBe("data:image/png;base64,AAAA");

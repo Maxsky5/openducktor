@@ -63,6 +63,9 @@ export const ELECTRON_BROWSER_SEND_CHANNEL = "openducktor:browser:send";
 export const ELECTRON_BROWSER_DISCONNECT_CHANNEL = "openducktor:browser:disconnect";
 export const ELECTRON_BROWSER_EVENT_CHANNEL = "openducktor:browser:event";
 export const ELECTRON_BROWSER_SET_SURFACE_CHANNEL = "openducktor:browser:set-surface";
+/** From the main process: the pan of a page that the window shows, in DIP of the window. */
+export const ELECTRON_BROWSER_PAN_CHANNEL = "openducktor:browser:pan";
+export const ELECTRON_BROWSER_SET_PAN_CHANNEL = "openducktor:browser:set-pan";
 export const ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL = "openducktor:browser:focus-page";
 export const ELECTRON_BROWSER_CAPTURE_PAGE_CHANNEL = "openducktor:browser:capture-page";
 export const ELECTRON_BROWSER_PICK_FILES_CHANNEL = "openducktor:browser:pick-files";
@@ -118,6 +121,16 @@ export const electronBrowserSetSurfaceRequestSchema = z.strictObject({
 export type ElectronBrowserSetSurfaceRequest = z.infer<
   typeof electronBrowserSetSurfaceRequestSchema
 >;
+/**
+ * The page point at the top-left corner of the page area. The renderer sends CSS px of its window,
+ * and the main process sends DIP of the window.
+ */
+export const electronBrowserPanSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+export type ElectronBrowserPan = z.infer<typeof electronBrowserPanSchema>;
 export const electronBrowserTabRequestSchema = z.strictObject({
   tabId: browserTabIdSchema,
 });
@@ -153,6 +166,12 @@ export type OpenDucktorElectronBrowserApi = {
   disconnect(clientId: string): Promise<void>;
   subscribe(clientId: string, listener: (frame: Uint8Array) => void): () => void;
   setSurface(input: ElectronBrowserSetSurfaceRequest): Promise<void>;
+  /** Pans a page. The engine keeps the pan inside the page. */
+  setPan(input: ElectronBrowserPan): Promise<void>;
+  /** The pan of each page that this window shows, in DIP, when it shows and after each change. */
+  subscribePan(listener: (pan: ElectronBrowserPan) => void): () => void;
+  /** The zoom factor of this window: DIP for each CSS px. */
+  zoomFactor(): number;
   focusPage(tabId: string): Promise<void>;
   capturePage(tabId: string): Promise<string>;
   pickFiles(input: { multiple: boolean; accept: readonly string[] }): Promise<string[]>;

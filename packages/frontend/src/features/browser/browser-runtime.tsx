@@ -30,6 +30,7 @@ import {
 import { type BrowserClosingTabs, createBrowserClosingTabs } from "./browser-closing-tabs";
 import { type BrowserFocusRegistry, createBrowserFocusRegistry } from "./browser-focus-registry";
 import type { BrowserFrameControls } from "./browser-frame-display";
+import { type BrowserPagePans, createBrowserPagePans } from "./browser-page-pans";
 
 type BrowserRuntimeBase = {
   readonly store: BrowserTabsStore;
@@ -47,6 +48,8 @@ export type ElectronBrowserRuntime = BrowserRuntimeBase & {
   readonly channel: BrowserChannel;
   /** The overlay element of each surface, above the native page, for host prompts. */
   readonly overlays: BrowserSurfaceRegistry<HTMLElement>;
+  /** The pan of each page that this window shows. */
+  readonly pans: BrowserPagePans;
 };
 
 /** The web runner: each user tab page is an iframe of this browser. */
@@ -92,6 +95,7 @@ const createBrowserRuntime = (host: HostConnection, bridge: BrowserBridge): Brow
         bridge,
         channel: createBrowserChannel(bridge),
         overlays: createBrowserSurfaceRegistry<HTMLElement>(),
+        pans: createBrowserPagePans(bridge),
       }
     : {
         ...base,
@@ -109,8 +113,10 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void runtime.store.start();
     if (runtime.surface === "electron") void runtime.channel.connect();
+    const stopPans = runtime.surface === "electron" ? runtime.pans.start() : null;
     return () => {
       runtime.store.stop();
+      stopPans?.();
       if (runtime.surface === "electron") void runtime.channel.stop();
     };
   }, [runtime]);

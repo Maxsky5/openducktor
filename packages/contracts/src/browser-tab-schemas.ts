@@ -214,6 +214,60 @@ const browserTabErrorSchema = z.strictObject({
 });
 export type BrowserTabError = z.infer<typeof browserTabErrorSchema>;
 
+/** The page sizes that an agent or the user can choose, in CSS px of the page. */
+export const BROWSER_VIEWPORT_WIDTH = { min: 320, max: 3840 } as const;
+export const BROWSER_VIEWPORT_HEIGHT = { min: 240, max: 2160 } as const;
+/** The width of a tab that an agent opens, and of the Laptop page size of the toolbar. */
+export const BROWSER_DESKTOP_VIEWPORT_WIDTH = 1280;
+
+/** A page size of a tab that does not follow its panel. */
+export const browserViewportSchema = z.strictObject({
+  width: z.number().int().min(BROWSER_VIEWPORT_WIDTH.min).max(BROWSER_VIEWPORT_WIDTH.max),
+  /** Null: the height follows the page area in Electron, and is 800 px in the web runner. */
+  height: z
+    .number()
+    .int()
+    .min(BROWSER_VIEWPORT_HEIGHT.min)
+    .max(BROWSER_VIEWPORT_HEIGHT.max)
+    .nullable(),
+});
+export type BrowserViewport = z.infer<typeof browserViewportSchema>;
+
+/** A page size in CSS px of the page. */
+export type BrowserPageSize = { readonly width: number; readonly height: number };
+
+/** The page size of a tab that no panel shows: a web runner page, or a page before its first show. */
+export const BROWSER_DEFAULT_PAGE_SIZE: BrowserPageSize = {
+  width: BROWSER_DESKTOP_VIEWPORT_WIDTH,
+  height: 800,
+};
+
+/** The page size of a tab: its viewport, with `fallback` for what the viewport leaves out. */
+export const browserPageSize = (
+  viewport: BrowserViewport | null,
+  fallback: BrowserPageSize,
+): BrowserPageSize => ({
+  width: viewport?.width ?? fallback.width,
+  height: viewport?.height ?? fallback.height,
+});
+
+export const sameBrowserPageSize = (a: BrowserPageSize, b: BrowserPageSize): boolean =>
+  a.width === b.width && a.height === b.height;
+
+export const sameBrowserViewport = (
+  a: BrowserViewport | null,
+  b: BrowserViewport | null,
+): boolean => a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height);
+
+/** The part of a page that its page area shows: at most the page size on each axis. */
+export const visibleBrowserPageSize = (
+  page: BrowserPageSize,
+  area: BrowserPageSize,
+): BrowserPageSize => ({
+  width: Math.min(page.width, area.width),
+  height: Math.min(page.height, area.height),
+});
+
 const browserTabSurfaceSchema = z.enum(["panel", "popup_window"]);
 export type BrowserTabSurface = z.infer<typeof browserTabSurfaceSchema>;
 
@@ -258,6 +312,11 @@ export const browserTabSummarySchema = z.strictObject({
   prompts: z.array(browserPromptSchema),
   downloads: z.array(browserDownloadSchema),
   agentActive: z.boolean(),
+  /**
+   * Live state, never saved. Null: the page fits its page area. An older host omits the field, and
+   * a client reads that as null.
+   */
+  viewport: browserViewportSchema.nullable().default(null),
 });
 export type BrowserTabSummary = z.infer<typeof browserTabSummarySchema>;
 
@@ -381,6 +440,13 @@ export const browserTabSetSharedRequestSchema = z.strictObject({
   shared: z.boolean(),
 });
 export type BrowserTabSetSharedRequest = z.infer<typeof browserTabSetSharedRequestSchema>;
+
+export const browserTabSetViewportRequestSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  /** Null clears the viewport, so the page fits its page area again. */
+  viewport: browserViewportSchema.nullable(),
+});
+export type BrowserTabSetViewportRequest = z.infer<typeof browserTabSetViewportRequestSchema>;
 
 export const browserPromptAnswerRequestSchema = z.strictObject({
   tabId: browserTabIdSchema,

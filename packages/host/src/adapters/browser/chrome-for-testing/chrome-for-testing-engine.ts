@@ -322,7 +322,7 @@ export const makeChromeForTestingBrowserEngine = (
               });
             }
             const browser = yield* workspaceBrowser(workspaceId, installation);
-            yield* browser.createTab(spec.tabId, spec.url);
+            yield* browser.createTab(spec.tabId, spec.url, spec.viewport);
           }),
         );
       });
@@ -367,10 +367,16 @@ export const makeChromeForTestingBrowserEngine = (
       installer,
       windows: null,
       devTools: null,
+      // No user sees its pages, so nothing pans.
+      panels: null,
       showsPagesToUser: false,
       state: () => state,
       createTab,
       closeTab,
+      setViewport: (tabId, viewport) =>
+        browserOfTab(tabId, "browser.setViewport").pipe(
+          Effect.flatMap((browser) => browser.setViewport(tabId, viewport)),
+        ),
       openSession: (tabId) =>
         browserOfTab(tabId, "browser.openSession").pipe(
           Effect.flatMap((browser) => browser.openSession(tabId)),

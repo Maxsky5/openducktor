@@ -112,3 +112,36 @@ describe("process native module input", () => {
     }
   });
 });
+
+describe("macOS page hit clips", () => {
+  // The checks need real AppKit views on the main thread of their own process, so the test builds
+  // and runs `macos_page_hits_test.m` with the hook.
+  test.if(process.platform === "darwin")(
+    "send hits at hidden page parts to the views below, also with key-value observing",
+    () => {
+      const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "odt-page-hits-")));
+      directories.push(directory);
+      const binary = path.join(directory, "page-hits-test");
+      const sources = path.join(import.meta.dir, "unix");
+      const build = Bun.spawnSync([
+        "clang",
+        "-fobjc-arc",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-framework",
+        "AppKit",
+        path.join(sources, "macos_page_hits.m"),
+        path.join(sources, "macos_page_hits_test.m"),
+        "-o",
+        binary,
+      ]);
+      expect(build.stderr.toString()).toBe("");
+      expect(build.exitCode).toBe(0);
+
+      const run = Bun.spawnSync([binary]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+  );
+});

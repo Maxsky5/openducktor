@@ -16,11 +16,13 @@ import {
   ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL,
   ELECTRON_BROWSER_PICK_FILES_CHANNEL,
   ELECTRON_BROWSER_SEND_CHANNEL,
+  ELECTRON_BROWSER_SET_PAN_CHANNEL,
   ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
   type ElectronBrowserEventEnvelope,
   type ElectronBrowserPickFilesRequest,
   electronBrowserCapturePageResultSchema,
   electronBrowserClientIdSchema,
+  electronBrowserPanSchema,
   electronBrowserPickFilesRequestSchema,
   electronBrowserSendRequestSchema,
   electronBrowserSetSurfaceRequestSchema,
@@ -30,6 +32,7 @@ import {
   createRendererClientCleanup,
   type ElectronRendererLifecycle,
 } from "../electron-renderer-client-cleanup";
+import { scaleBox, scalePoint } from "./electron-browser-geometry";
 
 export type ElectronBrowserSender = {
   readonly id: number;
@@ -185,6 +188,11 @@ export type RegisterElectronBrowserIpcInput = {
         bounds?: ElectronBrowserSurfaceBounds | undefined;
       },
     ): Effect.Effect<void, BrowserEngineError>;
+    setPan(
+      senderId: number,
+      tabId: string,
+      pan: { x: number; y: number },
+    ): Effect.Effect<void, BrowserEngineError>;
     focusPage(senderId: number, tabId: string): Effect.Effect<void, BrowserEngineError>;
     capturePage(tabId: string): Effect.Effect<string, BrowserEngineError>;
   };
@@ -209,17 +217,6 @@ const parseIpcInput = <Output>(
     details: { issues: jsonIssues(parsed.error.issues) },
   });
 };
-
-/** Maps the CSS pixels of the renderer to the device-independent pixels of the window. */
-const scaleBounds = (
-  bounds: ElectronBrowserSurfaceBounds,
-  zoomFactor: number,
-): ElectronBrowserSurfaceBounds => ({
-  x: bounds.x * zoomFactor,
-  y: bounds.y * zoomFactor,
-  width: bounds.width * zoomFactor,
-  height: bounds.height * zoomFactor,
-});
 
 /** Registers the browser IPC of the OpenDucktor windows. Other senders get a validation error. */
 export const registerElectronBrowserIpc = ({
@@ -301,8 +298,22 @@ export const registerElectronBrowserIpc = ({
         bounds:
           parsed.bounds === undefined
             ? undefined
-            : scaleBounds(parsed.bounds, event.sender.getZoomFactor()),
+            : scaleBox(parsed.bounds, event.sender.getZoomFactor()),
       }),
+    );
+  });
+
+  ipcMain.handle(ELECTRON_BROWSER_SET_PAN_CHANNEL, async (event, request) => {
+    requireMainWindow(event.sender, "electron.browser.set_pan");
+    const parsed = parseIpcInput(
+      "electron.browser.set_pan",
+      "request",
+      "Pan requests must contain a browser tab ID and a finite x and y.",
+      electronBrowserPanSchema.safeParse(request),
+    );
+    const zoomFactor = event.sender.getZoomFactor();
+    await runElectronEffect(
+      engine.setPan(event.sender.id, parsed.tabId, scalePoint(parsed, zoomFactor)),
     );
   });
 

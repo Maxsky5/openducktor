@@ -62,6 +62,12 @@ export type NativeStopOutcome = {
   message?: string;
 };
 
+/** A box in device-independent pixels from the top-left corner of a window content view. */
+export type NativePageHitRect = { x: number; y: number; width: number; height: number };
+
+/** A browser page view and the part of it that the user sees. */
+export type NativePageHitClip = { page: NativePageHitRect; visible: NativePageHitRect };
+
 /** The functions of the native module. It omits object fields that have no value. */
 export type ProcessNativeModule = {
   listProcesses(): Promise<NativeProcess[]>;
@@ -72,6 +78,12 @@ export type ProcessNativeModule = {
   stopMode(): "instance" | "pid";
   /** Opens a URL with `ShellExecuteExW`. It fails on other systems. */
   openUrl(url: string): Promise<void>;
+  /**
+   * Sends each pointer event at a hidden part of a page view to the views below it. It takes the
+   * `getNativeWindowHandle()` buffer of an Electron window and all its page views. It fails on
+   * systems other than macOS, where Chromium clips page views itself.
+   */
+  setPageHitClips(windowHandle: Buffer, clips: NativePageHitClip[]): void;
 };
 
 /** The file name of the module for this platform and architecture. */

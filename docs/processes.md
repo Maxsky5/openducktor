@@ -191,6 +191,8 @@ Electron opens the URL with its shell. The web runner sends `open_external_url`,
 
 `packages/process-native` is a Rust Node-API module. It reports system facts and does the checked stop. The host makes every decision.
 
+The module also holds two shell helpers that need native code: `openUrl` on Windows, and `setPageHitClips` on macOS. The macOS page clipper of the Electron browser calls `setPageHitClips`, so a click outside the visible part of a page view goes to the window. [The browser tabs guide](browser-tabs.md#placement-and-panning) explains why.
+
 | Path | Holds |
 | --- | --- |
 | `src/lib.rs` | The Node-API functions. Each one turns a panic into an error, because a panic in a Node-API callback stops the host process. |

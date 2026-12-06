@@ -9,12 +9,17 @@ import {
   decodeBrowserClientMessage,
   encodeBrowserChannelMessage,
 } from "@openducktor/contracts";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { type BrowserBridge, type BrowserFrameBridge } from "@/lib/shell-bridge";
+import {
+  type BrowserBridge,
+  type BrowserFrameBridge,
+  type ElectronBrowserBridge,
+  type ElectronPagePan,
+} from "@/lib/shell-bridge";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import {
   browserTabIdFixture,
@@ -98,13 +103,21 @@ const renderTab = (
   } = {},
 ) => {
   const channel = createChannelFixture();
+  const setSurface = mock<ElectronBrowserBridge["setSurface"]>(async () => {});
+  let panListener: (pan: ElectronPagePan) => void = () => {};
   const openExternalUrl = mock(async (_url: string) => {});
   const browser: BrowserBridge =
     options.frames === undefined
       ? {
           surface: "electron",
+          setPan: async () => {},
+          subscribePan: (listener) => {
+            panListener = listener;
+            return () => {};
+          },
+          zoomFactor: () => 1,
           connect: channel.connect,
-          setSurface: async () => {},
+          setSurface,
           focusPage: async () => {},
           capturePage: async () => "data:image/png;base64,",
           pickFiles: async () => [],
@@ -114,6 +127,7 @@ const renderTab = (
   const navigate = mock(async () => {});
   const start = mock(async () => tab);
   const annotationCapture = mock(async () => capture);
+  const setViewport = mock(async () => tab);
   const connection = createTestClientConnection({
     client: {
       browserTabsList: async () => ({ tabs: [tab] }),
@@ -122,6 +136,7 @@ const renderTab = (
       browserTabNavigate: navigate,
       browserTabStart: start,
       browserAnnotationCapture: annotationCapture,
+      browserTabSetViewport: setViewport,
       browserDevToolsOpen: async () => ({ frontendUrl: "devtools://devtools/bundled/app.html" }),
     },
   });
@@ -168,6 +183,10 @@ const renderTab = (
     navigate,
     start,
     annotationCapture,
+    setViewport,
+    setSurface,
+    /** Sends a pan from the host, as the main process does. */
+    pan: (pan: ElectronPagePan) => act(() => panListener(pan)),
     openExternalUrl,
     runtime: requireRuntime,
     electronRuntime,
@@ -377,6 +396,102 @@ describe("BrowserTabContent", () => {
       ).toEqual(["Make it blue"]),
     );
     overlayHost.remove();
+  });
+});
+
+describe("BrowserTabContent page size", () => {
+  test("maps picker points of a panned page to the page, and draws its boxes in the area", async () => {
+    const { electronRuntime, channel, pan } = renderTab(
+      createBrowserTabSummaryFixture({ tabId: TAB_ID, viewport: { width: 1280, height: null } }),
+    );
+    await waitFor(() => expect(electronRuntime().channel.status()).toBe("connected"));
+    const overlayHost = document.createElement("div");
+    document.body.append(overlayHost);
+    act(() => {
+      electronRuntime().overlays.register(browserSurfaceKey(TAB_ID), overlayHost);
+    });
+    pan({ tabId: TAB_ID, x: 300, y: 20 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Annotate" }));
+    const picker = await screen.findByTestId("browser-picker-overlay");
+    spyOn(picker, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fireEvent.click(picker, { clientX: 30, clientY: 40 });
+    expect(channel.sent.at(-1)).toEqual({
+      type: "picker_hover",
+      tabId: TAB_ID,
+      x: 330,
+      y: 60,
+      width: 1280,
+    });
+    act(() =>
+      channel.receive({
+        type: "picker_target",
+        tabId: TAB_ID,
+        x: 330,
+        y: 60,
+        target: { nodeRef: "node-1", box: { x: 310, y: 50, width: 80, height: 30 }, label: "a" },
+      }),
+    );
+
+    const target = await screen.findByTestId("browser-picker-target");
+    expect([target.style.left, target.style.top]).toEqual(["10px", "30px"]);
+    overlayHost.remove();
+  });
+
+  test("an overlay beside a narrow page leaves the live page, and an overlay over it covers it", async () => {
+    const { setSurface } = renderTab(
+      createBrowserTabSummaryFixture({ tabId: TAB_ID, viewport: { width: 390, height: null } }),
+      READY,
+      { withLayer: true },
+    );
+    const slot = document.querySelector<HTMLElement>(`[data-browser-tab-id="${TAB_ID}"]`);
+    if (slot === null) throw new Error("The page slot did not render.");
+    spyOn(slot, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 600));
+    await waitFor(() =>
+      expect(setSurface).toHaveBeenCalledWith(expect.objectContaining({ visible: true })),
+    );
+    const overlay = document.createElement("div");
+    overlay.setAttribute("data-page-occluder", "");
+    let left = 420;
+    overlay.getBoundingClientRect = () => new DOMRect(left, 100, 60, 60);
+    try {
+      // The 390 px page leaves the slot empty from x 390 to 500, where the overlay sits.
+      await act(async () => {
+        document.body.append(overlay);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(screen.queryByTestId("browser-page-snapshot")).toBeNull();
+      expect(setSurface).not.toHaveBeenCalledWith(expect.objectContaining({ covered: true }));
+
+      left = 300;
+      // The capture, the image load, and the overlay frames all settle inside one act.
+      await act(async () => {
+        overlay.remove();
+        document.body.append(overlay);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(screen.getByTestId("browser-page-snapshot")).toBeTruthy();
+    } finally {
+      await act(async () => {
+        overlay.remove();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    }
+  });
+
+  test("sets the page size that the user chooses in the toolbar", async () => {
+    const { setViewport } = renderTab(createBrowserTabSummaryFixture({ tabId: TAB_ID }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Page size" }));
+    const sizes = within(await screen.findByRole("list", { name: "Common sizes" }));
+    fireEvent.click(sizes.getByRole("button", { name: /^Laptop/ }));
+
+    await waitFor(() =>
+      expect(setViewport).toHaveBeenCalledWith({
+        tabId: TAB_ID,
+        viewport: { width: 1280, height: null },
+      }),
+    );
   });
 });
 

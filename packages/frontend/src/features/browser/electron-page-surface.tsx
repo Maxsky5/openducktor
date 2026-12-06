@@ -1,18 +1,21 @@
+import { type BrowserViewport, sameBrowserPageSize } from "@openducktor/contracts";
 import { type ReactElement, useEffect, useState } from "react";
 import type { ElectronBrowserBridge } from "@/lib/shell-bridge";
 import type { BrowserFocusRegistry } from "./browser-focus-registry";
+import type { BrowserPagePans } from "./browser-page-pans";
 import { reportBrowserFailure } from "./browser-page-replacement";
+import type { WindowSize } from "./browser-page-geometry";
+import { useCoveredPageSnapshot } from "./use-covered-page-snapshot";
 import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
-
-/** Undefined while the snapshot of a covered page is not ready. Null when it failed. */
-type PageSnapshot = string | null | undefined;
 
 type ElectronPageSurfaceProps = {
   bridge: ElectronBrowserBridge;
   focus: Pick<BrowserFocusRegistry, "registerPage">;
   occluded: boolean;
   placement: BrowserSurfacePlacement;
+  pans: BrowserPagePans;
   tabId: string;
+  viewport: BrowserViewport | null;
 };
 
 /**
@@ -22,20 +25,23 @@ type ElectronPageSurfaceProps = {
  * A native page draws above every element of the window. While an overlay covers the page, the
  * surface shows a snapshot of the page in its place, and the host keeps the live page drawing
  * where the user cannot see it. The page is covered only after the snapshot painted, and the
- * snapshot leaves only after the live page is back, so the user never sees a gap.
+ * snapshot leaves only after the live page is back, so the user never sees a gap. The snapshot
+ * shows at the size and the pan of the live page, at 100%.
  */
 export function ElectronPageSurface({
   bridge,
   focus,
   occluded,
   placement,
+  pans,
   tabId,
+  viewport,
 }: ElectronPageSurfaceProps): ReactElement | null {
-  const [snapshot, setSnapshot] = useState<PageSnapshot>(undefined);
-  /** The snapshot image painted, so the live page can make way for it. */
-  const [snapshotPainted, setSnapshotPainted] = useState(false);
+  /** The last page area that the host applied, so each capture shows the size it draws. */
+  const [placed, setPlaced] = useState<WindowSize | null>(null);
   const covering = placement.visible && occluded;
-  const snapshotReady = snapshot === null || (snapshot !== undefined && snapshotPainted);
+  const snapshot = useCoveredPageSnapshot({ bridge, pans, tabId, covering, placed, viewport });
+  const { clear: clearSnapshot, ready: snapshotReady } = snapshot;
 
   useEffect(
     () =>
@@ -46,26 +52,6 @@ export function ElectronPageSurface({
       }),
     [bridge, focus, tabId],
   );
-
-  useEffect(() => {
-    if (!covering) return;
-    // An older snapshot can still show while the live page returns. The new one must paint first.
-    setSnapshotPainted(false);
-    let cancelled = false;
-    bridge.capturePage(tabId).then(
-      (url) => {
-        if (!cancelled) setSnapshot(url);
-      },
-      (cause: unknown) => {
-        if (cancelled) return;
-        setSnapshot(null);
-        reportBrowserFailure("Could not keep the page visible under the window")(cause);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [bridge, covering, tabId]);
 
   // A native page outlives its React component, so an unmounted surface gives up its place. A tab
   // that closes first has no place left, and a component that unmounts cannot show a failure.
@@ -78,39 +64,39 @@ export function ElectronPageSurface({
 
   useEffect(() => {
     if (!placement.visible) {
-      setSnapshot(undefined);
-      setSnapshotPainted(false);
+      clearSnapshot();
+      setPlaced(null);
       void bridge
         .setSurface({ tabId, visible: false })
         .catch(reportBrowserFailure("Could not place the browser page"));
       return;
     }
-    // The live page keeps its place until its snapshot painted, so the overlay never shows a gap.
-    if (covering && !snapshotReady) return;
+    // The live page keeps showing until its first snapshot painted, so the overlay never shows a
+    // gap. A newer snapshot keeps the page covered while it loads.
+    const cover = covering && snapshotReady;
+    const size = { width: placement.width, height: placement.height };
     let cancelled = false;
     bridge
       .setSurface({
         tabId,
         visible: true,
-        covered: covering,
-        bounds: {
-          x: placement.left,
-          y: placement.top,
-          width: placement.width,
-          height: placement.height,
-        },
+        covered: cover,
+        bounds: { x: placement.left, y: placement.top, ...size },
       })
       .then(() => {
+        if (cancelled) return;
+        setPlaced((current) =>
+          current !== null && sameBrowserPageSize(current, size) ? current : size,
+        );
         // The live page shows over the snapshot when the host places it, so the snapshot can go.
-        if (cancelled || covering) return;
-        setSnapshot(undefined);
-        setSnapshotPainted(false);
+        if (!covering) clearSnapshot();
       }, reportBrowserFailure("Could not place the browser page"));
     return () => {
       cancelled = true;
     };
   }, [
     bridge,
+    clearSnapshot,
     covering,
     placement.height,
     placement.left,
@@ -121,16 +107,5 @@ export function ElectronPageSurface({
     tabId,
   ]);
 
-  return snapshot === undefined || snapshot === null ? null : (
-    <img
-      alt=""
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full object-fill"
-      data-testid="browser-page-snapshot"
-      draggable={false}
-      src={snapshot}
-      // The next frame shows the loaded image, and only then the live page can make way for it.
-      onLoad={() => requestAnimationFrame(() => setSnapshotPainted(true))}
-    />
-  );
+  return snapshot.view;
 }

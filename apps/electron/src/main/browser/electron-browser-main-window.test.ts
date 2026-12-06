@@ -9,6 +9,7 @@ type FakeMainWindow = EventEmitter & {
   webContents: EventEmitter & { readonly id: number; isDestroyed(): boolean };
   contentView: ElectronViewOwner["contentView"];
   getContentSize(): number[];
+  getNativeWindowHandle(): Buffer;
   isDestroyed(): boolean;
 };
 
@@ -28,6 +29,7 @@ const fakeMainWindow = (): FakeMainWindow => {
     removeChildView: () => {},
   };
   window.getContentSize = () => [1200, 800];
+  window.getNativeWindowHandle = () => Buffer.alloc(8);
   window.isDestroyed = () => false;
   return window;
 };

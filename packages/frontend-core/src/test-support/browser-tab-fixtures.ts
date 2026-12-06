@@ -28,5 +28,6 @@ export const createBrowserTabSummaryFixture = (
   prompts: [],
   downloads: [],
   agentActive: false,
+  viewport: null,
   ...overrides,
 });

@@ -32,6 +32,9 @@ function createNativeBridge(apply: ElectronShortcutBridge["apply"]) {
     ...createUnavailableShellBridge(),
     browser: {
       surface: "electron",
+      setPan: async () => {},
+      subscribePan: () => () => {},
+      zoomFactor: () => 1,
       connect: async () => {
         throw new Error("No guest is used in this test.");
       },

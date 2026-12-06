@@ -8,6 +8,7 @@ import {
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
+  REMOTE_BROWSER_VIEWPORT_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
@@ -113,13 +114,17 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
   return { ...legacy.data, clientKind: "browser" };
 };
 
-/** The baseline capabilities, compact task lists, compact session history, HTML previews, and agent assets. */
+/**
+ * The baseline capabilities, compact task lists, compact session history, HTML previews, agent
+ * assets, and browser tab page sizes.
+ */
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_AGENT_ASSETS_CAPABILITY,
+  REMOTE_BROWSER_VIEWPORT_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);

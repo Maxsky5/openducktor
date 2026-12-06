@@ -29,6 +29,7 @@ export const TOOL_LABELS = {
   odt_browser_press: "Press keys",
   odt_browser_select: "Choose list options",
   odt_browser_scroll: "Scroll the page",
+  odt_browser_set_viewport: "Set the page size",
   odt_browser_screenshot: "Take screenshots",
   odt_browser_console: "Read the console",
   odt_browser_wait: "Wait for the page",

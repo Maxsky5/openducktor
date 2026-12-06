@@ -10,6 +10,7 @@ import {
   browserTabOpenRequestSchema,
   browserTabRefSchema,
   browserTabSetSharedRequestSchema,
+  browserTabSetViewportRequestSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { z } from "zod";
@@ -36,6 +37,10 @@ export const createBrowserCommandHandlers = (browser: BrowserService) =>
     browser_tab_set_shared: (args) =>
       browser.setShared(
         parseInput(browserTabSetSharedRequestSchema, args, "browser_tab_set_shared"),
+      ),
+    browser_tab_set_viewport: (args) =>
+      browser.setViewport(
+        parseInput(browserTabSetViewportRequestSchema, args, "browser_tab_set_viewport"),
       ),
     browser_prompt_answer: (args) =>
       browser.answerPrompt(

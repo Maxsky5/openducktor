@@ -1,4 +1,4 @@
-import type { BrowserEngineState } from "@openducktor/contracts";
+import type { BrowserEngineState, BrowserViewport } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   BrowserEngineError,
@@ -17,6 +17,8 @@ export const createBrowserEngineTestDouble = (
   const created: string[] = [];
   const closed: string[] = [];
   const reloaded: string[] = [];
+  /** The viewport of each created tab, from its spec and each later `setViewport`. */
+  const viewports = new Map<string, BrowserViewport | null>();
   let state: BrowserEngineState = overrides.initialState ?? {
     kind: "ready",
     engine: "chrome_for_testing",
@@ -26,10 +28,20 @@ export const createBrowserEngineTestDouble = (
     installer: null,
     windows: null,
     devTools: null,
+    panels: null,
     // Most tests open host pages. A web runner test sets false, so user tabs become frames.
     showsPagesToUser: true,
     state: () => state,
-    createTab: (spec) => Effect.sync(() => void created.push(spec.tabId)),
+    createTab: (spec) =>
+      Effect.sync(() => {
+        created.push(spec.tabId);
+        viewports.set(spec.tabId, spec.viewport);
+      }),
+    setViewport: (tabId, viewport) =>
+      Effect.sync(() => {
+        viewports.set(tabId, viewport);
+        return true;
+      }),
     closeTab: (tabId) => Effect.sync(() => void closed.push(tabId)),
     openSession: (tabId) =>
       Effect.fail(
@@ -66,6 +78,7 @@ export const createBrowserEngineTestDouble = (
     created,
     closed,
     reloaded,
+    viewports,
     emit: (event: BrowserEngineEvent) => {
       for (const listener of Array.from(listeners)) {
         listener(event);

@@ -411,6 +411,7 @@ describe("browser service tabs", () => {
       url: "https://accounts.example.com/",
       surface: "popup_window",
       keepsOpener: true,
+      viewport: null,
     });
 
     await run(service.closeTab(tabId(1)));
@@ -432,6 +433,7 @@ describe("browser service tabs", () => {
       url: "https://accounts.example.com/",
       surface: "popup_window",
       keepsOpener: true,
+      viewport: null,
     });
 
     engine.emit({ type: "tab_ended", tabId: tabId(1) });
@@ -474,6 +476,7 @@ describe("browser service tabs", () => {
       url: "https://example.com/",
       surface: "panel",
       keepsOpener: true,
+      viewport: null,
     });
 
     const shared = await run(service.setShared({ tabId: tabId(1), shared: true }));
@@ -509,6 +512,7 @@ describe("browser service popups and engine events", () => {
       url: "https://example.com/",
       surface: "panel",
       keepsOpener: false,
+      viewport: null,
     });
 
     const popup = (await run(harness.service.listTabs())).find((tab) => tab.tabId === tabId(2));
@@ -532,6 +536,7 @@ describe("browser service popups and engine events", () => {
       url: "https://example.com/",
       surface: "panel",
       keepsOpener: true,
+      viewport: null,
     });
     await waitUntil(() => harness.engine.closed.length > 0);
 
@@ -804,6 +809,7 @@ describe("browser service popups and engine events", () => {
       url: "https://accounts.example.com/",
       surface: "popup_window",
       keepsOpener: true,
+      viewport: null,
     });
 
     await run(harness.service.removeWorkspace("workspace-1"));
@@ -849,6 +855,7 @@ describe("browser service popups and engine events", () => {
       url: "https://example.com/",
       surface: "popup_window",
       keepsOpener: true,
+      viewport: null,
     });
     const progress = createBackgroundOperationProgress(
       {

@@ -303,6 +303,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     browserTabClose: browserClient.browserTabClose.bind(browserClient),
     browserTabNavigate: browserClient.browserTabNavigate.bind(browserClient),
     browserTabSetShared: browserClient.browserTabSetShared.bind(browserClient),
+    browserTabSetViewport: browserClient.browserTabSetViewport.bind(browserClient),
     browserPromptAnswer: browserClient.browserPromptAnswer.bind(browserClient),
     browserSitePermissionsRead: browserClient.browserSitePermissionsRead.bind(browserClient),
     browserSitePermissionsReset: browserClient.browserSitePermissionsReset.bind(browserClient),

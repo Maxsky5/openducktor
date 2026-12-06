@@ -15,6 +15,7 @@ import type {
   BrowserTabOpenRequest,
   BrowserTabOwner,
   BrowserTabSetSharedRequest,
+  BrowserTabSetViewportRequest,
   BrowserTabSummary,
   OdtBrowserToolInput,
   OdtBrowserToolName,
@@ -59,6 +60,10 @@ export type BrowserService = {
   navigate(request: BrowserTabNavigateRequest): Effect.Effect<void, BrowserServiceError>;
   setShared(
     request: BrowserTabSetSharedRequest,
+  ): Effect.Effect<BrowserTabSummary, BrowserServiceError>;
+  /** Sets or clears the page size of a tab. The user and the agents write the same value. */
+  setViewport(
+    request: BrowserTabSetViewportRequest,
   ): Effect.Effect<BrowserTabSummary, BrowserServiceError>;
   answerPrompt(request: BrowserPromptAnswerRequest): Effect.Effect<void, BrowserServiceError>;
   readSitePermissions(

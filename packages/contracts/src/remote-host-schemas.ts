@@ -23,6 +23,11 @@ export const REMOTE_COMPACT_TASK_LIST_CAPABILITY = "tasks.shared_workflow.v1";
 export const REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY = "session.html_previews.v1";
 /** The host serves the agent asset commands: skills, subagents, and MCP servers of each runtime. */
 export const REMOTE_AGENT_ASSETS_CAPABILITY = "agent.assets.v1";
+/**
+ * The optional capability of a host that keeps a page size for each browser tab, reports it in
+ * `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`.
+ */
+export const REMOTE_BROWSER_VIEWPORT_CAPABILITY = "browser.viewport.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

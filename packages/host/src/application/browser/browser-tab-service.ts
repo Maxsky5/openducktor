@@ -1,11 +1,13 @@
 import {
   BROWSER_BLANK_URL,
   BROWSER_TAB_LIMIT,
+  type BrowserBox,
   type BrowserTabCreator,
   type BrowserTabOwner,
   type BrowserTabPage,
   type BrowserTabSummary,
   type BrowserTabSurface,
+  type BrowserViewport,
 } from "@openducktor/contracts";
 import { Duration, Effect, Exit, Scope } from "effect";
 import { createSerialGate } from "../../effect/serial-gate";
@@ -21,6 +23,7 @@ import type { BrowserPromptBook } from "./browser-prompt-book";
 import { BrowserServiceError } from "./browser-service-error";
 import { requireBrowserEngineReady, resolveBrowserAddress } from "./browser-tab-rules";
 import { createBrowserFrameTabs } from "./browser-frame-tabs";
+import { browserStartingViewport, createBrowserTabViewports } from "./browser-tab-viewports";
 import { createBrowserTabNavigation } from "./browser-tab-navigation";
 import type { BrowserTabRegistry } from "./browser-tab-registry";
 
@@ -32,6 +35,8 @@ export type BrowserTabServiceInput = {
   runJob(job: Effect.Effect<void>): void;
   /** The page script reported where the annotated elements of a tab are. */
   onAnchorBoxes(tabId: string, boxes: BrowserAnchorBoxes): void;
+  /** The page of a tab scrolled to an element, so the panel can pan to its box. */
+  onRevealBox(tabId: string, box: BrowserBox): void;
 };
 
 /** What happened to a popup that the engine opened. */
@@ -48,6 +53,7 @@ export const createBrowserTabService = ({
   prompts,
   runJob,
   onAnchorBoxes,
+  onRevealBox,
 }: BrowserTabServiceInput) => {
   const gate = createSerialGate();
   const liveTabs = new Map<string, LiveTab>();
@@ -64,6 +70,7 @@ export const createBrowserTabService = ({
     openerTabId: string | null;
     surface: BrowserTabSurface;
     url: string;
+    viewport: BrowserViewport | null;
   }): BrowserTabSummary => {
     const page = pageOf(input.createdBy);
     return {
@@ -120,6 +127,7 @@ export const createBrowserTabService = ({
                 isAgentActing: () => registry.get(tabId)?.summary.agentActive ?? false,
                 runJob,
                 onAnchorBoxes: (boxes) => onAnchorBoxes(tabId, boxes),
+                onRevealBox: (box) => onRevealBox(tabId, box),
                 onNavigated: (failedUrl) => {
                   prompts.removeKind(tabId, "permission");
                   // Another navigation replaces the refused load of a certificate warning. Only
@@ -179,19 +187,26 @@ export const createBrowserTabService = ({
   const ownerIsFull = (owner: BrowserTabOwner): boolean =>
     registry.ownerTabs(owner).length >= BROWSER_TAB_LIMIT;
 
-  const createEngineTab = (tabId: string, owner: BrowserTabOwner, url: string, operation: string) =>
-    engine.createTab({ tabId, workspaceId: owner.workspaceId, url }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new BrowserServiceError({
-            code: "browser_engine_error",
-            operation,
-            message: `The browser could not open the tab: ${cause.message}`,
-            tabId,
-            cause,
-          }),
-      ),
-    );
+  const createEngineTab = (summary: BrowserTabSummary, operation: string) =>
+    engine
+      .createTab({
+        tabId: summary.tabId,
+        workspaceId: summary.owner.workspaceId,
+        url: summary.url,
+        viewport: summary.viewport,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new BrowserServiceError({
+              code: "browser_engine_error",
+              operation,
+              message: `The browser could not open the tab: ${cause.message}`,
+              tabId: summary.tabId,
+              cause,
+            }),
+        ),
+      );
 
   /**
    * Opens a tab in the gate of its ID, so the existing-tab decision, the owner check, and the
@@ -244,6 +259,7 @@ export const createBrowserTabService = ({
           openerTabId: null,
           surface: "panel",
           url,
+          viewport: browserStartingViewport(input.createdBy),
         });
         // A frame page gets its page in the client, so the engine has nothing to open.
         if (page === "frame") {
@@ -253,7 +269,7 @@ export const createBrowserTabService = ({
         const record = registry.add(
           input.createdBy === "agent" ? { ...summary, agentActive: true } : summary,
         );
-        yield* createEngineTab(input.tabId, owner, url, operation).pipe(
+        yield* createEngineTab(record.summary, operation).pipe(
           Effect.onError(() => Effect.sync(() => registry.remove(input.tabId))),
         );
         return record.summary;
@@ -272,6 +288,8 @@ export const createBrowserTabService = ({
           openerTabId: null,
           surface: "panel",
           url: tab.url === "" ? BROWSER_BLANK_URL : tab.url,
+          // The page size is live state, so a tab of an earlier run starts again by its creator.
+          viewport: browserStartingViewport(tab.createdBy),
         }),
         title: tab.title,
         started: false,
@@ -291,7 +309,7 @@ export const createBrowserTabService = ({
       tabId,
       Effect.gen(function* () {
         const record = yield* registry.require(tabId, operation);
-        const { owner, url, started, page } = record.summary;
+        const { owner, started, page } = record.summary;
         if (page === "frame") {
           return yield* new BrowserServiceError({
             code: "browser_invalid_input",
@@ -304,7 +322,7 @@ export const createBrowserTabService = ({
         yield* Effect.gen(function* () {
           yield* requireBrowserEngineReady(engine.state(), operation);
           yield* ownerAccess.requireOwner(owner, operation);
-          yield* createEngineTab(tabId, owner, url, operation);
+          yield* createEngineTab(record.summary, operation);
         }).pipe(
           Effect.tapError((failure) =>
             Effect.sync(() =>
@@ -321,6 +339,7 @@ export const createBrowserTabService = ({
     );
 
   const frameTabs = createBrowserFrameTabs({ gate, registry });
+  const viewports = createBrowserTabViewports({ gate, registry, engine });
 
   const removeTab = (tabId: string): Effect.Effect<void> =>
     Effect.gen(function* () {
@@ -435,6 +454,7 @@ export const createBrowserTabService = ({
             openerTabId: event.keepsOpener ? opener.tabId : null,
             surface: event.surface,
             url: event.url,
+            viewport: event.viewport,
           }),
         );
         return "added";
@@ -454,6 +474,7 @@ export const createBrowserTabService = ({
     closeTab,
     navigate: navigation.navigate,
     setShared,
+    setViewport: viewports.setViewport,
     addPopup,
     heldNavigation: navigation.heldNavigation,
     leaveHeldPage: navigation.leaveHeldPage,

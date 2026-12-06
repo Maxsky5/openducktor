@@ -7,6 +7,7 @@ import { createFakeChrome, settle } from "./test-support/fake-chrome";
 
 const TAB_ID = "11111111-1111-4111-8111-111111111111";
 const ORIGIN = "http://localhost:3000";
+const DESKTOP = { width: 1280, height: null };
 
 const start = async () => {
   const fake = createFakeChrome();
@@ -28,7 +29,7 @@ const start = async () => {
 /** Opens one tab on `T1` with the engine session `S1`, at a page of `ORIGIN`. */
 const startWithTab = async () => {
   const started = await start();
-  await Effect.runPromise(started.browser.createTab(TAB_ID, `${ORIGIN}/`));
+  await Effect.runPromise(started.browser.createTab(TAB_ID, `${ORIGIN}/`, DESKTOP));
   started.fake.emit(
     "Runtime.executionContextCreated",
     { context: { id: 7, name: "", origin: ORIGIN, auxData: { frameId: "T1", isDefault: true } } },
@@ -53,7 +54,7 @@ describe("startChromeWorkspaceBrowser", () => {
   test("createTab prepares a blank page in a new window before it loads the URL", async () => {
     const { fake, events, browser } = await start();
 
-    await Effect.runPromise(browser.createTab(TAB_ID, `${ORIGIN}/app`));
+    await Effect.runPromise(browser.createTab(TAB_ID, `${ORIGIN}/app`, null));
     await settle();
 
     expect(fake.sent("Target.createTarget")[0]?.params).toEqual({
@@ -72,6 +73,8 @@ describe("startChromeWorkspaceBrowser", () => {
       "Runtime.addBinding",
       "Page.addScriptToEvaluateOnNewDocument",
       "Runtime.runIfWaitingForDebugger",
+      // A page without a viewport gets the default size, not its window size with the frame.
+      "Emulation.setDeviceMetricsOverride",
       "Page.navigate",
     ]);
     expect(fake.sent("Page.navigate")[0]?.params).toEqual({ url: `${ORIGIN}/app` });
@@ -81,7 +84,7 @@ describe("startChromeWorkspaceBrowser", () => {
 
   test("restarts the history when the first page has its content, so Back skips the blank start page", async () => {
     const { fake, browser } = await start();
-    await Effect.runPromise(browser.createTab(TAB_ID, `${ORIGIN}/app`));
+    await Effect.runPromise(browser.createTab(TAB_ID, `${ORIGIN}/app`, null));
     const frame = (url: string) => ({ frame: { id: "T1", loaderId: "L", url } });
 
     fake.emit("Page.frameNavigated", frame("about:blank"), "S1");
@@ -110,6 +113,7 @@ describe("startChromeWorkspaceBrowser", () => {
       url: "about:blank",
       surface: "panel",
       keepsOpener: true,
+      viewport: DESKTOP,
     });
     const popupTabId = opened?.type === "popup_opened" ? opened.tabId : "";
     expect(popupTabId).toMatch(/^[0-9a-f-]{36}$/);
@@ -117,6 +121,79 @@ describe("startChromeWorkspaceBrowser", () => {
     expect(
       fake.sent("Runtime.runIfWaitingForDebugger").some((c) => c.sessionId === popup.sessionId),
     ).toBe(true);
+  });
+
+  test("a tab with a viewport gets its page size before its first page loads", async () => {
+    const { fake, browser } = await start();
+
+    await Effect.runPromise(
+      browser.createTab(TAB_ID, `${ORIGIN}/app`, { width: 390, height: 844 }),
+    );
+    await settle();
+
+    const s1 = fake.commands.filter((command) => command.sessionId === "S1").map((c) => c.method);
+    expect(s1.indexOf("Emulation.setDeviceMetricsOverride")).toBeLessThan(
+      s1.indexOf("Page.navigate"),
+    );
+    expect(fake.sent("Emulation.setDeviceMetricsOverride")[0]?.params).toEqual({
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 0,
+      mobile: false,
+    });
+  });
+
+  test("setViewport changes the page size on the engine session and reports a change", async () => {
+    const { fake, browser } = await startWithTab();
+    const overrides = () =>
+      fake.sent("Emulation.setDeviceMetricsOverride").map((command) => command.params);
+
+    // The tab starts 1280 wide with the default height of 800.
+    expect(overrides()).toEqual([
+      { width: 1280, height: 800, deviceScaleFactor: 0, mobile: false },
+    ]);
+    expect(await Effect.runPromise(browser.setViewport(TAB_ID, { width: 1280, height: 800 }))).toBe(
+      false,
+    );
+    expect(await Effect.runPromise(browser.setViewport(TAB_ID, { width: 390, height: null }))).toBe(
+      true,
+    );
+    expect(overrides().at(-1)).toEqual({
+      width: 390,
+      height: 800,
+      deviceScaleFactor: 0,
+      mobile: false,
+    });
+    expect(fake.sent("Emulation.setDeviceMetricsOverride").at(-1)?.sessionId).toBe("S1");
+    // Fit panel gives the default size of 1280 × 800 again.
+    expect(await Effect.runPromise(browser.setViewport(TAB_ID, null))).toBe(true);
+    expect(overrides().at(-1)).toEqual({
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 0,
+      mobile: false,
+    });
+    expect(fake.sent("Emulation.clearDeviceMetricsOverride")).toEqual([]);
+  });
+
+  test("a popup tab gets the page size of its opener before its page runs", async () => {
+    const { fake } = await startWithTab();
+
+    const popup = fake.attachPage({ openerId: "T1", canAccessOpener: false });
+    await settle();
+
+    const commands = fake.commands
+      .filter((command) => command.sessionId === popup.sessionId)
+      .map((command) => command.method);
+    expect(commands.indexOf("Emulation.setDeviceMetricsOverride")).toBeGreaterThan(-1);
+    expect(commands.indexOf("Emulation.setDeviceMetricsOverride")).toBeLessThan(
+      commands.indexOf("Runtime.runIfWaitingForDebugger"),
+    );
+    expect(
+      fake
+        .sent("Emulation.setDeviceMetricsOverride")
+        .find((command) => command.sessionId === popup.sessionId)?.params,
+    ).toEqual({ width: 1280, height: 800, deviceScaleFactor: 0, mobile: false });
   });
 
   test("a noopener popup opens as a tab without the opener link", async () => {
@@ -129,6 +206,7 @@ describe("startChromeWorkspaceBrowser", () => {
       type: "popup_opened",
       url: `${ORIGIN}/help`,
       keepsOpener: false,
+      viewport: DESKTOP,
     });
   });
 

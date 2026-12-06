@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
-import { browserTabIdSchema } from "./browser-tab-schemas";
+import { browserTabIdSchema, browserViewportSchema } from "./browser-tab-schemas";
 import { BROWSER_URL_MAX_LENGTH } from "./browser-url-rules";
 import { odtToolWorkspaceIdSchema } from "./odt-tool-workspace-id-schema";
 import { withMaxUtf16Length } from "./string-schemas";
@@ -18,6 +18,7 @@ export const ODT_BROWSER_TOOL_NAMES = [
   "odt_browser_press",
   "odt_browser_select",
   "odt_browser_scroll",
+  "odt_browser_set_viewport",
   "odt_browser_screenshot",
   "odt_browser_console",
   "odt_browser_wait",
@@ -73,6 +74,10 @@ export const browserWaitCondition = (
   return { load: input.load ?? "load" };
 };
 export type BrowserConsoleLevel = z.infer<typeof browserConsoleLevelSchema>;
+
+/** The input error of `odt_browser_set_viewport` that names its two allowed forms. */
+export const ODT_BROWSER_VIEWPORT_FORM_MESSAGE =
+  "Give width with an optional height, or fitPanel: true alone.";
 
 export const ODT_BROWSER_TOOL_SCHEMAS = {
   odt_browser_list: z.strictObject({ workspaceId: odtToolWorkspaceIdSchema }),
@@ -149,10 +154,33 @@ export const ODT_BROWSER_TOOL_SCHEMAS = {
       (input) => input.ref !== undefined || (input.deltaX ?? 0) !== 0 || (input.deltaY ?? 0) !== 0,
       { message: "Give a ref, or deltaX or deltaY." },
     ),
+  odt_browser_set_viewport: z
+    .strictObject({
+      workspaceId: odtToolWorkspaceIdSchema,
+      tabId: tabIdSchema,
+      width: browserViewportSchema.shape.width.optional().describe("Page width in CSS px."),
+      height: browserViewportSchema.shape.height
+        .unwrap()
+        .optional()
+        .describe("Page height in CSS px. Omit to follow the panel height."),
+      fitPanel: z
+        .literal(true)
+        .optional()
+        .describe("Clear the page size, so the page fits the panel again."),
+    })
+    .refine(
+      (input) =>
+        input.fitPanel === true
+          ? input.width === undefined && input.height === undefined
+          : input.width !== undefined,
+      { message: ODT_BROWSER_VIEWPORT_FORM_MESSAGE },
+    ),
   odt_browser_screenshot: z.strictObject({
     workspaceId: odtToolWorkspaceIdSchema,
     tabId: tabIdSchema,
-    ref: refSchema.optional().describe("Element to capture. Omit for the visible page."),
+    ref: refSchema
+      .optional()
+      .describe("Element to capture. Omit to capture the whole page viewport."),
   }),
   odt_browser_console: z.strictObject({
     workspaceId: odtToolWorkspaceIdSchema,

@@ -137,6 +137,8 @@ The `odt_browser_*` tools let an agent use the browser tabs of its task or Works
 - `odt_browser_list`, `odt_browser_open`, `odt_browser_navigate`, and `odt_browser_close` manage tabs.
 - `odt_browser_snapshot` reads the accessibility tree of a tab with element refs.
 - `odt_browser_click`, `odt_browser_hover`, `odt_browser_type`, `odt_browser_press`, `odt_browser_select`, and `odt_browser_scroll` act on a tab.
+- `odt_browser_set_viewport` sets the page size of a tab with `width` and an optional `height`, or clears it with `fitPanel: true`. New agent tabs start 1280 px wide. Without a height, the page takes the height of its panel in Electron, and the default height of 800 px in the web runner. It refuses an Electron popup window tab.
+- `odt_browser_list`, `odt_browser_set_viewport`, and `odt_browser_screenshot` report the page size of each tab, for example `1280 wide, height follows the panel (612 px)`.
 - `odt_browser_screenshot`, `odt_browser_console`, `odt_browser_wait`, and `odt_browser_dialog` read the page, wait for it, or answer a JS dialog.
 
 The server lists a browser tool only when `ODT_ALLOWED_TOOLS` names it. A client without `ODT_ALLOWED_TOOLS` gets every other tool. Managed runtimes always set `ODT_ALLOWED_TOOLS`.

@@ -1,13 +1,25 @@
+import { visibleBrowserPageSize } from "@openducktor/contracts";
 import electron from "electron";
+import {
+  DEFAULT_VIEW_BOX,
+  type ElectronViewBox,
+  type ElectronViewPoint,
+  type ElectronViewSize,
+} from "./electron-browser-geometry";
 import type { ElectronBrowserGuest } from "./electron-browser-guest";
+import type { ElectronPageClipper } from "./electron-browser-page-clipper";
 import { HARDENED_GUEST_PREFERENCES } from "./electron-browser-policy";
 
-/** A box in device-independent pixels of a window content view. */
-export type ElectronViewBox = {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
+/** Where a shown page goes in its window. */
+export type ElectronPageLayout = {
+  /** The page area of the panel slot, in the content view of the window. */
+  readonly area: ElectronViewBox;
+  /** The page viewport. It can be larger or smaller than the area. */
+  readonly page: ElectronViewSize;
+  /** The page point at the top-left corner of the area. The engine keeps it inside the page. */
+  readonly pan: ElectronViewPoint;
+  /** A host overlay covers the page, so the page keeps drawing but shows no pixel. */
+  readonly covered: boolean;
 };
 
 /** A window that holds page views. A `BrowserWindow` and the keeper window are owners. */
@@ -18,6 +30,8 @@ export type ElectronViewOwner = {
   };
   /** The width and the height of the content view. */
   getContentSize(): number[];
+  /** The `NSView*` of the content view on macOS. */
+  getNativeWindowHandle(): Buffer;
   isDestroyed(): boolean;
 };
 
@@ -36,10 +50,14 @@ export type ElectronBrowserView = {
  * pixel, no opacity, no focus, no pointer. An idle page that no panel shows stays detached, so it
  * costs no frames, like a background tab of a browser.
  *
- * Each page view sits in a container view. A page that a host overlay covers keeps its window and
- * its size, while its container shrinks to the last pixel of the window, which the window corner
- * hides. The page stays visible to Chromium, so it keeps drawing and fires no visibility change,
- * and it shows again at once when the overlay closes.
+ * Each page view sits in a container view, which clips it. The container covers the part of the
+ * page area that the page fills, and the page sits at minus the pan inside it, so a page larger
+ * than its area shows one part at 100%. A page that a host overlay covers keeps its window and its
+ * size, while its container shrinks to the last pixel of the window, which the window corner hides.
+ * The page stays visible to Chromium, so it keeps drawing and fires no visibility change, and it
+ * shows again at once when the overlay closes.
+ *
+ * The page clipper of the platform makes each container clip its page view.
  */
 export type ElectronBrowserViewPort = {
   /** Remembers the window of an OpenDucktor renderer, so the engine can place views in it. */
@@ -47,19 +65,17 @@ export type ElectronBrowserViewPort = {
   unregisterWindow(windowId: number): void;
   create(partition: string): ElectronBrowserView;
   /**
-   * Shows the view in the window at the box, or returns false when the window is gone. A covered
-   * view keeps the size of the box but shows no pixel the user can see.
+   * Shows the view in the window at the layout, or returns false when the window is gone. A
+   * covered view keeps its page size but shows no pixel the user can see.
    */
-  showInWindow(
-    view: ElectronBrowserView,
-    windowId: number,
-    box: ElectronViewBox,
-    covered: boolean,
-  ): boolean;
-  /** Keeps the view visible in the keeper window, which no user sees or reaches. */
-  keepInKeeper(view: ElectronBrowserView): void;
-  /** Removes the view from its window, so its page stops drawing until it shows again. */
-  detach(view: ElectronBrowserView): void;
+  showInWindow(view: ElectronBrowserView, windowId: number, layout: ElectronPageLayout): boolean;
+  /** Keeps the view visible at the page size in the keeper window, which no user sees or reaches. */
+  keepInKeeper(view: ElectronBrowserView, page: ElectronViewSize): void;
+  /**
+   * Removes the view from its window, so its page stops drawing until it shows again. The page
+   * keeps the page size.
+   */
+  detach(view: ElectronBrowserView, page: ElectronViewSize): void;
   /** Removes the view from its window and ends its page. */
   close(view: ElectronBrowserView): void;
   /**
@@ -68,9 +84,6 @@ export type ElectronBrowserViewPort = {
    */
   closeKeeper(): void;
 };
-
-/** The size of a page that no panel showed yet, so its viewport is usable. */
-export const DEFAULT_VIEW_BOX: ElectronViewBox = { x: 0, y: 0, width: 1280, height: 800 };
 
 /** The keeper window is one pixel, so a user never sees it or reaches it with the pointer. */
 const KEEPER_SIZE = 1;
@@ -95,23 +108,29 @@ export const keeperWindowOptions = (
   focusable: false,
 });
 
-type Placement = {
-  readonly owner: ElectronViewOwner;
-};
-
 /** A page view and the container that clips it. */
 type Frame = {
   readonly native: electron.WebContentsView;
   readonly container: electron.View;
 };
 
-/** The size of a box, at the origin of its container. */
-const pageBounds = (box: ElectronViewBox): ElectronViewBox => ({
-  x: 0,
-  y: 0,
-  width: box.width,
-  height: box.height,
+/** The page viewport, at minus the pan in its container. */
+const pageBounds = (page: ElectronViewSize, pan: ElectronViewPoint): ElectronViewBox => ({
+  x: -Math.round(pan.x),
+  y: -Math.round(pan.y),
+  width: page.width,
+  height: page.height,
 });
+
+/** The part of the area that the page fills, from the top-left corner of the area. */
+const filledArea = (area: ElectronViewBox, page: ElectronViewSize): ElectronViewBox => ({
+  x: area.x,
+  y: area.y,
+  ...visibleBrowserPageSize(page, area),
+});
+
+/** The page viewport at the origin of its container. */
+const unpannedBounds = (page: ElectronViewSize): ElectronViewBox => ({ x: 0, y: 0, ...page });
 
 /** The last pixel of the window, which its rounded corner hides. */
 const hiddenPixel = (owner: ElectronViewOwner): ElectronViewBox => {
@@ -123,9 +142,12 @@ const hiddenPixel = (owner: ElectronViewOwner): ElectronViewBox => {
  * The Electron view port. The keeper window is invisible, takes no focus, and ignores the
  * pointer. Chromium still counts it as visible, so the pages in it keep drawing at full speed.
  */
-export const createElectronBrowserViewPort = (): ElectronBrowserViewPort => {
+export const createElectronBrowserViewPort = (
+  clipper: ElectronPageClipper<ElectronBrowserView>,
+): ElectronBrowserViewPort => {
   const windows = new Map<number, ElectronViewOwner>();
-  const placements = new Map<ElectronBrowserView, Placement>();
+  /** The window that holds each placed page view. */
+  const owners = new Map<ElectronBrowserView, ElectronViewOwner>();
   let keeper: electron.BaseWindow | null = null;
 
   const keeperWindow = (): electron.BaseWindow => {
@@ -158,25 +180,25 @@ export const createElectronBrowserViewPort = (): ElectronBrowserViewPort => {
   };
 
   const unplace = (view: ElectronBrowserView): void => {
-    const current = placements.get(view);
-    if (current === undefined) {
+    const owner = owners.get(view);
+    if (owner === undefined) {
       return;
     }
     // A closed window destroys its content view, but the page view outlives it.
-    if (!current.owner.isDestroyed()) {
-      current.owner.contentView.removeChildView(frameOf(view).container);
+    if (!owner.isDestroyed()) {
+      owner.contentView.removeChildView(frameOf(view).container);
     }
-    placements.delete(view);
+    owners.delete(view);
+    clipper.remove(owner, view);
   };
 
   const place = (view: ElectronBrowserView, owner: ElectronViewOwner): Frame => {
     const frame = frameOf(view);
-    if (placements.get(view)?.owner === owner) {
-      return frame;
+    if (owners.get(view) !== owner) {
+      unplace(view);
+      owner.contentView.addChildView(frame.container);
+      owners.set(view, owner);
     }
-    unplace(view);
-    owner.contentView.addChildView(frame.container);
-    placements.set(view, { owner });
     return frame;
   };
 
@@ -199,26 +221,35 @@ export const createElectronBrowserViewPort = (): ElectronBrowserViewPort => {
       native.setBackgroundColor("#ffffff");
       native.setBounds(DEFAULT_VIEW_BOX);
       const container = new electron.View();
+      clipper.prepareContainer(container);
       container.addChildView(native);
       container.setBounds(DEFAULT_VIEW_BOX);
       frames.set(native, { native, container });
       return native;
     },
-    showInWindow(view, windowId, box, covered) {
+    showInWindow(view, windowId, { area, page, pan, covered }) {
       const window = windows.get(windowId);
       if (window === undefined || window.isDestroyed()) {
         return false;
       }
       const { native, container } = place(view, window);
-      native.setBounds(pageBounds(box));
-      container.setBounds(covered ? hiddenPixel(window) : box);
+      const pageBox = pageBounds(page, pan);
+      const visible = covered ? hiddenPixel(window) : filledArea(area, page);
+      native.setBounds(pageBox);
+      container.setBounds(visible);
+      clipper.place(window, view, visible, pageBox);
       return true;
     },
-    keepInKeeper(view) {
+    keepInKeeper(view, page) {
       const { native, container } = place(view, keeperWindow());
-      container.setBounds(pageBounds(native.getBounds()));
+      const bounds = unpannedBounds(page);
+      native.setBounds(bounds);
+      container.setBounds(bounds);
     },
-    detach: unplace,
+    detach(view, page) {
+      unplace(view);
+      frameOf(view).native.setBounds(unpannedBounds(page));
+    },
     close(view) {
       unplace(view);
       frames.delete(view);

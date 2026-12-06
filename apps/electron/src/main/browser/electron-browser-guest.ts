@@ -1,5 +1,12 @@
 import { routeGuestShortcut, focusShortcutGuest } from "../electron-shortcut-ipc";
-import { type CdpEvent, attachCdpTargetSession } from "@openducktor/host";
+import {
+  BROWSER_WHEEL_PAN_BINDING,
+  BROWSER_WHEEL_PAN_SCRIPT,
+  BROWSER_WHEEL_PAN_WORLD,
+  type CdpConnection,
+  type CdpEvent,
+  attachCdpTargetSession,
+} from "@openducktor/host";
 import { z } from "zod";
 import { refusedBrowserPageScheme } from "./electron-browser-policy";
 import type { ElectronBrowserPartitionSession } from "./electron-browser-session";
@@ -69,6 +76,8 @@ export type ElectronBrowserGuest = {
   reloadIgnoringCache(): void;
   close(): void;
   focus(): void;
+  /** The page zoom: DIP for each CSS px of the page. */
+  getZoomFactor(): number;
   setBackgroundThrottling(allowed: boolean): void;
   setIgnoreMenuShortcuts(ignore: boolean): void;
   setWindowOpenHandler(handler: (details: GuestWindowOpenDetails) => GuestWindowOpenResponse): void;
@@ -109,6 +118,11 @@ export type BrowserGuestEvents = {
   /** A document of a frame ended: the frame committed a new document, or it went away. */
   onFrameDocumentEnded(isMainFrame: boolean): void;
   onNotification(notification: PageNotification): void;
+  /**
+   * A horizontal wheel delta in page CSS px that the page did not use, or null for a guest that
+   * the engine does not pan, such as a popup window.
+   */
+  onWheelPan: ((deltaX: number) => void) | null;
   onDestroyed(): void;
 };
 
@@ -142,6 +156,34 @@ const isReloadKey = (input: GuestInput, platform: string): boolean => {
 };
 
 const targetInfoSchema = z.object({ targetInfo: z.object({ targetId: z.string().min(1) }) });
+
+/** Installs the wheel pan script in its isolated world, so page code cannot call its binding. */
+const installWheelPan = async (connection: CdpConnection): Promise<void> => {
+  await connection.request(
+    "Runtime.addBinding",
+    { name: BROWSER_WHEEL_PAN_BINDING, executionContextName: BROWSER_WHEEL_PAN_WORLD },
+    "",
+  );
+  await connection.request(
+    "Page.addScriptToEvaluateOnNewDocument",
+    { source: BROWSER_WHEEL_PAN_SCRIPT, worldName: BROWSER_WHEEL_PAN_WORLD, runImmediately: true },
+    "",
+  );
+};
+
+const wheelPanCallSchema = z.object({
+  name: z.literal(BROWSER_WHEEL_PAN_BINDING),
+  payload: z.string(),
+});
+
+/** Reads a wheel pan delta from a root session event, or null for another event. */
+const readWheelPan = (event: CdpEvent): number | null => {
+  if (event.sessionId !== "" || event.method !== "Runtime.bindingCalled") return null;
+  const call = wheelPanCallSchema.safeParse(event.params);
+  if (!call.success) return null;
+  const deltaX = Number(call.data.payload);
+  return Number.isFinite(deltaX) ? deltaX : null;
+};
 
 /**
  * Takes control of a guest page: JS dialogs go to CDP, the debugger attaches, page notifications
@@ -177,9 +219,13 @@ export const prepareBrowserGuest = async (
       const notification = readPageNotification(event);
       if (notification !== null) {
         events.onNotification(notification);
+        return;
       }
+      const deltaX = readWheelPan(event);
+      if (deltaX !== null) events.onWheelPan?.(deltaX);
     });
     await installPageNotifications(connection);
+    if (events.onWheelPan !== null) await installWheelPan(connection);
     // A `<webview>` page without a background is transparent, so it would show the window behind
     // it and give screenshots without a background. A browser draws such a page on white.
     await connection.request(
