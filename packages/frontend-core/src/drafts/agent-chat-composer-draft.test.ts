@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { appendWorkflowEditorContext } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   appendTextToDraft,
@@ -18,6 +19,14 @@ import {
   readSlashTriggerMatchForDraft,
   userMessagePartsToComposerDraft,
 } from "./agent-chat-composer-draft";
+
+const WORKFLOW_CONTEXT = {
+  workflowId: "bug-fix",
+  name: "Bug fix",
+  source: "custom" as const,
+  hasDraft: true,
+  version: null,
+};
 
 const COMMAND = {
   id: "compact",
@@ -580,5 +589,15 @@ describe("pull request references", () => {
       expect.objectContaining({ kind: "pull_request_reference", pullRequest: PULL_REQUEST }),
       expect.objectContaining({ kind: "text", text: " now" }),
     ]);
+  });
+});
+
+describe("userMessagePartsToComposerDraft", () => {
+  test("leaves out the open workflow of a workflow editor chat message", () => {
+    const draft = userMessagePartsToComposerDraft([
+      { kind: "text", text: appendWorkflowEditorContext("Add a QA state", WORKFLOW_CONTEXT) },
+    ]);
+
+    expect(draftToSerializedText(draft)).toBe("Add a QA state");
   });
 });

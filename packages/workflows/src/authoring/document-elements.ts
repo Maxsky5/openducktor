@@ -8,7 +8,7 @@ import {
   parseElementKey,
   type WorkflowElementKey,
   type WorkflowElementKind,
-} from "@openducktor/workflows";
+} from "../library/references";
 import { eventMovesBySource } from "./event-routes";
 import { eventSenders, senderText } from "./event-senders";
 
@@ -33,7 +33,7 @@ export type ElementOf<Kind extends ListElementKind> =
 export const RULE_LISTS = ["actionOrder", "actionPriority", "launchOrder"] as const;
 export type RuleListKind = (typeof RULE_LISTS)[number];
 
-const LIST_ELEMENT_KINDS = [
+export const LIST_ELEMENT_KINDS = [
   "issueType",
   "role",
   "artifact",

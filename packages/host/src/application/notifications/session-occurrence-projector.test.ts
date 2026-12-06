@@ -222,6 +222,16 @@ describe("session occurrence projector", () => {
     ["List the tools", { command: { command: "ls" } }, "List the tools: ls"],
     ["Run bun install", { command: { command: "bun install" } }, "Run bun install"],
     ["Run (a+b)?", { command: { command: "(a+b)" } }, "Run (a+b)?"],
+    [
+      "OpenCode requested approval.",
+      { action: { name: "openducktor_workflows_odt_publish_workflow" } },
+      "Publish workflow needs your approval.",
+    ],
+    [
+      "Claude wants to use a tool.",
+      { tool: { name: "mcp__openducktor_workflows__odt_delete_role" } },
+      "Delete shared role needs your approval.",
+    ],
   ] as const)("joins the permission summary %p and its action", (summary, fields, expected) => {
     const projector = createProjector();
     projector.accept({

@@ -1,13 +1,19 @@
 import type { WorkflowDocument, WorkflowEventDefinition } from "@openducktor/contracts";
-import { eventsWithSenders, formatProblemPath, parseElementKey } from "@openducktor/workflows";
+import {
+  addBoardButton,
+  elementKindLabel,
+  elementName,
+  eventsWithSenders,
+  findElement,
+  formatProblemPath,
+  parseElementKey,
+} from "@openducktor/workflows";
 import { ChevronUp, CircleCheck, Plus } from "lucide-react";
 import { type ReactElement, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
 import { cn } from "@/lib/utils";
 import { useEditor, useEditorState, useEditorView } from "../editor-context";
-import { addBoardButton } from "../model/create-elements";
-import { elementKindLabel, elementName, findElement } from "../model/document-elements";
 import type { LocatedProblem } from "../model/editor-derivation";
 import { messageParts } from "../model/problem-message";
 import { ProblemText } from "../problem-text";

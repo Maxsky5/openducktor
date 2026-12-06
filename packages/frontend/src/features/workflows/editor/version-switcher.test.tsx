@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { workflowLibraryQueryKeys } from "@openducktor/frontend-core/queries/workflow-library";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -10,16 +11,18 @@ function CurrentRoute(): ReactElement {
   return <output aria-label="Current route">{useLocation().pathname}</output>;
 }
 
+const versions = [
+  { version: 1, publishedAt: "2026-11-01T10:00:00.000Z", taskCount: 0 },
+  { version: 3, publishedAt: "2026-11-20T10:00:00.000Z", taskCount: 2 },
+  { version: 2, publishedAt: "2026-11-10T10:00:00.000Z", taskCount: 1 },
+];
+
 const renderSwitcher = (routeVersion: number | null, hasDraft: boolean) => {
   const connection = createTestClientConnection({
-    client: {
-      workflowVersionsList: async () => [
-        { version: 1, publishedAt: "2026-11-01T10:00:00.000Z", taskCount: 0 },
-        { version: 3, publishedAt: "2026-11-20T10:00:00.000Z", taskCount: 2 },
-        { version: 2, publishedAt: "2026-11-10T10:00:00.000Z", taskCount: 1 },
-      ],
-    },
+    client: { workflowVersionsList: async () => structuredClone(versions) },
   });
+  // A hover on the switcher reads the list before the menu opens, so the menu opens complete.
+  connection.queryClient.setQueryData(workflowLibraryQueryKeys.versions("bug_fix"), versions);
   render(
     <QueryProvider connection={connection}>
       <MemoryRouter initialEntries={["/workflows/bug_fix/versions/2"]}>

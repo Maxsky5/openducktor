@@ -5,7 +5,7 @@ import {
   type TestClientConnectionOptions,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { newWorkflowDocument } from "@openducktor/workflows";
+import { addEvent, addState, newWorkflowDocument } from "@openducktor/workflows";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router";
@@ -13,7 +13,6 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { createWorkspaceStateFixture } from "@/test-utils/shared-test-fixtures";
 import { WorkspaceProviders } from "@/test-utils/workspace-providers";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
-import { addEvent, addState } from "../model/create-elements";
 import type { EditorCheckContext } from "../model/editor-derivation";
 import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore } from "../model/editor-store";

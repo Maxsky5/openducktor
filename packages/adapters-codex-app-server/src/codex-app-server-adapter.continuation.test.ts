@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
 import {
   AgentSessionMessageRefusedError,
   type ContinueInterruptedAgentTurnInput,
@@ -11,6 +11,7 @@ import {
   codexThreadFixture,
   codexThreadStartResultFixture,
   codexTurnFixture,
+  defaultCodexEffectivePolicy,
   expectedThreadConfig,
   makeRuntimeSummary,
   testManagedMcpServer,
@@ -91,6 +92,8 @@ const createContinuationAdapter = ({
             };
           case "model/list":
             return modelCatalogResult();
+          case "configRequirements/read":
+            return { requirements: null };
           case "thread/read":
             return {
               thread: codexThreadFixture({
@@ -229,6 +232,46 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(turnStart?.params).not.toHaveProperty("approvalPolicy");
     expect(turnStart?.params).not.toHaveProperty("sandboxPolicy");
     expect(turnStart?.params).not.toHaveProperty("approvalsReviewer");
+  });
+
+  test("sends user review and the current prompt when it continues a Workflow designer session", async () => {
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "interrupted",
+    });
+    const input = continuationInput({
+      sessionScope: {
+        kind: "repository",
+        workspaceId: "workspace-1",
+        builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      },
+      runtimePolicy: {
+        kind: "codex",
+        policy: {
+          ...defaultCodexEffectivePolicy(),
+          approvalPolicy: "never",
+          approvalsReviewer: "auto_review",
+          approvalsReviewerApplies: false,
+        },
+      },
+      systemPrompt: "You are the current Workflow designer.",
+    });
+    const source = await adapter.openExistingSession(input);
+    await source.attach();
+    calls.length = 0;
+
+    await adapter.continueInterruptedTurn(input);
+
+    expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
+      approvalPolicy: "on-request",
+      approvalsReviewer: "user",
+      cwd: "/repo",
+      developerInstructions: "You are the current Workflow designer.",
+    });
+    expect(calls.find((call) => call.method === "turn/start")?.params).toMatchObject({
+      approvalPolicy: "on-request",
+      approvalsReviewer: "user",
+    });
   });
 
   test("releases the resumed session when the thread rename fails", async () => {

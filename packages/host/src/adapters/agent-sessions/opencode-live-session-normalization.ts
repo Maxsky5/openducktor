@@ -11,7 +11,12 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { z } from "zod";
-import { HostValidationError } from "../../effect/host-errors";
+import {
+  type HostError,
+  type HostErrorDetails,
+  HostValidationError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 
 export type OpenCodeRuntimeInstance = RuntimeInstanceSummary & {
@@ -134,3 +139,17 @@ export const requireRuntime = (
     }),
   );
 };
+
+/** Runs a state step and keeps its validation errors. Other throws become operation errors. */
+export const stateEffect = <Value, Details extends object>(
+  operation: string,
+  run: () => Value,
+  details: HostErrorDetails<Details>,
+): Effect.Effect<Value, HostError> =>
+  Effect.try({
+    try: run,
+    catch: (cause) =>
+      cause instanceof HostValidationError
+        ? cause
+        : toHostOperationError(cause, operation, details),
+  });

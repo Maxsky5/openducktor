@@ -1,6 +1,9 @@
 import {
   hostInvokeFailureSchema,
+  workflowDraftStaleDetailsSchema,
+  workflowNotFoundDetailsSchema,
   type AgentSessionResumeFailure,
+  type HostErrorDetails,
   type HostInvokeFailure,
 } from "@openducktor/contracts";
 import { RuntimeQueryError } from "../../ports/runtime-query-error";
@@ -28,6 +31,16 @@ import {
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejected-error";
 import { startupFailureProgress } from "../../application/agent-sessions/session-startup-progress";
+
+/** The validation details that clients act on. Other details stay on the host. */
+const clientErrorDetailsSchema = workflowDraftStaleDetailsSchema.or(workflowNotFoundDetailsSchema);
+
+/** The details of a host error that a client acts on, or undefined. */
+export const hostErrorDetailsFromError = (cause: unknown): HostErrorDetails | undefined => {
+  if (!(cause instanceof HostValidationError)) return undefined;
+  const parsed = clientErrorDetailsSchema.safeParse(cause.details);
+  return parsed.success ? parsed.data : undefined;
+};
 
 export const hostInvokeFailureFromError = (cause: unknown): HostInvokeFailure | undefined => {
   const failure = mapHostInvokeFailure(cause);

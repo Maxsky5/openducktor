@@ -3,6 +3,7 @@ import {
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
   shortenPullRequestReferences,
+  stripWorkflowEditorContext,
   textAfterLeadingGoalCommand,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -45,11 +46,14 @@ export const buildWorkspaceSessionTitle = (input: AcceptedUserInput): string | n
 
 type VisiblePart = AgentSessionUserMessagePart | AcceptedAgentUserMessage["parts"][number];
 
-/** The visible text of one message part. A synthetic text and attachment content stay out. */
+/**
+ * The visible text of one message part. A synthetic text, the hidden open workflow context of the
+ * workflow editor chat, and attachment content stay out.
+ */
 const visiblePartText = (part: VisiblePart): string => {
   switch (part.kind) {
     case "text":
-      return "synthetic" in part && part.synthetic ? "" : part.text;
+      return "synthetic" in part && part.synthetic ? "" : stripWorkflowEditorContext(part.text);
     case "slash_command":
       return `/${part.command.trigger}`;
     case "file_reference":

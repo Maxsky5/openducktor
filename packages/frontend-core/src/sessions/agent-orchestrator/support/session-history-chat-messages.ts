@@ -1,7 +1,9 @@
 import { buildSessionErrorNoticeMessage } from "./session-notice-messages";
 import { settleImageGenerationMessages } from "./image-generation-settlement";
 import { createImageGenerationMessage } from "./image-generation-messages";
+import { stripWorkflowEditorContext } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, AgentUserMessageDisplayPart } from "@openducktor/core";
+import { stripWorkflowEditorContextFromParts } from "../../messages/workflow-editor-context-parts";
 import { pendingInputIdentity } from "../../../lib/pending-input-identity";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
@@ -200,9 +202,15 @@ export const historyToChatMessages = (
   let firstPossibleActivityIndex = 0;
 
   for (const message of history) {
-    const userDisplayParts = message.role === "user" ? (message.displayParts ?? []) : [];
+    // The workflow editor chat adds the open workflow after the text of a user message. The
+    // transcript leaves it out.
+    const userDisplayParts =
+      message.role === "user"
+        ? stripWorkflowEditorContextFromParts(message.displayParts ?? [])
+        : [];
     const assistantTextMessageIndexes: number[] = [];
-    const content = message.text;
+    const content =
+      message.role === "user" ? stripWorkflowEditorContext(message.text) : message.text;
     const isStructuredAsyncQuestion =
       message.role === "assistant" && message.questionRequest !== undefined;
     const isFinalAssistantMessage =

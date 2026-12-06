@@ -1,7 +1,11 @@
-import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
-import { describe, expect, test } from "bun:test";
+import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
+} from "@openducktor/contracts";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import {
+  type McpServer,
   methods,
   type PermissionOption,
   RequestError,
@@ -11,7 +15,10 @@ import { type AgentSessionScope, slashCommandCatalogSchema } from "@openducktor/
 import { AgentSessionMessageRefusedError, AgentSessionTurnActiveError } from "@openducktor/core";
 import { createHash } from "node:crypto";
 import { prepareRuntimeHandoffHistory } from "../../application/agent-sessions/runtime-handoff-history";
-import { createConnectedController } from "./antigravity-test-agent.test-support";
+import {
+  createConnectedController,
+  workflowsServerBinding,
+} from "./antigravity-test-agent.test-support";
 
 type Harness = Awaited<ReturnType<typeof createConnectedController>>;
 
@@ -46,6 +53,46 @@ const startBuildSession = async (harness: Harness, role: "build" | "qa" = "build
   };
 };
 
+const workspaceScope = (designer: boolean): AgentSessionScope => ({
+  kind: "repository",
+  workspaceId: "workspace-1",
+  title: "Design",
+  ...(designer && { builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }),
+});
+
+const startWorkspaceSession = async (
+  harness: Harness,
+  designer: boolean,
+  mode: "auto" | "bypass-permissions" = "auto",
+) => {
+  const summary = await harness.controller.startSession({
+    repoPath: "/repo",
+    workingDirectory: "/repo",
+    sessionScope: workspaceScope(designer),
+    systemPrompt: "Design workflows.",
+    mode,
+  });
+  return {
+    summary,
+    ref: {
+      repoPath: "/repo",
+      runtimeKind: "antigravity" as const,
+      workingDirectory: "/repo",
+      externalSessionId: summary.externalSessionId,
+    },
+  };
+};
+
+/** The name and environment of each MCP server of a session request. */
+const mcpServerEnvs = (servers: McpServer[] | undefined) =>
+  (servers ?? []).map((server) => ({
+    name: server.name,
+    command: "command" in server ? server.command : null,
+    env: Object.fromEntries(
+      ("env" in server ? server.env : []).map((entry) => [entry.name, entry.value]),
+    ),
+  }));
+
 const sendText = (
   harness: Harness,
   ref: Awaited<ReturnType<typeof startBuildSession>>["ref"],
@@ -68,7 +115,26 @@ const userMessages = (harness: Harness) =>
 const lastSnapshot = (harness: Harness) =>
   harness.changes.flatMap((change) => change.snapshots).at(-1);
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Runs the pending callbacks. Fake timers do not hold `setImmediate`. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Resolves when the session activation starts to wait for its workflows server. */
+const workflowsWaitStarts = (harness: Harness) => {
+  const started = Promise.withResolvers<void>();
+  const watch = harness.readiness.watch;
+  spyOn(harness.readiness, "watch").mockImplementation((callerBindingId) => {
+    const watched = watch(callerBindingId);
+    return {
+      ...watched,
+      wait: (deadlineMs) => {
+        const ready = watched.wait(deadlineMs);
+        started.resolve();
+        return ready;
+      },
+    };
+  });
+  return started.promise;
+};
 
 const admissionId = "odt-handoff-60604490-3781-4ee6-90f2-49c915fbb5b7";
 const handoffParts = [{ kind: "text", text: "Continue." }] as const;
@@ -669,6 +735,214 @@ describe("AntigravitySessionController", () => {
       outcome: "reject",
     });
     expect((await pending).outcome).toEqual({ outcome: "selected", optionId: "deny" });
+  });
+
+  test("gives a Workflow designer session the workflows server with the caller binding of the session", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startWorkspaceSession(harness, true);
+
+    const request = harness.fake.created[0];
+    expect(request?._meta).toEqual({
+      antigravity: { systemPrompt: { append: "Design workflows." } },
+    });
+    const [session, workflows, ...others] = mcpServerEnvs(request?.mcpServers);
+    expect(others).toEqual([]);
+    expect(session?.name).toBe("openducktor_session");
+    expect(workflows?.name).toBe("openducktor_workflows");
+    expect(workflows?.command).toBe("/bin/odt-mcp");
+    expect(workflows?.env).toEqual({
+      ODT_WORKSPACE_ID: "workspace-1",
+      ODT_HOST_URL: "http://127.0.0.1:1",
+      ODT_HOST_TOKEN: "token",
+      ODT_FORBID_WORKSPACE_ID_INPUT: "true",
+      ODT_RUNTIME_KIND: "antigravity",
+      ODT_MCP_SERVER_MODE: "workflows",
+      ODT_RUNTIME_CALLER_BINDING_ID: expect.any(String),
+    });
+    expect(workflows?.env.ODT_RUNTIME_CALLER_BINDING_ID).toBe(
+      session?.env.ODT_RUNTIME_CALLER_BINDING_ID,
+    );
+    expect(
+      harness.controller.resolveCallerBinding(workflows?.env.ODT_RUNTIME_CALLER_BINDING_ID ?? ""),
+    ).toEqual(ref);
+  });
+
+  test("gives the workflows server to no other session", async () => {
+    const harness = await createConnectedController();
+    await startWorkspaceSession(harness, false);
+    await startBuildSession(harness);
+
+    expect(
+      harness.fake.created.map((request) =>
+        mcpServerEnvs(request.mcpServers).map(({ name }) => name),
+      ),
+    ).toEqual([["openducktor_session"], ["openducktor_session"]]);
+    // Both start without a wait for a workflows server.
+    expect(harness.controller.listSnapshots()).toHaveLength(2);
+  });
+
+  test("reopens a Workflow designer session with the current instructions and the workflows server", async () => {
+    const harness = await createConnectedController();
+    harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
+
+    await harness.controller.reattachSession({
+      repoPath: "/repo",
+      runtimeKind: "antigravity",
+      workingDirectory: "/repo",
+      externalSessionId: "saved-1",
+      sessionScope: workspaceScope(true),
+      systemPrompt: "Current designer instructions.",
+    });
+
+    expect(harness.fake.loaded[0]?._meta).toEqual({
+      antigravity: { systemPrompt: { append: "Current designer instructions." } },
+    });
+    const servers = mcpServerEnvs(harness.fake.loaded[0]?.mcpServers);
+    expect(servers.map(({ name }) => name)).toEqual([
+      "openducktor_session",
+      "openducktor_workflows",
+    ]);
+    expect(servers[1]?.env.ODT_RUNTIME_CALLER_BINDING_ID).toBe(
+      servers[0]?.env.ODT_RUNTIME_CALLER_BINDING_ID,
+    );
+  });
+
+  for (const mode of ["auto", "bypass-permissions"] as const) {
+    test(`asks the user once for each workflows approval tool in the ${mode} setting`, async () => {
+      const harness = await createConnectedController();
+      const { ref } = await startWorkspaceSession(harness, true, mode);
+      void sendText(harness, ref, "Publish");
+      const prompt = await harness.fake.waitForPrompts(1);
+      const options: PermissionOption[] = [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "always", name: "Always allow", kind: "allow_always" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ];
+      const ask = (toolCallId: string, name: string) =>
+        prompt.client.request(methods.client.session.requestPermission, {
+          sessionId: ref.externalSessionId,
+          toolCall: { toolCallId, name, kind: "other", rawInput: { workflowId: "bug-fix" } },
+          options,
+        });
+
+      // A draft tool runs without a prompt.
+      expect(
+        (await ask("edit-1", "mcp_openducktor_workflows_odt_edit_workflow_states")).outcome,
+      ).toEqual({ outcome: "selected", optionId: "allow" });
+      expect(lastSnapshot(harness)?.pendingApprovals).toEqual([]);
+
+      const publish = ask("publish-1", "mcp_openducktor_workflows_c324d862_odt_publish_workflow");
+      await settle();
+      const approval = lastSnapshot(harness)?.pendingApprovals[0];
+      expect(approval).toMatchObject({
+        tool: {
+          name: "openducktor_workflows.odt_publish_workflow",
+          input: { workflowId: "bug-fix" },
+        },
+        supportedReplyOutcomes: ["approve_once", "reject"],
+      });
+      expect(() =>
+        harness.controller.replyApproval({
+          ...ref,
+          requestId: approval?.requestId ?? "",
+          outcome: "approve_always",
+        }),
+      ).toThrow("does not offer 'approve_always'");
+      await harness.controller.replyApproval({
+        ...ref,
+        requestId: approval?.requestId ?? "",
+        outcome: "approve_once",
+      });
+      expect((await publish).outcome).toEqual({ outcome: "selected", optionId: "allow" });
+
+      const remove = ask("delete-1", "mcp_openducktor_workflows_odt_delete_workflow");
+      await settle();
+      await harness.controller.replyApproval({
+        ...ref,
+        requestId: lastSnapshot(harness)?.pendingApprovals[0]?.requestId ?? "",
+        outcome: "reject",
+      });
+      expect((await remove).outcome).toEqual({ outcome: "selected", optionId: "deny" });
+    });
+  }
+
+  const designerActivations = {
+    start: (harness: Harness) => startWorkspaceSession(harness, true),
+    reattach: async (harness: Harness) => {
+      harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
+      await harness.controller.reattachSession({
+        repoPath: "/repo",
+        runtimeKind: "antigravity",
+        workingDirectory: "/repo",
+        externalSessionId: "saved-1",
+        sessionScope: workspaceScope(true),
+        systemPrompt: "Design workflows.",
+      });
+    },
+  };
+  const activationRequests = (harness: Harness, activation: keyof typeof designerActivations) =>
+    activation === "start" ? harness.fake.created : harness.fake.loaded;
+
+  for (const activation of ["start", "reattach"] as const) {
+    test(`admits a Workflow designer ${activation} after its workflows server reports ready`, async () => {
+      const harness = await createConnectedController();
+      harness.fake.settings.workflowsServerStarts = false;
+
+      const opened = designerActivations[activation](harness);
+      while (activationRequests(harness, activation).length === 0) await settle();
+      await settle();
+      expect(harness.controller.listSnapshots()).toEqual([]);
+      const binding = workflowsServerBinding(
+        activationRequests(harness, activation)[0]?.mcpServers ?? [],
+      );
+      harness.readiness.markReady(binding ?? "");
+      await opened;
+
+      expect(harness.controller.listSnapshots()).toHaveLength(1);
+    });
+
+    test(`fails a Workflow designer ${activation} when its workflows server does not report ready`, async () => {
+      const harness = await createConnectedController();
+      harness.fake.settings.workflowsServerStarts = false;
+      const waiting = workflowsWaitStarts(harness);
+
+      jest.useFakeTimers();
+      let failure: unknown;
+      try {
+        const opened = designerActivations[activation](harness).catch((cause: unknown) => cause);
+        await waiting;
+        jest.advanceTimersByTime(30_000);
+        failure = await opened;
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(String(failure)).toContain(
+        "The openducktor_workflows MCP server of this Workflow designer session did not start within 30 seconds. Check the MCP bridge state in Diagnostics, and check that the @openducktor/mcp command runs.",
+      );
+      expect(harness.fake.closed).toEqual([activation === "start" ? "session-1" : "saved-1"]);
+      expect(harness.controller.listSnapshots()).toEqual([]);
+      expect(harness.changes.flatMap((change) => change.snapshots)).toEqual([]);
+    });
+  }
+
+  test("counts a workflows connected call that comes before the session request answers", async () => {
+    const harness = await createConnectedController();
+    const waiting = workflowsWaitStarts(harness);
+
+    jest.useFakeTimers();
+    try {
+      const started = startWorkspaceSession(harness, true);
+      await waiting;
+      await settle();
+      // The deadline ends a wait that missed the connected call, so the start fails.
+      jest.advanceTimersByTime(30_000);
+      await started;
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(harness.controller.listSnapshots()).toHaveLength(1);
   });
 
   test("refuses file changes of a read-only role and approves its commands in the auto setting", async () => {

@@ -1,8 +1,22 @@
-import type { AgentSessionAssociation, AgentSessionScope } from "@openducktor/contracts";
+import type {
+  AgentSessionRepositoryScope,
+  AgentSessionScope,
+  RuntimeSessionAssociation,
+  RuntimeSessionRepositoryScope,
+  RuntimeSessionScope,
+} from "@openducktor/contracts";
 
 export type AgentSessionAssociationTransition =
-  | { kind: "accepted"; association: AgentSessionAssociation }
-  | { kind: "conflict"; previous: AgentSessionScope; incoming: AgentSessionScope };
+  | { kind: "accepted"; association: RuntimeSessionAssociation }
+  | { kind: "conflict"; previous: RuntimeSessionScope; incoming: RuntimeSessionScope };
+
+/** The scope that a live snapshot shows a client. The built-in role stays in the host. */
+export const toClientRepositoryScope = (
+  scope: RuntimeSessionRepositoryScope,
+): AgentSessionRepositoryScope => {
+  const { builtinRole: _, ...clientScope } = scope;
+  return clientScope;
+};
 
 export const agentSessionScopesEqual = (
   left: AgentSessionScope,
@@ -30,8 +44,8 @@ export const describeAgentSessionScope = (scope: AgentSessionScope): string => {
 };
 
 export const resolveAgentSessionAssociationTransition = (
-  previous: AgentSessionAssociation | undefined,
-  incoming: AgentSessionAssociation,
+  previous: RuntimeSessionAssociation | undefined,
+  incoming: RuntimeSessionAssociation,
 ): AgentSessionAssociationTransition => {
   if (!previous || previous.kind === "unbound") {
     return { kind: "accepted", association: incoming };

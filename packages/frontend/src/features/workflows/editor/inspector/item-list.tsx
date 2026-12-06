@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { MoveButtons, RemoveButton } from "../list-row-buttons";
-import { moveInList } from "../model/document-edits";
+import { moveInList } from "@openducktor/workflows";
 import { fieldPathAttribute, useInspector } from "./inspector-context";
 import { useFocusAfterRemove } from "./use-focus-after-remove";
 import { useStableKeys } from "./use-stable-keys";

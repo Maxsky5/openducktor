@@ -6,10 +6,16 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type ClaudePolicyFields,
+  isOdtWorkflowDesignerApprovalToolName,
   ODT_BROWSER_TOOL_NAMES,
   ODT_HTML_PREVIEW_TOOL_NAME,
   ODT_MCP_TOOL_NAMES,
+  ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
+  ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  toClaudeOdtToolId,
 } from "@openducktor/contracts";
 import type { AgentEvent, AgentModelSelection, AgentRole } from "@openducktor/core";
 import { normalizePathForComparison } from "@openducktor/path-support";
@@ -1294,5 +1300,215 @@ describe("buildClaudeAgentSdkOptions", () => {
         await removeDirectory(tokenDirectory, { recursive: true, force: true });
       }
     }
+  });
+});
+
+describe("Workflow designer sessions", () => {
+  const createDesignerSession = (): ClaudeSessionContext => {
+    const session = createRepositorySession();
+    session.input = {
+      ...session.input,
+      sessionScope: {
+        kind: "repository",
+        workspaceId: "workspace-1",
+        builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      },
+      systemPrompt: "Design OpenDucktor workflows",
+    };
+    return session;
+  };
+  const workflowsToolId = (tool: string) => toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, tool);
+  const approvalToolNames = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES.map(workflowsToolId);
+  const stdioEnv = (
+    options: realClaudeSdk.Options,
+    serverName: string,
+  ): Record<string, string> | undefined => {
+    const server = options.mcpServers?.[serverName];
+    if (!server || !("env" in server)) throw new Error(`Expected stdio MCP server ${serverName}.`);
+    return server.env;
+  };
+
+  test("attaches the workflows server with the session caller and the shared token file", async () => {
+    const session = createDesignerSession();
+    try {
+      const options = await buildOptions(session);
+      expect(Object.keys(options.mcpServers ?? {})).toEqual([
+        "openducktor",
+        ODT_WORKFLOWS_MCP_SERVER_NAME,
+      ]);
+      const main = options.mcpServers?.openducktor;
+      const workflows = options.mcpServers?.[ODT_WORKFLOWS_MCP_SERVER_NAME];
+      expect(workflows).toMatchObject({ type: "stdio", alwaysLoad: true });
+      if (!main || !workflows || !("command" in main) || !("command" in workflows))
+        throw new Error("Expected stdio MCP servers.");
+      expect([workflows.command, workflows.args]).toEqual([main.command, main.args]);
+      const mainEnv = stdioEnv(options, "openducktor");
+      expect(stdioEnv(options, ODT_WORKFLOWS_MCP_SERVER_NAME)).toEqual({
+        ODT_WORKSPACE_ID: "workspace-1",
+        ODT_HOST_URL: "http://127.0.0.1:1",
+        ODT_FORBID_WORKSPACE_ID_INPUT: "true",
+        ODT_RUNTIME_KIND: "claude",
+        ODT_MCP_SERVER_MODE: "workflows",
+        ODT_RUNTIME_SESSION_ID: session.externalSessionId,
+        ODT_HOST_TOKEN_FILE: mainEnv?.ODT_HOST_TOKEN_FILE ?? "missing",
+      });
+      expect(mainEnv?.ODT_ALLOWED_TOOLS).toBe(ODT_MCP_TOOL_NAMES.join(","));
+      expect(mainEnv).not.toHaveProperty("ODT_MCP_SERVER_MODE");
+      expect(JSON.stringify(options.mcpServers)).not.toContain("bridge-secret-value");
+    } finally {
+      session.abortController.abort();
+    }
+  });
+
+  test.each([
+    ["repository", createRepositorySession],
+    ["workflow", () => createSession("build")],
+  ] as const)(
+    "gives a %s session neither the workflows server nor its approval rules",
+    async (_kind, create) => {
+      const session = create();
+      try {
+        const options = await buildOptions(session, undefined, {});
+        expect(Object.keys(options.mcpServers ?? {})).toEqual(["openducktor"]);
+        expect(options.settings).toBeUndefined();
+        expect(options.systemPrompt).not.toHaveProperty("snapshot");
+      } finally {
+        session.abortController.abort();
+      }
+    },
+  );
+
+  test.each([
+    ["start", {}, {}],
+    ["cold resume", { resume: "session-1" }, null],
+    ["fork", { resume: "parent-session", forkSession: true, sessionId: "session-1" }, {}],
+  ] as const)(
+    "asks before each approval tool and renders the current prompt on %s",
+    async (_launch, sessionOptions, claudePolicy) => {
+      const session = createDesignerSession();
+      try {
+        const options = await buildOptions(
+          session,
+          undefined,
+          claudePolicy === null ? null : { ...claudePolicy, permissions: { ask: ["WebFetch"] } },
+          sessionOptions,
+        );
+        expect(options.settings).toEqual({
+          permissions: {
+            ask: claudePolicy === null ? approvalToolNames : ["WebFetch", ...approvalToolNames],
+          },
+        });
+        expect(options.systemPrompt).toEqual({
+          type: "preset",
+          preset: "claude_code",
+          append: expect.stringContaining("Design OpenDucktor workflows"),
+          snapshot: false,
+        });
+      } finally {
+        session.abortController.abort();
+      }
+    },
+  );
+
+  test("keeps the current prompt on a model-only attachment that preserves native settings", async () => {
+    const session = createDesignerSession();
+    try {
+      const options = await buildClaudeAgentSdkOptions({
+        input: session.input,
+        session,
+        preserveNativeSettings: true,
+        sessionOptions: { resume: "session-1" },
+        serviceInput: createServiceInput(),
+        now: () => "2026-09-20T00:00:00.000Z",
+        randomId: () => "id",
+        emit: () => {},
+        resolvedDependencies: {
+          claudeExecutablePath: process.execPath,
+          mcpBridgeConnection: {
+            workspaceId: "workspace-1",
+            hostUrl: "http://127.0.0.1:1",
+            hostToken: "test-token",
+          },
+          mcpCommand: [process.execPath],
+        },
+      });
+      expect(options.systemPrompt).toEqual({
+        type: "preset",
+        preset: "claude_code",
+        append: expect.stringContaining("Design OpenDucktor workflows"),
+        snapshot: false,
+      });
+      expect(Object.keys(options.mcpServers ?? {})).toEqual([
+        "openducktor",
+        ODT_WORKFLOWS_MCP_SERVER_NAME,
+      ]);
+    } finally {
+      session.abortController.abort();
+    }
+  });
+
+  test("auto-approves the safe workflows tools and leaves the approval tools to Claude's ask rules", async () => {
+    const session = createDesignerSession();
+    try {
+      const options = await buildOptions(session);
+      for (const permissionMode of ["default", "bypassPermissions", "auto"]) {
+        for (const tool of ODT_WORKFLOW_DESIGNER_TOOL_NAMES) {
+          const decision = await preToolUseHook(options, {
+            permissionMode,
+            toolName: workflowsToolId(tool),
+            toolInput: { workflowId: "bug-fix" },
+          });
+          if (isOdtWorkflowDesignerApprovalToolName(tool)) expect(decision).toEqual({});
+          else
+            expect(decision).toEqual({
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "allow",
+                permissionDecisionReason: "OpenDucktor auto-approved this trusted MCP tool.",
+              },
+            });
+        }
+      }
+    } finally {
+      session.abortController.abort();
+    }
+  });
+
+  test("offers only a one-time approval or a rejection for an approval tool", async () => {
+    const session = createDesignerSession();
+    const emitted: AgentEvent[] = [];
+    const request = new AbortController();
+    try {
+      const options = await buildOptions(session, { emitted });
+      if (!options.canUseTool) throw new Error("Expected the Claude permission callback.");
+      const toolName = workflowsToolId("odt_publish_workflow");
+      const decision = options.canUseTool(
+        toolName,
+        { workflowId: "bug-fix" },
+        { signal: request.signal, toolUseID: "publish-1", requestId: "request-1" },
+      );
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          type: "approval_required",
+          tool: { name: toolName, input: { workflowId: "bug-fix" } },
+          supportedReplyOutcomes: ["approve_once", "reject"],
+        }),
+      ]);
+      const pending = [...session.pendingApprovals.values()][0];
+      if (!pending) throw new Error("Expected a pending approval.");
+      pending.resolve({ behavior: "allow" });
+      expect(await decision).toEqual({
+        behavior: "allow",
+        updatedInput: { workflowId: "bug-fix" },
+      });
+    } finally {
+      request.abort();
+      session.abortController.abort();
+    }
+  });
+
+  test("keeps every workflows tool name inside the Claude API tool name limit", () => {
+    for (const tool of ODT_WORKFLOW_DESIGNER_TOOL_NAMES)
+      expect(workflowsToolId(tool)).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 });

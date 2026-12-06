@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CreateElicitationRequest, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+import { readAntigravityMcpCall } from "./antigravity-native-payloads";
 import {
-  isManagedMcpPermission,
   toAntigravityApprovalRequest,
   toAntigravityQuestionForm,
   toAntigravityQuestionResponse,
@@ -153,26 +153,36 @@ describe("toAntigravityApprovalRequest", () => {
   });
 });
 
-describe("isManagedMcpPermission", () => {
-  const permission = (name: string, rawInput: ToolCallUpdate["rawInput"]) => ({
-    sessionId: "session-1",
-    toolCall: { toolCallId: "call-1", name, rawInput },
-    options: [],
-  });
+const permission = (name: string, rawInput: ToolCallUpdate["rawInput"] = {}) => ({
+  sessionId: "session-1",
+  toolCall: { toolCallId: "call-1", name, kind: "other" as const, rawInput },
+  options: [],
+});
 
-  test("passes only an OpenDucktor tool of the managed session server", () => {
-    expect(
-      isManagedMcpPermission(permission("mcp_openducktor_session_odt_read_task", { taskId: "t" })),
-    ).toBe(true);
+describe("readAntigravityMcpCall", () => {
+  const managedCall = (name: string, rawInput?: ToolCallUpdate["rawInput"]) => {
+    const call = readAntigravityMcpCall(permission(name, rawInput).toolCall);
+    return call?.managed ? call : null;
+  };
+
+  test("reads only an OpenDucktor tool of a server that the session request sends", () => {
+    expect(managedCall("mcp_openducktor_session_odt_read_task", { taskId: "t" })).toEqual({
+      managed: true,
+      serverName: "openducktor_session",
+      toolName: "odt_read_task",
+      args: { taskId: "t" },
+      requiresApproval: false,
+    });
     // A global server can have the managed server name, but it is not the session server.
     expect(
-      isManagedMcpPermission(
-        permission("call_mcp_tool", {
-          ServerName: "openducktor_session",
-          ToolName: "odt_read_task",
-          Arguments: {},
-        }),
-      ),
-    ).toBe(false);
+      managedCall("call_mcp_tool", {
+        ServerName: "openducktor_workflows",
+        ToolName: "odt_publish_workflow",
+        Arguments: {},
+      }),
+    ).toBeNull();
+    // Each server has only its own tools.
+    expect(managedCall("mcp_openducktor_session_odt_publish_workflow")).toBeNull();
+    expect(managedCall("mcp_openducktor_workflows_odt_read_task")).toBeNull();
   });
 });

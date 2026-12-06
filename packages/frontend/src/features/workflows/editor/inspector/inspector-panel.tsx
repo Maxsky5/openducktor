@@ -1,7 +1,16 @@
 import type { WorkflowDocumentDefinition } from "@openducktor/contracts";
 import {
+  elementExists,
+  elementKindLabel,
+  elementName,
+  findElement,
   formatProblemPath,
+  isDeletable,
+  isListElementKind,
+  isRuleListKind,
+  type ListElementKind,
   parseElementKey,
+  WORKFLOW_KEY,
   type WorkflowElementKey,
 } from "@openducktor/workflows";
 import { AlertTriangle, CircleAlert, CircleMinus, Trash2, X } from "lucide-react";
@@ -19,17 +28,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useEditor, useEditorState, useEditorView } from "../editor-context";
 import type { LocatedProblem } from "../model/editor-derivation";
-import {
-  elementExists,
-  elementKindLabel,
-  elementName,
-  findElement,
-  isListElementKind,
-  isRuleListKind,
-  type ListElementKind,
-  WORKFLOW_KEY,
-} from "../model/document-elements";
-import { isDeletable } from "../model/document-edits";
 import { eventSummary } from "../model/event-summary";
 import { focusField } from "../model/field-focus";
 import { ProblemText } from "../problem-text";

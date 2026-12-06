@@ -18,6 +18,7 @@ import {
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
+  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
   type HostChannelError,
   type HostCommandInputRecord,
@@ -28,6 +29,7 @@ import {
   type RemoteClientHello,
   type StartupOperationSnapshot,
   type TaskEventStreamFrame,
+  type WorkflowDocument,
 } from "@openducktor/contracts";
 import {
   RemoteConnectionError,
@@ -1562,6 +1564,66 @@ test("a refused command keeps the connection and is not resent", async () => {
     expect(failure).toMatchObject({ failure: { code: "function_unavailable" } });
     expect(sends).toBe(1);
     expect(remote.readState().status).toBe("connected");
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test.each([
+  ["the host has the Workflow designer capability", true],
+  ["the host has no Workflow designer capability", false],
+] as const)("draft save baseline: %s", async (_name, hostHas) => {
+  const document: WorkflowDocument = {
+    definition: {
+      id: "design-flow",
+      label: "Design flow",
+      issueTypes: [],
+      roles: [],
+      pullRequestRoles: [],
+      artifacts: [],
+      states: [],
+      steps: [],
+      actions: [],
+      events: [],
+      signals: [],
+      automations: [],
+      actionOrder: [],
+      actionPriority: [],
+      launchOrder: [],
+    },
+    prompts: [],
+    layout: { states: {} },
+  };
+  const f = fixture(hostHas ? [REMOTE_WORKFLOW_DESIGNER_CAPABILITY] : []);
+  const bodies: unknown[] = [];
+  f.setInvoke((_command, args) => {
+    bodies.push(args);
+    return { result: { workflowId: "design-flow" } };
+  });
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    helloWith(REMOTE_WORKFLOW_DESIGNER_CAPABILITY),
+    f.transport,
+    async () => {},
+  );
+  try {
+    await remote.connect();
+    await remote.client.workflowDraftSave({
+      workflowId: "design-flow",
+      document,
+      expectedDraftUpdatedAtMs: null,
+      expectedLatestVersion: 1,
+    });
+    expect(bodies).toEqual([
+      hostHas
+        ? {
+            workflowId: "design-flow",
+            document,
+            expectedDraftUpdatedAtMs: null,
+            expectedLatestVersion: 1,
+          }
+        : { workflowId: "design-flow", document },
+    ]);
   } finally {
     await remote.disconnect();
   }

@@ -53,6 +53,7 @@ import {
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 import { createDefaultGitProviderResolver } from "./git-provider-test-support";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { workspaceRecordFixture } from "../../../test-support/workspace-record-fixture";
 
 const task = (
   overrides: Partial<TaskCard & TaskWorkflowAssignment> = {},
@@ -269,19 +270,12 @@ const createAgentSessionSettingsConfig = (existingPaths: Set<string>): SettingsC
 const createAgentSessionWorkspaceSettingsService = (
   workspace: Pick<WorkspaceRecord, "repoPath" | "effectiveWorktreeBasePath">,
 ): WorkspaceSettingsService => {
-  const record: WorkspaceRecord = {
-    workspaceId: "repo",
-    workspaceName: "Repo",
-    abbreviation: null,
-    tileColor: null,
+  const record = workspaceRecordFixture({
     repoPath: workspace.repoPath,
     iconDataUrl: null,
-    isActive: true,
-    hasConfig: true,
-    configuredWorktreeBasePath: null,
     defaultWorktreeBasePath: "/worktrees/repo",
     effectiveWorktreeBasePath: workspace.effectiveWorktreeBasePath,
-  };
+  });
   const config = repoConfigFixture({
     ...record,
   });

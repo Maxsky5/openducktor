@@ -1,11 +1,12 @@
-import type {
-  AgentSessionLivePendingApprovalRequest,
-  AgentSessionLivePendingQuestionRequest,
-  AgentSessionLiveSnapshot,
-  AgentSessionScope,
-  NotificationNavigationTarget,
-  NotificationOccurrence,
-  NotificationSessionIdentity,
+import {
+  type AgentSessionLivePendingApprovalRequest,
+  type AgentSessionLivePendingQuestionRequest,
+  type AgentSessionLiveSnapshot,
+  type AgentSessionScope,
+  type NotificationNavigationTarget,
+  type NotificationOccurrence,
+  type NotificationSessionIdentity,
+  odtWorkflowDesignerApprovalText,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { pendingInputIdentity } from "./pending-input-identity";
@@ -110,6 +111,10 @@ const toSessionIdentity = (ref: AgentSessionLiveSnapshot["ref"]): NotificationSe
 });
 
 const permissionStatus = (request: AgentSessionLivePendingApprovalRequest): string => {
+  const designer = odtWorkflowDesignerApprovalText(
+    request.tool?.name ?? request.action?.name ?? "",
+  );
+  if (designer) return `${designer.title} needs your approval.`;
   const summary = request.summary?.trim() || request.title.trim();
   const action =
     request.command?.command ??

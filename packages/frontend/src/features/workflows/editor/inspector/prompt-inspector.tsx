@@ -5,17 +5,20 @@ import {
   type WorkflowPrompt,
 } from "@openducktor/contracts";
 import {
+  addMessagePrompt,
+  addPrompt,
   BASE_PROMPT_IDS,
   builtinWorkflowDocument,
+  elementIds,
   elementKey,
+  updatePrompt,
+  withOptional,
   workflowPromptPlaceholders,
 } from "@openducktor/workflows";
 import { MessageSquareText, Plus } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { PromptTextField } from "@/components/features/settings/settings-prompt-text-field";
 import { Button } from "@/components/ui/button";
-import { elementIds } from "../model/document-elements";
-import { addMessagePrompt, addPrompt, updatePrompt, withOptional } from "../model/document-edits";
 import { NewElementButton } from "../panels/new-element-button";
 import { vocabularyOptions } from "./element-options";
 import { FieldShell } from "./field-shell";

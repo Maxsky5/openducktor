@@ -1,23 +1,11 @@
 import { getScopedRepoConfig } from "../../application/workspaces/scoped-repo-config";
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import {
-  type GetWorkspacesResult,
-  type HostMcpBridgeStatus,
-  isOdtBrowserToolName,
-  type OdtBrowserToolResult,
-  type OdtHostBridgeReady,
-  type OdtToolErrorPayload,
-  ODT_WORKSPACE_SCOPED_TOOL_NAMES,
-} from "@openducktor/contracts";
+import { createServer, type Server } from "node:http";
+import { type HostMcpBridgeStatus } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
 import { z } from "zod";
-import type {
-  OdtMcpBridgeService,
-  OdtMcpBrowserBridgeError,
-  OdtMcpTaskToolName,
-  WorkspaceScopedOdtToolResult,
-} from "../../application/mcp/odt-mcp-bridge-service";
+import type { OdtMcpBridgeService } from "../../application/mcp/odt-mcp-bridge-service";
+import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import {
   causeMessage,
@@ -30,8 +18,8 @@ import {
   removeMcpBridgeDiscoveryFile,
   writeMcpBridgeDiscoveryFile,
 } from "./mcp-bridge-discovery-file";
-import { readMcpBridgeRequestBody } from "./mcp-bridge-request-body";
-import { bridgeErrorPayload, bridgeMessagePayload } from "./mcp-host-bridge-errors";
+import { createBridgeRequestHandler } from "./mcp-host-bridge-request-handler";
+import { toMcpHostBridgeError } from "./mcp-host-bridge-errors";
 
 export { resolveMcpBridgeDiscoveryPath } from "./mcp-bridge-discovery-file";
 
@@ -57,6 +45,8 @@ type McpHostBridgeCloseResult = {
 
 export type CreateMcpHostBridgeServerInput = {
   bridgeService: OdtMcpBridgeService;
+  /** The host side of the `openducktor_workflows` server. */
+  workflowsService: OdtWorkflowsBridgeService;
   discoveryPath: string;
   workspaceSettingsService: WorkspaceSettingsService;
   /** Receives each status change, so clients see it without reading again. */
@@ -75,59 +65,7 @@ type McpHostBridgeStartup = {
   deferred: Deferred.Deferred<{ baseUrl: string; port: number }, HostOperationErrorAggregate>;
 };
 
-type BridgeHttpResponse = {
-  readonly body: string | undefined;
-  readonly statusCode: number;
-};
-
-type BridgeHttpPayload =
-  | { readonly ok: true }
-  | GetWorkspacesResult
-  | OdtBrowserToolResult
-  | OdtHostBridgeReady
-  | OdtToolErrorPayload
-  | WorkspaceScopedOdtToolResult;
-
-const APP_TOKEN_HEADER = "x-openducktor-app-token";
 const tcpAddressSchema = z.object({ port: z.number() }).passthrough();
-
-const isTaskToolName = (command: string): command is OdtMcpTaskToolName =>
-  !isOdtBrowserToolName(command) &&
-  ODT_WORKSPACE_SCOPED_TOOL_NAMES.some((toolName) => toolName === command);
-
-const bridgeHttpResponse = (
-  statusCode: number,
-  payload: BridgeHttpPayload,
-): BridgeHttpResponse => ({
-  body: JSON.stringify(payload),
-  statusCode,
-});
-
-const bridgeErrorResponse = (cause: OdtMcpBrowserBridgeError): BridgeHttpResponse =>
-  bridgeHttpResponse(400, bridgeErrorPayload(cause, errorMessage(cause)));
-
-const sendJson = (response: ServerResponse, { body, statusCode }: BridgeHttpResponse): void => {
-  if (response.headersSent || response.writableEnded || response.destroyed) {
-    return;
-  }
-  response.writeHead(statusCode, {
-    "Content-Type": "application/json",
-    "Cache-Control": "no-store",
-  });
-  response.end(body);
-};
-
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error && cause.message.trim() ? cause.message : String(cause);
-
-const toMcpHostBridgeError = (cause: unknown, operation: string): HostOperationErrorAggregate =>
-  cause instanceof HostOperationError
-    ? cause
-    : new HostOperationError({
-        operation,
-        message: errorMessage(cause),
-        cause,
-      });
 
 const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggregate> =>
   Effect.callback<number, HostOperationErrorAggregate>((resume, signal) => {
@@ -217,75 +155,9 @@ const closeServer = (server: Server): Effect.Effect<void, HostOperationErrorAggr
     }
   });
 
-const createBridgeRequestHandler =
-  (bridgeService: OdtMcpBridgeService, token: string) =>
-  (request: IncomingMessage, response: ServerResponse): void => {
-    const handle = Effect.gen(function* () {
-      if (request.method === "GET" && request.url === "/health") {
-        return bridgeHttpResponse(200, { ok: true });
-      }
-
-      if (request.method !== "POST" || !request.url?.startsWith("/invoke/")) {
-        return bridgeHttpResponse(404, bridgeMessagePayload("MCP host bridge endpoint not found."));
-      }
-
-      const receivedToken = request.headers[APP_TOKEN_HEADER];
-      if (receivedToken !== token) {
-        return bridgeHttpResponse(
-          receivedToken === undefined ? 401 : 403,
-          bridgeMessagePayload(
-            receivedToken === undefined
-              ? "Missing OpenDucktor web host app token."
-              : "Invalid OpenDucktor web host app token.",
-          ),
-        );
-      }
-
-      const command = decodeURIComponent(request.url.slice("/invoke/".length));
-      const body = yield* readMcpBridgeRequestBody(request, command);
-      if (command === "odt_mcp_ready") {
-        return bridgeHttpResponse(200, yield* bridgeService.ready(body));
-      }
-      if (command === "odt_get_workspaces") {
-        return bridgeHttpResponse(200, yield* bridgeService.getWorkspaces(body));
-      }
-
-      // Browser tools resolve their task or Workspace Session from the calling session.
-      if (isOdtBrowserToolName(command)) {
-        return bridgeHttpResponse(200, yield* bridgeService.invokeBrowserTool(command, body));
-      }
-      if (!isTaskToolName(command)) {
-        return bridgeHttpResponse(
-          404,
-          bridgeMessagePayload(`Unknown MCP host bridge command: ${command}`),
-        );
-      }
-
-      return bridgeHttpResponse(200, yield* bridgeService.invoke(command, body));
-    });
-    // A client that stops waiting, for example at its time limit, also stops the host work.
-    const abandoned = new AbortController();
-    response.once("close", () => {
-      if (!response.writableFinished) abandoned.abort();
-    });
-    Effect.runPromise(Effect.result(handle), { signal: abandoned.signal })
-      .then((result) => {
-        sendJson(
-          response,
-          result._tag === "Success" ? result.success : bridgeErrorResponse(result.failure),
-        );
-      })
-      .catch((error) => {
-        if (abandoned.signal.aborted) return;
-        sendJson(
-          response,
-          bridgeErrorResponse(toMcpHostBridgeError(error, "mcpHostBridge.serializeResponse")),
-        );
-      });
-  };
-
 export const createMcpHostBridgeServer = ({
   bridgeService,
+  workflowsService,
   discoveryPath,
   workspaceSettingsService,
   onStatusChanged,
@@ -317,7 +189,9 @@ export const createMcpHostBridgeServer = ({
 
   const startBridge = (): Effect.Effect<StartedMcpHostBridge, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const nextServer = createServer(createBridgeRequestHandler(bridgeService, token));
+      const nextServer = createServer(
+        createBridgeRequestHandler(bridgeService, workflowsService, token),
+      );
       const port = yield* listen(nextServer);
       const nextBaseUrl = `http://127.0.0.1:${port}`;
       const discovery: McpBridgeDiscoveryFile = {

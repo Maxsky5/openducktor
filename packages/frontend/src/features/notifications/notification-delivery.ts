@@ -8,6 +8,7 @@ import { createElement, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { NotificationCopy } from "@openducktor/frontend-core/notifications/notification-copy";
 import { notificationCueSounds } from "./notification-sound";
+import { isShownInPanel } from "./panel-shown-sessions";
 import { NotificationOpenLabel } from "@/components/ui/sonner";
 import { notificationClassNames } from "@/lib/sonner-feedback";
 
@@ -32,16 +33,20 @@ type ShowToast = (title: string, options: SonnerNotificationOptions) => string |
 export const createSonnerNotificationAdapter = ({
   showToast = (title, options) => toast(title, options),
   dismissToast = (id) => toast.dismiss(id),
+  isShown = isShownInPanel,
   navigate,
 }: {
   showToast?: ShowToast;
   dismissToast?: (id: string) => void;
+  /** True when a side panel shows the target, so a toast would cover it. */
+  isShown?: (target: NotificationNavigationTarget) => boolean;
   navigate(target: NotificationNavigationTarget): Promise<void>;
 }) => ({
   dismiss(occurrenceId: string): void {
     dismissToast(occurrenceId);
   },
   async deliver(copy: NotificationCopy, occurrence: NotificationOccurrence): Promise<void> {
+    if (isShown(occurrence.navigationTarget)) return;
     showToast(copy.title, {
       id: occurrence.occurrenceId,
       description: copy.body,

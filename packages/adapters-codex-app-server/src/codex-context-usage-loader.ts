@@ -3,7 +3,7 @@ import {
   type CodexAppServerThreadResumeParams,
 } from "@openducktor/contracts";
 import type {
-  PolicyBoundSessionRef,
+  RuntimePolicyBoundSessionRef,
   SessionRef,
   WorkflowRolePolicyResolver,
 } from "@openducktor/core";
@@ -23,7 +23,11 @@ import {
 } from "./codex-session-scope-policy";
 import type { CodexThreadConfig } from "./codex-managed-mcp";
 import type { CodexSubagentLinkState } from "./codex-subagent-link-state";
-import type { CodexLiveSessionLocator, CodexSessionContextUsage } from "./types";
+import type {
+  CodexAppServerClient,
+  CodexLiveSessionLocator,
+  CodexSessionContextUsage,
+} from "./types";
 
 type ContextUsageLoadGuard = {
   refs: readonly SessionRef[];
@@ -42,8 +46,16 @@ type CodexContextUsageLoaderDeps = {
   prepareRuntime(runtimeId: string): Promise<void>;
   threadConfig(
     repoPath: string,
-    sessionPolicy: Pick<CodexSessionScopePolicy, "enabledTools" | "sessionScope">,
+    sessionPolicy: Pick<
+      CodexSessionScopePolicy,
+      "enabledTools" | "sessionScope" | "workflowDesigner"
+    >,
   ): Promise<CodexThreadConfig>;
+  /** The client of a session. It checks the user review of a Workflow designer thread. */
+  sessionClient(
+    client: CodexAppServerClient,
+    sessionPolicy: Pick<CodexSessionScopePolicy, "workflowDesigner">,
+  ): CodexAppServerClient;
   clearThreadInventory(runtimeId: string): void;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
 };
@@ -53,7 +65,7 @@ export class CodexContextUsageLoader {
 
   constructor(private readonly deps: CodexContextUsageLoaderDeps) {}
 
-  async loadSession(input: PolicyBoundSessionRef): Promise<CodexSessionContextUsage | null> {
+  async loadSession(input: RuntimePolicyBoundSessionRef): Promise<CodexSessionContextUsage | null> {
     const session = this.deps.localSessions.get(input.externalSessionId);
     if (session) {
       return this.loadLive({ runtimeId: session.runtimeId, externalSessionId: session.threadId });
@@ -86,11 +98,13 @@ export class CodexContextUsageLoader {
               threadId: input.externalSessionId,
               excludeTurns: false,
             };
-            if (input.sessionScope?.kind !== "repository") {
+            const { preserveNativeSettings } = sessionPolicy;
+            if (!preserveNativeSettings) {
               Object.assign(resumeInput, codexTransportPolicy(policy));
               resumeInput.cwd = input.workingDirectory;
             }
-            const response = await this.wait(guard, runtime.client.threadResume(resumeInput));
+            const client = this.deps.sessionClient(runtime.client, sessionPolicy);
+            const response = await this.wait(guard, client.threadResume(resumeInput));
             this.assertActive(guard);
             const recoveredSession = sessionStateFromExistingThread(
               input,
@@ -98,7 +112,7 @@ export class CodexContextUsageLoader {
               input.model,
               response,
             );
-            recoveredSession.preserveNativeSettings = input.sessionScope?.kind === "repository";
+            recoveredSession.preserveNativeSettings = preserveNativeSettings;
             this.deps.localSessions.remember(
               preserveRuntimeContextForExistingThread(
                 recoveredSession,
@@ -163,14 +177,16 @@ export class CodexContextUsageLoader {
               threadId: input.externalSessionId,
               excludeTurns: false,
             };
-            if (sessionScope.kind !== "repository") {
+            const { preserveNativeSettings } = sessionPolicy;
+            if (!preserveNativeSettings) {
               Object.assign(resumeInput, codexTransportPolicy(sessionPolicy.runtimePolicy));
               resumeInput.cwd = session.workingDirectory;
             }
-            const response = await this.wait(
-              guard,
-              this.deps.runtimeClients.clientForRuntime(input.runtimeId).threadResume(resumeInput),
+            const client = this.deps.sessionClient(
+              this.deps.runtimeClients.clientForRuntime(input.runtimeId),
+              sessionPolicy,
             );
+            const response = await this.wait(guard, client.threadResume(resumeInput));
             this.assertActive(guard);
             const recoveredSession = sessionStateFromExistingThread(
               {
@@ -186,7 +202,7 @@ export class CodexContextUsageLoader {
               targetSession?.model,
               response,
             );
-            recoveredSession.preserveNativeSettings = sessionScope.kind === "repository";
+            recoveredSession.preserveNativeSettings = preserveNativeSettings;
             const currentSession = this.deps.localSessions.get(input.externalSessionId);
             if (!currentSession) {
               recoveredSession.contextOwnerThreadId = session.threadId;

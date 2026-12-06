@@ -2,7 +2,7 @@ import { EdgeLabelRenderer, useReactFlow } from "@xyflow/react";
 import { type PointerEvent, type ReactElement, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useEditor } from "../editor-context";
-import { reconnectEvent, type TransitionEnd } from "../model/create-elements";
+import { reconnectEvent, type TransitionEnd } from "@openducktor/workflows";
 import type { Point } from "./canvas-geometry";
 
 type Drag = {

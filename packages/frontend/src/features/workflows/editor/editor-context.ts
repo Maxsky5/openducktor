@@ -2,7 +2,8 @@ import type { WorkflowLibraryRole } from "@openducktor/contracts";
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import type { EditorRoleCommands } from "./inspector/inspector-context";
-import type { EditorView, SharedStateDisplay } from "./model/editor-derivation";
+import type { SharedStateFields } from "@openducktor/workflows";
+import type { EditorView } from "./model/editor-derivation";
 import type { EditorActions, EditorState, EditorStore } from "./model/editor-store";
 
 /** What every panel of one open editor shares. */
@@ -19,7 +20,7 @@ export type EditorEnvironment = {
   readonly published: boolean;
   readonly takenWorkflowIds: ReadonlySet<string>;
   /** The display of each state ID of the other custom workflows. A new state copies it. */
-  readonly sharedStates: ReadonlyMap<string, SharedStateDisplay>;
+  readonly sharedStates: ReadonlyMap<string, SharedStateFields>;
 };
 
 export const EditorContext = createContext<EditorEnvironment | null>(null);

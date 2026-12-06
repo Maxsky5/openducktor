@@ -1,6 +1,7 @@
 import { createSessionCreationPreparation } from "./session-creation-preparation";
 import { createSessionModelPreparation } from "./session-model-preparation";
 import type {
+  AgentSessionAuthorizedRoot,
   AgentSessionControlSendInput,
   AgentSessionLiveRef,
   AgentSessionScope,
@@ -27,6 +28,7 @@ import type { AgentSessionLiveStateService } from "./agent-session-live-state-se
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { deliverWithOwner } from "./session-owner-delivery";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
+import { withSavedRootScope } from "./session-saved-scope";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
 import { hasForegroundTurn } from "./session-foreground-readiness";
 import { startupStep, completeStartupSession } from "./session-startup-progress";
@@ -61,9 +63,7 @@ export const createAgentSessionCommandService = ({
   repositoryPolicy: AgentSessionOperationPolicy;
   pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
-  readSessionRootRefs: (
-    repoPath: string,
-  ) => Effect.Effect<import("@openducktor/contracts").AgentSessionAuthorizedRoot[], HostError>;
+  readSessionRootRefs: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
   approvalPolicy: Pick<
     ReturnType<typeof import("./host-approval-policy").createHostApprovalPolicy>,
     "reply"
@@ -141,8 +141,8 @@ export const createAgentSessionCommandService = ({
     owner.supervise(
       Effect.gen(function* () {
         const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-        const ref = { ...input, repoPath };
-        const root = yield* owner.root(ref);
+        const root = yield* owner.root({ ...input, repoPath });
+        const ref = withSavedRootScope({ ...input, repoPath }, root);
         return yield* policyFor(root.sessionScope).run(ref, operation, run(ref));
       }),
     );
@@ -265,7 +265,9 @@ export const createAgentSessionCommandService = ({
       repositoryPolicy.run(
         input,
         "load session context",
-        owner.root(input).pipe(Effect.andThen(runtime.loadContext(input))),
+        owner
+          .root(input)
+          .pipe(Effect.flatMap((root) => runtime.loadContext(withSavedRootScope(input, root)))),
       ),
     loadSessionDiff: (input: Parameters<typeof runtime.loadSessionDiff>[0]) =>
       repositoryPolicy.run(

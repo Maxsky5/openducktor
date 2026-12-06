@@ -1,10 +1,13 @@
-import type {
-  WorkflowDocument,
-  WorkflowLibraryEntry,
-  WorkflowLibraryState,
-  workflowLibraryInputSchemas,
-  WorkflowProblem,
-  WorkflowTaskRef,
+import {
+  WORKFLOW_NOT_FOUND_REASON,
+  type WorkflowDocument,
+  type WorkflowDraftWrite,
+  type WorkflowLibraryEntry,
+  type WorkflowLibraryState,
+  type workflowLibraryInputSchemas,
+  type WorkflowNotFoundDetails,
+  type WorkflowProblem,
+  type WorkflowTaskRef,
 } from "@openducktor/contracts";
 import {
   BUILTIN_ROLES,
@@ -42,8 +45,16 @@ export type WorkflowLibraryServiceDeps = {
   /** Publishes the task changes of moved tasks on the task stream. */
   readonly publishMovedTasks: (tasks: readonly WorkflowTaskRef[]) => Effect.Effect<void, HostError>;
   /** Sends `openducktor://workflow-library-changed`. */
-  readonly publishLibraryChanged: () => void;
+  readonly publishLibraryChanged: (change: WorkflowLibraryChange) => void;
 };
+
+/**
+ * A change of the workflow library. `draft` marks a write of one draft only and names that draft.
+ * `commit` marks every other library change.
+ */
+export type WorkflowLibraryChange =
+  | { readonly scope: "commit" }
+  | ({ readonly scope: "draft" } & WorkflowDraftWrite);
 
 /** The parsed inputs of the library commands. */
 export type WorkflowLibraryCommandInputs = {
@@ -65,6 +76,39 @@ export const draftCounts = (problems: readonly WorkflowProblem[]) => {
   const problemCount = errorCount(problems);
   return { problemCount, warningCount: problems.length - problemCount };
 };
+
+/**
+ * The draft check counts of each workflow, with the key of the draft and check inputs that gave
+ * them. The library list checks again only a draft whose key changed. A draft edit keeps the
+ * counts of its own check, so the list after its event does not check the same draft again.
+ */
+export type DraftCheckCache = Map<
+  string,
+  { readonly key: string; readonly counts: ReturnType<typeof draftCounts> }
+>;
+
+/** The key of every input of a draft check other than the draft: workflow IDs, versions, roles. */
+export const checkInputsKey = (
+  workflows: readonly StoredWorkflowRow[],
+  latestVersions: readonly StoredWorkflowVersion[],
+  roles: readonly StoredWorkflowRole[],
+) =>
+  JSON.stringify([
+    workflows.map(({ workflowId, latestVersion, deletedAtMs }) => [
+      workflowId,
+      latestVersion,
+      deletedAtMs,
+    ]),
+    latestVersions.map(({ workflowId, version, publishedAtMs }) => [
+      workflowId,
+      version,
+      publishedAtMs,
+    ]),
+    roles.map(({ role, updatedAtMs }) => [role.id, updatedAtMs]),
+  ]);
+
+export const draftCheckKey = (draftUpdatedAtMs: number | null, inputsKey: string) =>
+  `${draftUpdatedAtMs}:${inputsKey}`;
 
 export const builtinName = specPlanBuildWorkflow.definition.label;
 export const builtinRoleIds = new Set<string>(BUILTIN_ROLES.map(({ id }) => id));
@@ -96,16 +140,20 @@ export const checkContext = (
       : new Set(),
 });
 
+/** Reads every workflow, every latest version, and every custom role: the draft check inputs. */
+export const readCheckInputs = (reads: WorkflowLibraryReads) =>
+  Effect.all([reads.workflows(), reads.latestVersions(), reads.roles()]);
+
 /** Reads the check context of one workflow in a read or write transaction. */
-export const readCheckContext = (reads: WorkflowLibraryReads, row: StoredWorkflowRow) =>
-  Effect.gen(function* () {
-    const [workflows, latestVersions, roles] = yield* Effect.all([
-      reads.workflows(),
-      reads.latestVersions(),
-      reads.roles(),
-    ]);
-    return checkContext(row.workflowId, row.latestVersion, workflows, latestVersions, roles);
-  });
+export const readCheckContext = (
+  reads: WorkflowLibraryReads,
+  row: Pick<StoredWorkflowRow, "workflowId" | "latestVersion">,
+) =>
+  readCheckInputs(reads).pipe(
+    Effect.map(([workflows, latestVersions, roles]) =>
+      checkContext(row.workflowId, row.latestVersion, workflows, latestVersions, roles),
+    ),
+  );
 
 export const requireCustomWorkflow = (reads: WorkflowLibraryReads, workflowId: string) =>
   Effect.gen(function* () {
@@ -115,11 +163,20 @@ export const requireCustomWorkflow = (reads: WorkflowLibraryReads, workflowId: s
       );
     const row = yield* reads.workflow(workflowId);
     if (!row || row.deletedAtMs !== null)
-      return yield* invalid(
-        `Workflow "${workflowId}" does not exist on this host. Reload the workflow list.`,
-      );
+      return yield* new HostValidationError<WorkflowNotFoundDetails>({
+        message: `Workflow "${workflowId}" does not exist on this host. Reload the workflow list.`,
+        field: "workflow",
+        details: { reason: WORKFLOW_NOT_FOUND_REASON },
+      });
     return row;
   });
+
+/**
+ * The update time of a draft write. It is always later than the stored draft, so two writes in
+ * the same millisecond get different times.
+ */
+export const nextDraftTime = (nowMs: number, row: StoredWorkflowRow) =>
+  Math.max(nowMs, (row.draftUpdatedAtMs ?? 0) + 1);
 
 export const requireVersion = (reads: WorkflowLibraryReads, workflowId: string, version: number) =>
   Effect.gen(function* () {

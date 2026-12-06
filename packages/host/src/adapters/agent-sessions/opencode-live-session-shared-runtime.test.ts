@@ -1,4 +1,5 @@
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
+import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { describe, expect, test } from "bun:test";
 import type { OpencodeRuntimeSnapshotSource } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
@@ -51,6 +52,7 @@ const prepareAdapter = (
     createOpenCodeLiveSessionAdapterPreparer({
       createAgentAssets: testAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+      designerApprovals: createWorkflowDesignerApprovalLedger(),
       liveSessionLifecycle: createLifecycle(options.changes ?? []),
       prepareRuntime: harness.prepareRuntime,
     })(

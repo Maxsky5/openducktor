@@ -6,10 +6,8 @@ import {
   targetBranchFromSelection,
   targetBranchSelectionValue,
 } from "@openducktor/frontend-core/lib/target-branch";
-import {
-  NO_CUSTOM_AGENT_ROLE,
-  type WorkspaceSessionDraftOptionsModel,
-} from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import type { WorkspaceSessionDraftOptionsModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import { NO_CUSTOM_AGENT_ROLE } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-role-choices";
 import { hasActiveNewWorktreeError } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "@/components/features/agents/agent-chat/agent-chat-composer-surface";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
@@ -171,9 +169,9 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
   return (
     <div className="flex min-w-0 items-center">
       <Label id="draft-custom-role-label" className="sr-only">
-        Custom role
+        Role
       </Label>
-      <div className="relative max-w-[11rem]">
+      <div className="relative max-w-[12rem]">
         <Bot
           className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
@@ -185,7 +183,7 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
           value={options.customAgentRoleId ?? NO_CUSTOM_AGENT_ROLE}
           options={roleOptions}
           disabled={disabled || roles.isPending || roles.isError}
-          className="w-56"
+          className="w-80"
           triggerClassName={cn(
             "h-8 w-full rounded-lg border-transparent bg-transparent pl-7 pr-2 text-xs font-medium hover:bg-muted/70",
             COMPOSER_QUIET_CONTROL_CLASS_NAME,

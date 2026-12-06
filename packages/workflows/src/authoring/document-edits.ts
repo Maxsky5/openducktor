@@ -14,18 +14,14 @@ import {
   type WorkflowPrompt,
   type WorkflowStepDefinition,
 } from "@openducktor/contracts";
-import {
-  builtinWorkflowDocument,
-  elementKey,
-  idFromLabel,
-  parseElementKey,
-  type WorkflowElementKey,
-  withBuiltinSharedFields,
-} from "@openducktor/workflows";
+import { withBuiltinSharedFields } from "../library/builtin-shared-fields";
+import { builtinWorkflowDocument, idFromLabel } from "../library/documents";
+import { elementKey, parseElementKey, type WorkflowElementKey } from "../library/references";
 import {
   DEFINITION_LISTS,
   type ElementOf,
   elementIds,
+  findElement,
   isListElementKind,
   type ListElementKind,
   listOf,
@@ -60,6 +56,62 @@ export const updateElement = <Kind extends ListElementKind>(
       item.id === id ? update(item) : item,
     ),
   }));
+
+/** A list that only some elements of one kind have, such as the launch actions of agent steps. */
+type ChildList<
+  Kind extends ListElementKind,
+  Owner extends ElementOf<Kind>,
+  Key extends keyof Owner,
+> = {
+  readonly kind: Kind;
+  readonly hasList: (element: ElementOf<Kind>) => element is Owner;
+  readonly key: Key;
+};
+
+export const LAUNCH_ACTIONS: ChildList<"step", WorkflowAgentStepDefinition, "launchActions"> = {
+  kind: "step",
+  hasList: (step): step is WorkflowAgentStepDefinition => step.kind === "agent",
+  key: "launchActions",
+};
+
+type ReviewArtifact = Extract<WorkflowArtifactDefinition, { kind: "review" }>;
+
+export const VERDICTS: ChildList<"artifact", ReviewArtifact, "verdicts"> = {
+  kind: "artifact",
+  hasList: (artifact): artifact is ReviewArtifact => artifact.kind === "review",
+  key: "verdicts",
+};
+
+/** The child list of an element. The caller has checked that the element has the list. */
+export const childItems = <
+  Kind extends ListElementKind,
+  Owner extends ElementOf<Kind>,
+  Key extends keyof Owner,
+>(
+  document: WorkflowDocument,
+  list: ChildList<Kind, Owner, Key>,
+  id: string,
+): Owner[Key] => {
+  const element = findElement(document.definition, list.kind, id);
+  if (!element || !list.hasList(element))
+    throw new Error(`The ${list.kind} "${id}" has no ${String(list.key)}.`);
+  return element[list.key];
+};
+
+/** Replaces the child list of an element. An element without the list, such as a human step, stays. */
+export const withChildList = <
+  Kind extends ListElementKind,
+  Owner extends ElementOf<Kind>,
+  Key extends keyof Owner,
+>(
+  document: WorkflowDocument,
+  list: ChildList<Kind, Owner, Key>,
+  id: string,
+  update: (items: Owner[Key]) => Owner[Key],
+): WorkflowDocument =>
+  updateElement(document, list.kind, id, (element) =>
+    list.hasList(element) ? { ...element, [list.key]: update(element[list.key]) } : element,
+  );
 
 export const updatePrompt = (
   document: WorkflowDocument,
@@ -148,11 +200,12 @@ const freeLaunchLabel = (document: WorkflowDocument, label: string): string => {
 
 /**
  * A launch action of a step and its kickoff prompt. The prompt takes the name of the launch
- * action, and keeps it in step while the user renames the launch action.
+ * action, and keeps it in step while the user renames the launch action. The ID comes from the
+ * label unless the caller gives a free one.
  */
-const newLaunch = (document: WorkflowDocument, requestedLabel: string) => {
+const newLaunch = (document: WorkflowDocument, requestedLabel: string, requestedId?: string) => {
   const label = freeLaunchLabel(document, requestedLabel);
-  const id = newId(document, "launchAction", label);
+  const id = requestedId ?? newId(document, "launchAction", label);
   const promptId = newMessagePromptId(document, id);
   const launch: WorkflowLaunchActionDefinition = {
     id,
@@ -267,11 +320,10 @@ export const addLaunchAction = (
   document: WorkflowDocument,
   stepId: string,
   label: string,
+  requestedId?: string,
 ): WorkflowDocument => {
-  const { launch, prompt } = newLaunch(document, label);
-  const next = updateElement(document, "step", stepId, (step) =>
-    step.kind === "agent" ? { ...step, launchActions: [...step.launchActions, launch] } : step,
-  );
+  const { launch, prompt } = newLaunch(document, label, requestedId);
+  const next = withChildList(document, LAUNCH_ACTIONS, stepId, (launches) => [...launches, launch]);
   return { ...next, prompts: [...next.prompts, prompt] };
 };
 
@@ -292,13 +344,17 @@ const verdictEvent = (
   outcomes: [{ when: true, to: null }],
 });
 
-/** A new artifact. A review gets one passing verdict, with its own transition. */
+/**
+ * A new artifact. A review gets one passing verdict, with its own transition. The ID comes from the
+ * label unless the caller gives a free one.
+ */
 export const addArtifact = (
   document: WorkflowDocument,
   label: string,
   kind: WorkflowArtifactDefinition["kind"],
+  requestedId?: string,
 ): CreatedElement => {
-  const id = newId(document, "artifact", label);
+  const id = requestedId ?? newId(document, "artifact", label);
   const key = elementKey("artifact", id);
   if (kind === "document")
     return { document: appendElement(document, "artifact", { id, label, kind }), key };
@@ -315,36 +371,43 @@ export const addArtifact = (
   };
 };
 
+/** The fields of a new verdict that the caller chooses. The others take their defaults. */
+export type NewVerdict = {
+  readonly id?: string | undefined;
+  readonly label?: string | undefined;
+  readonly passes?: boolean | undefined;
+  /** An existing transition. Without it, the verdict gets its own new transition. */
+  readonly eventId?: string | undefined;
+};
+
 /**
  * A new verdict of a review, with its own transition from the states of the first verdict. After
  * a passing verdict, the new verdict rejects the work, since that is the next verdict of most
- * reviews.
+ * reviews. Its ID comes from its label unless the caller gives a free one.
  */
-export const addVerdict = (document: WorkflowDocument, artifactId: string): CreatedElement => {
+export const addVerdict = (
+  document: WorkflowDocument,
+  artifactId: string,
+  chosen: NewVerdict = {},
+): CreatedElement => {
   const key = elementKey("artifact", artifactId);
   const artifact = document.definition.artifacts.find(({ id }) => id === artifactId);
   if (artifact?.kind !== "review") return { document, key };
-  const passes = !artifact.verdicts.some((verdict) => verdict.passes);
-  const label = passes ? "Approved" : "Rejected";
+  const passes = chosen.passes ?? !artifact.verdicts.some((verdict) => verdict.passes);
+  const label = chosen.label ?? (passes ? "Approved" : "Rejected");
   const sources = document.definition.events.find(({ id }) => id === artifact.verdicts[0]?.eventId)
     ?.from ?? [TASK_OPEN_STATE];
-  const event = verdictEvent(document, artifact, label, sources);
+  const event =
+    chosen.eventId === undefined ? verdictEvent(document, artifact, label, sources) : undefined;
   const verdict = {
-    id: idFromLabel(label, new Set(artifact.verdicts.map(({ id }) => id))),
+    id: chosen.id ?? idFromLabel(label, new Set(artifact.verdicts.map(({ id }) => id))),
     label,
     passes,
-    eventId: event.id,
+    eventId: chosen.eventId ?? event!.id,
   };
-  const withEvent = appendElement(document, "event", event);
+  const withEvent = event ? appendElement(document, "event", event) : document;
   return {
-    document: updateDefinition(withEvent, (definition) => ({
-      ...definition,
-      artifacts: definition.artifacts.map((current) =>
-        current.id === artifactId && current.kind === "review"
-          ? { ...current, verdicts: [...current.verdicts, verdict] }
-          : current,
-      ),
-    })),
+    document: withChildList(withEvent, VERDICTS, artifactId, (verdicts) => [...verdicts, verdict]),
     key,
   };
 };
@@ -452,6 +515,18 @@ export const setIssueTypeSupported = (
       issueTypes: definition.issueTypes.filter(({ id }) => id !== issueType),
     });
   });
+
+/**
+ * Sets the default issue type of new tasks. `null`, and the first supported type, store nothing,
+ * since new tasks take the first type without a default.
+ */
+export const setDefaultIssueType = (
+  document: WorkflowDocument,
+  issueType: IssueType | null,
+): WorkflowDocument =>
+  updateDefinition(document, (definition) =>
+    withPlainDefaultIssueType(withOptional(definition, "defaultIssueType", issueType ?? undefined)),
+  );
 
 /** Adds a built-in issue type, which the editor then selects. */
 export const addIssueType = (document: WorkflowDocument, issueType: IssueType): CreatedElement => ({

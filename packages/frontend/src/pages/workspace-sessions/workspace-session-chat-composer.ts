@@ -1,4 +1,9 @@
+import { useMemo, useRef } from "react";
 import type { AgentChatComposerConfig } from "@/components/features/agents/agent-chat/use-agent-chat-composer-model";
+import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
+import { resolveAgentSessionAccentColor } from "@/components/features/agents/agent-accent-color";
+import type { AgentChatDraftPersistence } from "@openducktor/frontend-core/sessions/send/agent-chat-draft-scope";
+import type { WorkspaceSessionDraftValidation } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { useAgentChatSend } from "@openducktor/frontend-core/sessions/send/use-agent-chat-send";
 import { usePendingSendContext } from "@/features/agent-chat-composer/use-pending-send-context";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
@@ -66,7 +71,7 @@ export function useWorkspaceSessionChatDelivery({
   return { messageDelivery, handoffModelPicker, pendingSendContext };
 }
 
-export function buildComposerCatalogFields(
+function buildComposerCatalogFields(
   picker: WorkspaceSessionComposerPicker,
   promptInput: Pick<
     SessionPromptInput,
@@ -96,6 +101,137 @@ export function buildComposerCatalogFields(
     onSelectVariant: picker.handleSelectVariant,
     modelPicker: picker.modelPicker,
   };
+}
+
+const NOOP = (): void => {};
+
+type NewDraftComposerInput = {
+  displayedSessionKey: string;
+  pullRequestSource: AgentChatComposerModel["pullRequestSource"];
+  startup: { isStarting: boolean; showingTranscript: boolean; readOnlyReason: string | null };
+  validation: Pick<WorkspaceSessionDraftValidation, "canSubmit" | "fieldErrors">;
+  draftPersistence: AgentChatDraftPersistence;
+  onSend: AgentChatComposerModel["onSend"];
+  picker: WorkspaceSessionComposerPicker &
+    Pick<ReturnType<typeof useWorkspaceSessionCreateModelPicker>, "runtimeKind">;
+  promptInput: Pick<
+    SessionPromptInput,
+    "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
+  >;
+};
+
+/**
+ * The composer of a new session draft before its session exists. The first send starts the
+ * session, and the composer stays read-only while the session starts.
+ */
+export function useNewDraftComposerModel({
+  displayedSessionKey,
+  pullRequestSource,
+  startup,
+  validation,
+  draftPersistence,
+  onSend,
+  picker,
+  promptInput,
+}: NewDraftComposerInput): AgentChatComposerModel {
+  const composerFormRef = useRef<HTMLFormElement | null>(null);
+  const composerEditorRef = useRef<HTMLDivElement | null>(null);
+  const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
+  const { isStarting, showingTranscript, readOnlyReason } = startup;
+  const { canSubmit } = validation;
+  const composerError = validation.fieldErrors.composer;
+  const {
+    selection,
+    speed,
+    selectedModelEntry,
+    isLoading,
+    supportsProfiles,
+    agentProfileOptions,
+    variantOptions,
+    handleSelectAgentProfile,
+    handleSelectVariant,
+    modelPicker,
+    runtimeKind,
+  } = picker;
+  const { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles } =
+    promptInput;
+
+  return useMemo<AgentChatComposerModel>(
+    () => ({
+      pullRequestSource,
+      displayedSessionKey,
+      isInteractionEnabled: !isStarting,
+      isReadOnly: showingTranscript,
+      canSend: !showingTranscript && canSubmit,
+      readOnlyReason,
+      externalSendBlockedReason: showingTranscript ? null : composerError,
+      draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
+      onSend,
+      isSending: isStarting,
+      isStarting,
+      isSessionWorking: false,
+      isWaitingInput: false,
+      waitingInputPlaceholder: null,
+      steerBlockedReason: null,
+      runningTurnModel: null,
+      messageQueue: null,
+      goalRow: null,
+      goalRowScope: null,
+      backgroundTasks: null,
+      ...buildComposerCatalogFields(
+        {
+          selection,
+          speed,
+          selectedModelEntry,
+          isLoading,
+          supportsProfiles,
+          agentProfileOptions,
+          variantOptions,
+          handleSelectAgentProfile,
+          handleSelectVariant,
+          modelPicker,
+        },
+        { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
+      ),
+      accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
+      contextUsage: null,
+      canStopSession: false,
+      onStopSession: NOOP,
+      isResumingSession: false,
+      composerFormRef,
+      composerEditorRef,
+      onComposerEditorInput: NOOP,
+      scrollToBottomOnSendRef,
+    }),
+    [
+      agentProfileOptions,
+      canSubmit,
+      composerError,
+      displayedSessionKey,
+      draftPersistence,
+      handleSelectAgentProfile,
+      handleSelectVariant,
+      isLoading,
+      isStarting,
+      modelPicker,
+      onSend,
+      pullRequestSource,
+      readOnlyReason,
+      refreshCatalogIfStale,
+      runtimeKind,
+      searchFiles,
+      selectedModelEntry,
+      selection,
+      showingTranscript,
+      skills,
+      slashCommands,
+      speed,
+      subagents,
+      support,
+      supportsProfiles,
+      variantOptions,
+    ],
+  );
 }
 
 type WorkspaceSessionComposerInput = {

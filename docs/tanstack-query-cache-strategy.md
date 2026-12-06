@@ -85,7 +85,13 @@ Runtime catalog reads follow these rules:
 
 The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. Recovery reloads the catalog and invalidates board reads. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
 
-The workflow library reads in `workflow-library.ts` use the key prefix `workflow-library`. The event `openducktor://workflow-library-changed` marks them stale with the workflow catalog, every workspace board, the task lists, and the settings reads. Only the reads that a view observes read again. A draft save sends no event, so the library list reads again each time a view opens it. The editor seeds its store once from a fresh document read and keeps the open document outside TanStack Query.
+The workflow library reads in `workflow-library.ts` use the key prefix `workflow-library`. The event `openducktor://workflow-library-changed` marks them stale, and only the reads that a view observes read again.
+
+- A draft write, from the editor or from an agent tool, sends `scope: "draft"` with the `workflowId` and the new `draftUpdatedAtMs`. It marks only the library list and the draft reads of that workflow stale, because a draft reaches no task, board, or setting.
+- Every other change sends `scope: "commit"`. It also marks the workflow catalog, every workspace board, the task lists, and the settings reads stale.
+- An event from an older host has no scope, and marks everything stale as a commit does.
+
+The editor keeps the open document outside TanStack Query. It skips the echo of its own save, reloads the document for any other event of its workflow, and shows a conflict notice when it has unsaved edits. Each save sends `expectedDraftUpdatedAtMs` and `expectedLatestVersion`, and the host refuses a save over a newer draft or version.
 
 Action owners observe tasks that details or session views loaded in the complete task cache. This lets retained tasks use their declared actions without adding them to the Kanban list or starting another task read.
 

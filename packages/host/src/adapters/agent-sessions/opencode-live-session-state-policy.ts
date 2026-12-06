@@ -2,7 +2,7 @@ import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
 import {
   type AgentSessionActivity,
   type AgentSessionContextUsage,
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   agentSessionLiveSnapshotSchema,
@@ -15,7 +15,7 @@ import { refsEqual } from "./opencode-live-session-normalization";
 export type OpenCodeLiveSession = {
   snapshot: AgentSessionLiveSnapshot;
   runtimeActivity: AgentSessionActivity;
-  sessionScope?: AgentSessionScope;
+  sessionScope?: RuntimeSessionScope;
 };
 
 export type OpenCodeLiveSnapshotInput = z.input<typeof agentSessionLiveSnapshotSchema>;

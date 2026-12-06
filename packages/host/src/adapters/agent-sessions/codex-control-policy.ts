@@ -1,4 +1,4 @@
-import type { AgentSessionScope } from "@openducktor/contracts";
+import type { RuntimeSessionScope } from "@openducktor/contracts";
 import type { AgentRuntimePolicyBinding } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
@@ -13,7 +13,7 @@ export const createCodexControlPolicyBinder =
     Input extends {
       readonly repoPath: string;
       readonly runtimeKind: string;
-      readonly sessionScope?: AgentSessionScope;
+      readonly sessionScope?: RuntimeSessionScope;
     },
   >(
     input: Input,

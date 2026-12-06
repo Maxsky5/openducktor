@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkflowDocumentView } from "@openducktor/contracts";
+import type { WorkflowDocumentView, WorkflowLibraryInputs } from "@openducktor/contracts";
 import { workflowLibraryQueryKeys } from "@openducktor/frontend-core/queries/workflow-library";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { newWorkflowDocument } from "@openducktor/workflows";
@@ -19,12 +19,14 @@ const view = (version: number | null, name = "Bug fix"): WorkflowDocumentView =>
 });
 
 let goTo: (path: string) => void = () => {};
+let openSession: ReturnType<typeof useEditorSession>["session"] = null;
 
 function SessionProbe(): ReactElement {
   const params = useParams();
   goTo = useNavigate();
   const routeVersion = params.version === undefined ? null : Number(params.version);
   const { session } = useEditorSession(params.workflowId ?? "", routeVersion);
+  openSession = session;
   return (
     <>
       <output aria-label="Session">
@@ -79,5 +81,48 @@ describe("useEditorSession", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
     expect(screen.getByLabelText("Workflow name").textContent).toBe("Imported");
+  });
+
+  test("an autosave sends the draft time and the latest version that the editor read, and a reload keeps the session", async () => {
+    const saves: WorkflowLibraryInputs["workflow_draft_save"][] = [];
+    const connection = createTestClientConnection({
+      client: {
+        workflowDocumentGet: async () => ({ ...view(null), draftUpdatedAtMs: 40 }),
+        workflowDraftSave: async (input: WorkflowLibraryInputs["workflow_draft_save"]) => {
+          saves.push(input);
+          return { workflowId: "bug_fix", draftUpdatedAtMs: 41 };
+        },
+      },
+    });
+    render(
+      <QueryProvider connection={connection}>
+        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(openSession).not.toBeNull());
+    const session = openSession!;
+
+    await act(async () => {
+      session.store.getState().change((document) => ({
+        ...document,
+        definition: { ...document.definition, label: "Bugs" },
+      }));
+      await session.store.getState().saveNow();
+    });
+    expect(
+      saves.map(({ expectedDraftUpdatedAtMs, expectedLatestVersion }) => [
+        expectedDraftUpdatedAtMs,
+        expectedLatestVersion,
+      ]),
+    ).toEqual([[40, 11]]);
+    expect(session.store.getState().draftUpdatedAtMs).toBe(41);
+
+    await act(async () => session.sync.reloadLatest());
+    expect(openSession).toBe(session);
+    expect(session.store.getState().draftUpdatedAtMs).toBe(40);
   });
 });

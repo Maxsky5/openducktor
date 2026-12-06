@@ -5,7 +5,12 @@ import {
   type RuntimeSupportedScope,
   runtimeSupportedScopeValues,
 } from "./agent-runtime-schemas";
-import { ODT_WORKFLOW_AGENT_TOOL_NAMES } from "./odt-tool-names";
+import {
+  opencodeOdtToolIdPrefixes,
+  toClaudeOdtToolId,
+  toOpencodeOdtToolIds,
+} from "./odt-mcp-tool-ids";
+import { ODT_MCP_SERVER_NAME, ODT_WORKFLOW_AGENT_TOOL_NAMES } from "./odt-tool-names";
 
 const OPENCODE_READ_ONLY_ROLE_BLOCKED_TOOLS = [
   "edit",
@@ -16,18 +21,15 @@ const OPENCODE_READ_ONLY_ROLE_BLOCKED_TOOLS = [
 ] as const;
 const NATIVE_RUNTIME_SUPPORTED_SCOPES: RuntimeSupportedScope[] = [...runtimeSupportedScopeValues];
 
-export const OPENCODE_ODT_TOOL_ID_PREFIXES = ["openducktor_", "functions.openducktor_"] as const;
+export const OPENCODE_ODT_TOOL_ID_PREFIXES = opencodeOdtToolIdPrefixes(ODT_MCP_SERVER_NAME);
 
 export const toOpencodeOdtToolAliases = (canonicalOdtToolName: string): string[] =>
-  OPENCODE_ODT_TOOL_ID_PREFIXES.map((prefix) => `${prefix}${canonicalOdtToolName}`);
+  toOpencodeOdtToolIds(ODT_MCP_SERVER_NAME, canonicalOdtToolName);
 
 export const toOpencodeExposedOdtToolIds = (canonicalOdtToolName: string): string[] => [
   canonicalOdtToolName,
   ...toOpencodeOdtToolAliases(canonicalOdtToolName),
 ];
-
-export const isOpencodeExposedOdtToolAlias = (toolId: string): boolean =>
-  OPENCODE_ODT_TOOL_ID_PREFIXES.some((prefix) => toolId.startsWith(prefix));
 
 const createOpencodeWorkflowToolAliasesByCanonical =
   (): RuntimeDescriptor["workflowToolAliasesByCanonical"] => {
@@ -222,10 +224,9 @@ const CLAUDE_READ_ONLY_ROLE_BLOCKED_TOOLS = [
   "WebSearch",
 ] as const;
 
-export const CLAUDE_ODT_TOOL_ID_PREFIXES = ["mcp__openducktor__"] as const;
-
-export const toClaudeOdtToolAliases = (canonicalOdtToolName: string): string[] =>
-  CLAUDE_ODT_TOOL_ID_PREFIXES.map((prefix) => `${prefix}${canonicalOdtToolName}`);
+export const toClaudeOdtToolAliases = (canonicalOdtToolName: string): string[] => [
+  toClaudeOdtToolId(ODT_MCP_SERVER_NAME, canonicalOdtToolName),
+];
 
 const createClaudeWorkflowToolAliasesByCanonical =
   (): RuntimeDescriptor["workflowToolAliasesByCanonical"] => {

@@ -10,6 +10,7 @@ import type {
   WorkspaceSessionStoreScope,
   WorktreeOwnershipChat,
 } from "../../ports/workspace-session-store-port";
+import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { sqliteValues } from "./sqlite-parameters";
 import { parseSavedRuntimeKind } from "./sqlite-runtime-session-owners";
 import type { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
@@ -124,6 +125,7 @@ export const readLiveSessionRoots = (
             // The filter below drops chats without a native conversation.
             externalSessionId: sql<string>`${workspaceSessions.externalSessionId}`,
             workingDirectory: workspaceSessions.workingDirectory,
+            roleSnapshotId: workspaceSessions.roleSnapshotId,
           })
           .from(workspaceSessions)
           .where(
@@ -167,13 +169,15 @@ export const readLiveSessionRoots = (
       "workspaceSessionStore.liveRoots.tasks",
     );
     const roots: LiveSessionRoot[] = [];
-    for (const { workspaceId, runtimeKind, externalSessionId, workingDirectory } of chats)
+    for (const chat of chats) {
+      const { workspaceId, runtimeKind, externalSessionId, workingDirectory } = chat;
       roots.push({
-        sessionScope: { kind: "repository", workspaceId },
+        sessionScope: repositoryScopeForSession(workspaceId, chat.roleSnapshotId),
         runtimeKind: yield* parseSavedRuntimeKind(runtimeKind),
         externalSessionId,
         workingDirectory,
       });
+    }
     for (const { workspaceId, taskId, role, runtimeKind, ...root } of taskRoots)
       roots.push({
         sessionScope: { kind: "workflow", workspaceId, taskId, role },

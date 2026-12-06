@@ -10,11 +10,13 @@ import { createWorkflowLibraryService } from "../../application/workflow-library
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import type { HostError } from "../../effect/host-errors";
 import type { HostEventBusPort } from "../../events/host-event-bus";
-import { createWorkflowLibraryCommandHandlers } from "../../interface/commands/workflow-library-command-handlers";
 import type { WorkflowLibraryStorePort } from "../../ports/workflow-library-store-port";
 
-/** The workflow library commands, with live sessions, task events, and the library event. */
-export const createNodeWorkflowLibraryCommandHandlers = ({
+/**
+ * The workflow library use cases, with live sessions, task events, and the library event. The
+ * library commands and the `openducktor_workflows` bridge share it.
+ */
+export const createNodeWorkflowLibraryService = ({
   store,
   eventBus,
   live,
@@ -29,12 +31,10 @@ export const createNodeWorkflowLibraryCommandHandlers = ({
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
   taskSync: Pick<TaskSyncService, "publishTasksUpdated">;
 }) =>
-  createWorkflowLibraryCommandHandlers(
-    createWorkflowLibraryService({
-      store,
-      runningTaskSessions: createRunningTaskSessionsReader({ live, readSessionRootRefs, settings }),
-      publishMovedTasks: createMovedTaskPublisher({ settings, taskSync }),
-      publishLibraryChanged: () =>
-        eventBus?.publish({ channel: "openducktor://workflow-library-changed", payload: {} }),
-    }),
-  );
+  createWorkflowLibraryService({
+    store,
+    runningTaskSessions: createRunningTaskSessionsReader({ live, readSessionRootRefs, settings }),
+    publishMovedTasks: createMovedTaskPublisher({ settings, taskSync }),
+    publishLibraryChanged: (change) =>
+      eventBus?.publish({ channel: "openducktor://workflow-library-changed", payload: change }),
+  });

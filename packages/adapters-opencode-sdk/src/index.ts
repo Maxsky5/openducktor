@@ -8,6 +8,7 @@ export type {
   OpenCodeAssetMcpServer,
 } from "./opencode-agent-assets";
 export { createPrepareOpencodeSessionRuntime } from "./opencode-session-runtime";
+export { OPENCODE_WORKFLOW_DESIGNER_MINIMUM_VERSION } from "./opencode-mcp-bridge";
 export type {
   OpencodeNativeApprovalReply,
   OpencodeNativeQuestionReply,

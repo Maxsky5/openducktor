@@ -1,8 +1,13 @@
-import type { WorkflowDocument, WorkflowDocumentView } from "@openducktor/contracts";
-import { missingPositions } from "./model/canvas-layout";
-import { createEditorStore, type EditorStore } from "./model/editor-store";
+import type { WorkflowDocumentView } from "@openducktor/contracts";
+import { autoLayout } from "./model/canvas-layout";
+import { createEditorHostSync, type EditorHostSync } from "./model/editor-host-sync";
+import {
+  createEditorStore,
+  type EditorStore,
+  type EditorStoreDependencies,
+} from "./model/editor-store";
 
-/** One open editor: the document read that seeded it, and its store. */
+/** One open editor: the document read that seeded it, its store, and its host sync. */
 export type EditorSession = {
   /** Each seed starts a new session, so the editor view starts over. */
   readonly id: number;
@@ -12,6 +17,7 @@ export type EditorSession = {
   readonly routeVersion: number | null;
   readonly seed: WorkflowDocumentView;
   readonly store: EditorStore;
+  readonly sync: EditorHostSync;
 };
 
 let sessionCount = 0;
@@ -20,28 +26,36 @@ let sessionCount = 0;
  * Seeds an editor once from a document read. The built-in workflow and a version route are
  * read-only. A published workflow without a draft is editable: its first save creates the draft.
  * The opening layout places boxes without a saved position as view state, so opening saves
- * nothing.
+ * nothing. Later host changes load into the same store.
  */
 export const createEditorSession = (
   seed: WorkflowDocumentView,
   routeVersion: number | null,
-  dependencies: {
-    saveDraft: (workflowId: string, document: WorkflowDocument) => Promise<{ workflowId: string }>;
-    onWorkflowIdChange: (workflowId: string) => void;
+  dependencies: Required<EditorStoreDependencies> & {
+    readDocument: (workflowId: string) => Promise<WorkflowDocumentView>;
+    reportError: (cause: unknown) => void;
   },
-): EditorSession => ({
-  id: (sessionCount += 1),
-  routeId: seed.workflowId,
-  routeVersion,
-  seed,
-  store: createEditorStore(
+): EditorSession => {
+  const { readDocument, reportError, ...storeDependencies } = dependencies;
+  const store = createEditorStore(
     {
       workflowId: seed.workflowId,
       document: seed.document,
       readOnly: seed.source === "builtin" || routeVersion !== null,
       hasDraft: seed.kind === "draft",
-      viewPositions: missingPositions(seed.document.definition, seed.document.layout),
+      draftUpdatedAtMs: seed.draftUpdatedAtMs ?? null,
+      latestVersion: seed.latestVersion,
+      // The editor opens on the auto layout, also over the box positions of an older document.
+      viewPositions: autoLayout(seed.document.definition),
     },
-    dependencies,
-  ),
-});
+    storeDependencies,
+  );
+  return {
+    id: (sessionCount += 1),
+    routeId: seed.workflowId,
+    routeVersion,
+    seed,
+    store,
+    sync: createEditorHostSync(store, { readDocument, reportError }),
+  };
+};

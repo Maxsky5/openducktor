@@ -26,6 +26,13 @@
   width: var(--session-panel-size);
 }
 
+/* A panel at the left keeps its content at its inner edge, which is its right edge. */
+[data-slot="session-panel-content"][data-moving][data-side="left"] {
+  inset-block: 0;
+  right: 0;
+  width: var(--session-panel-size);
+}
+
 [data-slot="session-panel-content"][data-moving][data-side="bottom"] {
   inset-inline: 0;
   top: 0;

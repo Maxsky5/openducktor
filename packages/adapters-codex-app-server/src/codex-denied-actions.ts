@@ -4,7 +4,7 @@ import type {
   AgentToolPart,
   CodexAppServerAutoApprovalReviewCompletedParams,
 } from "@openducktor/contracts";
-import type { AgentSessionSummary, PolicyBoundSessionRef } from "@openducktor/core";
+import type { AgentSessionSummary, RuntimePolicyBoundSessionRef } from "@openducktor/core";
 import { z } from "zod";
 import type { ActiveCodexTurn } from "./codex-app-server-shared";
 import {
@@ -32,7 +32,9 @@ export type CodexDeniedActionsAdapterDeps = {
   /** Reads whether Codex takes direct input on a loaded thread. `null`: Codex did not report it. */
   readonly readThreadDirectInput: (runtimeId: string, threadId: string) => Promise<boolean | null>;
   readonly clientForRuntime: (runtimeId: string) => CodexAppServerClient;
-  readonly ensureSessionState: (input: PolicyBoundSessionRef) => Promise<AgentSessionSummary>;
+  readonly ensureSessionState: (
+    input: RuntimePolicyBoundSessionRef,
+  ) => Promise<AgentSessionSummary>;
   /** Starts one turn without user input on a retained session. */
   readonly startContinuationTurn: (threadId: string) => Promise<void>;
 };

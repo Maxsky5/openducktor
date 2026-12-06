@@ -48,6 +48,8 @@ import type {
 import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
+import { DesignerToolOpenAction } from "./agent-chat-designer-tool-action";
+import { readOdtWorkflowsToolCallName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
 import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
 import { AssistantRoleIcon } from "./agent-role-icon";
 import { useChatWorkflowTask } from "./agent-chat-workflow-context";
@@ -519,6 +521,11 @@ const ToolMessageBody = ({
         timeLabel={timeLabel}
         displayName={toolCallPresentation.displayName}
         summary={buildToolSummary(meta, message.content)}
+        action={
+          readOdtWorkflowsToolCallName(meta.tool) === null ? null : (
+            <DesignerToolOpenAction meta={meta} />
+          )
+        }
       />
     );
   }

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   GOAL_SLASH_COMMAND,
   type StartupOperationSnapshot,
   type WorkspaceSessionLaunchRequest,
 } from "@openducktor/contracts";
 import { type AgentSessionGoalCommand, GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
 import { HostOperationError } from "../../effect/host-errors";
 import { AgentSessionMessageRejectedError } from "../../ports/agent-session-send-error";
 import {
@@ -120,6 +122,30 @@ test.each(["opencode", "codex", "claude"] as const)(
     });
   },
 );
+
+test("launches a Workflow designer session with the built-in role snapshot and scope", async () => {
+  const h = await createPersistenceHarness(database, "opencode", true);
+  h.ref.workingDirectory = database.repoPath;
+  const { result } = await runWithProgress(
+    h
+      .launchService()
+      .launch(launchRequest(h, { customAgentRoleId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID })),
+    database.repoPath,
+  );
+
+  expect(result.status).toBe("completed");
+  expect(result.record?.roleSnapshot).toEqual({
+    id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+    name: "Workflow designer",
+    systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+  });
+  const designer = {
+    sessionScope: expect.objectContaining({ builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }),
+    systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+  };
+  expect(h.starts).toEqual([expect.objectContaining(designer)]);
+  expect(h.inputs).toEqual([expect.objectContaining(designer)]);
+});
 
 const goalParts = (argument: string): WorkspaceSessionLaunchRequest["parts"] => [
   {

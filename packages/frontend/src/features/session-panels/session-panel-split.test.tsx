@@ -208,6 +208,34 @@ describe("SessionPanelSplit", () => {
     });
   });
 
+  test("puts a start panel before the main area, and keeps its moving content at its right edge", () => {
+    withLaidOutMove((move) => {
+      const startSplit = (presence: PanelPresence) => (
+        <SessionPanelSplit
+          ids={ids}
+          model={{ presence, onSettled: () => {}, onCollapsed: () => {} }}
+          direction="horizontal"
+          panelSide="start"
+          sizes={sizes}
+          separatorLabel="Resize panel"
+          className=""
+          mainClassName=""
+          main={<p>Chat</p>}
+          panel={<p>Panel content</p>}
+        />
+      );
+      const view = render(startSplit("closed"));
+
+      view.rerender(startSplit("opening"));
+
+      const group = panelElement().parentElement!;
+      expect(group.firstElementChild).toBe(panelElement());
+      expect(contentElement().dataset.side).toBe("left");
+      expect(getComputedStyle(contentElement()).right).toBe("0px");
+      move.end();
+    });
+  });
+
   test("moves the main area and the panel together while the panel closes", () => {
     withLaidOutMove((move) => {
       const onSettled = mock(() => {});

@@ -18,6 +18,7 @@ import {
   type TaskEventLease as TaskEventLeaseResult,
 } from "@openducktor/contracts";
 import {
+  hostErrorDetailsFromError,
   hostInvokeFailureFromError,
   backgroundOperationFailureProgress,
   type EffectNodeHostCommandRouter,
@@ -126,6 +127,8 @@ export const hostErrorResponse = (cause: unknown): HostErrorResponse => {
   const response: HostErrorResponse = { message: errorMessage(cause) };
   const failure = hostInvokeFailureFromError(cause);
   if (failure) response.failure = failure;
+  const details = hostErrorDetailsFromError(cause);
+  if (details) response.details = details;
   const progress = backgroundOperationFailureProgress(cause);
   if (progress) response.operationProgress = progress;
   return response;

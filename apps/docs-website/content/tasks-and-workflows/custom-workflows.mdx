@@ -52,6 +52,21 @@ The draft becomes the next version, and new tasks use it. The bar at the bottom 
 
 Under **Advanced**, a workflow also sets its Autopilot signals and automations. You turn on the rules in [Autopilot](/autopilot/#turn-on-rules).
 
+## Design a workflow with an agent [#workflow-designer]
+
+The built-in **Workflow designer** role creates, changes, tests, and publishes workflows for you.
+
+<Steps>
+<Step>Open a workflow in the editor, then select <Action>Show right panel</Action>, or press <kbd>Cmd</kbd>+<kbd>L</kbd> on macOS or <kbd>Ctrl</kbd>+<kbd>L</kbd> on Windows and Linux.</Step>
+<Step>Select the runtime and the model, then describe the change, for example "Add a QA state after Build".</Step>
+<Step>The canvas shows each change of the agent at once. Ask the agent to test the workflow before you publish it.</Step>
+</Steps>
+
+- The agent changes only the draft. Live tasks see no change until a publish.
+- The agent asks for your approval before it publishes, deletes a workflow, changes where a workflow applies, or changes a shared role.
+- To open a workflow that the agent changed, select <Action>Open</Action> on its change card.
+- To show or hide the element list, press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on macOS or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on Windows and Linux.
+
 ## Publish and versions [#versions]
 
 <Diagram name="workflowVersions" />

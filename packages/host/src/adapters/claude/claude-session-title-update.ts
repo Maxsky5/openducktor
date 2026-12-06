@@ -1,7 +1,7 @@
 import { renameSession } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentSessionControlUpdateTitleInput } from "@openducktor/contracts";
 import {
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AgentSessionSummary,
   type ResumeAgentSessionInput,
   agentSessionTitle,
@@ -57,7 +57,7 @@ export const reconcileClaudeSessionTitle = async (input: {
 export const resumeRetainedClaudeSession = async (input: {
   request: ResumeAgentSessionInput;
   runtimeId: string;
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   session: ClaudeSession;
 }): Promise<AgentSessionSummary> => {
   assertClaudeSessionRef(input.session, input.request, "resume");

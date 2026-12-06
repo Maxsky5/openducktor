@@ -48,6 +48,8 @@ type SessionPanelSplitProps = {
   fillsGroup?: boolean;
   /** Keeps the panel content mounted while the panel is hidden, so terminals keep their screens. */
   keepPanelMounted?: boolean;
+  /** The edge of the group that the panel sits at. A horizontal split can put it at the start. */
+  panelSide?: "start" | "end";
   separatorLabel?: string;
   className: string;
   mainClassName: string;
@@ -176,6 +178,7 @@ export function SessionPanelSplit({
   sizes,
   fillsGroup = false,
   keepPanelMounted = false,
+  panelSide = "end",
   separatorLabel,
   className,
   mainClassName,
@@ -228,6 +231,50 @@ export function SessionPanelSplit({
   const isPresent = presence !== "closed";
   // The user can resize only an open panel. During a move, the separator moves with the panel edge.
   const canResize = presence === "open" && !fillsGroup;
+  const mainPanel = (
+    <ResizablePanel
+      id={mainId}
+      elementRef={mainRef}
+      defaultSize={`${sizes.main}%`}
+      minSize={fillsGroup ? "0%" : sizes.mainMin}
+    >
+      <div className={mainClassName} hidden={fillsGroup && presence === "open"}>
+        {main}
+      </div>
+    </ResizablePanel>
+  );
+  // The separator stays mounted, so a close or an open does not register the group again. A group
+  // that registers in a hidden kept view ignores sizes until the view shows.
+  const separator = (
+    <ResizableHandle
+      aria-label={separatorLabel}
+      withHandle
+      disabled={!canResize}
+      style={separatorStyle(presence, direction, fillsGroup)}
+    />
+  );
+  const sidePanel = (
+    <ResizablePanel
+      id={panelId}
+      elementRef={panelRef}
+      collapsible
+      collapsedSize="0%"
+      defaultSize={`${sizes.panel}%`}
+      minSize={fillsGroup ? "0%" : sizes.panelMin}
+      maxSize={fillsGroup ? "100%" : sizes.panelMax}
+    >
+      {isPresent || keepPanelMounted ? (
+        <SessionPanelContent
+          presence={presence}
+          move={move}
+          side={contentSide(direction, panelSide)}
+          className={panelClassName}
+        >
+          {panel}
+        </SessionPanelContent>
+      ) : null}
+    </ResizablePanel>
+  );
   return (
     <ResizablePanelGroup
       id={groupId}
@@ -242,47 +289,30 @@ export function SessionPanelSplit({
       className={className}
       style={GROUP_STYLE}
     >
-      <ResizablePanel
-        id={mainId}
-        elementRef={mainRef}
-        defaultSize={`${sizes.main}%`}
-        minSize={fillsGroup ? "0%" : sizes.mainMin}
-      >
-        <div className={mainClassName} hidden={fillsGroup && presence === "open"}>
-          {main}
-        </div>
-      </ResizablePanel>
-      {/* The separator stays mounted, so a close or an open does not register the group again.
-          A group that registers in a hidden kept view ignores sizes until the view shows. */}
-      <ResizableHandle
-        aria-label={separatorLabel}
-        withHandle
-        disabled={!canResize}
-        style={separatorStyle(presence, direction, fillsGroup)}
-      />
-      <ResizablePanel
-        id={panelId}
-        elementRef={panelRef}
-        collapsible
-        collapsedSize="0%"
-        defaultSize={`${sizes.panel}%`}
-        minSize={fillsGroup ? "0%" : sizes.panelMin}
-        maxSize={fillsGroup ? "100%" : sizes.panelMax}
-      >
-        {isPresent || keepPanelMounted ? (
-          <SessionPanelContent
-            presence={presence}
-            move={move}
-            direction={direction}
-            className={panelClassName}
-          >
-            {panel}
-          </SessionPanelContent>
-        ) : null}
-      </ResizablePanel>
+      {panelSide === "start" ? (
+        <>
+          {sidePanel}
+          {separator}
+          {mainPanel}
+        </>
+      ) : (
+        <>
+          {mainPanel}
+          {separator}
+          {sidePanel}
+        </>
+      )}
     </ResizablePanelGroup>
   );
 }
+
+type ContentSide = "left" | "right" | "bottom";
+
+/** The side of the page that the panel sits at, which its moving content keeps its edge to. */
+const contentSide = (direction: SplitDirection, panelSide: "start" | "end"): ContentSide => {
+  if (direction === "vertical") return "bottom";
+  return panelSide === "start" ? "left" : "right";
+};
 
 /**
  * The grip of the separator sticks out of the group while the panel is almost closed. A hidden
@@ -297,13 +327,13 @@ const GROUP_STYLE: CSSProperties = { overflow: "clip" };
 function SessionPanelContent({
   presence,
   move,
-  direction,
+  side,
   className,
   children,
 }: {
   presence: PanelPresence;
   move: PanelMove;
-  direction: SplitDirection;
+  side: ContentSide;
   className: string | undefined;
   children: ReactNode;
 }): ReactElement {
@@ -316,7 +346,7 @@ function SessionPanelContent({
     >
       <div
         data-slot="session-panel-content"
-        data-side={direction === "horizontal" ? "right" : "bottom"}
+        data-side={side}
         data-moving={move}
         inert={presence !== "opening" && presence !== "open"}
         className={cn("h-full min-h-0", className)}

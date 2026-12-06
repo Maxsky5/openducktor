@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readOdtToolName } from "./odt-tool-call";
+import { readOdtToolName, readOdtWorkflowsToolCallName } from "./odt-tool-call";
 
 describe("readOdtToolName", () => {
   test.each([
@@ -15,5 +15,20 @@ describe("readOdtToolName", () => {
   test("reads no ODT tool for another tool", () => {
     expect(readOdtToolName("bash")).toBeNull();
     expect(readOdtToolName("other_server.odt_create_task")).toBeNull();
+  });
+});
+
+describe("readOdtWorkflowsToolCallName", () => {
+  test.each([
+    ["the canonical name", "odt_publish_workflow"],
+    ["Claude", "mcp__openducktor_workflows__odt_publish_workflow"],
+    ["spaced upper case", " MCP__OPENDUCKTOR_WORKFLOWS__ODT_PUBLISH_WORKFLOW "],
+  ])("reads the %s form", (_form, tool) => {
+    expect(readOdtWorkflowsToolCallName(tool)).toBe("odt_publish_workflow");
+  });
+
+  test("reads no workflows tool for an openducktor tool", () => {
+    expect(readOdtWorkflowsToolCallName("mcp__openducktor__odt_read_task")).toBeNull();
+    expect(readOdtWorkflowsToolCallName("openducktor_odt_read_task")).toBeNull();
   });
 });

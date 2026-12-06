@@ -1,7 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceTextFileWriteError } from "../../application/filesystem/workspace-text-file-service";
+import { WORKFLOW_DRAFT_STALE_REASON, WORKFLOW_NOT_FOUND_REASON } from "@openducktor/contracts";
 import { HostValidationError } from "../../effect/host-errors";
-import { hostInvokeFailureFromError } from "./host-invoke-failure";
+import { hostErrorDetailsFromError, hostInvokeFailureFromError } from "./host-invoke-failure";
+
+describe("hostErrorDetailsFromError", () => {
+  test("sends only the validation details that clients act on", () => {
+    const stale = { reason: WORKFLOW_DRAFT_STALE_REASON, currentDraftUpdatedAtMs: 3 };
+    const missing = { reason: WORKFLOW_NOT_FOUND_REASON };
+    expect(
+      hostErrorDetailsFromError(new HostValidationError({ message: "Stale.", details: stale })),
+    ).toEqual(stale);
+    expect(
+      hostErrorDetailsFromError(new HostValidationError({ message: "Gone.", details: missing })),
+    ).toEqual(missing);
+    expect(
+      hostErrorDetailsFromError(
+        new HostValidationError({ message: "Bad.", details: { command: "workflow_draft_save" } }),
+      ),
+    ).toBeUndefined();
+    expect(hostErrorDetailsFromError(new Error("Other."))).toBeUndefined();
+  });
+});
 
 describe("hostInvokeFailureFromError", () => {
   test("preserves stop confirmation but does not classify other validation failures as confirmations", () => {

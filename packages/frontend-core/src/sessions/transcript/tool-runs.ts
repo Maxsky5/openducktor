@@ -76,7 +76,8 @@ const readCallKind = (meta: ToolMeta, presentToolCall: PresentToolCall): ToolRun
   const odtTool = readOdtToolName(meta.tool);
   if (odtTool !== null) return ODT_RUN_TOOLS.has(odtTool) ? "tool" : null;
   if (ALONE_TOOL_TYPES.has(toolType)) return null;
-  // Workflow tools of a runtime have their own cards.
+  // Workflow tools of a runtime, and Workflow designer tools that change a workflow or a role,
+  // have their own cards.
   return presentToolCall(meta.tool, meta.displayLabel).kind === "regular" ? "tool" : null;
 };
 
@@ -89,8 +90,8 @@ const classifiers = new WeakMap<PresentToolCall, ToolRunClassifier>();
 
 /**
  * The classifier of the tool runs of a runtime. A run holds the shell commands of an agent, its
- * file reads, lists, searches, and edits, its web searches, the ODT tools that read tasks, and the
- * calls of other tools that show one line, such as MCP tools. Codex runs its file lookups as shell commands,
+ * file reads, lists, searches, and edits, its web searches, the ODT tools that read tasks, the
+ * Workflow designer tools that read workflows, and the calls of other tools that show one line, such as MCP tools. Codex runs its file lookups as shell commands,
  * and the other runtimes call a tool for each.
  */
 export const readToolRunClassifier = (presentToolCall: PresentToolCall): ToolRunClassifier => {

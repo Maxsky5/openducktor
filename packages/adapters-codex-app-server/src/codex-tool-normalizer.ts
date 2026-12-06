@@ -1,4 +1,4 @@
-import type { FileDiff } from "@openducktor/contracts";
+import { type FileDiff, ODT_MCP_SERVER_NAME, parseOdtRuntimeToolId } from "@openducktor/contracts";
 import type {
   AgentPendingQuestionRequest,
   AgentStreamPart,
@@ -175,30 +175,8 @@ const canonicalOdtToolName = (rawToolName: string): string | null => {
   if (rawToolName.startsWith("odt_")) {
     return rawToolName;
   }
-
-  const encodedDotPrefix = "mcp__openducktor__.";
-  const encodedPrefix = "mcp__openducktor__";
-  if (rawToolName.startsWith(encodedDotPrefix)) {
-    const stripped = rawToolName.slice(encodedDotPrefix.length);
-    return stripped.startsWith("odt_") ? stripped : null;
-  }
-  if (rawToolName.startsWith(encodedPrefix)) {
-    const stripped = rawToolName.slice(encodedPrefix.length).replace(/^\./, "");
-    return stripped.startsWith("odt_") ? stripped : null;
-  }
-
-  const openducktorDotPrefix = "openducktor.";
-  const openducktorSlashPrefix = "mcp/openducktor/";
-  if (rawToolName.startsWith(openducktorDotPrefix)) {
-    const stripped = rawToolName.slice(openducktorDotPrefix.length);
-    return stripped.startsWith("odt_") ? stripped : null;
-  }
-  if (rawToolName.startsWith(openducktorSlashPrefix)) {
-    const stripped = rawToolName.slice(openducktorSlashPrefix.length);
-    return stripped.startsWith("odt_") ? stripped : null;
-  }
-
-  return null;
+  const toolName = parseOdtRuntimeToolId(ODT_MCP_SERVER_NAME, rawToolName);
+  return toolName?.startsWith("odt_") ? toolName : null;
 };
 const codexToolType = (
   rawToolName: string,

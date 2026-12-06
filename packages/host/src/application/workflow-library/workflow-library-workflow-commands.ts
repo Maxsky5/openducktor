@@ -1,4 +1,8 @@
-import { TASK_CLOSED_STATE, type WorkflowPublishResult } from "@openducktor/contracts";
+import {
+  TASK_CLOSED_STATE,
+  type WorkflowAvailability,
+  type WorkflowProblem,
+} from "@openducktor/contracts";
 import {
   BUILTIN_WORKFLOW_ID,
   checkWorkflowDocument,
@@ -8,6 +12,11 @@ import {
   workflowIdFromName,
 } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
+import type {
+  StoredWorkflowRow,
+  WorkflowLibraryReads,
+  WorkflowLibraryTransaction,
+} from "../../ports/workflow-library-store-port";
 import { planWorkflowImport } from "./workflow-import-plan";
 import {
   copyOf,
@@ -16,6 +25,7 @@ import {
   type Inputs,
   invalid,
   joinNames,
+  nextDraftTime,
   parseFile,
   readCheckContext,
   readMoveTarget,
@@ -28,11 +38,27 @@ import {
   type WorkflowLibraryServiceDeps,
 } from "./workflow-library-support";
 import { selectedTaskMoveFailure } from "./workflow-task-moves";
-import type { WorkflowLibraryReads } from "../../ports/workflow-library-store-port";
+
+/** A change of availability, of the default, or of both. A call that changes neither cannot compile. */
+type WorkflowAvailabilityAndDefaultInput =
+  | {
+      readonly workflowId: string;
+      readonly availability: WorkflowAvailability;
+      readonly makeDefault?: boolean | undefined;
+    }
+  | {
+      readonly workflowId: string;
+      readonly availability?: WorkflowAvailability | undefined;
+      readonly makeDefault: true;
+    };
+
+type WorkflowPublishOutcome =
+  | { readonly outcome: "problems"; readonly problems: WorkflowProblem[] }
+  | { readonly outcome: "published"; readonly version: number; readonly movedCount: number };
 
 /**
- * The workflow mutations. Each runs in one store write transaction and reads its values after the
- * write lock. Each commit other than a draft save sends the library event.
+ * The workflow mutations other than draft writes. Each runs in one store write transaction and
+ * reads its values after the write lock. Each commit sends the `commit` library event.
  */
 export const createWorkflowCommands = ({
   store,
@@ -41,9 +67,15 @@ export const createWorkflowCommands = ({
   publishLibraryChanged,
 }: WorkflowLibraryServiceDeps) => {
   const committed = <A>(work: Result<A>): Result<A> =>
-    work.pipe(Effect.tap(() => Effect.sync(publishLibraryChanged)));
+    work.pipe(Effect.tap(() => Effect.sync(() => publishLibraryChanged({ scope: "commit" }))));
 
-  const create = (input: Inputs["workflow_create"]): Result<{ workflowId: string }> =>
+  /**
+   * Creates a workflow with a draft in one transaction, and checks the new draft against the host
+   * state in the same transaction.
+   */
+  const create = (
+    input: Inputs["workflow_create"],
+  ): Result<{ workflowId: string; name: string; problems: WorkflowProblem[] }> =>
     committed(
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
@@ -66,41 +98,19 @@ export const createWorkflowCommands = ({
                   );
             const workflowId = document.definition.id;
             yield* transaction.createWorkflow({ workflowId, nowMs, document });
-            return { workflowId };
+            const context = yield* readCheckContext(transaction, {
+              workflowId,
+              latestVersion: null,
+            });
+            return {
+              workflowId,
+              name: document.definition.label,
+              problems: checkWorkflowDocument(document, context),
+            };
           }),
         );
       }),
     );
-
-  /**
-   * Saves a draft. Problems never block a save, and the last save wins. A changed workflow ID
-   * renames a workflow without a version to a free ID.
-   */
-  const saveDraft = (input: Inputs["workflow_draft_save"]): Result<{ workflowId: string }> =>
-    Effect.gen(function* () {
-      const nowMs = yield* Clock.currentTimeMillis;
-      return yield* store.transact("workflow-library.draft-save", (transaction) =>
-        Effect.gen(function* () {
-          const row = yield* requireCustomWorkflow(transaction, input.workflowId);
-          const workflowId = input.document.definition.id;
-          if (workflowId !== row.workflowId) {
-            if (row.latestVersion !== null)
-              return yield* invalid(
-                `The ID of workflow "${row.workflowId}" is fixed after its first publication. Set the workflow ID back to "${row.workflowId}".`,
-                "definition.id",
-              );
-            if (workflowId === BUILTIN_WORKFLOW_ID || (yield* transaction.workflow(workflowId)))
-              return yield* invalid(
-                `Workflow ID "${workflowId}" is already used on this host. Pick another ID.`,
-                "definition.id",
-              );
-            yield* transaction.renameWorkflow({ from: row.workflowId, to: workflowId });
-          }
-          yield* transaction.saveDraft({ workflowId, nowMs, document: input.document });
-          return { workflowId };
-        }),
-      );
-    });
 
   /** Deletes the draft. A workflow without a version goes with its draft. */
   const discardDraft = (
@@ -110,6 +120,7 @@ export const createWorkflowCommands = ({
       store.transact("workflow-library.draft-discard", (transaction) =>
         Effect.gen(function* () {
           const row = yield* requireCustomWorkflow(transaction, input.workflowId);
+          yield* requireDraft(transaction, row);
           if (row.latestVersion === null) {
             yield* transaction.deleteWorkflow(row.workflowId);
             return { workflowDeleted: true };
@@ -123,9 +134,9 @@ export const createWorkflowCommands = ({
   /**
    * Publishes the draft as the next version. A problem against the current database state returns
    * the problems and changes nothing. A selected task that can no longer move fails the whole
-   * publication.
+   * publication. The result counts the moved tasks.
    */
-  const publish = (input: Inputs["workflow_publish"]): Result<WorkflowPublishResult> =>
+  const publish = (input: Inputs["workflow_publish"]): Result<WorkflowPublishOutcome> =>
     Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
       const running = yield* runningTaskSessions();
@@ -173,9 +184,13 @@ export const createWorkflowCommands = ({
         }),
       );
       if (result.outcome === "problems") return result;
-      publishLibraryChanged();
+      publishLibraryChanged({ scope: "commit" });
       if (result.moved.length > 0) yield* publishMovedTasks(result.moved);
-      return { outcome: "published" as const, version: result.version };
+      return {
+        outcome: "published" as const,
+        version: result.version,
+        movedCount: result.moved.length,
+      };
     });
 
   /** Moves tasks of older versions to the latest version, with the move rule of publication. */
@@ -200,7 +215,7 @@ export const createWorkflowCommands = ({
           });
         }),
       );
-      publishLibraryChanged();
+      publishLibraryChanged({ scope: "commit" });
       if (moved.length > 0) yield* publishMovedTasks(moved);
       return { moved: moved.length };
     });
@@ -266,10 +281,13 @@ export const createWorkflowCommands = ({
             if (planned.outcome === "rejected") return yield* invalid(planned.message, "text");
             const { plan } = planned;
             for (const role of plan.newRoles) yield* transaction.saveRole({ role, nowMs });
-            if (plan.updatesExisting)
+            const existing = plan.updatesExisting
+              ? yield* requireCustomWorkflow(transaction, plan.workflowId)
+              : null;
+            if (existing)
               yield* transaction.saveDraft({
                 workflowId: plan.workflowId,
-                nowMs,
+                nowMs: nextDraftTime(nowMs, existing),
                 document: plan.document,
               });
             else
@@ -294,69 +312,93 @@ export const createWorkflowCommands = ({
    * Sets which workspaces can use a workflow. The default workflow stays available to every
    * workspace, and a rule lists only workspaces of this host.
    */
-  const setAvailability = (input: Inputs["workflow_availability_set"]): Result<void> =>
-    committed(
-      store.transact("workflow-library.availability", (transaction) =>
-        Effect.gen(function* () {
-          yield* requireWorkflow(transaction, input.workflowId);
-          const { availability } = input;
-          if (availability.mode === "all")
-            return yield* transaction.setAvailability({ workflowId: input.workflowId, rule: null });
-          if ((yield* transaction.defaultWorkflowId()) === input.workflowId)
-            return yield* invalid(
-              `Workflow "${input.workflowId}" is the default workflow, so every repository must be able to use it. Make another workflow the default first.`,
-              "availability",
-            );
-          const known = new Set(yield* transaction.workspaceIds());
-          const workspaceIds = [...new Set(availability.workspaceIds)];
-          const unknown = workspaceIds.find((workspaceId) => !known.has(workspaceId));
-          if (unknown !== undefined)
-            return yield* invalid(
-              `Repository "${unknown}" does not exist on this host. Reload the repository list.`,
-              "availability",
-            );
-          yield* transaction.setAvailability({
-            workflowId: input.workflowId,
-            rule: { mode: availability.mode, workspaceIds },
-          });
-        }),
-      ),
-    );
+  const applyAvailability = (
+    transaction: WorkflowLibraryTransaction,
+    workflowId: string,
+    availability: WorkflowAvailability,
+  ) =>
+    Effect.gen(function* () {
+      if (availability.mode === "all")
+        return yield* transaction.setAvailability({ workflowId, rule: null });
+      if ((yield* transaction.defaultWorkflowId()) === workflowId)
+        return yield* invalid(
+          `Workflow "${workflowId}" is the default workflow, so every repository must be able to use it. Make another workflow the default first.`,
+          "availability",
+        );
+      const known = new Set(yield* transaction.workspaceIds());
+      const workspaceIds = [...new Set(availability.workspaceIds)];
+      const unknown = workspaceIds.find((workspaceId) => !known.has(workspaceId));
+      if (unknown !== undefined)
+        return yield* invalid(
+          `Repository "${unknown}" does not exist on this host. Reload the repository list.`,
+          "availability",
+        );
+      yield* transaction.setAvailability({
+        workflowId,
+        rule: { mode: availability.mode, workspaceIds },
+      });
+    });
 
   /**
    * Makes a workflow the workflow of new tasks. It needs a published version and the availability
    * of every workspace.
    */
-  const setDefault = (input: Inputs["workflow_default_set"]): Result<void> =>
+  const applyDefault = (
+    transaction: WorkflowLibraryTransaction,
+    row: StoredWorkflowRow | null,
+    workflowId: string,
+  ) =>
+    Effect.gen(function* () {
+      if (row && row.latestVersion === null)
+        return yield* invalid(
+          `Workflow "${row.workflowId}" has no published version. Publish a version before you make it the default.`,
+          "workflowId",
+        );
+      const rules = yield* transaction.availability();
+      if (rules.some((rule) => rule.workflowId === workflowId))
+        return yield* invalid(
+          `Workflow "${workflowId}" is not available to every repository. Make it available to all repositories before you make it the default.`,
+          "workflowId",
+        );
+      yield* transaction.setDefaultWorkflow(workflowId);
+    });
+
+  /**
+   * Sets the availability, makes the workflow the default, or both, in one transaction. The rules
+   * of `applyAvailability` and `applyDefault` apply, in this order.
+   */
+  const setAvailabilityAndDefault = (
+    input: WorkflowAvailabilityAndDefaultInput,
+  ): Result<{ availability: WorkflowAvailability; isDefault: boolean }> =>
     committed(
-      store.transact("workflow-library.default", (transaction) =>
+      store.transact("workflow-library.availability-default", (transaction) =>
         Effect.gen(function* () {
           const row = yield* requireWorkflow(transaction, input.workflowId);
-          if (row && row.latestVersion === null)
-            return yield* invalid(
-              `Workflow "${row.workflowId}" has no published version. Publish a version before you make it the default.`,
-              "workflowId",
-            );
-          const rules = yield* transaction.availability();
-          if (rules.some(({ workflowId }) => workflowId === input.workflowId))
-            return yield* invalid(
-              `Workflow "${input.workflowId}" is not available to every repository. Make it available to all repositories before you make it the default.`,
-              "workflowId",
-            );
-          yield* transaction.setDefaultWorkflow(input.workflowId);
+          if (input.availability)
+            yield* applyAvailability(transaction, input.workflowId, input.availability);
+          if (input.makeDefault) yield* applyDefault(transaction, row, input.workflowId);
+          const [rules, defaultWorkflowId] = yield* Effect.all([
+            transaction.availability(),
+            transaction.defaultWorkflowId(),
+          ]);
+          const rule = rules.find(({ workflowId }) => workflowId === input.workflowId);
+          return {
+            availability: rule
+              ? { mode: rule.mode, workspaceIds: [...rule.workspaceIds] }
+              : { mode: "all" as const },
+            isDefault: defaultWorkflowId === input.workflowId,
+          };
         }),
       ),
     );
 
   return {
     create,
-    saveDraft,
     discardDraft,
     publish,
     moveTasks,
     deleteWorkflow,
     importCommit,
-    setAvailability,
-    setDefault,
+    setAvailabilityAndDefault,
   };
 };

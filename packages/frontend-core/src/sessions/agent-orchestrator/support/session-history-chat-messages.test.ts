@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { appendWorkflowEditorContext } from "@openducktor/contracts";
 import { historyToChatMessages } from "./session-history-chat-messages";
+
+const WORKFLOW_CONTEXT = {
+  workflowId: "bug-fix",
+  name: "Bug fix",
+  source: "custom" as const,
+  hasDraft: true,
+  version: null,
+};
 
 describe("session history chat messages", () => {
   test("keeps the automation that sent a prompt", () => {
@@ -21,6 +30,28 @@ describe("session history chat messages", () => {
     expect(message).toMatchObject({
       role: "user",
       meta: { kind: "user", origin: { kind: "automation", name: "Nightly check" } },
+    });
+  });
+
+  test("leaves out the open workflow of a workflow editor chat message", () => {
+    const text = appendWorkflowEditorContext("Add a QA state", WORKFLOW_CONTEXT);
+    const [message] = historyToChatMessages(
+      [
+        {
+          messageId: "user-1",
+          role: "user",
+          timestamp: "2026-10-08T10:00:00.000Z",
+          text,
+          displayParts: [{ kind: "text", text }],
+          state: "read",
+          parts: [],
+        },
+      ],
+      { role: null },
+    );
+    expect(message).toMatchObject({
+      content: "Add a QA state",
+      meta: { kind: "user", parts: [{ kind: "text", text: "Add a QA state" }] },
     });
   });
 

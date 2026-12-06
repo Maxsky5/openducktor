@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
-import {
-  BUILTIN_ROLES,
-  builtinWorkflowDocument,
-  checkWorkflowDocument,
-  elementKey,
-  newWorkflowDocument,
-} from "@openducktor/workflows";
+import { BUILTIN_ROLES } from "../builtin";
+import { checkWorkflowDocument } from "../library/checks";
+import { builtinWorkflowDocument, newWorkflowDocument } from "../library/documents";
+import { elementKey } from "../library/references";
 import {
   addAction,
   addBoardButton,
@@ -26,6 +23,7 @@ import {
   deleteElement,
   newStepRole,
   renameLaunchAction,
+  setDefaultIssueType,
   setIssueTypeSupported,
   updateDefinition,
   updateElement,
@@ -377,6 +375,17 @@ describe("setIssueTypeSupported", () => {
     const created = addIssueType(setIssueTypeSupported(start, "bug", false), "bug");
     expect(created.key).toBe(elementKey("issueType", "bug"));
     expect(created.document.definition.issueTypes.find(({ id }) => id === "bug")).toEqual(bug);
+  });
+});
+
+describe("setDefaultIssueType", () => {
+  test("stores another type, and stores nothing for the first type or null", () => {
+    const document = newWorkflowDocument("flow", "Flow");
+    const [first, other] = document.definition.issueTypes.map(({ id }) => id);
+    const chosen = setDefaultIssueType(document, other!);
+    expect(chosen.definition.defaultIssueType).toBe(other);
+    expect(setDefaultIssueType(chosen, first!).definition).not.toHaveProperty("defaultIssueType");
+    expect(setDefaultIssueType(chosen, null).definition).not.toHaveProperty("defaultIssueType");
   });
 });
 

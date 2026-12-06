@@ -83,6 +83,11 @@ export const createPersistenceHarness = async (
       "sendUserMessage" | "updateSessionTitle" | "resumeSession" | "controlGoal"
     >
   >,
+  roleSnapshot: WorkspaceSession["roleSnapshot"] = {
+    id: "deleted-role",
+    name: "Original role",
+    systemPrompt: "Original instructions.",
+  },
 ) => {
   const ref: AgentSessionLiveRef = {
     repoPath: database.repoPath,
@@ -109,11 +114,7 @@ export const createPersistenceHarness = async (
       branchName: "feature/session",
       worktreeState: "present",
     },
-    roleSnapshot: {
-      id: "deleted-role",
-      name: "Original role",
-      systemPrompt: "Original instructions.",
-    },
+    roleSnapshot,
     selectedModel: {
       runtimeKind,
       providerId: "provider",

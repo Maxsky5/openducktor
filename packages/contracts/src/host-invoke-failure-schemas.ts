@@ -122,10 +122,19 @@ export const hostInvokeFailureSchema = z.discriminatedUnion("kind", [
 ]);
 export type HostInvokeFailure = z.infer<typeof hostInvokeFailureSchema>;
 
+/**
+ * The structured details of an expected host error that a client acts on, such as
+ * `WORKFLOW_DRAFT_STALE_REASON`. A client reads the fields of each `reason` with the schema of that
+ * reason, so a newer host can add a reason in the same protocol version.
+ */
+export const hostErrorDetailsSchema = z.looseObject({ reason: z.string().trim().min(1) });
+export type HostErrorDetails = z.infer<typeof hostErrorDetailsSchema>;
+
 export const hostErrorResponseSchema = z
   .object({
     error: z.string().trim().min(1).optional(),
     failure: hostInvokeFailureSchema.optional(),
+    details: hostErrorDetailsSchema.optional(),
     operationProgress: failedBackgroundOperationSchema.optional(),
     failureKind: z.string().trim().min(1).optional(),
     message: z.string().trim().min(1).optional(),

@@ -7,7 +7,11 @@ import { resolvePageCommand } from "@/features/shortcuts/command-resolution";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { ReactNode } from "react";
 import { describe, expect, jest, mock, spyOn, test } from "bun:test";
-import type { AgentMessageQueueSnapshot, AgentQueuedMessage } from "@openducktor/contracts";
+import {
+  type AgentMessageQueueSnapshot,
+  type AgentQueuedMessage,
+  appendWorkflowEditorContext,
+} from "@openducktor/contracts";
 import {
   act,
   fireEvent,
@@ -229,6 +233,19 @@ describe("AgentChatMessageQueue", () => {
     expect(within(card).getByText("app.ts").closest("[title]")?.getAttribute("title")).toBe(
       "src/app.ts",
     );
+  });
+
+  test("shows a workflow editor chat message without its open workflow", () => {
+    const text = appendWorkflowEditorContext("Add a QA state", {
+      workflowId: "bug-fix",
+      name: "Bug fix",
+      source: "custom",
+      hasDraft: true,
+      version: null,
+    });
+    renderQueue(queueOf([entry("s-1", text)]));
+
+    expect(screen.getByRole("listitem").querySelector("p")?.textContent).toBe("Add a QA state");
   });
 
   test("hides cards behind the third one until the stack fans out", () => {

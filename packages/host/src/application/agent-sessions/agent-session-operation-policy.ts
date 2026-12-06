@@ -26,7 +26,8 @@ type PreparedSessionResume = {
 };
 
 export type PreparedSessionModelUpdate = {
-  input: AgentSessionControlUpdateModelInput;
+  /** A Workspace Session adds its saved scope and current role prompt to the client input. */
+  input: AgentSessionControlUpdateModelInput & { systemPrompt?: string | undefined };
   previousModel: AgentSessionModelSettings | null;
   /** A successful save returns publication work. Publication cannot undo the save. */
   save: Effect.Effect<Effect.Effect<void, HostError>, HostError>;

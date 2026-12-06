@@ -27,6 +27,7 @@ describe("createBrowserCallerResolver", () => {
         kind: "workspace",
         sessionId: "chat-1",
         archived: false,
+        roleSnapshotId: null,
         runtimeKind: "opencode",
         externalSessionId: "ses_root",
       },

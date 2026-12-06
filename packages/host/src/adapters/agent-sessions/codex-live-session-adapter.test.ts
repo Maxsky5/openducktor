@@ -747,13 +747,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("binds the native controller to the workspace MCP server of each session repository", async () => {
     const harness = createControllerHarness();
     const resolvedRepos: string[] = [];
+    const resolvedWorkspaces: Array<string | undefined> = [];
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
         readEnv: () => ({}),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
-        resolveMcpServerConfig: (repoPath) =>
+        resolveMcpServerConfig: (repoPath, workspaceId) =>
           repoPath === "/repo-missing"
             ? Effect.fail(
                 new HostOperationError({
@@ -763,6 +764,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
               )
             : Effect.sync(() => {
                 resolvedRepos.push(repoPath);
+                resolvedWorkspaces.push(workspaceId);
                 return mcpServerConfigFor(repoPath);
               }),
         prepareImageGenerations: async () => {
@@ -777,12 +779,13 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     );
     const resolve = harness.getOptions().resolveManagedMcpServer;
 
-    await expect(resolve("/repo-a")).resolves.toEqual(mcpServerConfigFor("/repo-a"));
+    await expect(resolve("/repo-a", "workspace-a")).resolves.toEqual(mcpServerConfigFor("/repo-a"));
     await expect(resolve("/repo-b")).resolves.toEqual(mcpServerConfigFor("/repo-b"));
     await expect(resolve("/repo-missing")).rejects.toThrow(
       "Workspace is not registered. Add the repository in OpenDucktor.",
     );
     expect(resolvedRepos).toEqual(["/repo-a", "/repo-b"]);
+    expect(resolvedWorkspaces).toEqual(["workspace-a", undefined]);
     await Effect.runPromise(prepared.discard());
   });
 

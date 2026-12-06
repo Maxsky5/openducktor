@@ -451,6 +451,10 @@ export class RecordingTransport implements CodexJsonRpcTransport {
   configLayers: NonNullable<CodexAppServerConfigReadResponse["layers"]> = [];
   featureRequirements: Record<string, boolean> | null = null;
   allowManagedHooksOnly: boolean | null = null;
+  /** The models that managed requirements send to automatic review. An older Codex sends none. */
+  autoReview: { requiredOnModels: string[] } | undefined = undefined;
+  /** The failure of `configRequirements/read`, like a JSON-RPC error answer of Codex. */
+  configRequirementsError: Error | null = null;
   beforeConfigReadAnswer: (() => Promise<void>) | null = null;
   /** The failure of the next `thread/approveGuardianDeniedAction` requests. */
   approveGuardianError: Error | null = null;
@@ -479,13 +483,17 @@ export class RecordingTransport implements CodexJsonRpcTransport {
         await this.beforeConfigReadAnswer?.();
         return { config: { mcp_servers: this.configuredMcpServers }, layers: this.configLayers };
       case "configRequirements/read":
+        if (this.configRequirementsError) throw this.configRequirementsError;
         return {
           requirements:
-            this.featureRequirements === null && this.allowManagedHooksOnly === null
+            this.featureRequirements === null &&
+            this.allowManagedHooksOnly === null &&
+            this.autoReview === undefined
               ? null
               : {
                   featureRequirements: this.featureRequirements,
                   allowManagedHooksOnly: this.allowManagedHooksOnly,
+                  autoReview: this.autoReview,
                 },
         };
       case "model/list":

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, InterruptedTurnResumeError } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -1195,18 +1196,25 @@ describe("createClaudeAgentSdkService", () => {
     ["repository", false],
     ["workflow", false],
     ["repository", true],
+    ["designer", false],
   ] as const)(
     "attaches a cold %s conversation before applying its model (default=%s)",
     async (kind, reset) => {
       const sessionScope =
         kind === "repository"
           ? { kind: "repository" as const, workspaceId: "repo" }
-          : {
-              kind: "workflow" as const,
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build" as const,
-            };
+          : kind === "designer"
+            ? {
+                kind: "repository" as const,
+                workspaceId: "repo",
+                builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+              }
+            : {
+                kind: "workflow" as const,
+                workspaceId: "repo",
+                taskId: "task-1",
+                role: "build" as const,
+              };
       const ref = {
         repoPath: "/repo/",
         workingDirectory: "/repo/worktree/",
@@ -1214,6 +1222,7 @@ describe("createClaudeAgentSdkService", () => {
         externalSessionId: "session-1",
         sessionScope,
       };
+      const systemPrompt = kind === "designer" ? "Current Workflow designer prompt." : undefined;
       const store = createClaudeAgentSdkSessionStore();
       const operations: string[] = [];
       const setModel = mock(async (_model?: string) => {
@@ -1230,7 +1239,8 @@ describe("createClaudeAgentSdkService", () => {
         async (request) => {
           operations.push("attach");
           expect(request.runtimeId).toBe("runtime-claude");
-          expect(request.input).toMatchObject({ ...ref, systemPrompt: "" });
+          // The host fills the current role prompt, and a cold attach sends it.
+          expect(request.input).toMatchObject({ ...ref, systemPrompt: systemPrompt ?? "" });
           expect(request.input.model).toBeUndefined();
           expect(request.sessionInput).toEqual({
             claudePolicy: null,
@@ -1266,7 +1276,9 @@ describe("createClaudeAgentSdkService", () => {
         const model = reset
           ? null
           : { providerId: "claude", modelId: "claude-opus-4-6", variant: "xhigh" };
-        await Effect.runPromise(service.updateSessionModel({ ...ref, model }, "runtime-claude"));
+        await Effect.runPromise(
+          service.updateSessionModel({ ...ref, model, systemPrompt }, "runtime-claude"),
+        );
         expect(operations).toEqual(["attach", "setModel"]);
         expect(inspect).toHaveBeenCalledWith(expect.objectContaining(ref));
         expect(setModel).toHaveBeenCalledWith(model?.modelId);

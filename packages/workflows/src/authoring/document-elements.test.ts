@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { newWorkflowDocument } from "@openducktor/workflows";
+import { newWorkflowDocument } from "../library/documents";
 import { addAction, addEvent, addState } from "./create-elements";
 import { eventNames, eventRouteLabel, eventSourcesTitle } from "./document-elements";
 import { updateElement } from "./document-edits";

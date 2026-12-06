@@ -162,6 +162,7 @@ const createHarness = async (loseModelResponse = false) => {
       nextOccurrenceId: () => crypto.randomUUID(),
     }),
     serializeRuntime: (work) => work,
+    endDesignerApprovals: () => {},
     commit: (_operation, mutation) =>
       Effect.sync(() => {
         const result = mutation();

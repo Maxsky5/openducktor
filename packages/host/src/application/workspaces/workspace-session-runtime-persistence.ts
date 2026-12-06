@@ -4,6 +4,7 @@ import {
   type AgentSessionControlSummary,
   type AgentSessionControlUpdateTitleInput,
   type AgentSessionLiveRef,
+  type AgentSessionScope,
   isAcceptedUserMessage,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -16,18 +17,17 @@ import {
   runtimeTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import {
+  repositoryScopeForSession,
+  resolveWorkspaceSessionSystemPrompt,
+} from "../../domain/workspace-sessions/workspace-session-role";
+import {
   createWorkspaceSessionNaming,
   type WorkspaceSessionNaming,
   type WorkspaceSessionNamingDependencies,
 } from "./workspace-session-naming";
-import {
-  type HostError,
-  HostOperationError,
-  HostValidationError,
-  isHostError,
-} from "../../effect/host-errors";
+import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionPersistencePort } from "../../ports/agent-session-persistence-port";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
+import { storeEffect } from "./workspace-session-store-effect";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
@@ -138,19 +138,28 @@ export const createWorkspaceSessionRuntimePersistence = ({
       );
       return known;
     });
+  /** Only a saved role grants a built-in role scope. A client value never does. */
+  const savedScope = (scope: AgentSessionScope, known: { session: WorkspaceSession } | null) =>
+    scope.kind !== "repository"
+      ? scope
+      : repositoryScopeForSession(
+          scope.workspaceId,
+          known?.session.roleSnapshot?.id,
+          (known && runtimeTitle(known.session)) ?? scope.title,
+        );
   const prepare = <Input extends AgentSessionControlResumeInput | AgentSessionSendContent>(
     input: Input,
   ) =>
     Effect.gen(function* () {
-      if (input.sessionScope.kind !== "repository") return { input, known: null };
+      const { sessionScope } = input;
+      if (sessionScope.kind !== "repository") return { input, known: null };
       const known = yield* findActive(input);
-      if (!known) return { input, known };
-      const storedTitle = runtimeTitle(known.session);
+      const scope = savedScope(sessionScope, known);
+      if (!known) return { input: { ...input, sessionScope: scope }, known };
       const prepared = {
         ...input,
-        sessionScope:
-          storedTitle === null ? input.sessionScope : { ...input.sessionScope, title: storedTitle },
-        systemPrompt: known.session.roleSnapshot?.systemPrompt ?? "",
+        sessionScope: scope,
+        systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
       };
       return {
         input:
@@ -415,16 +424,17 @@ export const createWorkspaceSessionRuntimePersistence = ({
           });
         return {
           model: known.session.selectedModel,
-          systemPrompt: known.session.roleSnapshot?.systemPrompt ?? "",
+          systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
         };
       }),
     prepareSend: (input) => prepare(input).pipe(Effect.map((prepared) => prepared.input)),
     prepareDelivery: chatNaming.prepareDelivery,
     registerCreated: chatNaming.registerCreated,
     validateRef,
-    prepareModelUpdate: (input) =>
+    prepareModelUpdate: (request) =>
       Effect.gen(function* () {
-        const known = yield* findActive(input);
+        const known = yield* findActive(request);
+        const input = { ...request, sessionScope: savedScope(request.sessionScope, known) };
         if (!known) return { input, previousModel: null, save: Effect.succeed(Effect.void) };
         if (input.model === null)
           return yield* Effect.fail(
@@ -435,7 +445,11 @@ export const createWorkspaceSessionRuntimePersistence = ({
           );
         const model = input.model;
         return {
-          input,
+          // A runtime that attaches a cold session needs the current role prompt.
+          input: {
+            ...input,
+            systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
+          },
           previousModel: known.session.selectedModel,
           save: Effect.suspend(() =>
             storeEffect(
@@ -483,16 +497,3 @@ export const createWorkspaceSessionRuntimePersistence = ({
       }),
   };
 };
-
-const storeEffect = <A>(effect: Effect.Effect<A, TaskStoreError>): Effect.Effect<A, HostError> =>
-  effect.pipe(
-    Effect.mapError((cause) =>
-      isHostError(cause)
-        ? cause
-        : new HostOperationError({
-            operation: "workspaceSession.persist",
-            message: cause.message,
-            cause,
-          }),
-    ),
-  );

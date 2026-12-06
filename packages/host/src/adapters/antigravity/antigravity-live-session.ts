@@ -14,7 +14,7 @@ import {
   type AgentSessionLivePendingApprovalRequest,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AgentSessionTranscriptEvent,
   GOAL_SLASH_COMMAND,
   type RuntimeApprovalReplyOutcome,
@@ -29,6 +29,7 @@ import {
   type AgentSessionSummary,
   classifyAgentSessionActivity,
   setSnapshotBackgroundWork,
+  toClientRepositoryScope,
 } from "@openducktor/core";
 import {
   historyTail,
@@ -46,8 +47,7 @@ import {
 import {
   allowAntigravityPermissionOnce,
   AntigravityPendingRequests,
-  classifyAntigravityPermission,
-  isManagedMcpPermission,
+  decideAntigravityPermission,
   rejectAntigravityPermission,
   toAntigravityQuestionForm,
 } from "./antigravity-pending-input";
@@ -70,7 +70,7 @@ import { HostValidationError } from "../../effect/host-errors";
 /** The identity and setup values of a session that the runtime opens. */
 export type AntigravityLiveSessionInput = {
   readonly ref: AgentSessionLiveRef;
-  readonly sessionScope: AgentSessionScope;
+  readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt: string;
   readonly title: string;
   readonly startedAt: string;
@@ -94,7 +94,7 @@ export class AntigravityLiveSession {
    * session stays out of the live state until the setup publish admits it.
    */
   loading = true;
-  private readonly sessionScope: AgentSessionScope;
+  private readonly sessionScope: RuntimeSessionScope;
   private readonly startedAt: string;
   private readonly systemPrompt: string;
   private readonly readOnly: boolean;
@@ -181,7 +181,8 @@ export class AntigravityLiveSession {
       pendingQuestions,
       contextUsage: this.usage,
     };
-    if (this.sessionScope.kind === "repository") snapshot.repositoryScope = this.sessionScope;
+    if (this.sessionScope.kind === "repository")
+      snapshot.repositoryScope = toClientRepositoryScope(this.sessionScope);
     if (this.model.selection) snapshot.model = this.model.selection;
     const goal = toAntigravityGoalSnapshot(
       this.transcript.goals.goal,
@@ -330,37 +331,39 @@ export class AntigravityLiveSession {
     void this.publish(events, options, withSlashCommands).catch(() => undefined);
   }
 
-  /**
-   * Answers a native permission request. Calls of the managed OpenDucktor MCP server pass, because
-   * that server registers only the tools of the session role. A read-only role refuses file
-   * changes. Every other request waits for the user.
-   */
+  /** Answers a native permission request as `decideAntigravityPermission` decides. */
   handlePermission(
     params: RequestPermissionRequest,
     signal: AbortSignal,
   ): Promise<RequestPermissionResponse> {
     this.turns.acceptStart();
-    if (isManagedMcpPermission(params))
-      return Promise.resolve(allowAntigravityPermissionOnce(params));
-    if (this.readOnly && classifyAntigravityPermission(params) === "mutating") {
+    const decision = decideAntigravityPermission(params, {
+      readOnly: this.readOnly,
+      approvesRequests: this.approvals.approvesRequests,
+    });
+    if (decision.kind === "allow") return Promise.resolve(allowAntigravityPermissionOnce(params));
+    if (decision.kind === "refuse") {
+      const toolCallId = params.toolCall.toolCallId;
       this.publishInBackground([
-        ...this.transcript.markToolDeclined(params.toolCall.toolCallId),
-        {
-          type: "session_policy_notice",
-          externalSessionId: this.ref.externalSessionId,
-          timestamp: this.connection.now(),
-          messageId: `${this.ref.externalSessionId}:read-only:${params.toolCall.toolCallId}`,
-          message: "OpenDucktor refused a file change, because this workflow role is read-only.",
-        },
+        ...this.transcript.markToolDeclined(toolCallId),
+        this.policyNotice(`${decision.reason}:${toolCallId}`, decision.message),
       ]);
       return Promise.resolve(rejectAntigravityPermission(params));
     }
-    if (this.approvals.approvesRequests)
-      return Promise.resolve(allowAntigravityPermissionOnce(params));
     // The row of a file edit shows its change while the user decides.
     const preview = this.transcript.previewFileEdit(params.toolCall);
     if (preview.length > 0) this.publishInBackground(preview);
     return this.pending.waitForApproval(params, signal);
+  }
+
+  private policyNotice(key: string, message: string): AgentEvent {
+    return {
+      type: "session_policy_notice",
+      externalSessionId: this.ref.externalSessionId,
+      timestamp: this.connection.now(),
+      messageId: `${this.ref.externalSessionId}:${key}`,
+      message,
+    };
   }
 
   /** Shows an `elicitation/create` form as a question request, or declines a form it cannot show. */
@@ -373,14 +376,10 @@ export class AntigravityLiveSession {
     const form = toAntigravityQuestionForm(requestId, params);
     if (!form) {
       this.publishInBackground([
-        {
-          type: "session_policy_notice",
-          externalSessionId: this.ref.externalSessionId,
-          timestamp: this.connection.now(),
-          messageId: `${this.ref.externalSessionId}:question:${requestId}`,
-          message:
-            "Antigravity asked a question in a form that OpenDucktor cannot show, so OpenDucktor declined it.",
-        },
+        this.policyNotice(
+          `question:${requestId}`,
+          "Antigravity asked a question in a form that OpenDucktor cannot show, so OpenDucktor declined it.",
+        ),
       ]);
       return Promise.resolve({ action: "decline" });
     }

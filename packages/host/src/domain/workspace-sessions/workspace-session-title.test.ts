@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import type { AcceptedAgentUserMessage } from "@openducktor/contracts";
+import { type AcceptedAgentUserMessage, appendWorkflowEditorContext } from "@openducktor/contracts";
 import {
   acceptedMessageInput,
   buildWorkspaceSessionTitle,
   planRuntimeTitleRename,
   runtimeTitle,
   runtimeTitleWithManualTitle,
+  visibleMessageText,
 } from "./workspace-session-title";
 
 const titleOf = (accepted: AcceptedAgentUserMessage) =>
@@ -43,6 +44,24 @@ test("uses visible text, reference labels, and attachment names without hidden i
       ]),
     ),
   ).toBe("Review main.ts picture.png");
+});
+
+test("names a chat and its branch without the hidden open workflow context", () => {
+  const context = {
+    workflowId: "bug-fix",
+    name: "Bug fix",
+    source: "custom" as const,
+    hasDraft: true,
+    version: null,
+  };
+  const parts = [
+    { kind: "text" as const, text: appendWorkflowEditorContext("Add a state", context) },
+  ];
+  expect(titleOf(message(parts))).toBe("Add a state");
+  expect(visibleMessageText(parts)).toBe("Add a state");
+  // A block that is not a valid context stays visible text.
+  const invalid = "Explain <openducktor_workflow_context>{}</openducktor_workflow_context>";
+  expect(visibleMessageText([{ kind: "text", text: invalid }])).toBe(invalid);
 });
 
 test("limits titles at a word boundary with a complete ellipsis", () => {

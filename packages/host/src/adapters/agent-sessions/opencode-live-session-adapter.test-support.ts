@@ -1,4 +1,8 @@
-import { createOpenCodeLiveSessionAdapterPreparer } from "./opencode-live-session-adapter";
+import {
+  type CreateOpenCodeLiveSessionAdapterPreparerInput,
+  createOpenCodeLiveSessionAdapterPreparer,
+} from "./opencode-live-session-adapter";
+import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 
 export const testAgentAssets = () => unexpectedAgentAssets();
@@ -137,6 +141,8 @@ export const createRuntimeHarness = (
     readonly readSessionSources?: OpencodeSessionRuntimeConnection["readSessionSources"];
     /** Replaces the native runtime release after it records the call. */
     readonly release?: () => Promise<void>;
+    /** Runs in each native approval reply after it records the call. */
+    readonly onReplyApproval?: () => Promise<void>;
   } = {},
 ): RuntimeHarness => {
   let listener: ((signal: OpencodeSessionRuntimeSignal) => void | Promise<void>) | null = null;
@@ -186,6 +192,7 @@ export const createRuntimeHarness = (
     },
     replyApproval: async (input) => {
       approvalReplies.push(input);
+      await options.onReplyApproval?.();
     },
     replyQuestion: async (input) => {
       questionReplies.push(input);
@@ -321,14 +328,14 @@ export const createLifecycle = (
     ),
 });
 
-export const createTestOpenCodeLiveSessionAdapterPreparer = (
-  options: Omit<
-    import("./opencode-live-session-adapter").CreateOpenCodeLiveSessionAdapterPreparerInput,
-    "createAgentAssets"
-  >,
-) => {
+export const createTestOpenCodeLiveSessionAdapterPreparer = ({
+  designerApprovals = createWorkflowDesignerApprovalLedger(),
+  ...options
+}: Omit<CreateOpenCodeLiveSessionAdapterPreparerInput, "designerApprovals" | "createAgentAssets"> &
+  Partial<Pick<CreateOpenCodeLiveSessionAdapterPreparerInput, "designerApprovals">>) => {
   const prepare = createOpenCodeLiveSessionAdapterPreparer({
     ...options,
+    designerApprovals,
     createAgentAssets: testAgentAssets,
   });
   return (runtime: RuntimeInstanceSummary, observer = ignoreObservationLoss) =>

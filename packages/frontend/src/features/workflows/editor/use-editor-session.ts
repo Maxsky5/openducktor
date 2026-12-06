@@ -1,12 +1,26 @@
 import type { WorkflowDocumentView } from "@openducktor/contracts";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowDocumentQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
+import { recordOwnWorkflowDraftSave } from "@openducktor/frontend-core/queries/workflow-library-changes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { workflowPath } from "../workflow-routes";
 import { createEditorSession, type EditorSession } from "./editor-session";
 
+/** Shows a failed read of the host draft after a library change. */
+export const reportHostSyncError = (cause: unknown): void => {
+  toast.error("The workflow did not update from the host", { description: errorMessage(cause) });
+};
+
+/**
+ * The editor session of a route. It seeds once from a document read, which a hover on the
+ * workflow list can start before the open. A renamed draft-only workflow moves its route, and the
+ * open session stays. `reload` loads the host document into the same session after a publication
+ * or a discard.
+ */
 export const useEditorSession = (workflowId: string, routeVersion: number | null) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -22,14 +36,20 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
   const createSession = useCallback(
     (seed: WorkflowDocumentView, sessionVersion: number | null): EditorSession =>
       createEditorSession(seed, sessionVersion, {
-        // A draft save sends no library event. The library list reads again on each view.
-        saveDraft: (id, document) => client.workflowDraftSave({ workflowId: id, document }),
+        saveDraft: (id, document, baseline) =>
+          recordOwnWorkflowDraftSave(
+            queryClient,
+            id,
+            client.workflowDraftSave({ workflowId: id, document, ...baseline }),
+          ),
+        readDocument: (id) => client.workflowDocumentGet({ workflowId: id }),
+        reportError: reportHostSyncError,
         onWorkflowIdChange: (savedId) => {
           setSession((current) => (current === null ? current : { ...current, routeId: savedId }));
           navigate(workflowPath(savedId), { replace: true });
         },
       }),
-    [client, navigate],
+    [client, navigate, queryClient],
   );
 
   const freshSeed = documentQuery.isStale ? undefined : documentQuery.data;
@@ -51,12 +71,8 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
   }, [queryClient, seededId, seededRouteId, seededRouteVersion]);
 
   const reload = useCallback(async () => {
-    if (!session) return;
-    const seed = await queryClient.fetchQuery(
-      workflowDocumentQueryOptions(session.routeId, session.routeVersion),
-    );
-    setSession(createSession(seed, session.routeVersion));
-  }, [createSession, queryClient, session]);
+    await session?.sync.reloadLatest();
+  }, [session]);
 
   return {
     session: matches ? session : null,

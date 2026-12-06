@@ -217,6 +217,12 @@ describe("UsagePage runtime filtering and refresh", () => {
       workspaceGetSettingsSnapshot: mock(() => new Promise<never>(() => {})),
       usageReportRead,
     });
+    // The runtime definitions read ends while the settings read stays pending. Let it update the
+    // page inside act.
+    await act(async () => {
+      await connection.queryClient.ensureQueryData(runtimeDefinitionsQueryOptions());
+      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+    });
 
     const refreshButton = screen.getByRole<HTMLButtonElement>("button", { name: "Refreshing" });
     expect(refreshButton.disabled).toBe(true);
@@ -416,6 +422,8 @@ describe("UsagePage runtime filtering and refresh", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       });
     });
+    // One fake clock for the whole flow: each step settles in a fixed number of flushes, and no
+    // step waits on real timers or loses a pending fake timer to a clock switch.
     jest.useFakeTimers();
     try {
       renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
@@ -423,21 +431,17 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
-    } finally {
-      jest.useRealTimers();
-    }
 
-    // Select Codex while it is still enabled.
-    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Codex/ }));
-    expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
-    expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([null, "codex"]);
+      // Select Codex while it is still enabled.
+      fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+      fireEvent.click(screen.getByRole("option", { name: /Codex/ }));
+      await flushQueryResult();
+      expect(screen.getByText("2 sessions · $12.50")).toBeTruthy();
+      expect(usageReportRead.mock.calls.map((call) => call[0].runtime)).toEqual([null, "codex"]);
 
-    // Another process disables Codex in shared settings without invalidating this client's cache.
-    snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
+      // Another process disables Codex in shared settings without invalidating this client's cache.
+      snapshot = createSettingsSnapshotFixture({ agentRuntimes: nextRuntimes });
 
-    jest.useFakeTimers();
-    try {
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
       await flushQueryResult();
       await flushQueryResult();
@@ -500,6 +504,8 @@ describe("UsagePage runtime filtering and refresh", () => {
         coverage: [{ runtime: "claude", state: "complete", issues: [] }],
       });
     });
+    // One fake clock for the whole flow: each step settles in a fixed number of flushes, and no
+    // step waits on real timers or loses a pending fake timer to a clock switch.
     jest.useFakeTimers();
     try {
       renderPageWithAppRuntime({ workspaceGetSettingsSnapshot, usageReportRead });
@@ -507,21 +513,18 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
-    } finally {
-      jest.useRealTimers();
-    }
 
-    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Codex/ }));
-    expect(await screen.findByText("2 sessions · $12.50")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+      fireEvent.click(screen.getByRole("option", { name: /Codex/ }));
+      await flushQueryResult();
+      expect(screen.getByText("2 sessions · $12.50")).toBeTruthy();
 
-    // Another process disables Codex; switching range fails against the host.
-    codexDisabled = true;
-    fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
-    expect(await screen.findByText("Codex is disabled or not configured.")).toBeTruthy();
+      // Another process disables Codex; switching range fails against the host.
+      codexDisabled = true;
+      fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
+      await flushQueryResult();
+      expect(screen.getByText("Codex is disabled or not configured.")).toBeTruthy();
 
-    jest.useFakeTimers();
-    try {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await flushQueryResult();
       await flushQueryResult();

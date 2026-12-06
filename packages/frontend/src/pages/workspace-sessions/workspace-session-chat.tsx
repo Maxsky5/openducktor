@@ -17,6 +17,7 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-chat-state";
 import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import type { ChatSettings, ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentUserMessagePart } from "@openducktor/core";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useMemo } from "react";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
@@ -70,6 +71,8 @@ type WorkspaceSessionChatProps = {
   onActionsReady?:
     | ((ownerKey: string, actions: WorkspaceConflictChatActions | null) => void)
     | undefined;
+  /** Changes the parts of each message that the user sends or edits, before the send. */
+  decorateOutgoingParts?: ((parts: AgentUserMessagePart[]) => AgentUserMessagePart[]) | undefined;
 };
 
 function useWorkspaceChatHandoff(workspace: ActiveWorkspace, savedRecord: WorkspaceSession) {
@@ -110,6 +113,7 @@ function useWorkspaceSessionChatSurface({
   isMounted,
   visitKey = 0,
   onActionsReady,
+  decorateOutgoingParts,
 }: WorkspaceSessionChatProps) {
   const { record, handoff } = useWorkspaceChatHandoff(workspace, savedRecord);
   const pullRequestSource = useMemo(
@@ -310,6 +314,7 @@ function useWorkspaceSessionChatSurface({
         draftRules: { reusablePrompts, supportsAttachments: support.supportsAttachments },
         sendAgentMessage: operations.sendAgentMessage,
         target,
+        decorateParts: decorateOutgoingParts,
       },
     });
   const goalRow = useSessionGoalRow({

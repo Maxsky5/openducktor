@@ -4,7 +4,7 @@ import type {
   WorkspaceSessionLaunchRequest,
   WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
-import type { AgentDeliveryAvailability } from "@openducktor/core";
+import type { AgentDeliveryAvailability, AgentUserMessagePart } from "@openducktor/core";
 import type { ClientConnection } from "../../connection/client-connection";
 import {
   type AgentChatComposerDraft,
@@ -23,7 +23,10 @@ import {
   resolveAgentChatSendDraftParts,
 } from "../../sessions/send/agent-chat-send-draft";
 import { installStartupSessionRepair } from "../../sessions/startup/repair-startup-session";
-import { findDraftStartupAttempt } from "../../sessions/startup/startup-navigation";
+import {
+  findDraftStartupAttempt,
+  startupIsPending,
+} from "../../sessions/startup/startup-navigation";
 import {
   observeStartupPreparation,
   releaseStartupPreparationAttempt,
@@ -37,7 +40,14 @@ type SavedWorkspaceOwnershipTarget = Extract<
   { kind: "workspace" }
 >;
 
-export type WorkspaceSessionDraftLaunchArgs = {
+/**
+ * Whether the draft of a launch still exists. The new-session draft store keeps the drafts of the
+ * Sessions page, and the user can discard one during the launch. A caller that keeps its draft in
+ * memory, such as the workflow editor chat, omits it.
+ */
+type DraftAliveCheck = { isDraftAlive?: () => boolean };
+
+export type WorkspaceSessionDraftLaunchArgs = DraftAliveCheck & {
   connection: ClientConnection;
   sessions: AgentSessionsStore;
   draftId: string;
@@ -54,7 +64,7 @@ export type WorkspaceSessionDraftLaunchOutcome = {
   error: Error | null;
 };
 
-export type SubmitWorkspaceSessionDraftArgs = {
+export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   connection: ClientConnection;
   sessions: AgentSessionsStore;
   draftId: string;
@@ -65,6 +75,8 @@ export type SubmitWorkspaceSessionDraftArgs = {
   /** The goal availability of the selected runtime, or null without a runtime. */
   goals: AgentDeliveryAvailability | null;
   buildLaunchRequest: WorkspaceSessionDraftValidation["buildLaunchRequest"];
+  /** Changes the first message parts before the launch, as `useAgentChatSend` does for a send. */
+  decorateParts?: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
   onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
   onPreSaveError?: (error: Error) => void;
@@ -98,11 +110,13 @@ export async function submitWorkspaceSessionDraft({
   supportsAttachments,
   goals,
   buildLaunchRequest,
+  decorateParts,
+  isDraftAlive,
   onSavedRecord,
   onBoundRecord,
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
-  const parts = await resolveAgentChatSendDraftParts({
+  const resolvedParts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
     draft: promoteTypedGoalCommand(submittedComposer),
     reusablePrompts,
@@ -110,9 +124,10 @@ export async function submitWorkspaceSessionDraft({
     supportsAttachments,
     stageAttachment: createAgentChatSendAttachmentStager(connection.stageAttachment),
   });
-  if (!parts || parts.length === 0) return null;
-  if (!connection.drafts.newWorkspaceSessions.getDraft(draftId)) return null;
-  requireNewSessionCommandAllowed(parts, goals);
+  if (!resolvedParts || resolvedParts.length === 0) return null;
+  if (isDraftAlive && !isDraftAlive()) return null;
+  requireNewSessionCommandAllowed(resolvedParts, goals);
+  const parts = decorateParts ? decorateParts(resolvedParts) : resolvedParts;
   const request = buildLaunchRequest({ draftId, parts });
   if (!request) return null;
   const launchArgs: WorkspaceSessionDraftLaunchArgs = {
@@ -122,6 +137,7 @@ export async function submitWorkspaceSessionDraft({
     submittedComposer,
     request,
   };
+  if (isDraftAlive) launchArgs.isDraftAlive = isDraftAlive;
   if (onSavedRecord) launchArgs.onSavedRecord = onSavedRecord;
   if (onBoundRecord) launchArgs.onBoundRecord = onBoundRecord;
   if (onPreSaveError) launchArgs.onPreSaveError = onPreSaveError;
@@ -141,27 +157,26 @@ export async function launchWorkspaceSessionDraft(
     draftId,
     submittedComposer,
     request,
+    isDraftAlive,
     onSavedRecord,
     onBoundRecord,
     onPreSaveError,
   } = args;
   const { queryClient, startupAttempts } = connection;
-  const newDrafts = connection.drafts.newWorkspaceSessions;
   const label = workspaceSessionDraftTitle({ composer: submittedComposer }, submittedComposer);
 
-  const existingDraft = newDrafts.getDraft(draftId);
-  if (!existingDraft) {
+  if (isDraftAlive && !isDraftAlive()) {
     return {
       startupAttemptId: "",
       result: null,
       error: new Error("This draft was discarded before the session started."),
     };
   }
-  if (newDrafts.isStarting(draftId)) {
+  const existingAttempt = findDraftStartupAttempt(startupAttempts.getSnapshot(), draftId);
+  if (existingAttempt && startupIsPending(existingAttempt)) {
     throw new Error("This draft is already starting.");
   }
 
-  const existingAttempt = findDraftStartupAttempt(startupAttempts.getSnapshot(), draftId);
   const startupAttemptId =
     existingAttempt?.id ??
     startupAttempts.begin({

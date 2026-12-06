@@ -94,8 +94,8 @@ export const createCodexLiveSessionAdapterPreparer = ({
             resolveWorkflowRolePolicy,
             runtime,
             // Effect.runPromise rejects with the typed failure.
-            resolveManagedMcpServer: (repoPath) =>
-              Effect.runPromise(resolveMcpServerConfig(repoPath)),
+            resolveManagedMcpServer: (repoPath, workspaceId) =>
+              Effect.runPromise(resolveMcpServerConfig(repoPath, workspaceId)),
             transportFactory: (runtimeId) => createCodexRuntimeTransport(codexAppServer, runtimeId),
             subscribeEvents: (runtimeId, listener) => eventHub.subscribe(runtimeId, listener),
             respondServerRequest: (runtimeId, requestId, result, error, onIssued) => {

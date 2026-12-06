@@ -120,6 +120,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const pngPath = path.join(repoDir, "chart.png");
     const ampPngPath = path.join(repoDir, "a&b.png");
@@ -174,6 +175,7 @@ describe("createSessionHtmlPreviewService", () => {
         externalSessionId: "chat-1",
         sessionId: "chat-1",
         archived: false,
+        roleSnapshotId: null,
       });
       const fragment =
         '<!-- <base href="https://example.com/"> --><style>.picture{background:url(before.png)}</style><img class="picture" src="before.png" srcset="data:image/svg+xml,%3Csvg%3Edecoy.png 1x, ./after%20sample.png 2x"><img src="./after%20sample.png">';
@@ -253,6 +255,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const publish = (html: string, baseDir?: string) =>
       Effect.runPromise(
@@ -279,6 +282,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     // A browser resolves a root-relative path against the HTTPS base, even when the path exists here.
     const pngPath = path.join(repoDir, "chart.png");
@@ -307,6 +311,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const caller = { runtime: "opencode" as const, runtimeSessionId: "chat-1" };
 
@@ -446,6 +451,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const configAlias = path.join(dir, "config-alias");
     await symlink(configDir, configAlias);
@@ -477,6 +483,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const port = createNodeHtmlPreviewFilePort({ blockedRoots: [] });
     await writeFile(path.join(tempRoot, "chart.png"), ONE_PIXEL_PNG);
@@ -519,6 +526,7 @@ describe("createSessionHtmlPreviewService", () => {
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
+      roleSnapshotId: null,
     });
     const port: HtmlPreviewFilePort = {
       ...createNodeHtmlPreviewFilePort({ blockedRoots: [] }),

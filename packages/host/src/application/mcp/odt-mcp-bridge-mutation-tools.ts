@@ -4,6 +4,7 @@ import {
   ODT_TOOL_SCHEMAS,
   odtCallerSchema,
 } from "@openducktor/contracts";
+import { agentEventDenial } from "@openducktor/workflows";
 import { Effect } from "effect";
 import type { JSONType, z } from "zod";
 import { TaskPolicyError } from "../../domain/task";
@@ -130,19 +131,24 @@ const executeApplyWorkflowEvent: OdtMcpMutationHandler = (context, body) =>
       "send workflow events",
     );
     const workflow = context.taskWorkflows.forReference(task.workflow);
-    const event = workflow.agentEvent(parsed.eventId);
-    if (event === undefined) {
+    const denial = agentEventDenial(
+      workflow,
+      parsed.eventId,
+      owner?.kind === "task" ? owner.role : undefined,
+      parsed.note,
+    );
+    if (denial?.kind === "not_agent_event") {
       return yield* TaskPolicyError.policy(
         `Task workflow "${workflow.definition.id}" has no agent event ${parsed.eventId}. Use an event that your role instructions list.`,
       );
     }
-    if (owner?.kind === "task" && !event.roles.includes(owner.role)) {
-      const allowed = workflow.agentEvents(owner.role).map(({ id }) => id);
+    if (denial?.kind === "role_cannot_send") {
+      const allowed = workflow.agentEvents(denial.roleId).map(({ id }) => id);
       return yield* TaskPolicyError.policy(
-        `The ${owner.role} role cannot send ${parsed.eventId}. ${allowed.length > 0 ? `Use ${allowed.join(", ")}.` : "The role has no workflow events."}`,
+        `The ${denial.roleId} role cannot send ${parsed.eventId}. ${allowed.length > 0 ? `Use ${allowed.join(", ")}.` : "The role has no workflow events."}`,
       );
     }
-    if (event.note === "required" && parsed.note === undefined) {
+    if (denial?.kind === "note_required") {
       return yield* new HostValidationError({
         field: "note",
         message: `${parsed.eventId} requires a note. Say why you send the event.`,

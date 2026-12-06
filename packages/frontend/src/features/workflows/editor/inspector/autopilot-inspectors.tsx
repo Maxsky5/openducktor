@@ -4,8 +4,7 @@ import type {
   WorkflowSignalDefinition,
 } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import { elementIds } from "../model/document-elements";
-import { withOptional } from "../model/document-edits";
+import { elementIds, withOptional } from "@openducktor/workflows";
 import { SelectField } from "./reference-fields";
 import { IdField, TextField } from "./text-fields";
 import { useInspector } from "./inspector-context";

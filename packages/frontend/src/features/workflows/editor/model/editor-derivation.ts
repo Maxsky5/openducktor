@@ -1,12 +1,18 @@
 import type {
   WorkflowDocument,
   WorkflowLibrary,
+  WorkflowLibraryEntry,
+  WorkflowLibraryRole,
   WorkflowProblem,
-  WorkflowStateDefinition,
 } from "@openducktor/contracts";
 import {
   checkWorkflowDocument,
   type CompiledWorkflowCatalog,
+  eventNames,
+  type SharedStateFields,
+  sharedStatesOf,
+  type ProblemTarget,
+  problemTarget,
   requireCatalogWorkflow,
   type WorkflowCheckContext,
   type WorkflowElementKey,
@@ -14,20 +20,35 @@ import {
   workflowReferenceIndex,
 } from "@openducktor/workflows";
 import { type CanvasGraph, deriveCanvasGraph, type ProblemLevel } from "./canvas-graph";
-import { eventNames, type ProblemTarget, problemTarget } from "./document-elements";
-
-/** The fields that a state shares with the same state ID in another custom workflow. */
-export type SharedStateDisplay = Pick<
-  WorkflowStateDefinition,
-  "label" | "title" | "shortLabel" | "tone"
->;
 
 /** The check context of a draft, and the state IDs that other workflows use. */
 export type EditorCheckContext = WorkflowCheckContext & {
   readonly sharedStateIds: ReadonlySet<string>;
   /** The display of each state ID of the other custom workflows. A new state copies it. */
-  readonly sharedStates: ReadonlyMap<string, SharedStateDisplay>;
+  readonly sharedStates: ReadonlyMap<string, SharedStateFields>;
 };
+
+/** The parts of the library list that the editor reads. */
+export type EditorLibrary = {
+  readonly workflows: readonly (Pick<WorkflowLibraryEntry, "id" | "source" | "latestVersion"> & {
+    readonly hasDraft: boolean;
+  })[];
+  readonly roles: readonly WorkflowLibraryRole[];
+};
+
+/**
+ * The editor parts of the library list. A save changes the draft check counts of its workflow,
+ * and the editor reads none of them, so its view stays the same.
+ */
+export const editorLibraryOf = ({ workflows, roles }: WorkflowLibrary): EditorLibrary => ({
+  workflows: workflows.map(({ id, source, latestVersion, draft }) => ({
+    id,
+    source,
+    latestVersion,
+    hasDraft: draft !== null,
+  })),
+  roles,
+});
 
 /**
  * The check context from the host catalog and library: the catalog roles, the latest version of
@@ -36,7 +57,7 @@ export type EditorCheckContext = WorkflowCheckContext & {
  */
 export const editorCheckContext = (
   catalog: CompiledWorkflowCatalog,
-  library: WorkflowLibrary,
+  library: EditorLibrary,
   workflowId: string,
   { published, readOnly }: { readonly published: boolean; readonly readOnly: boolean },
 ): EditorCheckContext => {
@@ -52,14 +73,10 @@ export const editorCheckContext = (
   for (const workflow of catalog.workflows.values())
     if (workflow.reference.id !== workflowId)
       for (const { id } of workflow.definition.states) sharedStateIds.add(id);
-  const sharedStates = new Map<string, SharedStateDisplay>();
-  for (const workflow of otherWorkflows)
-    for (const { id, label, title, shortLabel, tone } of workflow.states)
-      if (!sharedStates.has(id)) sharedStates.set(id, { label, title, shortLabel, tone });
   return {
     roles: catalog.roles,
     otherWorkflows,
-    sharedStates,
+    sharedStates: sharedStatesOf(otherWorkflows),
     takenWorkflowIds: published ? new Set() : new Set(others.map(({ id }) => id)),
     sharedStateIds,
   };

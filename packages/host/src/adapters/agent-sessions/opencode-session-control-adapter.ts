@@ -6,7 +6,7 @@ import {
   type AcceptedAgentInput,
   type AgentSessionControlSummary,
   type AgentSessionLiveRef,
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AgentSessionUserMessagePart,
   acceptedAgentInputSchema,
   agentSessionTranscriptEventSchema,
@@ -57,6 +57,8 @@ type CreateOpenCodeSessionControlAdapterInput = {
   readonly state: OpenCodeLiveSessionState;
   readonly serializeRuntime: SerializeRuntime;
   readonly commit: CommitMutation;
+  /** Ends the one-time Workflow designer approvals of a stopped or released session. */
+  readonly endDesignerApprovals: (ref: AgentSessionLiveRef) => void;
 };
 
 const toOpenCodeUserMessagePart = (part: AgentSessionUserMessagePart): AgentUserMessagePart => {
@@ -87,6 +89,7 @@ export const createOpenCodeSessionControlAdapter = ({
   state,
   serializeRuntime,
   commit,
+  endDesignerApprovals,
 }: CreateOpenCodeSessionControlAdapterInput): OpenCodeSessionControls => {
   const sendGate = createSerialGate();
 
@@ -94,7 +97,7 @@ export const createOpenCodeSessionControlAdapter = ({
     operation: string,
     repoPath: string,
     run: () => Promise<AgentSessionSummary>,
-    sessionScope?: AgentSessionScope,
+    sessionScope?: RuntimeSessionScope,
   ): Effect.Effect<AgentSessionControlSummary, HostError> =>
     serializeRuntime(
       Effect.tryPromise({
@@ -409,6 +412,7 @@ export const createOpenCodeSessionControlAdapter = ({
             externalSessionId: input.externalSessionId,
           }),
       }).pipe(
+        Effect.tap(() => Effect.sync(() => endDesignerApprovals(input))),
         Effect.flatMap(() =>
           serializeRuntime(
             commit("opencode-live-session.commit-stop-session", () => ({
@@ -437,6 +441,7 @@ export const createOpenCodeSessionControlAdapter = ({
             externalSessionId: input.externalSessionId,
           }),
       }).pipe(
+        Effect.tap(() => Effect.sync(() => endDesignerApprovals(input))),
         Effect.flatMap(() =>
           serializeRuntime(
             commit("opencode-live-session.commit-release-session", () => ({

@@ -154,7 +154,10 @@ export type {
   HostCommandRouter,
 } from "./interface/router/host-command-router";
 export type { HostCommandResultMap } from "./interface/router/host-command-contract-map";
-export { hostInvokeFailureFromError } from "./interface/router/host-invoke-failure";
+export {
+  hostErrorDetailsFromError,
+  hostInvokeFailureFromError,
+} from "./interface/router/host-invoke-failure";
 export type {
   AgentSessionLiveAdapterBinding,
   AgentSessionLiveAdapterChange,

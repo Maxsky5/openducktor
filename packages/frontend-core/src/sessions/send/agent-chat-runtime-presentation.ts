@@ -1,5 +1,6 @@
 import {
   isOdtBrowserToolName,
+  isOdtWorkflowDesignerReadOnlyToolName,
   ODT_HTML_PREVIEW_TOOL_NAME,
   type OdtToolName,
   type RuntimeDescriptor,
@@ -11,7 +12,12 @@ import {
   toOdtWorkflowToolDisplayName,
 } from "@openducktor/core";
 import { findRuntimeDefinition } from "../../lib/agent-runtime";
-import { ODT_TOOL_CARDS, readOdtToolName } from "../messages/odt-tool-call";
+import { designerToolTitle } from "../messages/designer-tool-call";
+import {
+  ODT_TOOL_CARDS,
+  readOdtToolName,
+  readOdtWorkflowsToolCallName,
+} from "../messages/odt-tool-call";
 import type { AgentChatTaskToolName, AgentChatRuntimePresentation } from "./agent-chat.types";
 
 const BROWSER_TOOL_PREFIX = "odt_browser_";
@@ -72,6 +78,15 @@ const buildRuntimePresentation = ({
   return {
     runtimeKind,
     presentToolCall: (toolName, displayLabel) => {
+      // A Workflow designer tool that changes a workflow or a role shows as a workflow step. A
+      // tool that only reads shows one line.
+      const workflowsTool = readOdtWorkflowsToolCallName(toolName);
+      if (workflowsTool !== null) {
+        const displayName = designerToolTitle(workflowsTool);
+        return isOdtWorkflowDesignerReadOnlyToolName(workflowsTool)
+          ? { kind: "regular", displayName }
+          : { kind: "workflow", displayName, odtTool: null };
+      }
       const odtTool = readOdtToolName(toolName);
       const taskTool = resolveTaskTool(odtTool);
       if (taskTool) {

@@ -1,6 +1,7 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { describe, expect, test } from "bun:test";
 import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   settingsSnapshotSchema,
   type SystemOpenInToolId,
   type WorkspaceSession,
@@ -137,6 +138,43 @@ describe("Workspace Session metadata UI", () => {
       }
     },
   );
+
+  test("labels the Workflow designer role as a built-in role", async () => {
+    const connection = createTestClientConnection({
+      client: {
+        workspaceGetSettingsSnapshot: async () => settingsSnapshotSchema.parse({ theme: "light" }),
+        systemListOpenInTools: async () => [],
+      },
+    });
+    const view = render(
+      <QueryProvider connection={connection}>
+        <WorkspaceSessionHeader
+          workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
+          record={{
+            ...record(),
+            roleSnapshot: {
+              id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+              name: "Workflow designer",
+              systemPrompt: "Design workflows.",
+            },
+          }}
+          repoActions={null}
+          viewControls={null}
+          onArchive={() => {}}
+          isArchiving={false}
+        />
+      </QueryProvider>,
+    );
+    try {
+      const role = await view.findByRole("img", { name: "Built-in role" }, { timeout: 800 });
+      expect(view.queryByRole("img", { name: "Custom role" })).toBeNull();
+      fireEvent.focus(role);
+      expect((await view.findByRole("tooltip")).textContent).toBe("Workflow designer");
+      fireEvent.blur(role);
+    } finally {
+      view.unmount();
+    }
+  });
 
   test("Cancel discards a rename without saving and returns focus to session actions", async () => {
     const saved: string[] = [];

@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
-import { elementKey, newWorkflowDocument } from "@openducktor/workflows";
-import { addEvent, addState } from "./create-elements";
-import { deleteElement, updateElement } from "./document-edits";
+import {
+  addEvent,
+  addState,
+  deleteElement,
+  elementKey,
+  newWorkflowDocument,
+  updateElement,
+} from "@openducktor/workflows";
 import { AUTOSAVE_DELAY_MS } from "./draft-autosave";
 import { createEditorStore, type EditorStoreDependencies } from "./editor-store";
 

@@ -1,7 +1,6 @@
-import type { WorkflowElementKey } from "@openducktor/workflows";
+import { addEvent, type WorkflowElementKey } from "@openducktor/workflows";
 import type { ReactElement } from "react";
 import { useEditor } from "../editor-context";
-import { addEvent } from "../model/create-elements";
 import { AddTrigger } from "./new-element-button";
 
 /**

@@ -27,6 +27,7 @@ import { runtimeDefinitionsQueryOptions } from "@openducktor/frontend-core/queri
 import { createHostRuntimeCatalogOperations } from "@openducktor/frontend-core/runtime/runtime-catalog-operations";
 import { workspaceSessionWorkingDirectory } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import type {
   SessionNavigationEntry,
   SessionNavigationWorkspace,
@@ -143,7 +144,7 @@ function SessionPreviewHeader({
   const task = entry.context.kind === "task" ? entry.context.task : null;
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
-  const customRole = workspaceSession?.roleSnapshot;
+  const sessionRole = workspaceSession?.roleSnapshot;
   const workingDirectory = workspaceSession
     ? workspaceSessionWorkingDirectory(entry.workspace, workspaceSession)
     : null;
@@ -160,14 +161,14 @@ function SessionPreviewHeader({
             </Badge>
           ) : null}
           {task ? <TaskIdBadge taskId={task.id} className="max-w-full" /> : null}
-          {customRole ? (
+          {sessionRole ? (
             <div
               role="group"
-              aria-label="Custom role"
+              aria-label={workspaceSessionRoleKindLabel(sessionRole)}
               className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground"
             >
               <Bot className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 break-words">{customRole.name}</span>
+              <span className="min-w-0 break-words">{sessionRole.name}</span>
             </div>
           ) : null}
           {workspaceSession ? (

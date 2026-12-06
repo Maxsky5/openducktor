@@ -13,7 +13,11 @@ import {
 } from "@openducktor/contracts";
 import { collectDefinitionProblems } from "../rules/definition-rules";
 import { createProblemSink, prefixedSink } from "../rules/problems";
-import { collectTaskWorkflowProblems, textPlaceholderProblem } from "../rules/task-workflow-rules";
+import {
+  collectTaskWorkflowProblems,
+  type RuleRole,
+  textPlaceholderProblem,
+} from "../rules/task-workflow-rules";
 import {
   BASE_PROMPT_IDS,
   BASE_PROMPT_PLACEHOLDERS,
@@ -117,6 +121,18 @@ export const unreachableStates = (
 };
 
 /**
+ * Collects the problems of the rules that compile a document as a task workflow, and gives the
+ * compiled definition that they check.
+ */
+export const collectCompileProblems = (document: WorkflowDocument, roles: readonly RuleRole[]) => {
+  const sink = createProblemSink();
+  const definition = withBuiltinSharedFields(definitionOfDocument(document, 1));
+  collectDefinitionProblems(definition, prefixedSink(sink, ["definition"]));
+  collectTaskWorkflowProblems(definition, document.prompts, roles, sink);
+  return { definition, sink };
+};
+
+/**
  * Lists every problem of a draft, not only the first one: the rules that compile a version, the
  * role catalog, the shared states and notifications of the other workflows, and the workflow ID.
  * A state that `open` cannot reach is a warning. Errors block publication.
@@ -125,10 +141,7 @@ export const checkWorkflowDocument = (
   document: WorkflowDocument,
   context: WorkflowCheckContext,
 ): WorkflowProblem[] => {
-  const sink = createProblemSink();
-  const definition = withBuiltinSharedFields(definitionOfDocument(document, 1));
-  collectDefinitionProblems(definition, prefixedSink(sink, ["definition"]));
-  collectTaskWorkflowProblems(definition, document.prompts, context.roles, sink);
+  const { definition, sink } = collectCompileProblems(document, context.roles);
   if (context.takenWorkflowIds.has(definition.id))
     sink.error(
       ["definition", "id"],

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS } from "../../drafts/new-workspace-session-draft-store";
-import { validateWorkspaceSessionDraft } from "./workspace-session-draft-validation";
+import {
+  repoRootRoleDraftChoices,
+  validateWorkspaceSessionDraft,
+} from "./workspace-session-draft-validation";
 
 const baseInput = () => ({
   workspaceId: "ws-1",
@@ -21,6 +24,7 @@ const baseInput = () => ({
     errorMessage: null,
     data: [{ id: "role-1", name: "Reviewer", systemPrompt: "Review code" }],
   },
+  includeBuiltinRoles: true,
   branches: {
     isPending: false,
     isError: false,
@@ -98,6 +102,37 @@ describe("validateWorkspaceSessionDraft", () => {
     offline.isConnected = false;
     expect(validateWorkspaceSessionDraft(offline).canSubmit).toBe(false);
     expect(validateWorkspaceSessionDraft(offline).fieldErrors.connection).not.toBeNull();
+  });
+
+  test("a repository root draft with a fixed built-in role needs no role, branch, or worktree read", () => {
+    const base = baseInput();
+    const input = {
+      workspaceId: base.workspaceId,
+      repoPath: base.repoPath,
+      isConnected: base.isConnected,
+      composer: base.composer,
+      repoConfig: base.repoConfig,
+      includeBuiltinRoles: true,
+      effectiveSelection: base.effectiveSelection,
+      selectedModelAvailable: true,
+      runtimeSelectionError: null,
+      hostValidationError: null,
+      goals: base.goals,
+      ...repoRootRoleDraftChoices(BUILTIN_WORKFLOW_DESIGNER_ROLE_ID),
+    };
+    const validation = validateWorkspaceSessionDraft(input);
+    expect(validation.canSubmit).toBe(true);
+    expect(
+      validation.buildLaunchRequest({ draftId: "draft-1", parts: [{ kind: "text", text: "Hi" }] }),
+    ).toMatchObject({
+      location: "local_repo_root",
+      customAgentRoleId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      targetBranch: { remote: "origin", branch: "main" },
+    });
+
+    const blocked = validateWorkspaceSessionDraft({ ...input, includeBuiltinRoles: false });
+    expect(blocked.fieldErrors.role).toContain("Update the host");
+    expect(blocked.canSubmit).toBe(false);
   });
 
   test("requires explicit target branch when leaving current checkout and repo default is Tracked upstream", () => {

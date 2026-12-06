@@ -13,6 +13,7 @@ import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { createAntigravityLiveSessionAdapterPreparer } from "../agent-sessions/antigravity-live-session-adapter";
 import { createAntigravityRuntimeStarter } from "./antigravity-runtime-starter";
 import { AntigravityRuntimeSessions } from "./antigravity-runtime-sessions";
+import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 
 // A fake `agy acp`. Its script answers `initialize` as FAKE_AGY_INITIALIZE says and exits at
 // `session/new`. The shell then closes the stdout pipe and keeps running.
@@ -106,6 +107,7 @@ const createStarter = (initialize: "v1" | "v2" | "auth") => {
           },
         }),
       resolveWorkflowRolePolicy: () => ({ tools: [], readOnly: false }),
+      workflowsReadiness: createWorkflowsMcpReadiness(),
       directoriesMatch: (left, right) => Effect.succeed(left === right),
       attachmentStageDirectory: fixtureDirectory,
       createFileSearch: () => ({

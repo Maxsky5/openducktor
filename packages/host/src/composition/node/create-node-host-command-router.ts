@@ -178,6 +178,7 @@ export const assembleNodeEffectHostCommandRouter = (
   let resolvedMcpHostBridge = input.mcpHostBridge;
   const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator();
   const {
+    workflowsBridge,
     hostInstanceId,
     hostRuntimeService,
     registry: runtimeRegistry,
@@ -261,8 +262,6 @@ export const assembleNodeEffectHostCommandRouter = (
       taskEventPublicationReporter: input.taskEventPublicationReporter,
       workspaceSettingsService,
     },
-    publishMergeStatus: (snapshot) =>
-      eventBus?.publish({ channel: "openducktor://task-merge-status-updated", payload: snapshot }),
     remoteFetch,
     canonicalizeRepoPath: (repoPath) => git.canonicalizePath(repoPath),
     agentSessionLiveStateService,
@@ -272,6 +271,8 @@ export const assembleNodeEffectHostCommandRouter = (
     claudeSessionMetadata,
     ...workflowWiring,
     workspaceWorkflows,
+    workflowLibraryStore: defaultPorts.workflowLibraryStore,
+    eventBus,
     workflowLaunch: {
       messageDelivery,
       resolveParts: (parts) => resolveSessionMessageParts(parts, localAttachmentService),
@@ -328,6 +329,7 @@ export const assembleNodeEffectHostCommandRouter = (
     settingsConfig,
   });
   resolvedMcpHostBridge ??= createNodeMcpHostBridge({
+    workflows: { workflowLibrary: taskSessions.workflowLibrary, ...workflowsBridge },
     taskWorkflows,
     workspaceWorkflows,
     browserAgentTools: browserService,
@@ -426,9 +428,6 @@ export const assembleNodeEffectHostCommandRouter = (
       textGeneration,
       taskAssetStagingService,
       taskWorktreeService,
-      eventBus,
-      live: agentSessionLiveStateService,
-      workspaceSessions,
       workspaceSettingsService,
     }),
     ...createWorkspaceFilesCommandHandlers(workspaceFiles),

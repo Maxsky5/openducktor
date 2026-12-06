@@ -5,9 +5,31 @@ import type {
   WorkflowStepDefinition,
 } from "@openducktor/contracts";
 import {
+  addAction,
+  addArtifact,
+  addAutomation,
+  addIssueType,
+  addSignal,
+  addState,
+  addStep,
+  bindRole,
+  BUILTIN_ISSUE_TYPES,
   columnOrder,
+  type CreatedElement,
   elementKey,
+  elementKindLabel,
+  eventRouteLabel,
+  eventRowNames,
+  eventSenders,
+  eventSourcesTitle,
+  isCoreState,
+  newStepRole,
   parseElementKey,
+  PROMPTS_KEY,
+  RULE_LISTS,
+  senderText,
+  updateDefinition,
+  WORKFLOW_KEY,
   type WorkflowElementKind,
 } from "@openducktor/workflows";
 import {
@@ -51,30 +73,6 @@ import type { ProblemLevel } from "../model/canvas-graph";
 import { IconTile, KindTile } from "../kind-theme";
 import { KIND_THEME } from "../kind-styles";
 import { swapInList } from "../model/swap-in-list";
-import { addAction, addState } from "../model/create-elements";
-import {
-  elementKindLabel,
-  eventRowNames,
-  eventRouteLabel,
-  eventSourcesTitle,
-  PROMPTS_KEY,
-  RULE_LISTS,
-  WORKFLOW_KEY,
-} from "../model/document-elements";
-import {
-  addArtifact,
-  addAutomation,
-  addIssueType,
-  addSignal,
-  addStep,
-  bindRole,
-  BUILTIN_ISSUE_TYPES,
-  type CreatedElement,
-  isCoreState,
-  newStepRole,
-  updateDefinition,
-} from "../model/document-edits";
-import { eventSenders, senderText } from "../model/event-senders";
 import { IssueTypeIcon } from "../inspector/workflow-inspector";
 import { AddTransitionButton } from "./add-transition-button";
 import {

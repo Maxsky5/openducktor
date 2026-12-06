@@ -222,6 +222,13 @@ const BUILTIN_COMMANDS = {
     allowInput: true,
     defaultKeys: chord("j", MOD),
   },
+  "left-panel": {
+    label: "Toggle left panel",
+    group: "Session",
+    scope: APP,
+    allowInput: true,
+    defaultKeys: chord("l", { ...MOD, shift: true }),
+  },
   "right-panel": {
     label: "Toggle right panel",
     group: "Session",

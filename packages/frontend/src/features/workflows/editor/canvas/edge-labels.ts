@@ -1,9 +1,14 @@
-import { elementKey, type WorkflowElementKey } from "@openducktor/workflows";
+import {
+  elementKey,
+  type EventSender,
+  SENDER_KIND_TEXT,
+  senderText,
+  triggerName,
+  type WorkflowElementKey,
+} from "@openducktor/workflows";
 import type { ReactFlowState } from "@xyflow/react";
 import type { EventEdgeData } from "../model/canvas-graph";
 import { LABEL_MAX_WIDTH } from "./label-size";
-import { triggerName } from "../model/document-elements";
-import { type EventSender, SENDER_KIND_TEXT, senderText } from "../model/event-senders";
 import type { CanvasEmphasis } from "./state-node";
 
 /** Below this zoom, the event labels overlap and their text is too small to read. */

@@ -62,11 +62,14 @@ export const isToolMessageCancelled = (meta: ToolMeta): boolean => {
   const exit = meta.metadata?.exit;
   if (Number.isFinite(exit) && exit !== 0) return false;
 
-  // The error says why the call stopped. The output of a failed command can hold words such as
-  // `stopped` for other reasons, so it counts only for a call without an error.
-  if (hasNonEmptyText(meta.error)) return TOOL_CANCELLED_PATTERN.test(meta.error);
-  return hasNonEmptyText(meta.output) && TOOL_CANCELLED_PATTERN.test(meta.output);
+  // The first line of the error says why the call stopped. Later lines can quote the input, as the
+  // argument errors of OpenCode do. The output of a failed command can hold words such as `stopped`
+  // for other reasons, so it counts only for a call without an error.
+  if (hasNonEmptyText(meta.error)) return TOOL_CANCELLED_PATTERN.test(firstLine(meta.error));
+  return hasNonEmptyText(meta.output) && TOOL_CANCELLED_PATTERN.test(firstLine(meta.output));
 };
+
+const firstLine = (text: string): string => text.trimStart().split("\n", 1)[0] ?? "";
 
 export type ToolLifecyclePhase =
   | "preparing"

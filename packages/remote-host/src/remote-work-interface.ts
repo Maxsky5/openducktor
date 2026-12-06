@@ -10,6 +10,7 @@ import {
   REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_BROWSER_VIEWPORT_CAPABILITY,
+  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
@@ -117,7 +118,7 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
 
 /**
  * The baseline capabilities, compact task lists, compact session history, HTML previews, agent
- * assets, browser tab page sizes, and pull request search.
+ * assets, browser tab page sizes, pull request search, and the Workflow designer.
  */
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
@@ -127,6 +128,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_BROWSER_VIEWPORT_CAPABILITY,
   REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
+  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);

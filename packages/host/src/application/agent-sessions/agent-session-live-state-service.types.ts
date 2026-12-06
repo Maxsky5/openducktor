@@ -1,4 +1,4 @@
-import type { AgentWorkStartOptions } from "@openducktor/core";
+import type { AgentWorkStartOptions, WithRuntimeSessionScope } from "@openducktor/core";
 import type {
   AcceptedAgentInput,
   AgentSessionContextUsage,
@@ -123,7 +123,7 @@ export type AgentSessionLiveStateService = {
     input: AgentSessionLiveReadInput,
   ) => Effect.Effect<AgentSessionLiveReadResult, HostError>;
   readonly loadContext: (
-    input: AgentSessionLiveLoadContextInput,
+    input: WithRuntimeSessionScope<AgentSessionLiveLoadContextInput>,
   ) => Effect.Effect<AgentSessionContextUsage | null, HostError>;
   readonly loadSessionDiff: (
     input: AgentSessionLiveLoadDiffInput,
@@ -133,30 +133,31 @@ export type AgentSessionLiveStateService = {
     options?: ApprovalReplyOptions,
   ) => Effect.Effect<void, HostError>;
   readonly replyQuestion: (
-    input: AgentSessionLiveReplyQuestionInput,
+    input: WithRuntimeSessionScope<AgentSessionLiveReplyQuestionInput>,
   ) => Effect.Effect<void, HostError>;
   readonly allowDeniedAction: (
     input: AgentSessionLiveAllowDeniedActionInput,
   ) => Effect.Effect<void, HostError>;
   readonly startSession: (
-    input: AgentSessionControlStartInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlStartInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly resumeSession: (
-    input: AgentSessionControlResumeInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly continueInterruptedTurn: (
     input: AgentSessionControlContinueInterruptedTurnInput & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly forkSession: (
-    input: AgentSessionControlForkInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & AgentWorkStartOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly sendUserMessage: (
-    input: AgentSessionControlSendInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlSendInput> & AgentWorkStartOptions,
     options?: AgentSessionSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   readonly controlGoal: AgentSessionControlAdapterPort["controlGoal"];
   readonly updateSessionModel: (
-    input: AgentSessionControlUpdateModelInput & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlUpdateModelInput> &
+      AgentWorkStartOptions & { systemPrompt?: string | undefined },
   ) => Effect.Effect<void, HostError>;
   readonly updateSessionTitle: (
     input: AgentSessionControlUpdateTitleInput,

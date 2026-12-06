@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { elementKey, newWorkflowDocument } from "@openducktor/workflows";
+import { addEvent, elementKey, newWorkflowDocument, updateElement } from "@openducktor/workflows";
 import {
   act,
   fireEvent,
@@ -14,8 +14,6 @@ import {
 import type { ReactElement } from "react";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
 import { InspectorPanel } from "../inspector/inspector-panel";
-import { addEvent } from "../model/create-elements";
-import { updateElement } from "../model/document-edits";
 import type { EditorCheckContext } from "../model/editor-derivation";
 import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore, type EditorStore } from "../model/editor-store";

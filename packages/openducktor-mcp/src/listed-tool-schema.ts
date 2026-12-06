@@ -36,6 +36,8 @@ type JsonValue = JsonObject[string];
 const DROPPED_SCHEMA_KEYS = new Set(["$schema", "maxLength", "maxItems"]);
 /** Keys whose value is one schema or a list of schemas. */
 const NESTED_SCHEMA_KEYS = new Set(["items", "anyOf", "oneOf", "additionalProperties"]);
+/** Keys whose value maps names to schemas. */
+const SCHEMA_MAP_KEYS = new Set(["properties", "$defs"]);
 
 const compactSchemaValue = (value: JsonValue): JsonValue => {
   if (Array.isArray(value)) return value.map(compactSchemaValue);
@@ -43,9 +45,33 @@ const compactSchemaValue = (value: JsonValue): JsonValue => {
   return schema.success ? compactListedSchema(schema.data) : value;
 };
 
+/** A nullable union: a value schema, then the null schema. */
+const nullableUnionSchema = z.tuple([
+  jsonObjectSchema,
+  z.strictObject({ type: z.literal("null") }),
+]);
+
+/**
+ * Writes `anyOf: [{ type: "string", ... }, { type: "null" }]` as `type: ["string", "null"]`, the
+ * shorter form of the same nullable schema. A value schema with a constant or a type list stays.
+ */
+const mergeNullableUnion = (schema: JsonObject): JsonObject => {
+  const { anyOf, ...rest } = schema;
+  const union = nullableUnionSchema.safeParse(anyOf);
+  if (!union.success) return schema;
+  const [value] = union.data;
+  const type = z.string().safeParse(value.type);
+  if (!type.success || value.const !== undefined) return schema;
+  const merged: JsonObject = { ...rest, ...value, type: [type.data, "null"] };
+  const values = z.array(z.json()).safeParse(value.enum);
+  if (values.success) merged.enum = [...values.data, null];
+  return merged;
+};
+
 /**
  * Drops the parts of a listed schema that cost model tokens and guide no call: the `$schema` URL,
- * the pattern of a UUID format, and size limits. Codex shows input and output schemas to the
+ * the pattern of a UUID format, size limits, non-empty string limits, and closed object markers.
+ * The server still rejects an unknown or empty field. Codex shows input and output schemas to the
  * model.
  */
 const compactListedSchema = (schema: JsonObject): JsonObject => {
@@ -53,19 +79,21 @@ const compactListedSchema = (schema: JsonObject): JsonObject => {
   for (const [key, value] of Object.entries(schema)) {
     const dropped =
       DROPPED_SCHEMA_KEYS.has(key) ||
+      (key === "minLength" && value === 1) ||
+      (key === "additionalProperties" && value === false) ||
       (key === "pattern" && schema.format === "uuid") ||
       (key === "maximum" && value === Number.MAX_SAFE_INTEGER);
     if (dropped) continue;
-    if (key === "properties") {
-      const properties = jsonObjectSchema.parse(value);
+    if (SCHEMA_MAP_KEYS.has(key)) {
+      const schemas = jsonObjectSchema.parse(value);
       compact[key] = Object.fromEntries(
-        Object.entries(properties).map(([name, property]) => [name, compactSchemaValue(property)]),
+        Object.entries(schemas).map(([name, nested]) => [name, compactSchemaValue(nested)]),
       );
     } else {
       compact[key] = NESTED_SCHEMA_KEYS.has(key) ? compactSchemaValue(value) : value;
     }
   }
-  return compact;
+  return mergeNullableUnion(compact);
 };
 
 /** The input schema of a tool. `odt_search_tasks` names the active states of the host workflows. */
@@ -113,4 +141,10 @@ export const getListedToolOutputSchema = (outputSchema: z.ZodType): ListedToolSc
         }),
       ),
     ),
+  );
+
+/** The listed input schema of a tool that has no workspace input, such as a workflows tool. */
+export const getListedPlainInputSchema = (inputSchema: z.ZodType): ListedToolSchema =>
+  listedToolSchemaSchema.parse(
+    compactListedSchema(jsonObjectSchema.parse(z.toJSONSchema(inputSchema, { io: "input" }))),
   );

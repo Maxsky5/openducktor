@@ -119,6 +119,8 @@ Every role can write free artifacts. The host resolves the native caller to its 
 
 `odt_read_task`, `odt_read_task_artifacts`, `odt_read_task_assets`, `odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can act only on its own task.
 
+The built-in `Workflow designer` role gets a second server, `openducktor_workflows`, with the workflow authoring tools. Only its sessions get it. [Workflows MCP server](workflows-mcp.md) describes it.
+
 External clients do not get the `odt_browser_*` tools or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
 
 ## Tool listing

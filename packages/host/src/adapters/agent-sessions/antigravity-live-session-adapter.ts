@@ -5,7 +5,7 @@ import {
   agentJsonSchemaInstructions,
   readAgentJsonAnswer,
   type AgentSessionLiveRef,
-  type AgentSessionScope,
+  type RuntimeSessionScope,
   type AntigravityMode,
   type RuntimeInstanceSummary,
   type WorkspaceSessionExternal,
@@ -39,6 +39,7 @@ import {
 } from "../antigravity/antigravity-native-sessions";
 import type { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-sessions";
 import { AntigravitySessionController } from "../antigravity/antigravity-session-controller";
+import type { WorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 import { AntigravitySessionRegistry } from "../antigravity/antigravity-session-registry";
 import { toAntigravitySkillCatalog } from "../antigravity/antigravity-session-updates";
 import { generateAntigravityText } from "../antigravity/antigravity-text-generation";
@@ -73,7 +74,7 @@ export type CreateAntigravityLiveSessionAdapterPreparerInput = {
   readonly resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   /** The session mode that the runtime setting gives a session scope. */
   readonly resolveSessionMode: (
-    sessionScope: AgentSessionScope,
+    sessionScope: RuntimeSessionScope,
   ) => Effect.Effect<AntigravityMode, HostError>;
   readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   readonly directoriesMatch: (left: string, right: string) => Effect.Effect<boolean, HostError>;
@@ -82,10 +83,12 @@ export type CreateAntigravityLiveSessionAdapterPreparerInput = {
   readonly readEnv: () => NodeJS.ProcessEnv;
   /** The sessions of every running Antigravity runtime of the host. */
   readonly runtimeSessions: AntigravityRuntimeSessions;
+  /** The ready calls of `openducktor_workflows` servers, which designer sessions wait for. */
+  readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
 };
 
 type AntigravityReattachRequest = AgentSessionLiveRef & {
-  readonly sessionScope: AgentSessionScope;
+  readonly sessionScope: RuntimeSessionScope;
   readonly systemPrompt?: string | undefined;
   readonly model?: AgentModelSelection | undefined;
 };
@@ -127,6 +130,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
     createFileSearch,
     readEnv,
     runtimeSessions,
+    workflowsReadiness,
   }: CreateAntigravityLiveSessionAdapterPreparerInput): AntigravityLiveSessionAdapterPreparer =>
   (runtime, executablePath) =>
     Effect.sync(() => {
@@ -145,6 +149,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
         attachmentStageDirectory,
         resolveWorkflowRolePolicy,
         publish: projection.publish,
+        workflowsReadiness,
       });
       runtimeSessions.add(runtimeId, { controller, sessions });
 

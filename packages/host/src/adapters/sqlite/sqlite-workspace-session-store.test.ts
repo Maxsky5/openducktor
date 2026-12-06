@@ -6,7 +6,11 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import type { AgentSessionHistoryMessage, WorkspaceSession } from "@openducktor/contracts";
+import {
+  type AgentSessionHistoryMessage,
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   createSqliteHostDatabaseManager,
@@ -159,6 +163,7 @@ describe("SQLite Workspace Session store", () => {
         runtimeKind: from.runtimeKind,
         externalSessionId: from.externalSessionId,
         archived: false,
+        roleSnapshotId: "reviewer",
       },
     ]);
   });
@@ -392,6 +397,48 @@ describe("SQLite Workspace Session store", () => {
     ]);
     expect(attempts.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(await Effect.runPromise(repository.listRuntimeOwners(scope()))).toHaveLength(1);
+  });
+
+  test("reads the saved role of an owner and the built-in role scope of a live root", async () => {
+    const repository = store();
+    const designer = {
+      ...makeSession("designer"),
+      roleSnapshot: {
+        id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+        name: "Workflow designer",
+        systemPrompt: "Saved built-in instructions.",
+      },
+    };
+    const plain = { ...makeSession("plain"), roleSnapshot: null };
+    for (const session of [designer, makeSession(), plain])
+      await Effect.runPromise(repository.create({ ...scope(), session }));
+    const owners = await Effect.runPromise(repository.listRuntimeOwners(scope()));
+    const roleOf = (sessionId: string) =>
+      owners.find((owner) => owner.kind === "workspace" && owner.sessionId === sessionId);
+    expect(roleOf("designer")).toMatchObject({ roleSnapshotId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID });
+    expect(roleOf("one")).toMatchObject({ roleSnapshotId: "reviewer" });
+    expect(roleOf("plain")).toMatchObject({ roleSnapshotId: null });
+    const roots = await Effect.runPromise(
+      repository.listLiveSessionRoots({ workspaces: [harness.scope] }),
+    );
+    expect(
+      roots.map(({ externalSessionId, sessionScope }) => ({ externalSessionId, sessionScope })),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          externalSessionId: "runtime-designer",
+          sessionScope: {
+            kind: "repository",
+            workspaceId: harness.workspaceId,
+            builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+          },
+        },
+        {
+          externalSessionId: "runtime-one",
+          sessionScope: { kind: "repository", workspaceId: harness.workspaceId },
+        },
+      ]),
+    );
   });
 
   test("keeps identical chat identities in unrelated workspaces isolated", async () => {

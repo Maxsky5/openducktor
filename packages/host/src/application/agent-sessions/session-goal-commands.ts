@@ -26,6 +26,7 @@ import type {
 import type { SessionGoalRules } from "./session-goal-rules";
 import type { createSessionOperationOwner } from "./session-operation-owner";
 import { deliverWithOwner } from "./session-owner-delivery";
+import { savedRootScope } from "./session-saved-scope";
 import type { createSessionTurnPreparation } from "./session-turn-preparation";
 
 /** The `/goal` messages and the goal row actions of the session command service. */
@@ -143,8 +144,12 @@ export const createSessionGoalCommands = ({
                 try: guard.assertCurrent,
                 catch: (cause) => toHostOperationError(cause, "session.goal"),
               });
+            const sessionScope = savedRootScope(ref.sessionScope, root);
             return yield* runtime
-              .controlGoal({ ...ref, command }, { assertCurrent: guard?.assertCurrent })
+              .controlGoal(
+                { ...ref, sessionScope, command },
+                { assertCurrent: guard?.assertCurrent },
+              )
               .pipe(Effect.asVoid);
           }),
         );

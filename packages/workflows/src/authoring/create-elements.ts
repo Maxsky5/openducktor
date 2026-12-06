@@ -1,14 +1,16 @@
 import {
+  type CompiledWorkflowDefinition,
   TASK_CLOSED_STATE,
   type WorkflowActionDefinition,
   type WorkflowDocument,
   type WorkflowEventDefinition,
   type WorkflowStateDefinition,
+  type WorkflowStateNotification,
   type WorkflowTone,
 } from "@openducktor/contracts";
-import { elementKey } from "@openducktor/workflows";
+import type { SharedStateFields } from "../library/builtin-shared-fields";
+import { elementKey } from "../library/references";
 import { elementIds } from "./document-elements";
-import type { SharedStateDisplay } from "./editor-derivation";
 import {
   appendElement,
   type CreatedElement,
@@ -40,8 +42,22 @@ const nextStateTone = (document: WorkflowDocument): WorkflowTone => {
   return next;
 };
 
+/**
+ * The shared fields of each state ID of other workflows. The first workflow with a state ID gives
+ * its fields. A new state with that ID copies them, because the board shows both in one column.
+ */
+export const sharedStatesOf = (
+  workflows: readonly Pick<CompiledWorkflowDefinition, "states">[],
+): Map<string, SharedStateFields> => {
+  const shared = new Map<string, SharedStateFields>();
+  for (const workflow of workflows)
+    for (const { id, label, title, shortLabel, tone } of workflow.states)
+      if (!shared.has(id)) shared.set(id, { label, title, shortLabel, tone });
+  return shared;
+};
+
 /** A state with the display of a shared state. The document holds no undefined field. */
-const sharedState = (id: string, shared: SharedStateDisplay): WorkflowStateDefinition => {
+const sharedState = (id: string, shared: SharedStateFields): WorkflowStateDefinition => {
   let state: WorkflowStateDefinition = { id, label: shared.label };
   state = withOptional(state, "title", shared.title);
   state = withOptional(state, "shortLabel", shared.shortLabel);
@@ -52,14 +68,16 @@ const sharedState = (id: string, shared: SharedStateDisplay): WorkflowStateDefin
  * A new state with the next free tone. A state ID that another custom workflow uses takes the
  * display of that state instead, because the board shows both in one column. The state goes
  * after the last other state, so it becomes the last column before `closed`. The editor places
- * its box, and box positions are not saved.
+ * its box, and box positions are not saved. The ID comes from the label unless the caller gives a
+ * free one.
  */
 export const addState = (
   document: WorkflowDocument,
   label: string,
-  sharedStates: ReadonlyMap<string, SharedStateDisplay> = new Map(),
+  sharedStates: ReadonlyMap<string, SharedStateFields> = new Map(),
+  requestedId?: string,
 ): CreatedElement => {
-  const id = newId(document, "state", label);
+  const id = requestedId ?? newId(document, "state", label);
   const shared = sharedStates.get(id);
   const state = shared ? sharedState(id, shared) : { id, label, tone: nextStateTone(document) };
   const withState = updateDefinition(document, (definition) => {
@@ -71,6 +89,20 @@ export const addState = (
   });
   return { document: withState, key: elementKey("state", id) };
 };
+
+/** The notification that a state gets when the user turns its notification on. */
+export const newStateNotification = (
+  state: Pick<WorkflowStateDefinition, "id" | "label">,
+): WorkflowStateNotification => ({
+  kind: `workflow.${state.id}`,
+  defaultSetting: { enabled: true, target: "both", sound: "inherit" },
+  label: state.label || state.id,
+  description: `A task moves to ${state.label || state.id}.`,
+  title: state.label || state.id,
+  body: "{{task.title}}",
+  status: state.label || state.id,
+  route: "kanban",
+});
 
 /**
  * A new event with one source and one outcome. A target equal to the source, or no target, makes

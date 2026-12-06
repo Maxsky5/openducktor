@@ -1,4 +1,4 @@
-import type { AgentSessionAssociation, AgentSessionSummary } from "@openducktor/core";
+import type { RuntimeSessionAssociation, AgentSessionSummary } from "@openducktor/core";
 import type {
   CodexAppServerSessionSource,
   CodexAppServerThread,
@@ -31,7 +31,7 @@ export const toSessionSummary = (input: {
   workingDirectory: string;
   startedAt: string;
   title: string | undefined;
-  sessionAssociation: AgentSessionAssociation;
+  sessionAssociation: RuntimeSessionAssociation;
   status: AgentSessionSummary["status"];
 }): AgentSessionSummary => {
   const summary: AgentSessionSummary = {

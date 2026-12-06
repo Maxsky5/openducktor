@@ -680,6 +680,7 @@ test("allows a managed Workspace Session to delete a task artifact", async () =>
     kind: "workspace",
     sessionId: "workspace-session",
     archived: false,
+    roleSnapshotId: null,
     runtimeKind: "codex",
     externalSessionId: "native-root",
   };

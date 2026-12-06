@@ -3,7 +3,7 @@ import {
   type AgentSessionLiveRef,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
-import type { AgentSessionSummary } from "@openducktor/core";
+import { type AgentSessionSummary, toClientRepositoryScope } from "@openducktor/core";
 import { HostValidationError } from "../../effect/host-errors";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
 import {
@@ -57,7 +57,7 @@ export const toOpenCodeLiveSession = ({
     contextUsage: contextUsage ?? previous?.snapshot.contextUsage ?? null,
   };
   if (summary.sessionAssociation.kind === "repository") {
-    snapshotInput.repositoryScope = summary.sessionAssociation;
+    snapshotInput.repositoryScope = toClientRepositoryScope(summary.sessionAssociation);
   }
   // A kept activity keeps its status read failure, because the summary does not confirm it.
   const statusUnavailableReason = keepActivity ? previous?.snapshot.statusUnavailableReason : null;

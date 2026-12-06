@@ -4,6 +4,15 @@ import {
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
   ODT_TOOL_SCHEMAS,
+  ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
+  ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
+  ODT_WORKFLOWS_MCP_READY_COMMAND,
+  type OdtWorkflowDesignerToolInputs,
+  type OdtWorkflowDesignerToolName,
+  type OdtWorkflowsHostBridgeReady,
+  type OdtWorkflowsHostBridgeReadyInput,
+  type OdtWorkflowsMcpConnectedInput,
+  odtWorkflowsHostBridgeReadySchema,
   type OdtCaller,
   type OdtBrowserToolName,
   type OdtBrowserToolResult,
@@ -15,7 +24,7 @@ import {
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { normalizeBaseUrl } from "./path-utils";
-import { mcpToolPayloadSchema, type McpToolPayload, OdtToolError } from "./tool-results";
+import { type McpToolPayload, OdtToolError } from "./tool-results";
 
 type ToolInput<Name extends OdtToolName> = z.infer<(typeof ODT_TOOL_SCHEMAS)[Name]>;
 type ToolOutput<Name extends OdtToolName> = z.infer<
@@ -27,6 +36,14 @@ type OdtToolInput = ToolInput<OdtToolName> & { caller?: OdtCaller };
 type BrowserBridgeBody = ToolInput<OdtBrowserToolName> & {
   workspaceId: string;
   caller: OdtCaller;
+};
+/**
+ * A workflows tool input after MCP validation, with the workspace and the native caller. The host
+ * checks the whole body.
+ */
+export type OdtWorkflowsBridgeBody = OdtWorkflowDesignerToolInputs[OdtWorkflowDesignerToolName] & {
+  readonly workspaceId: string;
+  readonly caller: OdtCaller;
 };
 type BridgeRequestHeaders = {
   Accept: "application/json";
@@ -180,14 +197,17 @@ const createBridgeJsonError = (action: string, cause: unknown): OdtToolError => 
   );
 };
 
-const assertToolCoverage = (ready: OdtHostBridgeReady): void => {
-  const missing = Object.keys(ODT_TOOL_SCHEMAS).filter(
-    (toolName) => !ready.toolNames.includes(toolName),
-  );
+/** Fails when the ready reply lacks a required tool. `label` names the tool set in the error. */
+const assertToolCoverage = (
+  required: readonly string[],
+  ready: { readonly toolNames: readonly string[] },
+  label: string,
+): void => {
+  const missing = required.filter((toolName) => !ready.toolNames.includes(toolName));
   if (missing.length > 0) {
     throw new OdtToolError({
       code: "ODT_HOST_RESPONSE_INVALID",
-      message: `OpenDucktor host bridge is missing required MCP tools: ${missing.join(", ")}`,
+      message: `OpenDucktor host bridge is missing required ${label} tools: ${missing.join(", ")}`,
       details: { missingToolNames: missing },
     });
   }
@@ -205,8 +225,13 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   }
 
   async ready(): Promise<OdtHostBridgeReady> {
-    const ready = await this.invokeJson(READY_TOOL_NAME, {});
-    assertToolCoverage(ready);
+    const ready = await this.readReadyResponse(
+      READY_TOOL_NAME,
+      await this.post(READY_TOOL_NAME, {}, DEFAULT_TIMEOUT_MS),
+      odtHostBridgeReadySchema,
+      "is incompatible",
+    );
+    assertToolCoverage(Object.keys(ODT_TOOL_SCHEMAS), ready, "MCP");
     return ready;
   }
 
@@ -240,10 +265,6 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     return this.invokeJson(toolName, body, ODT_BROWSER_BRIDGE_TIMEOUT_MS);
   }
 
-  private async invokeJson(
-    command: typeof READY_TOOL_NAME,
-    input: Record<string, never>,
-  ): Promise<OdtHostBridgeReady>;
   private async invokeJson<Name extends OdtBrowserToolName>(
     command: Name,
     input: BrowserBridgeBody,
@@ -254,10 +275,60 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     input: OdtToolInput,
   ): Promise<ToolOutput<Name>>;
   private async invokeJson(
-    command: typeof READY_TOOL_NAME | OdtToolName,
-    input: Record<string, never> | OdtToolInput | BrowserBridgeBody,
+    command: OdtToolName,
+    input: OdtToolInput | BrowserBridgeBody,
     timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): Promise<OdtHostBridgeReady | ToolOutput<OdtToolName>> {
+  ): Promise<ToolOutput<OdtToolName>> {
+    const response = await this.post(command, input, timeoutMs);
+    const payload = await this.readResponseJson(response, `host ${command}`);
+    return parseToolResponse(command, payload);
+  }
+
+  /** Checks that the host serves every tool of the `openducktor_workflows` server. */
+  async workflowsReady(): Promise<OdtWorkflowsHostBridgeReady> {
+    const command = ODT_WORKFLOWS_MCP_READY_COMMAND;
+    const body: OdtWorkflowsHostBridgeReadyInput = {};
+    const ready = await this.readReadyResponse(
+      command,
+      await this.post(command, body, DEFAULT_TIMEOUT_MS),
+      odtWorkflowsHostBridgeReadySchema,
+      "has no compatible workflows tools",
+    );
+    assertToolCoverage(ODT_WORKFLOW_DESIGNER_TOOL_NAMES, ready, "workflows");
+    return ready;
+  }
+
+  /**
+   * Tells the host that the runtime finished the MCP initialization with the
+   * `openducktor_workflows` server of the caller binding.
+   */
+  async workflowsConnected(caller: OdtWorkflowsMcpConnectedInput["caller"]): Promise<void> {
+    const body: OdtWorkflowsMcpConnectedInput = { caller };
+    await this.post(ODT_WORKFLOWS_MCP_CONNECTED_COMMAND, body, DEFAULT_TIMEOUT_MS);
+  }
+
+  /** Calls one tool of the `openducktor_workflows` server. The host checks the result. */
+  async callWorkflowsTool(
+    toolName: OdtWorkflowDesignerToolName,
+    body: OdtWorkflowsBridgeBody,
+  ): Promise<McpToolPayload> {
+    return this.readResponseJson(
+      await this.post(toolName, body, DEFAULT_TIMEOUT_MS),
+      `host ${toolName}`,
+    );
+  }
+
+  private async post(
+    command: string,
+    input:
+      | Record<string, never>
+      | OdtToolInput
+      | BrowserBridgeBody
+      | OdtWorkflowsBridgeBody
+      | OdtWorkflowsHostBridgeReadyInput
+      | OdtWorkflowsMcpConnectedInput,
+    timeoutMs: number,
+  ): Promise<Response> {
     const url = new URL(`/invoke/${command}`, this.baseUrl);
     const action = `host ${command}`;
     const headers: BridgeRequestHeaders = {
@@ -281,11 +352,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     if (!response.ok) {
       throw await createBridgeHttpError(response, action);
     }
-
-    if (command === READY_TOOL_NAME) {
-      return this.readReadyResponse(response, action);
-    }
-    return this.readToolResponse(response, action, command);
+    return response;
   }
 
   private async fetchBridge(input: string, init: RequestInit, action: string): Promise<Response> {
@@ -296,34 +363,32 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     }
   }
 
-  private async readResponsePayload(response: Response, action: string): Promise<McpToolPayload> {
+  /** The JSON body of a host reply. The caller checks its shape. */
+  private async readResponseJson(response: Response, action: string): Promise<McpToolPayload> {
     try {
-      return mcpToolPayloadSchema.parse(await response.json());
+      // SAFETY: `response.json()` parses JSON text, so it gives only JSON values.
+      return (await response.json()) as McpToolPayload;
     } catch (error) {
       throw createBridgeJsonError(action, error);
     }
   }
 
-  private async readReadyResponse(response: Response, action: string): Promise<OdtHostBridgeReady> {
-    const payload = await this.readResponsePayload(response, action);
-    const ready = odtHostBridgeReadySchema.safeParse(payload);
+  /** Checks a ready reply. `incompatible` says what the host lacks when the reply is invalid. */
+  private async readReadyResponse<Ready>(
+    command: string,
+    response: Response,
+    schema: z.ZodType<Ready>,
+    incompatible: string,
+  ): Promise<Ready> {
+    const ready = schema.safeParse(await this.readResponseJson(response, `host ${command}`));
     if (!ready.success) {
       throw new OdtToolError({
         code: "ODT_HOST_RESPONSE_INVALID",
-        message: `The OpenDucktor host bridge is incompatible. Update the host and MCP client together to bridge version ${ODT_MCP_BRIDGE_VERSION}.`,
-        details: { command: READY_TOOL_NAME },
+        message: `The OpenDucktor host bridge ${incompatible}. Update the host and MCP client together to bridge version ${ODT_MCP_BRIDGE_VERSION}.`,
+        details: { command },
         issues: toIssueDetails(ready.error),
       });
     }
     return ready.data;
-  }
-
-  private async readToolResponse<Name extends OdtToolName>(
-    response: Response,
-    action: string,
-    command: Name,
-  ): Promise<ToolOutput<Name>> {
-    const payload = await this.readResponsePayload(response, action);
-    return parseToolResponse(command, payload);
   }
 }

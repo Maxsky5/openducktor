@@ -21,7 +21,9 @@ import { TooltipButton } from "../tooltip-button";
 import { StatusPill } from "../workflow-status";
 import { workflowStatus } from "../workflow-status-text";
 import { WORKFLOWS_ROUTE, workflowPath } from "../workflow-routes";
+import { EditorPanelToggle } from "./chat/editor-panel-toggles";
 import { useEditor, useEditorState, useEditorView } from "./editor-context";
+import { EditorHeaderSlot } from "./editor-header-slot";
 import { VersionSwitcher } from "./version-switcher";
 
 export type EditorHeaderCommands = {
@@ -37,6 +39,15 @@ export type EditorHeaderCommands = {
 function SaveStatus(): ReactElement {
   const { store } = useEditor();
   const save = useEditorState((state) => state.save);
+  const stopped = useEditorState((state) => state.syncNotice !== null);
+  // The sync notice under the header says why the autosave stopped and what to do.
+  if (stopped)
+    return (
+      <span className="flex items-center gap-1 text-xs text-destructive-muted">
+        <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+        Not saved
+      </span>
+    );
   if (save.status === "failed")
     return (
       <span className="flex min-w-0 items-center gap-2 text-xs text-destructive-muted" role="alert">
@@ -165,9 +176,13 @@ function PublishButton({ onPublish }: { onPublish: () => void }): ReactElement |
   );
 }
 
+/** A narrow header shortens the status before the workflow name. */
+const HEADER_STATUS_CLASS = "min-w-0 shrink";
+
 /**
- * One row: the way back, the name, the version menu, the history, and the commands of the
- * workflow. A published version offers the way back to the editable workflow.
+ * One row of the full-width header: the toggle of the element list, the way back, the name, the
+ * version menu, the history, and the commands of the workflow. A published version offers the way
+ * back to the editable workflow.
  */
 export function EditorHeader({
   builtin,
@@ -190,8 +205,12 @@ export function EditorHeader({
   const status = workflowStatus({ builtin, routeVersion, hasDraft, latestVersion });
   const menuCommands = useMenuCommands(commands, builtin);
   return (
-    <header className="electron-titlebar-safe-area flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
-      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+    <EditorHeaderSlot>
+      <EditorPanelToggle panel="left" />
+      <nav
+        aria-label="Breadcrumb"
+        className="flex min-w-0 max-w-[50%] shrink-0 items-center gap-1.5"
+      >
         <Link
           to={WORKFLOWS_ROUTE}
           className="shrink-0 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -208,9 +227,10 @@ export function EditorHeader({
           routeVersion={routeVersion}
           latestVersion={latestVersion}
           hasDraft={routeVersion === null ? hasDraft : libraryHasDraft}
+          className={HEADER_STATUS_CLASS}
         />
       ) : (
-        <StatusPill status={status} />
+        <StatusPill status={status} className={HEADER_STATUS_CLASS} />
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {readOnly ? null : <HistoryCommands />}
@@ -245,6 +265,6 @@ export function EditorHeader({
           </div>
         )}
       </div>
-    </header>
+    </EditorHeaderSlot>
   );
 }

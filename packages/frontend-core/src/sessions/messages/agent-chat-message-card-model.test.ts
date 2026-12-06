@@ -294,6 +294,16 @@ describe("agent-chat-message-card-model", () => {
       expect(getToolLifecyclePhase(createToolMeta({ status: "error", error: "boom" }))).toBe(
         "failed",
       );
+      // An argument error that quotes the input fails, whatever words the input holds.
+      expect(
+        getToolLifecyclePhase(
+          createToolMeta({
+            status: "error",
+            error:
+              'Invalid arguments for tool "edit":\n- order[0]: Expected string\n\nArguments provided:\n{ "label": "Build interrupted" }',
+          }),
+        ),
+      ).toBe("failed");
       // A declined call never ran, so it does not count as a failure.
       for (const error of [
         "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.",

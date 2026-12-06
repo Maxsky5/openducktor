@@ -1,5 +1,11 @@
 import { TASK_CLOSED_STATE, type WorkflowStateDefinition } from "@openducktor/contracts";
-import { elementKey, type WorkflowElementKey } from "@openducktor/workflows";
+import {
+  elementKey,
+  eventRouteLabel,
+  eventRowNames,
+  eventSenders,
+  type WorkflowElementKey,
+} from "@openducktor/workflows";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -10,8 +16,6 @@ import {
 import { cn } from "@/lib/utils";
 import { KIND_ICON_CLASSES } from "../kind-styles";
 import type { ReactElement } from "react";
-import { eventRouteLabel, eventRowNames } from "../model/document-elements";
-import { eventSenders } from "../model/event-senders";
 import { AddTransitionButton } from "../panels/add-transition-button";
 import { useInspector } from "./inspector-context";
 import { FIELD_LABEL_CLASS } from "./field-shell";

@@ -281,6 +281,8 @@ export const createPrepareOpencodeSessionRuntime =
       client: () => controller.client,
       resolveMcpServerConfig: options.resolveMcpServerConfig,
       runtimeIdentity,
+      // The bridge installs a server only after the connection verified the server below.
+      serverVersion: () => info.version,
       isClosed,
     });
     const generationModels = createOpenCodeGenerationModels({

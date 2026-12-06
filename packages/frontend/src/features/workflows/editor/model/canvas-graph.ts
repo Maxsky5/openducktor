@@ -7,15 +7,16 @@ import {
 import {
   builtinSharedState,
   elementKey,
+  type EventSender,
+  eventSenders,
   eventsWithSenders,
+  fromAnyState,
+  isCoreState,
   parseElementKey,
+  targetsFrom,
   type WorkflowElementKey,
   type WorkflowReferenceIndex,
 } from "@openducktor/workflows";
-import { isCoreState } from "./document-edits";
-import { fromAnyState } from "./document-elements";
-import { targetsFrom } from "./event-routes";
-import { type EventSender, eventSenders } from "./event-senders";
 
 /** The worst problem of an element: errors block publication, warnings do not. */
 export type ProblemLevel = "error" | "warning";

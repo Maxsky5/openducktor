@@ -1,6 +1,5 @@
 import type { WorkflowProblemPath } from "@openducktor/contracts";
-import type { ElementOf, ListElementKind } from "../model/document-elements";
-import { updateElement } from "../model/document-edits";
+import { type ElementOf, type ListElementKind, updateElement } from "@openducktor/workflows";
 import { fieldCoalesceKey, useInspector } from "./inspector-context";
 
 /**

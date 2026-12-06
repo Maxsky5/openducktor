@@ -47,23 +47,21 @@ const CONTEXT = {
 
 export const EDITOR = "packages/frontend/src/features/workflows/editor";
 
-// SAFETY: the workflows package exports this function, and a missing export fails the test.
-const { newWorkflowDocument } = await importProduct<{
-  newWorkflowDocument: (id: string, name: string) => WorkflowDocument;
-}>("packages/workflows/src/index.ts");
-// SAFETY: create-elements.ts exports these functions.
+/** The workflows package, which owns the document edits of the editor. */
+const WORKFLOWS = "packages/workflows/src/index.ts";
+
+// SAFETY: the workflows package exports these functions, and a missing export fails the test.
 const elements = await importProduct<{
+  newWorkflowDocument: (id: string, name: string) => WorkflowDocument;
   addState: (document: WorkflowDocument, label: string) => Created;
   addEvent: (document: WorkflowDocument, from: string, to: string, name?: string) => Created;
   addBoardButton: (document: WorkflowDocument, event: WorkflowEvent) => WorkflowDocument;
-}>(`${EDITOR}/model/create-elements.ts`);
-// SAFETY: document-edits.ts exports this function.
-const { updateDefinition } = await importProduct<{
   updateDefinition: (
     document: WorkflowDocument,
     update: (definition: Definition) => Definition,
   ) => WorkflowDocument;
-}>(`${EDITOR}/model/document-edits.ts`);
+}>(WORKFLOWS);
+const { newWorkflowDocument, updateDefinition } = elements;
 // SAFETY: canvas-layout.ts exports these functions.
 export const layout = await importProduct<{
   autoLayout: (definition: Definition) => Positions;
@@ -101,12 +99,12 @@ export const { revealTarget } = await importProduct<{
 export const { eventSummary } = await importProduct<{
   eventSummary: (definition: Definition, event: WorkflowEvent, labels: Labels) => string;
 }>(`${EDITOR}/model/event-summary.ts`);
-// SAFETY: document-elements.ts exports these functions.
+// SAFETY: the workflows package exports these functions.
 export const names = await importProduct<{
   eventRowNames: (definition: Definition) => Map<string, string>;
   eventRouteLabel: (definition: Definition, event: WorkflowEvent) => string;
   elementKindLabel: (kind: string) => string;
-}>(`${EDITOR}/model/document-elements.ts`);
+}>(WORKFLOWS);
 // SAFETY: readiness.ts exports this function.
 export const { readiness } = await importProduct<{
   readiness: (counts: Record<"errorCount" | "warningCount", number> & { hasDraft: boolean }) => {

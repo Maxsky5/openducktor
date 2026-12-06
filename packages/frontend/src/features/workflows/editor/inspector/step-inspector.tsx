@@ -1,13 +1,13 @@
 import type { WorkflowStepDefinition } from "@openducktor/contracts";
 import { FileText, Play, Plus, Timer } from "lucide-react";
 import type { ReactElement } from "react";
-import { elementIds } from "../model/document-elements";
 import {
   addLaunchAction,
+  elementIds,
   renameLaunchAction,
   updateElement,
   withOptional,
-} from "../model/document-edits";
+} from "@openducktor/workflows";
 import { ConditionField } from "./condition-builder";
 import { ItemList } from "./item-list";
 import { SelectField } from "./reference-fields";

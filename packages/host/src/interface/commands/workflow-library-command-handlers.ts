@@ -44,7 +44,10 @@ export const createWorkflowLibraryCommandHandlers = (service: WorkflowLibrarySer
     workflow_import_preview: (args) =>
       parseInput("workflow_import_preview", args).pipe(Effect.flatMap(service.importPreview)),
     workflow_create: (args) =>
-      parseInput("workflow_create", args).pipe(Effect.flatMap(service.create)),
+      parseInput("workflow_create", args).pipe(
+        Effect.flatMap(service.create),
+        Effect.map(({ workflowId }) => ({ workflowId })),
+      ),
     workflow_draft_save: (args) =>
       parseInput("workflow_draft_save", args).pipe(Effect.flatMap(service.saveDraft)),
     workflow_draft_discard: (args) =>
@@ -62,7 +65,17 @@ export const createWorkflowLibraryCommandHandlers = (service: WorkflowLibrarySer
     workflow_role_delete: (args) =>
       parseInput("workflow_role_delete", args).pipe(Effect.flatMap(service.deleteRole)),
     workflow_availability_set: (args) =>
-      parseInput("workflow_availability_set", args).pipe(Effect.flatMap(service.setAvailability)),
+      parseInput("workflow_availability_set", args).pipe(
+        Effect.flatMap(({ workflowId, availability }) =>
+          service.setAvailabilityAndDefault({ workflowId, availability }),
+        ),
+        Effect.asVoid,
+      ),
     workflow_default_set: (args) =>
-      parseInput("workflow_default_set", args).pipe(Effect.flatMap(service.setDefault)),
+      parseInput("workflow_default_set", args).pipe(
+        Effect.flatMap(({ workflowId }) =>
+          service.setAvailabilityAndDefault({ workflowId, makeDefault: true }),
+        ),
+        Effect.asVoid,
+      ),
   }) satisfies HostCommandHandlerDefinitions;

@@ -75,6 +75,25 @@ A runtime with the `mcpCaller.source` host trait `process_binding` starts the MC
 
 Give each new, resumed, or forked Claude session its ID before the query starts. A subagent session calls with its own ID, and the host follows its live parent links to the root session. Keep `parentExternalSessionId` in the live snapshot of each child session.
 
+### Workflow designer server
+
+A Workflow designer session gets a second managed server, `openducktor_workflows`. The host marks the session scope with `builtinRole: "builtin:workflow-designer"`. [Workflows MCP server](workflows-mcp.md) describes the server and its tools.
+
+Each adapter must:
+
+- Attach the server only to a marked session, with the command of `openducktor` and the environment of `toOpenDucktorWorkflowsMcpEnvironment`.
+- Admit the session only after the server connects. Otherwise fail with an error that names the server.
+- Run the read and draft tools without a prompt.
+- Ask the user for each call of an approval tool, with Approve once and Reject only. No OpenDucktor setting approves these calls.
+- Send the current built-in prompt on start, resume, fork, and each turn.
+
+| Runtime | Attachment | Approval tools |
+|---|---|---|
+| Claude | A stdio server in `buildClaudeMcpServers`. | `permissions.ask` rules, and `setMcpPermissionModeOverride("openducktor_workflows", "default")` so that `auto` and `bypassPermissions` still ask. `dontAsk` and `denyInsteadOfPrompting` deny them. |
+| Codex | Per-thread `mcp_servers.openducktor_workflows.*` overrides with `required = true`. | `approval_mode = "prompt"`. The thread runs with approval policy `on-request` and reviewer `user`. A thread that reports other values, or a model that a managed `auto_review.required_on_models` lists, fails. |
+| OpenCode | `mcp.add` for the session directory. Mandatory permission rules deny the tools in every other session of the directory. Needs OpenCode 2.0.30 or later. | `ask` rules. A saved grant or a plugin can settle `ask` without a prompt, so the host records each Approve once reply, and the bridge runs a call only with a matching approval. |
+| Antigravity | A second stdio server in `session/new` and `session/load`, with the caller binding of `openducktor_session`. The start waits for `odt_workflows_mcp_connected`. | The adapter never approves them, also in `bypass-permissions`. A native `always-proceed` or `mcp(...)` allow rule skips the prompt. |
+
 ## Ownership
 
 | Owner | Owns | Does not own |

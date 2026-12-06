@@ -5,8 +5,30 @@ import {
   browserServiceErrorToFailure,
 } from "../../application/browser/browser-service-error";
 import type { OdtMcpBrowserBridgeError } from "../../application/mcp/odt-mcp-bridge-service";
+import {
+  type OdtWorkflowsBridgeError,
+  OdtWorkflowsInputError,
+} from "../../application/mcp/workflows/odt-workflows-bridge-service";
+import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
+
+export type McpHostBridgeError = OdtMcpBrowserBridgeError | OdtWorkflowsBridgeError;
 
 const errorDetailsSchema = z.record(z.string(), z.json());
+
+export const errorMessage = (cause: unknown): string =>
+  cause instanceof Error && cause.message.trim() ? cause.message : String(cause);
+
+export const toMcpHostBridgeError = (
+  cause: unknown,
+  operation: string,
+): HostOperationErrorAggregate =>
+  cause instanceof HostOperationError
+    ? cause
+    : new HostOperationError({
+        operation,
+        message: errorMessage(cause),
+        cause,
+      });
 
 /** The agent reads the message. `details.browserFailure` keeps the browser failure code. */
 const browserErrorPayload = (cause: BrowserServiceError): OdtToolErrorPayload => ({
@@ -18,12 +40,26 @@ const browserErrorPayload = (cause: BrowserServiceError): OdtToolErrorPayload =>
   },
 });
 
+/** The agent reads the message and the issues, each with the path of a bad input field. */
+const inputErrorPayload = (cause: OdtWorkflowsInputError): OdtToolErrorPayload => ({
+  ok: false,
+  error: {
+    code: cause.code,
+    message: cause.message,
+    details: { ...cause.details },
+    issues: cause.issues.map((issue) => ({ ...issue, path: [...issue.path] })),
+  },
+});
+
 export const bridgeErrorPayload = (
-  cause: OdtMcpBrowserBridgeError | null,
+  cause: McpHostBridgeError | null,
   message: string,
 ): OdtToolErrorPayload => {
   if (cause instanceof BrowserServiceError) {
     return browserErrorPayload(cause);
+  }
+  if (cause instanceof OdtWorkflowsInputError) {
+    return inputErrorPayload(cause);
   }
   const parsedCode = cause && "code" in cause ? odtToolErrorCodeSchema.safeParse(cause.code) : null;
   const code = parsedCode?.success ? parsedCode.data : "ODT_HOST_BRIDGE_ERROR";

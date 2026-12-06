@@ -1,10 +1,9 @@
 import type { WorkflowLibraryRole } from "@openducktor/contracts";
-import { roleInputOf } from "@openducktor/workflows";
+import { bindRole, roleInputOf } from "@openducktor/workflows";
 import { useMemo } from "react";
 import { useRoleFormDialog } from "../roles/role-form-dialog";
 import { duplicateRoleInput, newRoleInput } from "../roles/role-input";
 import type { EditorRoleCommands } from "./inspector/inspector-context";
-import { bindRole } from "./model/document-edits";
 import type { EditorStore } from "./model/editor-store";
 
 /**

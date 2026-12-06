@@ -1,112 +1,34 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-
 import { request } from "node:http";
-
 import { tmpdir } from "node:os";
-
 import path from "node:path";
-
 import {
   type HostMcpBridgeStatus,
   ODT_MCP_TOOL_NAMES,
-  type RepoConfig,
   ODT_MCP_BRIDGE_VERSION,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { BrowserServiceError } from "../../application/browser/browser-service-error";
 import type { OdtMcpBridgeService } from "../../application/mcp/odt-mcp-bridge-service";
-import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
+import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
 import { TaskPolicyError } from "../../domain/task";
 import { HostOperationError } from "../../effect/host-errors";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { createMcpHostBridgeServer } from "./mcp-host-bridge-server";
+import {
+  createWorkspaceSettingsService,
+  repoConfig,
+  requestJson,
+  unexpectedBrowserTool,
+  unexpectedTaskTool,
+} from "./test-support/mcp-host-bridge-test-support";
 
-const repoConfig: RepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  repoPath: "/repo",
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
+const unexpectedWorkflowsService: OdtWorkflowsBridgeService = {
+  ready: () => Effect.die(new Error("unexpected workflows ready call")),
+  connected: () => Effect.die(new Error("unexpected workflows connected call")),
+  invoke: () => Effect.die(new Error("unexpected workflows tool invocation")),
 };
-const unexpectedBrowserTool: OdtMcpBridgeService["invokeBrowserTool"] = () =>
-  Effect.die(new Error("unexpected browser tool invocation"));
-const unexpectedTaskTool: OdtMcpBridgeService["invoke"] = () =>
-  Effect.die(new Error("unexpected scoped tool invocation"));
 const BROWSER_TAB_ID = "6f1c2a8e-3b4d-4e5f-9a6b-7c8d9e0f1a2b";
-const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
-  createWorkspaceSettingsServiceTestDouble({
-    getRepoConfigByRepoPath(repoPath: string) {
-      return Effect.tryPromise({
-        try: async () => {
-          if (repoPath !== "/repo") {
-            throw new Error(`Workspace repo path is not configured: ${String(repoPath)}`);
-          }
-          return repoConfig;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-  });
-const requestJson = (
-  url: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: unknown;
-  } = {},
-): Promise<{
-  status: number;
-  body: unknown;
-}> =>
-  new Promise((resolve, reject) => {
-    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
-    const headers: Record<string, string> = {};
-    if (body) {
-      headers["Content-Type"] = "application/json";
-    }
-    if (options.headers) {
-      Object.assign(headers, options.headers);
-    }
-    const req = request(
-      url,
-      {
-        method: options.method ?? "GET",
-        headers,
-      },
-      (response) => {
-        let payload = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk) => {
-          payload += chunk;
-        });
-        response.on("end", () => {
-          const parsedBody: unknown = payload ? JSON.parse(payload) : null;
-          resolve({
-            status: response.statusCode ?? 0,
-            body: parsedBody,
-          });
-        });
-      },
-    );
-    req.on("error", reject);
-    if (body) {
-      req.write(body);
-    }
-    req.end();
-  });
 describe("createMcpHostBridgeServer", () => {
   test("publishes and removes the external MCP discovery file", async () => {
     const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-mcp-discovery-"));
@@ -116,6 +38,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -192,6 +115,7 @@ describe("createMcpHostBridgeServer", () => {
         getRepoConfigByRepoPath: () => Effect.die("Several workspaces use this repository path."),
       }),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -284,6 +208,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -337,6 +262,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: (status) => published.push(status),
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -383,6 +309,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -431,6 +358,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -494,6 +422,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -571,6 +500,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
         ready() {
@@ -631,6 +561,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         ready: () =>
           Effect.succeed({
@@ -680,6 +611,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         ready: () =>
           Effect.succeed({
@@ -744,6 +676,7 @@ describe("createMcpHostBridgeServer", () => {
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsService(),
       onStatusChanged: () => {},
+      workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         ready: () =>
           Effect.succeed({
@@ -793,6 +726,7 @@ test("artifact setters use a bounded 16 MiB envelope while other bridge requests
     token: "token-1",
     workspaceSettingsService: createWorkspaceSettingsService(),
     onStatusChanged: () => {},
+    workflowsService: unexpectedWorkflowsService,
     bridgeService: {
       ready: () =>
         Effect.succeed({

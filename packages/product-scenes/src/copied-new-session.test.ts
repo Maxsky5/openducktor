@@ -206,7 +206,10 @@ describe("the new session copied from the app", () => {
       "packages/frontend-core/src/workspace-sessions/create/use-workspace-session-draft-core.ts",
     );
     expect(core).toContain(`if (isStarting) return "${DRAFT_TEXT.starting}";`);
-    expect(core).toContain(`{ value: NO_CUSTOM_AGENT_ROLE, label: "${DRAFT_TEXT.noRole}" }`);
+    const roleChoices = await readProduct(
+      "packages/frontend-core/src/workspace-sessions/create/workspace-session-role-choices.ts",
+    );
+    expect(roleChoices).toContain(`{ value: NO_CUSTOM_AGENT_ROLE, label: "${DRAFT_TEXT.noRole}" }`);
   });
 
   test("an empty branch name shows the default prefix in its placeholder", async () => {

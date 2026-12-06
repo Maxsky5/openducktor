@@ -174,6 +174,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
 | `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
 | `git.pull_request_search.v1` | The host serves `repo_pull_requests_search`, the read of the `#` pull request picker of the composer. A client without it shows the picker with a notice to update the host. |
+| `workflows.designer.v1` | The host has the built-in `Workflow designer` role. It reads `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -254,6 +255,7 @@ Each host instance assigns a monotonic revision to terminal metadata changes. Li
 
 A structured `RemoteFailure` contains `code`, `message`, and `nextAction`, with compatibility metadata when needed.
 Host command failures preserve `HostInvokeFailure`, including accepted and partial outcomes.
+A host error can carry `details` with a `reason`, such as `WORKFLOW_DRAFT_STALE_REASON`, that a client acts on.
 If an Electron command fails and its error log also fails, the remote response reports the logging failure and keeps the command outcome data.
 An unreachable endpoint cannot explain whether the host stopped, remote access was disabled, or the network failed.
 Report only the evidence the platform supplies.

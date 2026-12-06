@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { newWorkflowDocument } from "@openducktor/workflows";
+import { addState, newWorkflowDocument, updateDefinition } from "@openducktor/workflows";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
-import { addState } from "../model/create-elements";
-import { updateDefinition } from "../model/document-edits";
 import type { EditorCheckContext } from "../model/editor-derivation";
 import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore, type EditorStore } from "../model/editor-store";

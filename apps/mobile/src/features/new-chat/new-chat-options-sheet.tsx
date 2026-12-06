@@ -11,10 +11,8 @@ import {
   targetBranchFromSelection,
   targetBranchSelectionValue,
 } from "@openducktor/frontend-core/lib/target-branch";
-import {
-  NO_CUSTOM_AGENT_ROLE,
-  type WorkspaceSessionDraftOptionsModel,
-} from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import type { WorkspaceSessionDraftOptionsModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import { NO_CUSTOM_AGENT_ROLE } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-role-choices";
 import {
   worktreeDirectoryName,
   worktreeFolderName,
@@ -37,6 +35,7 @@ import { OptionPickerSheet } from "@/ui/option-picker-sheet";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { LocationOptionsSheet } from "./new-chat-location-sheet";
+import { roleChipText, roleOptionChoices } from "./new-chat-role-options";
 import type { NewChatModel } from "./use-new-chat-model";
 
 const CHIP_HEIGHT = 32;
@@ -59,14 +58,6 @@ const locationChipLabel = (options: WorkspaceSessionDraftOptions): string => {
   }
   const dir = worktreeDirectoryName(options.worktree.name);
   return dir ? `Worktree: ${dir}` : "New worktree";
-};
-
-const resolveRoleChipLabel = (
-  selectedRoleName: string | null,
-  customAgentRoleId: string | null,
-): string => {
-  if (selectedRoleName) return selectedRoleName;
-  return customAgentRoleId ? "Missing role" : "No role";
 };
 
 const locationChipIcon = (location: WorkspaceSessionLocation): IconName => {
@@ -120,7 +111,7 @@ function OptionChip({
 
 /**
  * Compact option chips above the draft composer, with native in-place sheets for work location,
- * worktree choices, target branch, custom role, and workspace switching.
+ * worktree choices, target branch, role, and workspace switching.
  */
 export function NewChatOptionChips({
   workspace,
@@ -151,16 +142,10 @@ export function NewChatOptionChips({
     onSelectRole,
   } = optionsModel;
 
-  const roleLabel = resolveRoleChipLabel(selectedRoleName, options.customAgentRoleId);
+  const roleChip = roleChipText(selectedRoleName, options.customAgentRoleId);
 
   const roleChoices = useMemo<OptionChoice[] | undefined>(
-    () =>
-      draftRoleChoices?.map((choice) => ({
-        value: choice.value,
-        label: choice.label,
-        detail: choice.description,
-        disabled: choice.disabled,
-      })),
+    () => (draftRoleChoices ? roleOptionChoices(draftRoleChoices) : undefined),
     [draftRoleChoices],
   );
 
@@ -213,10 +198,10 @@ export function NewChatOptionChips({
         />
         <OptionChip
           icon="bot"
-          label={roleLabel}
+          label={roleChip.label}
           hasError={Boolean(fieldErrors.role)}
           disabled={disabled}
-          accessibilityLabel={`Custom role: ${roleLabel}`}
+          accessibilityLabel={roleChip.accessibilityLabel}
           onPress={() => setOpenSheet("role")}
         />
       </ScrollView>
@@ -253,16 +238,16 @@ export function NewChatOptionChips({
 
       <OptionPickerSheet
         visible={openSheet === "role"}
-        title="Custom role"
-        searchPlaceholder="Search custom roles"
-        hint="Choose an optional custom agent role from host settings."
+        title="Role"
+        searchPlaceholder="Search roles"
+        hint="Choose an optional built-in role or a custom role from host settings."
         choices={roleChoices}
         error={roles.error}
-        errorTitle="Custom roles did not load"
-        loadingLabel="Loading custom roles…"
+        errorTitle="Roles did not load"
+        loadingLabel="Loading roles…"
         onRetry={() => void roles.refetch()}
         selected={options.customAgentRoleId ?? NO_CUSTOM_AGENT_ROLE}
-        emptyMessage="This host has no custom roles."
+        emptyMessage="This host has no roles."
         onSelect={onSelectRole}
         onClose={closeSheet}
       />

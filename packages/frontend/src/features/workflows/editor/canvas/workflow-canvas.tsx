@@ -1,6 +1,6 @@
 import "@xyflow/react/dist/style.css";
 import "./workflow-canvas.css";
-import { elementKey } from "@openducktor/workflows";
+import { addEvent, addState, elementKey } from "@openducktor/workflows";
 import {
   Background,
   type Connection,
@@ -36,7 +36,6 @@ import { Button } from "@/components/ui/button";
 import { useEditor, useEditorState } from "../editor-context";
 import { deleteSelectionOnKey } from "../editor-keys";
 import { autoLayout } from "../model/canvas-layout";
-import { addEvent, addState } from "../model/create-elements";
 import type { EditorStore } from "../model/editor-store";
 import { NewElementButton } from "../panels/new-element-button";
 import { type CanvasSize, MIN_SHOW_ALL_ZOOM, readableViewport } from "./canvas-viewport";

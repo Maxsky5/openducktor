@@ -1,3 +1,4 @@
+import { EditorHeaderSlot } from "./editor-header-slot";
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 
@@ -51,11 +52,14 @@ export function EditorSkeleton(): ReactElement {
       aria-label="Opening the workflow"
       className="flex h-full min-h-0 flex-col animate-pulse"
     >
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
-        <Bar className="h-3.5 w-20" />
-        <Bar className="h-4 w-36" />
-        <Bar className="ml-auto h-8 w-24 rounded-lg" />
-      </div>
+      <EditorHeaderSlot>
+        <div className="flex min-w-0 flex-1 animate-pulse items-center gap-3">
+          <Bar className="size-7 rounded-md" />
+          <Bar className="h-3.5 w-20" />
+          <Bar className="h-4 w-36" />
+          <Bar className="ml-auto h-8 w-24 rounded-lg" />
+        </div>
+      </EditorHeaderSlot>
       <div className="flex min-h-0 flex-1">
         <div className="flex w-[272px] shrink-0 flex-col gap-1 border-r border-border bg-sidebar py-2">
           <Bar className="mx-3 mb-2 h-8" />

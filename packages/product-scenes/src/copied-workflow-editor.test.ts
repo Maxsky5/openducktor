@@ -69,10 +69,11 @@ const words = await readProductWords([
   ...`editor-header.tsx editor-dialogs.tsx canvas/workflow-canvas.tsx panels/outline-panel.tsx
       panels/problems-panel.tsx panels/readiness.ts panels/new-element-button.tsx
       inspector/state-inspector.tsx inspector/state-transitions.tsx inspector/choice-fields.tsx
-      inspector/event-inspector.tsx inspector/event-senders-field.tsx model/event-senders.ts
+      inspector/event-inspector.tsx inspector/event-senders-field.tsx
       dialogs/publish-dialog.tsx dialogs/task-moves-dialog.tsx`
     .split(/\s+/)
     .map((path) => `${EDITOR}/${path}`),
+  "packages/workflows/src/authoring/event-senders.ts",
   "packages/frontend/src/features/workflows/library/workflow-availability.ts",
 ]);
 

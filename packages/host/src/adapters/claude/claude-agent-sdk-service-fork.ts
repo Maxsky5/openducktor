@@ -1,6 +1,6 @@
 import type { AgentSessionForkPoint } from "@openducktor/contracts";
 import type {
-  AgentSessionScope,
+  RuntimeSessionScope,
   AgentSessionSummary,
   ForkAgentSessionInput,
   LoadAgentSessionHistoryInput,
@@ -25,7 +25,7 @@ import { fromPromise, fromSync, toClaudeServiceError } from "./claude-agent-sdk-
 
 export const forkClaudeReply = (options: {
   input: ForkAgentSessionInput & { forkPoint: AgentSessionForkPoint };
-  scope: AgentSessionScope;
+  scope: RuntimeSessionScope;
   sessionStore: ClaudeSessionStore;
   historyReader: ClaudeTranscriptReadOwner;
   now: () => string;

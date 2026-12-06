@@ -1,6 +1,10 @@
 import { testWorkflowRolePolicy } from "./codex-app-server-adapter.test-harness";
 import { describe, expect, mock, test } from "bun:test";
-import { type AgentRole, CODEX_APP_SERVER_SERVER_REQUEST_METHOD } from "@openducktor/contracts";
+import {
+  type AgentRole,
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
+} from "@openducktor/contracts";
 import type { AgentEvent } from "@openducktor/core";
 import {
   type CodexServerRequestHandlerContext,
@@ -848,5 +852,74 @@ describe("handleCodexServerRequest", () => {
       questionIds: expect.anything(),
       turnId: expect.anything(),
     });
+  });
+});
+
+describe("handleCodexServerRequest for openducktor_workflows", () => {
+  const workflowsApproval = (id: number, threadId: string): CodexServerRequestRecord => ({
+    id,
+    method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.MCP_SERVER_ELICITATION_REQUEST,
+    params: {
+      threadId,
+      turnId: "turn-designer",
+      serverName: "openducktor_workflows",
+      mode: "form",
+      message: 'Allow the openducktor_workflows MCP server to run tool "odt_publish_workflow"?',
+      requestedSchema: { type: "object", properties: {} },
+      _meta: {
+        codex_approval_kind: "mcp_tool_call",
+        persist: ["session", "always"],
+        tool_title: "odt_publish_workflow",
+        tool_params: { workflowId: "bug-fix", moveTaskIds: ["task-1"] },
+      },
+    },
+  });
+  const designerSession = (threadId: string): CodexSessionState => {
+    const session = createSession(null, threadId);
+    session.summary.sessionAssociation = {
+      kind: "repository",
+      workspaceId: "repo",
+      builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+    };
+    return session;
+  };
+
+  test("sends a designer approval tool to the user with only approve once and reject", async () => {
+    const respondServerRequest = mock(async () => {});
+    const pendingInput = new CodexPendingInputState();
+    const events: EmittedAgentEvent[] = [];
+    const session = designerSession("thread-designer");
+
+    await expect(
+      handleCodexServerRequest(
+        createRequestContext({
+          events,
+          pendingInput,
+          respondServerRequest,
+          sessions: new Map([[session.threadId, session]]),
+        }),
+        session,
+        workflowsApproval(41, session.threadId),
+        new Set(),
+      ),
+    ).resolves.toBe(true);
+
+    expect(respondServerRequest).not.toHaveBeenCalled();
+    expect(
+      pendingInput.nativeRequest("runtime-live", session.threadId, 41)?.entry.request,
+    ).toMatchObject({
+      requestType: "runtime_tool",
+      supportedReplyOutcomes: ["approve_once", "reject"],
+      tool: {
+        name: "odt_publish_workflow",
+        input: { workflowId: "bug-fix", moveTaskIds: ["task-1"] },
+      },
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "approval_required",
+        supportedReplyOutcomes: ["approve_once", "reject"],
+      }),
+    );
   });
 });

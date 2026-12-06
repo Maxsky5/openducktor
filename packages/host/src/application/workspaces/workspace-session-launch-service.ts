@@ -6,13 +6,15 @@ import {
   type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionLaunchResult,
+  type WorkspaceSessionRoleSnapshot,
 } from "@openducktor/contracts";
 import { goalCommandBlockedReason } from "@openducktor/core";
-import { chatNamingWorkText } from "@openducktor/workflows";
+import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
+import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
@@ -134,9 +136,13 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         if (normalizePathForComparison(repoPath) !== normalizePathForComparison(assertedRepoPath)) {
           return yield* invalid("Workspace and repository do not match.");
         }
+        const builtinRole = resolveBuiltinWorkspaceSessionRole(request.customAgentRoleId);
         const roles =
-          request.customAgentRoleId === null ? [] : yield* deps.settings.listCustomAgentRoles();
-        const role = roles.find((candidate) => candidate.id === request.customAgentRoleId);
+          request.customAgentRoleId === null || builtinRole
+            ? []
+            : yield* deps.settings.listCustomAgentRoles();
+        const role =
+          builtinRole ?? roles.find((candidate) => candidate.id === request.customAgentRoleId);
         if (request.customAgentRoleId !== null && !role) {
           return yield* new HostResourceError({
             resource: request.customAgentRoleId,
@@ -145,7 +151,9 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               "The selected Custom Agent Role no longer exists. Select another Role or No Role.",
           });
         }
-        const roleSnapshot = role ? { ...role } : null;
+        const roleSnapshot: WorkspaceSessionRoleSnapshot | null = role
+          ? { id: role.id, name: role.name, systemPrompt: role.systemPrompt }
+          : null;
         const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
           deps.runtime.requireReady(request.runtimeKind),
@@ -311,7 +319,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           workingDirectory: boundRecord.executionTarget.workingDirectory,
           externalSessionId: boundRecord.externalSessionId,
         };
-        const sessionScope = { kind: "repository" as const, workspaceId: request.workspaceId };
+        const sessionScope = repositoryScopeForSession(
+          request.workspaceId,
+          boundRecord.roleSnapshot?.id,
+        );
         yield* deps.publishUpdated(request.workspaceId, boundRecord);
         yield* finalizeStartup(ref);
 

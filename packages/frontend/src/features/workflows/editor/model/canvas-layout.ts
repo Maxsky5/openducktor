@@ -3,7 +3,7 @@ import {
   type WorkflowCanvasLayout,
   type WorkflowDocumentDefinition,
 } from "@openducktor/contracts";
-import { columnOrder } from "@openducktor/workflows";
+import { columnOrder, fromAnyState } from "@openducktor/workflows";
 import { type CanvasLink, canvasLinks } from "./canvas-graph";
 
 /** The size of a state box. The canvas draws boxes at this size. */
@@ -39,19 +39,24 @@ const mainColumn = (definition: Definition, links: readonly CanvasLink[]) => {
   const ordered = columnOrder(definition.states).map(({ state }) => state.id);
   const column = new Map(ordered.map((id, place) => [id, place]));
   const ahead = new Map(ordered.map((id) => [id, new Set<string>()]));
+  // The forward links without a transition from any state, such as Cancel. Such a transition
+  // skips past every state, so it never makes a state a side trip.
+  const direct = new Map(ordered.map((id) => [id, new Set<string>()]));
   const reached = new Set<string>();
   const back = new Set<string>();
   for (const { kind, sources, target } of links) {
     if (kind === "loop") continue;
+    const anyState = kind === "entry" && fromAnyState(definition, sources, [target]);
     for (const source of sources)
       if (column.get(source)! < column.get(target)!) {
         ahead.get(source)!.add(target);
+        if (!anyState) direct.get(source)!.add(target);
         reached.add(target);
       } else if (kind === "arrow") back.add(`${source}\u0000${target}`);
   }
   const sideTrip = (from: string, to: string) =>
     back.has(`${to}\u0000${from}`) &&
-    [...ahead.get(to)!].some((after) => ahead.get(from)!.has(after));
+    [...direct.get(to)!].some((after) => direct.get(from)!.has(after));
   // The longest chain from each state, from the last column back, and its next state.
   const length = new Map<string, number>();
   const next = new Map<string, string>();
@@ -180,16 +185,4 @@ export const placeNewState = (
   return {
     [stateId]: { x: Math.min(...positions.map(({ x }) => x)), y: lowest + NEW_STATE_ROW },
   };
-};
-
-/** The opening positions of the states that the document does not place. */
-export const missingPositions = (
-  definition: Pick<WorkflowDocumentDefinition, "states" | "events" | "actions">,
-  layout: WorkflowCanvasLayout,
-): WorkflowCanvasLayout["states"] => {
-  if (definition.states.every(({ id }) => Object.hasOwn(layout.states, id))) return {};
-  const all = autoLayout(definition);
-  return Object.fromEntries(
-    Object.entries(all).filter(([id]) => !Object.hasOwn(layout.states, id)),
-  );
 };

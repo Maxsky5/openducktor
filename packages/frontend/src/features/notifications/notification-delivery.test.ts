@@ -72,6 +72,21 @@ describe("notification delivery adapters", () => {
     expect(navigate).toHaveBeenCalledWith(occurrence.navigationTarget);
   });
 
+  test("shows no toast for a session that a side panel shows", async () => {
+    const showToast = mock((_title: string, _options: TestToastOptions) => "toast-id");
+    const isShown = mock((_target: typeof occurrence.navigationTarget) => true);
+    const adapter = createSonnerNotificationAdapter({
+      showToast,
+      isShown,
+      navigate: async () => {},
+    });
+
+    await adapter.deliver({ title: "Approval needed", body: "Repo" }, occurrence);
+
+    expect(isShown).toHaveBeenCalledWith(occurrence.navigationTarget);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   // Sonner renders two portal toasts and removes one through its close action.
   test("renders agent notifications with the shared close control and full-width action", async () => {
     const navigate = mock(async () => {});

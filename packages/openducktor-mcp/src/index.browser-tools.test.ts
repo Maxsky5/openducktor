@@ -60,8 +60,10 @@ describe("browser tools", () => {
       expect(tool?.inputSchema.properties ?? {}).not.toHaveProperty("workspaceId");
     }
     const snapshot = tools.find((tool) => tool.name === "odt_browser_snapshot");
-    // The listing drops the schema URL and the UUID pattern. The server still validates them.
+    // The listing drops the schema URL, the UUID pattern, non-empty limits, and closed object
+    // markers. The server still validates them.
     expect(snapshot?.inputSchema).not.toHaveProperty("$schema");
+    expect(snapshot?.inputSchema).not.toHaveProperty("additionalProperties");
     expect(snapshot?.inputSchema.properties?.tabId).toEqual({
       type: "string",
       format: "uuid",
@@ -71,7 +73,6 @@ describe("browser tools", () => {
     expect(type?.inputSchema.properties?.text).toEqual({ type: "string" });
     expect(type?.inputSchema.properties?.ref).toEqual({
       type: "string",
-      minLength: 1,
       description: "Ref from the latest odt_browser_snapshot, such as e12.",
     });
     expect(
