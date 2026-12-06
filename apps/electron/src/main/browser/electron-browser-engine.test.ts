@@ -201,13 +201,29 @@ describe("Electron browser engine pages", () => {
     );
   });
 
+  test("ends a hide request for a tab that it does not have, and still refuses to show that tab", async () => {
+    const harness = createEngineHarness();
+    await createTab(harness);
+    await Effect.runPromise(harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true)));
+    // On shutdown the host stops first. Each page surface then unmounts and asks to hide its tab.
+    Effect.runSync(harness.engine.dispose());
+
+    await Effect.runPromise(harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(false)));
+    const shown = await Effect.runPromiseExit(
+      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true)),
+    );
+    expect(Exit.isFailure(shown) && JSON.stringify(shown.cause)).toContain("tab_not_found");
+  });
+
   test("refuses a surface from a window that is not an OpenDucktor window", async () => {
     const harness = createEngineHarness();
     await createTab(harness);
-    const exit = await Effect.runPromiseExit(harness.engine.setSurface(2, TAB_ID, surface(false)));
-    expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain(
-      "Only an OpenDucktor window",
-    );
+    for (const tabId of [TAB_ID, "missing"]) {
+      const exit = await Effect.runPromiseExit(harness.engine.setSurface(2, tabId, surface(false)));
+      expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain(
+        "Only an OpenDucktor window",
+      );
+    }
   });
 
   test("gives the keyboard focus to a page, and keeps a hidden focus request", async () => {

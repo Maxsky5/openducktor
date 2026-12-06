@@ -254,7 +254,8 @@ describe("registerElectronBrowserIpc", () => {
     await expect(
       invoke("openducktor:browser:set-surface", sender, {
         tabId: "00000000-0000-4000-8000-000000000099",
-        visible: false,
+        visible: true,
+        bounds,
       }),
     ).rejects.toMatchObject({ message: "The browser engine has no tab with this ID." });
     await invoke("openducktor:browser:focus-page", sender, { tabId: TAB_ID });
