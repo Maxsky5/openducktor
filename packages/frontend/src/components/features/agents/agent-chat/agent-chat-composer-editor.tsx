@@ -616,6 +616,76 @@ const readTerminalExcerptRemoveId = (target: EventTarget | null): string | null 
   );
 };
 
+/**
+ * The hover tooltips of the composer chips: the title or path tooltip of a chip, and the output
+ * preview of a terminal excerpt.
+ */
+const useComposerChipHover = (draft: AgentChatComposerDraft) => {
+  const chipTooltip = useComposerChipTooltip();
+  const terminalExcerptHover = useComposerTerminalExcerptHover(draft);
+  return {
+    chipTooltip,
+    terminalExcerptHover,
+    onMouseOver: (event: ReactMouseEvent<HTMLDivElement>): void => {
+      terminalExcerptHover.handleChipMouseOver(event.target);
+      chipTooltip.onMouseOver(event);
+    },
+    onMouseOut: (event: ReactMouseEvent<HTMLDivElement>): void => {
+      terminalExcerptHover.handleChipMouseOut(event.target, event.relatedTarget);
+      chipTooltip.onMouseOut(event);
+    },
+    hide: (): void => {
+      chipTooltip.hide();
+      terminalExcerptHover.clearTooltip();
+    },
+  };
+};
+
+function ComposerChipHoverTooltips({
+  hover,
+}: {
+  hover: ReturnType<typeof useComposerChipHover>;
+}): ReactElement {
+  const { chipTooltip, terminalExcerptHover } = hover;
+  return (
+    <>
+      {chipTooltip.tooltip ? <ComposerChipTooltip tooltip={chipTooltip.tooltip} /> : null}
+      {terminalExcerptHover.tooltip ? (
+        <ComposerTerminalExcerptPortalTooltip
+          tooltip={terminalExcerptHover.tooltip}
+          previewRef={terminalExcerptHover.previewRef}
+          onMouseEnter={terminalExcerptHover.handlePreviewMouseEnter}
+          onMouseLeave={terminalExcerptHover.handlePreviewMouseLeave}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** A click on the remove button of a terminal excerpt chip removes the chip; other clicks go on. */
+const removeClickedTerminalExcerpt = (
+  event: ReactMouseEvent<HTMLDivElement>,
+  {
+    disabled,
+    draft,
+    onDraftChange,
+    onRemoved,
+  }: {
+    disabled: boolean;
+    draft: AgentChatComposerDraft;
+    onDraftChange: (draft: AgentChatComposerDraft) => void;
+    onRemoved: () => void;
+  },
+): boolean => {
+  const removeSegmentId = readTerminalExcerptRemoveId(event.target);
+  if (disabled || !removeSegmentId) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  onDraftChange(removeTerminalExcerptFromDraft(draft, removeSegmentId));
+  onRemoved();
+  return true;
+};
+
 export function AgentChatComposerEditor({
   title,
   draft,
@@ -656,8 +726,7 @@ export function AgentChatComposerEditor({
   const slashListboxId = useId();
   const skillListboxId = useId();
   const pullRequestListboxId = useId();
-  const chipTooltip = useComposerChipTooltip();
-  const terminalExcerptHover = useComposerTerminalExcerptHover(draft);
+  const chipHover = useComposerChipHover(draft);
   const draftSegments = draft.segments;
 
   // Sync the editor DOM before pending focus runs so caret placement hits the new segments immediately.
@@ -766,15 +835,7 @@ export function AgentChatComposerEditor({
 
   return (
     <div className="relative">
-      {chipTooltip.tooltip ? <ComposerChipTooltip tooltip={chipTooltip.tooltip} /> : null}
-      {terminalExcerptHover.tooltip ? (
-        <ComposerTerminalExcerptPortalTooltip
-          tooltip={terminalExcerptHover.tooltip}
-          previewRef={terminalExcerptHover.previewRef}
-          onMouseEnter={terminalExcerptHover.handlePreviewMouseEnter}
-          onMouseLeave={terminalExcerptHover.handlePreviewMouseLeave}
-        />
-      ) : null}
+      <ComposerChipHoverTooltips hover={chipHover} />
       {showReferenceMenu ? (
         <AgentChatComposerReferenceMenu
           listboxId={referenceListboxId}
@@ -859,30 +920,23 @@ export function AgentChatComposerEditor({
         onInput={(event) => handleEditorInput(event.currentTarget)}
         onFocus={handleEditorFocus}
         onClick={(event) => {
-          const removeSegmentId = readTerminalExcerptRemoveId(event.target);
-          if (!disabled && removeSegmentId) {
-            event.preventDefault();
-            event.stopPropagation();
-            terminalExcerptHover.clearTooltip();
-            onDraftChange(removeTerminalExcerptFromDraft(draft, removeSegmentId));
-            onEditorInput();
-            return;
-          }
-          handleEditorClick(event);
+          const removed = removeClickedTerminalExcerpt(event, {
+            disabled,
+            draft,
+            onDraftChange,
+            onRemoved: () => {
+              chipHover.terminalExcerptHover.clearTooltip();
+              onEditorInput();
+            },
+          });
+          if (!removed) handleEditorClick(event);
         }}
         onKeyUp={handleEditorKeyUp}
         onKeyDown={handleEditorKeyDown}
-        onMouseOver={(event) => {
-          terminalExcerptHover.handleChipMouseOver(event.target);
-          chipTooltip.onMouseOver(event);
-        }}
-        onMouseOut={(event) => {
-          terminalExcerptHover.handleChipMouseOut(event.target, event.relatedTarget);
-          chipTooltip.onMouseOut(event);
-        }}
+        onMouseOver={chipHover.onMouseOver}
+        onMouseOut={chipHover.onMouseOut}
         onBlur={(event) => {
-          chipTooltip.hide();
-          terminalExcerptHover.clearTooltip();
+          chipHover.hide();
           pullRequestFocus.onEditorBlur(event);
         }}
         onMouseDownCapture={(event) => {
