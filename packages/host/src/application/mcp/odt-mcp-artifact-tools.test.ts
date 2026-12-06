@@ -646,6 +646,29 @@ test.each(["task-1", "Artifact task"])(
   },
 );
 
+const taskReads: Array<
+  ["odt_read_task" | "odt_read_task_artifacts" | "odt_read_task_assets", Record<string, string[]>]
+> = [
+  ["odt_read_task", {}],
+  ["odt_read_task_artifacts", { codes: ["spec"] }],
+  ["odt_read_task_assets", { assetIds: ["00000000-0000-4000-8000-000000000000"] }],
+];
+
+test.each(taskReads)(
+  "rejects a caller payload on %s without checking managed callers",
+  async (toolName, input) => {
+    const error = await Effect.runPromise(
+      bridgeWith()
+        .invoke(toolName, { ...scope, caller: { ...caller }, ...input })
+        .pipe(Effect.flip),
+    );
+    expect(error).toMatchObject({
+      _tag: "HostValidationError",
+      details: { operation: `${toolName}.parse_input` },
+    });
+  },
+);
+
 test("allows a managed Workspace Session to delete a task artifact", async () => {
   await seedArtifact("notes");
   const owner: RuntimeSessionOwner = {

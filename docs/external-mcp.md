@@ -102,7 +102,7 @@ Session tools on the same server:
 
 `odt_publish_html` publishes a titled HTML preview in the calling session from inline `html` or a local `.html` file `path`. The host validates the HTML, inlines referenced local images, and stores the preview as a workspace-scoped file under the OpenDucktor config directory. Only sessions that OpenDucktor starts get it. [HTML previews](html-previews.md) describes the viewer and its isolation rules.
 
-Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role do not get `odt_get_workspaces`. They can read any task in their startup workspace with `odt_search_tasks`, `odt_read_task`, `odt_read_task_artifacts`, and `odt_read_task_assets`, and can call `odt_create_task` and `odt_update_task` without `workspaceId`.
+Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role do not get `odt_get_workspaces`. They can read any task in their startup workspace with `odt_search_tasks`, `odt_read_task`, `odt_read_task_artifacts`, and `odt_read_task_assets`. They can also create or update tasks in their startup workspace with `odt_create_task` and `odt_update_task`. They omit `workspaceId` on every call.
 
 `odt_set_task_artifact` saves both workflow and free artifacts. Managed workflow sessions can write only the workflow codes assigned to their root role:
 
@@ -117,7 +117,7 @@ Every role can write free artifacts. The host resolves the native caller to its 
 
 `odt_apply_workflow_event` sends a workflow event that the task workflow declares for agents. [Send a workflow event](#send-a-workflow-event) describes it.
 
-`odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can run these writes only on its own task.
+`odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can run these tools only on its own task.
 
 External clients do not get the `odt_browser_*` tools or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
 
