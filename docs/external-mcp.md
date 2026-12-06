@@ -102,7 +102,7 @@ Session tools on the same server:
 
 `odt_publish_html` publishes a titled HTML preview in the calling session from inline `html` or a local `.html` file `path`. The host validates the HTML, inlines referenced local images, and stores the preview as a workspace-scoped file under the OpenDucktor config directory. Only sessions that OpenDucktor starts get it. [HTML previews](html-previews.md) describes the viewer and its isolation rules.
 
-Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role do not get `odt_get_workspaces`. They can call `odt_create_task`, `odt_search_tasks`, and `odt_update_task` in their startup workspace and omit `workspaceId`. `odt_update_task` is the only task-bound tool that may target a task other than the session task.
+Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Agent role do not get `odt_get_workspaces`. They can read any task in their startup workspace with `odt_search_tasks`, `odt_read_task`, `odt_read_task_artifacts`, and `odt_read_task_assets`. They can also create or update tasks in their startup workspace with `odt_create_task` and `odt_update_task`. They omit `workspaceId` on every call.
 
 `odt_set_task_artifact` saves both workflow and free artifacts. Managed workflow sessions can write only the workflow codes assigned to their root role:
 
@@ -117,7 +117,7 @@ Every role can write free artifacts. The host resolves the native caller to its 
 
 `odt_apply_workflow_event` sends a workflow event that the task workflow declares for agents. [Send a workflow event](#send-a-workflow-event) describes it.
 
-`odt_read_task`, `odt_read_task_artifacts`, `odt_read_task_assets`, `odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can act only on its own task.
+`odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can run these tools only on its own task.
 
 The built-in `Workflow designer` role gets a second server, `openducktor_workflows`, with the workflow authoring tools. Only its sessions get it. [Workflows MCP server](workflows-mcp.md) describes it.
 
@@ -334,7 +334,7 @@ Use a plain string in `content` for text or padded base64 in `dataBase64` for ex
 
 Set returns `{ artifact }` with the saved artifact's public metadata, including its classification, code, name, media type, revision, and update time. It does not copy the content into the response.
 
-Artifact ownership checks require the requested workspace and task. Managed setter calls also require the native caller's root session and enforce its workflow role. Task agents must still use their locked session task. The removed specialized workflow writers have no aliases.
+Artifact ownership checks require the requested workspace and task. Managed artifact writes also require the native caller's root session, lock task agents to their own task, and enforce the role for workflow codes. The removed specialized workflow writers have no aliases.
 
 The MCP bridge uses version 4. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
 

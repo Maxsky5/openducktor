@@ -84,11 +84,11 @@ describe("buildAgentSystemPrompt", () => {
       "Use the invocation method advertised by the runtime.",
       "Native research tools, shell commands, and subagents use the runtime's tool catalog and configured permissions.",
       'odt_read_task_assets({"taskId": string, "assetIds": string[]})',
-      "Use this exact taskId literal in every task-bound odt_* call: task-42.",
+      "This session's task ID is task-42. Always pass exact task IDs, never derived from titles or slugs.",
       'odt_search_tasks({"priority"?: number, "issueType"?: "feature"|"bug"|"task", "status"?: "open"|"spec_ready"|"ready_for_dev"|"in_progress"|"blocked"|"ai_review"|"human_review", "title"?: string, "tags"?: string[], "limit"?: number})',
       'odt_create_task({"title": string, "issueType": "feature"|"bug"|"task", "priority": number, "description"?: string, "labels"?: string[]})',
       'odt_update_task({"taskId": string, "title"?: string, "description"?: string, "priority"?: number, "labels"?: string[], "issueType"?: "feature"|"bug"|"task"})',
-      "odt_update_task is the only exception: it may update any task in the resolved workspace, including a task other than task-42.",
+      "Artifact changes and workflow events apply only to task-42; you may read or update any other task in this workspace.",
       "odt_search_tasks and odt_create_task act on the startup workspace, take no taskId, and do not change the session task.",
       "Omit workspaceId from workflow tool calls; workflow sessions use the startup workspace.",
       "Start each session by calling odt_read_task with taskId task-42 to load task fields, workflow artifact states, and metadata for all current workflow and free artifacts.",
@@ -410,7 +410,7 @@ describe("buildAgentSystemPrompt", () => {
 
   test.each([
     ["workflow.rules", 10, 11, "build", null],
-    ["workflow.tool_rules", 11, 12, "build", null],
+    ["workflow.tool_rules", 12, 13, "build", null],
     ["workflow.task_context", 5, 6, "build", null],
     ["role spec", 7, 8, "spec", null],
     ["role planner", 8, 9, "planner", null],

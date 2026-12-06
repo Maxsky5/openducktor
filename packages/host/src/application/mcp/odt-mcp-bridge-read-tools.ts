@@ -18,12 +18,10 @@ import {
   parseToolInput,
   toMcpTaskArtifact,
 } from "./odt-mcp-bridge-model";
-import {
-  type OdtMcpBridgeError,
-  type OdtMcpReadToolName,
-  type OdtMcpToolContext,
-  resolveTaskCaller,
-  splitBridgeCaller,
+import type {
+  OdtMcpBridgeError,
+  OdtMcpReadToolName,
+  OdtMcpToolContext,
 } from "./odt-mcp-bridge-tool-context";
 
 const RESPONSE_SCHEMAS = ODT_HOST_BRIDGE_RESPONSE_SCHEMAS;
@@ -44,24 +42,18 @@ export const executeOdtMcpReadTool = (
 
 type OdtMcpTaskReadToolName = Exclude<OdtMcpReadToolName, "odt_search_tasks">;
 
-/**
- * Parses a task-bound read and resolves its task. A managed task session can read only its own
- * task, and a Workspace Session or user client can read any task of the workspace.
- */
+/** Parses a task read and resolves its task in the workspace. */
 const readTaskInput = <
   Input extends { readonly workspaceId?: string | undefined; readonly taskId: string },
 >(
   context: OdtMcpToolContext,
   toolName: OdtMcpTaskReadToolName,
   schema: z.ZodType<Input>,
-  body: JSONType,
+  input: JSONType,
 ) =>
   Effect.gen(function* () {
-    const { caller, input } = yield* splitBridgeCaller(toolName, body);
     const parsed = yield* parseToolInput(toolName, schema, input);
-    const workspaceId = parsed.workspaceId ?? "";
-    const scope = yield* context.taskScopeForWorkspace(workspaceId, parsed.taskId);
-    yield* resolveTaskCaller(context, toolName, caller, workspaceId, scope.task.id, "read tasks");
+    const scope = yield* context.taskScopeForWorkspace(parsed.workspaceId ?? "", parsed.taskId);
     return { parsed, ...scope };
   });
 
@@ -106,7 +98,7 @@ const executeSearchTasks: OdtMcpReadToolHandler = (context, input) =>
 
 const executeReadTaskAssets: OdtMcpReadToolHandler = (context, input) =>
   Effect.gen(function* () {
-    const { parsed, task } = yield* readTaskInput(
+    const { parsed, workspaceId, task } = yield* readTaskInput(
       context,
       "odt_read_task_assets",
       ODT_TOOL_SCHEMAS.odt_read_task_assets,
@@ -114,7 +106,7 @@ const executeReadTaskAssets: OdtMcpReadToolHandler = (context, input) =>
     );
     const batch = yield* context.taskAssetReadService
       .readBatch({
-        workspaceId: parsed.workspaceId ?? "",
+        workspaceId,
         taskId: task.id,
         scope: "description",
         assetIds: parsed.assetIds,
