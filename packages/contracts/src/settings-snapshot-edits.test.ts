@@ -119,6 +119,7 @@ describe("settings snapshot edits", () => {
         defaultActionId: "dev",
       },
       worktreeCopyPaths: [".env"],
+      sharedSettingOverrides: ['["branchPrefix"]'],
       promptOverrides: {
         [promptOverrideKey({
           ownerKind: "role",

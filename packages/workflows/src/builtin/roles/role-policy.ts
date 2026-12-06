@@ -1,5 +1,5 @@
 import {
-  type CodexEffectivePolicy,
+  type CodexPolicyResolution,
   type CodexRuntimeConfig,
   resolveCodexEffectivePolicy,
 } from "@openducktor/contracts";
@@ -10,7 +10,7 @@ import type { BuiltinRoleId } from "./ids";
 export const resolveCodexRolePolicy = (
   config: CodexRuntimeConfig,
   role: BuiltinRoleId | null,
-): CodexEffectivePolicy =>
+): CodexPolicyResolution =>
   resolveCodexEffectivePolicy(
     config,
     role,

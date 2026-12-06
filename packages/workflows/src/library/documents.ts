@@ -188,3 +188,17 @@ export const nextVersionPrompts = (
     return { ...structuredClone(prompt), builtinVersion };
   });
 };
+
+/**
+ * The document of the next published version of a workflow document. `previousPrompts` are the
+ * prompts of the latest published version, or none for the first version.
+ */
+export const nextVersionDocument = (
+  document: WorkflowDocument,
+  previousPrompts: readonly WorkflowVersionPrompt[],
+  version: number,
+): WorkflowVersionDocument => ({
+  definition: definitionOfDocument(document, version),
+  prompts: nextVersionPrompts(document.prompts, previousPrompts),
+  layout: structuredClone(document.layout),
+});

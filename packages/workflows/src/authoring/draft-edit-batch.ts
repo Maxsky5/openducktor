@@ -1,4 +1,5 @@
 import {
+  formatProblemPath,
   workflowDocumentSchema,
   type WorkflowComparisonPart,
   type WorkflowDocument,
@@ -14,7 +15,6 @@ import {
   verdictKey,
   type WorkflowElementKey,
 } from "../library/references";
-import { formatProblemPath } from "../rules/problems";
 import { withBuiltinStateFields, withOptional } from "./document-edits";
 import { elementIds, LIST_ELEMENT_KINDS, listOf } from "./document-elements";
 import { elementReference, ruleChanges } from "./element-references";

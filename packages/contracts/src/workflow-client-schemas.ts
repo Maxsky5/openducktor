@@ -38,15 +38,31 @@ const workflowPromptTemplateSchema = z.strictObject({
   roleIds: z.array(workflowIdSchema),
 });
 export type WorkflowPromptTemplate = z.infer<typeof workflowPromptTemplateSchema>;
+/** Where a workflow comes from. Only a repository workflow has an origin. */
+export const workflowOriginSchema = z.strictObject({
+  kind: z.literal("repository"),
+  /** The workspace whose checkout shares the workflow file. */
+  workspaceId: z.string().min(1),
+  /** The workflow ID that the file declares. */
+  authoredWorkflowId: z.string().min(1),
+});
+export type WorkflowOrigin = z.infer<typeof workflowOriginSchema>;
 /** The definition ID and revision identify the descriptor. */
 export const workflowDescriptorSchema = z.strictObject({
   definition: workflowDefinitionSchema,
   templates: z.array(workflowPromptTemplateSchema),
+  /**
+   * The roles that a repository workflow version bundles. The host role catalog also has the latest
+   * definition of each one, so a client that drops this field still compiles the workflow.
+   */
+  bundledRoles: z.array(agentRoleDefinitionSchema).optional(),
+  origin: workflowOriginSchema.optional(),
 });
 export type WorkflowDescriptor = z.infer<typeof workflowDescriptorSchema>;
 /**
  * The full host role catalog, the built-in workflow, the latest version of each published custom
- * workflow, and each version that a task uses.
+ * workflow, and each version that a task uses. The roles also have the latest definition of each
+ * role that a catalog workflow bundles.
  */
 export const workflowCatalogSchema = z.strictObject({
   hostInstanceId: z.string().min(1),

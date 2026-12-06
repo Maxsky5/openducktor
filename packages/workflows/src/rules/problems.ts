@@ -1,4 +1,8 @@
-import type { WorkflowProblem, WorkflowProblemPath } from "@openducktor/contracts";
+import {
+  formatProblemPath,
+  type WorkflowProblem,
+  type WorkflowProblemPath,
+} from "@openducktor/contracts";
 
 /** Collects the problems of one check, in the order that the check finds them. */
 export type ProblemSink = {
@@ -16,16 +20,6 @@ export const createProblemSink = (prefix: WorkflowProblemPath = []): ProblemSink
     warning: (path, message) =>
       problems.push({ severity: "warning", path: [...prefix, ...path], message }),
   };
-};
-
-/** The path in the dotted form of error messages, such as `steps[0].launchActions[1].id`. */
-export const formatProblemPath = (path: WorkflowProblemPath): string => {
-  let text = "";
-  for (const part of path) {
-    if (Number.isInteger(part)) text = `${text}[${part}]`;
-    else text = text.length === 0 ? `${part}` : `${text}.${part}`;
-  }
-  return text;
 };
 
 /** The message of a thrown problem: the sentence and, when known, where it is. */

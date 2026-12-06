@@ -34,6 +34,7 @@ import {
   persistedGlobalConfigV2Schema,
   repoActionCommandLines,
   repoConfigSchema,
+  effectiveRepoActionsSchema,
   antigravityRuntimeConfigSchema,
   resolveAntigravitySessionMode,
   resolveCodexEffectivePolicy,
@@ -65,6 +66,13 @@ const expectedDefaultChatSettings = {
   showConversationMinimap: true,
   autoResumeAfterUsageLimits: true,
 } as const;
+
+/** The policy of a resolution that the test expects to succeed. */
+const policyOf = (...input: Parameters<typeof resolveCodexEffectivePolicy>) => {
+  const resolution = resolveCodexEffectivePolicy(...input);
+  if (!resolution.ok) throw new Error(resolution.problem);
+  return resolution.policy;
+};
 
 describe("config-schemas", () => {
   test("settings edits distinguish role creation, updates, removal, and unchanged roles", () => {
@@ -313,7 +321,7 @@ describe("config-schemas", () => {
     ).toThrow("Action command cannot be blank.");
   });
 
-  test("rejects duplicate action ids, a wait without worktree creation, and a missing default", () => {
+  test("rejects duplicate action ids, a wait without worktree creation, and a missing effective default", () => {
     const action = {
       id: "dev",
       icon: "play",
@@ -335,23 +343,22 @@ describe("config-schemas", () => {
       }),
     ).toThrow("can make the agent wait only when it runs on worktree creation.");
     expect(() =>
-      repoConfigSchema.parse({
-        ...baseRepoConfigInput,
-        actions: { items: [action], defaultActionId: null },
-      }),
+      effectiveRepoActionsSchema.parse({ items: [action], defaultActionId: null }),
     ).toThrow("The default action must be one of the repository actions.");
     expect(() =>
-      repoConfigSchema.parse({
-        ...baseRepoConfigInput,
-        actions: { items: [action], defaultActionId: "missing" },
-      }),
+      effectiveRepoActionsSchema.parse({ items: [action], defaultActionId: "missing" }),
     ).toThrow("The default action must be one of the repository actions.");
-    expect(() =>
-      repoConfigSchema.parse({
-        ...baseRepoConfigInput,
-        actions: { items: [], defaultActionId: "dev" },
-      }),
-    ).toThrow("A repository with no actions cannot have a default action.");
+    expect(() => effectiveRepoActionsSchema.parse({ items: [], defaultActionId: "dev" })).toThrow(
+      "A repository with no actions cannot have a default action.",
+    );
+  });
+
+  test("accepts a local default action that names an action of the shared settings file", () => {
+    const parsed = repoConfigSchema.parse({
+      ...baseRepoConfigInput,
+      actions: { items: [], defaultActionId: "repository-action" },
+    });
+    expect(parsed.actions).toEqual({ items: [], defaultActionId: "repository-action" });
   });
 
   test("rejects an action command that has only blank and comment lines", () => {
@@ -709,21 +716,21 @@ describe("config-schemas", () => {
       },
     });
 
-    expect(resolveCodexEffectivePolicy(config, "qa", false)).toEqual({
+    expect(policyOf(config, "qa", false)).toEqual({
       sandboxMode: "workspace-write",
       approvalPolicy: "untrusted",
       approvalsReviewer: "auto_review",
       approvalsReviewerApplies: true,
       commandNetworkAccess: true,
     });
-    expect(resolveCodexEffectivePolicy(config, "spec", false)).toEqual({
+    expect(policyOf(config, "spec", false)).toEqual({
       sandboxMode: "read-only",
       approvalPolicy: "untrusted",
       approvalsReviewer: "auto_review",
       approvalsReviewerApplies: true,
       commandNetworkAccess: true,
     });
-    expect(resolveCodexEffectivePolicy(config, "build", true)).toEqual({
+    expect(policyOf(config, "build", true)).toEqual({
       sandboxMode: "workspace-write",
       approvalPolicy: "untrusted",
       approvalsReviewer: "auto_review",
@@ -731,6 +738,22 @@ describe("config-schemas", () => {
       commandNetworkAccess: true,
       adjustmentReason:
         "Build role requires workspace-write when sandboxMode is inherited from read-only.",
+    });
+  });
+
+  test("rejects a read-only Codex sandbox override for a role version that writes", () => {
+    const config = codexRuntimeConfigSchema.parse({
+      enabled: true,
+      executablePath: "/bin/codex",
+      roleOverrides: { build: { sandboxMode: "read-only" } },
+    });
+
+    expect(policyOf(config, "build", false).sandboxMode).toBe("read-only");
+    expect(resolveCodexEffectivePolicy(config, "build", true)).toEqual({
+      ok: false,
+      problem: expect.stringContaining(
+        "Codex build role sandboxMode cannot be read-only, because this version of the role writes",
+      ),
     });
   });
 
@@ -749,7 +772,7 @@ describe("config-schemas", () => {
       },
     });
 
-    expect(resolveCodexEffectivePolicy(config, null, false)).toEqual({
+    expect(policyOf(config, null, false)).toEqual({
       sandboxMode: "workspace-write",
       approvalPolicy: "on-request",
       approvalsReviewer: "auto_review",
@@ -768,11 +791,11 @@ describe("config-schemas", () => {
       },
     });
 
-    expect(resolveCodexEffectivePolicy(config, "spec", false)).toMatchObject({
+    expect(policyOf(config, "spec", false)).toMatchObject({
       approvalPolicy: "never",
       approvalsReviewerApplies: false,
     });
-    expect(resolveCodexEffectivePolicy(config, "qa", false)).toMatchObject({
+    expect(policyOf(config, "qa", false)).toMatchObject({
       sandboxMode: "danger-full-access",
       commandNetworkAccess: false,
     });
@@ -790,11 +813,11 @@ describe("config-schemas", () => {
       },
     });
 
-    expect(resolveCodexEffectivePolicy(config, "spec", false)).toMatchObject({
+    expect(policyOf(config, "spec", false)).toMatchObject({
       sandboxMode: "danger-full-access",
       approvalPolicy: "never",
     });
-    expect(resolveCodexEffectivePolicy(config, "planner", false)).toMatchObject({
+    expect(policyOf(config, "planner", false)).toMatchObject({
       sandboxMode: "danger-full-access",
       approvalPolicy: "never",
     });

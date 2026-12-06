@@ -54,6 +54,7 @@ import {
 import { customAgentRoleSchema } from "./workspace-session-schemas";
 import { workspaceRemovalRecordSchema } from "./workspace-lifecycle-schemas";
 import { workflowIdSchema } from "./workflow-condition-schemas";
+import { sharedSettingOverridesSchema } from "./shared-setting-key-schemas";
 
 export const DEFAULT_BRANCH_PREFIX = "odt";
 export const CHAT_DIFF_STYLE_VALUES = ["split", "unified"] as const;
@@ -357,13 +358,27 @@ export const codexEffectivePolicySchema = z
   })
   .strict();
 
-/** A role that writes to its workspace keeps workspace-write when it inherits a read-only sandbox. */
+/** The Codex policy of a session, or the problem of a role sandbox that the role cannot use. */
+export type CodexPolicyResolution =
+  | { readonly ok: true; readonly policy: CodexEffectivePolicy }
+  | { readonly ok: false; readonly problem: string };
+
+/**
+ * The Codex policy of a session. A role that writes to its workspace keeps workspace-write when it
+ * inherits a read-only sandbox, and cannot use a read-only sandbox override. The workflow version of
+ * the session decides the access of the role, so the check runs at each resolution.
+ */
 export const resolveCodexEffectivePolicy = (
   config: CodexRuntimeConfig,
   role: string | null,
   roleWritesWorkspace: boolean,
-): CodexEffectivePolicy => {
+): CodexPolicyResolution => {
   const override = role ? (config.roleOverrides[role] ?? {}) : {};
+  if (role !== null && roleWritesWorkspace && override.sandboxMode === "read-only")
+    return {
+      ok: false,
+      problem: `Codex ${role} role sandboxMode cannot be read-only, because this version of the role writes to the workspace. Change the Codex sandbox of the role to workspace-write or danger-full-access.`,
+    };
   const inheritedSandboxMode = override.sandboxMode === undefined;
   const policy: CodexPolicyFields = {
     sandboxMode: override.sandboxMode ?? config.defaults.sandboxMode,
@@ -393,7 +408,7 @@ export const resolveCodexEffectivePolicy = (
     effectivePolicy.adjustmentReason = adjustmentReason;
   }
 
-  return effectivePolicy;
+  return { ok: true, policy: effectivePolicy };
 };
 
 export const REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER = "$ARGUMENTS";
@@ -516,52 +531,76 @@ export const repoActionSchema = z.object({
 });
 export type RepoAction = z.infer<typeof repoActionSchema>;
 
-// List order is the session menu order and the worktree-creation run order.
+/** Adds an issue for each duplicate ID and each wait without a run on worktree creation. */
+const checkRepoActionItems = (
+  items: readonly RepoAction[],
+  context: z.RefinementCtx,
+  path: readonly PropertyKey[],
+): void => {
+  const seenIds = new Set<string>();
+  for (const [index, action] of items.entries()) {
+    if (seenIds.has(action.id)) {
+      context.addIssue({
+        code: "custom",
+        message: `Duplicate action id: ${action.id}`,
+        path: [...path, index, "id"],
+      });
+    }
+    seenIds.add(action.id);
+    if (action.waitBeforeAgentStart && !action.runOnWorktreeCreate) {
+      context.addIssue({
+        code: "custom",
+        message: `Action "${action.name}" can make the agent wait only when it runs on worktree creation.`,
+        path: [...path, index, "waitBeforeAgentStart"],
+      });
+    }
+  }
+};
+
+/** A list of actions with unique IDs, as the shared settings file keeps them. */
+export const repoActionListSchema = z
+  .array(repoActionSchema.strict())
+  .superRefine((items, context) => {
+    checkRepoActionItems(items, context, []);
+  });
+
+/**
+ * The local actions of a repository. List order is the session menu order and the worktree-creation
+ * run order. The default action is a local choice that can name an action of the shared settings
+ * file, so this schema does not check it. `effectiveRepoActionsSchema` checks it.
+ */
 export const repoActionsSchema = z
   .object({
     items: z.array(repoActionSchema),
     defaultActionId: z.string().min(1).nullable(),
   })
   .superRefine((actions, context) => {
-    const seenIds = new Set<string>();
-    for (const [index, action] of actions.items.entries()) {
-      if (seenIds.has(action.id)) {
-        context.addIssue({
-          code: "custom",
-          message: `Duplicate action id: ${action.id}`,
-          path: ["items", index, "id"],
-        });
-      }
-      seenIds.add(action.id);
-      if (action.waitBeforeAgentStart && !action.runOnWorktreeCreate) {
-        context.addIssue({
-          code: "custom",
-          message: `Action "${action.name}" can make the agent wait only when it runs on worktree creation.`,
-          path: ["items", index, "waitBeforeAgentStart"],
-        });
-      }
-    }
-    if (actions.items.length === 0) {
-      if (actions.defaultActionId !== null) {
-        context.addIssue({
-          code: "custom",
-          message: "A repository with no actions cannot have a default action.",
-          path: ["defaultActionId"],
-        });
-      }
-    } else if (actions.defaultActionId === null || !seenIds.has(actions.defaultActionId)) {
-      context.addIssue({
-        code: "custom",
-        message: "The default action must be one of the repository actions.",
-        path: ["defaultActionId"],
-      });
-    }
+    checkRepoActionItems(actions.items, context, ["items"]);
   });
 export type RepoActions = z.infer<typeof repoActionsSchema>;
 
 const createEmptyRepoActions = (): RepoActions => ({ items: [], defaultActionId: null });
 
-const persistedRepoActionsSchema = repoActionsSchema
+/** The actions that apply. The default action is one of them, or null when there is no action. */
+export const effectiveRepoActionsSchema = repoActionsSchema.superRefine((actions, context) => {
+  if (actions.items.length === 0) {
+    if (actions.defaultActionId !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "A repository with no actions cannot have a default action.",
+        path: ["defaultActionId"],
+      });
+    }
+  } else if (!actions.items.some(({ id }) => id === actions.defaultActionId)) {
+    context.addIssue({
+      code: "custom",
+      message: "The default action must be one of the repository actions.",
+      path: ["defaultActionId"],
+    });
+  }
+});
+
+export const persistedRepoActionsSchema = repoActionsSchema
   .safeExtend({ items: z.array(repoActionSchema.strict()) })
   .strict();
 
@@ -628,12 +667,12 @@ const roleRecordSchema = <T extends z.ZodTypeAny>(value: T) =>
 export const repoAgentDefaultsSchema = roleRecordSchema(agentModelDefaultSchema);
 export type RepoAgentDefaults = z.infer<typeof repoAgentDefaultsSchema>;
 
-const persistedAgentModelDefaultSchema = agentModelDefaultBaseSchema
+export const persistedAgentModelDefaultSchema = agentModelDefaultBaseSchema
   .strict()
   .superRefine(checkAgentModelDefaultSpeed);
 const persistedRepoAgentDefaultsSchema = roleRecordSchema(persistedAgentModelDefaultSchema);
 
-const persistedPromptOverridesSchema = z
+export const persistedPromptOverridesSchema = z
   .record(z.string(), agentPromptOverrideSchema.strict())
   .pipe(repoPromptOverridesSchema.removeDefault());
 
@@ -673,6 +712,8 @@ export const repoConfigSchema = z.object({
   promptOverrides: repoPromptOverridesSchema.default({}),
   promptAppends: repoPromptAppendsSchema,
   agentDefaults: repoAgentDefaultsSchema.default({}),
+  /** The shared setting keys that use the local value instead of the shared file. */
+  sharedSettingOverrides: sharedSettingOverridesSchema,
   agentStudioState: workspaceAgentStudioStateSchema,
   closed: z.boolean().optional(),
   removal: workspaceRemovalRecordSchema.optional(),

@@ -3,6 +3,8 @@ import { agentPromptPlaceholderSchema } from "./prompt-schemas";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 import { agentRoleDefinitionSchema, workflowDefinitionSchema } from "./workflow-definition-schemas";
 import { workflowIconSchema, workflowToneSchema } from "./workflow-display-schemas";
+import { sharedWorkflowFilePathSchema } from "./shared-workflow-file-paths";
+import { workspaceRefSchema } from "./workspace-id-schemas";
 
 /** Where a workflow or a catalog role comes from. */
 export const workflowSourceSchema = z.enum(["builtin", "custom"]);
@@ -79,6 +81,16 @@ export const workflowProblemSchema = z.strictObject({
 });
 export type WorkflowProblem = z.infer<typeof workflowProblemSchema>;
 export type WorkflowProblemPath = WorkflowProblem["path"];
+
+/** The path in the dotted form of error messages, such as `steps[0].launchActions[1].id`. */
+export const formatProblemPath = (path: WorkflowProblemPath): string => {
+  let text = "";
+  for (const part of path) {
+    if (Number.isInteger(part)) text = `${text}[${part}]`;
+    else text = text.length === 0 ? `${part}` : `${text}.${part}`;
+  }
+  return text;
+};
 
 /** The role form and the YAML file: a catalog role with instructions instead of `systemPrompt`. */
 export const workflowRoleInputSchema = agentRoleDefinitionSchema
@@ -237,6 +249,15 @@ export const workflowExportSchema = z.strictObject({
 });
 export type WorkflowExport = z.infer<typeof workflowExportSchema>;
 
+/**
+ * The revision of the file of each published version of a workflow, newest first. A save of a
+ * version writes a file with this revision, so a repository file with another revision changed.
+ */
+export const workflowRepositoryVersionsSchema = z.array(
+  z.strictObject({ version: z.number().int().positive(), revision: z.string().min(1) }),
+);
+export type WorkflowRepositoryVersions = z.infer<typeof workflowRepositoryVersionsSchema>;
+
 export const workflowImportRoleStatusSchema = z.enum(["create", "reuse", "conflict"]);
 export type WorkflowImportRoleStatus = z.infer<typeof workflowImportRoleStatusSchema>;
 
@@ -347,6 +368,21 @@ export const workflowLibraryInputSchemas = {
     availability: workflowAvailabilitySchema,
   }),
   workflow_default_set: z.strictObject({ workflowId: workflowIdSchema }),
+  /** Writes the reviewed version when the destination still has the reviewed revision. */
+  workflow_repository_save: z.strictObject({
+    scope: workspaceRefSchema,
+    workflowId: workflowIdSchema,
+    version: z.number().int().positive(),
+    destinationRevision: z.string().min(1),
+  }),
+  /** The revision of the file of each published version, which tells an older file from a changed one. */
+  workflow_repository_versions: z.strictObject({ workflowId: workflowIdSchema }),
+  /** Deletes a file of the shared workflow folder when it still has the reviewed revision. */
+  workflow_repository_remove: z.strictObject({
+    scope: workspaceRefSchema,
+    path: sharedWorkflowFilePathSchema,
+    expectedRevision: z.string().min(1),
+  }),
 } as const;
 
 export type WorkflowLibraryInputs = {

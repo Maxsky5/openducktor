@@ -33,19 +33,35 @@ type LoadedSessionSelection = {
   blockedReason: SendBlockReason | null;
 };
 
-export const resolveLoadedSessionSelection = ({
-  selectionCatalog,
-  selectedSessionModel,
-  defaultSelection,
-  sessionRuntimeKind,
-  sessionRuntimeProfileId,
-}: {
+type LoadedSessionSelectionInput = {
   selectionCatalog: AgentModelCatalog | null;
   selectedSessionModel: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   sessionRuntimeKind: RuntimeKind;
   sessionRuntimeProfileId?: RuntimeProfileId | undefined;
-}): LoadedSessionSelection => {
+};
+
+/** A saved selection that the catalog lacks as it is, with what its repair needs. */
+type RepairContext = {
+  catalog: AgentModelCatalog;
+  savedModel: AgentModelSelection;
+  savedChoice: AgentModelSelection | null;
+  targetRuntimeProfileId: RuntimeProfileId;
+  preservedRuntimeProfileId: RuntimeProfileId | undefined;
+};
+
+/**
+ * The result that needs no default selection, or the saved selection and catalog that a repair
+ * with the default selection takes.
+ */
+const resolveWithoutDefault = ({
+  selectionCatalog,
+  selectedSessionModel,
+  sessionRuntimeKind,
+  sessionRuntimeProfileId,
+}: Omit<LoadedSessionSelectionInput, "defaultSelection">):
+  | LoadedSessionSelection
+  | { repair: RepairContext } => {
   if (!selectedSessionModel) {
     return {
       selectedModelSelection: null,
@@ -94,18 +110,6 @@ export const resolveLoadedSessionSelection = ({
     targetRuntimeProfileId,
     preservedRuntimeProfileId,
   });
-  const defaultChoice = coerceSessionSelectionToCatalog({
-    selectionCatalog,
-    selection: defaultSelection,
-    sessionRuntimeKind,
-    targetRuntimeProfileId,
-    preservedRuntimeProfileId,
-  });
-  const catalogChoice = pickSessionCatalogDefaultSelection(
-    selectionCatalog,
-    sessionRuntimeKind,
-    preservedRuntimeProfileId,
-  );
   if (savedChoice && isSameSelection(savedModel, savedChoice)) {
     return {
       selectedModelSelection: savedChoice,
@@ -113,12 +117,47 @@ export const resolveLoadedSessionSelection = ({
       blockedReason: null,
     };
   }
+  return {
+    repair: {
+      catalog: selectionCatalog,
+      savedModel,
+      savedChoice,
+      targetRuntimeProfileId,
+      preservedRuntimeProfileId,
+    },
+  };
+};
+
+/** Repairs a saved selection that the catalog lacks: the saved model, the default, the catalog. */
+const repairWithDefault = (
+  {
+    catalog,
+    savedModel,
+    savedChoice,
+    targetRuntimeProfileId,
+    preservedRuntimeProfileId,
+  }: RepairContext,
+  defaultSelection: AgentModelSelection | null,
+  sessionRuntimeKind: RuntimeKind,
+): LoadedSessionSelection => {
+  const defaultChoice = coerceSessionSelectionToCatalog({
+    selectionCatalog: catalog,
+    selection: defaultSelection,
+    sessionRuntimeKind,
+    targetRuntimeProfileId,
+    preservedRuntimeProfileId,
+  });
+  const catalogChoice = pickSessionCatalogDefaultSelection(
+    catalog,
+    sessionRuntimeKind,
+    preservedRuntimeProfileId,
+  );
 
   let blockedReason: SendBlockReason = "model";
   for (const selection of [savedChoice, defaultChoice, catalogChoice]) {
-    const repair = pickSessionRepair(selectionCatalog, selection, savedModel);
+    const repair = pickSessionRepair(catalog, selection, savedModel);
     if (repair.selection) {
-      const model = findCatalogModel(selectionCatalog, repair.selection);
+      const model = findCatalogModel(catalog, repair.selection);
       const savedSpeed = model ? normalizeCatalogSpeed(model, savedModel.speed) : undefined;
       const repairSelection = withSpeed(repair.selection, savedSpeed ?? STANDARD_SPEED);
       return {
@@ -136,6 +175,33 @@ export const resolveLoadedSessionSelection = ({
     blockedReason,
   };
 };
+
+export const resolveLoadedSessionSelection = (
+  input: LoadedSessionSelectionInput,
+): LoadedSessionSelection => {
+  const resolved = resolveWithoutDefault(input);
+  if (!("repair" in resolved)) return resolved;
+  return repairWithDefault(resolved.repair, input.defaultSelection, input.sessionRuntimeKind);
+};
+
+/**
+ * True when the resolution of a saved session model can take the default selection. A saved
+ * model that the catalog has as is needs no default, so a caller can skip its read.
+ */
+export const savedSessionModelNeedsDefault = (input: {
+  runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
+  savedSelection: AgentModelSelection | null;
+  catalog: AgentModelCatalog;
+}): boolean =>
+  !catalogBlocksProfiles(input.runtimeKind, input.catalog) &&
+  "repair" in
+    resolveWithoutDefault({
+      selectionCatalog: input.catalog,
+      selectedSessionModel: input.savedSelection,
+      sessionRuntimeKind: input.runtimeKind,
+      sessionRuntimeProfileId: input.runtimeProfileId,
+    });
 
 const coerceSessionSelectionToCatalog = ({
   selectionCatalog,
@@ -225,6 +291,10 @@ const pickSessionRepair = (
   return { selection: repair, blockedReason: null };
 };
 
+const catalogBlocksProfiles = (runtimeKind: RuntimeKind, catalog: AgentModelCatalog) =>
+  RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].capabilities.optionalSurfaces.supportsProfiles &&
+  catalog.profiles?.length === 0;
+
 export type SavedSessionModelDecision =
   | { kind: "keep"; selection: AgentModelSelection | null }
   | { kind: "repair"; selection: AgentModelSelection }
@@ -237,10 +307,7 @@ export const resolveSavedSessionModel = (input: {
   defaultSelection: AgentModelSelection | null;
   catalog: AgentModelCatalog;
 }): SavedSessionModelDecision => {
-  if (
-    RUNTIME_DESCRIPTORS_BY_KIND[input.runtimeKind].capabilities.optionalSurfaces.supportsProfiles &&
-    input.catalog.profiles?.length === 0
-  )
+  if (catalogBlocksProfiles(input.runtimeKind, input.catalog))
     return {
       kind: "blocked",
       reason: "profile",
