@@ -5,6 +5,7 @@ import {
   createFileReferenceSegment,
   createSkillReferenceSegment,
   createSubagentReferenceSegment,
+  createTerminalExcerptSegment,
   createTextSegment,
   draftHasMeaningfulContent,
   normalizeComposerDraft,
@@ -61,12 +62,15 @@ export const mapUserMessageToRecallDraft = (
     return null;
   }
 
-  const segments: AgentChatComposerSegment[] = nodes.map((node, index) => {
+  const segments: AgentChatComposerSegment[] = nodes.map((node, index, allNodes) => {
     if (node.kind === "text") {
       return createTextSegment(node.text);
     }
     if (node.kind === "goal_command") {
-      return createTextSegment(index < nodes.length - 1 ? "/goal " : "/goal");
+      return createTextSegment(index < allNodes.length - 1 ? "/goal " : "/goal");
+    }
+    if (node.kind === "terminal_excerpt") {
+      return createTerminalExcerptSegment(node.excerpt);
     }
     const { part } = node;
     if (part.kind === "file_reference") {

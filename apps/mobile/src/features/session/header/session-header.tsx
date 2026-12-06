@@ -61,7 +61,10 @@ const useSessionMenu = (
   const openLink = useLinkOpener(undefined);
   const { owner, readOnly, workspace, identity, workOwner } = target;
   const taskId = owner.kind === "task" ? owner.taskId : null;
-  const links = useMemo(() => buildWorkViewLinks(workOwner), [workOwner]);
+  const links = useMemo(
+    () => buildWorkViewLinks(workOwner, { sessionIdentity: identity, readOnly }),
+    [identity, readOnly, workOwner],
+  );
   const { workspaceId } = workspace;
   const openTask = useCallback(() => {
     if (taskId) router.push(routes.task(workspaceId, taskId));

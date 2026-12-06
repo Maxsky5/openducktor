@@ -1,4 +1,6 @@
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { routes, type WorkOwnerParams } from "@/navigation/routes";
+import { buildTerminalRouteParams } from "@/navigation/terminal-route-params";
 import type { IconName } from "@/ui/icon";
 
 type WorkViewLinkKey = "changes" | "files" | "artifacts" | "checks" | "terminals";
@@ -15,11 +17,19 @@ export type WorkViewLink = {
     | ReturnType<typeof routes.terminals>;
 };
 
+export type WorkViewLinkSessionContext = {
+  sessionIdentity?: AgentSessionIdentity | undefined;
+  readOnly?: boolean | undefined;
+};
+
 /**
  * The work views of a session owner. A task has Changes, Files, Artifacts, CI Checks, and
  * Terminals. A chat has Changes, Files, and Terminals.
  */
-export const buildWorkViewLinks = (owner: WorkOwnerParams | null): WorkViewLink[] => {
+export const buildWorkViewLinks = (
+  owner: WorkOwnerParams | null,
+  sessionContext?: WorkViewLinkSessionContext,
+): WorkViewLink[] => {
   if (!owner) return [];
   const links: WorkViewLink[] = [
     { key: "changes", label: "Changes", icon: "file-diff", route: routes.changes(owner) },
@@ -45,7 +55,12 @@ export const buildWorkViewLinks = (owner: WorkOwnerParams | null): WorkViewLink[
     key: "terminals",
     label: "Terminals",
     icon: "terminal",
-    route: routes.terminals(owner),
+    route: routes.terminals(
+      buildTerminalRouteParams(owner, {
+        originSession: sessionContext?.sessionIdentity,
+        readOnly: sessionContext?.readOnly,
+      }),
+    ),
   });
   return links;
 };

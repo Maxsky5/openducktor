@@ -1,7 +1,10 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { TerminalTouchKey } from "@openducktor/frontend-core/terminals/terminal-keyboard-policy";
-import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import {
+  terminalTabLabel,
+  type TerminalTab,
+} from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { useDismissibleNotice } from "@openducktor/frontend-core/lib/use-dismissible-notice";
 import { checkHttpUrl } from "@openducktor/frontend-core/terminals/terminal-url-policy";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
@@ -39,14 +42,38 @@ import { TERMINAL_PAGE } from "./terminal-page";
 import {
   MAX_TERMINAL_PAGE_TEXT_LENGTH,
   TERMINAL_PAGE_CHANNEL,
+  type TerminalChatActionConfig,
+  type TerminalPageColors,
   type TerminalPageInbound,
   type TerminalPageOutbound,
 } from "@/rich-content/isolated-page/terminal-page-messages";
+import type { AppPlatform } from "@openducktor/contracts";
+import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { INPUT_DELIVERY_UNKNOWN, type TerminalSessionState } from "./terminal-session";
+import type { TerminalRouteContext } from "@/navigation/terminal-route-params";
 import { NO_TOUCH_MODIFIERS, touchModifiersReducer } from "./touch-key-modifiers";
+import { useTerminalChatBridge } from "./use-terminal-chat-destination";
 import { useTerminalSession } from "./use-terminal-session";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
+
+const buildConfigureMessage = (input: {
+  colors: TerminalPageColors;
+  fontSize: number;
+  platform: AppPlatform | null;
+  inputEnabled: boolean;
+  chatAction: TerminalChatActionConfig | undefined;
+}): Extract<TerminalPageInbound, { type: "terminal_configure" }> => {
+  const message: Extract<TerminalPageInbound, { type: "terminal_configure" }> = {
+    type: "terminal_configure",
+    colors: input.colors,
+    fontSize: input.fontSize,
+    platform: input.platform,
+    inputEnabled: input.inputEnabled,
+  };
+  if (input.chatAction) message.chatAction = input.chatAction;
+  return message;
+};
 
 /**
  * The terminal list members that one terminal view reads. The view takes them one by one, so a
@@ -64,43 +91,17 @@ type TerminalViewModel = Pick<
 >;
 
 export type TerminalViewProps = TerminalViewModel & {
+  owner: WorkOwner;
+  routeContext: TerminalRouteContext;
   tab: Extract<TerminalTab, { requestState: "ready" }>;
 };
 
-/**
- * One attached terminal: the isolated terminal page, its status notices, and the touch key row.
- * The view fits the space above the keyboard, so the page grid follows rotation and keyboard
- * changes. Terminal input follows the command gate and stops when the terminal exits. The view
- * attaches only while its screen has focus, because tab stacks keep other screens mounted.
- */
-export const TerminalView = memo(function TerminalView({
-  tab,
-  scopeKey,
-  controller,
-  platform: hostPlatform,
-  platformError,
-  onLifecycle,
-  onTitleChange,
-  onForgotten,
-}: TerminalViewProps): ReactElement {
-  const theme = useAppTheme();
-  const fontScale = useFontScale();
-  const gate = useCommandGate();
+const useTerminalLinkOpener = (): ((url: string) => void) => {
   const { feedback } = useClientConnection();
   const confirm = useConfirm();
-  const inView = useScreenInView();
-  const keyboardVisible = useKeyboardState((state) => state.isVisible);
-  const page = useRef<IsolatedPageHandle<TerminalPageInbound>>(null);
-  const [reloads, setReloads] = useState(0);
-  const [readyPageKey, setReadyPageKey] = useState<string | null>(null);
-  const [pageFailure, setPageFailure] = useState<string | null>(null);
-  const [modifiers, dispatchModifiers] = useReducer(touchModifiersReducer, NO_TOUCH_MODIFIERS);
-  const terminalId = tab.terminalId;
-
-  const post = useCallback((message: TerminalPageInbound) => page.current?.post(message), []);
   const demo = useIsDemo();
   const demoNotice = useDemoNotice();
-  const openLink = useCallback(
+  return useCallback(
     (url: string) => {
       if (demo) {
         demoNotice("Demo terminals run no servers, so their links open no web page.");
@@ -127,6 +128,68 @@ export const TerminalView = memo(function TerminalView({
     },
     [confirm, demo, demoNotice, feedback],
   );
+};
+
+const useTerminalClipboardPaste = (post: (message: TerminalPageInbound) => void) => {
+  const { feedback } = useClientConnection();
+  const pasteText = useCallback(
+    (text: string) => {
+      if (text.length === 0) {
+        feedback.show("info", "The clipboard has no text to paste.");
+        return;
+      }
+      if (text.length > MAX_TERMINAL_PAGE_TEXT_LENGTH) {
+        feedback.show("warning", "The clipboard text is too long to paste.", {
+          description: "Paste at most 4 MiB of text at once.",
+        });
+        return;
+      }
+      post({ type: "terminal_paste", text });
+    },
+    [feedback, post],
+  );
+  const paste = useCallback(() => {
+    Clipboard.getStringAsync().then(pasteText, (cause) =>
+      feedback.show("error", "Could not read the clipboard.", {
+        description: errorMessage(cause),
+      }),
+    );
+  }, [feedback, pasteText]);
+  return { paste, pasteText };
+};
+
+/**
+ * One attached terminal: the isolated terminal page, its status notices, and the touch key row.
+ * The view fits the space above the keyboard, so the page grid follows rotation and keyboard
+ * changes. Terminal input follows the command gate and stops when the terminal exits. The view
+ * attaches only while its screen has focus, because tab stacks keep other screens mounted.
+ */
+export const TerminalView = memo(function TerminalView({
+  owner,
+  routeContext,
+  tab,
+  scopeKey,
+  controller,
+  platform: hostPlatform,
+  platformError,
+  onLifecycle,
+  onTitleChange,
+  onForgotten,
+}: TerminalViewProps): ReactElement {
+  const theme = useAppTheme();
+  const fontScale = useFontScale();
+  const gate = useCommandGate();
+  const inView = useScreenInView();
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
+  const page = useRef<IsolatedPageHandle<TerminalPageInbound>>(null);
+  const [reloads, setReloads] = useState(0);
+  const [readyPageKey, setReadyPageKey] = useState<string | null>(null);
+  const [pageFailure, setPageFailure] = useState<string | null>(null);
+  const [modifiers, dispatchModifiers] = useReducer(touchModifiersReducer, NO_TOUCH_MODIFIERS);
+  const terminalId = tab.terminalId;
+
+  const post = useCallback((message: TerminalPageInbound) => page.current?.post(message), []);
+  const openLink = useTerminalLinkOpener();
   const { copyText } = useClipboardCopy();
   const copy = useCallback(
     (text: string) => {
@@ -162,6 +225,22 @@ export const TerminalView = memo(function TerminalView({
   // Each session and each reload loads a new page, because a page draws one attachment.
   const pageKey = `${generation}:${reloads}`;
   const pageReady = readyPageKey === pageKey;
+  const onPageFailure = useCallback(
+    (message: string) => {
+      session?.detachPage();
+      setReadyPageKey(null);
+      setPageFailure(message);
+    },
+    [session],
+  );
+  const { chatAction, handleMessage: handleChatMessage } = useTerminalChatBridge({
+    owner,
+    routeContext,
+    terminalId,
+    terminalName: terminalTabLabel(tab),
+    active: inView && pageReady,
+    pageKey,
+  });
 
   // The colors follow their values, so only a theme change gives the page a new configuration,
   // and the page then applies its theme again.
@@ -174,8 +253,8 @@ export const TerminalView = memo(function TerminalView({
   const platform = hostPlatform ?? null;
   useEffect(() => {
     if (!pageReady) return;
-    post({ type: "terminal_configure", colors, fontSize, platform, inputEnabled });
-  }, [colors, fontSize, inputEnabled, pageReady, platform, post]);
+    post(buildConfigureMessage({ colors, fontSize, platform, inputEnabled, chatAction }));
+  }, [chatAction, colors, fontSize, inputEnabled, pageReady, platform, post]);
   useEffect(() => {
     if (pageReady) post({ type: "terminal_modifiers", ...modifiers });
   }, [modifiers, pageReady, post]);
@@ -186,19 +265,12 @@ export const TerminalView = memo(function TerminalView({
   const onPageReady = useCallback(() => setReadyPageKey(pageKey), [pageKey]);
   const onPageMessage = useCallback(
     (message: TerminalPageOutbound) => {
+      if (handleChatMessage(message)) return;
       if (message.type === "terminal_ready")
         session?.attachPage(post, message.columns, message.rows);
       else session?.receive(message);
     },
-    [post, session],
-  );
-  const onPageFailure = useCallback(
-    (message: string) => {
-      session?.detachPage();
-      setReadyPageKey(null);
-      setPageFailure(message);
-    },
-    [session],
+    [handleChatMessage, post, session],
   );
   const reloadPage = useCallback(() => {
     setPageFailure(null);
@@ -219,29 +291,7 @@ export const TerminalView = memo(function TerminalView({
     },
     [modifiers, post],
   );
-  const pasteText = useCallback(
-    (text: string) => {
-      if (text.length === 0) {
-        feedback.show("info", "The clipboard has no text to paste.");
-        return;
-      }
-      if (text.length > MAX_TERMINAL_PAGE_TEXT_LENGTH) {
-        feedback.show("warning", "The clipboard text is too long to paste.", {
-          description: "Paste at most 4 MiB of text at once.",
-        });
-        return;
-      }
-      post({ type: "terminal_paste", text });
-    },
-    [feedback, post],
-  );
-  const paste = useCallback(() => {
-    Clipboard.getStringAsync().then(pasteText, (cause) =>
-      feedback.show("error", "Could not read the clipboard.", {
-        description: errorMessage(cause),
-      }),
-    );
-  }, [feedback, pasteText]);
+  const { paste, pasteText } = useTerminalClipboardPaste(post);
   // The page answers with the selected text, which goes to `copy`.
   const copySelection = useCallback(() => post({ type: "terminal_copy_selection" }), [post]);
   const selectAll = useCallback(() => post({ type: "terminal_select_all" }), [post]);
@@ -258,7 +308,6 @@ export const TerminalView = memo(function TerminalView({
     post({ type: "terminal_focus" });
   }, [keyboardVisible, pageReady, post]);
 
-  const attachLabel = controller ? "Attaching to the terminal" : "Connecting terminals";
   const exit = state.exit ?? tabExitText(tab);
   const lifecycle = state.lifecycle ?? tab.summary.lifecycle;
   // The terminal screens cover the tab bar, so the keys keep the bottom safe area while the
@@ -294,30 +343,12 @@ export const TerminalView = memo(function TerminalView({
               style={styles.page}
             />
           ) : null}
-          {pageFailure !== null ? (
-            <View style={styles.failure}>
-              <ErrorState
-                title="The Terminal View Stopped"
-                message={`${pageFailure} The host keeps the terminal. Reload the view to attach again.`}
-                onRetry={reloadPage}
-                retryLabel="Reload Terminal"
-              />
-            </View>
-          ) : null}
-          {pageFailure === null && !state.hydrated ? (
-            <View style={styles.overlay} pointerEvents="none">
-              <View
-                style={styles.progress}
-                accessibilityRole="progressbar"
-                accessibilityLabel={attachLabel}
-              >
-                <ActivityIndicator color={theme.colors.terminalMuted} />
-                <Text variant="footnote" style={styles.progressText}>
-                  {attachLabel}
-                </Text>
-              </View>
-            </View>
-          ) : null}
+          <TerminalPageOverlays
+            pageFailure={pageFailure}
+            hydrated={state.hydrated}
+            hasController={controller !== null}
+            onReload={reloadPage}
+          />
         </View>
         <TerminalBottomNotices
           state={state}
@@ -345,6 +376,48 @@ export const TerminalView = memo(function TerminalView({
     </KeyboardInsetView>
   );
 });
+
+function TerminalPageOverlays({
+  pageFailure,
+  hydrated,
+  hasController,
+  onReload,
+}: {
+  pageFailure: string | null;
+  hydrated: boolean;
+  hasController: boolean;
+  onReload: () => void;
+}): ReactElement | null {
+  const theme = useAppTheme();
+  if (pageFailure !== null) {
+    return (
+      <View style={styles.failure}>
+        <ErrorState
+          title="The Terminal View Stopped"
+          message={`${pageFailure} The host keeps the terminal. Reload the view to attach again.`}
+          onRetry={onReload}
+          retryLabel="Reload Terminal"
+        />
+      </View>
+    );
+  }
+  if (hydrated) return null;
+  const attachLabel = hasController ? "Attaching to the terminal" : "Connecting terminals";
+  return (
+    <View style={styles.overlay} pointerEvents="none">
+      <View
+        style={styles.progress}
+        accessibilityRole="progressbar"
+        accessibilityLabel={attachLabel}
+      >
+        <ActivityIndicator color={theme.colors.terminalMuted} />
+        <Text variant="footnote" style={styles.progressText}>
+          {attachLabel}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 /** The notices above the terminal: unavailable shortcuts and paused input. */
 function TerminalTopNotices({

@@ -4,10 +4,12 @@ import { createAppVisibilityFake } from "../../test-support/app-visibility-fake"
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   type AgentChatComposerDraft,
+  appendTerminalExcerptToDraft,
   createEmptyComposerDraft,
   createTextSegment,
   draftHasMeaningfulContent,
 } from "../../drafts/agent-chat-composer-draft";
+import { createAgentStudioChatDraftPersistence } from "./agent-studio-chat-draft";
 import type {
   AgentChatDraftPersistence,
   AgentChatDraftScope,
@@ -706,6 +708,132 @@ test("restores external workspace session draft writes into a mounted composer w
     expect(externalEvents).toHaveBeenCalledTimes(1);
   } finally {
     stopExternal?.();
+    await harness.unmount();
+    drafts.dispose();
+  }
+});
+
+test("restores terminal excerpts on failed send and prevents stale recovery from overwriting newer external adds", async () => {
+  const drafts = createAgentChatDraftStore({
+    storage: createMemoryClientStorage(),
+    stageAttachment: async (file) => {
+      throw new Error(`The test draft store cannot stage '${file.name}'.`);
+    },
+  });
+  const persistence = createAgentStudioChatDraftPersistence({
+    drafts,
+    workspaceId: "ws-1",
+    taskId: "task-1",
+    session: {
+      externalSessionId: "sess-1",
+      runtimeKind: "opencode",
+      workingDirectory: "/repo/worktree",
+    },
+  });
+  expect(persistence).not.toBeNull();
+  const scope = { key: persistence!.targetKey, persistence: persistence! };
+  const harness = await mountHarness(scope);
+  try {
+    const initial = appendTerminalExcerptToDraft(
+      buildDraft("Check this"),
+      { terminalName: "vitest", firstRow: 4, lastRow: 6, text: "FAIL" },
+      "excerpt-initial",
+    );
+    await harness.run((state) => state.commitDraft(initial));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(initial);
+    await harness.run((state) => {
+      state.clearSubmittedDraft(snapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+
+    // Recovering without newer edits restores the structured excerpt ID and source.
+    await harness.run((state) =>
+      state.restoreSubmittedDraft(snapshot, {
+        kind: "recover_draft",
+        originKey: scope.key,
+        recoveryKey: scope.key,
+        error: new Error("network failed"),
+      }),
+    );
+    expect(harness.getLatest().draft).toEqual(initial);
+
+    // A second send followed by an external terminal excerpt add must not be clobbered by stale recovery.
+    const secondSnapshot = harness.getLatest().createSubmittedDraftSnapshot(initial);
+    await harness.run((state) => {
+      state.clearSubmittedDraft(secondSnapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+    await harness.run(() => {
+      persistence!.updateExternal?.((current) =>
+        appendTerminalExcerptToDraft(
+          current,
+          { terminalName: "Shell", firstRow: 10, lastRow: 10, text: "newer error" },
+          "excerpt-newer",
+        ),
+      );
+    });
+    expect(
+      harness
+        .getLatest()
+        .draft.segments.some(
+          (segment) => segment.kind === "terminal_excerpt" && segment.id === "excerpt-newer",
+        ),
+    ).toBe(true);
+
+    await harness.run((state) =>
+      state.restoreSubmittedDraft(secondSnapshot, {
+        kind: "recover_draft",
+        originKey: scope.key,
+        recoveryKey: scope.key,
+        error: new Error("stale failure"),
+      }),
+    );
+    expect(
+      harness
+        .getLatest()
+        .draft.segments.some(
+          (segment) => segment.kind === "terminal_excerpt" && segment.id === "excerpt-newer",
+        ),
+    ).toBe(true);
+    expect(
+      harness
+        .getLatest()
+        .draft.segments.some(
+          (segment) => segment.kind === "terminal_excerpt" && segment.id === "excerpt-initial",
+        ),
+    ).toBe(false);
+
+    // Even when the scope is no longer mounted (no active external subscription), readVersion guards
+    // against stale recovery overwriting a newer external add.
+    const thirdSnapshot = harness.getLatest().createSubmittedDraftSnapshot(initial);
+    await harness.run((state) => {
+      state.clearSubmittedDraft(thirdSnapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+    const otherScope = { key: "other-scope", persistence: null };
+    await harness.update({ scope: otherScope });
+    persistence!.updateExternal?.((current) =>
+      appendTerminalExcerptToDraft(
+        current,
+        { terminalName: "Shell", firstRow: 12, lastRow: 12, text: "unmounted add" },
+        "excerpt-unmounted",
+      ),
+    );
+    await harness.run((state) =>
+      state.restoreSubmittedDraft(thirdSnapshot, {
+        kind: "recover_draft",
+        originKey: scope.key,
+        recoveryKey: scope.key,
+        error: new Error("late failure while away"),
+      }),
+    );
+    expect(
+      persistence!
+        .hydrate()
+        .segments.filter((segment) => segment.kind === "terminal_excerpt")
+        .map((segment) => segment.id),
+    ).toEqual(["excerpt-unmounted"]);
+  } finally {
     await harness.unmount();
     drafts.dispose();
   }

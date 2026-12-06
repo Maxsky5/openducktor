@@ -3,8 +3,17 @@ import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 import type { IconName } from "@/ui/icon";
 
-/** The kinds of reference chip: the desktop file, skill, subagent, Slash Command, and goal chips. */
-export type ReferenceChipKind = "file" | "skill" | "subagent" | "slash_command" | "goal";
+/**
+ * The kinds of reference chip: the desktop file, skill, subagent, Slash Command, goal, and
+ * terminal excerpt chips.
+ */
+export type ReferenceChipKind =
+  | "file"
+  | "skill"
+  | "subagent"
+  | "slash_command"
+  | "goal"
+  | "terminal_excerpt";
 
 /** The desktop file reference icon of each file kind. */
 const FILE_ICONS = {
@@ -32,6 +41,8 @@ export const referenceChipIcon = (
       return null;
     case "goal":
       return "target";
+    case "terminal_excerpt":
+      return "terminal";
   }
 };
 
@@ -42,7 +53,10 @@ export const referenceChipIcon = (
  * without an edge. The mobile palette has no purple, teal, or yellow family, so the chips use violet,
  * cyan, and amber.
  */
-export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) => {
+export const referenceChipColors = (
+  theme: Pick<AppTheme, "palette" | "desktop" | "chip">,
+  kind: ReferenceChipKind,
+) => {
   const { palette, desktop, chip } = theme;
   const dark = chip !== null;
   const fill = (color: string) => withAlpha(color, chip?.fill ?? 1);
@@ -77,6 +91,12 @@ export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) =>
         backgroundColor: desktop.infoSurface,
         borderColor: desktop.infoBorder,
         color: desktop.infoSurfaceForeground,
+      };
+    case "terminal_excerpt":
+      return {
+        backgroundColor: dark ? fill(palette.emerald500) : palette.emerald100,
+        borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
+        color: dark ? palette.emerald200 : palette.emerald800,
       };
   }
 };

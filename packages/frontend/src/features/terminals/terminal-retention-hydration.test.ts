@@ -129,6 +129,7 @@ const createLightweightBinding = () => {
       inputListener = listener;
       return subscription;
     },
+    onSelectionChange: () => subscription,
     reset: mock(() => {
       output = "";
     }),
@@ -143,6 +144,8 @@ const createLightweightBinding = () => {
     },
     hasSelection: () => false,
     getSelection: () => "",
+    getSelectionPosition: () => undefined,
+    clearSelection: () => undefined,
     scrollToBottom: mock(() => undefined),
     refresh: mock(() => undefined),
     focus: mock(() => undefined),

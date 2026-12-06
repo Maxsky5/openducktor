@@ -147,6 +147,47 @@ export const deriveTextSelectionTargetAfterInput = (
   return rememberedTarget;
 };
 
+const readTextSegmentFromContainerOffset = (
+  container: HTMLElement,
+  anchorOffset: number,
+): ActiveTextSelection | null => {
+  // Offset 0 on the container is the browser's default shell-level selection; let repair use the
+  // remembered caret instead of snapping to the start of the composer.
+  if (anchorOffset <= 0) {
+    return null;
+  }
+
+  const childBefore = container.childNodes[anchorOffset - 1];
+  const childAfter = container.childNodes[anchorOffset];
+  const afterChip =
+    childBefore instanceof HTMLElement && Boolean(childBefore.dataset.chipSegmentId);
+
+  if (afterChip && childAfter instanceof HTMLElement && childAfter.dataset.textSegmentId) {
+    return {
+      segmentId: childAfter.dataset.textSegmentId,
+      element: childAfter,
+      text: readEditableTextContent(childAfter),
+      caretOffset: 0,
+    };
+  }
+
+  if (
+    anchorOffset >= container.childNodes.length &&
+    childBefore instanceof HTMLElement &&
+    childBefore.dataset.textSegmentId
+  ) {
+    const text = readEditableTextContent(childBefore);
+    return {
+      segmentId: childBefore.dataset.textSegmentId,
+      element: childBefore,
+      text,
+      caretOffset: text.length,
+    };
+  }
+
+  return null;
+};
+
 export const readActiveTextSelection = (
   root: HTMLElement,
   eventTarget?: EventTarget | null,
@@ -161,6 +202,14 @@ export const readActiveTextSelection = (
         text: readEditableTextContent(textSegment),
         caretOffset: getCaretOffsetWithinElement(textSegment),
       };
+    }
+
+    const contentRoot = getComposerContentRoot(root);
+    if (contentRoot && selection.anchorNode === contentRoot) {
+      const resolved = readTextSegmentFromContainerOffset(contentRoot, selection.anchorOffset);
+      if (resolved) {
+        return resolved;
+      }
     }
   }
 
@@ -224,13 +273,14 @@ export const parseComposerDraftFromRoot = (
   }
 
   return normalizeComposerDraft({
+    ...previousDraft,
     segments: nextSegments.length > 0 ? nextSegments : [createTextSegment("")],
-    attachments: previousDraft.attachments ?? [],
   });
 };
 
 type UseAgentChatComposerEditorSelectionArgs = {
   editorRef: RefObject<HTMLDivElement | null>;
+  selectionMemoryRef?: RefObject<TextSelectionTarget | null> | undefined;
 };
 
 export type UseAgentChatComposerEditorSelectionResult = {
@@ -335,8 +385,10 @@ const usePendingFocus = (editorRef: RefObject<HTMLDivElement | null>) => {
 
 export const useAgentChatComposerEditorSelection = ({
   editorRef,
+  selectionMemoryRef,
 }: UseAgentChatComposerEditorSelectionArgs): UseAgentChatComposerEditorSelectionResult => {
-  const rememberedSelectionRef = useRef<TextSelectionTarget | null>(null);
+  const internalRememberedSelectionRef = useRef<TextSelectionTarget | null>(null);
+  const rememberedSelectionRef = selectionMemoryRef ?? internalRememberedSelectionRef;
   const pendingInputStateRef = useRef<PendingInputState | null>(null);
   const { focusTextSegment, setPendingFocusTarget } = usePendingFocus(editorRef);
 
@@ -344,12 +396,12 @@ export const useAgentChatComposerEditorSelection = ({
     (sourceDraft: AgentChatComposerDraft, selectionTarget: TextSelectionTarget | null) => {
       rememberedSelectionRef.current = resolveTextSelectionTarget(sourceDraft, selectionTarget);
     },
-    [],
+    [rememberedSelectionRef],
   );
 
   const getRememberedSelectionTarget = useCallback(() => {
     return rememberedSelectionRef.current;
-  }, []);
+  }, [rememberedSelectionRef]);
 
   const setPendingInputState = useCallback((pendingInputState: PendingInputState | null) => {
     pendingInputStateRef.current = pendingInputState;
@@ -363,12 +415,15 @@ export const useAgentChatComposerEditorSelection = ({
     pendingInputStateRef.current = null;
   }, []);
 
-  const getFallbackSelectionTarget = useCallback((sourceDraft: AgentChatComposerDraft) => {
-    return (
-      resolveTextSelectionTarget(sourceDraft, rememberedSelectionRef.current) ??
-      getLastTextSelectionTarget(sourceDraft)
-    );
-  }, []);
+  const getFallbackSelectionTarget = useCallback(
+    (sourceDraft: AgentChatComposerDraft) => {
+      return (
+        resolveTextSelectionTarget(sourceDraft, rememberedSelectionRef.current) ??
+        getLastTextSelectionTarget(sourceDraft)
+      );
+    },
+    [rememberedSelectionRef],
+  );
 
   const repairCollapsedSelection = useCallback(
     (root: HTMLDivElement, sourceDraft: AgentChatComposerDraft): ActiveTextSelection | null => {

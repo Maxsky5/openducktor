@@ -61,6 +61,7 @@ import {
   PageToolDetailsProvider,
   usePageToolDetails,
 } from "@/features/session-panels/page-tool-details";
+import { ComposerTerminalTargetProvider } from "@/components/features/agents/agent-chat/agent-chat-terminal-target";
 
 export type WorkspaceSessionsViewState = {
   workspace: ActiveWorkspace;
@@ -294,35 +295,37 @@ export function WorkspaceSessions({
           />
         ) : null
       ) : (
-        <PageToolDetailsProvider details={toolDetails}>
-          <WorkspaceSessionActiveContent
-            workspace={workspace}
-            selected={selected}
-            isActive={isActive}
-            panels={panels}
-            viewControls={
-              <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
-            }
-            selection={{
-              missingSessionId,
-              onDismissMissing: () => updateNavigation({ sessionId: null }),
-              onSafeToLeave: leaveRemovedChat,
-              hasSessions: effectiveSessions.length > 0,
-              onCreate: handleCreate,
-            }}
-            fileSelection={{ selectedFile, onSelectedFileChange }}
-            header={{
-              onArchive: (onCloseAutoFocus) => {
-                if (!selected) return;
-                archiveCloseAutoFocusRef.current = onCloseAutoFocus;
-                setArchiveTarget(selected);
-              },
-              isArchiving: archive.isPending,
-              chromeReveal: headerChromeReveal,
-              startupTitleFallback,
-            }}
-          />
-        </PageToolDetailsProvider>
+        <ComposerTerminalTargetProvider disabled={selectedFile !== null}>
+          <PageToolDetailsProvider details={toolDetails}>
+            <WorkspaceSessionActiveContent
+              workspace={workspace}
+              selected={selected}
+              isActive={isActive}
+              panels={panels}
+              viewControls={
+                <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
+              }
+              selection={{
+                missingSessionId,
+                onDismissMissing: () => updateNavigation({ sessionId: null }),
+                onSafeToLeave: leaveRemovedChat,
+                hasSessions: effectiveSessions.length > 0,
+                onCreate: handleCreate,
+              }}
+              fileSelection={{ selectedFile, onSelectedFileChange }}
+              header={{
+                onArchive: (onCloseAutoFocus) => {
+                  if (!selected) return;
+                  archiveCloseAutoFocusRef.current = onCloseAutoFocus;
+                  setArchiveTarget(selected);
+                },
+                isArchiving: archive.isPending,
+                chromeReveal: headerChromeReveal,
+                startupTitleFallback,
+              }}
+            />
+          </PageToolDetailsProvider>
+        </ComposerTerminalTargetProvider>
       )}
       <OnSessionViewHide
         onHide={() => {

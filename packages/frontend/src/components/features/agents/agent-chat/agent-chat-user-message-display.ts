@@ -14,9 +14,8 @@ export type UserMessageDisplayContentResult = UserMessageContent & {
 };
 
 /**
- * Reads the displayed content of a user message, with any trailing browser annotations split off
- * into chips. Both the message bubble and prompt recall use this so they show the same text and
- * reference chips.
+ * Reads the displayed content of a user message, with any sent browser annotations split off into
+ * chips. Both the message bubble and prompt recall use this so they show the same text and chips.
  */
 export const readUserMessageDisplayContent = (
   message: AgentChatMessage,

@@ -9,6 +9,10 @@ export type AgentChatDraftPersistence = {
   clear: (options?: { onlyIfVersion?: number | null }) => boolean;
   /** Fires when the backing store mutates the composer draft outside local editor commits. */
   subscribeExternalChange?: (listener: () => void) => () => void;
+  /** Reads the latest stored draft, applies an external update, and notifies subscribers. */
+  updateExternal?: (
+    updater: (current: AgentChatComposerDraft) => AgentChatComposerDraft | null,
+  ) => boolean;
   flush: () => Promise<void>;
   subscribeCleared?: (onClear: () => void) => () => void;
 };

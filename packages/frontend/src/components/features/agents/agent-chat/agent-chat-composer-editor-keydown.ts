@@ -43,6 +43,7 @@ type ComposerKeyboardEvent = {
   metaKey: boolean;
   repeat: boolean;
   shiftKey: boolean;
+  target?: EventTarget | null;
   nativeEvent: { isComposing: boolean };
   preventDefault(): void;
 };
@@ -223,12 +224,18 @@ const handleSkillMenuKeyDown = ({
 };
 
 const removeChipEditType = (
-  kind: "slash_command" | "file_reference" | "skill_mention" | "subagent_reference",
+  kind:
+    | "slash_command"
+    | "file_reference"
+    | "skill_mention"
+    | "subagent_reference"
+    | "terminal_excerpt",
 ):
   | "remove_slash_command"
   | "remove_file_reference"
   | "remove_skill_reference"
-  | "remove_subagent_reference" => {
+  | "remove_subagent_reference"
+  | "remove_terminal_excerpt" => {
   switch (kind) {
     case "slash_command":
       return "remove_slash_command";
@@ -238,6 +245,8 @@ const removeChipEditType = (
       return "remove_skill_reference";
     case "subagent_reference":
       return "remove_subagent_reference";
+    case "terminal_excerpt":
+      return "remove_terminal_excerpt";
   }
 };
 
@@ -270,7 +279,8 @@ const removeAdjacentChip = ({
     previousSegment?.kind !== "slash_command" &&
     previousSegment?.kind !== "file_reference" &&
     previousSegment?.kind !== "skill_mention" &&
-    previousSegment?.kind !== "subagent_reference"
+    previousSegment?.kind !== "subagent_reference" &&
+    previousSegment?.kind !== "terminal_excerpt"
   ) {
     return false;
   }
@@ -561,6 +571,14 @@ export const handleComposerEditorKeyDown = ({
 }: HandleComposerEditorKeyDownArgs): boolean => {
   // An input method editor owns keys while it composes text, including Enter.
   if (event.nativeEvent.isComposing) {
+    return false;
+  }
+
+  // Interactive controls inside non-editable chips (such as a remove button) own their own keys.
+  if (
+    event.target instanceof Element &&
+    event.target.closest('button,a,[role="button"]') !== null
+  ) {
     return false;
   }
 

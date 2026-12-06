@@ -18,3 +18,8 @@ export const perConnection = <Value>(
     return value;
   };
 };
+
+let nextClientConnectionId = 1;
+
+/** Returns a stable process-local numeric ID for one client connection. */
+export const getClientConnectionId = perConnection(() => nextClientConnectionId++);

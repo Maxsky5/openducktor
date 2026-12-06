@@ -17,12 +17,22 @@ const colorSchema = z
   .string()
   .regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i, "Use a #rrggbb or #rrggbbaa color.");
 const sequenceSchema = z.number().int().nonnegative();
+const positiveRowSchema = z.number().int().min(1);
+const chatActionKeySchema = z.string().min(1).max(128);
+// Aligned with terminalSummarySchema.label (unbounded string) so valid labels never block terminal_configure.
+const terminalNameSchema = z.string();
 const gridSchema = {
   columns: z.number().int().min(1).max(500),
   rows: z.number().int().min(1).max(300),
 };
 const bytesSchema = z.string().min(1).max(MAX_TERMINAL_PAGE_BYTES_LENGTH);
 const textSchema = z.string().max(MAX_TERMINAL_PAGE_TEXT_LENGTH);
+
+const terminalChatActionSchema = z.strictObject({
+  key: chatActionKeySchema,
+  terminalName: terminalNameSchema,
+});
+export type TerminalChatActionConfig = z.infer<typeof terminalChatActionSchema>;
 
 const platformSchema = z.enum(["darwin", "linux", "win32"]) satisfies z.ZodType<AppPlatform>;
 const touchKeySchema = z.enum([
@@ -67,6 +77,8 @@ const terminalPageInboundSchema = z.discriminatedUnion("type", [
     screenReaderMode: z.boolean().optional(),
     /** Reports a trace reader's position without changing the PTY. */
     trackViewport: z.boolean().optional(),
+    /** Present while an editable destination session is bound to this terminal page. */
+    chatAction: terminalChatActionSchema.optional(),
   }),
   z.strictObject({
     type: z.literal("terminal_output"),
@@ -116,6 +128,17 @@ const terminalPageOutboundSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("terminal_selection"), hasSelection: z.boolean() }),
   /** The selected text, for the Copy key or a hardware copy shortcut. */
   z.strictObject({ type: z.literal("terminal_copy"), text: textSchema.min(1) }),
+  /** One captured selection sent on explicit Add to chat activation. */
+  z
+    .strictObject({
+      type: z.literal("terminal_chat_excerpt"),
+      key: chatActionKeySchema,
+      terminalName: terminalNameSchema,
+      firstRow: positiveRowSchema,
+      lastRow: positiveRowSchema,
+      text: textSchema.min(1),
+    })
+    .refine((message) => message.firstRow <= message.lastRow, "firstRow must not exceed lastRow."),
   z.strictObject({ type: z.literal("terminal_output_text"), text: textSchema }),
   z.strictObject({
     type: z.literal("terminal_viewport"),

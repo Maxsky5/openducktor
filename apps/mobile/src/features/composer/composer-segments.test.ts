@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
+  appendTerminalExcerptToDraft,
   applyComposerDraftEdit,
   createFileReferenceSegment,
   createSkillReferenceSegment,
@@ -8,6 +9,9 @@ import {
   createSubagentReferenceSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { referenceChipColors } from "@/features/session/reference-chip-paint";
+import { withAlpha } from "@/theme/color-alpha";
+import { desktopChipRecipes, desktopColors, paletteColors } from "@/theme/desktop-colors";
 import {
   buildComposerTokens,
   composerDraftPreview,
@@ -65,6 +69,61 @@ describe("buildComposerTokens", () => {
       fileKind: "code",
     });
     expect(composerDraftPreview(draft)).toBe("/review check app.ts with @worker $lint");
+  });
+
+  test("includes terminal excerpts as inline chip tokens in segment order", () => {
+    const draft = appendTerminalExcerptToDraft(
+      { segments: [createTextSegment("Explain ", "t0")], attachments: [] },
+      {
+        terminalName: "Build",
+        firstRow: 12,
+        lastRow: 14,
+        text: "error: boom\n  at line 2",
+      },
+      "ex1",
+    );
+
+    expect(buildComposerTokens(draft)).toEqual([
+      { kind: "text", segmentId: "t0", text: "Explain " },
+      {
+        kind: "chip",
+        segmentId: "ex1",
+        chip: "terminal_excerpt",
+        label: "Build lines 12-14",
+        text: "Build (lines 12-14)",
+        fileKind: "default",
+      },
+      expect.objectContaining({ kind: "text", text: "" }),
+    ]);
+    expect(composerDraftPreview(draft)).toBe("Explain Build (lines 12-14)");
+    expect(
+      referenceChipColors(
+        {
+          palette: paletteColors,
+          desktop: desktopColors.dark,
+          chip: desktopChipRecipes.dark,
+        },
+        "terminal_excerpt",
+      ),
+    ).toEqual({
+      backgroundColor: withAlpha(paletteColors.emerald500, desktopChipRecipes.dark.fill),
+      borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.dark.edge),
+      color: paletteColors.emerald200,
+    });
+    expect(
+      referenceChipColors(
+        {
+          palette: paletteColors,
+          desktop: desktopColors.midnight,
+          chip: desktopChipRecipes.midnight,
+        },
+        "terminal_excerpt",
+      ),
+    ).toEqual({
+      backgroundColor: withAlpha(paletteColors.emerald500, desktopChipRecipes.midnight.fill),
+      borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.midnight.edge),
+      color: paletteColors.emerald200,
+    });
   });
 });
 

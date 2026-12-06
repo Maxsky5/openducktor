@@ -44,10 +44,20 @@ export type PageElement = {
   getBoundingClientRect(): PageRect;
   addEventListener(type: "click", listener: (event: PageClickEvent) => void): void;
   addEventListener(
+    type: "mousedown" | "pointerdown",
+    listener: (event: PagePointerEvent) => void,
+    options: { capture: boolean },
+  ): void;
+  addEventListener(
     type: "touchstart" | "touchmove" | "touchend" | "touchcancel",
     listener: (event: PageTouchEvent) => void,
     options: { capture: boolean; passive: boolean },
   ): void;
+};
+
+type PagePointerEvent = {
+  preventDefault(): void;
+  stopPropagation(): void;
 };
 
 type PageTouchEvent = {

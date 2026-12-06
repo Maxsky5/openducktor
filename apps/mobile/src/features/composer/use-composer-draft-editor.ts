@@ -5,6 +5,7 @@ import {
   appendAttachmentsToDraft,
   applyComposerDraftEdit,
   removeAttachmentFromDraft,
+  type TerminalExcerpt,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -43,6 +44,8 @@ export function useComposerDraftEditor({
   // The caret position in the input text, while the input has focus.
   const [selection, setSelection] = useState<number | null>(null);
   const [selectionRequest, setSelectionRequest] = useState<ComposerSelectionRequest | null>(null);
+  const [inspectedExcerpt, setInspectedExcerpt] = useState<TerminalExcerpt | null>(null);
+  const closeInspectedExcerpt = useCallback(() => setInspectedExcerpt(null), []);
   const focusedRef = useRef(false);
   // The latest caret, so a deferred check reads the caret after both events of one edit.
   const selectionRef = useRef<number | null>(null);
@@ -116,7 +119,17 @@ export function useComposerDraftEditor({
         snapFrameRef.current = null;
         if (selectionRef.current !== end) return;
         const chip = chipAtPosition(layoutComposerDraft(draftRef.current), end);
-        if (chip) request(chip.end);
+        if (chip) {
+          if (chip.chip === "terminal_excerpt") {
+            const segment = draftRef.current.segments.find(
+              (entry) => entry.kind === "terminal_excerpt" && entry.id === chip.segmentId,
+            );
+            if (segment?.kind === "terminal_excerpt") {
+              setInspectedExcerpt(segment.excerpt);
+            }
+          }
+          request(chip.end);
+        }
       });
     },
     [place, request],
@@ -166,5 +179,7 @@ export function useComposerDraftEditor({
     applyStructuralEdit,
     addAttachments,
     removeAttachment,
+    inspectedExcerpt,
+    closeInspectedExcerpt,
   };
 }

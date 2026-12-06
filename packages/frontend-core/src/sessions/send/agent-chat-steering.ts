@@ -55,10 +55,14 @@ export const draftSteerBlockedReason = (
 ): string | null =>
   runningTurnSteerBlockedReason(
     {
-      parts: draft.segments.filter(
-        (segment) =>
-          segment.kind !== "slash_command" || !isReusablePromptSlashCommand(segment.command),
-      ),
+      parts: draft.segments
+        .filter(
+          (segment) =>
+            segment.kind !== "slash_command" || !isReusablePromptSlashCommand(segment.command),
+        )
+        .map((segment) =>
+          segment.kind === "terminal_excerpt" ? { kind: "text" as const } : segment,
+        ),
       attachments: draft.attachments ?? [],
     },
     context,

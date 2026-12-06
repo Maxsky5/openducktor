@@ -115,12 +115,29 @@ const subagentReferenceSegmentSchema = z.object({
   kind: z.literal("subagent_reference"),
   subagent: subagentDescriptorSchema,
 });
+const positiveIntegerRowSchema = z.number().int().min(1);
+const terminalExcerptSchema = z
+  .object({
+    terminalName: z.string(),
+    firstRow: positiveIntegerRowSchema,
+    lastRow: positiveIntegerRowSchema,
+    text: z.string().min(1),
+  })
+  .refine((excerpt) => excerpt.firstRow <= excerpt.lastRow, {
+    message: "Terminal excerpt firstRow must be less than or equal to lastRow.",
+  });
+const terminalExcerptSegmentSchema = z.object({
+  id: nonEmptyStringSchema,
+  kind: z.literal("terminal_excerpt"),
+  excerpt: terminalExcerptSchema,
+});
 const persistedSegmentSchema = z.discriminatedUnion("kind", [
   textSegmentSchema,
   slashCommandSegmentSchema,
   fileReferenceSegmentSchema,
   skillReferenceSegmentSchema,
   subagentReferenceSegmentSchema,
+  terminalExcerptSegmentSchema,
 ]);
 const persistedComposerDraftSchema = z.object({
   segments: z.array(persistedSegmentSchema),

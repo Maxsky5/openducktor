@@ -28,7 +28,10 @@ type TouchTerminal = Pick<
 >;
 
 /** Long-press word selection and touch handles over xterm's public selection API. */
-export const installTerminalTouchSelection = (current: TouchTerminal): void => {
+export const installTerminalTouchSelection = (
+  current: TouchTerminal,
+  options?: { onGestureStart?: () => void; onGestureEnd?: () => void },
+): void => {
   const element = current.element;
   if (element === undefined) throw new Error("The terminal has no page element.");
   let pressTimer: number | null = null;
@@ -38,6 +41,7 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
   let anchorLine: XtermMarker | null = null;
   let anchorLineListener: XtermDisposable | null = null;
   let drag: { edge: keyof SelectionRange; offset: XtermTouch } | null = null;
+  let gestureActive = false;
 
   const geometry = () => {
     const rect = element.querySelector(".xterm-screen")?.getBoundingClientRect();
@@ -130,7 +134,13 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
     if (pressTimer !== null) clearTimeout(pressTimer);
     pressTimer = null;
   };
+  const startGesture = (): void => {
+    gestureActive = true;
+    options?.onGestureStart?.();
+  };
   const stopGesture = (): void => {
+    const wasActive = gestureActive;
+    gestureActive = false;
     cancelPress();
     cancelScroll();
     start = null;
@@ -140,13 +150,14 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
     anchorLineListener = null;
     anchorLine?.dispose();
     anchorLine = null;
+    if (wasActive) options?.onGestureEnd?.();
   };
   const trackAnchorLine = (row: number): void => {
     const buffer = current.buffer.active;
     anchorLine = current.registerMarker(row - buffer.baseY - buffer.cursorY);
     anchorLineListener = anchorLine.onDispose(() => {
-      stopGesture();
       current.clearSelection();
+      stopGesture();
     });
   };
   const move = (touch: XtermTouch): void => {
@@ -187,7 +198,8 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
     if (direction !== 0) scrollTimer = setTimeout(() => move(touch), 60);
   };
   const finish = (event: XtermTouchEvent): void => {
-    if (anchor !== null || drag !== null) {
+    const hadSelectionGesture = anchor !== null || drag !== null;
+    if (hadSelectionGesture) {
       event.preventDefault();
       event.stopPropagation();
       const touch = event.changedTouches[0];
@@ -224,6 +236,7 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
         const column = (index % current.cols) + (nearest === "end" ? 1 : 0);
         const row = Math.floor(index / current.cols) - current.buffer.active.viewportY;
         stopGesture();
+        startGesture();
         trackAnchorLine(
           Math.floor((nearest === "start" ? selected.end - 1 : selected.start) / current.cols),
         );
@@ -272,6 +285,7 @@ export const installTerminalTouchSelection = (current: TouchTerminal): void => {
         const index = indexAt(start, false);
         if (index === null) return;
         const word = wordAt(index);
+        startGesture();
         const row = Math.floor(word.start / current.cols);
         trackAnchorLine(row);
         anchor = {

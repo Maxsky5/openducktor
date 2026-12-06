@@ -8,14 +8,18 @@ import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandGate } from "@/host-session/active-session-context";
+import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Button } from "@/ui/button";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { Text } from "@/ui/text";
 import { terminalScreenStatus } from "./terminal-list-model";
+import type { TerminalRouteContext } from "@/navigation/terminal-route-params";
 import { TerminalView } from "./terminal-view";
 
 export type TerminalPaneProps = {
+  owner: WorkOwner;
+  routeContext: TerminalRouteContext;
   model: TerminalSessionsModel;
   tabId: string;
   /** Removes a lost terminal from the list. The host has no terminal to close. */
@@ -25,6 +29,8 @@ export type TerminalPaneProps = {
 
 /** The terminal tab, its pending request, or the reason it cannot show. */
 export function TerminalPane({
+  owner,
+  routeContext,
   model,
   tabId,
   onRemoveLost,
@@ -91,6 +97,8 @@ export function TerminalPane({
       return (
         <TerminalView
           key={status.tab.terminalId}
+          owner={owner}
+          routeContext={routeContext}
           tab={status.tab}
           scopeKey={model.scopeKey}
           controller={model.controller}

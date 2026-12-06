@@ -9,6 +9,11 @@ import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
+import {
+  buildTerminalRouteParams,
+  type TerminalRouteContext,
+  useTerminalRouteContext,
+} from "@/navigation/terminal-route-params";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { IconButton } from "@/ui/icon-button";
 import { EmptyState } from "@/ui/states";
@@ -21,13 +26,15 @@ import { useTerminalClose } from "./use-terminal-close";
 
 /** One terminal of a task or chat, attached and ready for input. */
 export function TerminalScreen(): ReactElement {
-  const { tabId } = useLocalSearchParams();
+  const params = useLocalSearchParams();
+  const { tabId } = params;
   const id = Array.isArray(tabId) ? tabId[0] : tabId;
+  const routeContext = useTerminalRouteContext(params);
   return (
     <WorkOwnerScreen title="Terminal" diffs={false}>
       {(owner) =>
         id ? (
-          <TerminalContent owner={owner} tabId={id} />
+          <TerminalContent owner={owner} routeContext={routeContext} tabId={id} />
         ) : (
           <EmptyState
             icon="link-off"
@@ -40,13 +47,26 @@ export function TerminalScreen(): ReactElement {
   );
 }
 
-function TerminalContent({ owner, tabId }: { owner: WorkOwner; tabId: string }): ReactElement {
+function TerminalContent({
+  owner,
+  routeContext,
+  tabId,
+}: {
+  owner: WorkOwner;
+  routeContext: TerminalRouteContext;
+  tabId: string;
+}): ReactElement {
   const navigation = useNavigation();
   const theme = useAppTheme();
   const model = useOwnerTerminals(owner);
   const goBack = useCallback(() => {
-    navigation.dispatchSync(StackActions.popTo("work/terminals", toWorkOwnerParams(owner.ref)));
-  }, [navigation, owner.ref]);
+    navigation.dispatchSync(
+      StackActions.popTo(
+        "work/terminals",
+        buildTerminalRouteParams(toWorkOwnerParams(owner.ref), routeContext),
+      ),
+    );
+  }, [navigation, owner.ref, routeContext]);
   const { close, closeUnknown } = useTerminalClose(model, { onClosing: goBack });
   const tab = findTerminalTab(model.tabs, tabId);
   const closing = tab !== null && model.closingTabIds.has(tab.tabId);
@@ -105,6 +125,8 @@ function TerminalContent({ owner, tabId }: { owner: WorkOwner; tabId: string }):
         />
       ) : null}
       <TerminalPane
+        owner={owner}
+        routeContext={routeContext}
         model={model}
         tabId={tabId}
         onRemoveLost={(lost) => void close(lost)}

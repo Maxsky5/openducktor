@@ -13,11 +13,16 @@ import {
   readSkillTriggerMatchForDraft,
   readSlashTriggerMatchForDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import {
+  formatTerminalExcerptName,
+  formatTerminalExcerptRowRange,
+  formatTerminalExcerptSource,
+} from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 
-export type ComposerChipKind = "file" | "subagent" | "slash_command" | "skill";
+export type ComposerChipKind = "file" | "subagent" | "slash_command" | "skill" | "terminal_excerpt";
 
-/** One piece of the composer draft: an editable text run, or a chip. */
+/** One piece of the composer draft: an editable text run or a non-editable chip. */
 export type ComposerToken =
   | { kind: "text"; segmentId: string; text: string }
   | {
@@ -72,6 +77,15 @@ const chipFor = (
         text: `$${segment.skill.name}`,
         fileKind: "default",
       };
+    case "terminal_excerpt":
+      return {
+        kind: "chip",
+        segmentId: segment.id,
+        chip: "terminal_excerpt",
+        label: `${formatTerminalExcerptName(segment.excerpt.terminalName)} ${formatTerminalExcerptRowRange(segment.excerpt.firstRow, segment.excerpt.lastRow)}`,
+        text: formatTerminalExcerptSource(segment.excerpt),
+        fileKind: "default",
+      };
   }
 };
 
@@ -80,13 +94,14 @@ const subagentLabel = (subagent: AgentSubagentReference): string => subagent.lab
 const skillLabel = (skill: AgentSkillReference): string =>
   skill.displayName ?? skill.title ?? skill.name;
 
-/** The text runs and chips of a draft, in segment order. A text run sits between chips. */
+/** The text runs and chips of a draft, in segment order. */
 export const buildComposerTokens = (draft: AgentChatComposerDraft): ComposerToken[] =>
-  draft.segments.map((segment) =>
-    segment.kind === "text"
-      ? { kind: "text", segmentId: segment.id, text: segment.text }
-      : chipFor(segment),
-  );
+  draft.segments.map((segment): ComposerToken => {
+    if (segment.kind === "text") {
+      return { kind: "text", segmentId: segment.id, text: segment.text };
+    }
+    return chipFor(segment);
+  });
 
 /** A short plain text of a draft, for a queued message card or an accessible name. */
 export const composerDraftPreview = (draft: AgentChatComposerDraft): string =>

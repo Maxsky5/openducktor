@@ -1,7 +1,7 @@
 import type { RepoAction } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
-import { Stack, useFocusEffect, useNavigation } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { StackActions } from "expo-router/react-navigation";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -12,6 +12,11 @@ import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { routes } from "@/navigation/routes";
+import {
+  buildTerminalRouteParams,
+  type TerminalRouteContext,
+  useTerminalRouteContext,
+} from "@/navigation/terminal-route-params";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
@@ -35,6 +40,8 @@ import { useTerminalClose } from "./use-terminal-close";
 
 /** The Terminals view of a task or chat. */
 export function TerminalsScreen(): ReactElement {
+  const params = useLocalSearchParams();
+  const routeContext = useTerminalRouteContext(params);
   return (
     <WorkOwnerScreen
       title="Terminals"
@@ -42,12 +49,18 @@ export function TerminalsScreen(): ReactElement {
       background="grouped"
       skeleton={<TerminalsSkeleton />}
     >
-      {(owner) => <TerminalsContent owner={owner} />}
+      {(owner) => <TerminalsContent owner={owner} routeContext={routeContext} />}
     </WorkOwnerScreen>
   );
 }
 
-function TerminalsContent({ owner }: { owner: WorkOwner }): ReactElement {
+function TerminalsContent({
+  owner,
+  routeContext,
+}: {
+  owner: WorkOwner;
+  routeContext: TerminalRouteContext;
+}): ReactElement {
   const navigation = useNavigation();
   // Tablets and wide landscape show the terminal list and the selected terminal side by side.
   const wide = useWideLayout();
@@ -56,7 +69,10 @@ function TerminalsContent({ owner }: { owner: WorkOwner }): ReactElement {
   // Keep the departing list stable. Read live state again when the list gets focus.
   const model = departingModel ?? liveModel;
   useFocusEffect(useCallback(() => setDepartingModel(null), []));
-  const ownerParams = useMemo(() => toWorkOwnerParams(owner.ref), [owner.ref]);
+  const ownerParams = useMemo(
+    () => buildTerminalRouteParams(toWorkOwnerParams(owner.ref), routeContext),
+    [owner.ref, routeContext],
+  );
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
 
   const openTerminal = useCallback(
@@ -141,6 +157,8 @@ function TerminalsContent({ owner }: { owner: WorkOwner }): ReactElement {
               />
             ) : (
               <TerminalPane
+                owner={owner}
+                routeContext={routeContext}
                 model={model}
                 tabId={selectedTab.tabId}
                 onRemoveLost={(tab) => void close(tab)}

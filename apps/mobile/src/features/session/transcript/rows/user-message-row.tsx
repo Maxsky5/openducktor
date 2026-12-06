@@ -3,16 +3,26 @@ import {
   type UserMessageContentNode,
   userMessageReferenceLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import {
+  formatTerminalExcerptName,
+  formatTerminalExcerptRowRange,
+  formatTerminalExcerptSource,
+  type TerminalExcerpt,
+} from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { memo, type ReactElement, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { Text as NativeText, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
 import { ReferenceChip } from "@/features/session/reference-chip";
 import { sansWeight } from "@/theme/tokens";
+import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
+import { Touchable } from "@/ui/touchable";
 import { AttachmentPreview } from "./attachment-preview";
 
 type ReferenceNode = Extract<UserMessageContentNode, { kind: "reference" }>;
+type TerminalExcerptNode = Extract<UserMessageContentNode, { kind: "terminal_excerpt" }>;
 
 /** The desktop `renderUserMessageReferenceChip`: a file, skill, or subagent chip in the text. */
 function InlineReference({
@@ -42,11 +52,129 @@ function InlineReference({
   );
 }
 
+function InlineTerminalExcerpt({
+  node,
+  alignWithText,
+  onInspect,
+}: {
+  node: TerminalExcerptNode;
+  alignWithText: boolean;
+  onInspect: (excerpt: TerminalExcerpt) => void;
+}): ReactElement {
+  const { excerpt } = node;
+  const label = `${formatTerminalExcerptName(excerpt.terminalName)} ${formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow)}`;
+  return (
+    <View style={[styles.reference, alignWithText ? styles.referenceWithText : null]}>
+      <Touchable
+        feedback="opacity"
+        accessibilityRole="button"
+        accessibilityLabel={`Preview terminal output from ${formatTerminalExcerptSource(excerpt)}`}
+        onPress={() => onInspect(excerpt)}
+      >
+        <ReferenceChip kind="terminal_excerpt" label={label} />
+      </Touchable>
+    </View>
+  );
+}
+
+const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
+  const content = buildUserMessageContent(message);
+  const hasText =
+    content.nodes?.some((node) => node.kind === "text" && node.text.trim().length > 0) ?? false;
+  return {
+    ...content,
+    hasText,
+    hasBubble: content.nodes !== null || content.attachments.length > 0,
+  };
+};
+
+function UserMessageNodes({
+  nodes,
+  hasText,
+  onInspectExcerpt,
+}: {
+  nodes: NonNullable<ReturnType<typeof buildUserMessageContent>["nodes"]>;
+  hasText: boolean;
+  onInspectExcerpt: (excerpt: TerminalExcerpt) => void;
+}): ReactElement {
+  return (
+    <Text selectable style={styles.text}>
+      {nodes.map((node) => {
+        if (node.kind === "text") return <NativeText key={node.key}>{node.text}</NativeText>;
+        if (node.kind === "goal_command") {
+          return (
+            <View key={node.key} style={[styles.goal, hasText ? styles.referenceWithText : null]}>
+              <ReferenceChip kind="goal" label="Goal" />
+            </View>
+          );
+        }
+        if (node.kind === "terminal_excerpt") {
+          return (
+            <InlineTerminalExcerpt
+              key={node.key}
+              node={node}
+              alignWithText={hasText}
+              onInspect={onInspectExcerpt}
+            />
+          );
+        }
+        return <InlineReference key={node.key} node={node} alignWithText={hasText} />;
+      })}
+    </Text>
+  );
+}
+
+type MobileUserMessageDisplay = ReturnType<typeof readMobileUserMessageDisplay>;
+
+function UserMessageAttachments({
+  attachments,
+  rowKey,
+  afterContent,
+}: {
+  attachments: MobileUserMessageDisplay["attachments"];
+  rowKey: string;
+  afterContent: boolean;
+}): ReactElement | null {
+  if (attachments.length === 0) return null;
+  return (
+    <View style={[styles.attachments, afterContent ? styles.attachmentsAfterText : null]}>
+      {attachments.map((part) => (
+        <AttachmentPreview key={part.attachment.id} part={part} rowKey={rowKey} />
+      ))}
+    </View>
+  );
+}
+
+function UserMessageBubble({
+  display,
+  rowKey,
+  onInspectExcerpt,
+}: {
+  display: MobileUserMessageDisplay;
+  rowKey: string;
+  onInspectExcerpt: (excerpt: TerminalExcerpt) => void;
+}): ReactElement {
+  const { nodes, attachments, isUnread, hasText } = display;
+
+  return (
+    <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
+      {nodes ? (
+        <UserMessageNodes nodes={nodes} hasText={hasText} onInspectExcerpt={onInspectExcerpt} />
+      ) : null}
+      <UserMessageAttachments
+        attachments={attachments}
+        rowKey={rowKey}
+        afterContent={nodes !== null}
+      />
+    </View>
+  );
+}
+
 /**
  * The desktop user message: a bubble at the trailing edge on the chat surface with a soft
- * shadow and a small corner at the tail. References show as chips in the text and attachments
- * as chips under it. A message that the agent has not read yet has a dashed violet outline and
- * the Unread pill. The time shows under the bubble.
+ * shadow and a small corner at the tail. References and terminal excerpts show as inline chips in
+ * the text and attachments as chips under it. A message that the agent has not read yet has a
+ * dashed violet outline and the Unread pill. The time shows under the bubble.
  */
 export const UserMessageRow = memo(function UserMessageRow({
   message,
@@ -58,45 +186,25 @@ export const UserMessageRow = memo(function UserMessageRow({
   /** The desktop message time, or "" when the history has no exact time. */
   timeLabel: string;
 }): ReactElement {
-  const { nodes, attachments, isUnread, originLabel } = useMemo(
-    () => buildUserMessageContent(message),
-    [message],
-  );
-  const hasText =
-    nodes?.some((node) => node.kind === "text" && node.text.trim().length > 0) ?? false;
-  const hasBubble = nodes !== null || attachments.length > 0;
+  const display = useMemo(() => readMobileUserMessageDisplay(message), [message]);
+  const [inspectedExcerpt, setInspectedExcerpt] = useState<TerminalExcerpt | null>(null);
+  const openExcerpt = useCallback((excerpt: TerminalExcerpt) => {
+    blurFocusedField();
+    setInspectedExcerpt(excerpt);
+  }, []);
+  const closeExcerpt = useCallback(() => setInspectedExcerpt(null), []);
+
   return (
     <View style={styles.row}>
-      {hasBubble ? (
-        <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
-          {nodes ? (
-            <Text selectable style={styles.text}>
-              {nodes.map((node) => {
-                if (node.kind === "text")
-                  return <NativeText key={node.key}>{node.text}</NativeText>;
-                if (node.kind === "goal_command")
-                  return (
-                    <View
-                      key={node.key}
-                      style={[styles.goal, hasText ? styles.referenceWithText : null]}
-                    >
-                      <ReferenceChip kind="goal" label="Goal" />
-                    </View>
-                  );
-                return <InlineReference key={node.key} node={node} alignWithText={hasText} />;
-              })}
-            </Text>
-          ) : null}
-          {attachments.length > 0 ? (
-            <View style={[styles.attachments, nodes ? styles.attachmentsAfterText : null]}>
-              {attachments.map((part) => (
-                <AttachmentPreview key={part.attachment.id} part={part} rowKey={rowKey} />
-              ))}
-            </View>
-          ) : null}
-        </View>
+      {display.hasBubble ? (
+        <UserMessageBubble display={display} rowKey={rowKey} onInspectExcerpt={openExcerpt} />
       ) : null}
-      <MessageMeta isUnread={isUnread} originLabel={originLabel} timeLabel={timeLabel} />
+      <MessageMeta
+        isUnread={display.isUnread}
+        originLabel={display.originLabel}
+        timeLabel={timeLabel}
+      />
+      <TerminalExcerptLogSheet excerpt={inspectedExcerpt} onClose={closeExcerpt} />
     </View>
   );
 });

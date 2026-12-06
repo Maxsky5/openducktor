@@ -145,7 +145,12 @@ export function useAgentChatComposerDraftState({
     if (!subscribeExternalChange) return;
     return subscribeExternalChange(() => {
       const current = latestStateRef.current;
-      if (current.key !== nextKey || !current.persistence) return;
+      if (current.key !== nextKey || current.persistence?.targetKey !== nextPersistence.targetKey) {
+        return;
+      }
+      editSequenceRef.current += 1;
+      scopeEditsRef.current.set(current.key, editSequenceRef.current);
+      pendingDraftsRef.current.delete(current.key);
       const synced: ComposerDraftState = {
         key: current.key,
         persistence: current.persistence,
@@ -205,6 +210,13 @@ export function useAgentChatComposerDraftState({
       if (recovery && recovery.originKey === snapshot.key) {
         if ((scopeEditsRef.current.get(recovery.recoveryKey) ?? 0) > snapshot.editSequence) return;
         if (current.key === recovery.recoveryKey && draftHasMeaningfulContent(current.draft)) {
+          return;
+        }
+        if (
+          recovery.recoveryKey === snapshot.key &&
+          snapshot.persistence &&
+          snapshot.persistence.readVersion() !== snapshot.version
+        ) {
           return;
         }
         pendingDraftsRef.current.set(recovery.recoveryKey, snapshot.draft);

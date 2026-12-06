@@ -1,12 +1,10 @@
 import type { AgentChatDraftPersistence } from "../send/agent-chat-draft-scope";
-import {
-  type AgentChatDraftSessionIdentity,
-  toAgentChatDraftStorageKey,
-} from "../../drafts/agent-chat-draft-storage";
+import type { AgentChatDraftSessionIdentity } from "../../drafts/agent-chat-draft-storage";
 import type { AgentChatDraftStore } from "../../drafts/agent-chat-draft-store";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
+import { createScopedChatDraftPersistence } from "./scoped-chat-draft-persistence";
 
 export type AgentStudioChatDraftScope = {
   taskId: string;
@@ -56,13 +54,5 @@ export const createAgentStudioChatDraftPersistence = ({
     return null;
   }
 
-  return {
-    targetKey: toAgentChatDraftStorageKey(identity),
-    hydrate: () => drafts.hydrate(identity, taskId),
-    set: (draft) => drafts.set(identity, taskId, draft),
-    readVersion: () => drafts.readVersion(identity),
-    clear: (options) => drafts.clear(identity, options),
-    flush: () => drafts.flush(identity),
-    subscribeCleared: (onClear) => drafts.subscribeCleared(identity, onClear),
-  };
+  return createScopedChatDraftPersistence(drafts, identity, taskId);
 };
