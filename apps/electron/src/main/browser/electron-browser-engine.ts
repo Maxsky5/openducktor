@@ -521,7 +521,7 @@ export const createElectronBrowserEngine = (
   };
 
   /** Fails when the sender is not an OpenDucktor window. */
-  const requireMainWindow = (
+  const requireSenderWindow = (
     senderId: number,
     tabId: string,
     operation: string,
@@ -546,7 +546,9 @@ export const createElectronBrowserEngine = (
     tabId: string,
     operation: string,
   ): Effect.Effect<PanelEngineTab, BrowserEngineError> =>
-    requireMainWindow(senderId, tabId, operation).pipe(Effect.andThen(panelTab(tabId, operation)));
+    requireSenderWindow(senderId, tabId, operation).pipe(
+      Effect.andThen(panelTab(tabId, operation)),
+    );
 
   return {
     kind: "electron_webview",
@@ -662,7 +664,7 @@ export const createElectronBrowserEngine = (
     setSurface: (senderId, tabId, surface) =>
       Effect.gen(function* () {
         const operation = "electron.browser.set_surface";
-        yield* requireMainWindow(senderId, tabId, operation);
+        yield* requireSenderWindow(senderId, tabId, operation);
         // On shutdown the engine forgets its tabs before each page surface unmounts and asks to
         // hide its tab. A tab that the engine does not have shows nowhere, so the hide is done.
         if (!surface.visible && !tabs.has(tabId)) {

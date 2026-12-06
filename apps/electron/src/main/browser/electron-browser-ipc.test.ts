@@ -15,6 +15,11 @@ import {
   type ElectronBrowserIpcHandler,
   registerElectronBrowserIpc,
 } from "./electron-browser-ipc";
+import {
+  createEngineHarness,
+  createTab,
+  MAIN_WINDOW_ID,
+} from "./electron-browser-engine.test-support";
 
 const TAB_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -280,6 +285,35 @@ describe("registerElectronBrowserIpc", () => {
     ]);
     expect(focused).toEqual([[7, TAB_ID]]);
     expect(picks).toEqual([[7, { multiple: true, accept: [".png"] }]]);
+  });
+
+  test("resolves a hide that arrives after the engine forgot its tabs, so the handler logs no error", async () => {
+    // Electron prints each error that an `ipcMain.handle` handler rejects with. On shutdown each
+    // page surface hides its tab after the host stopped and the engine forgot the tab.
+    const handlers = new Map<string, ElectronBrowserIpcHandler>();
+    const harness = createEngineHarness();
+    const service = createService();
+    registerElectronBrowserIpc({
+      ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+      controller: createElectronBrowserIpcController({
+        browserService: service.browserService,
+        reportDeliveryFailure: () => {},
+      }),
+      engine: harness.engine,
+      pickFiles: async () => [],
+      reportLifecycleFailure: () => {},
+    });
+    const { sender } = createSender(MAIN_WINDOW_ID);
+    const invoke = (request: JSONType) =>
+      handlers.get("openducktor:browser:set-surface")!({ sender }, request);
+    await createTab(harness, "about:blank");
+    await invoke({ tabId: TAB_ID, visible: true, bounds: { x: 0, y: 0, width: 800, height: 600 } });
+    Effect.runSync(harness.engine.dispose());
+
+    await expect(invoke({ tabId: TAB_ID, visible: false })).resolves.toBeUndefined();
+    await expect(
+      invoke({ tabId: TAB_ID, visible: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }),
+    ).rejects.toMatchObject({ code: "tab_not_found" });
   });
 
   test("scales a pan of the strips from renderer CSS px to window DIP", async () => {
