@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import type { BrowserViewport } from "@openducktor/contracts";
 import type { ElectronBrowserBridge, ElectronPagePan } from "@/lib/shell-bridge";
 import { createBrowserFocusRegistry } from "./browser-focus-registry";
+import { withMockedToast } from "@/test-utils/mock-toast";
 import { createBrowserPagePans } from "./browser-page-pans";
 import { ElectronPageSurface } from "./electron-page-surface";
 import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
@@ -218,6 +219,23 @@ describe("ElectronPageSurface", () => {
     expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
     unmount();
     expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+  });
+
+  test("shows the overlays again when the host cannot apply a cover", async () => {
+    await withMockedToast(async ({ toastErrorMock }) => {
+      const { bridge, setSurface } = createBridge();
+      setSurface.mockImplementation(async (input) => {
+        if (input.covered === true) throw new Error("The page window closed.");
+      });
+      imageSizes.set(SNAPSHOT, { width: 640, height: 480 });
+      const root = document.documentElement;
+      const { unmount } = renderSurface(bridge, placement(true), true);
+
+      await shownSnapshot(SNAPSHOT);
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(1));
+      expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+      unmount();
+    });
   });
 
   test("shows the snapshot of a wide page at 100%, at the pan of the live page", async () => {

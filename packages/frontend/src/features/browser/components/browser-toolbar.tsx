@@ -33,7 +33,8 @@ import {
   BROWSER_ADDRESS_PLACEHOLDER,
   BrowserAddressBar,
 } from "./browser-address-bar";
-import { BrowserPageSizeMenu, browserViewportLabel } from "./browser-page-size-menu";
+import { browserViewportLabel } from "../browser-page-geometry";
+import { BrowserPageSizeMenu } from "./browser-page-size-menu";
 
 /** The tools of an Electron tab: site settings, annotations, sharing, DevTools, and downloads. */
 export type BrowserPageTools = {

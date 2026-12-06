@@ -18,6 +18,7 @@ import { type FormEvent, type ReactElement, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { browserViewportLabel } from "../browser-page-geometry";
 
 type PageSizePreset = {
   label: string;
@@ -37,10 +38,6 @@ const PAGE_SIZE_PRESETS: readonly PageSizePreset[] = [
   },
   { label: "Desktop", icon: Monitor, viewport: { width: 1920, height: null } },
 ];
-
-/** The text of a page size, such as `1280` or `390 × 844`. */
-export const browserViewportLabel = (viewport: BrowserViewport): string =>
-  viewport.height === null ? `${viewport.width}` : `${viewport.width} × ${viewport.height}`;
 
 /** The size column of a preset row. A free height follows the panel. */
 const presetSizeText = (viewport: BrowserViewport | null): string => {
@@ -112,11 +109,12 @@ export function BrowserPageSizeMenu({
           const Icon = preset.icon;
           return (
             <li key={preset.label}>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 aria-pressed={selected}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
+                  "h-auto w-full justify-start px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/50",
                   selected && "bg-selected-surface hover:bg-selected-surface",
                 )}
                 onClick={() => onChoose(preset.viewport)}
@@ -130,7 +128,7 @@ export function BrowserPageSizeMenu({
                   className={cn("size-3.5 shrink-0", selected ? "text-foreground" : "invisible")}
                   aria-hidden="true"
                 />
-              </button>
+              </Button>
             </li>
           );
         })}

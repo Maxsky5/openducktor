@@ -41,12 +41,15 @@ export function ElectronPageSurface({
 }: ElectronPageSurfaceProps): ReactElement | null {
   /** The last page area that the host applied, so each capture shows the size it draws. */
   const [placed, setPlaced] = useState<WindowSize | null>(null);
-  /** The last placement that the host applied hides the live page under its snapshot. */
-  const [coverApplied, setCoverApplied] = useState(false);
+  /**
+   * The host answered the last cover request: it hid the live page under its snapshot, or it
+   * failed. A failed cover shows the overlays anyway, so they never stay hidden.
+   */
+  const [coverSettled, setCoverSettled] = useState(false);
   const covering = placement.visible && occluded;
   const snapshot = useCoveredPageSnapshot({ bridge, pans, tabId, covering, placed, viewport });
   const { clear: clearSnapshot, ready: snapshotReady } = snapshot;
-  const coverPending = covering && !coverApplied;
+  const coverPending = covering && !coverSettled;
 
   useEffect(() => (coverPending ? holdPageOccluders() : undefined), [coverPending]);
 
@@ -73,7 +76,7 @@ export function ElectronPageSurface({
     if (!placement.visible) {
       clearSnapshot();
       setPlaced(null);
-      setCoverApplied(false);
+      setCoverSettled(false);
       void bridge
         .setSurface({ tabId, visible: false })
         .catch(reportBrowserFailure("Could not place the browser page"));
@@ -83,7 +86,7 @@ export function ElectronPageSurface({
     // gap. A newer snapshot keeps the page covered while it loads.
     const cover = covering && snapshotReady;
     // A page that comes back counts as shown at once, so a new overlay waits for a new cover.
-    if (!cover) setCoverApplied(false);
+    if (!cover) setCoverSettled(false);
     const size = { width: placement.width, height: placement.height };
     let cancelled = false;
     bridge
@@ -93,15 +96,21 @@ export function ElectronPageSurface({
         covered: cover,
         bounds: { x: placement.left, y: placement.top, ...size },
       })
-      .then(() => {
-        if (cancelled) return;
-        if (cover) setCoverApplied(true);
-        setPlaced((current) =>
-          current !== null && sameBrowserPageSize(current, size) ? current : size,
-        );
-        // The live page shows over the snapshot when the host places it, so the snapshot can go.
-        if (!covering) clearSnapshot();
-      }, reportBrowserFailure("Could not place the browser page"));
+      .then(
+        () => {
+          if (cancelled) return;
+          if (cover) setCoverSettled(true);
+          setPlaced((current) =>
+            current !== null && sameBrowserPageSize(current, size) ? current : size,
+          );
+          // The live page shows over the snapshot when the host places it, so the snapshot can go.
+          if (!covering) clearSnapshot();
+        },
+        (cause: unknown) => {
+          if (!cancelled && cover) setCoverSettled(true);
+          reportBrowserFailure("Could not place the browser page")(cause);
+        },
+      );
     return () => {
       cancelled = true;
     };

@@ -14,6 +14,10 @@ type BrowserPageStrips = { readonly horizontal: boolean; readonly vertical: bool
 /** A page region without scroll strips. */
 const NO_STRIPS: BrowserPageStrips = { horizontal: false, vertical: false };
 
+/** The text of a page size, such as `1280` or `390 × 844`. */
+export const browserViewportLabel = (viewport: BrowserViewport): string =>
+  viewport.height === null ? `${viewport.width}` : `${viewport.width} × ${viewport.height}`;
+
 /** The thickness of a scroll strip, in CSS px. */
 export const BROWSER_PAGE_STRIP_SIZE = 10;
 
