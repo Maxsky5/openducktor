@@ -520,22 +520,35 @@ export const createElectronBrowserEngine = (
     if (guest !== null && !guest.isDestroyed()) guest.close();
   };
 
+  /** Fails when the sender is not an OpenDucktor window. */
+  const requireSenderWindow = (
+    senderId: number,
+    tabId: string,
+    operation: string,
+  ): Effect.Effect<void, BrowserEngineError> =>
+    Effect.suspend(() => {
+      if (windows.has(senderId)) {
+        return Effect.void;
+      }
+      return Effect.fail(
+        new BrowserEngineError({
+          code: "operation_failed",
+          operation,
+          message: "Only an OpenDucktor window can show browser tabs.",
+          tabId,
+        }),
+      );
+    });
+
   /** A panel tab that a request of an OpenDucktor window places. */
   const surfaceOf = (
     senderId: number,
     tabId: string,
     operation: string,
   ): Effect.Effect<PanelEngineTab, BrowserEngineError> =>
-    windows.has(senderId)
-      ? panelTab(tabId, operation)
-      : Effect.fail(
-          new BrowserEngineError({
-            code: "operation_failed",
-            operation,
-            message: "Only an OpenDucktor window can show browser tabs.",
-            tabId,
-          }),
-        );
+    requireSenderWindow(senderId, tabId, operation).pipe(
+      Effect.andThen(panelTab(tabId, operation)),
+    );
 
   return {
     kind: "electron_webview",
@@ -650,7 +663,14 @@ export const createElectronBrowserEngine = (
       }),
     setSurface: (senderId, tabId, surface) =>
       Effect.gen(function* () {
-        const tab = yield* surfaceOf(senderId, tabId, "electron.browser.set_surface");
+        const operation = "electron.browser.set_surface";
+        yield* requireSenderWindow(senderId, tabId, operation);
+        // On shutdown the engine forgets its tabs before each page surface unmounts and asks to
+        // hide its tab. A tab that the engine does not have shows nowhere, so the hide is done.
+        if (!surface.visible && !tabs.has(tabId)) {
+          return;
+        }
+        const tab = yield* panelTab(tabId, operation);
         if (!surface.visible) {
           tab.placement.hide();
           tab.focusOnShow = false;
@@ -661,7 +681,7 @@ export const createElectronBrowserEngine = (
         if (bounds === undefined || bounds.width <= 0 || bounds.height <= 0) {
           return yield* new BrowserEngineError({
             code: "operation_failed",
-            operation: "electron.browser.set_surface",
+            operation,
             message: "A shown page needs a box with a width and a height.",
             tabId,
           });
