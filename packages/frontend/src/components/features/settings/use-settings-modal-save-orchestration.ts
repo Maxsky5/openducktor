@@ -44,6 +44,8 @@ type UseSettingsModalSaveOrchestrationArgs = {
   pendingSecrets?: PendingRuntimeProfileSecrets;
   clearPendingSecrets?: () => void;
   dirtySections: DirtySections;
+  /** The shared settings files. A save writes them before the local settings. */
+  sharedFiles: { dirty: boolean; save: () => Promise<void> };
   validation: SettingsSaveValidation;
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
   previewSettingsSnapshotRuntime: (
@@ -111,6 +113,7 @@ export const useSettingsModalSaveOrchestration = ({
   pendingSecrets = {},
   clearPendingSecrets,
   dirtySections,
+  sharedFiles,
   validation,
   onRuntimeAvailabilityError,
   acknowledgeSave,
@@ -200,12 +203,19 @@ export const useSettingsModalSaveOrchestration = ({
    * Saves the snapshot and resolves true only when every part saved. When the save removes a
    * profile or changes a login folder with saved sessions, asks confirmation first. When the save
    * stops live sessions, the user reviews them before anything is written.
+   *
+   * `writeSharedFiles` writes the shared settings files first. The host then checks the snapshot
+   * without a write, and the files are written only after that check and the confirmations, so a
+   * refused snapshot or a cancel leaves the files as they were.
    */
   const saveWithRuntimeReview = useCallback(
-    async (snapshot: SettingsSnapshotSaveInput): Promise<boolean> => {
-      const needsPreview = Boolean(
-        snapshot.global?.agentRuntimes || snapshot.global?.runtimeProfiles,
-      );
+    async (
+      snapshot: SettingsSnapshotSaveInput,
+      writeSharedFiles: (() => Promise<void>) | null,
+    ): Promise<boolean> => {
+      const needsPreview =
+        writeSharedFiles !== null ||
+        Boolean(snapshot.global?.agentRuntimes || snapshot.global?.runtimeProfiles);
       const preview = needsPreview ? await previewSettingsSnapshotRuntime(snapshot) : null;
       const impact = preview?.impact ?? null;
       const sessionImpacts = (preview?.profileSessionImpacts ?? []).filter(
@@ -229,9 +239,17 @@ export const useSettingsModalSaveOrchestration = ({
           return false;
         }
       }
+      let sharedWrite = writeSharedFiles;
+      const save = async (confirmed: RuntimeLifecycleImpact | null) => {
+        if (sharedWrite) {
+          await sharedWrite();
+          sharedWrite = null;
+        }
+        return saveConfirmed(snapshot, confirmed);
+      };
       let notice: string | null = null;
       if (impact === null || !hasLiveSessions(impact)) {
-        const result = await saveConfirmed(snapshot, impact);
+        const result = await save(impact);
         if (result.type === "completed") return !result.partial;
         notice = RUNTIME_IMPACT_CHANGED_NOTICE;
       }
@@ -245,7 +263,7 @@ export const useSettingsModalSaveOrchestration = ({
           }
           return current;
         },
-        run: (reviewed) => saveConfirmed(snapshot, reviewed),
+        run: (reviewed) => save(reviewed),
         notice,
       });
       return completed !== null && !completed.partial;
@@ -300,7 +318,8 @@ export const useSettingsModalSaveOrchestration = ({
 
     setSaveError(null);
 
-    if (!hasAnyDirtySections(dirtySections)) {
+    const localDirty = hasAnyDirtySections(dirtySections);
+    if (!localDirty && !sharedFiles.dirty) {
       return true;
     }
 
@@ -308,16 +327,19 @@ export const useSettingsModalSaveOrchestration = ({
     setIsSaving(true);
 
     try {
-      const saveReadySnapshot = prepareSettingsSnapshotForSave(
-        snapshotDraft,
-        loadedSnapshot,
-        pendingSecrets,
-      );
+      const saveReadySnapshot = localDirty
+        ? prepareSettingsSnapshotForSave(snapshotDraft, loadedSnapshot, pendingSecrets)
+        : {};
       if (Object.keys(saveReadySnapshot).length === 0) {
-        acknowledgeSave(false, saveReadySnapshot);
+        if (sharedFiles.dirty) await sharedFiles.save();
+        if (localDirty) acknowledgeSave(false, saveReadySnapshot);
         return true;
       }
-      return await saveWithRuntimeReview(saveReadySnapshot);
+      // A failed shared save stops the save, so the local settings never apply without it.
+      return await saveWithRuntimeReview(
+        saveReadySnapshot,
+        sharedFiles.dirty ? sharedFiles.save : null,
+      );
     } catch (error: unknown) {
       retainDraft();
       const reason = errorMessage(error);
@@ -332,6 +354,7 @@ export const useSettingsModalSaveOrchestration = ({
     }
   }, [
     dirtySections,
+    sharedFiles,
     loadedSnapshot,
     onRuntimeAvailabilityError,
     pendingSecrets,

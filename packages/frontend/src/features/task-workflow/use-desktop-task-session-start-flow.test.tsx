@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import {
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
+  type EffectiveRepoConfig,
   type RepoConfig,
   type WorkspaceAgentStudioStateAction,
 } from "@openducktor/contracts";
@@ -205,8 +206,9 @@ const createDefaultRepoSettings = (): RepoSettingsInput => ({
   },
 });
 
-const createRepoConfigFixture = (): RepoConfig => ({
+const createRepoConfigFixture = (): EffectiveRepoConfig => ({
   workspaceId: "workspace-1",
+  blockedSharedSettings: null,
   workspaceName: "Workspace",
   repoPath: "/repo",
   worktreeBasePath: undefined,

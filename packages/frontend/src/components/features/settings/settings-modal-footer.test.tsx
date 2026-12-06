@@ -172,6 +172,32 @@ describe("SettingsModalFooter", () => {
       renderer.unmount();
     }
   });
+  test("disables save while a copied path is invalid", () => {
+    const renderer = renderFooter({
+      validationSummary: {
+        openCodePermissionErrorCount: 0,
+        promptPlaceholderErrorCount: 0,
+        promptPlaceholderErrorPlace: null,
+        customAgentRoleFieldErrorCount: 0,
+        worktreeCopyPathErrorCount: 2,
+        reusablePromptFieldErrorCount: 0,
+        runtimeAvailabilityErrorCount: 0,
+        hasUnacknowledgedCodexDangerousSettings: false,
+      },
+    });
+
+    try {
+      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      expect(
+        screen.getByText("Fix 2 paths in Files copied to worktrees before saving."),
+      ).toBeTruthy();
+    } finally {
+      renderer.unmount();
+    }
+  });
+
   test("disables save when reusable prompt fields are invalid", () => {
     const renderer = renderFooter({
       validationSummary: {

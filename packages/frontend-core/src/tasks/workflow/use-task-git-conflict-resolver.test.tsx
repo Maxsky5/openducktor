@@ -1,6 +1,6 @@
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import type { RepoConfig } from "@openducktor/contracts";
+import type { EffectiveRepoConfig } from "@openducktor/contracts";
 import { createElement, type PropsWithChildren, type ReactElement, useState } from "react";
 import { RuntimeDefinitionsContext } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
@@ -38,7 +38,8 @@ const conflict = {
   workingDir: CONFLICT_DIRECTORY,
 };
 
-const repoConfig = (workspaceId: string): RepoConfig => ({
+const repoConfig = (workspaceId: string): EffectiveRepoConfig => ({
+  blockedSharedSettings: null,
   workspaceId,
   workspaceName: workspaceId,
   repoPath: "/repo",
@@ -89,7 +90,7 @@ type ResolverProps = Parameters<typeof useTaskGitConflictResolver>[0];
 
 const renderResolver = (
   props: Omit<ResolverProps, "tasks">,
-  readRepoConfig: (workspaceId: string) => Promise<RepoConfig>,
+  readRepoConfig: (workspaceId: string) => Promise<EffectiveRepoConfig>,
 ) => {
   const connection = createTestClientConnection({
     client: {
@@ -133,7 +134,7 @@ const renderResolver = (
 
 describe("useTaskGitConflictResolver", () => {
   test("cancels a request when the workspace changes before its prompt loads", async () => {
-    const config = Promise.withResolvers<RepoConfig>();
+    const config = Promise.withResolvers<EffectiveRepoConfig>();
     const startSessionIntent = mock(async (_request: SessionStartFlowRequest) =>
       startedBuilder("build-1"),
     );

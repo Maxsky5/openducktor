@@ -1,4 +1,5 @@
 import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-constants";
+import { buildCopyPathSaveError } from "./settings-modal-save-policy";
 
 type SettingsModalFooterSaveState = {
   isSaving: boolean;
@@ -10,6 +11,8 @@ type SettingsModalFooterSaveState = {
 
 type SettingsModalFooterValidationSummary = {
   customAgentRoleFieldErrorCount: number;
+  /** The invalid paths of Files copied to worktrees. */
+  worktreeCopyPathErrorCount?: number | undefined;
   promptPlaceholderErrorCount: number;
   /** Where the first prompt placeholder error is, such as "Fix Kickoff (Bug Triage, System prompts)". */
   promptPlaceholderErrorPlace: string | null;
@@ -53,6 +56,9 @@ const promptErrors = (count: number, place: string | null | undefined): string |
 
 const validationMessage = (summary: SettingsModalFooterValidationSummary): string | null =>
   fieldErrors(summary.openCodePermissionErrorCount, "OpenCode permission field") ??
+  (summary.worktreeCopyPathErrorCount
+    ? buildCopyPathSaveError(summary.worktreeCopyPathErrorCount)
+    : null) ??
   promptErrors(summary.promptPlaceholderErrorCount, summary.promptPlaceholderErrorPlace) ??
   fieldErrors(summary.reusablePromptFieldErrorCount, "reusable prompt field") ??
   fieldErrors(summary.runtimeAvailabilityErrorCount, "runtime executable") ??
@@ -80,6 +86,7 @@ export function resolveSettingsModalFooter({
     validationSummary.promptPlaceholderErrorCount > 0 ||
     validationSummary.reusablePromptFieldErrorCount > 0 ||
     validationSummary.customAgentRoleFieldErrorCount > 0 ||
+    (validationSummary.worktreeCopyPathErrorCount ?? 0) > 0 ||
     validationSummary.runtimeAvailabilityErrorCount > 0 ||
     (validationSummary.runtimeProfileErrorCount ?? 0) > 0 ||
     Boolean(validationSummary.claudeSettingsError) ||

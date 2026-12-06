@@ -9,9 +9,9 @@ import {
   requireCatalogWorkflow,
   resolveWorkflowTaskCards,
   workflowReferenceKey,
+  type CatalogWorkflow,
   type CompiledWorkflowCatalog,
   type ResolvedTaskCard,
-  type TaskWorkflow,
 } from "@openducktor/workflows";
 import {
   queryOptions,
@@ -52,11 +52,11 @@ export const workflowCatalogQueryOptions = () =>
 export type WorkspaceWorkflows = {
   readonly catalog: CompiledWorkflowCatalog;
   readonly context: WorkspaceWorkflowContext;
-  readonly workflows: readonly TaskWorkflow[];
+  readonly workflows: readonly CatalogWorkflow[];
   /** The latest version of each enabled workflow. The default comes first. */
-  readonly newTaskWorkflows: readonly TaskWorkflow[];
+  readonly newTaskWorkflows: readonly CatalogWorkflow[];
   /** The default workflow for new tasks. */
-  readonly newTaskWorkflow: TaskWorkflow;
+  readonly newTaskWorkflow: CatalogWorkflow;
 };
 
 export const workspaceWorkflows = (

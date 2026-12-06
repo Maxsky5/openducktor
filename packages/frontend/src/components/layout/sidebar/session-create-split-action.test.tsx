@@ -3,7 +3,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type RepositoryGitProviderContext,
-  repoConfigSchema,
+  effectiveRepoConfigSchema,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -73,7 +73,7 @@ const renderSplitAction = ({
     client: {
       workspaceGetGitProviderContext: async () => provider,
       workspaceGetRepoConfig: async () =>
-        repoConfigSchema.parse({
+        effectiveRepoConfigSchema.parse({
           workspaceId: workspace.workspaceId,
           workspaceName: workspace.workspaceName,
           repoPath: workspace.repoPath,

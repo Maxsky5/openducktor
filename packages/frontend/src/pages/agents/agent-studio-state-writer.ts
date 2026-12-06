@@ -1,6 +1,6 @@
 import type { RepoConfig, WorkspaceAgentStudioStateAction } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
-import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
 const pendingWrites = new WeakMap<QueryClient, Map<string, Promise<void>>>();
 
@@ -24,9 +24,12 @@ export const applyWorkspaceAgentStudioStateAction = ({
       workspaceId,
       action,
     );
-    const queryKey = workspaceQueryKeys.repoConfig(workspaceId);
+    const { queryKey } = repoConfigQueryOptions(workspaceId);
     await queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
-    queryClient.setQueryData(queryKey, repoConfig);
+    // The write returns the saved config, and the query holds the effective config.
+    queryClient.setQueryData(queryKey, (current) =>
+      current ? { ...current, agentStudioState: repoConfig.agentStudioState } : current,
+    );
     return repoConfig;
   });
   const settled = write.then(

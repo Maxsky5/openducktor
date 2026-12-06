@@ -221,6 +221,7 @@ const createHookHarness = (
       const hookInput: Parameters<typeof useSettingsModalController>[0] = {
         open: isOpen,
         shouldLoadCatalog: shouldLoad,
+        shouldReadSharedFiles: false,
         onRuntimeAvailabilityError: () => {},
       };
       if (options && "requiredRepoPath" in options) {

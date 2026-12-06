@@ -12,6 +12,7 @@ import {
   RowChevron,
   useRestoreRowFocus,
   WorkflowErrors,
+  WorkflowGone,
 } from "./settings-prompt-rows";
 import {
   NAMING_PROMPTS_TITLE,
@@ -79,8 +80,9 @@ function WorkflowRow({
           <span id={labelId} className="truncate text-sm font-medium text-foreground">
             {workflow.title}
           </span>
-          <span id={summaryId}>
+          <span id={summaryId} className="flex min-w-0 flex-col gap-0.5">
             <WorkflowSummary workflow={workflow} />
+            {workflow.workflowGone ? <WorkflowGone /> : null}
           </span>
         </span>
         <WorkflowErrors id={errorsId} workflow={workflow} />

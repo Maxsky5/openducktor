@@ -1,0 +1,145 @@
+/** A Scripts section of Settings with the sharing of its repository, for the sharing tests. */
+import {
+  settingsRepoConfigSchema,
+  type RepoSharedSettingsReview,
+  type SettingsRepoConfig,
+  type SharedRepoSettingsFile,
+} from "@openducktor/contracts";
+import type { AgentModelCatalog } from "@openducktor/core";
+import type { HostClient } from "@openducktor/host-client";
+import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
+import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { type ReactElement, useState } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { RepositoryScriptsSection } from "../settings-repository-scripts-section";
+import { RepositorySharingScope } from "./repository-sharing-scope";
+import { type RepositorySharing, useRepositorySharing } from "./use-repository-sharing";
+
+export const scope = { workspaceId: "repo", repoPath: "/repo" };
+
+export const settingsReview = (
+  values: SharedRepoSettingsFile,
+  overrides: Partial<RepoSharedSettingsReview> = {},
+): RepoSharedSettingsReview => ({
+  workspaceId: "repo",
+  repoPath: "/repo",
+  settingsPath: "/repo/.openducktor.json",
+  workflowsPath: "/repo/.openducktor/workflows",
+  trust: "trusted",
+  reviewRevision: "review-1",
+  settings: { state: "valid", revision: "file-1", values },
+  commands: { digest: "commands-1", items: [] },
+  workflows: [],
+  effective: {
+    defaultTargetBranch: { remote: "origin", branch: "main" },
+    branchPrefix: "odt",
+    agentDefaults: {},
+    promptOverrides: {},
+    promptAppends: {},
+    actions: { items: [], defaultActionId: null },
+    hooks: { beforeWorktreeRemoval: [] },
+    worktreeCopyPaths: [],
+  },
+  sources: [],
+  blocked: null,
+  inactive: [],
+  ...overrides,
+});
+
+export const localConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
+  ...settingsRepoConfigSchema.parse({
+    workspaceId: "repo",
+    workspaceName: "Repo",
+    repoPath: "/repo",
+    defaultTargetBranch: { remote: "origin", branch: "main" },
+  }),
+  ...overrides,
+});
+
+type Harness = {
+  local: SettingsRepoConfig;
+  saveError: string | null;
+  /** The edit of the sections, for a setting that the Scripts section does not show. */
+  update: RepositorySharing["update"];
+};
+type HarnessState = { current: Harness };
+
+/** The Scripts section of Settings with the sharing of its repository and one Save. */
+function SharingHarness({
+  initial,
+  state,
+  catalog,
+}: {
+  initial: SettingsRepoConfig;
+  /** The runtime catalog of every runtime, or null when none loaded. */
+  catalog: AgentModelCatalog | null;
+  /** What the test reads: the latest local settings and save error. */
+  state: HarnessState;
+}): ReactElement {
+  const [local, setLocal] = useState(initial);
+  const sharing = useRepositorySharing({
+    open: true,
+    readFiles: true,
+    workspace: scope,
+    local,
+    updateLocal: setLocal,
+  });
+  // The test reads the rendered settings.
+  state.current.local = local;
+  state.current.update = sharing.update;
+  return (
+    <RepositorySharingScope
+      sharing={sharing.selected}
+      disabled={false}
+      getCatalogForRuntime={() => catalog}
+    >
+      <RepositoryScriptsSection
+        selectedRepoConfig={sharing.view ?? local}
+        loadingState={{ isLoadingSettings: false, isSaving: false }}
+        onUpdateSelectedRepoConfig={sharing.update}
+      />
+      <p>{sharing.dirty ? "Repository edits" : "No repository edits"}</p>
+      <button
+        type="button"
+        onClick={() =>
+          void sharing.save().catch((error) => {
+            state.current.saveError = errorMessage(error);
+          })
+        }
+      >
+        Save shared
+      </button>
+    </RepositorySharingScope>
+  );
+}
+
+export const renderHarness = (
+  client: Partial<HostClient>,
+  initial: SettingsRepoConfig = localConfig(),
+  options: { capability?: boolean; catalog?: AgentModelCatalog } = {},
+) => {
+  const state: HarnessState = {
+    current: { local: initial, saveError: null, update: () => undefined },
+  };
+  const host = createTestHostConnection({ client });
+  if (options.capability === false) host.hasCapability = () => false;
+  const connection = createTestClientConnection({ host });
+  connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  render(
+    <QueryProvider connection={connection}>
+      <SharingHarness initial={initial} state={state} catalog={options.catalog ?? null} />
+    </QueryProvider>,
+  );
+  return state;
+};
+
+export const openSharingMenu = async (name: RegExp) => {
+  fireEvent.keyDown(await screen.findByRole("button", { name }), { key: "Enter" });
+  return screen.findByRole("menu");
+};

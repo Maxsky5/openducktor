@@ -482,6 +482,31 @@ function renderSettings(
   );
   const client: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: options.readSnapshot ?? (async () => structuredClone(snapshot)),
+    // The checkouts share no file, so Repository settings show no sharing banner.
+    workspaceGetSharedRepoSettings: async ({ workspaceId, repoPath }) => ({
+      workspaceId,
+      repoPath,
+      settingsPath: `${repoPath}/.openducktor.json`,
+      workflowsPath: `${repoPath}/.openducktor/workflows`,
+      trust: "untrusted",
+      reviewRevision: "review",
+      settings: { state: "missing", revision: "absent" },
+      commands: { digest: null, items: [] },
+      workflows: [],
+      effective: {
+        defaultTargetBranch: { branch: "main" },
+        branchPrefix: "odt",
+        agentDefaults: {},
+        promptOverrides: {},
+        promptAppends: {},
+        actions: { items: [], defaultActionId: null },
+        hooks: { beforeWorktreeRemoval: [] },
+        worktreeCopyPaths: [],
+      },
+      sources: [],
+      blocked: null,
+      inactive: [],
+    }),
   };
   if (runtimeExecutablesCheck) client.runtimeExecutablesCheck = runtimeExecutablesCheck;
   if (options.saveKeyboardShortcuts)

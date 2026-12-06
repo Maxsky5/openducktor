@@ -2,6 +2,7 @@ import {
   type AgentModelDefault,
   type ChatSettings,
   chatSettingsSchema,
+  type EffectiveRepoConfig,
   type RepoConfig,
   type SettingsSnapshot,
   type WorkspaceCatalog,
@@ -92,7 +93,7 @@ export const readChatSettingsFromSnapshot = (snapshot: SettingsSnapshot): ChatSe
   chatSettingsSchema.parse(snapshot.chat);
 
 export const repoConfigQueryOptions = (workspaceId: string) =>
-  queryOptions<RepoConfig, Error, RepoConfig, RepoConfigQueryKey>({
+  queryOptions<EffectiveRepoConfig, Error, EffectiveRepoConfig, RepoConfigQueryKey>({
     queryKey: workspaceQueryKeys.repoConfig(workspaceId),
     queryFn: ({ client }) => connectionHost(client).workspaceGetRepoConfig(workspaceId),
     staleTime: REPO_CONFIG_STALE_TIME_MS,
@@ -101,7 +102,7 @@ export const repoConfigQueryOptions = (workspaceId: string) =>
 
 export const repoConfigQueryOptionsOrSkip = (workspaceId: string | null) =>
   workspaceId === null
-    ? skippedQueryOptions<RepoConfig, RepoConfigQueryKey>({
+    ? skippedQueryOptions<EffectiveRepoConfig, RepoConfigQueryKey>({
         queryKey: workspaceQueryKeys.skippedRepoConfig(),
         staleTime: REPO_CONFIG_STALE_TIME_MS,
       })
@@ -129,7 +130,7 @@ export const loadSettingsSnapshotFromQuery = (
 export const loadRepoConfigFromQuery = (
   queryClient: QueryClient,
   workspaceId: string,
-): Promise<RepoConfig> => queryClient.ensureQueryData(repoConfigQueryOptions(workspaceId));
+): Promise<EffectiveRepoConfig> => queryClient.ensureQueryData(repoConfigQueryOptions(workspaceId));
 
 export const writeWorkspaceListToQuery = (
   queryClient: QueryClient,

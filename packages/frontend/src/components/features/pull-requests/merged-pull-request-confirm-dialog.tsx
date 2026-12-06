@@ -4,7 +4,7 @@ import { memo, type ReactElement } from "react";
 import { TaskCleanupChoice } from "@/components/features/task-details/task-close-confirm-content";
 import { formatActiveSessionStopMessage } from "@openducktor/frontend-core/tasks/details/task-cleanup-impact-model";
 import {
-  isCloseBlocked,
+  closeChoiceState,
   useTaskCloseChoice,
   useTaskCloseImpact,
   useTaskCloseLoader,
@@ -44,6 +44,7 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
   // The link stops the task terminals and live sessions, as a close does.
   const impact = useTaskCloseImpact({
     task: { id: taskId, title: taskTitle ?? "" },
+    keepWorktreeNeedsAllReads: true,
     enabled: pullRequest != null,
   });
   const isPreparing = useTaskCloseLoader(impact, removeWorktree);
@@ -67,7 +68,7 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
       confirmLabel={COPY.confirmLabel}
       confirmPendingLabel={COPY.confirmPendingLabel}
       confirmPending={isLinking}
-      confirmDisabled={isPreparing || isLinking || isCloseBlocked(impact, removeWorktree)}
+      confirmDisabled={isPreparing || isLinking || closeChoiceState(impact, removeWorktree).blocked}
       onConfirm={() => {
         if (removeWorktree !== null) onConfirm({ removeWorktree });
       }}

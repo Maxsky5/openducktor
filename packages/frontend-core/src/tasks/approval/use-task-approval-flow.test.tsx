@@ -192,6 +192,7 @@ const registerDependencySpies = (): void => {
     workflowArtifactGet: async () => ({ markdown: "", updatedAt: null }),
     workspaceGetRepoConfig: async () => ({
       workspaceId: "workspace-repo",
+      blockedSharedSettings: null,
       workspaceName: "Repo",
       repoPath: "/repo",
       branchPrefix: "odt/",

@@ -5,6 +5,14 @@ import { LoaderCircle } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { toast } from "sonner";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import {
+  useRepositoryWorkflowFiles,
+  WORKFLOW_GONE_TEXT,
+} from "@/components/features/settings/repository-sharing/repository-sharing-context";
+import {
+  SharingControl,
+  SharingHint,
+} from "@/components/features/settings/repository-sharing/sharing-control";
 import { Button } from "@/components/ui/button";
 import {
   filterRuntimeDefinitionsForRole,
@@ -12,7 +20,7 @@ import {
 } from "@openducktor/frontend-core/lib/agent-runtime";
 import { cn } from "@/lib/utils";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
+import type { WorkspaceModelDefaultsDraft, WorkspaceModelDefaultsView } from "@/types/state-slices";
 import {
   buildRepositoryAgentControls,
   toRepositoryModelPickerOptions,
@@ -24,12 +32,13 @@ import { RepositoryNamingModelBlock } from "./repository-naming-model";
 import {
   ensureDraftAgentDefault,
   type RepoAgentDefaultField,
+  repositoryRoleRows,
   resolveRepoAgentDefaultRuntimeKind,
 } from "./model-defaults-model";
 
 export type RepositoryModelDefaultsFieldsProps = {
   presentation?: "settings" | "creation";
-  selectedRepoConfig: WorkspaceModelDefaultsDraft;
+  selectedRepoConfig: WorkspaceModelDefaultsView;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
@@ -88,7 +97,8 @@ export function RepositoryModelDefaultsFields({
   const isCreation = presentation === "creation";
   const defaultModel = selectedRepoConfig.defaultModel;
   const hasDefaultModel = Boolean(defaultModel?.providerId && defaultModel?.modelId);
-  const workflows = useWorkflowSettings();
+  const workflows = useWorkflowSettings({ workspaceId: selectedRepoConfig.workspaceId });
+  const workflowFiles = useRepositoryWorkflowFiles();
   if (!workflows.data || workflows.error) {
     return (
       <p role={workflows.error ? "alert" : "status"}>
@@ -144,11 +154,16 @@ export function RepositoryModelDefaultsFields({
         />
 
         <div className="grid grid-cols-1 gap-3 p-3.5 @[40rem]:grid-cols-2">
-          {workflows.data.roles.map(({ role, label, definition }) => (
+          {repositoryRoleRows(
+            workflows.data.roles,
+            workflowFiles,
+            selectedRepoConfig.agentDefaults,
+          ).map(({ role, label, definition, workflowGone }) => (
             <RepositoryRoleDefaultRow
               key={role}
               role={role}
               label={label}
+              workflowGone={workflowGone}
               runtimeDefinitions={filterRuntimeDefinitionsForRole(
                 availableRuntimeDefinitions,
                 definition,
@@ -244,6 +259,8 @@ function RepositoryRoleDefaultsHeader({
 type RepositoryRoleDefaultRowProps = {
   role: string;
   label: string;
+  /** The repository workflow of the role is no longer in the checkout. */
+  workflowGone: boolean;
   runtimeDefinitions: RuntimeDescriptor[];
   selectedRepoConfig: WorkspaceModelDefaultsDraft;
   catalogResources: RuntimeModelCatalogQueryResource[];
@@ -273,6 +290,7 @@ type RepositoryRoleDefaultRowProps = {
 function RepositoryRoleDefaultRow({
   role,
   label,
+  workflowGone,
   runtimeDefinitions,
   selectedRepoConfig,
   catalogResources,
@@ -301,6 +319,7 @@ function RepositoryRoleDefaultRow({
     onSelectSpeed: (speed) => onUpdateSelectedRepoAgentDefault(role, "speed", speed),
   });
   const hasRoleOverride = controls.selectedPickerValue !== null;
+  const sharedTarget = { name: "agentDefaults", entry: role } as const;
   const rolePlaceholder = hasDefaultModel ? "Use workspace default" : "Select a model";
 
   return (
@@ -309,17 +328,23 @@ function RepositoryRoleDefaultRow({
       className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/80 bg-well-20 p-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-sm font-medium text-foreground">{label}</p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="shrink-0 text-muted-foreground hover:text-foreground"
-          disabled={isLoadingSettings || isSaving || !hasRoleOverride}
-          onClick={() => onClearSelectedRepoAgentDefault(role)}
-        >
-          Clear
-        </Button>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-foreground">{label}</p>
+          {workflowGone ? <p className="text-xs text-warning-muted">{WORKFLOW_GONE_TEXT}</p> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <SharingControl target={sharedTarget} label={label} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            disabled={isLoadingSettings || isSaving || !hasRoleOverride}
+            onClick={() => onClearSelectedRepoAgentDefault(role)}
+          >
+            Clear
+          </Button>
+        </div>
       </div>
 
       <RepositoryModelPickerField
@@ -359,6 +384,7 @@ function RepositoryRoleDefaultRow({
           })
         }
       />
+      <SharingHint target={sharedTarget} />
     </div>
   );
 }

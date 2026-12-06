@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { cn } from "@/lib/utils";
+import { isRepositoryWorkflow } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
 import type { EditTaskSection } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import {
   workflowArtifactLabel,
@@ -325,8 +326,13 @@ function TaskCreateModalSectionContent({
   return (
     <TaskDetailsForm
       issueTypeChoices={controller.issueTypeChoices}
-      workflowLabel={
-        controller.workflowChoices.length > 0 ? controller.taskWorkflow.definition.label : undefined
+      workflow={
+        controller.workflowChoices.length > 0
+          ? {
+              label: controller.taskWorkflow.definition.label,
+              fromRepository: isRepositoryWorkflow(controller.taskWorkflow),
+            }
+          : undefined
       }
       mode={controller.mode}
       disabled={controller.isSaveOrRecoveryLocked}

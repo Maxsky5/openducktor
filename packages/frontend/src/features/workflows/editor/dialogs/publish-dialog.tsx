@@ -1,9 +1,10 @@
-import type {
-  WorkflowLibraryEntry,
-  WorkflowLibraryState,
-  WorkflowTaskRef,
+import {
+  formatProblemPath,
+  type WorkflowLibraryEntry,
+  type WorkflowLibraryState,
+  type WorkflowTaskRef,
 } from "@openducktor/contracts";
-import { builtinSharedState, formatProblemPath, isCoreState } from "@openducktor/workflows";
+import { builtinSharedState, isCoreState } from "@openducktor/workflows";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery } from "@tanstack/react-query";
 import { Columns3, Globe, Upload } from "lucide-react";

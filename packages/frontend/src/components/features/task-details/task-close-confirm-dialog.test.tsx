@@ -21,6 +21,7 @@ const buildImpact = (overrides: Partial<TaskCloseImpact> = {}): TaskCloseImpact 
   isReady: true,
   error: null,
   retry: () => {},
+  keepWorktreeRead: { isLoading: false, error: null, retry: () => {} },
   ...overrides,
 });
 

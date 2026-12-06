@@ -11,6 +11,7 @@ import {
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
+  REMOTE_SHARED_REPO_FILES_CAPABILITY,
   type RemoteClientKind,
 } from "@openducktor/contracts/remote-host";
 import {
@@ -74,6 +75,7 @@ const remoteClientHello = (version: string) => ({
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   // Without compact history, the client reads full history, as an older host rejects the request.
+  // Without shared files, the client hides team sharing.
   optionalCapabilities: [
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -82,6 +84,7 @@ const remoteClientHello = (version: string) => ({
     REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
     REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
     REMOTE_RUNTIME_PROFILES_CAPABILITY,
+    REMOTE_SHARED_REPO_FILES_CAPABILITY,
   ],
 });
 

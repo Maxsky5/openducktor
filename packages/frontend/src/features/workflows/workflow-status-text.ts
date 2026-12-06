@@ -40,3 +40,25 @@ export const workflowStatus = ({
     tone: "published",
   };
 };
+
+/** The state of a workflow in its pill, and its version, such as "Version 2", or null. */
+export type WorkflowListStatus = { readonly pill: StatusText; readonly version: string | null };
+
+/** A pill of the Workflows list. The list has no narrow form, so the short label is the label. */
+const listPill = (label: string, tone: StatusTone): StatusText => ({ label, short: label, tone });
+
+/**
+ * The status of a library workflow in the Workflows list. The pill names the state, as the version
+ * switcher of the editor does, and the version shows under it, so the pill fits a narrow column.
+ */
+export const workflowListStatus = ({
+  builtin,
+  hasDraft,
+  latestVersion,
+}: Omit<WorkflowStatusInput, "routeVersion">): WorkflowListStatus => {
+  if (builtin) return { pill: listPill("Read-only", "locked"), version: null };
+  if (latestVersion === null) return { pill: listPill("Draft", "draft"), version: null };
+  const version = `Version ${latestVersion}`;
+  if (hasDraft) return { pill: listPill("Unpublished changes", "draft"), version };
+  return { pill: listPill("Published", "published"), version };
+};

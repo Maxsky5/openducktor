@@ -61,7 +61,7 @@ import {
 } from "@/test-utils/session-panel-fixtures";
 import { sessionPanelOwnerKey } from "@/features/session-panels";
 import { fileEntryId } from "@/features/session-panels/session-panel-layout";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 function mockTools(
   renderTools: (props: Parameters<typeof toolsModule.useWorkspaceSessionTools>[0]) => ReactElement,
@@ -357,7 +357,7 @@ test("changing the chat owner resets its input and file preview", () => {
   const firstFile = { rootPath: "/repo", relativePath: "first.ts" };
   queryClient.setQueryData(
     repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    repoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
+    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
   );
   const view = renderClosedSession(
     queryClient,
@@ -427,7 +427,7 @@ test("changing the workspace owner resets its chat input and active effects", ()
   for (const scope of [workspace, otherWorkspace]) {
     queryClient.setQueryData(
       repoConfigQueryOptions(scope.workspaceId).queryKey,
-      repoConfigFixture({ ...scope, agentStudioState: { openTaskIds: [] } }),
+      effectiveRepoConfigFixture({ ...scope, agentStudioState: { openTaskIds: [] } }),
     );
   }
   const otherRecord = {
@@ -473,7 +473,7 @@ test("opening and closing tools preserves question drafts, tabs, and collapse ch
   const queryClient = newQueryClient();
   queryClient.setQueryData(
     repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    repoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
+    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
   );
   const view = renderClosedSession(queryClient, "main", undefined, record, null);
   try {
@@ -629,7 +629,7 @@ test("the tools panel stays beside the chat", () => {
   const queryClient = newQueryClient();
   queryClient.setQueryData(
     repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    repoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
+    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
   );
   const view = render(
     <ClientConnectionProvider connection={connectionOf(queryClient)}>

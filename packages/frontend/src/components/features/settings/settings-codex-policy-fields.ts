@@ -158,25 +158,25 @@ export const effectivePolicyNotes = (
   let reviewerIsInactive = false;
 
   for (const { role, label, definition } of roles) {
-    try {
-      const effective = resolveCodexEffectivePolicy(
-        config,
-        role,
-        definition.workspaceAccess === "write",
-      );
-      const effectiveValue = effective[field] ?? false;
+    const resolution = resolveCodexEffectivePolicy(
+      config,
+      role,
+      definition.workspaceAccess === "write",
+    );
+    if (!resolution.ok) {
+      errors.push(`${label}: ${resolution.problem}`);
+      continue;
+    }
+    const effective = resolution.policy;
+    const effectiveValue = effective[field] ?? false;
 
-      if (field === "sandboxMode" && effective.adjustmentReason) {
-        notes.push(
-          `Effective for ${label}: ${policyValueDisplay(effectiveValue).label}. ${effective.adjustmentReason}`,
-        );
-      }
-      if (field === "approvalsReviewer" && !effective.approvalsReviewerApplies) {
-        reviewerIsInactive = true;
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      errors.push(`${label}: ${message}`);
+    if (field === "sandboxMode" && effective.adjustmentReason) {
+      notes.push(
+        `Effective for ${label}: ${policyValueDisplay(effectiveValue).label}. ${effective.adjustmentReason}`,
+      );
+    }
+    if (field === "approvalsReviewer" && !effective.approvalsReviewerApplies) {
+      reviewerIsInactive = true;
     }
   }
 

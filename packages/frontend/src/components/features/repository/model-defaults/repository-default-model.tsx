@@ -6,13 +6,15 @@ import { toast } from "sonner";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/frontend-core/lib/agent-runtime";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
+import type { WorkspaceModelDefaultsDraft, WorkspaceModelDefaultsView } from "@/types/state-slices";
 import type { RepoAgentDefaultField } from "./model-defaults-model";
 import { RepositoryModelBlock } from "./repository-model-block";
 import { applyPickedModelDraft, REPOSITORY_SPEED_RESET_NOTICE } from "./repository-agent-selection";
 
+const DEFAULT_MODEL = { name: "defaultModel" } as const;
+
 type RepositoryDefaultModelBlockProps = {
-  selectedRepoConfig: WorkspaceModelDefaultsDraft;
+  selectedRepoConfig: WorkspaceModelDefaultsView;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
@@ -47,7 +49,7 @@ export function RepositoryDefaultModelBlock({
   onUpdateSelectedRepoDefaultModel,
   onClearSelectedRepoDefaultModel,
 }: RepositoryDefaultModelBlockProps): ReactElement {
-  const workflows = useWorkflowSettings();
+  const workflows = useWorkflowSettings({ workspaceId: selectedRepoConfig.workspaceId });
   const runtimeDefinitions = useMemo(
     () =>
       filterRuntimeDefinitionsForDefaultSelection(
@@ -84,6 +86,7 @@ export function RepositoryDefaultModelBlock({
       }
       onUpdateField={onUpdateSelectedRepoDefaultModel}
       onClear={onClearSelectedRepoDefaultModel}
+      sharedTarget={DEFAULT_MODEL}
     />
   );
 }

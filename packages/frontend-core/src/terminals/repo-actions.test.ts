@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { RepoAction } from "@openducktor/contracts";
-import { splitRepoActions } from "./repo-actions";
+import type { RepoAction, SharedSettingName } from "@openducktor/contracts";
+import { repoConfigFixture } from "../test-support/repo-config-fixture";
+import { repoActionsOf, splitRepoActions } from "./repo-actions";
 
 const action = (id: string): RepoAction => ({
   id,
@@ -22,10 +23,45 @@ describe("splitRepoActions", () => {
     });
   });
 
-  test("reports an empty list and a missing default action", () => {
+  test("reports an empty list", () => {
     expect(splitRepoActions({ items: [], defaultActionId: null })).toEqual({ kind: "empty" });
-    expect(splitRepoActions({ items: [action("a")], defaultActionId: "gone" })).toEqual({
-      kind: "missing_default",
+  });
+
+  test("puts the first action first when the default names no action of the list", () => {
+    for (const defaultActionId of [null, "gone"])
+      expect(splitRepoActions({ items: [action("a"), action("b")], defaultActionId })).toEqual({
+        kind: "ready",
+        defaultAction: action("a"),
+        otherActions: [action("b")],
+      });
+  });
+});
+
+const effective = (blockedNames: SharedSettingName[] | null) => ({
+  ...repoConfigFixture({ actions: { items: [action("test")], defaultActionId: "test" } }),
+  blockedSharedSettings: blockedNames && {
+    names: blockedNames,
+    problem: {
+      path: ".openducktor.json",
+      message: ".openducktor.json is not valid JSON.",
+      nextAction: "Fix the JSON syntax, then save the file.",
+    },
+  },
+});
+
+describe("repoActionsOf", () => {
+  test("offers the actions when no shared file problem blocks them", () => {
+    for (const blocked of [null, ["branchPrefix" as const]])
+      expect(repoActionsOf(effective(blocked))).toEqual({
+        kind: "ready",
+        actions: { items: [action("test")], defaultActionId: "test" },
+      });
+  });
+
+  test("gives the file problem when the shared file blocks the actions", () => {
+    expect(repoActionsOf(effective(["actions"]))).toEqual({
+      kind: "blocked",
+      problem: ".openducktor.json is not valid JSON. Fix the JSON syntax, then save the file.",
     });
   });
 });

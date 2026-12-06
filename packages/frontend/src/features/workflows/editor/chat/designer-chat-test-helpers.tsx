@@ -68,6 +68,7 @@ export const designerChatClient = (): Partial<HostClient> => ({
     defaultTargetBranch: { remote: "origin", branch: "main" },
     branchPrefix: "odt",
     agentStudioState: { openTaskIds: [] },
+    blockedSharedSettings: null,
   }),
   agentRuntimeLoadCatalog: async () => MODEL_CATALOG,
 });

@@ -4,7 +4,7 @@ import {
   targetBranchFromSelection,
   targetBranchSelectionValueOrEmpty,
 } from "@openducktor/frontend-core/lib/target-branch";
-import { type ReactElement, useId, useMemo } from "react";
+import { type ReactElement, type ReactNode, useId, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { BranchSelector } from "./branch-selector";
@@ -17,6 +17,10 @@ type DefaultTargetBranchFieldProps = {
   disabled: boolean;
   /** Text under the field, such as why Git does not tell the default branch. */
   note?: string | null;
+  /** A control at the right of the label, such as the sharing control of the setting. */
+  labelAction?: ReactNode;
+  /** A line under the field, such as the repository value of the setting. */
+  hint?: ReactNode;
   onRetry: () => void;
   onChange: (targetBranch: GitTargetBranch) => void;
 };
@@ -32,6 +36,8 @@ export function DefaultTargetBranchField({
   error,
   disabled,
   note,
+  labelAction,
+  hint,
   onRetry,
   onChange,
 }: DefaultTargetBranchFieldProps): ReactElement {
@@ -42,8 +48,15 @@ export function DefaultTargetBranchField({
   else if (error) placeholder = "Branches unavailable";
 
   return (
-    <div className="grid gap-2">
-      <Label id={labelId}>Default target branch</Label>
+    <div className="grid content-start gap-2">
+      {labelAction === undefined ? (
+        <Label id={labelId}>Default target branch</Label>
+      ) : (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <Label id={labelId}>Default target branch</Label>
+          {labelAction}
+        </div>
+      )}
       <BranchSelector
         value={targetBranchSelectionValueOrEmpty(value)}
         options={options}
@@ -53,6 +66,7 @@ export function DefaultTargetBranchField({
         triggerAriaLabelledBy={labelId}
         onValueChange={(next) => onChange(targetBranchFromSelection(next))}
       />
+      {hint}
       {note ? <p className="text-xs text-warning-muted">{note}</p> : null}
       {error ? (
         <div className="flex items-center gap-2">

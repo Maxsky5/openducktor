@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { formatProblemPath } from "@openducktor/contracts";
 import {
   builtinWorkflowDocument,
   elementKey,
-  formatProblemPath,
   problemTarget,
   PROMPTS_KEY,
   WORKFLOW_KEY,

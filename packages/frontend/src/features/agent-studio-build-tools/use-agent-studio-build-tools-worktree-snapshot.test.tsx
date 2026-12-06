@@ -29,7 +29,7 @@ import type {
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useAgentStudioBuildToolsWorktreeSnapshot } from "./use-agent-studio-build-tools-worktree-snapshot";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 if (globalThis.document === undefined) {
   GlobalRegistrator.register();
@@ -333,7 +333,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
 
   test("shows a failed default-target read and retries settings from Refresh", async () => {
     let fails = true;
-    const config = repoConfigFixture({
+    const config = effectiveRepoConfigFixture({
       workspaceId: "workspace-repo",
     });
     const readConfig = mock(async () => {

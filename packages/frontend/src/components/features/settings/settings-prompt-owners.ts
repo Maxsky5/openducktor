@@ -5,8 +5,13 @@ import type {
   SettingsWorkflowPrompts,
   WorkflowPromptSettings,
 } from "@openducktor/frontend-core/queries/workflow-prompt-settings";
+import type { PromptSettingsLayers } from "@openducktor/workflows";
 import { Tag, type LucideIcon } from "lucide-react";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
+import {
+  repositoryWorkflowListing,
+  type RepositoryWorkflowFiles,
+} from "./repository-sharing/repository-sharing-context";
 import {
   type PromptScope,
   isPromptChanged,
@@ -55,8 +60,11 @@ export type PromptRowData = {
 
 type PromptRowGroup = SettingsPromptGroup & { rows: PromptRowData[] };
 
+/** A workflow of a prompt screen. A workflow whose file left the checkout has `workflowGone`. */
+export type ListedPromptWorkflow = SettingsWorkflowPrompts & { workflowGone: boolean };
+
 /** A workflow with every prompt by group, and the state of its prompts. */
-export type PromptWorkflow = Omit<SettingsWorkflowPrompts, "groups"> & {
+export type PromptWorkflow = Omit<ListedPromptWorkflow, "groups"> & {
   groups: PromptRowGroup[];
   promptCount: number;
   changedCount: number;
@@ -90,6 +98,29 @@ export type PromptHomeView =
       changedCount: number;
       hasQuery: boolean;
     };
+
+/**
+ * The workflows that a prompt screen lists: each workflow that `repositoryWorkflowListing` lists
+ * for the overrides and appends of its prompts. `edited` holds the layers of the screen.
+ */
+export const listedPromptWorkflows = (
+  workflows: readonly SettingsWorkflowPrompts[],
+  files: RepositoryWorkflowFiles | null,
+  edited: PromptSettingsLayers,
+): ListedPromptWorkflow[] =>
+  workflows.flatMap((workflow) => {
+    const keys = workflow.groups.flatMap(({ templates }) => templates.map(({ key }) => key));
+    const listing = repositoryWorkflowListing(workflow.origin, files, {
+      targets: keys.flatMap((entry) => [
+        { name: "promptOverrides", entry },
+        { name: "promptAppends", entry },
+      ]),
+      hasLocalValue: keys.some(
+        (key) => edited.overrides[key] !== undefined || edited.appends[key] !== undefined,
+      ),
+    });
+    return listing ? [{ ...workflow, ...listing }] : [];
+  });
 
 /** The roles of the catalog as role chips. */
 export const promptRoleChips = (
@@ -137,7 +168,7 @@ const ownedPromptRow = (
 
 /** Every prompt of a workflow, by group, and the state of its prompts. */
 export const promptWorkflow = (
-  workflow: SettingsWorkflowPrompts,
+  workflow: ListedPromptWorkflow,
   context: PromptRowContext,
 ): PromptWorkflow => {
   const groups = workflow.groups.map((group) => ({
@@ -159,7 +190,9 @@ export const promptWorkflow = (
  * user can open its page. With Changed only, it shows the changed prompts of the workflow.
  */
 export const promptHomeView = (
-  prompts: Pick<WorkflowPromptSettings, "roleTemplates" | "workflows" | "namingTemplates">,
+  prompts: Pick<WorkflowPromptSettings, "roleTemplates" | "namingTemplates"> & {
+    workflows: readonly ListedPromptWorkflow[];
+  },
   filter: PromptFilter,
   context: PromptRowContext,
 ): PromptHomeView => {

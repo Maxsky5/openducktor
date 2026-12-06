@@ -13,7 +13,7 @@ import {
   reviewTaskRoles,
 } from "@openducktor/workflows/test-support";
 import { workspaceQueryKeys } from "../../queries/workspace";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createRuntimeHookHarness } from "../../test-support/runtime-hook-harness";
 import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
@@ -67,13 +67,13 @@ const connectionFor = () => {
   const connection = createTestClientConnection({
     client: {
       workspaceGetRepoConfig: async () =>
-        repoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
+        effectiveRepoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     },
   });
   connection.queryClient.setQueryData(
     workspaceQueryKeys.repoConfig("a"),
-    repoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
+    effectiveRepoConfigFixture({ workspaceId: "a", workspaceName: "a", repoPath: "/a" }),
   );
   connection.queryClient.setQueryData(
     workspaceQueryKeys.settingsSnapshot(),

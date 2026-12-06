@@ -25,6 +25,7 @@ const renderDialog = (impact: Partial<TaskWorktreeImpact>, isPreparing = false) 
         isReady: true,
         error: null,
         retry: () => {},
+        keepWorktreeRead: { isLoading: false, error: null, retry: () => {} },
         ...impact,
       }}
       isPreparing={isPreparing}

@@ -1,8 +1,18 @@
-import type { AgentAssetKind } from "@openducktor/contracts";
-import { Blocks, Bot, type LucideIcon, Plus, Search, Server, Sparkles } from "lucide-react";
+import type { AgentAssetKind, RuntimeKind } from "@openducktor/contracts";
+import {
+  Blocks,
+  Bot,
+  type LucideIcon,
+  Plus,
+  RefreshCcw,
+  Search,
+  Server,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { KIND_LABELS } from "./agent-asset-labels";
+import { KIND_LABELS, runtimeList } from "./agent-asset-labels";
 
 const KIND_ICONS = { mcp_server: Server, skill: Sparkles, subagent: Bot } as const;
 
@@ -22,16 +32,24 @@ function EmptyStateFrame({
   Icon,
   title,
   hint,
+  tone = "neutral",
   children,
 }: {
   Icon: LucideIcon;
   title: string;
   hint: string;
+  tone?: "neutral" | "warning";
   children?: ReactNode;
 }): ReactElement {
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
-      <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      <span
+        className={
+          tone === "warning"
+            ? "flex size-10 items-center justify-center rounded-full bg-warning-surface text-warning-muted"
+            : "flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        }
+      >
         <Icon className="size-5" aria-hidden />
       </span>
       <div className="flex max-w-sm flex-col gap-1">
@@ -82,6 +100,51 @@ export function AgentAssetNoAssets({
           New {KIND_LABELS[kind].noun}
         </Button>
       ) : null}
+    </EmptyStateFrame>
+  );
+}
+
+/**
+ * The empty list of a kind when the assets of some runtimes did not load: the list does not show
+ * their assets, so it cannot say that there are none. The runtime status above names the causes.
+ */
+export function AgentAssetLoadFailed({
+  kind,
+  failedRuntimes,
+  othersLoaded,
+  isRetrying,
+  onRetry,
+}: {
+  kind: AgentAssetKind;
+  failedRuntimes: readonly RuntimeKind[];
+  /** True when another runtime loaded its assets, and it has none of this kind. */
+  othersLoaded: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
+}): ReactElement {
+  const nouns = KIND_LABELS[kind].nouns;
+  return (
+    <EmptyStateFrame
+      Icon={TriangleAlert}
+      tone="warning"
+      title={`The ${nouns} of ${runtimeList(failedRuntimes)} did not load`}
+      hint={
+        othersLoaded
+          ? `The other runtimes have no ${nouns}. See the cause above, then try again.`
+          : "See the cause above, then try again."
+      }
+    >
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="gap-1.5"
+        disabled={isRetrying}
+        onClick={onRetry}
+      >
+        <RefreshCcw className={isRetrying ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden />
+        Try again
+      </Button>
     </EmptyStateFrame>
   );
 }

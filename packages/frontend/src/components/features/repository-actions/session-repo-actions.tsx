@@ -6,6 +6,7 @@ import { useSettingsModal } from "@/components/features/settings/settings-modal"
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { repoActionsOf } from "@openducktor/frontend-core/terminals/repo-actions";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { RepoActionsSplitButton } from "./repo-actions-split-button";
@@ -22,10 +23,18 @@ export function SessionRepoActions({ workspace, terminal }: Props): ReactElement
   const { openSettings } = useSettingsModal();
   const manageActions = (): void =>
     openSettings({ deepLink: { kind: "repository-actions", repositoryPath: workspace.repoPath } });
-  if (!repoConfig) return error ? <ActionsLoadFailure message={errorMessage(error)} /> : null;
+  if (!repoConfig)
+    return error ? (
+      <ActionsUnavailable message={`Could not load repository actions: ${errorMessage(error)}`} />
+    ) : null;
+  const repoActions = repoActionsOf(repoConfig);
+  if (repoActions.kind === "blocked")
+    return (
+      <ActionsUnavailable message={`Repository actions are blocked. ${repoActions.problem}`} />
+    );
   return (
     <RepoActionsSplitButton
-      actions={repoConfig.actions}
+      actions={repoActions.actions}
       disabledReason={terminal.startBlockedReason}
       onRunAction={terminal.onRunAction}
       onManageActions={manageActions}
@@ -33,7 +42,7 @@ export function SessionRepoActions({ workspace, terminal }: Props): ReactElement
   );
 }
 
-function ActionsLoadFailure({ message }: { message: string }): ReactElement {
+function ActionsUnavailable({ message }: { message: string }): ReactElement {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -51,7 +60,7 @@ function ActionsLoadFailure({ message }: { message: string }): ReactElement {
         </span>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-64">
-        Could not load repository actions: {message}
+        {message}
       </TooltipContent>
     </Tooltip>
   );

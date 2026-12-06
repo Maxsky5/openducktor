@@ -1,9 +1,15 @@
 import {
-  useWorkflowPromptSettings,
+  workflowPromptSettings,
   type WorkflowPromptSettings,
 } from "@openducktor/frontend-core/queries/workflow-prompt-settings";
+import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
 import type { SettingsSnapshot } from "@openducktor/contracts";
-import { globalPromptLayersOf, repoPromptLayersOf } from "@openducktor/workflows";
+import {
+  globalPromptLayersOf,
+  repoPromptLayersOf,
+  type CompiledWorkflowCatalog,
+} from "@openducktor/workflows";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   REPOSITORY_PROMPTS_TITLE,
@@ -37,6 +43,25 @@ const EMPTY_ERRORS: PromptValidationErrors = {};
 type RepoSettings = SettingsSnapshot["workspaces"][string];
 type Templates = WorkflowPromptSettings["templates"];
 const repoErrorsCache = new WeakMap<Templates, WeakMap<RepoSettings, PromptValidationErrors>>();
+const scopedTemplatesCache = new WeakMap<CompiledWorkflowCatalog, Map<string, Templates>>();
+
+/**
+ * The prompts of one Settings screen: the global screen without a workspace, a repository screen
+ * with its own repository workflows. Each catalog keeps them, so a draft edit builds none again.
+ */
+const templatesOf = (catalog: CompiledWorkflowCatalog, workspaceId = ""): Templates => {
+  let byWorkspace = scopedTemplatesCache.get(catalog);
+  if (!byWorkspace) {
+    byWorkspace = new Map();
+    scopedTemplatesCache.set(catalog, byWorkspace);
+  }
+  let templates = byWorkspace.get(workspaceId);
+  if (!templates) {
+    templates = workflowPromptSettings(catalog, workspaceId ? { workspaceId } : {}).templates;
+    byWorkspace.set(workspaceId, templates);
+  }
+  return templates;
+};
 
 /**
  * The errors of the prompt layers of one repository. A draft edit replaces only the configuration
@@ -62,15 +87,15 @@ export const useSettingsModalPromptValidation = ({
   snapshotDraft,
   selectedWorkspaceId,
 }: UseSettingsModalPromptValidationArgs): SettingsModalPromptValidation => {
-  const prompts = useWorkflowPromptSettings();
+  const catalog = useQuery(workflowCatalogQueryOptions()).data;
   const promptValidationState = useMemo<PromptValidationState>(() => {
-    if (!snapshotDraft || !prompts.data) {
+    if (!snapshotDraft || !catalog) {
       return EMPTY_PROMPT_VALIDATION_STATE;
     }
 
     const globalErrors = buildPromptLayerValidationErrors(
       globalPromptLayersOf(snapshotDraft),
-      prompts.data.templates,
+      templatesOf(catalog),
     );
     const globalErrorCount = Object.keys(globalErrors).length;
     let repoTotalErrorCount = 0;
@@ -78,7 +103,7 @@ export const useSettingsModalPromptValidation = ({
     const repoErrorsByWorkspaceId: Record<string, PromptValidationErrors> = {};
     const repoErrorCountByWorkspaceId: Record<string, number> = {};
     for (const [workspaceId, repoConfig] of Object.entries(snapshotDraft.workspaces)) {
-      const repoErrors = repoPromptErrors(repoConfig, prompts.data.templates);
+      const repoErrors = repoPromptErrors(repoConfig, templatesOf(catalog, workspaceId));
       const repoErrorCount = Object.keys(repoErrors).length;
       if (repoErrorCount === 0) {
         continue;
@@ -88,9 +113,13 @@ export const useSettingsModalPromptValidation = ({
       repoTotalErrorCount += repoErrorCount;
     }
 
-    const placeOf = (errors: PromptValidationErrors, screen: string): string | null => {
+    const placeOf = (
+      errors: PromptValidationErrors,
+      screen: string,
+      workspaceId?: string,
+    ): string | null => {
       const [key] = Object.keys(errors);
-      const template = prompts.data.templates.find((entry) => entry.key === key);
+      const template = templatesOf(catalog, workspaceId).find((entry) => entry.key === key);
       if (!template) return null;
       return template.ownerKind === "role"
         ? `${template.label} (${screen})`
@@ -107,6 +136,7 @@ export const useSettingsModalPromptValidation = ({
           placeOf(
             repoErrorsByWorkspaceId[id] ?? {},
             `${REPOSITORY_PROMPTS_TITLE} of ${snapshotDraft.workspaces[id]?.workspaceName ?? id}`,
+            id,
           ),
         )
         .find((place) => place !== null) ??
@@ -121,7 +151,7 @@ export const useSettingsModalPromptValidation = ({
       repoTotalErrorCount,
       totalErrorCount: globalErrorCount + repoTotalErrorCount,
     };
-  }, [snapshotDraft, prompts.data, selectedWorkspaceId]);
+  }, [snapshotDraft, catalog, selectedWorkspaceId]);
 
   const selectedRepoPromptValidationErrors =
     (selectedWorkspaceId

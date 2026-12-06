@@ -594,6 +594,10 @@ describe("useAgentStudioWorkspaceStateSave", () => {
       });
       const connection = createTestClientConnection({ client: asApplyHost(write) });
       const queryClient = connection.queryClient;
+      queryClient.setQueryData(workspaceQueryKeys.repoConfig("repo-b"), {
+        ...createRepoConfig(workspaceBState),
+        workspaceId: "repo-b",
+      });
       const harness = createSharedHookHarness(
         useTaskNavigationPersistence,
         {

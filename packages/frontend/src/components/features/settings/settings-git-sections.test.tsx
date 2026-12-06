@@ -2,7 +2,7 @@ import type { HostClient } from "@openducktor/host-client";
 import {
   AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
   GITHUB_PROVIDER_DESCRIPTOR,
-  repoConfigSchema,
+  effectiveRepoConfigSchema,
   type GitProviderConfig,
   type GlobalGitConfig,
   type GitProviderHealth,
@@ -1248,7 +1248,7 @@ describe("settings git sections", () => {
     const connection = createTestClientConnection({
       client: {
         workspaceGetAzureDevOpsConnection: getConnection,
-        workspaceGetRepoConfig: async () => repoConfigSchema.parse(savedConfig),
+        workspaceGetRepoConfig: async () => effectiveRepoConfigSchema.parse(savedConfig),
         azureAreaPathsList: listAreas,
       },
     });

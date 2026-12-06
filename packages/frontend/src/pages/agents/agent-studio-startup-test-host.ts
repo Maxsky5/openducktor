@@ -12,7 +12,7 @@ import { createStartupLiveSourceFake } from "@openducktor/frontend-core/test-sup
 import { createWorkflowLaunchClient } from "@/test-utils/workflow-launch-client";
 import { sonnerFeedback } from "@/lib/sonner-feedback";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 export type AgentStudioWorkflowFixture = Parameters<typeof createWorkflowLaunchClient>[0];
 
@@ -32,7 +32,7 @@ export function createAgentStudioStartupTestHost(
       }),
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       workspaceGetRepoConfig: async () =>
-        repoConfigFixture({
+        effectiveRepoConfigFixture({
           workspaceId: "workspace-1",
           branchPrefix: "odt",
         }),

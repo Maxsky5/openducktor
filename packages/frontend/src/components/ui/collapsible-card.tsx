@@ -8,6 +8,8 @@ type CollapsibleCardProps = {
   icon: ReactElement;
   /** Short text beside the title, such as a count or a date. */
   summary?: string | null;
+  /** Small marks after the summary, such as a badge. */
+  marks?: ReactNode;
   /** Opens the card the first time it is true, until the user toggles the card. */
   defaultExpanded?: boolean;
   /** Controls at the end of the header. A click on them does not toggle the card. */
@@ -24,6 +26,7 @@ export function CollapsibleCard({
   title,
   icon,
   summary = null,
+  marks,
   defaultExpanded = false,
   headerAction,
   children,
@@ -54,6 +57,7 @@ export function CollapsibleCard({
                   {summary}
                 </span>
               ) : null}
+              {marks}
             </button>
           </CollapsibleTrigger>
         </h3>

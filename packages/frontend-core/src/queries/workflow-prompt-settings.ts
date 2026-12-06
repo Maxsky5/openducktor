@@ -5,16 +5,23 @@ import {
   type AgentPromptPlaceholder,
   type WorkflowDescriptor,
   type WorkflowIcon,
+  type WorkflowOrigin,
 } from "@openducktor/contracts";
 import {
   BASE_PROMPT_PLACEHOLDERS,
   NAMING_PROMPT_PLACEHOLDERS,
   NAMING_PROMPT_TEMPLATES,
-  latestWorkflowRevisions,
   workflowPromptTemplates,
   type CompiledWorkflowCatalog,
 } from "@openducktor/workflows";
 import { useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { workflowListLabel } from "../tasks/presentation/workflow-version-label";
+import {
+  scopedLatestWorkflows,
+  scopedRoles,
+  type WorkflowSettingsScope,
+} from "./workflow-settings";
 import { workflowCatalogQueryOptions } from "./workflows";
 
 /** When an agent of a workflow gets a workflow prompt. */
@@ -47,10 +54,11 @@ export type SettingsPromptGroup = {
   templates: SettingsPromptTemplate[];
 };
 
-/** The prompts of one workflow, by when the agent gets them. */
+/** The prompts of one workflow, by when the agent gets them. A repository workflow has its origin. */
 export type SettingsWorkflowPrompts = {
   id: string;
   title: string;
+  origin?: WorkflowOrigin;
   groups: SettingsPromptGroup[];
 };
 
@@ -129,19 +137,24 @@ const WORKFLOW_GROUPS: readonly {
 ];
 
 /**
- * The prompts of Settings: the instructions of each catalog role, the prompts of the latest
- * revision of each workflow, and the naming prompts. An override applies to its owner role or
- * workflow in every revision.
+ * The prompts of Settings in a scope: the instructions of each role of `scopedRoles`, the prompts of the
+ * latest revision of each workflow of `scopedLatestWorkflows`, and the naming prompts. An override
+ * applies to its owner role or workflow in every revision.
  */
-export const workflowPromptSettings = (catalog: CompiledWorkflowCatalog) => {
-  const roles = catalog.roles.map(({ id, label, icon }): SettingsPromptRole => ({
-    id,
+export const workflowPromptSettings = (
+  catalog: CompiledWorkflowCatalog,
+  scope: WorkflowSettingsScope = {},
+) => {
+  const latestWorkflows = scopedLatestWorkflows(catalog, scope);
+  const scopedRoleList = scopedRoles(catalog, latestWorkflows);
+  const roles = scopedRoleList.map(({ role, label, definition }): SettingsPromptRole => ({
+    id: role,
     label,
-    icon,
+    icon: definition.icon,
   }));
   const roleLabels = new Map(roles.map(({ id, label }) => [id, label]));
-  const roleTemplates = catalog.roles.map(
-    ({ id, label, icon, systemPrompt }): SettingsRolePrompt => ({
+  const roleTemplates = scopedRoleList.map(
+    ({ role: id, label, definition: { icon, systemPrompt } }): SettingsRolePrompt => ({
       ...systemPrompt,
       ownerTitle: label,
       ownerKind: "role",
@@ -159,41 +172,41 @@ export const workflowPromptSettings = (catalog: CompiledWorkflowCatalog) => {
       placeholders: BASE_PROMPT_PLACEHOLDERS,
     }),
   );
-  const workflowSections = latestWorkflowRevisions([...catalog.workflows.values()]).map(
-    (workflow): SettingsWorkflowPrompts => {
-      const templates = workflowPromptTemplates(workflow).map(({ purpose, ...template }) => {
-        const key = promptOverrideKey({
-          ownerKind: "workflow",
-          ownerId: workflow.reference.id,
-          promptId: template.id,
-        });
-        const setting: SettingsPromptTemplate = {
-          ...template,
-          ownerTitle: workflow.definition.label,
-          ownerKind: "workflow",
-          appliesTo: `every task of ${workflow.definition.label}`,
-          appendExample: AGENT_APPEND_EXAMPLE,
-          usage: workflowPromptUsage(
-            purpose,
-            template.roleIds.map((role) => roleLabels.get(role) ?? role),
-          ),
-          key,
-          placeholders: workflow.prompts.placeholdersOf(key),
-        };
-        return { purpose, setting };
+  const workflowSections = latestWorkflows.map((workflow): SettingsWorkflowPrompts => {
+    const title = workflowListLabel(workflow);
+    const templates = workflowPromptTemplates(workflow).map(({ purpose, ...template }) => {
+      const key = promptOverrideKey({
+        ownerKind: "workflow",
+        ownerId: workflow.reference.id,
+        promptId: template.id,
       });
-      return {
-        id: workflow.reference.id,
-        title: workflow.definition.label,
-        groups: WORKFLOW_GROUPS.map(({ purposes, ...group }) => ({
-          ...group,
-          templates: templates
-            .filter(({ purpose }) => purposes.includes(purpose))
-            .map(({ setting }) => setting),
-        })).filter(({ templates: groupTemplates }) => groupTemplates.length > 0),
+      const setting: SettingsPromptTemplate = {
+        ...template,
+        ownerTitle: title,
+        ownerKind: "workflow",
+        appliesTo: `every task of ${title}`,
+        appendExample: AGENT_APPEND_EXAMPLE,
+        usage: workflowPromptUsage(
+          purpose,
+          template.roleIds.map((role) => roleLabels.get(role) ?? role),
+        ),
+        key,
+        placeholders: workflow.prompts.placeholdersOf(key),
       };
-    },
-  );
+      return { purpose, setting };
+    });
+    return {
+      id: workflow.reference.id,
+      title,
+      ...(workflow.origin && { origin: workflow.origin }),
+      groups: WORKFLOW_GROUPS.map(({ purposes, ...group }) => ({
+        ...group,
+        templates: templates
+          .filter(({ purpose }) => purposes.includes(purpose))
+          .map(({ setting }) => setting),
+      })).filter(({ templates: groupTemplates }) => groupTemplates.length > 0),
+    };
+  });
   const namingTemplates = namingPromptTemplates();
   const templates: SettingsPromptTemplate[] = [
     ...roleTemplates,
@@ -203,5 +216,10 @@ export const workflowPromptSettings = (catalog: CompiledWorkflowCatalog) => {
   return { roles, roleTemplates, workflows: workflowSections, namingTemplates, templates };
 };
 export type WorkflowPromptSettings = ReturnType<typeof workflowPromptSettings>;
-export const useWorkflowPromptSettings = () =>
-  useQuery({ ...workflowCatalogQueryOptions(), select: workflowPromptSettings });
+export const useWorkflowPromptSettings = ({ workspaceId }: WorkflowSettingsScope = {}) => {
+  const select = useCallback(
+    (catalog: CompiledWorkflowCatalog) => workflowPromptSettings(catalog, { workspaceId }),
+    [workspaceId],
+  );
+  return useQuery({ ...workflowCatalogQueryOptions(), select });
+};

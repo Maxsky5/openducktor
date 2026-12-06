@@ -1,4 +1,9 @@
-import { type RepoAction, type RepoActions, repoActionCommandLines } from "@openducktor/contracts";
+import {
+  type RepoAction,
+  type RepoActions,
+  repoActionCommandLines,
+  withLocalAction,
+} from "@openducktor/contracts";
 
 /** The action fields that the user edits. The draft keeps the id. */
 export type RepoActionFields = Omit<RepoAction, "id">;
@@ -34,30 +39,19 @@ export const createRepoAction = (fields: RepoActionFields): RepoAction => ({
   id: crypto.randomUUID(),
 });
 
-/** The first action that the user adds becomes the default action. */
-export const addRepoAction = (actions: RepoActions, action: RepoAction): RepoActions => ({
-  items: [...actions.items, action],
-  defaultActionId: actions.defaultActionId ?? action.id,
-});
+/** A new action goes to the end. The default action does not change. */
+export const addRepoAction = (actions: RepoActions, action: RepoAction): RepoActions =>
+  withLocalAction(actions, action.id, action);
 
 export const updateRepoAction = (
   actions: RepoActions,
   actionId: string,
   fields: RepoActionFields,
-): RepoActions => ({
-  ...actions,
-  items: actions.items.map((item) => (item.id === actionId ? { ...fields, id: actionId } : item)),
-});
+): RepoActions => withLocalAction(actions, actionId, { ...fields, id: actionId });
 
-/** When the user deletes the default action, the first remaining action becomes the default. */
-export const deleteRepoAction = (actions: RepoActions, actionId: string): RepoActions => {
-  const items = actions.items.filter((item) => item.id !== actionId);
-  const isDefaultDeleted = actions.defaultActionId === actionId;
-  return {
-    items,
-    defaultActionId: isDefaultDeleted ? (items[0]?.id ?? null) : actions.defaultActionId,
-  };
-};
+/** The delete of the default action clears the choice, so the first action becomes the default. */
+export const deleteRepoAction = (actions: RepoActions, actionId: string): RepoActions =>
+  withLocalAction(actions, actionId, undefined);
 
 export const moveRepoAction = (
   actions: RepoActions,

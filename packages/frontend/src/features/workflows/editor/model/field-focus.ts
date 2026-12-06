@@ -1,5 +1,4 @@
-import type { WorkflowProblemPath } from "@openducktor/contracts";
-import { formatProblemPath } from "@openducktor/workflows";
+import { formatProblemPath, type WorkflowProblemPath } from "@openducktor/contracts";
 
 const FOCUSABLE = "input:not([type=hidden]), textarea, button, [tabindex]:not([tabindex='-1'])";
 

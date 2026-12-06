@@ -54,6 +54,11 @@ export type TaskWorktreeImpact = TaskReadState & {
   terminalCount: number;
   /** The others that need a removed worktree. A choice that keeps the worktree reads none. */
   worktreeOwners: TaskWorktreeOwnersRead;
+  /**
+   * The reads that a choice to keep the worktree needs. The cleanup preview names the removed
+   * worktrees and branches, so only a removal waits for it.
+   */
+  keepWorktreeRead: TaskReadState;
 };
 
 /** What a close confirmation shows about the task, its worktree, and its merge status. */
@@ -89,16 +94,29 @@ export const useTaskCloseLoader = (
 /** The reads are pending or one failed, so the confirmation cannot run yet. */
 const isReadBlocked = (read: TaskReadState): boolean => read.isLoading || read.error !== null;
 
+/** What a close confirmation can do with its cleanup choice. */
+export type CloseChoiceState = {
+  /**
+   * Confirm waits: the choice loads, a read that the choice needs runs or failed, or another
+   * workspace, task, or chat needs a worktree that the choice removes.
+   */
+  blocked: boolean;
+  /** The reads that the choice waits for, so a confirmation shows only their errors. */
+  read: TaskReadState;
+};
+
 /**
- * A confirmation that closes the task also waits for its cleanup choice. A worktree removal also
- * waits until no other workspace, task, or chat needs the worktree.
+ * The one rule of a cleanup choice. A choice that removes the worktree waits for every read and
+ * for the others that need the worktree. A choice that keeps it waits only for its own reads.
  */
-export const isCloseBlocked = (
-  impact: TaskReadState & Pick<TaskWorktreeImpact, "worktreeOwners">,
+export const closeChoiceState = (
+  impact: TaskReadState & Pick<TaskWorktreeImpact, "worktreeOwners" | "keepWorktreeRead">,
   removeWorktree: boolean | null,
-): boolean =>
-  removeWorktree === null ||
-  (removeWorktree ? isWorktreeRemovalBlocked(impact) : isReadBlocked(impact));
+): CloseChoiceState => {
+  if (removeWorktree === false)
+    return { blocked: isReadBlocked(impact.keepWorktreeRead), read: impact.keepWorktreeRead };
+  return { blocked: removeWorktree === null || isWorktreeRemovalBlocked(impact), read: impact };
+};
 
 /** A worktree removal waits for its reads and until no other owner needs the worktree. */
 export const isWorktreeRemovalBlocked = (
@@ -129,10 +147,23 @@ export const useTaskWorktreeImpact = ({
 };
 
 /** The worktree, session, and merge status reads of one close confirmation, as above. */
-export const useTaskCloseImpact = (args: {
+export const useTaskCloseImpact = ({
+  keepWorktreeNeedsAllReads = false,
+  ...args
+}: {
   task: Pick<TaskCard, "id" | "title">;
   enabled: boolean;
-}): TaskCloseImpact => useTaskApprovalImpact(args).close;
+  /**
+   * True when the close checks the task branches for each cleanup choice, such as the link of a
+   * merged pull request. A choice that keeps the worktree then also waits for every read.
+   */
+  keepWorktreeNeedsAllReads?: boolean;
+}): TaskCloseImpact => {
+  const { close } = useTaskApprovalImpact(args);
+  if (!keepWorktreeNeedsAllReads) return close;
+  const { isLoading, error, retry } = close;
+  return { ...close, keepWorktreeRead: { isLoading, error, retry } };
+};
 
 /**
  * The reads of the approval modal. One set of reads serves its close and its merge views, so a
@@ -172,6 +203,7 @@ export function useTaskApprovalImpact({
     branchOid,
   );
   const stopReady = stop.stoppableSessionCount !== null || stop.error !== null;
+  const keepWorktreeRead = impact.keepWorktreeRead;
   return {
     worktree: impact,
     close: {
@@ -189,6 +221,15 @@ export function useTaskApprovalImpact({
       retry: () => {
         impact.retry();
         stop.retry();
+      },
+      // A close that keeps the worktree still stops the sessions of the task.
+      keepWorktreeRead: {
+        isLoading: keepWorktreeRead.isLoading || stop.isLoading,
+        error: keepWorktreeRead.error ?? stopError,
+        retry: () => {
+          keepWorktreeRead.retry();
+          stop.retry();
+        },
       },
     },
   };
@@ -267,6 +308,13 @@ const useTaskWorktreeReads = (taskId: string, enabled: boolean) => {
       void cleanupQuery.refetch();
       void terminalQuery.refetch();
     },
+    keepWorktreeRead: {
+      isLoading: enabled && isReading(terminalQuery),
+      error: terminalQuery.error ? errorMessage(terminalQuery.error) : null,
+      retry: () => {
+        void terminalQuery.refetch();
+      },
+    },
   });
   return {
     scope,
@@ -290,7 +338,13 @@ const withOwnerRead = (
 const worktreeImpactOf = (
   cleanup: TaskWorktreeCleanupImpact | undefined,
   terminals: TerminalListResponse | undefined,
-  read: { isLoading: boolean; isReady: boolean; readError: Error | null; retry: () => void },
+  read: {
+    isLoading: boolean;
+    isReady: boolean;
+    readError: Error | null;
+    retry: () => void;
+    keepWorktreeRead: TaskReadState;
+  },
 ): Omit<TaskWorktreeImpact, "worktreeOwners"> => ({
   worktreePaths: cleanup?.worktreePaths ?? [],
   branchNames: cleanup?.branchNames ?? [],
@@ -300,6 +354,7 @@ const worktreeImpactOf = (
   isReady: read.isReady,
   error: read.readError ? errorMessage(read.readError) : null,
   retry: read.retry,
+  keepWorktreeRead: read.keepWorktreeRead,
 });
 
 /** A read with cached data can still run. A confirmation waits until it ends. */

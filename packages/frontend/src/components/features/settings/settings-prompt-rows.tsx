@@ -3,6 +3,7 @@ import { ChevronRight, CircleAlert } from "lucide-react";
 import { type ReactElement, type RefObject, useId, useLayoutEffect } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { WORKFLOW_GONE_TEXT } from "./repository-sharing/repository-sharing-context";
 import type { PromptRowData, PromptWorkflow } from "./settings-prompt-owners";
 import { promptStatusMarks } from "./settings-prompt-layers";
 import { PromptStatusBadges } from "./settings-prompt-status-badges";
@@ -155,4 +156,9 @@ export function WorkflowErrors({
       {plural(workflow.errorCount, "error")}
     </Badge>
   );
+}
+
+/** The line under a workflow whose file left the checkout. */
+export function WorkflowGone(): ReactElement {
+  return <span className="block text-xs text-warning-muted">{WORKFLOW_GONE_TEXT}</span>;
 }

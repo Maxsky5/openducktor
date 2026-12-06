@@ -25,6 +25,7 @@ import { RepositoryAgentsSection } from "./settings-repository-agents-section";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
 import { RepositoryGitSection } from "./settings-repository-git-section";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
+import { RepositorySharingScope } from "./repository-sharing/repository-sharing-scope";
 import type { SettingsModalController } from "./use-settings-modal-controller";
 import type { GitProviderState } from "./use-repository-git-section-model";
 
@@ -179,6 +180,24 @@ const RepositoryAvailabilityBanner = ({
   );
 };
 
+/** The live workspaces, then the drafts of workspaces that are no longer available. */
+const selectableWorkspacesOf = (
+  workspaces: SettingsModalController["workspaces"],
+  drafts: NonNullable<SettingsModalController["snapshotDraft"]>["workspaces"] | undefined,
+) => {
+  const liveWorkspaceIds = new Set(workspaces.map((workspace) => workspace.workspaceId));
+  const unavailableDrafts = Object.values(drafts ?? {})
+    .filter((workspace) => !liveWorkspaceIds.has(workspace.workspaceId))
+    .map((workspace) => ({
+      workspaceId: workspace.workspaceId,
+      workspaceName: `${workspace.workspaceName} (unavailable draft)`,
+      repoPath: workspace.repoPath,
+      abbreviation: workspace.abbreviation ?? null,
+      tileColor: workspace.tileColor ?? null,
+    }));
+  return [...workspaces, ...unavailableDrafts];
+};
+
 export function SettingsRepositoryContent({
   repositorySection,
   repoPromptView,
@@ -222,21 +241,10 @@ export function SettingsRepositoryContent({
     updateSelectedRepoDefaultModel,
     clearSelectedRepoDefaultModel,
   } = controller;
-  const selectableWorkspaces = useMemo(() => {
-    const liveWorkspaceIds = new Set(
-      controller.workspaces.map((workspace) => workspace.workspaceId),
-    );
-    const unavailableDrafts = Object.values(snapshotDraft?.workspaces ?? {})
-      .filter((workspace) => !liveWorkspaceIds.has(workspace.workspaceId))
-      .map((workspace) => ({
-        workspaceId: workspace.workspaceId,
-        workspaceName: `${workspace.workspaceName} (unavailable draft)`,
-        repoPath: workspace.repoPath,
-        abbreviation: workspace.abbreviation ?? null,
-        tileColor: workspace.tileColor ?? null,
-      }));
-    return [...controller.workspaces, ...unavailableDrafts];
-  }, [controller.workspaces, snapshotDraft?.workspaces]);
+  const selectableWorkspaces = useMemo(
+    () => selectableWorkspacesOf(controller.workspaces, snapshotDraft?.workspaces),
+    [controller.workspaces, snapshotDraft?.workspaces],
+  );
   const repositoryAvailabilityNotice = resolveRepositoryAvailabilityNotice({
     repositorySection,
     requiredWorkspaceSelectionUnresolved,
@@ -278,90 +286,96 @@ export function SettingsRepositoryContent({
 
       <div className="min-w-0 space-y-4">
         <RepositoryAvailabilityBanner notice={repositoryAvailabilityNotice} />
+        <RepositorySharingScope
+          sharing={selectedRepoConfig ? controller.repositorySharing : null}
+          disabled={isInteractionDisabled}
+          getCatalogForRuntime={controller.getCatalogForRuntime}
+        >
+          {selectedRepoConfig && repositorySection === "configuration" ? (
+            <RepositoryConfigurationSection
+              selectedRepoConfig={selectedRepoConfig}
+              selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
+              selectedRepoBranches={selectedRepoBranches}
+              selectedRepoBranchesError={selectedRepoBranchesError}
+              loadingState={{
+                isLoadingSettings,
+                isSaving,
+                isLoadingSelectedRepoBranches,
+              }}
+              onRetrySelectedRepoBranchesLoad={retrySelectedRepoBranchesLoad}
+              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+            />
+          ) : null}
 
-        {selectedRepoConfig && repositorySection === "configuration" ? (
-          <RepositoryConfigurationSection
-            selectedRepoConfig={selectedRepoConfig}
-            selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
-            selectedRepoBranches={selectedRepoBranches}
-            selectedRepoBranchesError={selectedRepoBranchesError}
-            loadingState={{
-              isLoadingSettings,
-              isSaving,
-              isLoadingSelectedRepoBranches,
-            }}
-            onRetrySelectedRepoBranchesLoad={retrySelectedRepoBranchesLoad}
-            onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
-          />
-        ) : null}
+          {selectedRepoConfig && repositorySection === "scripts" ? (
+            <RepositoryScriptsSection
+              selectedRepoConfig={selectedRepoConfig}
+              loadingState={{ isLoadingSettings, isSaving }}
+              focusRequest={contentFocusRequest}
+              onFocusRequestHandled={onContentFocusRequestHandled}
+              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+            />
+          ) : null}
 
-        {selectedRepoConfig && repositorySection === "scripts" ? (
-          <RepositoryScriptsSection
-            selectedRepoConfig={selectedRepoConfig}
-            loadingState={{ isLoadingSettings, isSaving }}
-            focusRequest={contentFocusRequest}
-            onFocusRequestHandled={onContentFocusRequestHandled}
-            onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
-          />
-        ) : null}
+          {selectedRepoConfig && repositorySection === "git" ? (
+            <RepositoryGitSection
+              selectedRepoPath={selectedWorkspace?.repoPath ?? null}
+              selectedRepoConfig={selectedRepoConfig}
+              savedGitProvider={controller.savedSelectedRepoGitProvider}
+              providerState={providerState}
+              disabled={isInteractionDisabled}
+              onDetectGithubRepository={controller.detectSelectedRepoGithubRepository}
+              onSaveSettings={controller.submit}
+              onGitProviderValidationChange={controller.setGitProviderValidationErrorCount}
+              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+            />
+          ) : null}
 
-        {selectedRepoConfig && repositorySection === "git" ? (
-          <RepositoryGitSection
-            selectedRepoPath={selectedWorkspace?.repoPath ?? null}
-            selectedRepoConfig={selectedRepoConfig}
-            savedGitProvider={controller.savedSelectedRepoGitProvider}
-            providerState={providerState}
-            disabled={isInteractionDisabled}
-            onDetectGithubRepository={controller.detectSelectedRepoGithubRepository}
-            onSaveSettings={controller.submit}
-            onGitProviderValidationChange={controller.setGitProviderValidationErrorCount}
-            onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
-          />
-        ) : null}
+          {selectedRepoConfig && repositorySection === "agents" ? (
+            <RepositoryAgentsSection
+              selectedRepoConfig={selectedRepoConfig}
+              availableRuntimeDefinitions={availableRuntimeDefinitions}
+              catalogResources={catalogResources}
+              favoriteState={favoriteState}
+              loadingState={{
+                isLoadingRuntimeDefinitions,
+                isLoadingCatalog,
+                isLoadingSettings,
+                isSaving,
+              }}
+              runtimeDefinitionsError={runtimeDefinitionsError}
+              modelWarnings={selectedRepoModelWarnings}
+              getCatalogForRuntime={controller.getCatalogForRuntime}
+              isCatalogLoadingForRuntime={controller.isCatalogLoadingForRuntime}
+              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
+              onUpdateSelectedRepoAgentDefault={updateSelectedRepoAgentDefault}
+              onClearSelectedRepoAgentDefault={clearSelectedRepoAgentDefault}
+              onUpdateSelectedRepoDefaultModel={updateSelectedRepoDefaultModel}
+              onClearSelectedRepoDefaultModel={clearSelectedRepoDefaultModel}
+              showNamingModel
+            />
+          ) : null}
 
-        {selectedRepoConfig && repositorySection === "agents" ? (
-          <RepositoryAgentsSection
-            selectedRepoConfig={selectedRepoConfig}
-            availableRuntimeDefinitions={availableRuntimeDefinitions}
-            catalogResources={catalogResources}
-            favoriteState={favoriteState}
-            loadingState={{
-              isLoadingRuntimeDefinitions,
-              isLoadingCatalog,
-              isLoadingSettings,
-              isSaving,
-            }}
-            runtimeDefinitionsError={runtimeDefinitionsError}
-            modelWarnings={selectedRepoModelWarnings}
-            getCatalogForRuntime={controller.getCatalogForRuntime}
-            isCatalogLoadingForRuntime={controller.isCatalogLoadingForRuntime}
-            onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
-            onUpdateSelectedRepoAgentDefault={updateSelectedRepoAgentDefault}
-            onClearSelectedRepoAgentDefault={clearSelectedRepoAgentDefault}
-            onUpdateSelectedRepoDefaultModel={updateSelectedRepoDefaultModel}
-            onClearSelectedRepoDefaultModel={clearSelectedRepoDefaultModel}
-            showNamingModel
-          />
-        ) : null}
-
-        {selectedRepoConfig && repositorySection === "prompts" ? (
-          // The key also resets the search and the filter of the other repository.
-          <PromptLayersSection
-            key={selectedRepoPath}
-            title={REPOSITORY_PROMPTS_TITLE}
-            description="Changes apply in this repository, on top of the System prompts."
-            scope={{
-              kind: "repository",
-              edited: repoPromptLayersOf(selectedRepoConfig),
-              inherited: globalPromptLayers,
-            }}
-            validationErrors={selectedRepoPromptValidationErrors}
-            view={repoPromptView}
-            disabled={isInteractionDisabled}
-            onViewChange={onRepoPromptViewChange}
-            onUpdateLayers={updateRepoPromptLayers}
-          />
-        ) : null}
+          {selectedRepoConfig && repositorySection === "prompts" ? (
+            // The key also resets the search and the filter of the other repository.
+            <PromptLayersSection
+              key={selectedRepoPath}
+              title={REPOSITORY_PROMPTS_TITLE}
+              description="Changes apply in this repository, on top of the System prompts."
+              scope={{
+                kind: "repository",
+                workspaceId: selectedRepoConfig.workspaceId,
+                edited: repoPromptLayersOf(selectedRepoConfig),
+                inherited: globalPromptLayers,
+              }}
+              validationErrors={selectedRepoPromptValidationErrors}
+              view={repoPromptView}
+              disabled={isInteractionDisabled}
+              onViewChange={onRepoPromptViewChange}
+              onUpdateLayers={updateRepoPromptLayers}
+            />
+          ) : null}
+        </RepositorySharingScope>
       </div>
     </div>
   );

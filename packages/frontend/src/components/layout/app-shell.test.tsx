@@ -25,7 +25,7 @@ import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
-  type RepoConfig,
+  type EffectiveRepoConfig,
   type RepositoryGitProviderContext,
   type TaskMergeStatusSnapshot,
   type WorkspaceRecord,
@@ -165,7 +165,8 @@ const activeRepoConfig = {
   promptAppends: {},
   agentDefaults: {},
   agentStudioState: { openTaskIds: [] },
-} satisfies RepoConfig;
+  blockedSharedSettings: null,
+} satisfies EffectiveRepoConfig;
 
 const taskControlValue = {
   refreshTaskData: async () => {},

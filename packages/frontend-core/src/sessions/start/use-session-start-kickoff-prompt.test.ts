@@ -1,7 +1,7 @@
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
-import { type RepoConfig, type SettingsSnapshot } from "@openducktor/contracts";
+import { type EffectiveRepoConfig, type SettingsSnapshot } from "@openducktor/contracts";
 import { workspaceQueryKeys } from "../../queries/workspace";
 import { createRuntimeHookHarness } from "../../test-support/runtime-hook-harness";
 import {
@@ -10,12 +10,12 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 
 type PromptRequest = Parameters<typeof useSessionStartKickoffPrompt>[0];
 
 const configFor = (workspaceId = "a", template = "Repo {{task.id}}") =>
-  repoConfigFixture({
+  effectiveRepoConfigFixture({
     workspaceId,
     workspaceName: workspaceId,
     repoPath: `/${workspaceId}`,
@@ -111,7 +111,7 @@ describe("useSessionStartKickoffPrompt", () => {
   });
 
   test("waits for missing settings and config before showing the preview", async () => {
-    const config = Promise.withResolvers<RepoConfig>();
+    const config = Promise.withResolvers<EffectiveRepoConfig>();
     const settings = Promise.withResolvers<SettingsSnapshot>();
     const connection = createTestClientConnection({
       client: {
@@ -138,7 +138,7 @@ describe("useSessionStartKickoffPrompt", () => {
   });
 
   test("keeps a read error visible until explicit retry", async () => {
-    const retry = Promise.withResolvers<RepoConfig>();
+    const retry = Promise.withResolvers<EffectiveRepoConfig>();
     const readConfig = mock()
       .mockRejectedValueOnce(new Error("Prompt settings unavailable"))
       .mockReturnValueOnce(retry.promise);
@@ -167,7 +167,7 @@ describe("useSessionStartKickoffPrompt", () => {
   });
 
   test("keeps cached content visible during a failed refresh", async () => {
-    const refresh = Promise.withResolvers<RepoConfig>();
+    const refresh = Promise.withResolvers<EffectiveRepoConfig>();
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: async () => refresh.promise },
     });
@@ -189,7 +189,7 @@ describe("useSessionStartKickoffPrompt", () => {
   });
 
   test("does not show an earlier workspace's late result after a new request or close", async () => {
-    const pending = Promise.withResolvers<RepoConfig>();
+    const pending = Promise.withResolvers<EffectiveRepoConfig>();
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: async () => pending.promise },
     });

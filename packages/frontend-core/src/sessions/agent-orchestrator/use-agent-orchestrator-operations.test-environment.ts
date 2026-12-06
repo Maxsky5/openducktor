@@ -29,6 +29,7 @@ export const setupOrchestratorOperationsTestEnvironment =
       promptAppends: {},
       agentStudioState: { openTaskIds: [] },
       agentDefaults: {},
+      blockedSharedSettings: null,
     };
     const { client: host } = createTestHostConnection({
       client: {

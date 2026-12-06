@@ -1,7 +1,7 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { describe, expect, test } from "bun:test";
 import {
-  repoConfigSchema,
+  type EffectiveRepoConfig,
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -14,7 +14,7 @@ import {
   workspaceSessionQueryKeys,
 } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { WorkspaceSessionHistoryDialog } from "./workspace-session-history-dialog";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -37,7 +37,7 @@ describe("Workspace Session archive refresh", () => {
   test.each([0, 1, "removed worktree"] as const)(
     "shows cached chats while optional restore settings load, records=%s",
     async (records) => {
-      const config = Promise.withResolvers<ReturnType<typeof repoConfigSchema.parse>>();
+      const config = Promise.withResolvers<EffectiveRepoConfig>();
       const branches = Promise.withResolvers<[]>();
       const connection = createTestClientConnection({
         client: {
@@ -72,7 +72,7 @@ describe("Workspace Session archive refresh", () => {
       } finally {
         branches.resolve([]);
         config.resolve(
-          repoConfigFixture({
+          effectiveRepoConfigFixture({
             branchPrefix: "odt",
           }),
         );
@@ -238,7 +238,7 @@ test("an archived chat with a removed worktree picks the target branch that rest
     client: {
       workspaceSessionListArchived: async () => [removed],
       workspaceGetRepoConfig: async () =>
-        repoConfigFixture({
+        effectiveRepoConfigFixture({
           workspaceId: "A",
           workspaceName: "A",
         }),

@@ -18,6 +18,10 @@ export const workflowLibraryQueryKeys = {
     ["workflow-library", "task-moves", workflowId, target] as const,
   roleImpact: (roleId: string) => ["workflow-library", "role-impact", roleId] as const,
   export: (workflowId: string) => ["workflow-library", "export", workflowId] as const,
+  repositoryVersions: (workflowId: string) =>
+    ["workflow-library", "repository-versions", workflowId] as const,
+  /** A text is in the key by its revision, which names it. */
+  importPreview: (revision: string) => ["workflow-library", "import-preview", revision] as const,
 };
 
 /** The workflows and roles of the host, with the availability of each workflow and the default. */
@@ -90,6 +94,33 @@ export const workflowExportQueryOptions = (workflowId: string) =>
   queryOptions({
     queryKey: workflowLibraryQueryKeys.export(workflowId),
     queryFn: ({ client }) => connectionHost(client).workflowExport({ workflowId }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+/**
+ * The revision of the file of each published version of a workflow, newest first, to tell an older
+ * repository file from a changed one. A publication or a role save changes them and sends the
+ * library event. Each view that opens reads them again.
+ */
+export const workflowRepositoryVersionsQueryOptions = (workflowId: string) =>
+  queryOptions({
+    queryKey: workflowLibraryQueryKeys.repositoryVersions(workflowId),
+    queryFn: ({ client }) => connectionHost(client).workflowRepositoryVersions({ workflowId }),
+    staleTime: 0,
+  });
+
+/**
+ * What an import of a workflow file does, such as the file of a repository. It changes nothing.
+ * The library event reads it again, because a draft or a role changes it. `revision` names `text`.
+ */
+export const workflowImportPreviewQueryOptions = (file: {
+  readonly text: string;
+  readonly revision: string;
+}) =>
+  queryOptions({
+    queryKey: workflowLibraryQueryKeys.importPreview(file.revision),
+    queryFn: ({ client }) => connectionHost(client).workflowImportPreview({ text: file.text }),
     staleTime: 0,
     gcTime: 0,
   });

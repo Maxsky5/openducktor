@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TagSelector } from "@/components/ui/tag-selector";
 import { cn } from "@/lib/utils";
+import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
 import { useGlobalRemoveWorktreeOnClose } from "@openducktor/frontend-core/queries/use-global-remove-worktree-on-close";
 import type {
   ComposerMode,
@@ -25,7 +26,7 @@ import type {
 type TaskDetailsFormProps = {
   issueTypeChoices: Parameters<typeof issueTypeOptions>[0];
   /** The workflow that the user picked for a new task, or undefined when there was no choice. */
-  workflowLabel?: string | undefined;
+  workflow?: { readonly label: string; readonly fromRepository: boolean } | undefined;
   mode: ComposerMode;
   disabled: boolean;
   state: ComposerState;
@@ -45,7 +46,7 @@ type TaskDetailsFormProps = {
 
 export function TaskDetailsForm({
   issueTypeChoices,
-  workflowLabel,
+  workflow,
   mode,
   disabled,
   state,
@@ -69,7 +70,7 @@ export function TaskDetailsForm({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-2">
-        <Label>{workflowLabel ? "Type and workflow *" : "Issue type *"}</Label>
+        <Label>{workflow ? "Type and workflow *" : "Issue type *"}</Label>
         <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-3">
           <div className="flex min-w-0 items-start gap-3">
             <span
@@ -83,12 +84,13 @@ export function TaskDetailsForm({
             <div className="space-y-1">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
                 {selectedType?.label ?? state.issueType}
-                {workflowLabel ? (
+                {workflow ? (
                   <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-muted/50 px-2 text-xs font-medium text-muted-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-200">
                     <Workflow aria-hidden="true" className="size-3 dark:text-violet-300" />
-                    {workflowLabel}
+                    {workflow.label}
                   </span>
                 ) : null}
+                {workflow?.fromRepository ? <RepositoryWorkflowBadge /> : null}
               </p>
               <p className="text-xs text-muted-foreground">
                 {selectedType?.guidance ?? selectedType?.description ?? ""}

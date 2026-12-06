@@ -10,7 +10,7 @@ import {
   worktreeOwnerReadErrorMessage,
 } from "./task-worktree-owner-copy";
 import {
-  isCloseBlocked,
+  closeChoiceState,
   isWorktreeRemovalBlocked,
   type TaskWorktreeImpact,
 } from "./use-task-close-impact";
@@ -36,7 +36,11 @@ const worktreeImpact = (worktreeOwners = worktreeOwnersRead()): TaskWorktreeImpa
   uncommittedFileCount: 0,
   terminalCount: 0,
   worktreeOwners,
+  keepWorktreeRead: { isLoading: false, error: null, retry: () => {} },
 });
+
+const blockedFor = (impact: TaskWorktreeImpact, removeWorktree: boolean | null) =>
+  closeChoiceState(impact, removeWorktree).blocked;
 
 describe("worktree owner copy", () => {
   test("names each owner, and only history owners and history read failures do not block", () => {
@@ -115,17 +119,34 @@ describe("worktree owner copy", () => {
 
   test("the owner read stops a close only when it removes the worktree", () => {
     const blocked = worktreeImpact(worktreeOwnersRead({ owners: owners({ chats: [chat] }) }));
-    expect(isCloseBlocked(blocked, true)).toBe(true);
-    expect(isCloseBlocked(blocked, false)).toBe(false);
+    expect(blockedFor(blocked, true)).toBe(true);
+    expect(blockedFor(blocked, false)).toBe(false);
     expect(isWorktreeRemovalBlocked(blocked)).toBe(true);
+    expect(blockedFor(worktreeImpact(worktreeOwnersRead({ error: "Host error." })), false)).toBe(
+      false,
+    );
     expect(
-      isCloseBlocked(worktreeImpact(worktreeOwnersRead({ error: "Host error." })), false),
-    ).toBe(false);
-    expect(
-      isCloseBlocked(
+      blockedFor(
         worktreeImpact(worktreeOwnersRead({ owners: owners({ historyChats: [fork] }) })),
         true,
       ),
     ).toBe(false);
+  });
+
+  test("a close waits for the default cleanup choice", () => {
+    expect(closeChoiceState(worktreeImpact(), null).blocked).toBe(true);
+  });
+
+  test("a failed cleanup preview stops only a close that removes the worktree", () => {
+    const cleanupFailed = { ...worktreeImpact(), error: ".openducktor.json is not valid JSON." };
+    expect(blockedFor(cleanupFailed, true)).toBe(true);
+    expect(blockedFor(cleanupFailed, false)).toBe(false);
+    expect(closeChoiceState(cleanupFailed, false).read.error).toBeNull();
+    const stopFailed = {
+      ...worktreeImpact(),
+      keepWorktreeRead: { isLoading: false, error: "Cannot read the sessions.", retry: () => {} },
+    };
+    expect(blockedFor(stopFailed, false)).toBe(true);
+    expect(closeChoiceState(stopFailed, false).read.error).toBe("Cannot read the sessions.");
   });
 });

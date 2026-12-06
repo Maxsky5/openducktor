@@ -6,11 +6,8 @@ import {
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { RepoAction, RepoActions } from "@openducktor/contracts";
-import {
-  MISSING_DEFAULT_ACTION_MESSAGE,
-  splitRepoActions,
-} from "@openducktor/frontend-core/terminals/repo-actions";
-import { type LucideIcon, Plus, Settings2, TriangleAlert } from "lucide-react";
+import { splitRepoActions } from "@openducktor/frontend-core/terminals/repo-actions";
+import { type LucideIcon, Plus, Settings2 } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import {
   SessionActionButton,
@@ -58,11 +55,6 @@ export function RepoActionsSplitButton({
   );
   if (split.kind === "empty")
     return <AddActionButton available={disabledReason === null} onClick={onManageActions} />;
-  if (split.kind === "missing_default") {
-    return (
-      <MissingDefaultActionButton available={disabledReason === null} onClick={onManageActions} />
-    );
-  }
   const { defaultAction, otherActions } = split;
   const isDisabled = disabledReason !== null;
   const DefaultIcon = REPO_ACTION_ICONS[defaultAction.icon].icon;
@@ -182,36 +174,6 @@ function AddActionButton({
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-64">
         Add a command that you can run from this bar.
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function MissingDefaultActionButton({
-  onClick,
-  available,
-}: {
-  onClick: () => void;
-  available: boolean;
-}): ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <ShortcutButton
-          shortcutId={available ? "session-scripts" : undefined}
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-7 gap-1.5 px-2 text-xs text-destructive shadow-none"
-          aria-label={`Fix repository actions. ${MISSING_DEFAULT_ACTION_MESSAGE}`}
-          onClick={onClick}
-        >
-          <TriangleAlert className="size-3.5" aria-hidden="true" />
-          <span className="@max-[640px]/session-header:hidden">Fix actions</span>
-        </ShortcutButton>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="max-w-64">
-        {MISSING_DEFAULT_ACTION_MESSAGE}
       </TooltipContent>
     </Tooltip>
   );

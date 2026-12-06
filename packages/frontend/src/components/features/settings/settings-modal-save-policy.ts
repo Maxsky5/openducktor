@@ -28,6 +28,9 @@ export const buildPromptValidationSaveError = (totalErrorCount: number): string 
   return `Fix ${totalErrorCount} prompt placeholder error${suffix} before saving.`;
 };
 
+export const buildCopyPathSaveError = (count: number): string =>
+  `Fix ${count} path${count > 1 ? "s" : ""} in Files copied to worktrees before saving.`;
+
 export const buildReusablePromptValidationSaveError = (totalErrorCount: number): string => {
   const suffix = totalErrorCount > 1 ? "s" : "";
   return `Fix ${totalErrorCount} reusable prompt field error${suffix} before saving.`;
@@ -76,6 +79,8 @@ export type SettingsSaveValidation = {
     selectedWorkspaceId: string | null;
   };
   customAgentRoles: { hasErrors: boolean; errorCount: number };
+  /** The invalid paths of Files copied to worktrees. */
+  worktreeCopyPaths: { errorCount: number };
   prompt: { hasErrors: boolean; errorCount: number };
   reusablePrompts: { hasErrors: boolean; errorCount: number };
   runtimeRequest: { isPending: boolean; error: string | null };
@@ -135,6 +140,8 @@ export const getSettingsSaveBlocker = (
       `Fix ${count} custom role field error${count > 1 ? "s" : ""} before saving.`,
     );
   }
+  const copyPathErrorCount = validation.worktreeCopyPaths.errorCount;
+  if (copyPathErrorCount > 0) return saveBlocker(buildCopyPathSaveError(copyPathErrorCount));
   if (validation.prompt.hasErrors) {
     return saveBlocker(buildPromptValidationSaveError(validation.prompt.errorCount));
   }

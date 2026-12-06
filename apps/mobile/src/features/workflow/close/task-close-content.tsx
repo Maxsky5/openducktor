@@ -12,6 +12,7 @@ import {
   type TaskCloseImpact,
   type TaskReadState,
   type TaskWorktreeImpact,
+  closeChoiceState,
   useRemoveWorktreeSettingsRead,
 } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
 import {
@@ -68,7 +69,7 @@ export function TaskCloseContent({
           </Text>
         ))}
       </View>
-      <TaskReadError read={impact} />
+      <TaskReadError read={closeChoiceState(impact, choice.removeWorktree).read} />
     </View>
   );
 }
@@ -81,7 +82,7 @@ export function TaskCleanupChoice({
   return (
     <View style={styles.content}>
       <TaskCleanupCard impact={impact} {...choice} />
-      <TaskReadError read={impact} />
+      <TaskReadError read={closeChoiceState(impact, choice.removeWorktree).read} />
     </View>
   );
 }

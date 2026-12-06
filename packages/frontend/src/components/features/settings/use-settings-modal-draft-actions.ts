@@ -28,6 +28,74 @@ type UseSettingsModalDraftActionsArgs = {
   setSnapshotDraft: (updater: SettingsSnapshotDraftUpdater) => void;
 };
 
+type UpdateSelectedRepoConfig = (
+  updater: (current: SettingsRepoConfig) => SettingsRepoConfig,
+) => void;
+
+/**
+ * The edits of the selected repository. Each edit goes through `updateSelectedRepoConfig`, so a
+ * caller can route it, such as to the shared draft of a shared setting.
+ */
+export const createRepoConfigActions = (updateSelectedRepoConfig: UpdateSelectedRepoConfig) => ({
+  updateSelectedRepoConfig,
+  updateRepoPromptLayers: (updater: PromptSettingsLayersUpdater): void => {
+    updateSelectedRepoConfig((repoConfig) =>
+      withRepoPromptLayers(repoConfig, updater(repoPromptLayersOf(repoConfig))),
+    );
+  },
+
+  updateSelectedRepoAgentDefault: (
+    role: string,
+    field: keyof RepoAgentDefaultInput,
+    value: string,
+  ): void => {
+    updateSelectedRepoConfig((repoConfig) => {
+      const currentRoleDefault = repoConfig.agentDefaults[role];
+      const resolvedRuntimeKind =
+        currentRoleDefault?.runtimeKind ?? repoConfig.defaultModel?.runtimeKind;
+      const baseRoleDefault = ensureDraftAgentDefault(currentRoleDefault);
+      if (resolvedRuntimeKind) {
+        baseRoleDefault.runtimeKind = resolvedRuntimeKind;
+      }
+      const nextRoleDefault = applyRepoAgentDefaultField(baseRoleDefault, field, value);
+
+      return {
+        ...repoConfig,
+        agentDefaults: {
+          ...repoConfig.agentDefaults,
+          // SAFETY: the draft can hold a default without runtimeKind. prepareModelDefaultsForSave
+          // rejects that default before the save.
+          [role]: nextRoleDefault as AgentModelDefault,
+        },
+      };
+    });
+  },
+
+  clearSelectedRepoAgentDefault: (role: string): void => {
+    updateSelectedRepoConfig((repoConfig) => {
+      const { [role]: _ignored, ...remainingDefaults } = repoConfig.agentDefaults;
+      return {
+        ...repoConfig,
+        agentDefaults: remainingDefaults,
+      };
+    });
+  },
+
+  updateSelectedRepoDefaultModel: (field: keyof RepoAgentDefaultInput, value: string): void => {
+    updateSelectedRepoConfig((repoConfig) => {
+      const nextDefaultModel = updateRepoDefaultModel(repoConfig.defaultModel, field, value);
+      return nextDefaultModel ? { ...repoConfig, defaultModel: nextDefaultModel } : repoConfig;
+    });
+  },
+
+  clearSelectedRepoDefaultModel: (): void => {
+    updateSelectedRepoConfig((repoConfig) => ({
+      ...repoConfig,
+      defaultModel: undefined,
+    }));
+  },
+});
+
 const createDraftActions = ({
   selectedWorkspaceId,
   setSnapshotDraft,
@@ -71,7 +139,6 @@ const createDraftActions = ({
   };
 
   return {
-    updateSelectedRepoConfig,
     updateGlobalPromptLayers: (updater: PromptSettingsLayersUpdater): void => {
       setSnapshotDraft((current) => {
         if (!current) return current;
@@ -121,62 +188,7 @@ const createDraftActions = ({
     updateGlobalKanbanSettings: createSectionUpdater("kanban"),
     updateGlobalAutopilotSettings: createSectionUpdater("autopilot"),
 
-    updateRepoPromptLayers: (updater: PromptSettingsLayersUpdater): void => {
-      updateSelectedRepoConfig((repoConfig) =>
-        withRepoPromptLayers(repoConfig, updater(repoPromptLayersOf(repoConfig))),
-      );
-    },
-
-    updateSelectedRepoAgentDefault: (
-      role: string,
-      field: keyof RepoAgentDefaultInput,
-      value: string,
-    ): void => {
-      updateSelectedRepoConfig((repoConfig) => {
-        const currentRoleDefault = repoConfig.agentDefaults[role];
-        const resolvedRuntimeKind =
-          currentRoleDefault?.runtimeKind ?? repoConfig.defaultModel?.runtimeKind;
-        const baseRoleDefault = ensureDraftAgentDefault(currentRoleDefault);
-        if (resolvedRuntimeKind) {
-          baseRoleDefault.runtimeKind = resolvedRuntimeKind;
-        }
-        const nextRoleDefault = applyRepoAgentDefaultField(baseRoleDefault, field, value);
-
-        return {
-          ...repoConfig,
-          agentDefaults: {
-            ...repoConfig.agentDefaults,
-            // SAFETY: the draft can hold a default without runtimeKind. prepareModelDefaultsForSave
-            // rejects that default before the save.
-            [role]: nextRoleDefault as AgentModelDefault,
-          },
-        };
-      });
-    },
-
-    clearSelectedRepoAgentDefault: (role: string): void => {
-      updateSelectedRepoConfig((repoConfig) => {
-        const { [role]: _ignored, ...remainingDefaults } = repoConfig.agentDefaults;
-        return {
-          ...repoConfig,
-          agentDefaults: remainingDefaults,
-        };
-      });
-    },
-
-    updateSelectedRepoDefaultModel: (field: keyof RepoAgentDefaultInput, value: string): void => {
-      updateSelectedRepoConfig((repoConfig) => {
-        const nextDefaultModel = updateRepoDefaultModel(repoConfig.defaultModel, field, value);
-        return nextDefaultModel ? { ...repoConfig, defaultModel: nextDefaultModel } : repoConfig;
-      });
-    },
-
-    clearSelectedRepoDefaultModel: (): void => {
-      updateSelectedRepoConfig((repoConfig) => ({
-        ...repoConfig,
-        defaultModel: undefined,
-      }));
-    },
+    ...createRepoConfigActions(updateSelectedRepoConfig),
   };
 };
 

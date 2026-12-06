@@ -65,6 +65,7 @@ const createValidation = (
   },
   prompt: { hasErrors: false, errorCount: 0 },
   customAgentRoles: { hasErrors: false, errorCount: 0 },
+  worktreeCopyPaths: { errorCount: 0 },
   reusablePrompts: { hasErrors: false, errorCount: 0 },
   runtimeRequest: { isPending: false, error: null },
   runtimeAvailability: { hasErrors: false, errorCount: 0, invalidKind: null },
@@ -82,6 +83,7 @@ const createArgs = (
   loadedSnapshot: createSnapshot(),
   snapshotDraft: createSnapshot(),
   dirtySections,
+  sharedFiles: { dirty: false, save: async () => {} },
   validation: createValidation(),
   onRuntimeAvailabilityError: () => {},
   previewSettingsSnapshotRuntime: mock(async () => ({ impact: null })),
@@ -115,6 +117,90 @@ describe("useSettingsModalSaveOrchestration", () => {
       expect(save.mock.calls[0]?.[0].global?.system).toEqual({
         preferredOpenInToolId: { type: "set", value: "zed" },
       });
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("saves the shared settings files first, then the local settings", async () => {
+    const order: string[] = [];
+    const harness = createHookHarness(
+      createArgs(
+        {
+          snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+          sharedFiles: { dirty: true, save: async () => void order.push("shared") },
+          saveSettingsSnapshot: mock(async () => {
+            order.push("local");
+            return savedSettingsResult();
+          }),
+        },
+        { ...EMPTY_DIRTY_SECTIONS, appearance: true },
+      ),
+    );
+    try {
+      await harness.mount();
+      await harness.run(async (state) => expect(await state.submit()).toBe(true));
+      expect(order).toEqual(["shared", "local"]);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("the host checks the local settings before the shared files are written", async () => {
+    const sharedSave = mock(async () => {});
+    const args = createArgs(
+      {
+        snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+        sharedFiles: { dirty: true, save: sharedSave },
+        previewSettingsSnapshotRuntime: mock(async () => {
+          throw new Error('qa cannot use the append of prompt "Kickoff" of workflow "Flow".');
+        }),
+      },
+      { ...EMPTY_DIRTY_SECTIONS, appearance: true },
+    );
+    const harness = createHookHarness(args);
+    try {
+      await harness.mount();
+      await harness.run(async (state) => expect(await state.submit()).toBe(false));
+      expect(sharedSave).not.toHaveBeenCalled();
+      expect(args.saveSettingsSnapshot).not.toHaveBeenCalled();
+      expect(harness.getLatest().saveError).toContain('prompt "Kickoff" of workflow "Flow"');
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("a failed shared save keeps the local settings and the drafts unsaved", async () => {
+    const args = createArgs(
+      {
+        sharedFiles: {
+          dirty: true,
+          save: async () => {
+            throw new Error("Your team changed .openducktor.json while you edited it.");
+          },
+        },
+      },
+      { ...EMPTY_DIRTY_SECTIONS, appearance: true },
+    );
+    const harness = createHookHarness(args);
+    try {
+      await harness.mount();
+      await harness.run(async (state) => expect(await state.submit()).toBe(false));
+      expect(args.saveSettingsSnapshot).not.toHaveBeenCalled();
+      expect(args.retainDraft).toHaveBeenCalledTimes(1);
+      expect(harness.getLatest().saveError).toContain("Your team changed");
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("shared edits alone are something to save", async () => {
+    const save = mock(async () => {});
+    const harness = createHookHarness(createArgs({ sharedFiles: { dirty: true, save } }));
+    try {
+      await harness.mount();
+      await harness.run(async (state) => expect(await state.submit()).toBe(true));
+      expect(save).toHaveBeenCalledTimes(1);
     } finally {
       await harness.unmount();
     }

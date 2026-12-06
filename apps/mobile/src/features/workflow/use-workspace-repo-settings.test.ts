@@ -1,6 +1,6 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
-import { type GitBranch, type RepoConfig } from "@openducktor/contracts";
+import { type EffectiveRepoConfig, type GitBranch } from "@openducktor/contracts";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -9,7 +9,7 @@ import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-s
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { useWorkspaceRepoSettings } from "./use-workspace-repo-settings";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -17,8 +17,8 @@ const main: GitBranch = { name: "main", isCurrent: true, isRemote: false };
 
 describe("useWorkspaceRepoSettings", () => {
   test("uses cached settings immediately while the current read runs", async () => {
-    const refresh = Promise.withResolvers<RepoConfig>();
-    const snapshot = repoConfigFixture({
+    const refresh = Promise.withResolvers<EffectiveRepoConfig>();
+    const snapshot = effectiveRepoConfigFixture({
       branchPrefix: "odt",
     });
     const connection = createTestClientConnection({
@@ -57,7 +57,7 @@ describe("useWorkspaceRepoSettings", () => {
   });
 
   test("marks settings ready as soon as the read supplies them", async () => {
-    const read = Promise.withResolvers<RepoConfig>();
+    const read = Promise.withResolvers<EffectiveRepoConfig>();
     const connection = createTestClientConnection({
       client: { workspaceGetRepoConfig: () => read.promise },
     });
@@ -67,7 +67,7 @@ describe("useWorkspaceRepoSettings", () => {
     const view = renderHook(() => useWorkspaceRepoSettings(workspace), { wrapper });
     try {
       expect(view.result.current.repoSettingsReady).toBe(false);
-      await act(async () => read.resolve(repoConfigFixture()));
+      await act(async () => read.resolve(effectiveRepoConfigFixture()));
       await waitFor(() => expect(view.result.current.repoSettings).not.toBeNull());
       expect(view.result.current.repoSettingsReady).toBe(true);
     } finally {

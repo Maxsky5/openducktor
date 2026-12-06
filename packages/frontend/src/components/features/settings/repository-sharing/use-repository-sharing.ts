@@ -1,0 +1,276 @@
+import {
+  REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  sharedSettingConfigValue,
+  withSharedSettingConfigValue,
+  withSharedSettingFileValue,
+  type RepoSharedSettingsReview,
+  type SettingsRepoConfig,
+  type SharedRepoSettingsFile,
+  type SharedSettingTarget,
+  type SharedSettingValue,
+  type WorkspaceRef,
+} from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import {
+  useSharedRepoSettingsReview,
+  useSharedRepoSettingsWrites,
+} from "@openducktor/frontend-core/queries/shared-repo-files";
+import { useState } from "react";
+import {
+  actionsAfterEdit,
+  actionsViewOf,
+  fileAfterEdit,
+  localAfterEdit,
+  repositoryEditedTargets,
+  repositoryValueOf,
+  reviewFileOf,
+  sharingStatusOf,
+  viewOf,
+  withOverride,
+  type SharingSource,
+  type SharingStatus,
+} from "./repository-sharing-model";
+import {
+  isDraftChanged,
+  newSharedDraft,
+  saveSharedDraft,
+  type SharedDraft,
+} from "./shared-draft-save";
+
+type UpdateRepoConfig = (updater: (current: SettingsRepoConfig) => SettingsRepoConfig) => void;
+
+/** The sharing of one setting and the actions that its menu offers. A null action is not offered. */
+type SharedSettingState = {
+  readonly status: SharingStatus;
+  /** The value in the repository, or undefined when the file does not set it. */
+  readonly repositoryValue: SharedSettingValue | undefined;
+  /** Copies the local value into the shared file. */
+  readonly share: (() => void) | null;
+  /** Removes the setting from the shared file. A repository value that applied becomes local. */
+  readonly removeFromRepository: (() => void) | null;
+  /** Uses the local value. Without one, the local value starts as a copy of the repository value. */
+  readonly overrideLocally: (() => void) | null;
+  readonly followRepository: (() => void) | null;
+};
+
+/** The shared files of the selected repository, for its sharing controls and its trust banner. */
+export type SelectedRepositorySharing = {
+  readonly scope: WorkspaceRef;
+  /** The name of the workspace, for the trust review. */
+  readonly workspaceName: string;
+  /** The latest review. Undefined until the first read ends. */
+  readonly review: RepoSharedSettingsReview | undefined;
+  readonly readError: Error | null;
+  readonly retry: () => void;
+  /** The sharing of one setting. Null until the review loads. */
+  readonly setting: (target: SharedSettingTarget) => SharedSettingState | null;
+};
+
+export type RepositorySharing = {
+  /** The repository config that the repository sections show: a shared setting has its file value. */
+  readonly view: SettingsRepoConfig | null;
+  /** Applies an edit of `view`. A shared setting changes in the shared draft, any other locally. */
+  readonly update: UpdateRepoConfig;
+  /** Null on a host without shared files, or without a saved repository. */
+  readonly selected: SelectedRepositorySharing | null;
+  /** True when a shared draft has edits to save. */
+  readonly dirty: boolean;
+  /**
+   * Saves each changed shared settings file, before the local settings. A failure throws an error
+   * that tells the user what to do, and the drafts stay.
+   */
+  readonly save: () => Promise<void>;
+  readonly discard: () => void;
+};
+
+type Drafts = Readonly<Record<string, SharedDraft>>;
+const NO_DRAFTS: Drafts = {};
+
+const settingState = (
+  source: SharingSource,
+  local: SettingsRepoConfig,
+  target: SharedSettingTarget,
+  edit: {
+    readonly file: (change: (file: SharedRepoSettingsFile) => SharedRepoSettingsFile) => void;
+    readonly local: UpdateRepoConfig;
+  },
+): SharedSettingState => {
+  const status = sharingStatusOf(source, local, target);
+  const repositoryValue = repositoryValueOf(source, target);
+  const localValue = sharedSettingConfigValue(local, target);
+  const editable = source.file !== null;
+  const writeFile = (value: SharedSettingValue | undefined) =>
+    edit.file((file) => withSharedSettingFileValue(file, source.workspaceId, target, value));
+  const overrides = status === "shared" || (status === "blocked" && target.name !== "actions");
+  return {
+    status,
+    repositoryValue,
+    share:
+      editable && status === "local" && localValue !== undefined
+        ? () => {
+            writeFile(localValue);
+            edit.local((current) => withOverride(current, target, false));
+          }
+        : null,
+    removeFromRepository:
+      editable && repositoryValue !== undefined
+        ? () => {
+            writeFile(undefined);
+            edit.local((current) =>
+              withOverride(
+                status === "shared"
+                  ? withSharedSettingConfigValue(current, target, repositoryValue)
+                  : current,
+                target,
+                false,
+              ),
+            );
+          }
+        : null,
+    overrideLocally: overrides
+      ? () =>
+          edit.local((current) =>
+            withOverride(
+              localValue === undefined && repositoryValue !== undefined
+                ? withSharedSettingConfigValue(current, target, repositoryValue)
+                : current,
+              target,
+              true,
+            ),
+          )
+      : null,
+    followRepository:
+      status === "override"
+        ? () => edit.local((current) => withOverride(current, target, false))
+        : null,
+  };
+};
+
+/**
+ * The shared settings of the selected repository in Settings: the review of its shared files, the
+ * draft of its settings file, and the sharing state of each setting. A shared setting shows its
+ * repository value, and its editor edits the draft. The drafts of all repositories save with `save`. Closed
+ * Settings drop the drafts.
+ */
+export const useRepositorySharing = ({
+  open,
+  readFiles,
+  workspace,
+  local,
+  updateLocal,
+}: {
+  open: boolean;
+  /** False while the user is outside Repository settings, so Settings reads no shared file. */
+  readFiles: boolean;
+  /** The saved workspace of `local`. Null for the draft of a workspace that is gone. */
+  workspace: WorkspaceRef | null;
+  local: SettingsRepoConfig | null;
+  updateLocal: UpdateRepoConfig;
+}): RepositorySharing => {
+  const available = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
+  const scope =
+    available && open && workspace
+      ? { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath }
+      : null;
+  const review = useSharedRepoSettingsReview(readFiles ? scope : null);
+  const writes = useSharedRepoSettingsWrites();
+  const [drafts, setDrafts] = useState(NO_DRAFTS);
+  if (!open && drafts !== NO_DRAFTS) setDrafts(NO_DRAFTS);
+
+  const discard = () => setDrafts(NO_DRAFTS);
+  const dirty = Object.values(drafts).some(isDraftChanged);
+  const save = async () => {
+    // Each checkout has its own file, so the saves run together. A saved draft leaves.
+    await Promise.all(
+      Object.values(drafts)
+        .filter(isDraftChanged)
+        .map(async (draft) => {
+          await saveSharedDraft(writes, draft);
+          const { workspaceId } = draft.scope;
+          setDrafts(({ [workspaceId]: _saved, ...rest }) => rest);
+        }),
+    );
+  };
+  const data = review.data;
+  if (!scope || !local)
+    return { view: local, update: updateLocal, selected: null, dirty, save, discard };
+
+  const { workspaceId } = scope;
+  const selected = {
+    scope,
+    workspaceName: local.workspaceName,
+    review: data,
+    readError: review.error,
+    retry: () => void review.refetch(),
+  };
+  if (!data)
+    return {
+      view: local,
+      update: updateLocal,
+      selected: { ...selected, setting: () => null },
+      dirty,
+      save,
+      discard,
+    };
+
+  const source: SharingSource = {
+    workspaceId,
+    review: data,
+    file: drafts[workspaceId]?.file ?? reviewFileOf(data),
+  };
+  const editFile = (change: (file: SharedRepoSettingsFile) => SharedRepoSettingsFile) =>
+    setDrafts((current) => {
+      const draft = current[workspaceId] ?? newSharedDraft(scope, data.settings);
+      if (!draft) return current;
+      const file = change(draft.file);
+      return file === draft.file ? current : { ...current, [workspaceId]: { ...draft, file } };
+    });
+  const targets = repositoryEditedTargets(source, local);
+  const sharedFile = source.file;
+  if (!sharedFile)
+    return {
+      view: local,
+      update: updateLocal,
+      selected: {
+        ...selected,
+        setting: (target) =>
+          settingState(source, local, target, { file: editFile, local: updateLocal }),
+      },
+      dirty,
+      save,
+      discard,
+    };
+  /** The config that the sections show: the repository values, and the actions view. */
+  const showOf = (current: SettingsRepoConfig, file: SharedRepoSettingsFile) => ({
+    ...viewOf(current, file, workspaceId, targets),
+    actions: actionsViewOf({ ...source, file }, current),
+  });
+  const update: UpdateRepoConfig = (updater) => {
+    updateLocal((current) => {
+      const shown = showOf(current, sharedFile);
+      const edited = updater(shown);
+      const next = localAfterEdit(current, edited, targets);
+      if (edited.actions === shown.actions) return { ...next, actions: current.actions };
+      return { ...next, actions: actionsAfterEdit(source, current, edited.actions).local };
+    });
+    editFile((file) => {
+      const shown = showOf(local, file);
+      const edited = updater(shown);
+      const next = fileAfterEdit(file, workspaceId, shown, edited, targets);
+      if (edited.actions === shown.actions) return next;
+      return actionsAfterEdit({ ...source, file: next }, local, edited.actions).file ?? next;
+    });
+  };
+  return {
+    view: showOf(local, sharedFile),
+    update,
+    selected: {
+      ...selected,
+      setting: (target) =>
+        settingState(source, local, target, { file: editFile, local: updateLocal }),
+    },
+    dirty,
+    save,
+    discard,
+  };
+};

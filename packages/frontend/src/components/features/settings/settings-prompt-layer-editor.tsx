@@ -6,6 +6,7 @@ import {
   type PromptLayerProblems,
   type PromptSettingsLayers,
 } from "@openducktor/workflows";
+import type { SharedSettingTarget } from "@openducktor/contracts";
 import { Trash2, TriangleAlert } from "lucide-react";
 import { type ReactElement, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -26,6 +27,7 @@ import {
   replacePrompt,
   setPromptAppendText,
 } from "./settings-prompt-layers";
+import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { PromptFinalText } from "./settings-prompt-final-text";
 import { PromptPageHeader } from "./settings-prompt-page-header";
 import { PromptStatusBadges } from "./settings-prompt-status-badges";
@@ -79,11 +81,14 @@ function LayerHeader({
   label,
   htmlFor,
   description,
+  sharedTarget,
   controls,
 }: {
   label: string;
   htmlFor: string;
   description: string;
+  /** The shared setting of the layer. Repository prompts show its sharing control. */
+  sharedTarget: SharedSettingTarget;
   controls?: ReactNode;
 }): ReactElement {
   return (
@@ -94,7 +99,10 @@ function LayerHeader({
         </Label>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      {controls}
+      <div className="flex shrink-0 items-center gap-2">
+        <SharingControl target={sharedTarget} label={label} />
+        {controls}
+      </div>
     </div>
   );
 }
@@ -198,6 +206,7 @@ function AppendSection({
       <LayerHeader
         label="Append instructions"
         htmlFor={id}
+        sharedTarget={{ name: "promptAppends", entry: key }}
         description="Add your own rules after this prompt. The built-in text keeps its updates."
         controls={
           append ? (
@@ -224,6 +233,7 @@ function AppendSection({
         error={error}
         onChange={(text) => onUpdateLayers((current) => setPromptAppendText(current, key, text))}
       />
+      <SharingHint target={{ name: "promptAppends", entry: key }} />
     </section>
   );
 }
@@ -250,6 +260,7 @@ function OverrideSection({
       <LayerHeader
         label="Replacement prompt"
         htmlFor={id}
+        sharedTarget={{ name: "promptOverrides", entry: key }}
         description="This text replaces the built-in prompt. It does not get built-in updates."
         controls={
           <LayerControls
@@ -276,6 +287,7 @@ function OverrideSection({
           onUpdateLayers((current) => patchPromptOverride(current, key, { template: text }))
         }
       />
+      <SharingHint target={{ name: "promptOverrides", entry: key }} />
       {/* The Outdated notice has its own built-in text button. */}
       {isOn && !isOutdated ? <BuiltinTextToggle text={template.template} /> : null}
     </section>
@@ -283,12 +295,15 @@ function OverrideSection({
 }
 
 function ReplaceRow({
+  promptKey,
   disabled,
   onReplace,
 }: {
+  promptKey: string;
   disabled: boolean;
   onReplace: () => void;
 }): ReactElement {
+  const sharedTarget = { name: "promptOverrides", entry: promptKey } as const;
   return (
     <section className="flex flex-col items-start gap-3 rounded-md border border-border bg-card p-4 @xl/prompt-editor:flex-row @xl/prompt-editor:items-center @xl/prompt-editor:justify-between">
       <div className="flex flex-col gap-1">
@@ -297,17 +312,21 @@ function ReplaceRow({
           Write the whole prompt yourself. A replaced prompt does not get built-in updates, so use
           append instructions when you can.
         </p>
+        <SharingHint target={sharedTarget} />
       </div>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className="shrink-0"
-        disabled={disabled}
-        onClick={onReplace}
-      >
-        Replace
-      </Button>
+      <div className="flex shrink-0 items-center gap-2">
+        <SharingControl target={sharedTarget} label="Replacement prompt" />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          disabled={disabled}
+          onClick={onReplace}
+        >
+          Replace
+        </Button>
+      </div>
     </section>
   );
 }
@@ -379,7 +398,7 @@ export function PromptLayerEditor({
           autoFocus={hasReplaced}
         />
       ) : (
-        <ReplaceRow disabled={disabled} onReplace={replace} />
+        <ReplaceRow promptKey={key} disabled={disabled} onReplace={replace} />
       )}
       <PromptFinalText parts={parts} placeholders={template.placeholders} />
     </div>

@@ -12,6 +12,7 @@ import { useMemo } from "react";
 import { TasksStateContext, useRequiredContext } from "../../app-state/app-state-contexts";
 import { useAgentSessionLists } from "../../queries/use-agent-session-lists";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
+import { workflowListLabel } from "../presentation/workflow-version-label";
 import { isKanbanForegroundLoading } from "./kanban-board-loading";
 import { useKanbanBoardFilterModel } from "./use-kanban-board-filter-model";
 
@@ -55,16 +56,19 @@ export function useKanbanBoardTasks({
     const workflowIds = new Set(kanbanTasks.map((task) => task.workflow.id));
     if (workflowIds.size <= 1) return null;
     // The enabled workflows, then the workflows of tasks that a repository no longer enables.
-    const definitions = new Map(
-      [
-        ...workspace.workflows.map(({ definition }) => definition),
-        ...kanbanTasks.map((task) => task.taskWorkflow.definition),
-      ].map((definition) => [definition.id, definition]),
+    const workflows = new Map(
+      [...workspace.workflows, ...kanbanTasks.map((task) => task.taskWorkflow)].map((workflow) => [
+        workflow.definition.id,
+        workflow,
+      ]),
     );
     const columnWorkflows = new Map<string, string[]>();
-    for (const definition of definitions.values())
-      for (const state of definition.states)
-        columnWorkflows.set(state.id, [...(columnWorkflows.get(state.id) ?? []), definition.label]);
+    for (const workflow of workflows.values())
+      for (const state of workflow.definition.states)
+        columnWorkflows.set(state.id, [
+          ...(columnWorkflows.get(state.id) ?? []),
+          workflowListLabel(workflow),
+        ]);
     return { columnWorkflows };
   }, [kanbanTasks, workspace]);
   const issueTypeOptions = useMemo(() => {

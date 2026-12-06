@@ -250,6 +250,7 @@ const createRepoActions = (): RepoActions => ({
 
 const createRepoConfig = (): Awaited<ReturnType<typeof host.workspaceGetRepoConfig>> => ({
   workspaceId: "repo-a",
+  blockedSharedSettings: null,
   workspaceName: "repo-a",
   repoPath: "/repo-a",
   branchPrefix: "codex/",

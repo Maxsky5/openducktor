@@ -335,16 +335,15 @@ const runtimeRefForSession = ({
   }
 
   if (session.runtimeKind === "codex") {
+    const resolution = resolveCodexRolePolicy(
+      createSettingsSnapshotFixture().agentRuntimes.codex,
+      builtinRoleId(session.sessionAssociation.role),
+    );
+    if (!resolution.ok) throw new Error(resolution.problem);
     return {
       ...baseRef,
       runtimeKind: "codex",
-      runtimePolicy: {
-        kind: "codex",
-        policy: resolveCodexRolePolicy(
-          createSettingsSnapshotFixture().agentRuntimes.codex,
-          builtinRoleId(session.sessionAssociation.role),
-        ),
-      },
+      runtimePolicy: { kind: "codex", policy: resolution.policy },
     };
   }
 

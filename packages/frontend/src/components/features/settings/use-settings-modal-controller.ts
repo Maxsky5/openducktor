@@ -46,9 +46,15 @@ import {
 import { useSettingsModalDirtyDraftActions } from "./use-settings-modal-dirty-draft-actions";
 import { useSettingsModalDirtyState } from "./use-settings-modal-dirty-state";
 import {
+  createRepoConfigActions,
   type SettingsModalDraftActions,
   useSettingsModalDraftActions,
 } from "./use-settings-modal-draft-actions";
+import {
+  type SelectedRepositorySharing,
+  useRepositorySharing,
+} from "./repository-sharing/use-repository-sharing";
+import { countCopyPathErrors } from "./settings-repository-copy-paths";
 import { useSettingsModalPromptValidation } from "./use-settings-modal-prompt-validation";
 import { useSettingsModalRepositoryActions } from "./use-settings-modal-repository-actions";
 import type { ReusablePromptValidationState } from "./use-settings-modal-reusable-prompt-validation";
@@ -96,7 +102,10 @@ export type SettingsModalController = SettingsModalDraftActions & {
   workspaces: WorkspaceRecord[];
   workspaceIds: string[];
   selectedWorkspaceId: string | null;
+  /** The selected repository as its sections show it: a setting in the repository has its repository value. */
   selectedRepoConfig: SettingsRepoConfig | null;
+  /** The shared files of the selected repository. Null on a host without them. */
+  repositorySharing: SelectedRepositorySharing | null;
   /** The provider that the draft of the selected repository started from. */
   savedSelectedRepoGitProvider: GitProviderConfig | null;
   requiredWorkspaceSelectionUnresolved: boolean;
@@ -109,6 +118,8 @@ export type SettingsModalController = SettingsModalDraftActions & {
   selectedRepoBranchesError: string | null;
   promptValidationState: PromptValidationState;
   openCodePermissionErrorCount: number;
+  /** The invalid paths of Files copied to worktrees in every repository. */
+  worktreeCopyPathErrorCount: number;
   hasPromptValidationErrors: boolean;
   selectedRepoPromptValidationErrors: PromptValidationErrors;
   selectedRepoPromptValidationErrorCount: number;
@@ -143,6 +154,8 @@ export type SettingsModalController = SettingsModalDraftActions & {
 type UseSettingsModalControllerArgs = {
   open: boolean;
   shouldLoadCatalog: boolean;
+  /** True in Repository settings, the only place that reads the shared files of a checkout. */
+  shouldReadSharedFiles: boolean;
   workspaceSelectionPolicy?: SettingsWorkspaceSelectionPolicy | undefined;
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
 };
@@ -155,6 +168,7 @@ const buildControllerValidation = (
     selectedWorkspaceId: string | null;
   },
   customAgentRolesErrorCount: number,
+  worktreeCopyPathErrorCount: number,
   promptValidation: ReturnType<typeof useSettingsModalPromptValidation>,
   reusablePromptsErrorCount: number,
   runtimeRequest: { isPending: boolean; error: string | null },
@@ -176,6 +190,7 @@ const buildControllerValidation = (
     hasErrors: customAgentRolesErrorCount > 0,
     errorCount: customAgentRolesErrorCount,
   },
+  worktreeCopyPaths: { errorCount: worktreeCopyPathErrorCount },
   prompt: {
     hasErrors: promptValidation.hasPromptValidationErrors,
     errorCount: promptValidation.promptValidationState.totalErrorCount,
@@ -230,6 +245,7 @@ const resolveSelectedWorkspaceContext = (
 export const useSettingsModalController = ({
   open,
   shouldLoadCatalog,
+  shouldReadSharedFiles,
   workspaceSelectionPolicy,
   onRuntimeAvailabilityError,
 }: UseSettingsModalControllerArgs): SettingsModalController => {
@@ -381,6 +397,14 @@ export const useSettingsModalController = ({
     selectedWorkspaceId,
     setSnapshotDraft,
   });
+  const sharing = useRepositorySharing({
+    open,
+    readFiles: shouldReadSharedFiles,
+    workspace: selectedWorkspace,
+    local: selectedRepoConfig,
+    updateLocal: draftActions.updateSelectedRepoConfig,
+  });
+  const worktreeCopyPathErrorCount = countCopyPathErrors(snapshotDraft, sharing.view);
   const { dirtySections } = useSettingsModalDirtyState({
     open,
     baseline: draftBaseline,
@@ -393,7 +417,8 @@ export const useSettingsModalController = ({
       ...promptValidation.settingsSectionErrorCountById,
       repositories:
         promptValidation.settingsSectionErrorCountById.repositories +
-        gitProviderValidationErrorCount,
+        gitProviderValidationErrorCount +
+        worktreeCopyPathErrorCount,
       runtimes:
         runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length +
         visibleRuntimeProfileValidation.totalErrorCount,
@@ -403,6 +428,7 @@ export const useSettingsModalController = ({
     [
       customAgentRoleValidationState.totalErrorCount,
       gitProviderValidationErrorCount,
+      worktreeCopyPathErrorCount,
       promptValidation.settingsSectionErrorCountById,
       reusablePromptValidationState.totalErrorCount,
       visibleRuntimeProfileValidation.totalErrorCount,
@@ -421,6 +447,7 @@ export const useSettingsModalController = ({
       selectedWorkspaceId,
     },
     customAgentRoleValidationState.totalErrorCount,
+    worktreeCopyPathErrorCount,
     promptValidation,
     reusablePromptValidationState.totalErrorCount,
     {
@@ -441,6 +468,7 @@ export const useSettingsModalController = ({
     pendingSecrets: pendingRuntimeProfileSecrets,
     clearPendingSecrets,
     dirtySections,
+    sharedFiles: sharing,
     validation: saveValidation,
     onRuntimeAvailabilityError,
     previewSettingsSnapshotRuntime,
@@ -448,9 +476,13 @@ export const useSettingsModalController = ({
     acknowledgeSave,
     retainDraft,
   });
+  const routedDraftActions = useMemo(
+    () => ({ ...draftActions, ...createRepoConfigActions(sharing.update) }),
+    [draftActions, sharing.update],
+  );
   const dirtyDraftActions = useSettingsModalDirtyDraftActions({
     clearSaveError: saveOrchestration.clearSaveError,
-    draftActions,
+    draftActions: routedDraftActions,
   });
   const { updateAgentRuntimes, updateSelectedRepoConfig } = dirtyDraftActions;
   const { checkAgain: checkRuntimeExecutables } = runtimeExecutableSetup;
@@ -524,7 +556,8 @@ export const useSettingsModalController = ({
     workspaces,
     workspaceIds,
     selectedWorkspaceId,
-    selectedRepoConfig,
+    selectedRepoConfig: sharing.view,
+    repositorySharing: sharing.selected,
     savedSelectedRepoGitProvider,
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceRepoPath,
@@ -536,6 +569,7 @@ export const useSettingsModalController = ({
     selectedRepoBranchesError: branchesState.selectedRepoBranchesError,
     promptValidationState: promptValidation.promptValidationState,
     openCodePermissionErrorCount: openCodePermissionErrors.length,
+    worktreeCopyPathErrorCount,
     hasPromptValidationErrors: promptValidation.hasPromptValidationErrors,
     selectedRepoPromptValidationErrors: promptValidation.selectedRepoPromptValidationErrors,
     selectedRepoPromptValidationErrorCount: promptValidation.selectedRepoPromptValidationErrorCount,
@@ -574,6 +608,7 @@ export const useSettingsModalController = ({
     discardDraft: () => {
       clearPendingSecrets();
       discardDraft();
+      sharing.discard();
     },
     retainDraft,
   };

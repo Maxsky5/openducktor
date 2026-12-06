@@ -1,4 +1,9 @@
-import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
+import type {
+  RuntimeDescriptor,
+  RuntimeKind,
+  RuntimeProfileId,
+  SharedSettingTarget,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { type ReactElement, useId } from "react";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -7,6 +12,10 @@ import {
   resolveRuntimeKindSelection,
 } from "@openducktor/frontend-core/lib/agent-runtime";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import {
+  SharingControl,
+  SharingHint,
+} from "@/components/features/settings/repository-sharing/sharing-control";
 import { Button } from "@/components/ui/button";
 import type { RepoAgentDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -40,6 +49,8 @@ export type RepositoryModelBlockProps = {
   onSelectModel: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
   onUpdateField: (field: "variant" | "profileId" | "speed", value: string) => void;
   onClear: () => void;
+  /** The shared setting of the card. Repository settings show its sharing control. */
+  sharedTarget?: SharedSettingTarget;
 };
 
 /** A compact card that selects one model of a runtime, its effort, and optionally profile and speed. */
@@ -57,6 +68,7 @@ export function RepositoryModelBlock({
   onSelectModel,
   onUpdateField,
   onClear,
+  sharedTarget,
 }: RepositoryModelBlockProps): ReactElement {
   const titleId = useId();
   const runtimeKind = resolveRuntimeKindSelection({
@@ -93,23 +105,26 @@ export function RepositoryModelBlock({
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+      <div className="grid gap-1">
+        <div className="flex min-h-6 items-center justify-between gap-3">
           <h3 id={titleId} className="text-sm font-semibold text-foreground">
             {title}
           </h3>
-          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          <div className="flex shrink-0 items-center gap-1">
+            {sharedTarget ? <SharingControl target={sharedTarget} label={title} /> : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+              disabled={isLoadingSettings || isSaving || !hasSelection}
+              onClick={onClear}
+            >
+              Clear
+            </Button>
+          </div>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="shrink-0 text-muted-foreground hover:text-foreground"
-          disabled={isLoadingSettings || isSaving || !hasSelection}
-          onClick={onClear}
-        >
-          Clear
-        </Button>
+        <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
       </div>
 
       <RepositoryModelPickerField
@@ -122,6 +137,7 @@ export function RepositoryModelBlock({
         isLoadingCatalog={isCatalogLoading}
         onSelect={onSelectModel}
       />
+      {sharedTarget ? <SharingHint target={sharedTarget} /> : null}
     </section>
   );
 }

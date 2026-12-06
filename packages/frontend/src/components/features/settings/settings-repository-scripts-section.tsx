@@ -4,7 +4,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseHookLines } from "@/state/read-models/settings-read-model";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
+import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { RepoActionsList } from "./settings-repo-actions-list";
+import { copyPathErrors } from "./settings-repository-copy-paths";
+
+const BEFORE_REMOVAL = { name: "beforeWorktreeRemoval" } as const;
+const COPY_PATHS = { name: "worktreeCopyPaths" } as const;
+const COPY_PATH_ERRORS_ID = "repo-worktree-copy-path-errors";
 
 type RepositoryScriptsSectionProps = {
   selectedRepoConfig: SettingsRepoConfig;
@@ -88,9 +94,12 @@ function RepositoryBeforeWorktreeRemovalScriptSection({
 }): ReactElement {
   return (
     <div className="grid gap-2">
-      <Label htmlFor="repo-before-worktree-removal-hooks">
-        Before worktree removal script (one command per line)
-      </Label>
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <Label htmlFor="repo-before-worktree-removal-hooks">
+          Before worktree removal script (one command per line)
+        </Label>
+        <SharingControl target={BEFORE_REMOVAL} label="Before worktree removal script" />
+      </div>
       <p id="repo-before-worktree-removal-hooks-help" className="text-xs text-muted-foreground">
         Runs in the task worktree right before OpenDucktor removes it. A failed command stops the
         removal.
@@ -109,6 +118,7 @@ function RepositoryBeforeWorktreeRemovalScriptSection({
           }));
         }}
       />
+      <SharingHint target={BEFORE_REMOVAL} />
     </div>
   );
 }
@@ -122,16 +132,22 @@ function RepositoryWorktreeCopyPathsSection({
   worktreeCopyPaths: string[];
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
+  const errors = copyPathErrors(worktreeCopyPaths);
   return (
     <div className="grid gap-2">
-      <Label htmlFor="repo-worktree-copy-paths">
-        Files copied to worktrees (one path per line)
-      </Label>
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <Label htmlFor="repo-worktree-copy-paths">
+          Files copied to worktrees (one path per line)
+        </Label>
+        <SharingControl target={COPY_PATHS} label="Files copied to worktrees" />
+      </div>
       <Textarea
         id="repo-worktree-copy-paths"
         rows={4}
         value={worktreeCopyPaths.join("\n")}
         disabled={isDisabled}
+        aria-invalid={errors.length > 0}
+        aria-describedby={errors.length > 0 ? COPY_PATH_ERRORS_ID : undefined}
         onChange={(event) => {
           const worktreeCopyPathsInput = event.currentTarget.value;
           onUpdateSelectedRepoConfig((repoConfig) => ({
@@ -140,6 +156,16 @@ function RepositoryWorktreeCopyPathsSection({
           }));
         }}
       />
+      {errors.length > 0 ? (
+        <ul id={COPY_PATH_ERRORS_ID} className="grid gap-1 text-xs text-destructive-muted">
+          {errors.map(({ path, problem }) => (
+            <li key={path} className="break-all">
+              <code className="font-mono">{path}</code>: {problem}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <SharingHint target={COPY_PATHS} />
     </div>
   );
 }

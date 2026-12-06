@@ -2,7 +2,7 @@ import type { GitTargetBranch } from "@openducktor/contracts";
 import { canonicalTargetBranch } from "../../lib/target-branch";
 import { taskCloseConfirmLabel } from "../details/task-close-copy";
 import {
-  isCloseBlocked,
+  closeChoiceState,
   type TaskApprovalImpact,
   type TaskCloseImpact,
   type TaskWorktreeImpact,
@@ -152,7 +152,9 @@ export const getTaskApprovalSubmitState = (
       showSquashCommitMessageValidationError: false,
       // Uncommitted changes do not block a close. Its confirmation shows them.
       confirmDisabled:
-        isPreparing || model.isSubmitting || isCloseBlocked(impact.close, model.removeWorktree),
+        isPreparing ||
+        model.isSubmitting ||
+        closeChoiceState(impact.close, model.removeWorktree).blocked,
       confirmLabel: taskCloseConfirmLabel(model.isSubmitting),
     };
   }
@@ -186,7 +188,8 @@ export const getTaskApprovalSubmitState = (
       model.hasUncommittedChanges ||
       model.approvalContextError !== null ||
       // A direct merge closes the task. A pull request does not, so it needs no cleanup impact.
-      (model.mode === "direct_merge" && isCloseBlocked(impact.worktree, model.removeWorktree)) ||
+      (model.mode === "direct_merge" &&
+        closeChoiceState(impact.worktree, model.removeWorktree).blocked) ||
       (model.mode === "pull_request" && !model.pullRequestAvailable) ||
       hasManualPullRequestValidationError ||
       hasSquashCommitMessageSubmitError,
@@ -205,7 +208,8 @@ export const missingWorktreeConfirmDisabled = (
   model: Pick<TaskApprovalMissingWorktreeModalModel, "isSubmitting" | "removeWorktree">,
   impact: TaskCloseImpact,
   isPreparing: boolean,
-): boolean => isPreparing || model.isSubmitting || isCloseBlocked(impact, model.removeWorktree);
+): boolean =>
+  isPreparing || model.isSubmitting || closeChoiceState(impact, model.removeWorktree).blocked;
 
 /** Whether the completion of a recorded direct merge cannot run now. */
 export const directMergeCompletionConfirmDisabled = (
@@ -216,7 +220,7 @@ export const directMergeCompletionConfirmDisabled = (
   isPreparing ||
   model.isSubmitting ||
   getDirectMergeCompletionContextError(model) !== null ||
-  isCloseBlocked(impact, model.removeWorktree);
+  closeChoiceState(impact, model.removeWorktree).blocked;
 
 /** Why the direct merge cannot complete from this context, or null when it can. */
 export const getDirectMergeCompletionContextError = (
