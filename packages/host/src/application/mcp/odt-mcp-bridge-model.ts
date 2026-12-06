@@ -68,7 +68,7 @@ export const resolveTaskReference = <Task extends TaskReference>(
   if (exact) {
     return exact;
   }
-  const byCaseInsensitiveId = matchTaskReference(
+  const byCaseInsensitiveId = singleMatchOrThrow(
     tasks.filter((task) => normalizeKey(task.id) === requestedLower),
     requestedTaskId,
   );
@@ -76,7 +76,7 @@ export const resolveTaskReference = <Task extends TaskReference>(
     return byCaseInsensitiveId;
   }
   if (requestedSlug) {
-    const byIdSegment = matchTaskReference(
+    const byIdSegment = singleMatchOrThrow(
       tasks.filter((task) => {
         const normalizedId = normalizeKey(task.id);
         return (
@@ -90,7 +90,7 @@ export const resolveTaskReference = <Task extends TaskReference>(
       return byIdSegment;
     }
   }
-  const byTitleExact = matchTaskReference(
+  const byTitleExact = singleMatchOrThrow(
     tasks.filter((task) => normalizeKey(task.title) === requestedLower),
     requestedTaskId,
   );
@@ -98,7 +98,7 @@ export const resolveTaskReference = <Task extends TaskReference>(
     return byTitleExact;
   }
   if (requestedSlug) {
-    const byTitleSlug = matchTaskReference(
+    const byTitleSlug = singleMatchOrThrow(
       tasks.filter((task) => sanitizeSlug(task.title) === requestedSlug),
       requestedTaskId,
     );
@@ -106,7 +106,7 @@ export const resolveTaskReference = <Task extends TaskReference>(
       return byTitleSlug;
     }
   }
-  const byTitleContains = matchTaskReference(
+  const byTitleContains = singleMatchOrThrow(
     tasks
       .filter((task) => {
         const titleLower = normalizeKey(task.title);
@@ -252,28 +252,24 @@ const formatTaskRef = (task: TaskReference): string => `${task.id} (${task.title
 
 const ambiguousTaskError = (
   requested: string,
-  matches: readonly TaskReference[],
+  candidates: readonly TaskReference[],
 ): HostValidationError<{ taskId: string }> =>
   new HostValidationError({
     field: "taskId",
-    message: `Task identifier "${requested}" is ambiguous. Use exact task id. Candidates: ${matches
+    message: `Task identifier "${requested}" is ambiguous. Use exact task id. Candidates: ${candidates
       .slice(0, MAX_TASK_CANDIDATES)
       .map(formatTaskRef)
       .join(", ")}`,
     details: { taskId: requested },
   });
 
-/** Return the only match, reject several matches, and return null when none match. */
-const matchTaskReference = <Task extends TaskReference>(
-  matches: readonly Task[],
+/** One candidate returns the task, several throw the ambiguity error, none returns null. */
+const singleMatchOrThrow = <Task extends TaskReference>(
+  candidates: readonly Task[],
   requestedTaskId: string,
 ): Task | null => {
-  const [match] = matches;
-  if (matches.length === 1 && match) {
-    return match;
+  if (candidates.length > 1) {
+    throw ambiguousTaskError(requestedTaskId, candidates);
   }
-  if (matches.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, matches);
-  }
-  return null;
+  return candidates[0] ?? null;
 };
