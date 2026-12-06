@@ -141,7 +141,7 @@
       height: calc(32 * var(--u));
       padding: calc(4 * var(--u));
       border-radius: calc(12 * var(--u));
-      background: var(--muted);
+      background: var(--segmented-track);
     }
     .sb-scope span {
       display: grid;
@@ -159,7 +159,7 @@
       box-shadow:
         0 0 0 calc(1 * var(--u)) var(--input),
         var(--shadow-sm);
-      color: var(--foreground);
+      color: var(--segmented-selected-foreground);
     }
     .sb-grouping,
     .sb-diagnostics {
@@ -258,12 +258,12 @@
       border-radius: calc(10 * var(--u));
       color: var(--sidebar-foreground);
     }
-    /* The link of the current page: a quiet tile, bg-accent text-accent-foreground ring-1
-       ring-border. */
+    /* The link of the current page: bg-sidebar-active text-sidebar-active-foreground ring-1
+       ring-sidebar-active-ring. The theme sets the fill and the edge. */
     .sb-foot-links .sb-foot-button[data-current] {
-      background: var(--accent);
-      color: var(--accent-foreground);
-      box-shadow: 0 0 0 calc(1 * var(--u)) var(--border);
+      background: var(--sidebar-active);
+      color: var(--sidebar-active-foreground);
+      box-shadow: 0 0 0 calc(1 * var(--u)) var(--sidebar-active-ring);
     }
     .sb-diagnostics {
       margin-left: auto;

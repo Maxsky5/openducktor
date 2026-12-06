@@ -11,7 +11,7 @@ import { RoleIcon } from "../ui/RoleIcon";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import { StatusDot } from "../ui/StatusDot";
 import { StatusPill } from "../ui/StatusPill";
-import { DRAFT_LABELS, navDot, type NavEntry, navTime, navTone } from "./nav";
+import { DRAFT_LABELS, navDot, type NavEntry, navTime, navTone, navUnread } from "./nav";
 import { PositionHint } from "./PositionHint";
 import "../ui/AttentionPill.css";
 import "./NavRow.css";
@@ -37,7 +37,12 @@ export function NavRow({ entry, hint }: NavRowProps): ReactElement {
   const time = navTime(entry);
   return (
     <li className="nav-item" hidden={entry.later} data-nav-entry={entry.id}>
-      <span className="nav-row" data-selected={flag(entry.selected)} data-nav-row="">
+      <span
+        className="nav-row"
+        data-selected={flag(entry.selected)}
+        data-unread={flag(navUnread(entry))}
+        data-nav-row=""
+      >
         <span className="nav-line">
           <StatusDot state={navDot(entry)} data-nav-dot />
           <span className="nav-ws">{entry.workspace}</span>

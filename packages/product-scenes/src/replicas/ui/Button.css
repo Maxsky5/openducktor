@@ -43,15 +43,15 @@
       color: var(--primary-foreground);
       box-shadow: var(--shadow-sm);
     }
-    /* Outline: border border-input bg-card, without a shadow. */
+    /* Outline: border border-button-border bg-button-surface, without a shadow. */
     .ui-button[data-variant="outline"] {
-      border: calc(1 * var(--u)) solid var(--input);
-      background: var(--card);
+      border: calc(1 * var(--u)) solid var(--button-border);
+      background: var(--button-surface);
       color: var(--foreground);
     }
     .ui-button[data-variant="destructive"] {
       border: calc(1 * var(--u)) solid transparent;
-      background: var(--destructive);
+      background: var(--destructive-fill);
       color: var(--destructive-foreground);
     }
     /* warning: border border-warning-border bg-warning-surface text-warning-muted. */

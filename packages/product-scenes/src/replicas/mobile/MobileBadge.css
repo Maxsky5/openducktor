@@ -2,7 +2,8 @@
   :where(.stage) {
     /* The badge of apps/mobile/src/ui/badge.tsx in the tones of theme/tokens.ts: a light theme
        badge has the 50 wash, the 200 outline, and the 700 text of its family. A dark theme badge
-       has the 950 wash at half strength, the 800 outline, and the 300 text. */
+       has an opaque fill of its 500 color at 30% on the page color, an edge in the fill, and the
+       300 text, as the desktop task status badge. */
     .mob-badge {
       --tone: var(--muted);
       --tone-border: var(--border);
@@ -53,44 +54,47 @@
       --tone-text: var(--cyan-700);
     }
     .mob-badge[data-status="closed"] {
-      --tone: var(--emerald-50);
-      --tone-border: var(--emerald-200);
-      --tone-text: var(--emerald-700);
+      --tone: var(--green-50);
+      --tone-border: var(--green-200);
+      --tone-text: var(--green-700);
+    }
+    :where([data-theme="dark"]) & .mob-badge {
+      --tone-border: var(--tone);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="spec_ready"] {
-      --tone: color-mix(in oklab, var(--violet-950) 50%, transparent);
-      --tone-border: var(--violet-800);
-      --tone-text: var(--violet-300);
+      --tone: var(--pending-badge);
+      --tone-border: var(--pending-badge-border);
+      --tone-text: var(--pending-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="ready_for_dev"] {
-      --tone: color-mix(in oklab, var(--sky-950) 50%, transparent);
-      --tone-border: var(--sky-800);
-      --tone-text: var(--sky-300);
+      --tone: var(--info-badge);
+      --tone-border: var(--info-badge-border);
+      --tone-text: var(--info-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="in_progress"] {
-      --tone: color-mix(in oklab, var(--amber-950) 50%, transparent);
-      --tone-border: var(--amber-800);
-      --tone-text: var(--amber-300);
+      --tone: var(--warning-badge);
+      --tone-border: var(--warning-badge-border);
+      --tone-text: var(--warning-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="blocked"] {
-      --tone: color-mix(in oklab, var(--rose-950) 50%, transparent);
-      --tone-border: var(--rose-800);
-      --tone-text: var(--rose-300);
+      --tone: var(--destructive-badge);
+      --tone-border: var(--destructive-badge-border);
+      --tone-text: var(--destructive-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="ai_review"] {
-      --tone: color-mix(in oklab, var(--indigo-950) 50%, transparent);
-      --tone-border: var(--indigo-800);
-      --tone-text: var(--indigo-300);
+      --tone: var(--review-badge);
+      --tone-border: var(--review-badge-border);
+      --tone-text: var(--review-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="human_review"] {
-      --tone: color-mix(in oklab, var(--cyan-950) 50%, transparent);
-      --tone-border: var(--cyan-800);
-      --tone-text: var(--cyan-300);
+      --tone: var(--approval-badge);
+      --tone-border: var(--approval-badge-border);
+      --tone-text: var(--approval-badge-foreground);
     }
     :where([data-theme="dark"]) & .mob-badge[data-status="closed"] {
-      --tone: color-mix(in oklab, var(--emerald-950) 50%, transparent);
-      --tone-border: var(--emerald-800);
-      --tone-text: var(--emerald-300);
+      --tone: var(--success-badge);
+      --tone-border: var(--success-badge-border);
+      --tone-text: var(--success-badge-foreground);
     }
   }
 }

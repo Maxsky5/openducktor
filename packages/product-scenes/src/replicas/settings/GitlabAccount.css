@@ -140,7 +140,7 @@
       gap: calc(12 * var(--u));
       min-width: 0;
     }
-    /* The one-time code: rounded-md border border-border bg-muted/30 px-3 py-2.5. The code is
+    /* The one-time code: rounded-md border border-border bg-well-30 px-3 py-2.5. The code is
        font-mono text-base font-semibold tracking-wide. */
     .gla-code {
       display: flex;
@@ -151,7 +151,11 @@
       padding: calc(10 * var(--u)) calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(10 * var(--u));
-      background: color-mix(in oklab, var(--muted) 30%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .gla-code strong {
       font-family: var(--mono);

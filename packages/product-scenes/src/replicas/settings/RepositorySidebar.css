@@ -9,7 +9,7 @@
       min-height: 0;
       padding: calc(12 * var(--u));
       border-right: calc(1 * var(--u)) solid var(--border);
-      background: var(--muted);
+      background: var(--pane);
     }
     /* The selector under its label: space-y-2, with the label in text-xs text-muted-foreground. */
     .repo-pick {

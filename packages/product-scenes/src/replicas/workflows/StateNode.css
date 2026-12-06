@@ -78,8 +78,8 @@
       color: var(--indigo-600);
     }
     .wfe-node-tile[data-tone="success"] {
-      background: color-mix(in oklab, var(--emerald-500) 15%, transparent);
-      color: var(--emerald-600);
+      background: color-mix(in oklab, var(--green-500) 15%, transparent);
+      color: var(--green-700);
     }
     :where([data-theme="dark"]) & .wfe-node-tile[data-tone="pending"] {
       color: var(--violet-300);
@@ -91,7 +91,7 @@
       color: var(--indigo-300);
     }
     :where([data-theme="dark"]) & .wfe-node-tile[data-tone="success"] {
-      color: var(--emerald-300);
+      color: var(--green-300);
     }
     /* The label: min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold. */
     .wfe-node-label {

@@ -14,16 +14,16 @@
       font-size: calc(14 * var(--u));
       line-height: calc(20 * var(--u));
     }
-    /* A size-4 CircleCheck in text-emerald-600, or text-emerald-400 in the dark theme. A warning
+    /* A size-4 CircleCheck in text-green-700, or text-green-400 in the dark theme. A warning
        shows the size-4 marker of ProblemMarker in text-warning-muted. */
     .wfe-problems > .lucide {
       flex: none;
     }
     .wfe-problems-ready.lucide {
-      color: var(--emerald-600);
+      color: var(--green-700);
     }
     :where([data-theme="dark"]) & .wfe-problems-ready.lucide {
-      color: var(--emerald-400);
+      color: var(--green-400);
     }
     .wfe-problems-warning.lucide {
       color: var(--warning-muted);

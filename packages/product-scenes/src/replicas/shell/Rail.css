@@ -38,8 +38,8 @@
       line-height: 1;
     }
     .rail .tile[data-selected] {
-      background: var(--sidebar-accent);
-      color: var(--sidebar-accent-foreground);
+      background: var(--workspace-rail-tile-active);
+      color: var(--workspace-rail-tile-active-foreground);
     }
     /* The badges straddle the top edge of the tile: two thirds sit over the tile. */
     .tile-badges {

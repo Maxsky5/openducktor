@@ -109,8 +109,8 @@
       box-shadow: var(--m-shadow-card);
     }
     .mob-reply[data-variant="destructive"] {
-      border-color: var(--destructive);
-      background: var(--destructive);
+      border-color: var(--destructive-fill);
+      background: var(--destructive-fill);
       color: var(--destructive-foreground);
       box-shadow: var(--m-shadow-card);
     }

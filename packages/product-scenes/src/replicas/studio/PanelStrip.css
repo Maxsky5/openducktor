@@ -10,7 +10,7 @@
       padding: 0 calc(4 * var(--u)) 0 calc(6 * var(--u));
       overflow: hidden;
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--panel);
     }
     .pstrip-add {
       display: grid;

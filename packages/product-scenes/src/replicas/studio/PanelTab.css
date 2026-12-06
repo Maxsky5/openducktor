@@ -22,6 +22,11 @@
       box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--border);
       color: var(--foreground);
     }
+    /* The selected dark tab is a neutral gray fill without an edge, as in session-panel.tsx. */
+    :where([data-theme="dark"]) & .ptab[data-active] {
+      background: var(--selected-surface);
+      box-shadow: none;
+    }
     .ptab-icon {
       position: relative;
       display: grid;

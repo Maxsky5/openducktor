@@ -20,6 +20,7 @@ import {
   navGroupViews,
   navTime,
   navTone,
+  navUnread,
   railBadges,
 } from "./nav";
 
@@ -41,6 +42,7 @@ function render(item: HTMLElement, entry: NavEntry): void {
   if (entry.draft) icon.dataset.draft = entry.draft;
   else delete icon.dataset.draft;
   must(item, "[data-nav-row]").toggleAttribute("data-selected", entry.selected ?? false);
+  must(item, "[data-nav-row]").toggleAttribute("data-unread", navUnread(entry));
   const status = part(item, "nav-status");
   if (status) {
     status.hidden = !entry.status;

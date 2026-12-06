@@ -1,6 +1,6 @@
 @layer product {
   :where(.stage) {
-    /* The field: h-9 w-full px-3 py-1 text-sm, with rounded-md border border-input bg-card
+    /* The field: h-9 w-full px-3 py-1 text-sm, with rounded-md border border-field-border bg-card
        shadow-sm. The focus has focus-visible:border-ring. */
     .ui-input {
       display: flex;
@@ -9,7 +9,7 @@
       min-width: 0;
       padding: calc(4 * var(--u)) calc(12 * var(--u));
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--field-border);
       border-radius: calc(10 * var(--u));
       background: var(--card);
       box-shadow: var(--shadow-sm);

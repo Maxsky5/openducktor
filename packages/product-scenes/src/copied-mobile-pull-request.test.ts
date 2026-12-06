@@ -288,6 +288,6 @@ describe("the pull request approval of the mobile app copied in the replicas", (
     expect(lucideName(ExternalLink.displayName)).toBe(ICONS["external-link"] ?? "");
     expect(
       await readProductWords(["apps/mobile/src/features/tasks/presentation/task-chip-paint.ts"]),
-    ).toContain('case "open": return dark ? palette.emerald400 : palette.emerald600;');
+    ).toContain('case "open": return dark ? palette.green400 : palette.green700;');
   });
 });

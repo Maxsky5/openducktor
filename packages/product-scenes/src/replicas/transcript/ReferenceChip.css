@@ -28,31 +28,36 @@
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
     }
-    /* A slash command: bg-yellow-300 dark:bg-yellow-600. */
+    /* A slash command: bg-yellow-300, or dark:bg-yellow-500/25 dark:text-yellow-200. */
     .ref-chip[data-kind="slash"] {
       background: var(--yellow-300);
     }
     :where([data-theme="dark"]) & .ref-chip[data-kind="slash"] {
-      background: var(--yellow-600);
+      background: color-mix(in oklab, var(--yellow-500) var(--chip-fill), transparent);
+      color: var(--yellow-200);
     }
-    /* A file: bg-sky-200 dark:bg-sky-800. */
+    /* A file: bg-sky-200, or dark:bg-sky-500/25 dark:text-sky-200. */
     .ref-chip[data-kind="file"] {
       background: var(--sky-200);
     }
     :where([data-theme="dark"]) & .ref-chip[data-kind="file"] {
-      background: var(--sky-800);
+      background: color-mix(in oklab, var(--sky-500) var(--chip-fill), transparent);
+      color: var(--sky-200);
     }
-    /* A skill: border-purple-200 bg-purple-100 text-purple-800, and in the dark theme
-       border-purple-800 bg-purple-950/50 text-purple-200. */
+    /* A skill: border-purple-200 bg-purple-100 text-purple-800, and in the dark theme a purple-500/25
+       fill with purple-200 text and a purple-300 icon. */
     .ref-chip[data-kind="skill"] {
       border-color: var(--purple-200);
       background: var(--purple-100);
       color: var(--purple-800);
     }
     :where([data-theme="dark"]) & .ref-chip[data-kind="skill"] {
-      border-color: var(--purple-800);
-      background: color-mix(in oklab, var(--purple-950) 50%, transparent);
+      border-color: color-mix(in oklab, var(--purple-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--purple-500) var(--chip-fill), transparent);
       color: var(--purple-200);
+    }
+    :where([data-theme="dark"]) & .ref-chip[data-kind="skill"] .lucide {
+      color: var(--purple-300);
     }
     /* The goal: gap-1 border-info-border bg-info-surface text-info-surface-foreground. */
     .ref-chip[data-kind="goal"] {

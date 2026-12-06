@@ -75,7 +75,7 @@ export function openLane(scene: Scene, lane: HTMLElement, at: number, duration =
   return at + duration;
 }
 
-/** Replaces the children of `target` with the children of template `name`. */
+/** Replaces the children of `target` with the children of template `name`, with its state. */
 export function swapIn<Template extends string>(
   scene: Scene<Template>,
   target: HTMLElement,
@@ -84,7 +84,18 @@ export function swapIn<Template extends string>(
 ): void {
   const next = scene.templateOf(name);
   scene.at(at, () => {
-    target.replaceChildren(...cloneTemplate(next).childNodes);
+    const root = cloneTemplate(next);
+    // The root of a template carries the state of the part, such as a split button that joins its
+    // menu, or a session that waits for input, so the target takes its data attributes.
+    for (const attribute of target.getAttributeNames()) {
+      if (attribute.startsWith("data-") && !root.hasAttribute(attribute)) {
+        target.removeAttribute(attribute);
+      }
+    }
+    for (const { name: attribute, value } of root.attributes) {
+      if (attribute.startsWith("data-")) target.setAttribute(attribute, value);
+    }
+    target.replaceChildren(...root.childNodes);
     scene.run(settleIn(target.children));
   });
 }

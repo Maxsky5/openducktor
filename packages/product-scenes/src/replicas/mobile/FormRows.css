@@ -4,7 +4,7 @@
       --m-border-strong: var(--input);
     }
     :where([data-theme="dark"]) & .mob-phone {
-      --m-border-strong: oklch(44.6% 0.043 257.281);
+      --m-border-strong: oklch(44.2% 0.017 285.786);
     }
     .mob-field {
       display: grid;
@@ -146,7 +146,7 @@
       white-space: nowrap;
     }
     .mob-segment[data-selected] {
-      color: var(--foreground);
+      color: var(--segmented-selected-foreground);
     }
     [data-busy] .mob-segments {
       opacity: 0.5;

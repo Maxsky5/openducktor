@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* The workflow rail above the chat column: border-b bg-card px-4 py-2, with the steps in the
+    /* The workflow rail above the chat column: border-b bg-panel px-4 py-2, with the steps in the
        center. */
     .wr {
       display: flex;
@@ -8,7 +8,7 @@
       justify-content: center;
       padding: calc(8 * var(--u)) calc(16 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--panel);
     }
     .wr-steps {
       display: flex;
@@ -33,35 +33,38 @@
       font-size: calc(14 * var(--u));
       font-weight: 500;
       white-space: nowrap;
-      --ring: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+      --fill: var(--foreground);
+      --on-fill: var(--solid-foreground);
     }
     .st-step[data-tone="in_progress"] {
       border-color: var(--info-border);
-      background: var(--info-surface);
+      background: var(--info-tint);
       color: var(--info-muted);
       box-shadow: var(--shadow-sm);
-      --ring: var(--info-ring);
+      --fill: var(--solid-info);
     }
     .st-step[data-tone="done"] {
       border-color: var(--success-border);
-      background: var(--success-surface);
+      background: var(--success-tint);
       color: var(--success-muted);
       box-shadow: var(--shadow-sm);
-      --ring: var(--success-ring);
+      --fill: var(--solid-success);
     }
     .st-step[data-tone="waiting_input"] {
       border-color: var(--warning-border);
-      background: var(--warning-surface);
+      background: var(--warning-tint);
       color: var(--warning-muted);
       box-shadow: var(--shadow-sm);
-      --ring: var(--warning-ring);
+      --fill: var(--solid-warning);
+      --on-fill: var(--solid-warning-foreground);
     }
     .st-step[data-tone="rejected"] {
       border-color: var(--rejected-border);
-      background: var(--rejected-surface);
+      background: var(--rejected-tint);
       color: var(--rejected-muted);
       box-shadow: var(--shadow-sm);
-      --ring: var(--rejected-ring);
+      --fill: var(--destructive-fill);
+      --on-fill: var(--destructive-foreground);
     }
     .st-step[data-tone="optional"] {
       border-style: dashed;
@@ -70,12 +73,15 @@
       border-color: var(--border);
       background: var(--muted);
       color: var(--muted-foreground);
-      --ring: var(--warning-ring);
     }
+    /* As agent-studio-header-workflow-rail.tsx: only the viewed step has a solid fill, the color of its
+       tone, and its text and icons take the foreground of that fill. A step without a tone takes the
+       foreground fill. */
     .st-step[aria-pressed="true"] {
-      box-shadow:
-        0 0 0 calc(2 * var(--u)) var(--card),
-        0 0 0 calc(4 * var(--u)) var(--ring);
+      border-color: transparent;
+      background: var(--fill);
+      color: var(--on-fill);
+      box-shadow: var(--shadow-sm);
     }
     .st-step-state {
       display: grid;
@@ -95,23 +101,12 @@
     .st-step-state .done {
       color: var(--success-accent);
     }
+    .st-step[aria-pressed="true"] .st-step-state .done {
+      color: inherit;
+    }
+    /* The chevrons between the steps are neutral, so the steps carry the tone. */
     .st-link {
-      color: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
-    }
-    .st-link[data-tone="done"] {
-      color: var(--success-ring);
-    }
-    .st-link[data-tone="in_progress"] {
-      color: var(--info-ring);
-    }
-    .st-link[data-tone="waiting_input"] {
-      color: var(--warning-ring);
-    }
-    .st-link[data-tone="rejected"] {
-      color: var(--rejected-ring);
-    }
-    .st-link[data-tone="blocked"] {
-      color: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+      color: var(--muted-foreground);
     }
     .st-step-icon {
       width: calc(16 * var(--u));
@@ -119,7 +114,7 @@
     }
     /*
      * The compact rail of the session preview: py-1 gap-1, and each step h-7 px-1.5 text-[11px]
-     * rounded-md with 12 pixel icons. The selected step has ring-2 with ring-offset-1.
+     * rounded-md with 12 pixel icons.
      */
     .wr[data-size="compact"] {
       padding: calc(4 * var(--u)) 0;
@@ -147,11 +142,6 @@
       flex: none;
       width: calc(12 * var(--u));
       height: calc(12 * var(--u));
-    }
-    .wr[data-size="compact"] .st-step[aria-pressed="true"] {
-      box-shadow:
-        0 0 0 calc(1 * var(--u)) var(--popover),
-        0 0 0 calc(3 * var(--u)) var(--ring);
     }
     /* A narrow stage makes the steps smaller. */
     @container stage (width <= 699px) {

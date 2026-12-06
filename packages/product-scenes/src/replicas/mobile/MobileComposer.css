@@ -157,7 +157,7 @@
     /* Stop: a red square with a filled square. It shows while the agent works or waits for input. */
     .mob-composer-stop {
       display: none;
-      background: var(--destructive);
+      background: var(--destructive-fill);
     }
     .mob-composer-card:is([data-activity="working"], [data-activity="waiting"]) .mob-composer-stop {
       display: flex;

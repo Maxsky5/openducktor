@@ -4,14 +4,14 @@
      * The lane colors of buildLanes in apps/mobile/src/theme/tokens.ts. A light lane has the 50
      * wash of its family, the 200 outline, the 500 accent, and the 700 text. A dark lane has the
      * 950 wash at half strength, the 800 outline, the 400 accent, and the 300 text. The neutral
-     * lane takes the muted wash, the border, the slate accent, and the secondary text. The board
+     * lane takes the muted wash, the border, the slate accent, or the zinc accent in the dark
+     * theme, and the secondary text. The board
      * wash mixes the light wash 70 % into the canvas, or the dark accent 7 %.
      */
     .mob-phone {
-      --indigo-400: oklch(67.3% 0.182 276.935);
-      --cyan-400: oklch(78.9% 0.154 211.53);
       --slate-400: oklch(70.4% 0.04 256.788);
       --slate-500: oklch(55.4% 0.046 257.417);
+      --zinc-500: oklch(55.2% 0.016 285.938);
     }
     .mob-phone [data-tone] {
       --lane-soft: var(--muted);
@@ -57,16 +57,16 @@
       --lane-text: var(--cyan-700);
     }
     .mob-phone [data-tone="success"] {
-      --lane-soft: var(--emerald-50);
-      --lane-border: var(--emerald-200);
-      --lane-accent: var(--emerald-500);
-      --lane-text: var(--emerald-700);
+      --lane-soft: var(--green-50);
+      --lane-border: var(--green-200);
+      --lane-accent: var(--green-500);
+      --lane-text: var(--green-700);
     }
     .mob-phone [data-tone]:not([data-tone="neutral"]) {
       --lane-wash: color-mix(in srgb, var(--lane-soft) 70%, var(--chat-background));
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone] {
-      --lane-accent: var(--slate-500);
+      --lane-accent: var(--zinc-500);
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone="pending"] {
       --lane-border: var(--violet-800);
@@ -99,9 +99,9 @@
       --lane-text: var(--cyan-300);
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone="success"] {
-      --lane-border: var(--emerald-800);
-      --lane-accent: var(--emerald-400);
-      --lane-text: var(--emerald-300);
+      --lane-border: var(--green-800);
+      --lane-accent: var(--green-400);
+      --lane-text: var(--green-300);
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone]:not([data-tone="neutral"]) {
       --lane-wash: color-mix(in srgb, var(--lane-accent) 7%, var(--chat-background));

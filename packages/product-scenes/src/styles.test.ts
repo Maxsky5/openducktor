@@ -14,7 +14,13 @@ const MAX_LINES = 400;
  * The stylesheets that do not scope their rules to the stage. The base files declare the layer
  * order and size the scene root, and the generated theme scopes its own selectors.
  */
-const UNSCOPED = new Set(["styles/index.css", "styles/state.css", "styles/theme.css"]);
+const UNSCOPED = new Set([
+  "styles/index.css",
+  "styles/state.css",
+  "styles/theme.css",
+  "styles/theme-dark.css",
+  "styles/theme-midnight.css",
+]);
 
 /** The path of `path` from the package root, with `/` on every platform. */
 const packagePath = (path: string): string => relative(PACKAGE, path).split(sep).join("/");

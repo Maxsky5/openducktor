@@ -9,7 +9,7 @@
       height: calc(40 * var(--u));
       padding: 0 calc(12 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--panel);
     }
     .sh-title {
       display: flex;

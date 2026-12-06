@@ -15,5 +15,14 @@
     .label-chip .lucide {
       color: var(--muted-foreground);
     }
+    /* A dark label is indigo-500 at 25% with light text, as task-label-chip.tsx. */
+    :where([data-theme="dark"]) & .label-chip {
+      border-color: color-mix(in oklab, var(--indigo-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--indigo-500) var(--chip-fill), transparent);
+      color: var(--indigo-300);
+    }
+    :where([data-theme="dark"]) & .label-chip .lucide {
+      color: var(--indigo-400);
+    }
   }
 }

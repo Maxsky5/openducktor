@@ -1,7 +1,7 @@
 @layer replica {
   :where(.stage) {
     /* RepositoryConfigurationSection: grid gap-4 p-4, then the card: grid gap-3 rounded-md border
-       border-border bg-muted/30 p-4. */
+       border-border bg-well-30 p-4. */
     .repo-cfg-section {
       display: grid;
       gap: calc(16 * var(--u));
@@ -13,7 +13,11 @@
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(10 * var(--u));
-      background: color-mix(in oklab, var(--muted) 30%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     /* The title is text-sm font-medium, and the text under it is text-xs text-muted-foreground. */
     .repo-cfg-card-head {
@@ -44,9 +48,11 @@
       gap: calc(8 * var(--u));
       min-width: 0;
     }
-    /* A read-only Input: read-only:bg-muted/60 read-only:text-muted-foreground. */
+    /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
+       read-only:text-muted-foreground. */
     .repo-cfg-read-only {
-      background: color-mix(in oklab, var(--muted) 60%, transparent);
+      border-color: var(--field-read-only-border);
+      background: var(--field-read-only);
       color: var(--muted-foreground);
     }
     .repo-cfg-abbreviation {

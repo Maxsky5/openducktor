@@ -31,7 +31,7 @@
       flex: 0 0 40%;
       flex-direction: column;
       min-width: 0;
-      background: var(--card);
+      background: var(--panel);
     }
     .tpage-right > :last-child {
       display: flex;

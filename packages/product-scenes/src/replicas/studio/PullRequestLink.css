@@ -12,12 +12,17 @@
       font-size: calc(11 * var(--u));
       font-weight: 600;
     }
+    /* A dark pull request badge has no fill and a visible light edge. */
+    :where([data-theme="dark"]) & .st-pr {
+      border-color: color-mix(in oklab, var(--foreground) 15%, transparent);
+      background: transparent;
+    }
     /* The pull request badge of task-pull-request-link.tsx. */
     .st-pr .when-open {
-      color: var(--emerald-600);
+      color: var(--green-700);
     }
     :where([data-theme="dark"]) & .st-pr .when-open {
-      color: var(--emerald-400);
+      color: var(--green-400);
     }
     .st-pr .when-merged {
       display: none;

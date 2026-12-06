@@ -9,7 +9,7 @@
       flex-direction: column;
       width: calc(288 * var(--u));
       padding: calc(6 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(12 * var(--u));
       background: var(--popover);
       color: var(--popover-foreground);

@@ -2,7 +2,7 @@
   :where(.stage) {
     /*
      * The Settings dialog of settings-modal.tsx. DialogContent has flex h-[90vh] max-w-7xl flex-col
-     * overflow-clip p-0, with rounded-xl border bg-popover shadow-xl, in a positioner with p-4. The
+     * overflow-clip p-0, with rounded-xl border bg-card shadow-xl, in a positioner with p-4. The
      * window takes the place of the viewport.
      */
     .set-dialog {
@@ -12,11 +12,15 @@
       width: min(100% - 32 * var(--u), 1280 * var(--u));
       height: 90%;
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-xl);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .set-dialog {
+      --card: var(--dialog);
     }
     /* DialogHeader: border-b px-6 pb-4 pt-6 pr-14 gap-1.5. The title is text-lg font-semibold
        leading-6, and the description is text-sm leading-6 text-muted-foreground. */
@@ -67,7 +71,7 @@
       padding: calc(12 * var(--u));
       overflow: hidden;
       border-right: calc(1 * var(--u)) solid var(--border);
-      background: color-mix(in oklab, var(--muted) 50%, transparent);
+      background: color-mix(in oklab, var(--pane) 50%, transparent);
     }
     /* A section: Button with shrink-0 justify-between px-3 sm:w-full, accent when selected and
        ghost with hover:bg-accent/60 when not. */

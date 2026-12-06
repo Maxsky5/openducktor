@@ -8,7 +8,7 @@
       z-index: 25;
       display: grid;
       place-items: center;
-      background: rgb(0 0 0 / 0.45);
+      background: var(--scrim);
       backdrop-filter: blur(calc(8 * var(--u)));
     }
     /* DialogContent: at most the height of the window less 2rem. The dialog scrolls, and its
@@ -22,11 +22,15 @@
       overflow-y: auto;
       scrollbar-width: none;
       padding: calc(24 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-xl);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .st-dialog {
+      --card: var(--dialog);
     }
     /* The close button: absolute right-3 top-3 size-9 rounded-md, with an X in size-4. */
     .st-dialog-close {
@@ -48,7 +52,7 @@
       display: grid;
       flex: none;
       gap: calc(6 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
     }
     /* DialogTitle: text-lg font-semibold leading-6. */
     .st-dialog-head b {
@@ -151,7 +155,7 @@
       justify-content: space-between;
       padding-top: calc(20 * var(--u));
       border-top: calc(1 * var(--u)) solid var(--border);
-      background: var(--popover);
+      background: var(--dialog);
     }
     .st-dialog-actions {
       display: flex;

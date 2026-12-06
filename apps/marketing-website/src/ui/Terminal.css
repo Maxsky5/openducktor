@@ -5,6 +5,10 @@
     --terminal-line: #243049;
     --terminal-ink: #d7deea;
     --terminal-dim: #7d8aa1;
+    --terminal-dot: #3a465c;
+    --terminal-button: #1b2539;
+    --terminal-button-hover: #222e45;
+    --terminal-button-line: #3a4966;
     position: relative;
     overflow: hidden;
     border: 1px solid var(--terminal-line);
@@ -14,9 +18,17 @@
     /* The shadow ends above the note under the terminal, so the note keeps its contrast. */
     box-shadow: 0 16px 40px -28px hsl(var(--shadow-tint) / 0.6);
   }
+  /* On the dark page, the terminal is a raised panel in the near-black grays of the app. */
   :where(:root[data-theme="dark"]) .terminal {
-    --terminal-bg: #090e17;
-    --terminal-bar: #0e1522;
+    --terminal-bg: #0e0f11;
+    --terminal-bar: #17181b;
+    --terminal-line: #2a2c32;
+    --terminal-ink: #e8eaed;
+    --terminal-dim: #b8bdc6;
+    --terminal-dot: #3b3e46;
+    --terminal-button: #1f2125;
+    --terminal-button-hover: #25272c;
+    --terminal-button-line: #3b3e46;
   }
   .terminal-bar {
     display: grid;
@@ -36,7 +48,7 @@
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: #3a465c;
+    background: var(--terminal-dot);
   }
   .terminal-title {
     color: var(--terminal-ink);

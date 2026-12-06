@@ -42,6 +42,7 @@ function Menus(): ReactElement {
             name={`/${command.trigger}`}
             icon={<Terminal />}
             badge={command.source}
+            tone="slash"
             hint={command.hint}
             description={command.description}
             active={index === 0}
@@ -56,6 +57,7 @@ function Menus(): ReactElement {
             name={result.name}
             icon={<FileTypeIcon path={result.path} />}
             detail={result.path}
+            tone="file"
             active={index === 0}
           />
         ))}

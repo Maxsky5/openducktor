@@ -4,7 +4,8 @@
 // amber while the session needs you and blue while it runs. session-groups.ts changes a row.
 import { MessagesSquare } from "lucide-react";
 import type { ReactElement } from "react";
-import { type NavEntry, navDot, navTime, navTone } from "../shell/nav";
+import { flag } from "../flag";
+import { type NavEntry, navDot, navTime, navTone, navUnread } from "../shell/nav";
 import { RoleIcon } from "../ui/RoleIcon";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import { StatusDot } from "../ui/StatusDot";
@@ -20,6 +21,7 @@ export function SessionRow({ entry }: { entry: NavEntry }): ReactElement {
         className="mob-row"
         data-surface={rowSurface(entry)}
         data-title={titleTone(entry)}
+        data-unread={flag(navUnread(entry))}
         data-nav-row=""
       >
         <span className="mob-row-line">

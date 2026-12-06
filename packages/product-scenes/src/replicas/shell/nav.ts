@@ -179,3 +179,7 @@ export function railBadges(entries: readonly NavEntry[], workspace: WorkspaceNam
     running: shown.some((entry) => entry.running && !entry.attention),
   };
 }
+
+/** Whether you did not read the session: a session that needs you is unread until you read it. */
+export const navUnread = (entry: NavEntry): boolean =>
+  entry.attention ? entry.unread !== false : Boolean(entry.unread);

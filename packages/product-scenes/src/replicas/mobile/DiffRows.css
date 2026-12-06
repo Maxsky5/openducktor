@@ -149,7 +149,7 @@
       color: var(--foreground);
     }
     .mob-diff-comment-actions > [data-variant="destructive"] {
-      background: var(--destructive);
+      background: var(--destructive-fill);
       color: var(--destructive-foreground);
     }
     .mob-diff-comment-actions .lucide {
@@ -177,7 +177,8 @@
       background: color-mix(in oklab, var(--amber-950) 50%, transparent);
       color: var(--amber-300);
     }
-    /* The colors of review-colors.ts: Tailwind green, blue, red, and emerald shades. */
+    /* The colors of review-colors.ts: Tailwind green, blue, and red shades. The ahead count takes
+       `success-muted`. */
     .mob-review-page,
     .mob-changes {
       --git-added: oklch(44.8% 0.119 151.328);
@@ -185,14 +186,13 @@
       --git-modified: oklch(54.6% 0.245 262.881);
       --git-total-add: oklch(72.3% 0.219 149.579);
       --git-total-del: oklch(63.7% 0.237 25.331);
-      --git-ahead: oklch(59.6% 0.145 163.225);
+      --git-ahead: var(--success-muted);
       --diff-divider: color-mix(in oklab, var(--border) 50%, transparent);
     }
     :where([data-theme="dark"]) & :is(.mob-review-page, .mob-changes) {
       --git-added: oklch(79.2% 0.209 151.711);
       --git-deleted: oklch(70.4% 0.191 22.216);
       --git-modified: oklch(70.7% 0.165 254.624);
-      --git-ahead: oklch(76.5% 0.177 163.223);
     }
     .mob-line-counts {
       display: flex;

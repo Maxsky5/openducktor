@@ -20,16 +20,28 @@
       background: var(--lane-surface);
       box-shadow: var(--shadow-sm);
     }
+    /* A dark lane takes the status border and surface tokens, as the `border-lane-*` and `bg-lane-*`
+       classes of task-status-presentation.ts do: the edge takes the status border at `--lane-tone`,
+       and the fill lies on the `--lane-ground` of the theme. Dark has no fill and a faint outline, so
+       its cards stand out. Its hue shows in the accent bar and in the edge and text of its count. */
     :where([data-theme="dark"]) & .lane {
-      --lane-border: color-mix(in oklab, var(--lane-800) 60%, transparent);
-      --lane-surface: color-mix(in oklab, var(--lane-950) 30%, transparent);
-      --lane-head: color-mix(in oklab, var(--lane-950) 40%, transparent);
-      --lane-count-border: var(--lane-700);
+      --lane-border: color-mix(
+        in oklab,
+        var(--lane-status-border) var(--lane-tone),
+        var(--board-lane-border)
+      );
+      --lane-surface: color-mix(in oklab, var(--lane-status-surface) 60%, transparent);
+      --lane-head: color-mix(in oklab, var(--lane-status-surface) 80%, transparent);
+      background:
+        linear-gradient(var(--lane-surface), var(--lane-surface)),
+        oklch(from var(--lane-status-surface) var(--lane-ground));
+      --lane-count-border: var(--lane-status-border);
       --lane-count-ink: var(--lane-300);
-      --lane-empty-border: var(--lane-800);
-      --lane-empty-ink: var(--lane-300);
+      --lane-empty-border: var(--board-lane-empty-border);
+      --lane-empty-ink: var(--board-lane-empty-foreground);
+      --lane-empty-surface: var(--board-lane-empty);
     }
-    /* The Backlog lane has one set of classes for both themes in task-status-presentation.ts. */
+    /* The Backlog lane has its own classes in task-status-presentation.ts. */
     .lane[data-lane="open"] {
       --lane-border: color-mix(in oklab, var(--border) 90%, transparent);
       --lane-surface: color-mix(in oklab, var(--muted) 60%, transparent);
@@ -40,14 +52,24 @@
       --lane-empty-ink: var(--muted-foreground);
       --lane-500: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
     }
+    :where([data-theme="dark"]) & .lane[data-lane="open"] {
+      --lane-border: var(--board-lane-border);
+      --lane-surface: var(--board-lane);
+      background: var(--lane-surface);
+      --lane-head: transparent;
+      --lane-count-border: var(--input);
+      --lane-count-ink: var(--foreground);
+      --lane-empty-border: var(--board-lane-empty-border);
+      --lane-empty-ink: var(--board-lane-empty-foreground);
+    }
     .lane[data-lane="spec_ready"] {
       --lane-50: var(--violet-50);
       --lane-200: var(--violet-200);
       --lane-300: var(--violet-300);
       --lane-500: var(--violet-500);
       --lane-700: var(--violet-700);
-      --lane-800: var(--violet-800);
-      --lane-950: var(--violet-950);
+      --lane-status-border: var(--pending-border);
+      --lane-status-surface: var(--pending-surface);
     }
     .lane[data-lane="ready_for_dev"] {
       --lane-50: var(--sky-50);
@@ -55,8 +77,8 @@
       --lane-300: var(--sky-300);
       --lane-500: var(--sky-500);
       --lane-700: var(--sky-700);
-      --lane-800: var(--sky-800);
-      --lane-950: var(--sky-950);
+      --lane-status-border: var(--info-border);
+      --lane-status-surface: var(--info-surface);
     }
     .lane[data-lane="in_progress"] {
       --lane-50: var(--amber-50);
@@ -64,8 +86,8 @@
       --lane-300: var(--amber-300);
       --lane-500: var(--amber-500);
       --lane-700: var(--amber-700);
-      --lane-800: var(--amber-800);
-      --lane-950: var(--amber-950);
+      --lane-status-border: var(--warning-border);
+      --lane-status-surface: var(--warning-surface);
     }
     .lane[data-lane="blocked"] {
       --lane-50: var(--rose-50);
@@ -73,8 +95,8 @@
       --lane-300: var(--rose-300);
       --lane-500: var(--rose-500);
       --lane-700: var(--rose-700);
-      --lane-800: var(--rose-800);
-      --lane-950: var(--rose-950);
+      --lane-status-border: var(--destructive-border);
+      --lane-status-surface: var(--destructive-surface);
     }
     .lane[data-lane="ai_review"] {
       --lane-50: var(--indigo-50);
@@ -82,8 +104,8 @@
       --lane-300: var(--indigo-300);
       --lane-500: var(--indigo-500);
       --lane-700: var(--indigo-700);
-      --lane-800: var(--indigo-800);
-      --lane-950: var(--indigo-950);
+      --lane-status-border: var(--review-border);
+      --lane-status-surface: var(--review-surface);
     }
     .lane[data-lane="human_review"] {
       --lane-50: var(--cyan-50);
@@ -91,17 +113,17 @@
       --lane-300: var(--cyan-300);
       --lane-500: var(--cyan-500);
       --lane-700: var(--cyan-700);
-      --lane-800: var(--cyan-800);
-      --lane-950: var(--cyan-950);
+      --lane-status-border: var(--approval-border);
+      --lane-status-surface: var(--approval-surface);
     }
     .lane[data-lane="closed"] {
-      --lane-50: var(--emerald-50);
-      --lane-200: var(--emerald-200);
-      --lane-300: var(--emerald-300);
-      --lane-500: var(--emerald-500);
-      --lane-700: var(--emerald-700);
-      --lane-800: var(--emerald-800);
-      --lane-950: var(--emerald-950);
+      --lane-50: var(--green-50);
+      --lane-200: var(--green-200);
+      --lane-300: var(--green-300);
+      --lane-500: var(--green-500);
+      --lane-700: var(--green-700);
+      --lane-status-border: var(--success-border);
+      --lane-status-surface: var(--success-surface);
     }
     .lane-head {
       position: relative;
@@ -113,6 +135,9 @@
       padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(12 * var(--u));
       border-bottom: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 80%, transparent);
       background: var(--lane-head);
+    }
+    :where([data-theme="dark"]) & .lane-head {
+      border-bottom-color: color-mix(in oklab, var(--foreground) 6%, transparent);
     }
     .lane-accent {
       display: block;
@@ -138,6 +163,10 @@
       text-transform: uppercase;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    /* A dark count has no fill: its edge and text take the lane hue, as task-status-presentation.ts. */
+    :where([data-theme="dark"]) & .lane-count {
+      background: transparent;
     }
     .lane-count {
       display: inline-flex;
@@ -172,7 +201,7 @@
       padding: 0 calc(16 * var(--u));
       border: calc(1 * var(--u)) dashed var(--lane-empty-border);
       border-radius: calc(16 * var(--u));
-      background: color-mix(in oklab, var(--card) 80%, transparent);
+      background: var(--lane-empty-surface, color-mix(in oklab, var(--card) 80%, transparent));
       color: var(--lane-empty-ink);
       text-align: center;
       animation: lane-empty-in 0.3s ease-out;
@@ -232,6 +261,10 @@
       border-radius: 999px;
       background: var(--lane-500);
       opacity: 0.25;
+    }
+    /* A faint hue line looks dark and dull on black, so a dark collapsed lane keeps only its bar and disc. */
+    :where([data-theme="dark"]) & .lane[data-collapsed] .lane-rail {
+      display: var(--rail-display);
     }
   }
   @keyframes lane-empty-in {

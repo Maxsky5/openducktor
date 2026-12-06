@@ -31,25 +31,25 @@
     padding: 0 11px;
     border-color: var(--terminal-line);
     border-radius: 7px;
-    background: #1b2539;
+    background: var(--terminal-button);
     color: var(--terminal-ink);
     font-size: 0.8125rem;
     font-weight: 550;
   }
   .copy-button[data-labelled]:hover {
-    border-color: #3a4966;
-    background: #222e45;
+    border-color: var(--terminal-button-line);
+    background: var(--terminal-button-hover);
     color: var(--terminal-ink);
   }
   .copy-button[data-labelled][data-copy-state="copied"] {
     border-color: var(--terminal-line);
-    background: #1b2539;
+    background: var(--terminal-button);
     color: #8fd694;
   }
   /* A copied button under the pointer keeps its hover look. */
   .copy-button[data-labelled][data-copy-state="copied"]:hover {
-    border-color: #3a4966;
-    background: #222e45;
+    border-color: var(--terminal-button-line);
+    background: var(--terminal-button-hover);
   }
   /* The icon, and the label, change when the command is copied. */
   .copy-button .check-icon,

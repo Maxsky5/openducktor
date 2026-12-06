@@ -6,47 +6,45 @@
       padding: calc(2 * var(--u)) 0;
       list-style: none;
     }
+    /* The theme sets the edge width, the shadow, and the fills of a row, as
+       session-navigation-styles.ts. A dark row at rest has no edge and no fill, and the viewed row
+       takes the tint of its state. */
     .nav-row {
+      --row-ring: var(--sidebar-border);
+      --row-fill: var(--sidebar);
       position: relative;
       display: flex;
       flex-direction: column;
       padding: calc(6 * var(--u)) calc(10 * var(--u));
       border-radius: calc(10 * var(--u));
-      background: var(--sidebar);
+      background: var(--row-fill);
       box-shadow:
-        inset 0 0 0 calc(1 * var(--u)) var(--sidebar-border),
-        var(--shadow-sm);
+        inset 0 0 0 var(--session-row-ring) var(--row-ring),
+        var(--session-row-shadow);
       color: var(--sidebar-foreground);
     }
     [data-nav-list="needs_you"] .nav-row {
-      background: var(--warning-surface);
-      box-shadow:
-        inset 0 0 0 calc(1 * var(--u)) var(--warning-border),
-        var(--shadow-sm);
+      --row-ring: var(--warning-border);
+      --row-fill: var(--warning-surface);
     }
     [data-nav-list="running"] .nav-row {
-      background: var(--info-surface);
-      box-shadow:
-        inset 0 0 0 calc(1 * var(--u)) var(--info-border),
-        var(--shadow-sm);
+      --row-ring: var(--info-border);
+      --row-fill: var(--info-surface);
     }
     .nav-row[data-selected] {
-      background: var(--secondary);
+      --row-ring: var(--sidebar-foreground);
+      --row-fill: var(--session-row-selected);
       box-shadow:
-        inset 0 0 0 calc(3 * var(--u)) var(--sidebar-foreground),
-        var(--shadow-sm);
+        inset 0 0 0 calc(3 * var(--u)) var(--row-ring),
+        var(--session-row-shadow);
     }
     [data-nav-list="needs_you"] .nav-row[data-selected] {
-      background: var(--warning-surface-selected);
-      box-shadow:
-        inset 0 0 0 calc(3 * var(--u)) var(--warning-accent),
-        var(--shadow-sm);
+      --row-ring: var(--warning-accent);
+      --row-fill: var(--warning-surface-selected);
     }
     [data-nav-list="running"] .nav-row[data-selected] {
-      background: var(--info-surface-selected);
-      box-shadow:
-        inset 0 0 0 calc(3 * var(--u)) var(--info-accent),
-        var(--shadow-sm);
+      --row-ring: var(--info-accent);
+      --row-fill: var(--info-surface-selected);
     }
     .nav-line {
       display: flex;
@@ -58,7 +56,7 @@
       flex: 1;
       min-width: 0;
       overflow: hidden;
-      color: var(--sidebar-foreground);
+      color: var(--sidebar-muted-foreground);
       font-size: calc(11 * var(--u));
       font-weight: 500;
       line-height: calc(16 * var(--u));
@@ -83,7 +81,7 @@
     }
     .nav-time {
       flex: 0 0 auto;
-      color: var(--sidebar-foreground);
+      color: var(--sidebar-muted-foreground);
       font-size: calc(10 * var(--u));
       font-weight: 500;
       font-variant-numeric: tabular-nums;
@@ -139,12 +137,32 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* A settled session that you read has a dimmer title. A session that needs you has a warm one. */
-    .nav-row:has([data-dot="read"]) .nav-title {
+    /* A settled session that you read has a dimmer title, except in the viewed row. A session that
+       needs you has a warm one. */
+    .nav-row:not([data-selected]):has([data-dot="read"]) .nav-title {
       color: var(--sidebar-read-foreground);
     }
-    [data-nav-list="needs_you"] .nav-title {
+    [data-nav-list="needs_you"] .nav-title,
+    [data-nav-list="needs_you"] .nav-icon {
       color: var(--warning-muted);
+    }
+    /* The title and icon of a read session that needs you are dimmer, except in the viewed row. */
+    [data-nav-list="needs_you"]
+      .nav-row:not([data-unread], [data-selected])
+      :is(.nav-title, .nav-icon) {
+      color: var(--warning-read-foreground);
+    }
+    /* On the amber surface of a session that needs you, the workspace name is stronger. */
+    [data-nav-list="needs_you"] .nav-ws {
+      color: var(--sidebar-foreground);
+    }
+    /* The read state, for every kind of row: a session that you did not read has a bold title
+       and a bold icon. */
+    .nav-row[data-unread] .nav-title {
+      font-weight: 700;
+    }
+    .nav-row[data-unread] .nav-icon svg {
+      stroke-width: 2.75;
     }
     .nav-commands {
       display: grid;
@@ -173,8 +191,8 @@
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
       border-radius: 50%;
-      background: var(--sidebar-accent);
-      color: var(--sidebar-accent-foreground);
+      background: var(--session-row-check-fill);
+      color: var(--session-row-check-foreground);
     }
     .nav-check .lucide {
       width: calc(12 * var(--u));

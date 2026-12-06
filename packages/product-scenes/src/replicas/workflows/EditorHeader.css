@@ -54,7 +54,7 @@
       width: calc(6 * var(--u));
       height: calc(6 * var(--u));
       border-radius: 50%;
-      background: var(--emerald-500);
+      background: var(--green-500);
     }
     .wfe-version[data-tone="draft"] .wfe-version-dot {
       background: var(--amber-500);
