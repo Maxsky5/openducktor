@@ -27,6 +27,7 @@ const model = (overrides: Partial<ComposerPolicyModel> = {}): ComposerPolicyMode
   supportsSubagentReferences: true,
   supportsSlashCommands: true,
   supportsSkillReferences: true,
+  pullRequestSource: null,
   readOnlyReason: null,
   messageQueue: null,
   ...overrides,
@@ -75,6 +76,19 @@ describe("useComposerPolicy", () => {
       "/ for commands",
       "$ for skills",
     ]);
+  });
+
+  test("names the pull request trigger for a composer with a workspace", async () => {
+    const policy = await resolve({
+      model: model({
+        pullRequestSource: { workspace: { workspaceId: "workspace-1", repoPath: "/repo" } },
+      }),
+      steerShortcutLabel: null,
+    });
+
+    expect(policy.placeholder).toBe(
+      "@ for files and subagents; / for commands; $ for skills; # for PRs",
+    );
   });
 
   test("lists no hint when the runtime offers no trigger", async () => {

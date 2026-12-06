@@ -4,6 +4,7 @@ import {
   createEmptyComposerDraft,
   createFileReferenceSegment,
   createSkillReferenceSegment,
+  createPullRequestReferenceSegment,
   createSubagentReferenceSegment,
   createTerminalExcerptSegment,
   createTextSegment,
@@ -71,6 +72,9 @@ export const mapUserMessageToRecallDraft = (
     }
     if (node.kind === "terminal_excerpt") {
       return createTerminalExcerptSegment(node.excerpt);
+    }
+    if (node.kind === "pull_request") {
+      return createPullRequestReferenceSegment(node.pullRequest);
     }
     const { part } = node;
     if (part.kind === "file_reference") {

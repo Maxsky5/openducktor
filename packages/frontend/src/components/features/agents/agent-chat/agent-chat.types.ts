@@ -1,3 +1,4 @@
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import type { AgentSessionGoalRowModel } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import type { SessionBackgroundTasksModel } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import type { ReactNode } from "react";
@@ -134,6 +135,8 @@ export type AgentChatComposerModel = {
   retrySubagents: (() => void) | null;
   onCatalogMenuOpen: () => void;
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
+  /** Where `#` finds pull requests, or null without a workspace. */
+  pullRequestSource: PullRequestPickerSource | null;
   agentOptions: ComboboxOption[];
   modelPicker: AgentChatModelPicker;
   variantOptions: ComboboxOption[];

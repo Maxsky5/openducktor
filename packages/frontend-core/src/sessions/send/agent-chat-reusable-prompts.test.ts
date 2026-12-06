@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   createFileReferenceSegment,
+  createPullRequestReferenceSegment,
   createSlashCommandSegment,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
@@ -72,6 +73,29 @@ describe("agent chat reusable prompts", () => {
     );
 
     expect(parts).toEqual([{ kind: "text", text: "Review this carefully.\nsrc/foo.ts" }]);
+  });
+
+  test("spaces a pull request chip from the words next to it, as a usual message does", () => {
+    const parts = resolveReusablePromptDraftToUserMessageParts(
+      {
+        segments: [
+          createSlashCommandSegment(REUSABLE_PROMPT_COMMAND, "slash"),
+          createTextSegment(" fix", "before-pr"),
+          createPullRequestReferenceSegment(
+            { number: 42, title: "Login", url: "https://github.com/acme/app/pull/42" },
+            "pr",
+          ),
+          createTextSegment("now", "after-pr"),
+        ],
+        attachments: [],
+      },
+      [PROMPT],
+    );
+
+    const argument = "fix [PR #42: Login](https://github.com/acme/app/pull/42) now";
+    expect(parts).toEqual([
+      { kind: "text", text: `Review this:\n${argument}\nAgain: ${argument}` },
+    ]);
   });
 
   test("rejects file references in reusable prompt drafts", () => {

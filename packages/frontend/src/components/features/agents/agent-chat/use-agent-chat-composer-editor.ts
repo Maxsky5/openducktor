@@ -1,4 +1,8 @@
-import type { AgentMessageSubmitMode } from "@openducktor/contracts";
+import type { AgentMessageSubmitMode, PullRequestSearchItem } from "@openducktor/contracts";
+import type {
+  PullRequestPickerSource,
+  PullRequestPickerState,
+} from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import type {
   AgentFileSearchResult,
   AgentSkillReference,
@@ -14,6 +18,7 @@ import {
   type RefObject,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
 import {
@@ -22,6 +27,7 @@ import {
   createTextSegment,
   normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydown";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
@@ -51,6 +57,7 @@ type UseAgentChatComposerEditorArgs = {
   skills: AgentSkillReference[];
   subagents: AgentSubagentReference[];
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
+  pullRequestSource: PullRequestPickerSource | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
 
@@ -67,8 +74,13 @@ type UseAgentChatComposerEditorResult = {
   fileSearchError: string | null;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
+  pullRequestPicker: PullRequestPickerState | null;
+  activePullRequestIndex: number;
+  closePullRequestMenu: () => void;
+  dismissPullRequestMenu: () => void;
   focusLastTextSegment: () => void;
   focusTextSegmentAt: (segmentId: string, offset: number) => void;
+  selectPullRequest: (item: PullRequestSearchItem) => void;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
@@ -100,6 +112,7 @@ export const useAgentChatComposerEditor = ({
   skills,
   subagents,
   searchFiles,
+  pullRequestSource,
   promptRecall,
 }: UseAgentChatComposerEditorArgs): UseAgentChatComposerEditorResult => {
   const latestDraftRef = useRef(draft);
@@ -127,6 +140,7 @@ export const useAgentChatComposerEditor = ({
     skills,
     subagents,
     searchFiles,
+    pullRequestSource,
   });
   const {
     slashMenuState,
@@ -144,9 +158,16 @@ export const useAgentChatComposerEditor = ({
     fileSearchError,
     isFileSearchPending,
     isFileSearchLoading,
+    pullRequestMenuState,
+    pullRequestPicker,
+    pullRequestItems,
+    activePullRequestIndex,
+    dismissPullRequestMenu,
+    moveActivePullRequestIndex,
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
+    closePullRequestMenu,
     syncMenusForSelectionTarget,
     moveActiveReferenceIndex,
     moveActiveSlashIndex,
@@ -209,6 +230,7 @@ export const useAgentChatComposerEditor = ({
         closeSlashMenu,
         closeReferenceMenu,
         closeSkillMenu,
+        closePullRequestMenu,
       });
       return true;
     },
@@ -216,6 +238,7 @@ export const useAgentChatComposerEditor = ({
       applyEditResult,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
       closeSlashMenu,
       getRememberedSelectionTarget,
     ],
@@ -246,9 +269,10 @@ export const useAgentChatComposerEditor = ({
       closeSlashMenu,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
     });
     return true;
-  }, [applyEditResult, closeReferenceMenu, closeSkillMenu, closeSlashMenu]);
+  }, [applyEditResult, closePullRequestMenu, closeReferenceMenu, closeSkillMenu, closeSlashMenu]);
 
   const selectSlashCommand = useCallback(
     (command: AgentSlashCommand) => {
@@ -342,6 +366,47 @@ export const useAgentChatComposerEditor = ({
     [applyEditResult, closeReferenceMenu, referenceMenuState],
   );
 
+  const selectPullRequest = useCallback(
+    (item: PullRequestSearchItem) => {
+      if (!pullRequestMenuState) {
+        return;
+      }
+
+      const didApply = applyEditResult(
+        applyComposerDraftEdit(latestDraftRef.current, {
+          type: "insert_pull_request_reference",
+          textSegmentId: pullRequestMenuState.textSegmentId,
+          rangeStart: pullRequestMenuState.rangeStart,
+          rangeEnd: pullRequestMenuState.rangeEnd,
+          pullRequest: { number: item.number, title: item.title, url: item.url },
+        }),
+      );
+      if (didApply) {
+        closePullRequestMenu();
+      }
+    },
+    [applyEditResult, closePullRequestMenu, pullRequestMenuState],
+  );
+
+  const pullRequestMenu = useMemo<PullRequestMenuKeyboard>(
+    () => ({
+      state: pullRequestMenuState,
+      items: pullRequestItems,
+      activeIndex: activePullRequestIndex,
+      moveActiveIndex: moveActivePullRequestIndex,
+      select: selectPullRequest,
+      dismiss: dismissPullRequestMenu,
+    }),
+    [
+      activePullRequestIndex,
+      dismissPullRequestMenu,
+      moveActivePullRequestIndex,
+      pullRequestItems,
+      pullRequestMenuState,
+      selectPullRequest,
+    ],
+  );
+
   const {
     handleEditorInput,
     handleEditorBeforeInput,
@@ -362,6 +427,7 @@ export const useAgentChatComposerEditor = ({
     slashMenuState,
     referenceMenuState,
     skillMenuState,
+    pullRequestMenu,
     filteredSlashCommands,
     filteredSkills,
     referenceMenuItems,
@@ -371,6 +437,7 @@ export const useAgentChatComposerEditor = ({
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
+    closePullRequestMenu,
     syncMenusForSelectionTarget,
     moveActiveReferenceIndex,
     moveActiveSlashIndex,
@@ -409,8 +476,13 @@ export const useAgentChatComposerEditor = ({
     fileSearchError,
     isFileSearchPending,
     isFileSearchLoading,
+    pullRequestPicker,
+    activePullRequestIndex,
+    closePullRequestMenu,
+    dismissPullRequestMenu,
     focusLastTextSegment,
     focusTextSegmentAt,
+    selectPullRequest,
     selectSlashCommand,
     selectSkillReference,
     selectSubagentReference,

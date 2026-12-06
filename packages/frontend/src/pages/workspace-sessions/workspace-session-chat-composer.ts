@@ -118,6 +118,7 @@ type WorkspaceSessionComposerInput = {
   promptInput: SessionPromptInput;
   contextUsage: ReturnType<typeof useSelectedSessionContextUsage>;
   stopSession: AgentOperationsContextValue["stopAgentSession"];
+  pullRequestSource: AgentChatComposerConfig["pullRequestSource"];
 };
 
 export function buildWorkspaceSessionComposer({
@@ -135,6 +136,7 @@ export function buildWorkspaceSessionComposer({
   promptInput,
   contextUsage,
   stopSession,
+  pullRequestSource,
 }: WorkspaceSessionComposerInput): AgentChatComposerConfig {
   return {
     ...delivery,
@@ -157,6 +159,7 @@ export function buildWorkspaceSessionComposer({
     pendingSendItems: pendingSend.pendingSendItems,
     isStarting: isStartupPending || (identity === null && actions.isStarting),
     contextUsage,
+    pullRequestSource,
     ...buildComposerCatalogFields(picker, promptInput),
   };
 }

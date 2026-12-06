@@ -45,6 +45,7 @@ const EMPTY_CATALOG: AgentChatComposerEditorCatalog = {
   retrySubagents: () => {},
   onCatalogMenuOpen: () => {},
   searchFiles: async () => [],
+  pullRequestSource: null,
 };
 
 function InlineComposerHarness({
@@ -59,7 +60,7 @@ function InlineComposerHarness({
   const [draft, setDraft] = useState(initialDraft);
   const editorRef = useRef<HTMLDivElement>(null);
   return (
-    <div>
+    <QueryProvider>
       <AgentChatComposerEditor
         draft={draft}
         onDraftChange={setDraft}
@@ -74,7 +75,7 @@ function InlineComposerHarness({
       <output data-testid="excerpt-count">
         {draft.segments.filter((segment) => segment.kind === "terminal_excerpt").length}
       </output>
-    </div>
+    </QueryProvider>
   );
 }
 

@@ -1,5 +1,9 @@
 import {
   type AgentSessionUserMessagePart,
+  findPullRequestReferences,
+  type PullRequestReference,
+  shortenPullRequestReferences,
+  splitPullRequestReferences,
   textAfterLeadingGoalCommand,
 } from "@openducktor/contracts";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
@@ -40,48 +44,16 @@ type DisplayReferencePart = Extract<
 export type UserAttachmentPart = Extract<AgentUserMessageDisplayPart, { kind: "attachment" }>;
 
 /**
- * One piece of a user message: plain text, a reference that shows as a chip, or the `/goal` command
- * that starts a goal message and shows as a goal chip.
+ * One piece of a user message: plain text, a reference that shows as a chip, a pull request that
+ * the message text names, or the `/goal` command that starts a goal message and shows as a goal
+ * chip.
  */
 export type UserMessageContentNode =
   | { kind: "text"; key: string; text: string }
   | { kind: "reference"; key: string; part: DisplayReferencePart }
+  | { kind: "pull_request"; key: string; pullRequest: PullRequestReference }
   | { kind: "goal_command"; key: string }
   | { kind: "terminal_excerpt"; key: string; excerpt: TerminalExcerpt };
-
-const withTerminalExcerptNodes = (
-  nodes: UserMessageContentNode[] | null,
-): UserMessageContentNode[] | null => {
-  if (!nodes) return null;
-  const expanded: UserMessageContentNode[] = [];
-  for (const node of nodes) {
-    if (node.kind !== "text") {
-      expanded.push(node);
-      continue;
-    }
-    const parts = splitTextWithTerminalExcerpts(node.text);
-    if (parts.length === 1 && parts[0]?.kind === "text") {
-      expanded.push(node);
-      continue;
-    }
-    let textOffset = 0;
-    let excerptCount = 0;
-    for (const part of parts) {
-      if (part.kind === "text") {
-        expanded.push({ kind: "text", key: `${node.key}-t-${textOffset}`, text: part.text });
-        textOffset += part.text.length;
-      } else {
-        excerptCount += 1;
-        expanded.push({
-          kind: "terminal_excerpt",
-          key: `${node.key}-ex-${excerptCount}`,
-          excerpt: part.excerpt,
-        });
-      }
-    }
-  }
-  return expanded.length > 0 ? expanded : null;
-};
 
 /**
  * Every runtime reports a `/goal` message as text, live and in history, so the chat finds the
@@ -148,8 +120,48 @@ const canUseOrderedParts = (parts: readonly AgentUserMessageDisplayPart[]): bool
   return hasReference;
 };
 
+type TextContentNode = Extract<UserMessageContentNode, { kind: "text" | "pull_request" }>;
+
+/** The text and pull request chips of one message text, such as a text part in the queue. */
+export const buildTextContentNodes = (text: string, key: string): TextContentNode[] => {
+  const pieces = splitPullRequestReferences(text);
+  // A text without pull requests keeps its key.
+  const textKey = (start: number): string => (pieces.length === 1 ? key : `${key}-${start}`);
+  return pieces.map((piece): TextContentNode => {
+    if (piece.kind === "text") return { kind: "text", key: textKey(piece.start), text: piece.text };
+    return {
+      kind: "pull_request",
+      key: `${key}-pull-request-${piece.start}`,
+      pullRequest: piece.reference,
+    };
+  });
+};
+
+/**
+ * The nodes of a transcript text. Terminal excerpts come first, so a pull request link inside the
+ * output of a terminal stays part of its excerpt.
+ */
 const pushText = (nodes: UserMessageContentNode[], text: string, key: string): void => {
-  if (text.length > 0) nodes.push({ kind: "text", key, text });
+  const pieces = splitTextWithTerminalExcerpts(text);
+  if (!pieces.some((piece) => piece.kind === "terminal_excerpt")) {
+    nodes.push(...buildTextContentNodes(text, key));
+    return;
+  }
+  let textOffset = 0;
+  let excerptCount = 0;
+  for (const piece of pieces) {
+    if (piece.kind === "text") {
+      nodes.push(...buildTextContentNodes(piece.text, `${key}-t-${textOffset}`));
+      textOffset += piece.text.length;
+    } else {
+      excerptCount += 1;
+      nodes.push({
+        kind: "terminal_excerpt",
+        key: `${key}-ex-${excerptCount}`,
+        excerpt: piece.excerpt,
+      });
+    }
+  }
 };
 
 const buildOrderedNodes = (
@@ -214,8 +226,17 @@ const buildUserMessageContentNodes = (
   if (ordered) return ordered;
 
   const nodes: UserMessageContentNode[] = [];
-  const inlineRanges = readInlineRanges(rawText, parts);
+  const pullRequestRanges = findPullRequestReferences(rawText);
   const renderedInline = new Set<AgentUserMessageDisplayPart>();
+  // A pull request title can hold a reference marker, such as "Bump @types/node". The pull
+  // request chip shows the whole link, so a reference inside it does not show.
+  const inlineRanges = readInlineRanges(rawText, parts).filter((range) => {
+    const insidePullRequest = pullRequestRanges.some(
+      (pullRequest) => range.start < pullRequest.end && range.end > pullRequest.start,
+    );
+    if (insidePullRequest) renderedInline.add(range.part);
+    return !insidePullRequest;
+  });
   if (inlineRanges.length === 0) {
     pushText(nodes, rawText, "text");
   } else {
@@ -288,12 +309,10 @@ export const buildUserMessageContent = (
   const text = readRenderableText(allParts, message.content);
   const parts = textEnd === null ? allParts : withVisibleTextEndingAt(allParts, textEnd);
   return {
-    nodes: withTerminalExcerptNodes(
-      withGoalCommandNode(
-        buildUserMessageContentNodes(
-          textEnd === null ? text : text.slice(0, textEnd).trimEnd(),
-          parts,
-        ),
+    nodes: withGoalCommandNode(
+      buildUserMessageContentNodes(
+        textEnd === null ? text : text.slice(0, textEnd).trimEnd(),
+        parts,
       ),
     ),
     attachments: allParts.filter(isAttachmentPart),
@@ -310,10 +329,12 @@ const USER_MESSAGE_SUMMARY_MAX_LENGTH = 120;
  */
 export const readUserMessageSummary = (message: AgentChatMessage): string => {
   const parts = readUserMessageParts(message);
+  // A terminal excerpt reads as its source text, and a pull request as its chip text, such as
+  // `#42`, not as its link.
   const readable = splitTextWithTerminalExcerpts(readRenderableText(parts, message.content))
     .map((part) => (part.kind === "text" ? part.text : formatTerminalExcerptSource(part.excerpt)))
     .join("");
-  const firstLine = readable
+  const firstLine = shortenPullRequestReferences(readable)
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line.length > 0);

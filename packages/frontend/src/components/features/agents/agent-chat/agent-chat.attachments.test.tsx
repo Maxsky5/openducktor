@@ -103,6 +103,7 @@ const buildModel = () => ({
     retrySubagents: null,
     onCatalogMenuOpen: () => {},
     searchFiles: async () => [],
+    pullRequestSource: null,
     agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
     modelPicker: {
       runtimes: [],

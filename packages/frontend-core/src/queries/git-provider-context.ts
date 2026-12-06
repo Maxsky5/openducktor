@@ -6,7 +6,7 @@ import { connectionHost } from "../connection/client-connection";
 import { withDiagnosticsQueryTimeout } from "./checks";
 import { skippedQueryOptions } from "./skipped-query";
 
-const REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS = 30_000;
+export const REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS = 30_000;
 
 export const repositoryGitProviderContextQueryKeys = {
   all: ["repository-git-provider-context"] as const,

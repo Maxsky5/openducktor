@@ -24,6 +24,7 @@ const allSupport = {
   supportsFileSearch: true,
   supportsSubagentReferences: true,
   supportsSkillReferences: true,
+  supportsPullRequestReferences: true,
 };
 
 const file = { id: "src/app.ts", path: "src/app.ts", name: "app.ts", kind: "code" as const };
@@ -148,6 +149,35 @@ describe("readComposerTrigger", () => {
       kind: "skill",
       query: "li",
     });
+    expect(readComposerTrigger(draftWith("fix #log"), "t0", 8, allSupport)).toMatchObject({
+      kind: "pull_request",
+      query: "log",
+    });
+  });
+
+  test("inserts a pull request chip that shows its number", () => {
+    const draft = draftWith("see #4 now");
+    const trigger = readComposerTrigger(draft, "t0", 6, allSupport);
+    if (!trigger) throw new Error("Expected a pull request trigger.");
+    const pullRequest = {
+      number: 42,
+      title: "Fix login",
+      url: "https://github.com/acme/app/pull/42",
+      state: "open" as const,
+    };
+
+    const result = applyComposerDraftEdit(
+      draft,
+      insertSuggestionEdit(trigger, { kind: "pull_request", id: "pull-request:42", pullRequest }),
+    );
+
+    expect(
+      result
+        ? buildComposerTokens(result.draft).map((token) =>
+            token.kind === "text" ? token.text : token.label,
+          )
+        : null,
+    ).toEqual(["see ", "#42", " now"]);
   });
 
   test("offers no trigger that the runtime does not support", () => {

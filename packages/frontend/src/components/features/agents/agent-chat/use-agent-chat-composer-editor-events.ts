@@ -18,7 +18,10 @@ import type {
   AgentChatComposerDraft,
   applyComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
+import {
+  handleComposerEditorKeyDown,
+  type PullRequestMenuKeyboard,
+} from "./agent-chat-composer-editor-keydown";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import {
@@ -158,6 +161,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   slashMenuState: SlashMenuState | null;
   referenceMenuState: ReferenceMenuState | null;
   skillMenuState: SkillMenuState | null;
+  pullRequestMenu: PullRequestMenuKeyboard;
   filteredSlashCommands: AgentSlashCommand[];
   filteredSkills: AgentSkillReference[];
   referenceMenuItems: ReferenceMenuItem[];
@@ -167,6 +171,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
   syncMenusForSelectionTarget: (
     sourceDraft: AgentChatComposerDraft,
     selectionTarget: TextSelectionTarget | null,
@@ -196,6 +201,7 @@ export const useAgentChatComposerEditorEvents = ({
   slashMenuState,
   referenceMenuState,
   skillMenuState,
+  pullRequestMenu,
   filteredSlashCommands,
   filteredSkills,
   referenceMenuItems,
@@ -205,6 +211,7 @@ export const useAgentChatComposerEditorEvents = ({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
   syncMenusForSelectionTarget,
   moveActiveReferenceIndex,
   moveActiveSlashIndex,
@@ -269,6 +276,7 @@ export const useAgentChatComposerEditorEvents = ({
           closeSlashMenu,
           closeReferenceMenu,
           closeSkillMenu,
+          closePullRequestMenu,
         });
         onAddFiles(imageFiles);
         return;
@@ -314,12 +322,14 @@ export const useAgentChatComposerEditorEvents = ({
         closeSlashMenu,
         closeReferenceMenu,
         closeSkillMenu,
+        closePullRequestMenu,
       });
       handleEditorInput(event.currentTarget);
     },
     [
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
       closeSlashMenu,
       disabled,
       handleEditorInput,
@@ -379,6 +389,7 @@ export const useAgentChatComposerEditorEvents = ({
         closeSlashMenu,
         closeReferenceMenu,
         closeSkillMenu,
+        closePullRequestMenu,
       });
 
       void insertNewlineAtSelectionTarget(
@@ -393,6 +404,7 @@ export const useAgentChatComposerEditorEvents = ({
       clearComposerContents,
       closeReferenceMenu,
       closeSkillMenu,
+      closePullRequestMenu,
       closeSlashMenu,
       insertNewlineAtSelectionTarget,
       latestDraftRef,
@@ -463,6 +475,7 @@ export const useAgentChatComposerEditorEvents = ({
         referenceMenuState,
         slashMenuState,
         skillMenuState,
+        pullRequestMenu,
         filteredSlashCommands,
         filteredSkills,
         referenceMenuItems,
@@ -475,6 +488,7 @@ export const useAgentChatComposerEditorEvents = ({
         closeSlashMenu,
         closeReferenceMenu,
         closeSkillMenu,
+        closePullRequestMenu,
         primaryMode,
         onSend,
         clearComposerContents,
@@ -496,6 +510,7 @@ export const useAgentChatComposerEditorEvents = ({
       closeReferenceMenu,
       closeSlashMenu,
       closeSkillMenu,
+      closePullRequestMenu,
       disabled,
       referenceMenuState,
       filteredSlashCommands,
@@ -509,6 +524,7 @@ export const useAgentChatComposerEditorEvents = ({
       primaryMode,
       onSend,
       promptRecall,
+      pullRequestMenu,
       selectFileSearchResult,
       selectSlashCommand,
       selectSkillReference,

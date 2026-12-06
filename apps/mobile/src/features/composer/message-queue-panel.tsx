@@ -1,3 +1,4 @@
+import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import {
   type AgentMessageQueueAction,
   type AgentQueuedMessage,
@@ -38,6 +39,8 @@ import { ATTACHMENT_KIND_ICONS, type AttachmentPickers } from "./composer-attach
 import { ComposerTextButton } from "./composer-controls";
 import { FailureNotice } from "./composer-failure-notice";
 import { type EditingEntry, QueuedMessageEditorSheet } from "./queued-message-editor";
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { buildTextContentNodes } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { type QueueItemView, buildQueueItemView, queueCardLabel } from "./queue-item-state";
 import { useQueueActions } from "./use-queue-actions";
 
@@ -79,6 +82,7 @@ export function MessageQueuePanel({
   commandsOpen,
   pickers,
   attachmentSupport,
+  pullRequestSource,
 }: {
   model: AgentChatMessageQueueModel;
   steerContext: QueuedMessageSteerContext;
@@ -86,6 +90,8 @@ export function MessageQueuePanel({
   /** The attachment pickers that an edit of a queued message offers. */
   pickers: AttachmentPickers;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
+  /** Where `#` finds pull requests in an edit of a queued message. */
+  pullRequestSource: PullRequestPickerSource;
 }): ReactElement | null {
   const { queue, onAction, onSaveEdit } = model;
   const { running, failures, run } = useQueueActions();
@@ -161,6 +167,7 @@ export function MessageQueuePanel({
         entry={openEntry}
         pickers={pickers}
         attachmentSupport={attachmentSupport}
+        pullRequestSource={pullRequestSource}
         commandsOpen={commandsOpen}
         isPending={openAction !== undefined && openAction !== "begin_edit"}
         isSaving={openAction === "save_edit"}
@@ -459,7 +466,17 @@ function QueuedMessageInline({
 const inlinePart = (part: AgentSessionUserMessagePart): ReactNode => {
   switch (part.kind) {
     case "text":
-      return part.text;
+      return buildTextContentNodes(part.text, "text").map((node) =>
+        node.kind === "pull_request" ? (
+          <InlineChip
+            key={node.key}
+            kind="pull_request"
+            label={pullRequestChipLabel(node.pullRequest)}
+          />
+        ) : (
+          <Fragment key={node.key}>{node.text}</Fragment>
+        ),
+      );
     case "slash_command":
       return isGoalSlashCommand(part.command) ? (
         <InlineChip kind="goal" label="Goal" />

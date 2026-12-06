@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createElement, createRef } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createElement, createRef, type ReactElement } from "react";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { AgentChatSurface } from "./agent-chat";
 import {
@@ -11,6 +12,9 @@ import {
   completeThreadModel,
 } from "./agent-chat-test-fixtures";
 import { buildSession } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+
+const renderToStaticMarkup = (element: ReactElement): string =>
+  renderMarkup(createElement(QueryProvider, null, element));
 
 const buildModel = () => ({
   chatSettings: createChatSettingsFixture(),
@@ -86,6 +90,7 @@ const buildModel = () => ({
     retrySubagents: null,
     onCatalogMenuOpen: () => {},
     searchFiles: async () => [],
+    pullRequestSource: null,
     agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
     modelPicker: {
       runtimes: [],

@@ -14,9 +14,16 @@ import type {
 import {
   findTextSegment,
   readFileTriggerMatchForDraft,
+  readPullRequestTriggerMatchForDraft,
   readSkillTriggerMatchForDraft,
   readSlashTriggerMatchForDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type {
+  PullRequestPickerSource,
+  PullRequestPickerState,
+} from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { usePullRequestPicker } from "@openducktor/frontend-core/sessions/composer/use-pull-request-picker";
+import type { PullRequestSearchItem } from "@openducktor/contracts";
 import {
   resolveTextSelectionTarget,
   type TextSelectionTarget,
@@ -53,12 +60,20 @@ export type SkillMenuState = {
   rangeEnd: number;
 };
 
+export type PullRequestMenuState = {
+  textSegmentId: string;
+  query: string;
+  rangeStart: number;
+  rangeEnd: number;
+};
+
 type AutocompleteAvailabilityContext = {
   disabled: boolean;
   supportsSlashCommands: boolean;
   supportsFileSearch: boolean;
   supportsSkillReferences: boolean;
   supportsSubagentReferences: boolean;
+  supportsPullRequestReferences: boolean;
 };
 
 type InternalSlashMenuState = SlashMenuState & {
@@ -75,6 +90,13 @@ type InternalSkillMenuState = SkillMenuState & {
   availabilityContext: AutocompleteAvailabilityContext;
 };
 
+type InternalPullRequestMenuState = PullRequestMenuState & {
+  availabilityContext: AutocompleteAvailabilityContext;
+};
+
+/** The `#` text that the user closed with Escape. It stays closed while the caret stays in it. */
+type DismissedPullRequestTrigger = { textSegmentId: string; rangeStart: number };
+
 export const AUTOCOMPLETE_NAVIGATION_KEYS = new Set([
   "ArrowDown",
   "ArrowUp",
@@ -83,6 +105,7 @@ export const AUTOCOMPLETE_NAVIGATION_KEYS = new Set([
   "Escape",
 ]);
 
+const NO_PULL_REQUESTS: PullRequestSearchItem[] = [];
 const FILE_SEARCH_FAILED_MESSAGE = "Failed to search files.";
 const FILE_SEARCH_DEBOUNCE_MS = 100;
 const FILE_SEARCH_LOADING_INDICATOR_DELAY_MS = 500;
@@ -133,6 +156,8 @@ type UseAgentChatComposerEditorAutocompleteArgs = {
   skills: AgentSkillReference[];
   subagents: AgentSubagentReference[];
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
+  /** Where `#` finds pull requests, or null when this editor has no `#` picker. */
+  pullRequestSource: PullRequestPickerSource | null;
 };
 
 export type UseAgentChatComposerEditorAutocompleteResult = {
@@ -153,9 +178,17 @@ export type UseAgentChatComposerEditorAutocompleteResult = {
   fileSearchError: string | null;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
+  pullRequestMenuState: PullRequestMenuState | null;
+  pullRequestPicker: PullRequestPickerState | null;
+  /** The rows of the `#` picker that the user can insert. */
+  pullRequestItems: PullRequestSearchItem[];
+  activePullRequestIndex: number;
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
+  /** Closes the `#` picker until the caret leaves its `#` text. */
+  dismissPullRequestMenu: () => void;
   syncMenusForSelectionTarget: (
     sourceDraft: AgentChatComposerDraft,
     selectionTarget: TextSelectionTarget | null,
@@ -163,7 +196,11 @@ export type UseAgentChatComposerEditorAutocompleteResult = {
   moveActiveReferenceIndex: (direction: 1 | -1) => boolean;
   moveActiveSlashIndex: (direction: 1 | -1) => boolean;
   moveActiveSkillIndex: (direction: 1 | -1) => boolean;
+  moveActivePullRequestIndex: (direction: 1 | -1) => boolean;
 };
+
+const isPullRequestMenuAvailable = (context: AutocompleteAvailabilityContext): boolean =>
+  !context.disabled && context.supportsPullRequestReferences;
 
 const isSlashMenuAvailable = (context: AutocompleteAvailabilityContext): boolean =>
   !context.disabled && context.supportsSlashCommands;
@@ -194,7 +231,9 @@ export const useAgentChatComposerEditorAutocomplete = ({
   skills,
   subagents,
   searchFiles,
+  pullRequestSource,
 }: UseAgentChatComposerEditorAutocompleteArgs): UseAgentChatComposerEditorAutocompleteResult => {
+  const supportsPullRequestReferences = pullRequestSource !== null;
   const [slashMenuState, setSlashMenuState] = useState<InternalSlashMenuState | null>(null);
   const [activeSlashIndex, setActiveSlashIndex] = useState(0);
   const [skillMenuState, setSkillMenuState] = useState<InternalSkillMenuState | null>(null);
@@ -203,6 +242,10 @@ export const useAgentChatComposerEditorAutocomplete = ({
     null,
   );
   const [activeReferenceIndex, setActiveReferenceIndex] = useState(0);
+  const [pullRequestMenuState, setPullRequestMenuState] =
+    useState<InternalPullRequestMenuState | null>(null);
+  const [activePullRequestIndex, setActivePullRequestIndex] = useState(0);
+  const dismissedPullRequestTriggerRef = useRef<DismissedPullRequestTrigger | null>(null);
   const fileSearchRequestIdRef = useRef(0);
   const fileSearchDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileSearchLoadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -217,10 +260,12 @@ export const useAgentChatComposerEditorAutocomplete = ({
       supportsFileSearch,
       supportsSkillReferences,
       supportsSubagentReferences,
+      supportsPullRequestReferences,
     }),
     [
       disabled,
       supportsFileSearch,
+      supportsPullRequestReferences,
       supportsSkillReferences,
       supportsSlashCommands,
       supportsSubagentReferences,
@@ -242,6 +287,18 @@ export const useAgentChatComposerEditorAutocomplete = ({
     availabilityContext,
     isSkillMenuAvailable,
   );
+
+  const effectivePullRequestMenuState = availableMenuState(
+    pullRequestMenuState,
+    availabilityContext,
+    isPullRequestMenuAvailable,
+  );
+  const pullRequestPicker = usePullRequestPicker(
+    pullRequestSource,
+    effectivePullRequestMenuState?.query ?? null,
+  );
+  const pullRequestItems =
+    pullRequestPicker?.kind === "results" ? pullRequestPicker.items : NO_PULL_REQUESTS;
 
   const filteredSlashCommands = useMemo(() => {
     if (!effectiveSlashMenuState) {
@@ -316,6 +373,61 @@ export const useAgentChatComposerEditorAutocomplete = ({
     setActiveSkillIndex(0);
     setSkillMenuState(null);
   }, []);
+
+  const closePullRequestMenu = useCallback(() => {
+    setActivePullRequestIndex(0);
+    setPullRequestMenuState(null);
+  }, []);
+
+  const dismissPullRequestMenu = useCallback(() => {
+    if (effectivePullRequestMenuState) {
+      dismissedPullRequestTriggerRef.current = {
+        textSegmentId: effectivePullRequestMenuState.textSegmentId,
+        rangeStart: effectivePullRequestMenuState.rangeStart,
+      };
+    }
+    closePullRequestMenu();
+  }, [closePullRequestMenu, effectivePullRequestMenuState]);
+
+  const updatePullRequestMenuForText = useCallback(
+    (
+      sourceDraft: AgentChatComposerDraft,
+      segmentId: string,
+      text: string,
+      caretOffset: number | null,
+    ) => {
+      const match =
+        !isPullRequestMenuAvailable(availabilityContext) || caretOffset === null
+          ? null
+          : readPullRequestTriggerMatchForDraft(sourceDraft, segmentId, caretOffset, text);
+      const dismissed = dismissedPullRequestTriggerRef.current;
+      if (
+        match &&
+        dismissed?.textSegmentId === segmentId &&
+        dismissed.rangeStart === match.rangeStart
+      ) {
+        closePullRequestMenu();
+        return;
+      }
+      dismissedPullRequestTriggerRef.current = null;
+      if (!match) {
+        closePullRequestMenu();
+        return;
+      }
+      if (isSameTextMenuRequest(effectivePullRequestMenuState, segmentId, match)) {
+        return;
+      }
+      setActivePullRequestIndex(0);
+      setPullRequestMenuState({
+        textSegmentId: segmentId,
+        query: match.query,
+        rangeStart: match.rangeStart,
+        rangeEnd: match.rangeEnd,
+        availabilityContext,
+      });
+    },
+    [availabilityContext, closePullRequestMenu, effectivePullRequestMenuState],
+  );
 
   const updateSlashMenuForText = useCallback(
     (
@@ -535,6 +647,7 @@ export const useAgentChatComposerEditorAutocomplete = ({
         closeSlashMenu();
         closeReferenceMenu();
         closeSkillMenu();
+        closePullRequestMenu();
         return;
       }
 
@@ -543,6 +656,7 @@ export const useAgentChatComposerEditorAutocomplete = ({
         closeSlashMenu();
         closeReferenceMenu();
         closeSkillMenu();
+        closePullRequestMenu();
         return;
       }
 
@@ -554,11 +668,19 @@ export const useAgentChatComposerEditorAutocomplete = ({
         resolvedSelectionTarget.offset,
       );
       updateSkillMenuForText(sourceDraft, segment.id, segment.text, resolvedSelectionTarget.offset);
+      updatePullRequestMenuForText(
+        sourceDraft,
+        segment.id,
+        segment.text,
+        resolvedSelectionTarget.offset,
+      );
     },
     [
+      closePullRequestMenu,
       closeReferenceMenu,
       closeSkillMenu,
       closeSlashMenu,
+      updatePullRequestMenuForText,
       updateReferenceMenuForText,
       updateSkillMenuForText,
       updateSlashMenuForText,
@@ -586,6 +708,13 @@ export const useAgentChatComposerEditorAutocomplete = ({
     [filteredSkills],
   );
 
+  const moveActivePullRequestIndex = useCallback(
+    (direction: 1 | -1) => {
+      return moveActiveIndex(pullRequestItems.length, direction, setActivePullRequestIndex);
+    },
+    [pullRequestItems],
+  );
+
   return {
     slashMenuState: effectiveSlashMenuState,
     referenceMenuState: effectiveReferenceMenuState,
@@ -604,12 +733,22 @@ export const useAgentChatComposerEditorAutocomplete = ({
     fileSearchError: effectiveReferenceMenuState?.error ?? null,
     isFileSearchPending: effectiveReferenceMenuState?.isLoading ?? false,
     isFileSearchLoading: effectiveReferenceMenuState?.showLoadingIndicator ?? false,
+    pullRequestMenuState: effectivePullRequestMenuState,
+    pullRequestPicker,
+    pullRequestItems,
+    activePullRequestIndex: Math.min(
+      activePullRequestIndex,
+      Math.max(0, pullRequestItems.length - 1),
+    ),
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
+    closePullRequestMenu,
+    dismissPullRequestMenu,
     syncMenusForSelectionTarget,
     moveActiveReferenceIndex,
     moveActiveSlashIndex,
     moveActiveSkillIndex,
+    moveActivePullRequestIndex,
   };
 };

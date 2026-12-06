@@ -1,3 +1,4 @@
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import { useSessionGoalRow } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
@@ -252,6 +253,12 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const primaryMode: AgentMessageSubmitMode = settings.chatSettings?.steerMessagesByDefault
     ? "steer"
     : "default";
+  const workspaceId = target.workspace.workspaceId;
+  const taskId = target.owner.kind === "task" ? target.owner.taskId : undefined;
+  const pullRequestSource = useMemo<PullRequestPickerSource>(
+    () => ({ workspace: { workspaceId, repoPath: target.repoPath }, taskId }),
+    [target.repoPath, taskId, workspaceId],
+  );
   const policyModel: ComposerPolicyModel = {
     selectedModelDescriptor,
     runningTurnModel: delivery.runningTurnModel,
@@ -275,6 +282,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     // Reusable prompts of the host settings are slash commands too, as on desktop.
     supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
     supportsSkillReferences: promptInput.support.supportsSkillReferences,
+    pullRequestSource,
     readOnlyReason: archived ? "This session is archived. Restore it to send messages." : null,
     waitingInputPlaceholder: composerFacts.waitingInputPlaceholder,
     messageQueue: delivery.messageQueue,
@@ -296,6 +304,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     supportsSubagentReferences: promptInput.support.supportsSubagentReferences,
     supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
     supportsSkillReferences: promptInput.support.supportsSkillReferences,
+    supportsPullRequestReferences: true,
   });
 
   const editor = useComposerDraftEditor({
@@ -324,6 +333,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   });
 
   return {
+    pullRequestSource,
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,

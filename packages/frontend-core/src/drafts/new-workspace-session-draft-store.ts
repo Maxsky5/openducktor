@@ -3,6 +3,7 @@ import {
   type AgentSessionModelSelection,
   type GitTargetBranch,
   gitTargetBranchSchema,
+  shortenPullRequestReferences,
   textAfterLeadingGoalCommand,
   type WorkspaceSessionLocation,
   workspaceSessionLocationSchema,
@@ -118,7 +119,10 @@ export const workspaceSessionDraftTitle = (
   draft: Pick<WorkspaceSessionDraft, "composer">,
   submittedComposer?: AgentChatComposerDraft | null,
 ): string => {
-  const serialized = draftToSerializedText(submittedComposer ?? draft.composer);
+  // A pull request shows as its chip text, as the host names the session.
+  const serialized = shortenPullRequestReferences(
+    draftToSerializedText(submittedComposer ?? draft.composer),
+  );
   // A `/goal` message names the session by its objective, as the host does.
   const text = textAfterLeadingGoalCommand(serialized)?.trim() || serialized;
   for (const line of text.split(/\r?\n/)) {
@@ -134,7 +138,9 @@ const stripWorkspaceScopedReferences = (composer: AgentChatComposerDraft) => {
     if (
       segment.kind === "file_reference" ||
       segment.kind === "skill_mention" ||
-      segment.kind === "subagent_reference"
+      segment.kind === "subagent_reference" ||
+      // A pull request belongs to the repository of its workspace.
+      segment.kind === "pull_request_reference"
     ) {
       removedReferenceCount += 1;
       return false;

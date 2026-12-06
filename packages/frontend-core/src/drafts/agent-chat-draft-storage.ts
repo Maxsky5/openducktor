@@ -1,5 +1,6 @@
 import type { ClientStorage } from "../platform/client-storage";
 import {
+  pullRequestReferenceSchema,
   runtimeKindSchema,
   skillDescriptorSchema,
   slashCommandDescriptorSchema,
@@ -131,6 +132,11 @@ const terminalExcerptSegmentSchema = z.object({
   kind: z.literal("terminal_excerpt"),
   excerpt: terminalExcerptSchema,
 });
+const pullRequestReferenceSegmentSchema = z.object({
+  id: nonEmptyStringSchema,
+  kind: z.literal("pull_request_reference"),
+  pullRequest: pullRequestReferenceSchema,
+});
 const persistedSegmentSchema = z.discriminatedUnion("kind", [
   textSegmentSchema,
   slashCommandSegmentSchema,
@@ -138,6 +144,7 @@ const persistedSegmentSchema = z.discriminatedUnion("kind", [
   skillReferenceSegmentSchema,
   subagentReferenceSegmentSchema,
   terminalExcerptSegmentSchema,
+  pullRequestReferenceSegmentSchema,
 ]);
 const persistedComposerDraftSchema = z.object({
   segments: z.array(persistedSegmentSchema),

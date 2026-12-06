@@ -179,6 +179,7 @@ describe("useAgentChatSurfaceModel", () => {
       retrySubagents: null,
       onCatalogMenuOpen: () => {},
       searchFiles: async () => [],
+      pullRequestSource: null,
       agentOptions: [],
       modelPicker: {
         runtimes: [],

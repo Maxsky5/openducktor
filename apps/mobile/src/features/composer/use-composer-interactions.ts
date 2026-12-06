@@ -1,18 +1,16 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { resolveAttachmentPickers } from "./composer-attachments";
-import {
-  type ComposerSuggestion,
-  insertSuggestionEdit,
-  readComposerTrigger,
-} from "./composer-segments";
-import { resolveHardwareEnter } from "./hardware-enter";
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { resolveHardwareEnter, suggestionRowsForEnter } from "./hardware-enter";
 import { useAttachmentPickers } from "./use-attachment-pickers";
 import type { useComposerDraftEditor } from "./use-composer-draft-editor";
-import { useComposerSuggestions } from "./use-composer-suggestions";
+import { useComposerSuggestions, usePullRequestSuggestions } from "./use-composer-suggestions";
+import { useCaretTrigger, useSuggestionPicking } from "./use-suggestion-keys";
 
 type ComposerPromptInput = ReturnType<typeof useSessionPromptInput>;
+
 type ComposerEditor = ReturnType<typeof useComposerDraftEditor>;
 type AttachmentSupport = Parameters<typeof resolveAttachmentPickers>[0]["support"];
 
@@ -30,6 +28,7 @@ export function useComposerInteractions({
   attachmentsEnabled,
   sendDisabled,
   onSend,
+  pullRequestSource,
 }: {
   draft: AgentChatComposerDraft;
   editor: ComposerEditor;
@@ -40,22 +39,16 @@ export function useComposerInteractions({
   attachmentsEnabled: boolean;
   sendDisabled: boolean;
   onSend: () => void;
+  /** Where `#` finds pull requests, or null for a composer without a workspace. */
+  pullRequestSource: PullRequestPickerSource | null;
 }) {
-  const [focused, setFocused] = useState(false);
-  const { noteFocus, applyStructuralEdit, addAttachments, caret } = editor;
-
-  const onFocusChange = useCallback(
-    (next: boolean) => {
-      setFocused(next);
-      noteFocus(next);
-    },
-    [noteFocus],
-  );
+  const { applyStructuralEdit, addAttachments } = editor;
 
   // The prompt input builds `support` on each render, so the trigger reads its flags.
   const { supportsFileSearch, supportsSubagentReferences, supportsSkillReferences } =
     promptInput.support;
   const supportsSlashCommands = promptInput.slashCommands.supportsSlashCommands;
+  const supportsPullRequestReferences = pullRequestSource !== null;
   const triggerSupport = useMemo(
     () => ({
       // Reusable prompts of the host settings are slash commands too, as on desktop.
@@ -63,28 +56,26 @@ export function useComposerInteractions({
       supportsFileSearch,
       supportsSubagentReferences,
       supportsSkillReferences,
+      supportsPullRequestReferences,
     }),
     [
       supportsFileSearch,
+      supportsPullRequestReferences,
       supportsSkillReferences,
       supportsSlashCommands,
       supportsSubagentReferences,
     ],
   );
-  const trigger = useMemo(
-    () =>
-      focused && caret && !isInputDisabled
-        ? readComposerTrigger(draft, caret.segmentId, caret.offset, triggerSupport)
-        : null,
-    [caret, draft, focused, isInputDisabled, triggerSupport],
-  );
-  const suggestions = useComposerSuggestions(trigger, promptInput);
-  const pickSuggestion = useCallback(
-    (suggestion: ComposerSuggestion) => {
-      if (trigger) applyStructuralEdit(insertSuggestionEdit(trigger, suggestion));
-    },
-    [applyStructuralEdit, trigger],
-  );
+  const { focused, onFocusChange, trigger, dismiss } = useCaretTrigger({
+    draft,
+    editor,
+    disabled: isInputDisabled,
+    support: triggerSupport,
+  });
+  const catalogSuggestions = useComposerSuggestions(trigger, promptInput);
+  const suggestions = usePullRequestSuggestions(trigger, pullRequestSource) ?? catalogSuggestions;
+  const picking = useSuggestionPicking({ trigger, suggestions, dismiss, applyStructuralEdit });
+  const { pickActive } = picking;
 
   const effectiveSupportsAttachments =
     runtimeSupportsAttachments ?? promptInput.support.supportsAttachments;
@@ -106,14 +97,13 @@ export function useComposerInteractions({
     ({ nativeEvent }: { nativeEvent: { shift: boolean } }) => {
       const action = resolveHardwareEnter({
         shift: nativeEvent.shift,
-        suggestionRows: trigger ? suggestions.items.length : null,
+        suggestionRows: suggestionRowsForEnter(trigger, suggestions),
         sendAllowed: !sendDisabled,
       });
-      const first = suggestions.items[0];
-      if (action === "pick_suggestion" && first) pickSuggestion(first);
+      if (action === "pick_suggestion") pickActive();
       if (action === "send") onSend();
     },
-    [onSend, pickSuggestion, sendDisabled, suggestions.items, trigger],
+    [onSend, pickActive, sendDisabled, suggestions, trigger],
   );
 
   return {
@@ -121,9 +111,12 @@ export function useComposerInteractions({
     onFocusChange,
     trigger,
     suggestions,
-    pickSuggestion,
+    pickSuggestion: picking.pickSuggestion,
     pickers,
     attachmentPickers,
     onHardwareEnter,
+    activeSuggestionIndex: picking.activeSuggestionIndex,
+    navigationKeys: picking.navigationKeys,
+    onHardwareNavigation: picking.onHardwareNavigation,
   };
 }

@@ -5,8 +5,9 @@ import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/se
 import { createAgentChatSendFixture } from "@openducktor/frontend-core/test-support/agent-chat-send-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import { act, createElement, createRef } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { act, createElement, createRef, type ReactElement } from "react";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentChatComposer } from "@/components/features/agents/agent-chat/agent-chat-composer";
 import { AgentChatSettingsProvider } from "@/components/features/agents/agent-chat/agent-chat-settings-context";
 import { createComposerDraft } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
@@ -49,6 +50,9 @@ import {
   type AgentStudioSelectedSessionContextInput,
   buildAgentStudioSelectedSessionContext,
 } from "./selected-session/selected-session-context";
+
+const renderToStaticMarkup = (element: ReactElement): string =>
+  renderMarkup(createElement(QueryProvider, null, element));
 
 // A load in a test hook counts against the 1000 ms limit of the hook.
 const { useAgentStudioPageModels } = await import("./use-agent-studio-page-models");

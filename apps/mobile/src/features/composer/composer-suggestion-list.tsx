@@ -1,4 +1,4 @@
-import { memo, type ReactElement } from "react";
+import { memo, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -12,29 +12,45 @@ import { Touchable } from "@/ui/touchable";
 import { useAnnounce } from "@/ui/use-announce";
 import { type ComposerSuggestion, type ComposerTrigger, suggestionText } from "./composer-segments";
 import type { ComposerSuggestions } from "./use-composer-suggestions";
+import type { RowFrame } from "./suggestion-list-scroll";
+import { useActiveRowInView } from "./use-active-row-in-view";
+import { pullRequestPaint } from "@/features/tasks/presentation/task-badge-paint";
+import { PULL_REQUEST_PICKER_TEXT } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 
 /** The desktop menu labels. */
 const MENU_LABELS = {
   slash: "Slash commands",
   reference: "References",
   skill: "Skills",
+  pull_request: "Pull requests",
+} satisfies Record<ComposerTrigger["kind"], string>;
+
+/** The empty state of each menu. A reference menu without subagents names files only. */
+const EMPTY_TITLES = {
+  slash: "No slash commands found.",
+  reference: "No references found.",
+  skill: "No skills found.",
+  pull_request: "No pull requests found.",
 } satisfies Record<ComposerTrigger["kind"], string>;
 
 const LOADING_LABELS = {
   slash: "Loading slash commands…",
   reference: "Searching files",
   skill: "Loading skills",
+  pull_request: PULL_REQUEST_PICKER_TEXT.loading,
 } satisfies Record<ComposerTrigger["kind"], string>;
 
 /**
  * The icon of a row: the chip icon of the suggestion. A Slash Command chip has no icon, so its
- * row shows the desktop terminal icon.
+ * row shows the desktop terminal icon. A pull request row shows the icon of its state.
  */
 const iconFor = (suggestion: ComposerSuggestion): IconName =>
-  referenceChipIcon(
-    suggestion.kind,
-    suggestion.kind === "file" ? suggestion.file.kind : "default",
-  ) ?? "terminal";
+  suggestion.kind === "pull_request"
+    ? pullRequestPaint(suggestion.pullRequest).icon
+    : (referenceChipIcon(
+        suggestion.kind,
+        suggestion.kind === "file" ? suggestion.file.kind : "default",
+      ) ?? "terminal");
 
 /**
  * The colors of the round icon tile of a row: muted for commands and files, the purple family
@@ -55,6 +71,11 @@ const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
         backgroundColor: dark ? withAlpha(palette.cyan950, 0.5) : palette.cyan100,
         color: dark ? palette.cyan200 : palette.cyan700,
       };
+    case "pull_request":
+      return {
+        backgroundColor: dark ? withAlpha(palette.emerald950, 0.5) : palette.emerald100,
+        color: dark ? palette.emerald200 : palette.emerald700,
+      };
     case "slash_command":
     case "file":
       return { backgroundColor: desktop.muted, color: desktop.mutedForeground };
@@ -64,33 +85,33 @@ const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
 /**
  * The desktop composer menu for the trigger that the user typed: a card above the field with the
  * menu name and the position of the highlighted row, its loading, failure, and empty states, and
- * one row for each suggestion. Hardware Enter picks the first row, so the first row shows
- * highlighted.
+ * one row for each suggestion. Hardware Up and Down move the highlight, and Enter and Tab insert
+ * the highlighted row.
  */
 export function ComposerSuggestionList({
   trigger,
   suggestions,
+  activeIndex,
   supportsSubagentReferences,
   onPick,
 }: {
   trigger: ComposerTrigger;
   suggestions: ComposerSuggestions;
+  /** The highlighted row, which hardware Enter and Tab insert. */
+  activeIndex: number;
   /** The empty state of the reference menu names subagents only when the runtime offers them. */
   supportsSubagentReferences: boolean;
   onPick: (suggestion: ComposerSuggestion) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const { items, isLoading, error, retry } = suggestions;
+  const { items, isLoading, error, retry, notice } = suggestions;
+  const { scrollRef, onListLayout, onScroll, onRowLayout } = useActiveRowInView(activeIndex);
   useAnnounce(error);
   const label = MENU_LABELS[trigger.kind];
   const emptyTitle =
-    trigger.kind === "slash"
-      ? "No slash commands found."
-      : trigger.kind === "skill"
-        ? "No skills found."
-        : supportsSubagentReferences
-          ? "No references found."
-          : "No files found.";
+    trigger.kind === "reference" && !supportsSubagentReferences
+      ? "No files found."
+      : EMPTY_TITLES[trigger.kind];
   return (
     <View style={styles.panel} accessibilityLabel={label}>
       <View style={styles.header}>
@@ -99,7 +120,7 @@ export function ComposerSuggestionList({
         </Text>
         {items.length > 0 ? (
           <Text variant="footnote" tabular style={styles.muted}>
-            {`1 / ${items.length}`}
+            {`${activeIndex + 1} / ${items.length}`}
           </Text>
         ) : null}
       </View>
@@ -133,7 +154,8 @@ export function ComposerSuggestionList({
           ) : null}
         </View>
       ) : null}
-      {!isLoading && !error && items.length === 0 ? (
+      {notice ? <SuggestionNotice text={notice} /> : null}
+      {!isLoading && !error && !notice && items.length === 0 ? (
         <View style={styles.empty} accessibilityRole="text">
           <View style={styles.emptyTile}>
             <Icon name="search" size={16} colorValue={theme.desktop.mutedForeground} />
@@ -148,13 +170,55 @@ export function ComposerSuggestionList({
           </View>
         </View>
       ) : null}
-      <ScrollView keyboardShouldPersistTaps="always" style={styles.list}>
+      <ScrollView
+        ref={scrollRef}
+        keyboardShouldPersistTaps="always"
+        style={styles.list}
+        onLayout={onListLayout}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+      >
         {/* The list shows at most 30 suggestions. */}
         {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
         {items.map((item, index) => (
-          <SuggestionRow key={item.id} suggestion={item} isActive={index === 0} onPick={onPick} />
+          <SuggestionListRow key={item.id} index={index} onRowLayout={onRowLayout}>
+            <SuggestionRow suggestion={item} isActive={index === activeIndex} onPick={onPick} />
+          </SuggestionListRow>
         ))}
       </ScrollView>
+    </View>
+  );
+}
+
+/** One row with its place in the list, so the list can scroll the highlighted row into view. */
+function SuggestionListRow({
+  index,
+  onRowLayout,
+  children,
+}: {
+  index: number;
+  onRowLayout: (index: number, frame: RowFrame) => void;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <View
+      onLayout={(event) => {
+        const { y, height } = event.nativeEvent.layout;
+        onRowLayout(index, { top: y, height });
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** A note of the list that is no failure, such as a pull request search without a match. */
+function SuggestionNotice({ text }: { text: string }): ReactElement {
+  return (
+    <View style={styles.feedback} accessibilityLiveRegion="polite">
+      <Text variant="callout" style={[styles.muted, styles.grow]}>
+        {text}
+      </Text>
     </View>
   );
 }

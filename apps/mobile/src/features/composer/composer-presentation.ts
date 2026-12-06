@@ -27,6 +27,7 @@ export const composerFieldText = ({
   supportsSubagentReferences,
   supportsSlashCommands,
   supportsSkillReferences,
+  supportsPullRequestReferences,
 }: {
   placeholder: string;
   /** The hints that the placeholder lists, or null when it tells the state of the session. */
@@ -35,12 +36,14 @@ export const composerFieldText = ({
   supportsSubagentReferences?: boolean | undefined;
   supportsSlashCommands?: boolean | undefined;
   supportsSkillReferences?: boolean | undefined;
+  supportsPullRequestReferences?: boolean | undefined;
 }): ComposerFieldText => {
   if (hints === null) return { placeholder, hint: placeholder };
   const parts = [
     supportsFileSearch ? "@ files" : supportsSubagentReferences ? "@ subagents" : null,
     supportsSlashCommands ? "/ commands" : null,
     supportsSkillReferences ? "$ skills" : null,
+    supportsPullRequestReferences ? "# PRs" : null,
   ].filter((part): part is string => part !== null);
   return {
     placeholder: parts.length > 0 ? parts.join(" · ") : placeholder,

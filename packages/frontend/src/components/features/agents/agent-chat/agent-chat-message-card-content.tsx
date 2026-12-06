@@ -36,7 +36,10 @@ import type {
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
-import { renderUserMessageReferenceChip } from "./agent-chat-user-message-reference-chip";
+import {
+  renderUserMessagePullRequestChip,
+  renderUserMessageReferenceChip,
+} from "./agent-chat-user-message-reference-chip";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import type {
   UserAttachmentPart,
@@ -152,6 +155,9 @@ const renderUserMessageInlineContent = (
               className="mx-1 align-middle"
             />
           );
+        }
+        if (node.kind === "pull_request") {
+          return renderUserMessagePullRequestChip(node.pullRequest, node.key);
         }
         return renderUserMessageReferenceChip(node.part, node.key);
       })}

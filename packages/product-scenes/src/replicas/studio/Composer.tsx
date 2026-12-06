@@ -33,7 +33,7 @@ const SUBAGENT_REFERENCES = {
 /** The trigger hints of the placeholder on `runtime`, as agent-chat-composer-policy.ts writes them. */
 export function composerHints(runtime: RuntimeKind): string {
   const reference = SUBAGENT_REFERENCES[runtime] ? "@ for files and subagents" : "@ for files";
-  return `${reference}; / for commands; $ for skills`;
+  return `${reference}; / for commands; $ for skills; # for PRs`;
 }
 
 /** The keys that queue and steer, which the placeholder adds while the agent works. */

@@ -2,6 +2,7 @@ type ComposerMenuClosers = {
   closeSlashMenu: () => void;
   closeReferenceMenu: () => void;
   closeSkillMenu: () => void;
+  closePullRequestMenu: () => void;
 };
 
 type ReferenceMenuVisibilityState = {
@@ -64,8 +65,10 @@ export function closeComposerAutocompleteMenus({
   closeSlashMenu,
   closeReferenceMenu,
   closeSkillMenu,
+  closePullRequestMenu,
 }: ComposerMenuClosers): void {
   closeSlashMenu();
   closeReferenceMenu();
   closeSkillMenu();
+  closePullRequestMenu();
 }

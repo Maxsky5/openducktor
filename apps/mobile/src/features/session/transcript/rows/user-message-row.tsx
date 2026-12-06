@@ -1,3 +1,4 @@
+import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import {
   buildUserMessageContent,
   type UserMessageContentNode,
@@ -15,6 +16,8 @@ import { Text as NativeText, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
 import { ReferenceChip } from "@/features/session/reference-chip";
+import type { PullRequestReference } from "@openducktor/contracts";
+import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { sansWeight } from "@/theme/tokens";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
@@ -108,6 +111,15 @@ function UserMessageNodes({
             </View>
           );
         }
+        if (node.kind === "pull_request") {
+          return (
+            <InlinePullRequest
+              key={node.key}
+              pullRequest={node.pullRequest}
+              alignWithText={hasText}
+            />
+          );
+        }
         if (node.kind === "terminal_excerpt") {
           return (
             <InlineTerminalExcerpt
@@ -166,6 +178,31 @@ function UserMessageBubble({
         rowKey={rowKey}
         afterContent={nodes !== null}
       />
+    </View>
+  );
+}
+
+/** A pull request of the message. A tap opens its page in the system browser. */
+function InlinePullRequest({
+  pullRequest,
+  alignWithText,
+}: {
+  pullRequest: PullRequestReference;
+  alignWithText: boolean;
+}): ReactElement {
+  const openLink = useLinkOpener(undefined);
+  // A plain view sits in the text: on Android, a touch area in its place cuts the chip label.
+  return (
+    <View style={[styles.reference, alignWithText ? styles.referenceWithText : null]}>
+      <Touchable
+        feedback="opacity"
+        onPress={() => openLink(pullRequest.url)}
+        accessibilityRole="link"
+        accessibilityLabel={`Pull request ${pullRequest.number}: ${pullRequest.title}`}
+        accessibilityHint="Opens the pull request in the browser."
+      >
+        <ReferenceChip kind="pull_request" label={pullRequestChipLabel(pullRequest)} />
+      </Touchable>
     </View>
   );
 }

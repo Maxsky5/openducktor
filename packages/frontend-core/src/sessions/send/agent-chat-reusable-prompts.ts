@@ -10,8 +10,8 @@ import {
   type AgentChatComposerDraft,
   type AgentChatComposerSegment,
   normalizeComposerDraft,
+  segmentsToUserMessageParts,
 } from "../../drafts/agent-chat-composer-draft";
-import { formatTerminalExcerptMessage } from "../../terminals/terminal-excerpt";
 
 const REUSABLE_PROMPT_COMMAND_ID_PREFIX = "reusable-prompt:";
 
@@ -100,6 +100,8 @@ export const resolveReusablePromptDraftToUserMessageParts = (
   for (const segment of trailingSegments) {
     switch (segment.kind) {
       case "text":
+      case "terminal_excerpt":
+      case "pull_request_reference":
         break;
       case "file_reference":
         throw new Error("Remove file references before sending a reusable prompt slash command.");
@@ -111,10 +113,13 @@ export const resolveReusablePromptDraftToUserMessageParts = (
         );
       case "slash_command":
         throw new Error("Reusable prompt messages must contain exactly one slash command.");
-      case "terminal_excerpt":
-        break;
     }
   }
+  // Only text, terminal excerpts, and pull request chips remain. They become one text part.
+  const argumentText = segmentsToUserMessageParts(trailingSegments)
+    .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+    .join("")
+    .trim();
 
   const promptId = readReusablePromptId(customSlashSegment.command);
   const prompt = reusablePrompts.find((entry) => entry.id === promptId);
@@ -124,14 +129,6 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     );
   }
 
-  const argumentText = trailingSegments
-    .map((segment) => {
-      if (segment.kind === "text") return segment.text;
-      if (segment.kind === "terminal_excerpt") return formatTerminalExcerptMessage(segment.excerpt);
-      return "";
-    })
-    .join("")
-    .trim();
   const text = expandReusablePromptContent(prompt.content, argumentText);
   if (text.trim().length === 0) {
     throw new Error(

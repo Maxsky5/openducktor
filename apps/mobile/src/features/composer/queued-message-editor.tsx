@@ -6,6 +6,7 @@ import {
   userMessagePartsToComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
+import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { type ReactElement, useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -24,6 +25,22 @@ import { FailureNotice } from "./composer-failure-notice";
 import { resolveQueuedMessageEditState } from "./queue-item-state";
 import { useAttachmentPickers } from "./use-attachment-pickers";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
+import { ComposerSuggestionList } from "./composer-suggestion-list";
+import { HIDDEN_SUGGESTIONS, usePullRequestSuggestions } from "./use-composer-suggestions";
+import { useCaretTrigger, useSuggestionPicking } from "./use-suggestion-keys";
+import {
+  type HardwareEnterEvent,
+  HardwareKeyboardView,
+} from "../../../modules/openducktor-keyboard";
+
+/** The queued message editor offers only the `#` picker, as the desktop queued message editor. */
+const QUEUED_EDIT_TRIGGERS = {
+  supportsSlashCommands: false,
+  supportsFileSearch: false,
+  supportsSubagentReferences: false,
+  supportsSkillReferences: false,
+  supportsPullRequestReferences: true,
+} as const;
 
 export type EditingEntry = Extract<AgentQueuedMessage, { state: "editing" }>;
 
@@ -32,6 +49,7 @@ type EditorProps = {
   entry: EditingEntry;
   pickers: AttachmentPickers;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
+  pullRequestSource: PullRequestPickerSource;
   commandsOpen: boolean;
   /** An action on this message runs, so the editor waits. */
   isPending: boolean;
@@ -82,6 +100,7 @@ function QueuedMessageEditor({
   entry,
   pickers,
   attachmentSupport,
+  pullRequestSource,
   commandsOpen,
   isPending,
   isSaving,
@@ -104,6 +123,40 @@ function QueuedMessageEditor({
     [editDrafts, editId, target],
   );
   const editor = useComposerDraftEditor({ draft, commitDraft });
+  const { caret, applyStructuralEdit } = editor;
+  const { focused, onFocusChange, trigger, dismiss } = useCaretTrigger({
+    draft,
+    editor,
+    disabled: isPending,
+    support: QUEUED_EDIT_TRIGGERS,
+  });
+  const suggestions = usePullRequestSuggestions(trigger, pullRequestSource) ?? HIDDEN_SUGGESTIONS;
+  const {
+    pickSuggestion,
+    activeSuggestionIndex,
+    pickActive,
+    navigationKeys,
+    onHardwareNavigation,
+  } = useSuggestionPicking({ trigger, suggestions, dismiss, applyStructuralEdit });
+  // The field reads hardware keys only while a `#` trigger is active. Enter without a row then
+  // adds the line break that the field adds without the picker.
+  const onHardwareEnter = useCallback(
+    ({ nativeEvent }: HardwareEnterEvent) => {
+      if (nativeEvent.shift) return;
+      if (suggestions.items.length > 0) {
+        pickActive();
+        return;
+      }
+      if (caret) {
+        applyStructuralEdit({
+          type: "insert_newline",
+          segmentId: caret.segmentId,
+          caretOffset: caret.offset,
+        });
+      }
+    },
+    [applyStructuralEdit, caret, pickActive, suggestions],
+  );
   const attachmentPickers = useAttachmentPickers({
     pickers,
     enabled: commandsOpen && !isPending,
@@ -123,6 +176,15 @@ function QueuedMessageEditor({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
     >
+      {trigger && suggestions.visible ? (
+        <ComposerSuggestionList
+          trigger={trigger}
+          suggestions={suggestions}
+          activeIndex={activeSuggestionIndex}
+          supportsSubagentReferences={false}
+          onPick={pickSuggestion}
+        />
+      ) : null}
       <View style={styles.card} accessibilityLabel="Edit queued message">
         <ComposerAttachmentStrip
           attachments={draft.attachments ?? []}
@@ -130,20 +192,27 @@ function QueuedMessageEditor({
           editable={!isPending}
           onRemove={editor.removeAttachment}
         />
-        <ComposerTextField
-          layout={editor.layout}
-          editable={!isPending}
-          placeholder="Edit the queued message"
-          accessibilityLabel="Queued message"
-          accessibilityHint={null}
-          minHeight={120}
-          maxHeight={240}
-          selectionRequest={editor.selectionRequest}
-          onChangeText={editor.changeText}
-          onSelectionChange={editor.select}
-          onFocusChange={editor.noteFocus}
-          autoFocus
-        />
+        <HardwareKeyboardView
+          enabled={focused && trigger !== null}
+          navigationKeys={navigationKeys}
+          onHardwareEnter={onHardwareEnter}
+          onHardwareNavigation={onHardwareNavigation}
+        >
+          <ComposerTextField
+            layout={editor.layout}
+            editable={!isPending}
+            placeholder="Edit the queued message"
+            accessibilityLabel="Queued message"
+            accessibilityHint={null}
+            minHeight={120}
+            maxHeight={240}
+            selectionRequest={editor.selectionRequest}
+            onChangeText={editor.changeText}
+            onSelectionChange={editor.select}
+            onFocusChange={onFocusChange}
+            autoFocus
+          />
+        </HardwareKeyboardView>
         <View style={styles.bar}>
           <View style={styles.barStart}>
             {supportsAttachments ? (

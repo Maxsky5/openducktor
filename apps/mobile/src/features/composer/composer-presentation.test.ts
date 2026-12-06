@@ -42,6 +42,17 @@ describe("composerFieldText", () => {
       placeholder: "@ subagents · / commands",
       hint: "Type @ for subagents, / for commands.",
     });
+    expect(
+      composerFieldText({
+        placeholder: "/ for commands; # for PRs",
+        hints: ["/ for commands", "# for PRs"],
+        supportsSlashCommands: true,
+        supportsPullRequestReferences: true,
+      }),
+    ).toEqual({
+      placeholder: "/ commands · # PRs",
+      hint: "Type / for commands, # for PRs.",
+    });
   });
 
   test("gives no hint when the runtime offers no trigger", () => {
