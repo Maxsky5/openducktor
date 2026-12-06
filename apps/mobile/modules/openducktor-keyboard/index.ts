@@ -5,11 +5,15 @@ import type { HardwareKeyboardViewProps } from "./src/OpenDucktorKeyboard.types"
 export type {
   HardwareEnterEvent,
   HardwareKeyboardViewProps,
+  HardwareNavigationEvent,
+  HardwareNavigationKey,
+  HardwareNavigationKeys,
 } from "./src/OpenDucktorKeyboard.types";
 
 /**
  * Wraps a multiline `TextInput` and reports hardware keyboard Enter with its Shift state.
- * Plain Enter does not insert a newline. Shift+Enter inserts a newline.
+ * Plain Enter does not insert a newline. Shift+Enter inserts a newline. With `navigationKeys`,
+ * it also reports Escape, and Up Arrow, Down Arrow, and Tab.
  */
 export const HardwareKeyboardView: ComponentType<HardwareKeyboardViewProps> =
   requireNativeView<HardwareKeyboardViewProps>("OpenDucktorKeyboard");

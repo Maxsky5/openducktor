@@ -5,10 +5,14 @@ public final class OpenDucktorKeyboardModule: Module {
     Name("OpenDucktorKeyboard")
 
     View(HardwareKeyboardView.self) {
-      Events("onHardwareEnter")
+      Events("onHardwareEnter", "onHardwareNavigation")
 
       Prop("enabled") { (view: HardwareKeyboardView, enabled: Bool) in
         view.enabled = enabled
+      }
+
+      Prop("navigationKeys") { (view: HardwareKeyboardView, navigationKeys: String) in
+        view.navigationKeys = navigationKeys
       }
     }
   }
