@@ -36,6 +36,11 @@ export {
   createBrowserPermissionRequest,
 } from "./adapters/browser/browser-engine-lifecycle";
 export { BrowserServiceError } from "./application/browser/browser-service-error";
+export {
+  BROWSER_WHEEL_PAN_BINDING,
+  BROWSER_WHEEL_PAN_SCRIPT,
+  BROWSER_WHEEL_PAN_WORLD,
+} from "./application/browser/browser-wheel-pan-script";
 export type {
   BrowserClientSession,
   BrowserClientSessionInput,

@@ -100,6 +100,8 @@ A close failure stops the deletion or the archive, like a terminal stop failure.
 - A host overlay, such as a dialog, a menu, or the selection comment box, marks its content with `data-page-occluder`. The lint rule `architecture/require-page-occluder` requires this mark in each portal of `packages/frontend`. While an overlay box covers a page, the browser layer shows a lossless snapshot of the page in its place, so the overlay stays visible. An overlay elsewhere on the window leaves the page as it is.
 - A covered page keeps its window and its size. Only its container view shrinks to the last pixel of the window, which the window corner hides. The page therefore keeps drawing and fires no visibility change, and it shows again at once when the overlay closes.
 - The page makes way only after its snapshot painted, and the snapshot leaves only after the page is back, so the user sees no gap.
+- Until the host hid the live page, every overlay stays transparent and its opening animation waits (`holdPageOccluders` in `use-page-occluders.ts`), so an overlay never shows behind the page.
+- The tooltips of the browser toolbar open above the toolbar, and the tab tooltips of a panel open above the tab row or, in the right panel, beside the tab. A hover therefore never covers the page.
 
 The tab coordinator applies each host tab change to the layout of its owner, also when no page shows that owner:
 
@@ -119,6 +121,46 @@ In Electron, the DevTools button shows and hides DevTools in the same panel tab.
 - DevTools dock to the right of the page in a wide tab, and below the page in a tall tab.
 - The user drags the separator to resize DevTools. A tab keeps its DevTools size while it lives.
 - DevTools close when the app reloads.
+
+## Page size
+
+Each tab of a host page can have a viewport: a page size that does not follow the panel. `BrowserTabSummary.viewport` holds it as live state. The saved tabs file does not keep it.
+
+- A viewport has a `width` from 320 to 3840 and a `height` from 240 to 2160 or `null`, in CSS px of the page.
+- A tab without a viewport fits its page area and reflows when the panel resizes.
+- A `null` height follows the page area in Electron. A hidden tab keeps its last height. A tab that no panel showed yet is 800 px high. In the web runner, a `null` height is 800 px.
+- The size stays across navigations, also to another site, and while the panel hides, shows, or resizes the tab.
+- The agent tool `odt_browser_set_viewport` and the Page size menu of the toolbar write the same value. The last write wins. The agent gets no notice of a user change, but the next call reports the new size.
+- The host changes the engine first and the summary after, so a failed change keeps the old size.
+
+| Tab | Starting viewport |
+|---|---|
+| A tab that an agent opens | Width 1280, height `null` |
+| A tab that the user opens | None |
+| A panel popup | A copy of the viewport of its opener |
+| An Electron popup window | None. Its page follows its window. |
+
+A tab that comes back after a restart starts again by its creator. Web runner user tabs show in frames, so they have no viewport.
+
+### Placement and panning
+
+In Electron, the native page view size is the page size. The engine sets the view bounds and sends no CDP `Emulation` command, because a CDP size resizes the view and fights the bounds. The engine never scales the page.
+
+- The page shows at 100%. Its top-left corner sits at the top-left corner of the page area. The container view covers the part of the area that the page fills, and clips the rest.
+- Chromium clips a native view to its container on Windows and Linux, but not on macOS (`NativeViewHostMac::InstallClip` is not implemented). On macOS, each container has a layer mask with a corner radius of 1 DIP, which clips the drawing. A radius of 0 makes the mask hide the whole page, so the mask stays on. AppKit still sends a pointer event to the frontmost native view under the pointer. So the macOS page clipper (`electron-browser-page-clipper.ts`) also sets the page hit clips of each window with `setPageHitClips` of `packages/process-native`. A window keeps a clip only after the call succeeded, so a failed call gets a retry at the next placement. On Windows and Linux, the clipper does nothing. The first call hooks `hitTest:` of the class of the window content view. At a point that the hidden part of a page covers, the hook skips each page that hides the point and asks the views below. The hook changes the method of the class, not the class of the view, so key-value observing on the content view keeps it. The `process-native` tests check the hook with real AppKit views.
+- The engine keeps a pan for each tab: the page point at the top-left corner of the area. Each placement keeps the pan inside the page edges, so the area never shows space past an edge of the page.
+- The engine sends the pan in DIP to the window that shows the tab, when the tab shows and after each change. The renderer divides it by its zoom when it uses it, so a zoom change of the window keeps it right.
+- The frontend draws scroll strips outside the slot, so the native page never covers them. A horizontal strip shows while the page is wider than its area. A vertical strip shows only with a fixed height, while the page is taller. Dragging a thumb or clicking a track calls `setPan`, and the engine clamps the result.
+- The wheel pan script (`BROWSER_WHEEL_PAN_SCRIPT` of `packages/host`) reports each horizontal wheel delta that the page did not use. The Electron engine installs it on each panel page in its own isolated world, with its own binding, and pans the page by each report. The host takes no part in a wheel pan. The script counts only trusted events, reads the cancel state after every page listener ran, and skips a delta that an element under the pointer can still scroll, also in an `rtl` element, whose `scrollLeft` goes from 0 to minus its scroll room. A wheel over an iframe reaches only that frame, so it does not pan. The strips still pan such a page.
+- Before the marker of an agent click, hover, or type, the engine pans by the least distance that shows the point and the marker. A tab that no window shows keeps the box, and its next show pans to it in the area of that show.
+- A revealed annotation also pans the panel: after the page scrolls to the element, the host world script reports its box, and the host asks the engine panels to reveal it.
+- A wheel delta and a `reveal` box are in page CSS px. The engine multiplies them by the zoom factor of the page.
+- The covered-page snapshot shows at the page size and at minus the pan, so it matches the live page. A covered page still gets each new page area, and each area that the host applied, or each viewport change, gets a new snapshot. A new snapshot loads hidden and replaces the old one only when it loaded. Each snapshot shows at its own pixel size over the pixel ratio of the window, so it never stretches.
+- The picker sends points from the top-left corner of the page, with the page width, and draws its boxes at minus the pan.
+- The slot is the page area, so the overlay host and the surface placement use it with no change. The occlusion check uses the part of the slot that the page covers: a host overlay over the empty part beside a narrow page leaves the live page in place.
+- With a page zoom other than 100%, `innerWidth` is the viewport width divided by the zoom, as in Chrome.
+
+The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on its own session of the page target. Every page gets an override, also a page without a viewport, which gets 1280 × 800: the window size includes the window frame, so a page without an override is shorter. The override stays across navigations while that session lives, which is as long as the page. No user sees these pages, so nothing pans.
 
 ## Engines
 
@@ -209,6 +251,9 @@ Every CDP client except the host session of a tab goes through the proxy. Each c
 - `odt_browser_wait` waits up to its `timeoutMs`, 10 seconds by default.
 - The runtimes run the OpenDucktor tools without an approval. Codex gets `default_tools_approval_mode = "approve"` for the `openducktor` server, and `enabled_tools` limits it to the tools of the session. OpenCode gets `allow` rules for the allowed tools. Claude approves them in its pre-tool-use hook.
 - The console tool reads a bounded history of console messages and page errors, recorded from the moment the tab opens.
+- `odt_browser_list`, `odt_browser_set_viewport`, and `odt_browser_screenshot` report the [page size](#page-size) of the tab, for example `1280 wide, height follows the panel (612 px)` or `fits the panel (500 × 612 px)`.
+- `odt_browser_set_viewport` runs as an action. When the page size changes, it waits up to 2 seconds for the page to report its new size. A page that does not report in time is stuck or gone: the size applies anyway, and the result says that the page did not report it yet.
+- `odt_browser_screenshot` without a ref captures the whole page viewport, also the part that the panel clips.
 - `odt_browser_screenshot` saves its PNG and names the file in its result as `Saved to file:///….png.` The chat card of the call reads the file from that text, because Codex in code mode passes the result to clients only as cut text. An agent can show the file in a reply with Markdown image syntax.
 
 ## Chat cards

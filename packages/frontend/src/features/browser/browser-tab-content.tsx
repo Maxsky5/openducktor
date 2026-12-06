@@ -3,7 +3,7 @@ import {
   type BrowserNavigation,
   type BrowserTabSummary,
 } from "@openducktor/contracts";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useId } from "react";
 import { createPortal } from "react-dom";
 import {
   type BrowserAnnotation,
@@ -18,6 +18,8 @@ import { BrowserPageArea, useDevToolsSize } from "./browser-devtools-dock";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import type { BrowserFrameControls } from "./browser-frame-display";
 import { BrowserNewTab } from "./browser-new-tab";
+import { BrowserPageRegion } from "./browser-page-region";
+import { BrowserPickerLayer } from "./browser-picker-layer";
 import {
   frameReplacement,
   pageReplacement,
@@ -31,12 +33,10 @@ import {
   useBrowserOverlayHost,
   useBrowserRuntime,
 } from "./browser-runtime";
-import { BrowserSelectionCommentBox } from "./browser-selection-comment-box";
 import { BrowserSiteMenuContainer } from "./browser-site-menu-container";
 import { browserSurfaceKey } from "./browser-surface-registry";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
 import { BrowserDownloadsMenu } from "./components/browser-downloads-menu";
-import { BrowserPickerOverlay } from "./components/browser-picker-overlay";
 import { BrowserToolbar, BrowserToolbarPlaceholder } from "./components/browser-toolbar";
 import { type BrowserAnchors, useBrowserAnchors } from "./use-browser-anchors";
 import { useBrowserPicker } from "./use-browser-picker";
@@ -110,7 +110,7 @@ function ElectronTabContent({
   // The Electron engine has DevTools for each page while it is ready.
   const supportsDevTools = engine?.kind === "ready";
   const devToolsSize = useDevToolsSize(entry.tabId, supportsDevTools);
-
+  const slotId = useId();
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="browser-tab-view">
       <BrowserToolbar
@@ -137,6 +137,8 @@ function ElectronTabContent({
           onTogglePicker: picker.toggle,
           onSetShared: (shared) =>
             hostClient.browserTabSetShared({ tabId: tab.tabId, shared }).then(() => undefined),
+          onSetViewport: (viewport) =>
+            hostClient.browserTabSetViewport({ tabId: tab.tabId, viewport }).then(() => undefined),
           devToolsOpen: devToolsSize !== undefined,
           onToggleDevTools: () => useBrowserDevToolsStore.getState().toggle(tab.tabId),
         }}
@@ -148,32 +150,33 @@ function ElectronTabContent({
         devToolsSize={devToolsSize}
         showsDevTools={isShown && live}
         page={
-          <div className="relative h-full min-h-0 overflow-hidden" {...page.slotProps}>
-            {replacement}
-          </div>
+          <BrowserPageRegion
+            tab={tab}
+            runtime={runtime}
+            showsPage={replacement === null}
+            slotId={slotId}
+          >
+            <div
+              id={slotId}
+              className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+              {...page.slotProps}
+            >
+              {replacement}
+            </div>
+          </BrowserPageRegion>
         }
       />
       {overlayHost && replacement === null
         ? // oxlint-disable-next-line architecture/require-page-occluder -- The picker, the comment box, and the dialog prompt mark themselves.
           createPortal(
             <>
-              {/* While the picker is on, the page shows as its snapshot under the picker. */}
-              {picker.state.active ? (
-                <BrowserPickerOverlay
-                  target={picker.state.target}
-                  selected={picker.state.selection.map((element) => element.box)}
-                  onPointerMove={picker.hover}
-                  onPick={picker.pick}
-                  onCancel={picker.stop}
-                />
-              ) : null}
-              {picker.state.selection.length > 0 && ownerKey !== null ? (
-                <BrowserSelectionCommentBox
-                  tabId={entry.tabId}
+              {picker.state.active || picker.state.selection.length > 0 ? (
+                <BrowserPickerLayer
+                  tab={tab}
+                  runtime={runtime}
+                  picker={picker}
                   ownerKey={ownerKey}
-                  selection={picker.state.selection}
                   bounds={{ width: overlayHost.clientWidth, height: overlayHost.clientHeight }}
-                  onDone={picker.clearSelection}
                 />
               ) : null}
               <BrowserTabPromptOverlays tab={tab} />

@@ -228,9 +228,12 @@ const hostEventBus = new BufferedHostEventBus({
 });
 let remoteAccess: RemoteAccessController | null = null;
 let remoteAccessOperator: RemoteAccessOperator | null = null;
+// The build copies the native process module into `dist/native`. Electron Builder unpacks it.
+const processNativeDirectory = path.join(distDirectory, "native");
 const browserRuntime = createElectronBrowserRuntime({
   reportFailure: (operation, cause) =>
     reportElectronNonFatalFailure(`OpenDucktor browser operation '${operation}' failed.`, cause),
+  processNativeDirectory,
 });
 /** OpenDucktor windows only. Browser popup windows show untrusted pages and get no app data. */
 const getMainWindows = (): ElectronBrowserWindow[] =>
@@ -366,8 +369,7 @@ const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistrib
     },
     runtimeDistribution,
     terminalPty: createNodePtyPort(),
-    // The build copies the native process module into `dist/native`. Electron Builder unpacks it.
-    processNativeDirectory: path.join(distDirectory, "native"),
+    processNativeDirectory,
     shellProcessIds: () => app.getAppMetrics().map((metric) => metric.pid),
     browserEngine: () => Effect.succeed(browserRuntime.engine),
   });

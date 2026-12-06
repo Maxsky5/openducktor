@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   BROWSER_BLANK_URL,
   type BrowserPermissionKind,
+  BROWSER_DEFAULT_PAGE_SIZE,
+  type BrowserViewport,
+  browserPageSize,
   isBrowserBlankUrl,
+  sameBrowserPageSize,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, FiberSet, Scope } from "effect";
 import { z } from "zod";
@@ -25,10 +29,10 @@ import {
   revokeChromeSitePermissions,
   setUpChromePageTarget,
 } from "./chrome-page-target";
+import { applyChromeViewport } from "./chrome-page-viewport";
 import type { ChromeProcess } from "./chrome-process";
 
 const TARGET_READY_TIMEOUT_MS = 10_000;
-const NEW_WINDOW_SIZE = { width: 1280, height: 800 };
 
 const attachedToTargetSchema = z.object({
   sessionId: z.string(),
@@ -54,7 +58,16 @@ type ChromeWorkspaceBrowserInput = {
 /** The Chrome process of one workspace and the tabs in it. */
 export type ChromeWorkspaceBrowser = {
   readonly workspaceId: string;
-  createTab(tabId: string, url: string): Effect.Effect<void, BrowserEngineError>;
+  createTab(
+    tabId: string,
+    url: string,
+    viewport: BrowserViewport | null,
+  ): Effect.Effect<void, BrowserEngineError>;
+  /** Sets or clears the page size of a tab. True when the page size changed. */
+  setViewport(
+    tabId: string,
+    viewport: BrowserViewport | null,
+  ): Effect.Effect<boolean, BrowserEngineError>;
   closeTab(tabId: string): Effect.Effect<void, BrowserEngineError>;
   openSession(tabId: string): Effect.Effect<CdpSession, BrowserEngineError, Scope.Scope>;
   holdWake(tabId: string): Effect.Effect<void, never, Scope.Scope>;
@@ -136,6 +149,7 @@ export const startChromeWorkspaceBrowser = (
           frames: new Set(),
           contexts: new Map(),
           permissionRequests: new Map(),
+          viewport: null,
         };
         targets.set(target.targetId, target);
         sessions.set(target.sessionId, target);
@@ -147,7 +161,8 @@ export const startChromeWorkspaceBrowser = (
           return;
         }
         if (targetInfo.openerId !== undefined) {
-          const openerTabId = targets.get(targetInfo.openerId)?.tabId ?? null;
+          const opener = targets.get(targetInfo.openerId);
+          const openerTabId = opener?.tabId ?? null;
           if (openerTabId === null) {
             // A popup belongs to the owner of its opener tab. The opener closed, so nobody owns it.
             forget(target);
@@ -157,6 +172,16 @@ export const startChromeWorkspaceBrowser = (
             return;
           }
           const tabId = randomUUID();
+          // A popup tab starts with the page size of its opener, before its page runs.
+          target.viewport = opener?.viewport ?? null;
+          const sized = yield* Effect.exit(
+            applyChromeViewport(connection, target.sessionId, target.viewport),
+          );
+          if (Exit.isFailure(sized)) {
+            forget(target);
+            yield* Deferred.failCause(deferred, sized.cause);
+            return;
+          }
           target.tabId = tabId;
           tabs.set(tabId, target);
           emit({
@@ -166,6 +191,7 @@ export const startChromeWorkspaceBrowser = (
             url: targetInfo.url.length > 0 ? targetInfo.url : BROWSER_BLANK_URL,
             surface: "panel",
             keepsOpener: targetInfo.canAccessOpener === true,
+            viewport: target.viewport,
           });
           emit({ type: "tab_attached", tabId });
         }
@@ -273,15 +299,14 @@ export const startChromeWorkspaceBrowser = (
             );
       });
 
-    const createTab = (tabId: string, url: string) =>
+    const createTab = (tabId: string, url: string, viewport: BrowserViewport | null) =>
       Effect.gen(function* () {
         const created = yield* cdpCommand(connection, "", "Target.createTarget", {
           url: BROWSER_BLANK_URL,
           newWindow: true,
-          // A desktop size for a page that no client views yet, such as a new agent tab. A viewer
-          // sets the page size of its surface while it streams the page.
-          width: NEW_WINDOW_SIZE.width,
-          height: NEW_WINDOW_SIZE.height,
+          // The window size includes its frame. The device metrics override sets the page size.
+          width: BROWSER_DEFAULT_PAGE_SIZE.width,
+          height: BROWSER_DEFAULT_PAGE_SIZE.height,
         }).pipe(Effect.mapError(commandError("open a page", tabId)));
         const { targetId } = createTargetResultSchema.parse(created);
         const prepared = yield* Deferred.await(readyFor(targetId)).pipe(
@@ -313,6 +338,13 @@ export const startChromeWorkspaceBrowser = (
             tabId,
           });
         }
+        yield* applyChromeViewport(connection, target.sessionId, viewport).pipe(
+          Effect.mapError(commandError("set the page size", tabId)),
+          Effect.tapError(() =>
+            cdpCommand(connection, "", "Target.closeTarget", { targetId }).pipe(Effect.ignore),
+          ),
+        );
+        target.viewport = viewport;
         target.tabId = tabId;
         tabs.set(tabId, target);
         emit({ type: "tab_attached", tabId });
@@ -352,6 +384,17 @@ export const startChromeWorkspaceBrowser = (
             ),
           );
         }
+      });
+
+    const setViewport = (tabId: string, viewport: BrowserViewport | null) =>
+      Effect.gen(function* () {
+        const target = yield* requireTab(tabId, "browser.setViewport");
+        const before = browserPageSize(target.viewport, BROWSER_DEFAULT_PAGE_SIZE);
+        yield* applyChromeViewport(connection, target.sessionId, viewport).pipe(
+          Effect.mapError(commandError("set the page size", tabId)),
+        );
+        target.viewport = viewport;
+        return !sameBrowserPageSize(before, browserPageSize(viewport, BROWSER_DEFAULT_PAGE_SIZE));
       });
 
     const openSession = (tabId: string) =>
@@ -415,6 +458,7 @@ export const startChromeWorkspaceBrowser = (
     const browser: ChromeWorkspaceBrowser = {
       workspaceId: input.workspaceId,
       createTab,
+      setViewport,
       closeTab,
       openSession,
       holdWake,

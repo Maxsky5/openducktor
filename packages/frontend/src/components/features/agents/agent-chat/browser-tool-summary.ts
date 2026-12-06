@@ -56,6 +56,21 @@ const waitCondition = (input: AgentToolData | undefined): string => {
   return readInputString(input, ["ref", "url", "load"]) ?? "load";
 };
 
+const viewportSchema = z.object({
+  width: z.number().optional(),
+  height: z.number().optional(),
+  fitPanel: z.literal(true).optional(),
+});
+
+const viewportTitle = (input: AgentToolData | undefined): string => {
+  const parsed = viewportSchema.safeParse(input ?? {});
+  if (!parsed.success) return "Set page size";
+  if (parsed.data.fitPanel === true) return "Fit page to panel";
+  const { width, height } = parsed.data;
+  if (width === undefined) return "Set page size";
+  return height === undefined ? `Set page width ${width}` : `Set page size ${width} × ${height}`;
+};
+
 const dialogTitle = (input: AgentToolData | undefined): string => {
   if (input?.accept === false) return "Dismiss dialog";
   const promptText = readInputString(input, ["promptText"]);
@@ -93,6 +108,8 @@ export const browserToolTitle = (action: string, input: AgentToolData | undefine
       return `Select ${readStringList(input?.values).map(quote).join(", ")}`;
     case "scroll":
       return ref ? `Scroll to ${ref}` : `Scroll ${scrollDirection(input)}`;
+    case "set_viewport":
+      return viewportTitle(input);
     case "screenshot":
       return `Screenshot ${ref || "page"}`;
     case "console": {

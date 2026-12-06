@@ -1,5 +1,6 @@
 import {
   type BrowserPermissionKind,
+  type BrowserViewport,
   browserUrlScheme,
   isBrowserBlankUrl,
   isBrowserNavigableUrl,
@@ -51,6 +52,8 @@ export type ChromePageTarget = {
   readonly contexts: Map<number, { origin: string; frameId: string | null; isDefault: boolean }>;
   /** The ends of the permission requests that wait, by the execution context that asked. */
   readonly permissionRequests: Map<number, Set<() => void>>;
+  /** The page size of the tab. Null: the default page size. */
+  viewport: BrowserViewport | null;
 };
 
 /** A `Browser.setPermission` value that the engine set for a site in a top-level site. */

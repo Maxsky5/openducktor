@@ -1,0 +1,9 @@
+/*
+ * A native page draws above every element of the window. While `holdPageOccluders` holds them, the
+ * overlays stay transparent and their opening animation waits, so an overlay never shows behind a
+ * live page. A transparent overlay keeps its box, so its page still makes way for it.
+ */
+:root[data-page-occluders-held] [data-page-occluder] {
+  opacity: 0 !important;
+  animation-play-state: paused !important;
+}

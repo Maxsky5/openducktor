@@ -84,7 +84,7 @@ const failureOf = async <A>(
 };
 
 const createTab = (engine: BrowserEnginePort, tabId = TAB_ID, url = "http://localhost:3000/") =>
-  engine.createTab({ tabId, workspaceId: "acme", url });
+  engine.createTab({ tabId, workspaceId: "acme", url, viewport: null });
 
 describe("makeChromeForTestingBrowserEngine", () => {
   test("a host without a pinned build reports the supported platforms", async () => {
@@ -252,7 +252,12 @@ describe("makeChromeForTestingBrowserEngine", () => {
     expect(
       (
         await failureOf(
-          engine.createTab({ tabId: TAB_ID, workspaceId: "../x", url: "about:blank" }),
+          engine.createTab({
+            tabId: TAB_ID,
+            workspaceId: "../x",
+            url: "about:blank",
+            viewport: null,
+          }),
         )
       ).message,
     ).toContain("is not valid");

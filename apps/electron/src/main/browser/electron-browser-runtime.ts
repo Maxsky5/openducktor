@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { BrowserService } from "@openducktor/host";
+import { loadProcessNative, type ProcessNativeModule } from "@openducktor/process-native";
 import { Effect } from "effect";
 import electron, { type BrowserWindow, type IpcMain } from "electron";
 import { ElectronOperationError } from "../../effect/electron-errors";
@@ -13,20 +14,36 @@ import {
   registerElectronBrowserIpc,
 } from "./electron-browser-ipc";
 import { attachBrowserMainWindow } from "./electron-browser-main-window";
+import { ELECTRON_BROWSER_PAN_CHANNEL } from "../../shared/electron-bridge-contract";
+import { CHROMIUM_PAGE_CLIPPER, createMacPageClipper } from "./electron-browser-page-clipper";
 import { createElectronBrowserViewPort } from "./electron-browser-view-port";
 
 export type ElectronBrowserRuntimeInput = {
   reportFailure(operation: string, cause: unknown): void;
+  /** The directory of the native process module, which clips page hits on macOS. */
+  processNativeDirectory: string;
 };
 
 /**
  * The Electron browser feature: the native page views, the webview hardening of each OpenDucktor
  * window, the browser IPC, and the DevTools endpoint.
  */
-export const createElectronBrowserRuntime = ({ reportFailure }: ElectronBrowserRuntimeInput) => {
+export const createElectronBrowserRuntime = ({
+  reportFailure,
+  processNativeDirectory,
+}: ElectronBrowserRuntimeInput) => {
   const { app, BrowserWindow, dialog, nativeImage, session, shell, webContents } = electron;
 
-  const viewPort = createElectronBrowserViewPort();
+  let processNative: ProcessNativeModule | null = null;
+  // The view port loads the native module at its first placement, not at startup.
+  const viewPort = createElectronBrowserViewPort(
+    process.platform === "darwin"
+      ? createMacPageClipper((windowHandle, clips) => {
+          processNative ??= loadProcessNative(processNativeDirectory);
+          processNative.setPageHitClips(windowHandle, clips);
+        })
+      : CHROMIUM_PAGE_CLIPPER,
+  );
   const devTools = createElectronDevToolsEndpoint({
     hasLiveTab: (tabId) => engine.hasLiveTab(tabId),
     reportFailure,
@@ -40,6 +57,13 @@ export const createElectronBrowserRuntime = ({ reportFailure }: ElectronBrowserR
     showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
     devToolsFrontendUrl: devTools.frontendUrl,
     decodePng: (png) => nativeImage.createFromBuffer(png),
+    sendPan: (windowId, tabId, pan) => {
+      const contents = webContents.fromId(windowId);
+      if (contents === undefined || contents.isDestroyed()) return;
+      // In DIP: the renderer divides by its zoom when it uses the pan, so a zoom change of the
+      // window, which leaves the pan in DIP as it was, never leaves an old value there.
+      contents.send(ELECTRON_BROWSER_PAN_CHANNEL, { tabId, x: pan.x, y: pan.y });
+    },
     newId: randomUUID,
     reportFailure,
   });

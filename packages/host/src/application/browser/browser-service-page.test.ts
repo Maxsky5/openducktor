@@ -328,7 +328,7 @@ describe("browser service with a live page", () => {
     expect(result.content).toEqual([
       {
         type: "text",
-        text: `Screenshot of the visible page in tab ${tabId(1)}. Saved to file:///config/browser/screenshots/workspace-1/shot-1.png.`,
+        text: `Screenshot of the page viewport in tab ${tabId(1)}. Page size: 1280 wide, height follows the panel. Saved to file:///config/browser/screenshots/workspace-1/shot-1.png.`,
       },
       { type: "image", mimeType: "image/png", dataBase64: Buffer.from(png).toString("base64") },
     ]);

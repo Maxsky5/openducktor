@@ -34,6 +34,9 @@ export type BrowserChannelConnection = {
   close(): void | Promise<void>;
 };
 
+/** The page point at the top-left corner of the page area of a tab. */
+export type ElectronPagePan = { tabId: string; x: number; y: number };
+
 /** Electron shows each tab in a native page view that this bridge places over the page slot. */
 export type ElectronBrowserBridge = {
   surface: "electron";
@@ -53,6 +56,15 @@ export type ElectronBrowserBridge = {
     covered?: boolean;
     bounds?: { x: number; y: number; width: number; height: number };
   }): Promise<void>;
+  /** Pans a page in CSS px of this window. The host keeps the pan inside the page. */
+  setPan(input: ElectronPagePan): Promise<void>;
+  /**
+   * The pan of each page that this window shows, in device-independent pixels of the window, when
+   * it shows and after each change. Divide by `zoomFactor()` for CSS px.
+   */
+  subscribePan(listener: (pan: ElectronPagePan) => void): () => void;
+  /** Device-independent pixels of the window for each CSS px of this window. */
+  zoomFactor(): number;
   /** Gives the page the keyboard focus after a user navigation. */
   focusPage(tabId: string): Promise<void>;
   /** A PNG data URL of the page as it shows, for a snapshot under a host overlay. */

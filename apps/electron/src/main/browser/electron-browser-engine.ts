@@ -1,5 +1,5 @@
 import { bindShortcutGuest } from "../electron-shortcut-ipc";
-import { BROWSER_BLANK_URL } from "@openducktor/contracts";
+import { BROWSER_BLANK_URL, type BrowserViewport } from "@openducktor/contracts";
 import {
   answerOnce,
   BrowserEngineError,
@@ -15,7 +15,14 @@ import {
   capturePageImage,
   type ElectronPngDecoder,
 } from "./electron-browser-capture";
-import type { EngineTab } from "./electron-browser-engine-tab";
+import type {
+  EngineTab,
+  PanelEngineTab,
+  PendingPermissionRequest,
+  PopupWindowEngineTab,
+} from "./electron-browser-engine-tab";
+import { scaleBox } from "./electron-browser-geometry";
+import { createPagePlacement } from "./electron-browser-page-placement";
 import { createElectronPermissionRequests } from "./electron-browser-permission-requests";
 import { createElectronMainWindows } from "./electron-browser-windows";
 import { createBrowserDownloads } from "./electron-browser-downloads";
@@ -25,11 +32,8 @@ import {
   openGuestCdpSession,
   prepareBrowserGuest,
 } from "./electron-browser-guest";
-import {
-  DEFAULT_VIEW_BOX,
-  type ElectronBrowserViewPort,
-  type ElectronViewBox,
-} from "./electron-browser-view-port";
+import type { ElectronViewBox, ElectronViewPoint } from "./electron-browser-geometry";
+import type { ElectronBrowserViewPort } from "./electron-browser-view-port";
 import { refusedBrowserPageScheme } from "./electron-browser-policy";
 import {
   configureBrowserPartitionSession,
@@ -48,6 +52,8 @@ export type ElectronBrowserEngineInput = {
   /** The DevTools frontend URL of a tab, or `null` while the DevTools endpoint is not running. */
   devToolsFrontendUrl(tabId: string): string | null;
   decodePng: ElectronPngDecoder;
+  /** Tells a window the pan of a page that it shows, in DIP of the window. */
+  sendPan(windowId: number, tabId: string, pan: ElectronViewPoint): void;
   newId(): string;
   reportFailure(operation: string, cause: unknown): void;
 };
@@ -77,8 +83,15 @@ export type ElectronBrowserEngine = BrowserEnginePort & {
       readonly visible: boolean;
       /** A host overlay covers the shown page. It keeps drawing, but the user cannot see it. */
       readonly covered?: boolean | undefined;
+      /** The page area of the slot. A page with a viewport keeps its own size in it. */
       readonly bounds?: ElectronViewBox | undefined;
     },
+  ): Effect.Effect<void, BrowserEngineError>;
+  /** Pans a page that the window shows, in DIP. The engine keeps the pan inside the page. */
+  setPan(
+    senderId: number,
+    tabId: string,
+    pan: ElectronViewPoint,
   ): Effect.Effect<void, BrowserEngineError>;
   /** Gives the keyboard focus to a page that the user asked for. */
   focusPage(senderId: number, tabId: string): Effect.Effect<void, BrowserEngineError>;
@@ -168,28 +181,45 @@ export const createElectronBrowserEngine = (
     permissionRequests.end(tab, true);
   };
 
-  /** A tab without a popup window is a panel tab. */
-  const addTab = (
+  /** The state that every tab starts with. */
+  const tabBase = (tabId: string, workspaceId: string, url: string) => ({
+    tabId,
+    workspaceId,
+    url,
+    binding: null,
+    wakeHolds: 0,
+    permissionRequests: new Set<PendingPermissionRequest>(),
+    allowUnloadOnce: false,
+  });
+
+  const addPanelTab = (
     tabId: string,
     workspaceId: string,
     url: string,
-    popupWindow: ElectronPopupWindow | null,
-  ): EngineTab => {
-    const tab: EngineTab = {
-      tabId,
-      workspaceId,
-      surface: popupWindow === null ? "panel" : "popup_window",
-      popupWindow,
-      url,
-      binding: null,
+    viewport: BrowserViewport | null,
+  ): PanelEngineTab => {
+    const tab: PanelEngineTab = {
+      ...tabBase(tabId, workspaceId, url),
+      surface: "panel",
       view: null,
-      viewWindowId: null,
-      viewBox: DEFAULT_VIEW_BOX,
-      viewCovered: false,
+      placement: createPagePlacement(viewport),
       focusOnShow: false,
-      wakeHolds: 0,
-      permissionRequests: new Set(),
-      allowUnloadOnce: false,
+    };
+    tabs.set(tabId, tab);
+    return tab;
+  };
+
+  /** A popup window follows its window, so it has no page size. */
+  const addPopupWindowTab = (
+    tabId: string,
+    workspaceId: string,
+    url: string,
+    popupWindow: ElectronPopupWindow,
+  ): PopupWindowEngineTab => {
+    const tab: PopupWindowEngineTab = {
+      ...tabBase(tabId, workspaceId, url),
+      surface: "popup_window",
+      popupWindow,
     };
     tabs.set(tabId, tab);
     return tab;
@@ -197,36 +227,61 @@ export const createElectronBrowserEngine = (
 
   /** Shows a view in its window. Otherwise it draws in the keeper while held awake, or detaches. */
   const applyView = (tab: EngineTab): void => {
-    const view = tab.view;
     // An agent action keeps its page unthrottled while it runs. A popup window has its page in
     // the binding, not in a view.
+    const view = tab.surface === "panel" ? tab.view : null;
     const guest = view?.webContents ?? tab.binding?.guest ?? null;
     if (guest !== null && !guest.isDestroyed()) {
       guest.setBackgroundThrottling(tab.wakeHolds === 0);
     }
-    if (view === null) {
+    if (tab.surface !== "panel" || view === null) {
       return;
     }
-    if (tab.viewWindowId !== null) {
-      if (input.viewPort.showInWindow(view, tab.viewWindowId, tab.viewBox, tab.viewCovered)) {
-        if (tab.focusOnShow && !tab.viewCovered) {
+    const { placement } = tab;
+    const shown = placement.layout();
+    if (shown !== null) {
+      if (input.viewPort.showInWindow(view, shown.windowId, shown.layout)) {
+        const change = placement.takePanChange();
+        if (change !== null) input.sendPan(change.windowId, tab.tabId, change.pan);
+        if (tab.focusOnShow && !shown.layout.covered) {
           tab.focusOnShow = false;
           view.webContents.focus();
         }
         return;
       }
       // The window closed while the renderer still listed its tabs.
-      tab.viewWindowId = null;
+      placement.hide();
     }
     // A detached view draws no frame, and a CDP screenshot waits for one. While a wake hold is
     // open, the keeper window keeps the page drawing. An idle page stays detached and costs no
     // frames, like a background tab.
     if (tab.wakeHolds > 0) {
-      input.viewPort.keepInKeeper(view);
+      input.viewPort.keepInKeeper(view, placement.pageSize());
     } else {
-      input.viewPort.detach(view);
+      input.viewPort.detach(view, placement.pageSize());
     }
   };
+
+  /** A tab that the panels show, or a typed failure for a gone tab or a popup window tab. */
+  const panelTab = (
+    tabId: string,
+    operation: string,
+  ): Effect.Effect<PanelEngineTab, BrowserEngineError> =>
+    Effect.suspend(() => {
+      const tab = tabs.get(tabId);
+      if (!tab) return Effect.fail(tabNotFound(operation, tabId));
+      if (tab.surface !== "panel") {
+        return Effect.fail(
+          new BrowserEngineError({
+            code: "unsupported",
+            operation,
+            message: "A popup window tab shows in its own popup window and follows its size.",
+            tabId,
+          }),
+        );
+      }
+      return Effect.succeed(tab);
+    });
 
   // A release ends only the hold that its acquire took, on the same tab. A hold on a tab that
   // does not exist yet, or a release after the tab closed, changes nothing.
@@ -256,8 +311,8 @@ export const createElectronBrowserEngine = (
   /** Takes the pages out of a window that lost its renderer, so the window shows none. */
   const detachWindowViews = (webContentsId: number): void => {
     for (const tab of tabs.values()) {
-      if (tab.viewWindowId === webContentsId) {
-        tab.viewWindowId = null;
+      if (tab.surface === "panel" && tab.placement.layout()?.windowId === webContentsId) {
+        tab.placement.hide();
         tab.focusOnShow = false;
         applyView(tab);
       }
@@ -290,6 +345,16 @@ export const createElectronBrowserEngine = (
               onNavigated: (url) => {
                 if (refusedBrowserPageScheme(url) === null) tab.url = url;
               },
+              // A popup window follows its window, so only a panel page pans.
+              onWheelPan:
+                tab.surface === "panel"
+                  ? (deltaX) => {
+                      const view = tab.view;
+                      if (view === null || view.webContents.isDestroyed()) return;
+                      const zoom = view.webContents.getZoomFactor();
+                      if (tab.placement.panBy(deltaX * zoom)) applyView(tab);
+                    }
+                  : null,
               onNotification: ({ title, body }) => {
                 const origin = permissionOrigin(guest.getURL());
                 if (origin !== null && grants.isGranted(tab.workspaceId, origin, "notifications")) {
@@ -322,7 +387,7 @@ export const createElectronBrowserEngine = (
       }
       releaseBinding(tab);
       const releaseShortcut = bindShortcutGuest(guest.id, () => ({
-        windowId: tab.viewWindowId,
+        windowId: tab.surface === "panel" ? (tab.placement.layout()?.windowId ?? null) : null,
         tabId: tab.tabId,
       }));
       tab.binding = {
@@ -339,7 +404,13 @@ export const createElectronBrowserEngine = (
 
   /** A popup in a popup window keeps `window.opener`. A panel popup has no opener link. */
   const openPopup = (opener: EngineTab, url: string, window: ElectronPopupWindow | null): void => {
-    const tab = addTab(input.newId(), opener.workspaceId, url, window);
+    // A panel popup starts with the page size of its opener.
+    const openerViewport = opener.surface === "panel" ? opener.placement.viewport : null;
+    const tabId = input.newId();
+    const tab: EngineTab =
+      window === null
+        ? addPanelTab(tabId, opener.workspaceId, url, openerViewport)
+        : addPopupWindowTab(tabId, opener.workspaceId, url, window);
     emit({
       type: "popup_opened",
       openerTabId: opener.tabId,
@@ -347,15 +418,16 @@ export const createElectronBrowserEngine = (
       url,
       surface: tab.surface,
       keepsOpener: window !== null,
+      viewport: tab.surface === "panel" ? tab.placement.viewport : null,
     });
     if (tabs.get(tab.tabId) !== tab) {
       return;
     }
     // A popup window keeps its page. A panel popup gets a view like any other panel tab.
     const page =
-      window === null
+      tab.surface === "panel"
         ? openPanelPage(tab, "electron.browser.popup_tab")
-        : attachGuest(tab, window.webContents).pipe(Effect.asVoid);
+        : attachGuest(tab, tab.popupWindow.webContents).pipe(Effect.asVoid);
     Effect.runFork(
       page.pipe(
         Effect.catch((cause) =>
@@ -377,7 +449,7 @@ export const createElectronBrowserEngine = (
 
   /** Creates, attaches, and loads the view of a panel tab. */
   const openPanelPage = (
-    tab: EngineTab,
+    tab: PanelEngineTab,
     operation: string,
   ): Effect.Effect<void, BrowserEngineError> =>
     Effect.gen(function* () {
@@ -432,7 +504,7 @@ export const createElectronBrowserEngine = (
     tabs.delete(tab.tabId);
     releaseBinding(tab);
     downloads.forgetTab(tab.tabId);
-    if (tab.view !== null) {
+    if (tab.surface === "panel" && tab.view !== null) {
       input.viewPort.close(tab.view);
     }
     return guest;
@@ -440,7 +512,7 @@ export const createElectronBrowserEngine = (
 
   const endPage = (tab: EngineTab): void => {
     const guest = removeTab(tab);
-    if (tab.popupWindow !== null) {
+    if (tab.surface === "popup_window") {
       if (!tab.popupWindow.isDestroyed()) tab.popupWindow.destroy();
       return;
     }
@@ -448,14 +520,15 @@ export const createElectronBrowserEngine = (
     if (guest !== null && !guest.isDestroyed()) guest.close();
   };
 
+  /** A panel tab that a request of an OpenDucktor window places. */
   const surfaceOf = (
     senderId: number,
     tabId: string,
     operation: string,
-  ): Effect.Effect<EngineTab, BrowserEngineError> =>
-    Effect.suspend(() => {
-      if (!windows.has(senderId)) {
-        return Effect.fail(
+  ): Effect.Effect<PanelEngineTab, BrowserEngineError> =>
+    windows.has(senderId)
+      ? panelTab(tabId, operation)
+      : Effect.fail(
           new BrowserEngineError({
             code: "operation_failed",
             operation,
@@ -463,23 +536,6 @@ export const createElectronBrowserEngine = (
             tabId,
           }),
         );
-      }
-      const tab = tabs.get(tabId);
-      if (!tab) {
-        return Effect.fail(tabNotFound(operation, tabId));
-      }
-      if (tab.surface !== "panel") {
-        return Effect.fail(
-          new BrowserEngineError({
-            code: "operation_failed",
-            operation,
-            message: "A popup window tab shows in its own popup window.",
-            tabId,
-          }),
-        );
-      }
-      return Effect.succeed(tab);
-    });
 
   return {
     kind: "electron_webview",
@@ -490,7 +546,7 @@ export const createElectronBrowserEngine = (
           const operation = "electron.browser.show_popup_window";
           const tab = tabs.get(tabId);
           if (!tab) return Effect.fail(tabNotFound(operation, tabId));
-          const window = tab.popupWindow;
+          const window = tab.surface === "popup_window" ? tab.popupWindow : null;
           if (window === null || window.isDestroyed()) {
             return Effect.fail(
               new BrowserEngineError({
@@ -521,6 +577,18 @@ export const createElectronBrowserEngine = (
           input.showItemInFolder(filePath);
           return Effect.void;
         }),
+    },
+    panels: {
+      reveal: (tabId, box) =>
+        panelTab(tabId, "electron.browser.reveal").pipe(
+          Effect.map((tab) => {
+            // The page reports CSS px, and its zoom gives the DIP of each CSS px.
+            const view = tab.view;
+            if (view === null || view.webContents.isDestroyed()) return;
+            const zoom = view.webContents.getZoomFactor();
+            if (tab.placement.reveal(scaleBox(box, zoom))) applyView(tab);
+          }),
+        ),
     },
     showsPagesToUser: true,
     devTools: {
@@ -554,7 +622,7 @@ export const createElectronBrowserEngine = (
             }),
           );
         }
-        const tab = addTab(spec.tabId, spec.workspaceId, spec.url, null);
+        const tab = addPanelTab(spec.tabId, spec.workspaceId, spec.url, spec.viewport);
         return openPanelPage(tab, "electron.browser.create_tab").pipe(
           Effect.onError(() =>
             Effect.sync(() => {
@@ -565,6 +633,14 @@ export const createElectronBrowserEngine = (
           ),
         );
       }),
+    setViewport: (tabId, viewport) =>
+      panelTab(tabId, "electron.browser.set_viewport").pipe(
+        Effect.map((tab) => {
+          const changed = tab.placement.setViewport(viewport);
+          applyView(tab);
+          return changed;
+        }),
+      ),
     closeTab: (tabId) =>
       Effect.suspend(() => {
         const tab = tabs.get(tabId);
@@ -576,8 +652,7 @@ export const createElectronBrowserEngine = (
       Effect.gen(function* () {
         const tab = yield* surfaceOf(senderId, tabId, "electron.browser.set_surface");
         if (!surface.visible) {
-          tab.viewWindowId = null;
-          tab.viewCovered = false;
+          tab.placement.hide();
           tab.focusOnShow = false;
           applyView(tab);
           return;
@@ -591,15 +666,23 @@ export const createElectronBrowserEngine = (
             tabId,
           });
         }
-        tab.viewBox = {
-          x: Math.round(bounds.x),
-          y: Math.round(bounds.y),
-          width: Math.round(bounds.width),
-          height: Math.round(bounds.height),
-        };
-        tab.viewWindowId = senderId;
-        tab.viewCovered = surface.covered === true;
+        tab.placement.show(
+          senderId,
+          {
+            x: Math.round(bounds.x),
+            y: Math.round(bounds.y),
+            width: Math.round(bounds.width),
+            height: Math.round(bounds.height),
+          },
+          surface.covered === true,
+        );
         applyView(tab);
+      }),
+    setPan: (senderId, tabId, pan) =>
+      Effect.gen(function* () {
+        const tab = yield* surfaceOf(senderId, tabId, "electron.browser.set_pan");
+        // A pan at a page edge, or on a page that fits, places nothing.
+        if (tab.placement.panTo(pan)) applyView(tab);
       }),
     focusPage: (senderId, tabId) =>
       Effect.gen(function* () {
@@ -612,7 +695,8 @@ export const createElectronBrowserEngine = (
             tabId,
           });
         }
-        if (tab.viewWindowId !== senderId || tab.viewCovered) {
+        const shown = tab.placement.layout();
+        if (shown?.windowId !== senderId || shown.layout.covered) {
           // An overlay can cover the page when a dialog closes and asks for the focus again. Keep
           // the request until the page shows, so the dialog close does not lose the focus.
           tab.focusOnShow = true;

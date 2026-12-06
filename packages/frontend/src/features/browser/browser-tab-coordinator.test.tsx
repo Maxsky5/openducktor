@@ -53,6 +53,9 @@ const renderCoordinator = async () => {
     bridge: {
       browser: {
         surface: "electron",
+        setPan: async () => {},
+        subscribePan: () => () => {},
+        zoomFactor: () => 1,
         connect: async () => ({ send: async () => {}, close: () => {} }),
         setSurface: async () => {},
         focusPage: async () => {},

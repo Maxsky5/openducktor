@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import "./page-occluders.css";
 
 /** One open host overlay, in viewport pixels. */
 export type PageOccluderBox = {
@@ -17,7 +18,7 @@ type PageBox = {
 };
 
 const OCCLUDER_SELECTOR = "[data-page-occluder]";
-export const NO_PAGE_OCCLUDERS: readonly PageOccluderBox[] = [];
+const NO_PAGE_OCCLUDERS: readonly PageOccluderBox[] = [];
 
 let occluders: readonly PageOccluderBox[] = NO_PAGE_OCCLUDERS;
 /** The overlay elements of the document. Only a change of the document can change them. */
@@ -47,7 +48,8 @@ const sameBoxes = (a: readonly PageOccluderBox[], b: readonly PageOccluderBox[])
 /**
  * Measures the overlays that a user can see. A hidden browser surface keeps its portals mounted,
  * and a portal that inherits `visibility: hidden` still has a box that would cover the page of
- * another tab. Each frame measures only the known overlay elements, so a large page costs no more
+ * another tab. Opacity does not count: an overlay that `holdPageOccluders` keeps transparent still
+ * covers its page, so the page can make way for it. Each frame measures only the known overlay elements, so a large page costs no more
  * than a small one. A long-lived overlay, such as a floating window, keeps the frames running.
  */
 const measureOccluders = (): void => {
@@ -166,3 +168,23 @@ export const usePageOccluders = (): readonly PageOccluderBox[] =>
     () => occluders,
     () => NO_PAGE_OCCLUDERS,
   );
+
+const HOLD_ATTRIBUTE = "data-page-occluders-held";
+let holds = 0;
+
+/**
+ * Keeps every overlay transparent, with its opening animation paused, until the returned function
+ * runs. A page surface holds the overlays from the start of a cover until the host hid the live
+ * page, so an overlay never shows behind a native page. A held overlay still covers its page.
+ */
+export const holdPageOccluders = (): (() => void) => {
+  holds += 1;
+  document.documentElement.setAttribute(HOLD_ATTRIBUTE, "");
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds === 0) document.documentElement.removeAttribute(HOLD_ATTRIBUTE);
+  };
+};

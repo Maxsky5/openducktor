@@ -19,6 +19,7 @@ export const createBrowserServiceFake = (
   closeTab: unexpected("closeTab"),
   navigate: unexpected("navigate"),
   setShared: unexpected("setShared"),
+  setViewport: unexpected("setViewport"),
   answerPrompt: unexpected("answerPrompt"),
   readSitePermissions: unexpected("readSitePermissions"),
   resetSitePermissions: unexpected("resetSitePermissions"),

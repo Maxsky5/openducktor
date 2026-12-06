@@ -1,6 +1,7 @@
 import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ListToolsRequestSchema, type RequestMeta } from "@modelcontextprotocol/sdk/types.js";
 import {
+  BROWSER_DESKTOP_VIEWPORT_WIDTH,
   readTaskArtifactsOutputSchema,
   ODT_BROWSER_TOOL_NAMES,
   ODT_BROWSER_TOOL_TIMEOUT_MS,
@@ -316,7 +317,9 @@ const BROWSER_TOOL_DESCRIPTIONS = {
   odt_browser_select: "Pick options of a <select> element ref.",
   odt_browser_scroll:
     "Scroll an element ref into view, or scroll the page by deltaX and deltaY pixels.",
-  odt_browser_screenshot: "Capture the visible page or one element ref as an image.",
+  odt_browser_set_viewport: `Set the page size of a tab: width with an optional height, or fitPanel: true to fit the panel again. New agent tabs start ${BROWSER_DESKTOP_VIEWPORT_WIDTH} px wide. Without a height, the page takes the height of its panel, or the default height when no panel shows it.`,
+  odt_browser_screenshot:
+    "Capture the whole page viewport, also the part that the panel clips, or one element ref as an image.",
   odt_browser_console: "Read the console messages and uncaught errors of a tab.",
   odt_browser_wait: `Wait until a tab shows text or an element ref, reaches a url, or reaches a load state. Give at most one; the default is the load state. timeoutMs: default ${ODT_BROWSER_WAIT_DEFAULT_TIMEOUT_MS}, at most ${ODT_BROWSER_TOOL_TIMEOUT_MS}.`,
   odt_browser_dialog:

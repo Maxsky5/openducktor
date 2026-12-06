@@ -2,6 +2,7 @@ import type { BrowserFailureCode, BrowserHostEvent } from "@openducktor/contract
 import { Effect, Exit, FiberSet, Scope } from "effect";
 import type { BrowserAutomationPort } from "../../ports/browser-automation-port";
 import type { BrowserEngineError, BrowserEnginePort } from "../../ports/browser-engine-port";
+
 import type { BrowserScreenshotStorePort } from "../../ports/browser-screenshot-store-port";
 import type { BrowserSitePermissionPort } from "../../ports/browser-site-permission-port";
 import type { BrowserTabStorePort } from "../../ports/browser-tab-store-port";
@@ -15,6 +16,7 @@ import {
   type BrowserOwnerAccessDependencies,
   createBrowserOwnerAccess,
 } from "./browser-owner-access";
+import { createBrowserPanelReveals } from "./browser-panel-reveals";
 import { createBrowserPicker } from "./browser-picker";
 import { createBrowserPromptBook } from "./browser-prompt-book";
 import { createBrowserSavedTabs } from "./browser-saved-tabs";
@@ -68,6 +70,7 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   });
   const prompts = createBrowserPromptBook(registry, newId);
   const sitePermissions = createBrowserSitePermissions(input.sitePermissions, engine);
+  const reveals = createBrowserPanelReveals(engine.panels);
   const tabs = createBrowserTabService({
     engine,
     ownerAccess: createBrowserOwnerAccess(input.owners),
@@ -76,6 +79,16 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
     runJob,
     // The hub needs the tab service. A page reports anchor boxes only after this setup ends.
     onAnchorBoxes: (tabId, boxes) => hub.sendAnchorBoxes(tabId, boxes),
+    onRevealBox: (tabId, box) =>
+      runJob(
+        reveals
+          .revealBox(tabId, box)
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.sync(() => input.reportFailure("browser.panel.reveal", cause)),
+            ),
+          ),
+      ),
   });
   const engineEvents = createBrowserEngineEvents({
     engine,
@@ -120,7 +133,8 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
     newTabId: newId,
     mark: (tabId, action, point) =>
       runJob(
-        tabs.requireLive(tabId, "browser.agent.marker").pipe(
+        reveals.revealAgentPoint(tabId, point).pipe(
+          Effect.andThen(tabs.requireLive(tabId, "browser.agent.marker")),
           Effect.flatMap((host) =>
             host.evaluate(
               `globalThis.__odtAgentMarker(${JSON.stringify(action)}, ${point.x}, ${point.y})`,
@@ -188,6 +202,8 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
     closeTab: (tabId) => tabs.closeTab(tabId),
     navigate: (request) => tabs.navigate(request.tabId, request.navigation),
     setShared: (request) => tabs.setShared(request.tabId, request.shared),
+    setViewport: (request) =>
+      tabs.setViewport(request.tabId, request.viewport).pipe(Effect.map(({ summary }) => summary)),
     answerPrompt: (request) => prompts.answer(request.tabId, request.promptId, request.answer),
     readSitePermissions: (request) => sitePermissions.read(request.workspaceId, request.origin),
     resetSitePermissions: (request) =>

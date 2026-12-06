@@ -39,6 +39,27 @@ const conformancePage = (pathname: string): { type: string; body: string } | nul
           `<label>Name <input id="name" required></label><label>Note <input id="note"></label>`,
         ),
       };
+    case "/wide":
+      return {
+        type: "text/html",
+        body: html(
+          "Wide page",
+          `<div id="table" style="width:300px;height:100px;overflow-x:auto"><div style="width:2000px;height:80px"></div></div>
+<div id="trap" style="width:300px;height:100px"></div>
+<div id="plain" style="width:300px;height:100px"></div>
+<div id="rtl" dir="rtl" style="width:300px;height:100px;overflow-x:auto"><div style="width:2000px;height:80px"></div></div>
+<script>document.getElementById("trap").addEventListener("wheel", (event) => event.preventDefault(), { passive: false });</script>`,
+        ),
+      };
+    case "/smooth":
+      return {
+        type: "text/html",
+        body: html(
+          "Smooth page",
+          `<style>html { scroll-behavior: smooth; }</style>
+<div style="height:3000px"></div><button id="target" style="height:40px">Target</button><div style="height:3000px"></div>`,
+        ),
+      };
     case "/beforeunload":
       return {
         type: "text/html",
@@ -200,6 +221,7 @@ export const openTab = async (input: BrowserConformanceInput, path: string): Pro
         tabId,
         workspaceId: input.workspaceId,
         url: `${input.pages.origin}${path}`,
+        viewport: null,
       }),
     );
     await events.next("tab_attached", isTabAttached(tabId));

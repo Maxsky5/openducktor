@@ -5,8 +5,14 @@
 export const BROWSER_HOST_WORLD = "__openducktor_host";
 export const BROWSER_HOST_BINDING = "__openducktorHost";
 
+/** The agent marker is a ring of this size, and its pulse grows to 1.5 times this size. */
+const AGENT_MARKER_PX = 28;
+/** The largest size of the agent marker, so the panel can show the whole marker of an action. */
+export const BROWSER_AGENT_MARKER_SIZE = AGENT_MARKER_PX * 1.5;
+
 /**
- * Reports the title, the icon link, and the boxes of annotated elements. It draws the markers of
+ * Reports the title, the icon link, the page size, and the boxes of annotated elements. It draws
+ * the markers of
  * the annotations and the agent marker in a closed shadow root over the page, because
  * a native page view draws above every element of the OpenDucktor window.
  */
@@ -202,7 +208,12 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     const anchor = anchors.find((candidate) => candidate.annotationId === annotationId);
     let element = null;
     try { element = anchor ? document.querySelector(anchor.selectors[0]) : null; } catch (error) { element = null; }
-    element?.scrollIntoView({ block: "center", inline: "nearest" });
+    if (!element) return;
+    // An instant scroll, also on a page with smooth scrolling, so the box is the box after the
+    // scroll. The panel can clip a page that is wider than its area, so the host pans to this box.
+    element.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+    const rect = element.getBoundingClientRect();
+    send({ type: "reveal_box", box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } });
   };
 
   globalThis.__odtSelectedText = () => {
@@ -215,6 +226,18 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     return text.length > 0 ? text : null;
   };
 
+  /* The page size, for the size report of the agent tools. Chromium fires one resize per frame. */
+  let lastWidth = -1;
+  let lastHeight = -1;
+  const reportSize = () => {
+    if (innerWidth === lastWidth && innerHeight === lastHeight) return;
+    lastWidth = innerWidth;
+    lastHeight = innerHeight;
+    send({ type: "page_size", width: innerWidth, height: innerHeight });
+  };
+  reportSize();
+  addEventListener("resize", reportSize, { passive: true });
+
   /* A short pulse where an agent clicks, hovers, or types. */
   globalThis.__odtAgentMarker = (action, x, y) => {
     raiseOverlay();
@@ -224,8 +247,8 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     marker.style.setProperty("position", "absolute", "important");
     marker.style.setProperty("left", x + "px", "important");
     marker.style.setProperty("top", y + "px", "important");
-    marker.style.setProperty("width", "28px", "important");
-    marker.style.setProperty("height", "28px", "important");
+    marker.style.setProperty("width", "${AGENT_MARKER_PX}px", "important");
+    marker.style.setProperty("height", "${AGENT_MARKER_PX}px", "important");
     marker.style.setProperty("border", "2px solid #0ea5e9", "important");
     marker.style.setProperty("border-radius", "9999px", "important");
     marker.style.setProperty("pointer-events", "none", "important");

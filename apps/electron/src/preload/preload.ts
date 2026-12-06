@@ -39,6 +39,10 @@ import {
   ELECTRON_BROWSER_CAPTURE_PAGE_CHANNEL,
   ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL,
   ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
+  ELECTRON_BROWSER_PAN_CHANNEL,
+  ELECTRON_BROWSER_SET_PAN_CHANNEL,
+  electronBrowserPanSchema,
+  type ElectronBrowserPan,
   electronBrowserCapturePageResultSchema,
   ELECTRON_BROWSER_CONNECT_CHANNEL,
   ELECTRON_BROWSER_DISCONNECT_CHANNEL,
@@ -166,6 +170,18 @@ const browser: OpenDucktorElectronBrowserApi = {
   async setSurface(input) {
     await ipcRenderer.invoke(ELECTRON_BROWSER_SET_SURFACE_CHANNEL, input);
   },
+  async setPan(input) {
+    await ipcRenderer.invoke(ELECTRON_BROWSER_SET_PAN_CHANNEL, input);
+  },
+  subscribePan(listener) {
+    const handlePan = (_event: Electron.IpcRendererEvent, value: ElectronBrowserPan) => {
+      const parsed = electronBrowserPanSchema.safeParse(value);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(ELECTRON_BROWSER_PAN_CHANNEL, handlePan);
+    return () => ipcRenderer.off(ELECTRON_BROWSER_PAN_CHANNEL, handlePan);
+  },
+  zoomFactor: () => electron.webFrame.getZoomFactor(),
   async focusPage(tabId) {
     await ipcRenderer.invoke(ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL, { tabId });
   },

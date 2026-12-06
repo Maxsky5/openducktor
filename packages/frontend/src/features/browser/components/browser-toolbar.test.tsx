@@ -13,6 +13,7 @@ const pageTools = (overrides: Partial<BrowserPageTools> = {}): BrowserPageTools 
   downloadsContent: null,
   onTogglePicker: mock(() => {}),
   onSetShared: mock(async (_shared: boolean) => {}),
+  onSetViewport: mock(async () => {}),
   devToolsOpen: false,
   onToggleDevTools: mock(() => {}),
   ...overrides,
@@ -78,6 +79,28 @@ describe("BrowserToolbar", () => {
     expect(props.onNavigate).toHaveBeenNthCalledWith(1, { kind: "back" });
     expect(props.onNavigate).toHaveBeenNthCalledWith(2, { kind: "forward" });
     expect(props.onNavigate).toHaveBeenNthCalledWith(3, { kind: "reload" });
+  });
+
+  test("shows the page size on its button, and a choice sets it and closes the menu", async () => {
+    const onSetViewport = mock(async () => {});
+    renderToolbar(
+      { tab: createBrowserTabSummaryFixture({ viewport: { width: 1280, height: null } }) },
+      { onSetViewport },
+    );
+
+    expect(getButton("Page size").textContent).toBe("1280");
+    fireEvent.click(getButton("Page size"));
+    const menu = await screen.findByRole("region", { name: "Page size" });
+    fireEvent.click(within(menu).getByRole("button", { name: /^Fit panel/ }));
+
+    await waitFor(() => expect(onSetViewport).toHaveBeenCalledWith(null));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Page size" })).toBeNull());
+  });
+
+  test("shows no Page size button for a popup window page", () => {
+    renderToolbar({ tab: createBrowserTabSummaryFixture({ surface: "popup_window" }) });
+    expect(screen.queryByRole("button", { name: "Page size" })).toBeNull();
+    expect(getButton("Annotate")).toBeTruthy();
   });
 
   test("replaces reload with stop while the page loads", () => {

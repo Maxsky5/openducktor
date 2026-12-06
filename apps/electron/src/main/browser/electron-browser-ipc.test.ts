@@ -146,6 +146,7 @@ describe("registerElectronBrowserIpc", () => {
       ]
     > = [];
     const focused: Array<[number, string]> = [];
+    const pans: Array<[number, string, { x: number; y: number }]> = [];
     const picks: Array<[number, { multiple: boolean; accept: string[] }]> = [];
     const loaded: Array<[number, boolean]> = [];
     const service = createService();
@@ -171,6 +172,10 @@ describe("registerElectronBrowserIpc", () => {
             : Effect.sync(() => {
                 surfaces.push([senderId, tabId, input]);
               }),
+        setPan: (senderId, tabId, pan) =>
+          Effect.sync(() => {
+            pans.push([senderId, tabId, pan]);
+          }),
         focusPage: (senderId, tabId) =>
           Effect.sync(() => {
             focused.push([senderId, tabId]);
@@ -192,7 +197,16 @@ describe("registerElectronBrowserIpc", () => {
       if (!handler) throw new Error(`Missing handler for ${channel}.`);
       return handler({ sender }, arg);
     };
-    return { invoke, channels: [...handlers.keys()], surfaces, focused, picks, service, loaded };
+    return {
+      invoke,
+      channels: [...handlers.keys()],
+      surfaces,
+      focused,
+      pans,
+      picks,
+      service,
+      loaded,
+    };
   };
 
   test("refuses every browser channel to a sender that is not an OpenDucktor window", async () => {
@@ -265,6 +279,18 @@ describe("registerElectronBrowserIpc", () => {
     ]);
     expect(focused).toEqual([[7, TAB_ID]]);
     expect(picks).toEqual([[7, { multiple: true, accept: [".png"] }]]);
+  });
+
+  test("scales a pan of the strips from renderer CSS px to window DIP", async () => {
+    const { invoke, pans } = register(() => true);
+    const zoomed = createSender(7, 2);
+
+    await invoke("openducktor:browser:set-pan", zoomed.sender, { tabId: TAB_ID, x: 30, y: 5 });
+    await expect(
+      invoke("openducktor:browser:set-pan", zoomed.sender, { tabId: TAB_ID, x: "far", y: 0 }),
+    ).rejects.toMatchObject({ field: "request" });
+
+    expect(pans).toEqual([[7, TAB_ID, { x: 60, y: 10 }]]);
   });
 
   test("closes the clients of a renderer that navigates away", async () => {

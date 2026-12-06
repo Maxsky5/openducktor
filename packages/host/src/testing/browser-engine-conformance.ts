@@ -6,6 +6,11 @@ import type {
   BrowserAutomationPage,
 } from "../ports/browser-automation-port";
 import { evaluateResultSchema, targetInfoResultSchema } from "../ports/browser-cdp-schemas";
+import {
+  verifyRevealAfterSmoothScroll,
+  verifyViewport,
+  verifyWheelPanRule,
+} from "./browser-engine-viewport-conformance";
 import type { BrowserEngineEvent, CdpPayload } from "../ports/browser-engine-port";
 import {
   type BrowserConformanceInput,
@@ -387,4 +392,7 @@ export const BROWSER_ENGINE_CONFORMANCE_CHECKS: ReadonlyArray<
   ["an agent types before any click and sees required fields", verifyAgentTypesBeforeClick],
   ["an agent screenshot gives the viewport", verifyAgentScreenshot],
   ["a DevTools client cannot read the target of another tab", verifyDevToolsTargetScope],
+  ["a viewport sets the page size and stays after a cross-site navigation", verifyViewport],
+  ["the page reports only the wheel deltas that it did not use", verifyWheelPanRule],
+  ["a revealed annotation reports its box after a smooth scroll", verifyRevealAfterSmoothScroll],
 ];

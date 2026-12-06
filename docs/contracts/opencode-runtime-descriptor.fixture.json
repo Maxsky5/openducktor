@@ -56,6 +56,10 @@
       "openducktor_odt_browser_scroll",
       "functions.openducktor_odt_browser_scroll"
     ],
+    "odt_browser_set_viewport": [
+      "openducktor_odt_browser_set_viewport",
+      "functions.openducktor_odt_browser_set_viewport"
+    ],
     "odt_browser_screenshot": [
       "openducktor_odt_browser_screenshot",
       "functions.openducktor_odt_browser_screenshot"

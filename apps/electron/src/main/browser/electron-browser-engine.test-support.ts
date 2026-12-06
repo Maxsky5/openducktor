@@ -1,3 +1,5 @@
+import type { BrowserViewport } from "@openducktor/contracts";
+import { Effect } from "effect";
 import { EventEmitter } from "node:events";
 import type { BrowserEngineEvent, CdpPayload } from "@openducktor/host";
 import { createElectronBrowserEngine, type ElectronBrowserEngine } from "./electron-browser-engine";
@@ -11,9 +13,14 @@ import type { ElectronBrowserPartitionSession } from "./electron-browser-session
 import type {
   ElectronBrowserView,
   ElectronBrowserViewPort,
-  ElectronViewBox,
+  ElectronPageLayout,
   ElectronViewOwner,
 } from "./electron-browser-view-port";
+import type {
+  ElectronViewBox,
+  ElectronViewPoint,
+  ElectronViewSize,
+} from "./electron-browser-geometry";
 
 type SentCommand = {
   method: string;
@@ -131,6 +138,7 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
   destroyed = false;
   closed = 0;
   focused = 0;
+  zoomFactor = 1;
   backgroundThrottling = true;
   windowOpenHandler: ((details: GuestWindowOpenDetails) => GuestWindowOpenResponse) | null = null;
 
@@ -169,6 +177,10 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
 
   focus(): void {
     this.focused += 1;
+  }
+
+  getZoomFactor(): number {
+    return this.zoomFactor;
   }
 
   setBackgroundThrottling(allowed: boolean): void {
@@ -245,8 +257,12 @@ class FakeViewPort implements ElectronBrowserViewPort {
     view: FakeView;
     windowId: number;
     box: ElectronViewBox;
+    page: ElectronViewSize;
+    pan: ElectronViewPoint;
     covered: boolean;
   }> = [];
+  /** The page size of each view after its last placement. */
+  readonly pageSizes = new Map<FakeView, ElectronViewSize>();
   readonly kept: FakeView[] = [];
   /** Each placement change of a view, in order: a window id, `"keeper"`, or `"detached"`. */
   readonly moves: Array<{ view: FakeView; to: number | "keeper" | "detached" }> = [];
@@ -269,29 +285,29 @@ class FakeViewPort implements ElectronBrowserViewPort {
     return view;
   }
 
-  showInWindow(
-    view: ElectronBrowserView,
-    windowId: number,
-    box: ElectronViewBox,
-    covered: boolean,
-  ): boolean {
+  showInWindow(view: ElectronBrowserView, windowId: number, layout: ElectronPageLayout): boolean {
     // SAFETY: the engine places only views that this port created, which are FakeView values.
     const own = view as FakeView;
-    this.placed.push({ view: own, windowId, box, covered });
+    const { area, page, pan, covered } = layout;
+    this.placed.push({ view: own, windowId, box: area, page, pan, covered });
     this.moves.push({ view: own, to: windowId });
+    this.pageSizes.set(own, page);
     return true;
   }
 
-  keepInKeeper(view: ElectronBrowserView): void {
+  keepInKeeper(view: ElectronBrowserView, page: ElectronViewSize): void {
     // SAFETY: the engine keeps only views that this port created, which are FakeView values.
     const own = view as FakeView;
     this.kept.push(own);
     this.moves.push({ view: own, to: "keeper" });
+    this.pageSizes.set(own, page);
   }
 
-  detach(view: ElectronBrowserView): void {
+  detach(view: ElectronBrowserView, page: ElectronViewSize): void {
     // SAFETY: the engine detaches only views that this port created, which are FakeView values.
-    this.moves.push({ view: view as FakeView, to: "detached" });
+    const own = view as FakeView;
+    this.moves.push({ view: own, to: "detached" });
+    this.pageSizes.set(own, page);
   }
 
   /** Where the view is now, or `"detached"` when the port never placed it. */
@@ -311,6 +327,20 @@ class FakeViewPort implements ElectronBrowserViewPort {
   }
 }
 
+/** Creates the panel tab `TAB_ID` with a page at `url`. */
+export const createTab = (
+  harness: EngineHarness,
+  url = "http://localhost:3000/",
+  viewport: BrowserViewport | null = null,
+) =>
+  Effect.runPromise(
+    harness.engine.createTab({ tabId: TAB_ID, workspaceId: WORKSPACE_ID, url, viewport }),
+  );
+
+/** A `setSurface` input that shows the page at the box, or hides it. */
+export const surface = (visible: boolean, box = { x: 10, y: 20, width: 800, height: 600 }) =>
+  visible ? { visible, bounds: box } : { visible };
+
 export const MAIN_WINDOW_ID = 1;
 export const WORKSPACE_ID = "repo";
 export const TAB_ID = "11111111-1111-4111-8111-111111111111";
@@ -320,6 +350,8 @@ export type EngineHarness = {
   viewPort: FakeViewPort;
   events: BrowserEngineEvent[];
   revealed: string[];
+  /** Each pan that the engine sent to a window. */
+  pans: Array<{ windowId: number; tabId: string; pan: ElectronViewPoint }>;
   failures: string[];
   sessions: Map<string, FakePartitionSession>;
   workspaceSession: FakePartitionSession;
@@ -334,6 +366,7 @@ export type EngineHarness = {
 export const createEngineHarness = (devToolsUrl: string | null = null): EngineHarness => {
   const events: BrowserEngineEvent[] = [];
   const revealed: string[] = [];
+  const pans: EngineHarness["pans"] = [];
   const failures: string[] = [];
   const sessions = new Map<string, FakePartitionSession>();
   let nextId = 1;
@@ -359,6 +392,7 @@ export const createEngineHarness = (devToolsUrl: string | null = null): EngineHa
     decodePng: () => {
       throw new Error("The engine harness has no images. Test page screenshots on their own.");
     },
+    sendPan: (windowId, tabId, pan) => pans.push({ windowId, tabId, pan }),
     newId: () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
     reportFailure: (operation) => failures.push(operation),
   });
@@ -380,6 +414,7 @@ export const createEngineHarness = (devToolsUrl: string | null = null): EngineHa
     viewPort,
     events,
     revealed,
+    pans,
     failures,
     sessions,
     workspaceSession,

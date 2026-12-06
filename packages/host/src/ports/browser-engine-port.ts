@@ -1,9 +1,11 @@
 import type {
+  BrowserBox,
   BrowserDownload,
   BrowserEngineKind,
   BrowserEngineState,
   BrowserPermissionKind,
   BrowserTabSurface,
+  BrowserViewport,
 } from "@openducktor/contracts";
 import { Data, Effect, type Scope } from "effect";
 import type { JSONType } from "zod";
@@ -87,6 +89,8 @@ export type BrowserEngineTabSpec = {
   readonly tabId: string;
   readonly workspaceId: string;
   readonly url: string;
+  /** The page size of the tab before its first page loads, or null to fit the panel. */
+  readonly viewport: BrowserViewport | null;
 };
 
 export type BrowserEngineEvent =
@@ -107,6 +111,11 @@ export type BrowserEngineEvent =
       readonly url: string;
       readonly surface: BrowserTabSurface;
       readonly keepsOpener: boolean;
+      /**
+       * The page size that the engine gave the popup before its page ran: the viewport of its
+       * opener for a panel popup, and null for a popup window, which follows its window.
+       */
+      readonly viewport: BrowserViewport | null;
     }
   | {
       readonly type: "permission_requested";
@@ -162,6 +171,16 @@ type BrowserEngineWindows = {
   revealDownload(tabId: string, downloadId: string): Effect.Effect<void, BrowserEngineError>;
 };
 
+/**
+ * Pans the page of a panel tab inside its page area. Each pan stays inside the page edges. The
+ * engine pans by the wheel deltas that the page did not use by itself, with
+ * `BROWSER_WHEEL_PAN_SCRIPT`.
+ */
+export type BrowserEnginePanels = {
+  /** Pans by the least distance that shows the box, in CSS px of the page viewport. */
+  reveal(tabId: string, box: BrowserBox): Effect.Effect<void, BrowserEngineError>;
+};
+
 type BrowserEngineDevTools = {
   /** The bundled DevTools frontend URL that connects to the DevTools endpoint for this tab. */
   frontendUrl(tabId: string): Effect.Effect<string, BrowserEngineError>;
@@ -179,6 +198,8 @@ export type BrowserEnginePort = {
   readonly windows: BrowserEngineWindows | null;
   /** Electron only. */
   readonly devTools: BrowserEngineDevTools | null;
+  /** Electron only. */
+  readonly panels: BrowserEnginePanels | null;
   /**
    * True when the panels show the pages of this engine, so the user can answer their prompts, such
    * as a certificate warning: Electron. The web runner shows user tabs in iframes of its app, so
@@ -187,6 +208,14 @@ export type BrowserEnginePort = {
   readonly showsPagesToUser: boolean;
   state(): BrowserEngineState;
   createTab(spec: BrowserEngineTabSpec): Effect.Effect<void, BrowserEngineError>;
+  /**
+   * Sets or clears the page size of a tab. Returns true when the page size changed, so the page
+   * reports a new size. A popup window tab fails with `unsupported`: its page follows its window.
+   */
+  setViewport(
+    tabId: string,
+    viewport: BrowserViewport | null,
+  ): Effect.Effect<boolean, BrowserEngineError>;
   /** Ends the page at once. The page cannot delay the close with `beforeunload`. */
   closeTab(tabId: string): Effect.Effect<void, BrowserEngineError>;
   openSession(tabId: string): Effect.Effect<CdpSession, BrowserEngineError, Scope.Scope>;

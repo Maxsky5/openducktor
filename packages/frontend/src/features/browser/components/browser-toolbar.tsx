@@ -1,6 +1,10 @@
 import type { ShortcutActionId } from "@openducktor/contracts";
 import { ShortcutScope, ShortcutText } from "@/features/shortcuts/shortcut-controls";
-import type { BrowserNavigation, BrowserTabSummary } from "@openducktor/contracts";
+import {
+  type BrowserNavigation,
+  type BrowserTabSummary,
+  type BrowserViewport,
+} from "@openducktor/contracts";
 
 import {
   ArrowLeft,
@@ -10,6 +14,7 @@ import {
   Download,
   type LucideIcon,
   MessageSquareText,
+  Proportions,
   RotateCw,
   SlidersHorizontal,
   SquareDashedMousePointer,
@@ -28,6 +33,8 @@ import {
   BROWSER_ADDRESS_PLACEHOLDER,
   BrowserAddressBar,
 } from "./browser-address-bar";
+import { browserViewportLabel } from "../browser-page-geometry";
+import { BrowserPageSizeMenu } from "./browser-page-size-menu";
 
 /** The tools of an Electron tab: site settings, annotations, sharing, DevTools, and downloads. */
 export type BrowserPageTools = {
@@ -44,6 +51,8 @@ export type BrowserPageTools = {
   onTogglePicker: () => void;
   /** A rejected promise shows its message under the toolbar. */
   onSetShared: (shared: boolean) => Promise<void>;
+  /** Sets the page size, or clears it with null. A rejected promise shows under the toolbar. */
+  onSetViewport: (viewport: BrowserViewport | null) => Promise<void>;
   /** True while the docked DevTools of the tab show. */
   devToolsOpen: boolean;
   onToggleDevTools: () => void;
@@ -160,7 +169,10 @@ export function BrowserToolbar({
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <TooltipProvider>
-        <div ref={root} className="flex shrink-0 flex-col border-b border-border bg-card">
+        <div
+          ref={root}
+          className="@container/browser-toolbar flex shrink-0 flex-col border-b border-border bg-card"
+        >
           <div
             role="group"
             aria-label="Browser controls"
@@ -309,8 +321,15 @@ function PageTools({
     }
   };
 
+  const setViewport = (viewport: BrowserViewport | null): void => {
+    onStart();
+    void tools.onSetViewport(viewport).catch(onError);
+  };
+
   return (
     <>
+      {/* A popup window page follows its own window, so it has no page size. */}
+      {tab.surface === "panel" && <PageSizeMenu viewport={tab.viewport} onChoose={setViewport} />}
       <ToolbarButton
         shortcutId="browser-picker"
         icon={SquareDashedMousePointer}
@@ -353,6 +372,49 @@ function PageTools({
         </ToolbarPopoverButton>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The toolbar tooltips open above the toolbar, over the panel tabs. Below, they would cover the
+ * native page, which then hides behind a fresh snapshot on each hover.
+ */
+const TOOLBAR_TOOLTIP_SIDE = "top";
+
+/** A toolbar button that opens a menu or a popover, with room for a short text after its icon. */
+const MENU_TRIGGER_CLASS =
+  "h-7 min-w-7 shrink-0 gap-1 px-1.5 text-muted-foreground hover:text-foreground";
+
+/**
+ * The page size of the tab. The button shows the size while the tab has one. The user and the
+ * agents write the same value, so the button follows an agent change at once.
+ */
+function PageSizeMenu({
+  viewport,
+  onChoose,
+}: {
+  viewport: BrowserViewport | null;
+  onChoose: (viewport: BrowserViewport | null) => void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <ToolbarPopoverButton
+      icon={Proportions}
+      label="Page size"
+      text={viewport === null ? null : browserViewportLabel(viewport)}
+      align="end"
+      open={open}
+      onOpenChange={setOpen}
+      contentClassName="w-72"
+    >
+      <BrowserPageSizeMenu
+        viewport={viewport}
+        onChoose={(next) => {
+          setOpen(false);
+          onChoose(next);
+        }}
+      />
+    </ToolbarPopoverButton>
   );
 }
 
@@ -417,7 +479,7 @@ function ToolbarButton({
           <Icon className="size-4" aria-hidden="true" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
+      <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
         <ShortcutText id={shortcutId} available={!disabled}>
           {tooltip ?? label}
         </ShortcutText>
@@ -431,8 +493,11 @@ function ToolbarPopoverButton({
   icon: Icon,
   label,
   align,
+  text = null,
   count = 0,
   activity = false,
+  open,
+  onOpenChange,
   contentClassName,
   children,
 }: {
@@ -440,15 +505,20 @@ function ToolbarPopoverButton({
   icon: LucideIcon;
   label: string;
   align: "start" | "end";
+  /** A short text after the icon, such as the current value. */
+  text?: string | null;
   /** Shows a count next to the icon when it is above zero. */
   count?: number;
   /** Shows a mark over the icon, such as for a download in progress. */
   activity?: boolean;
+  /** Set both to close the popover from its content, such as after a choice. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   contentClassName?: string;
   children: ReactNode;
 }): ReactElement {
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
@@ -457,9 +527,15 @@ function ToolbarPopoverButton({
               size="xs"
               variant="ghost"
               aria-label={label}
-              className="relative h-7 min-w-7 shrink-0 gap-1 px-1.5 text-muted-foreground hover:text-foreground"
+              className={cn("relative", MENU_TRIGGER_CLASS)}
             >
               <Icon className="size-4" aria-hidden="true" />
+              {/* A narrow toolbar keeps its room for the address. The popover shows the value too. */}
+              {text === null ? null : (
+                <span className="text-[11px] font-medium tabular-nums @max-[32rem]/browser-toolbar:hidden">
+                  {text}
+                </span>
+              )}
               {count > 0 ? (
                 <span
                   aria-hidden="true"
@@ -477,7 +553,7 @@ function ToolbarPopoverButton({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">
+        <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
           <ShortcutText id={shortcutId}>{label}</ShortcutText>
         </TooltipContent>
       </Tooltip>
@@ -504,7 +580,9 @@ function AgentBadge(): ReactElement {
           Agent
         </span>
       </TooltipTrigger>
-      <TooltipContent side="bottom">An agent opened this tab. Agents can use it.</TooltipContent>
+      <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
+        An agent opened this tab. Agents can use it.
+      </TooltipContent>
     </Tooltip>
   );
 }

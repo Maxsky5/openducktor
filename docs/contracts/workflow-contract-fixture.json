@@ -22,6 +22,7 @@
     "odt_browser_press",
     "odt_browser_select",
     "odt_browser_scroll",
+    "odt_browser_set_viewport",
     "odt_browser_screenshot",
     "odt_browser_console",
     "odt_browser_wait",

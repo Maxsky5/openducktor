@@ -6,9 +6,12 @@
 //! Each platform module gives the same functions: `list_processes`, `inspect_processes`,
 //! `read_standard_inputs`, `stop_process`, and `stop_mode`. Windows also gives `open_url`.
 //! `parse` holds the pure parsers of the system data formats, which every target tests.
+//!
+//! `page_hits` limits the pointer area of browser page views on macOS, for the Electron shell.
 
 mod issues;
 mod model;
+mod page_hits;
 mod parse;
 
 #[cfg(unix)]
@@ -35,6 +38,7 @@ pub use model::{
   EvidenceKind, InputKind, NativeInspection, NativeListener, NativeProcess, NativeProcessTarget, NativeStandardInput,
   NativeStopOutcome, NativeStopRequest, StopMode, StopOutcomeKind,
 };
+pub use page_hits::{PageHitClip, PageHitRect, set_page_hit_clips};
 
 /// The text of a panic payload.
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {

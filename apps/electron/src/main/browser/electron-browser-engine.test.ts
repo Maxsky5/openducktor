@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { Effect, Exit, Scope } from "effect";
-import type { BrowserEngineEvent } from "@openducktor/host";
+import {
+  BROWSER_WHEEL_PAN_SCRIPT,
+  BROWSER_WHEEL_PAN_WORLD,
+  type BrowserEngineEvent,
+} from "@openducktor/host";
 import {
   PAGE_NOTIFICATION_BINDING,
   PAGE_NOTIFICATION_SCRIPT,
@@ -9,22 +13,16 @@ import {
 import {
   cancelableEvent,
   createEngineHarness,
+  createTab,
   FakeGuest,
   FakePopupWindow,
   MAIN_WINDOW_ID,
+  surface,
   TAB_ID,
   WORKSPACE_ID,
 } from "./electron-browser-engine.test-support";
 
-const createTab = (
-  harness: ReturnType<typeof createEngineHarness>,
-  url = "http://localhost:3000/",
-) => Effect.runPromise(harness.engine.createTab({ tabId: TAB_ID, workspaceId: WORKSPACE_ID, url }));
-
 const eventTypes = (events: BrowserEngineEvent[]) => events.map((event) => event.type);
-
-const surface = (visible: boolean, box = { x: 10, y: 20, width: 800, height: 600 }) =>
-  visible ? { visible, bounds: box } : { visible };
 
 describe("Electron browser engine state", () => {
   test("is ready only while an OpenDucktor window has a loaded renderer", () => {
@@ -68,12 +66,22 @@ describe("Electron browser engine pages", () => {
       "Runtime.enable",
       "Runtime.addBinding",
       "Page.addScriptToEvaluateOnNewDocument",
+      "Runtime.addBinding",
+      "Page.addScriptToEvaluateOnNewDocument",
       "Emulation.setDefaultBackgroundColorOverride",
     ]);
-    expect(
-      guest.debugger.sent.find(({ method }) => method === "Page.addScriptToEvaluateOnNewDocument")
-        ?.params,
-    ).toEqual({ source: PAGE_NOTIFICATION_SCRIPT, runImmediately: true });
+    const scripts = guest.debugger.sent.filter(
+      ({ method }) => method === "Page.addScriptToEvaluateOnNewDocument",
+    );
+    expect(scripts.map(({ params }) => params)).toEqual([
+      { source: PAGE_NOTIFICATION_SCRIPT, runImmediately: true },
+      // The wheel pan script runs in an isolated world, so page code cannot call its binding.
+      {
+        source: BROWSER_WHEEL_PAN_SCRIPT,
+        worldName: BROWSER_WHEEL_PAN_WORLD,
+        runImmediately: true,
+      },
+    ]);
     expect(guest.debugger.sent.at(-1)?.params).toEqual({ color: { r: 255, g: 255, b: 255, a: 1 } });
     expect(guest.loaded).toEqual(["about:blank", "http://localhost:3000/"]);
     expect(harness.engine.hasLiveTab(TAB_ID)).toBe(true);
@@ -115,6 +123,8 @@ describe("Electron browser engine pages", () => {
         view,
         windowId: MAIN_WINDOW_ID,
         box: { x: 10, y: 20, width: 800, height: 600 },
+        page: { width: 800, height: 600 },
+        pan: { x: 0, y: 0 },
         covered: false,
       },
     ]);
@@ -141,6 +151,8 @@ describe("Electron browser engine pages", () => {
       view,
       windowId: MAIN_WINDOW_ID,
       box,
+      page: { width: 800, height: 600 },
+      pan: { x: 0, y: 0 },
       covered: true,
     });
     expect(harness.page().focused).toBe(0);
@@ -689,6 +701,7 @@ describe("Electron browser engine popups", () => {
         url: "https://auth.example/login",
         surface: "popup_window",
         keepsOpener: true,
+        viewport: null,
       },
       { type: "tab_attached", tabId: popupTabId },
     ]);
@@ -763,6 +776,7 @@ describe("Electron browser engine popups", () => {
     expect(popup).toMatchObject({
       surface: "panel",
       keepsOpener: false,
+      viewport: null,
       url: "https://docs.example/",
     });
 

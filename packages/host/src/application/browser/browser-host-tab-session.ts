@@ -1,10 +1,11 @@
 import type {
   BrowserAnnotationAnchor,
   BrowserBox,
+  BrowserPageSize,
   BrowserTabSummary,
 } from "@openducktor/contracts";
 import { browserBoxSchema } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Deferred, type Duration, Effect, Exit, Option } from "effect";
 import { type JSONType, z } from "zod";
 import type { CdpCommandError, CdpEvent, CdpSession } from "../../ports/browser-engine-port";
 import {
@@ -43,6 +44,14 @@ const hostWorldMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("anchor_boxes"),
     boxes: z.array(z.object({ annotationId: z.string(), box: browserBoxSchema.nullable() })),
   }),
+  /** `innerWidth` and `innerHeight` of the top document. */
+  z.object({
+    type: z.literal("page_size"),
+    width: z.number().nonnegative(),
+    height: z.number().nonnegative(),
+  }),
+  /** The viewport box of an element that the page scrolled to. */
+  z.object({ type: z.literal("reveal_box"), box: browserBoxSchema }),
 ]);
 
 const selectedTextSchema = z.string().nullable();
@@ -63,6 +72,8 @@ export type BrowserHostTabSessionInput = {
   /** Forks a background job that the browser service owns. */
   runJob(job: Effect.Effect<void>): void;
   onAnchorBoxes(boxes: BrowserAnchorBoxes): void;
+  /** The page scrolled to an element: its box in page CSS px, so the panel can pan to it. */
+  onRevealBox(box: BrowserBox): void;
   /** The main frame committed a document. `failedUrl` names the load of an error page. */
   onNavigated(failedUrl: string | null): void;
 };
@@ -78,8 +89,23 @@ export type BrowserHostTabSession = {
   /** The text that the user selected on the page or in a text field, or null without one. */
   readSelectedText(): Effect.Effect<string | null, BrowserServiceError>;
   setAnchors(anchors: readonly BrowserAnnotationAnchor[]): Effect.Effect<void, BrowserServiceError>;
-  /** Scrolls the page to the first element of an anchor. An unknown anchor does nothing. */
+  /**
+   * Scrolls the page to the first element of an anchor. The page reports its box with
+   * `onRevealBox`. An unknown anchor does nothing.
+   */
   revealAnchor(annotationId: string): Effect.Effect<void, BrowserServiceError>;
+  /** The last page size that the page reported, also from an earlier document of the tab. */
+  pageSize(): BrowserPageSize | null;
+  /**
+   * Runs `change`, and then, when `shouldWait` holds for its result, waits up to `timeout` for the
+   * next page size report. It listens before the change, so a fast report cannot come first.
+   * `reported` is false when no report came in time.
+   */
+  awaitPageSizeAfter<A, E>(
+    change: Effect.Effect<A, E>,
+    shouldWait: (value: A) => boolean,
+    timeout: Duration.Duration,
+  ): Effect.Effect<{ readonly value: A; readonly reported: boolean }, E>;
   close(): void;
 };
 
@@ -101,6 +127,8 @@ export const startBrowserHostTabSession = (
     /** The anchors of the last client message. Each new document gets them again. */
     let anchors: readonly BrowserAnnotationAnchor[] = [];
     let pageGeneration = 0;
+    let pageSize: BrowserPageSize | null = null;
+    const pageSizeListeners = new Set<(size: BrowserPageSize) => void>();
 
     const refreshHistory = (): Effect.Effect<void> =>
       session.send("Page.getNavigationHistory").pipe(
@@ -157,6 +185,15 @@ export const startBrowserHostTabSession = (
           return;
         case "anchor_boxes":
           input.onAnchorBoxes(message.boxes);
+          return;
+        case "page_size": {
+          const size = { width: message.width, height: message.height };
+          pageSize = size;
+          for (const listener of Array.from(pageSizeListeners)) listener(size);
+          return;
+        }
+        case "reveal_box":
+          input.onRevealBox(message.box);
           return;
       }
     };
@@ -385,6 +422,30 @@ export const startBrowserHostTabSession = (
         evaluateInHostWorld(`globalThis.__odtRevealAnchor(${JSON.stringify(annotationId)})`).pipe(
           Effect.asVoid,
         ),
-      close: unsubscribe,
+      pageSize: () => pageSize,
+      awaitPageSizeAfter: (change, shouldWait, timeout) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const reported = Deferred.makeUnsafe<void>();
+            const listener = (): void => {
+              Deferred.doneUnsafe(reported, Exit.void);
+            };
+            yield* Effect.acquireRelease(
+              Effect.sync(() => pageSizeListeners.add(listener)),
+              () =>
+                Effect.sync(() => {
+                  pageSizeListeners.delete(listener);
+                }),
+            );
+            const value = yield* change;
+            if (!shouldWait(value)) return { value, reported: true };
+            const report = yield* Deferred.await(reported).pipe(Effect.timeoutOption(timeout));
+            return { value, reported: Option.isSome(report) };
+          }),
+        ),
+      close: () => {
+        pageSizeListeners.clear();
+        unsubscribe();
+      },
     } satisfies BrowserHostTabSession;
   });

@@ -275,6 +275,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   browser_tab_navigate: voidResultSchema,
   browser_tab_open: browserTabSummarySchema,
   browser_tab_set_shared: browserTabSummarySchema,
+  browser_tab_set_viewport: browserTabSummarySchema,
   browser_tab_start: browserTabSummarySchema,
   browser_tabs_list: browserTabsListResponseSchema,
   custom_agent_role_create: customAgentRoleSchema,
