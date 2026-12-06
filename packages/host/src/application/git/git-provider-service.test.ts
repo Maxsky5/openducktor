@@ -57,6 +57,7 @@ describe("GitProviderService", () => {
           refresh: () => Effect.die("Unexpected refresh call"),
           resolvePublishRemote: () => Effect.die("Unexpected resolvePublishRemote call"),
           upsert: () => Effect.die("Unexpected upsert call"),
+          search: () => Effect.die("Unexpected search call"),
         }),
       pullRequestReview: () =>
         Effect.succeed({

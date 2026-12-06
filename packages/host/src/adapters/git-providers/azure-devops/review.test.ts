@@ -448,6 +448,7 @@ describe("Azure DevOps review adapter", () => {
                 },
               ])
             : Effect.succeed([]),
+      readOffsetPage: () => Effect.die("Unexpected offset page request"),
       readOffsetPages: () => Effect.succeed([]),
     };
     const port = createAzureDevOpsReviewPort({ client, repositoryPort: reviewRepositoryPort });
@@ -635,6 +636,7 @@ const reviewClient = ({
       requests.push(request);
       return Effect.succeed(pages.get(request.operation) ?? []);
     },
+    readOffsetPage: () => Effect.die("Unexpected offset page request"),
     readOffsetPages: (_config, _repository, request) => {
       requests.push(request);
       return Effect.succeed(policies);

@@ -36,6 +36,7 @@ const pullRequestPort: PullRequestProviderPort = {
   refresh: () => unexpectedPortCall(),
   resolvePublishRemote: () => unexpectedPortCall(),
   upsert: () => unexpectedPortCall(),
+  search: () => unexpectedPortCall(),
 };
 const pullRequestReviewPort: PullRequestReviewProviderPort = {
   providerId: "github",

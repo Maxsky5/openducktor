@@ -9,7 +9,7 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
 import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
-import { createGithubCli } from "./cli";
+import { createGithubCli, type GithubCli } from "./cli";
 import { parseGithubPullListResponse, parseGithubPullResponse } from "./pull-request-model";
 import { createGithubPullRequestProviderPort } from "./pull-requests";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
@@ -234,6 +234,17 @@ describe("createGithubPullRequestProviderPort", () => {
     expect(calls[0]).toEqual(expect.arrayContaining(["--paginate", "--slurp"]));
   });
 
+  test.each([
+    [{ state: "open", draft: true }, "draft"],
+    [{ state: "closed", draft: true }, "closed_unmerged"],
+    [{ state: "closed", draft: true, merged_at: "2026-05-03T10:00:00Z" }, "merged"],
+    [{ state: "open", draft: false }, "open"],
+  ] as const)("maps a pull request with %p to %s", (fields, state) => {
+    expect(
+      parseGithubPullResponse(JSON.stringify({ ...githubPullResponse, ...fields })).record.state,
+    ).toBe(state);
+  });
+
   test("checks repository mapping before reading a pull request by number", async () => {
     const port = createGithubPullRequestProviderPort({
       githubCli: githubCliForPayload(JSON.stringify(githubPullResponse)),
@@ -351,5 +362,306 @@ describe("createGithubPullRequestProviderPort", () => {
     );
     expect(calls[0]).not.toContain("head=odt/task-42");
     expect(calls[0]).not.toContain("base=main");
+  });
+});
+
+describe("GitHub pull request search", () => {
+  const node = (number: number, state: "OPEN" | "CLOSED" | "MERGED", isDraft = false) => ({
+    number,
+    title: `Pull request ${number}`,
+    url: `https://github.com/openai/openducktor/pull/${number}`,
+    state,
+    isDraft,
+  });
+
+  const searchPort = (result: { ok: boolean; stdout: string; stderr?: string }) => {
+    const calls: string[][] = [];
+    const githubCli: GithubCli = {
+      resolve: () =>
+        Effect.succeed({
+          executablePath: "gh",
+          getAuth: () => Effect.die("unexpected auth request"),
+          readVersion: () => Effect.die("unexpected version request"),
+          run: (args) =>
+            Effect.sync(() => {
+              calls.push(args);
+              return {
+                ok: result.ok,
+                stdout: result.stdout,
+                stderr: result.stderr ?? "",
+              };
+            }),
+        }),
+    };
+    return { port: createGithubPullRequestProviderPort({ githubCli, repositoryPort }), calls };
+  };
+
+  test("lists the newest pull requests and maps each state", async () => {
+    const { port, calls } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequests: {
+              nodes: [
+                node(4, "OPEN", true),
+                node(3, "MERGED", true),
+                node(2, "CLOSED"),
+                node(1, "OPEN"),
+              ],
+            },
+          },
+        },
+      }),
+    });
+
+    const result = await Effect.runPromise(port.search({ repoConfig, query: { kind: "recent" } }));
+
+    expect(result.recentOnly).toBe(false);
+    expect(result.items.map(({ number, state }) => ({ number, state }))).toEqual([
+      { number: 4, state: "draft" },
+      { number: 3, state: "merged" },
+      { number: 2, state: "closed_unmerged" },
+      { number: 1, state: "open" },
+    ]);
+    expect(result.items[0]).toEqual({
+      number: 4,
+      title: "Pull request 4",
+      url: "https://github.com/openai/openducktor/pull/4",
+      state: "draft",
+    });
+    const query = calls[0]?.find((arg) => arg.startsWith("query="));
+    expect(query).toContain(
+      "pullRequests(first: 20, orderBy: {field: CREATED_AT, direction: DESC})",
+    );
+    expect(calls[0]).toEqual(
+      expect.arrayContaining(["--hostname", "github.com", "owner=openai", "name=openducktor"]),
+    );
+  });
+
+  test("searches every title of a repository with exactly 100 pull requests", async () => {
+    const { port } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequests: {
+              nodes: Array.from({ length: 100 }, (_, index) => node(100 - index, "OPEN")),
+              pageInfo: { hasNextPage: false },
+            },
+          },
+          search: { nodes: [] },
+        },
+      }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "request 9" } }),
+    );
+
+    expect(result.recentOnly).toBe(false);
+  });
+
+  test("shows a closed draft as closed", async () => {
+    const { port } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({ data: { repository: { pullRequest: node(42, "CLOSED", true) } } }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }),
+    );
+
+    expect(result.items[0]?.state).toBe("closed_unmerged");
+  });
+
+  test("names the invalid field of a row, as the other providers do", async () => {
+    const { port } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: { repository: { pullRequest: { ...node(42, "OPEN"), url: "ftp://example.com/42" } } },
+      }),
+    });
+
+    const failure = await Effect.runPromise(
+      Effect.flip(port.search({ repoConfig, query: { kind: "number", number: 42 } })),
+    );
+
+    expect(failure).toMatchObject({
+      _tag: "HostValidationError",
+      field: "pullRequest.url",
+      message: "GitHub returned a pull request with an invalid url. Retry the search.",
+    });
+  });
+
+  test("finds one pull request by number", async () => {
+    const { port, calls } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({ data: { repository: { pullRequest: node(42, "OPEN") } } }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }),
+    );
+
+    expect(result.items.map((item) => item.number)).toEqual([42]);
+    expect(calls[0]).toEqual(expect.arrayContaining(["-F", "number=42"]));
+  });
+
+  test("searches titles with the text quoted in the search query", async () => {
+    const { port, calls } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: {
+          repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false } } },
+          search: { nodes: [node(7, "OPEN")] },
+        },
+      }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: 'Fix "login" bug' } }),
+    );
+
+    expect(result).toEqual({
+      items: [{ number: 7, title: "Pull request 7", url: node(7, "OPEN").url, state: "open" }],
+      recentOnly: false,
+    });
+    expect(calls[0]).toContain(
+      'search=repo:openai/openducktor is:pr in:title "Fix \\"login\\" bug" sort:created-desc',
+    );
+    const query = calls[0]?.find((arg) => arg.startsWith("query="));
+    expect(query).toContain("search(type: ISSUE, first: 20, query: $search)");
+    expect(query).toContain(
+      "pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC})",
+    );
+  });
+
+  test("finds parts of words in the newest titles, without letter case", async () => {
+    const titled = (number: number, title: string) => ({ ...node(number, "OPEN"), title });
+    const { port } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequests: {
+              nodes: [titled(30, "Default to expiring LOGIN tokens"), titled(29, "Fix the docs")],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+          search: { nodes: [titled(12, "Ogive chart")] },
+        },
+      }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "ogi" } }),
+    );
+
+    expect(result.items.map((item) => item.number)).toEqual([30, 12]);
+    expect(result.recentOnly).toBe(false);
+  });
+
+  test("tells that parts of words cover only the newest titles of a large repository", async () => {
+    const { port } = searchPort({
+      ok: true,
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequests: {
+              nodes: Array.from({ length: 100 }, (_, index) => node(200 - index, "OPEN")),
+              pageInfo: { hasNextPage: true },
+            },
+          },
+          search: { nodes: [] },
+        },
+      }),
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "request 19" } }),
+    );
+
+    expect(result.recentOnly).toBe(true);
+    expect(result.items.map((item) => item.number)).toEqual([
+      199, 198, 197, 196, 195, 194, 193, 192, 191, 190,
+    ]);
+  });
+
+  test("returns no match when GitHub does not find the pull request number", async () => {
+    const { port } = searchPort({
+      ok: false,
+      stdout: JSON.stringify({
+        data: { repository: { pullRequest: null } },
+        errors: [
+          {
+            type: "NOT_FOUND",
+            path: ["repository", "pullRequest"],
+            message: "Could not resolve to a PullRequest with the number of 99.",
+          },
+        ],
+      }),
+      stderr: "gh: Could not resolve to a PullRequest with the number of 99.",
+    });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 99 } }),
+    );
+
+    expect(result).toEqual({ items: [], recentOnly: false });
+  });
+
+  test.each([
+    {
+      name: "a missing repository",
+      result: {
+        ok: false,
+        stdout: JSON.stringify({
+          data: { repository: null },
+          errors: [
+            {
+              type: "NOT_FOUND",
+              path: ["repository"],
+              message: "Could not resolve to a Repository with the name 'openai/openducktor'.",
+            },
+          ],
+        }),
+      },
+      message: "Could not resolve to a Repository",
+    },
+    {
+      name: "a rate limit",
+      result: {
+        ok: false,
+        stdout: JSON.stringify({
+          data: null,
+          errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded for user." }],
+        }),
+      },
+      message: "API rate limit exceeded",
+    },
+    {
+      name: "an HTTP error",
+      result: {
+        ok: false,
+        stdout: JSON.stringify({
+          message: "You have exceeded a secondary rate limit.",
+          documentation_url: "https://docs.github.com/rest",
+        }),
+        stderr: "gh: You have exceeded a secondary rate limit. (HTTP 403)",
+      },
+      message: "You have exceeded a secondary rate limit.",
+    },
+    {
+      name: "a CLI failure",
+      result: { ok: false, stdout: "", stderr: "gh: authentication required" },
+      message: "authentication required",
+    },
+  ])("reports $name during a number search", async ({ result, message }) => {
+    const { port } = searchPort(result);
+
+    await expect(
+      Effect.runPromise(port.search({ repoConfig, query: { kind: "number", number: 99 } })),
+    ).rejects.toThrow(message);
   });
 });

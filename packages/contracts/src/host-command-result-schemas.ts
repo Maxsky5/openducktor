@@ -111,6 +111,7 @@ import { selectedNotificationSchema } from "./notification-stream-schemas";
 import { sessionHtmlPreviewReadResultSchema } from "./odt-html-preview-schemas";
 import { pullRequestReviewContextSchema } from "./pull-request-review-schemas";
 import { repoPullRequestSyncResponseSchema } from "./pull-request-sync-schemas";
+import { pullRequestsSearchResultSchema } from "./pull-request-search-schemas";
 import {
   gitCheckSchema,
   pathCheckSchema,
@@ -326,6 +327,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   path_check: pathCheckSchema,
   pull_request_review_context_get: pullRequestReviewContextSchema,
   repo_pull_request_sync: repoPullRequestSyncResponseSchema,
+  repo_pull_requests_search: pullRequestsSearchResultSchema,
   runtime_definitions_list: z.array(runtimeDescriptorSchema),
   runtime_executables_check: runtimeExecutableCheckSchema,
   runtime_require: runtimeInstanceSummarySchema,

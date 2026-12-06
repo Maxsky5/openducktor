@@ -248,6 +248,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     filesystemWriteTextFile: filesystemClient.filesystemWriteTextFile.bind(filesystemClient),
     pullRequestReviewContextGet:
       pullRequestReviewClient.pullRequestReviewContextGet.bind(pullRequestReviewClient),
+    repoPullRequestsSearch:
+      pullRequestReviewClient.repoPullRequestsSearch.bind(pullRequestReviewClient),
     systemGetPlatform: systemClient.systemGetPlatform.bind(systemClient),
     systemListOpenInTools: systemClient.systemListOpenInTools.bind(systemClient),
     openExternalUrl: systemClient.openExternalUrl.bind(systemClient),

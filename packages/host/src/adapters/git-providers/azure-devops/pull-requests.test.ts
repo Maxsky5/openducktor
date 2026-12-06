@@ -221,3 +221,196 @@ describe("Azure DevOps pull request adapter", () => {
     expect(new URL(pages[1]!).searchParams.get("$skip")).toBe("100");
   });
 });
+
+describe("Azure DevOps pull request search", () => {
+  const searchResponse = (
+    number: number,
+    overrides: { title?: string; status?: string; isDraft?: boolean } = {},
+  ) => ({
+    ...pullRequestResponse(number),
+    title: `Pull request ${number}`,
+    ...overrides,
+  });
+
+  const searchPort = (answer: (url: URL) => Response | undefined) => {
+    const urls: URL[] = [];
+    const client = createAzureDevOpsRestClient({
+      connection,
+      fetchImplementation: mock(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        return answer(url) ?? new Response(JSON.stringify(resolvedRepository));
+      }) as unknown as typeof fetch,
+    });
+    return { port: createAzureDevOpsPullRequestPort({ client, repositoryPort }), urls };
+  };
+
+  const listUrls = (urls: readonly URL[]) =>
+    urls.filter((url) => url.pathname.endsWith("/pullrequests"));
+
+  test("lists the newest pull requests of every status with their web address", async () => {
+    const { port, urls } = searchPort((url) =>
+      url.pathname.endsWith("/pullrequests")
+        ? new Response(
+            JSON.stringify({
+              value: [
+                searchResponse(1, { status: "abandoned" }),
+                searchResponse(3, { status: "active", isDraft: true }),
+                searchResponse(2),
+              ],
+            }),
+          )
+        : undefined,
+    );
+
+    const result = await Effect.runPromise(port.search({ repoConfig, query: { kind: "recent" } }));
+
+    expect(result).toEqual({
+      items: [
+        {
+          number: 3,
+          title: "Pull request 3",
+          url: "https://dev.azure.com/OpenDucktor/Desktop/_git/app/pullrequest/3",
+          state: "draft",
+        },
+        {
+          number: 2,
+          title: "Pull request 2",
+          url: "https://dev.azure.com/OpenDucktor/Desktop/_git/app/pullrequest/2",
+          state: "merged",
+        },
+        {
+          number: 1,
+          title: "Pull request 1",
+          url: "https://dev.azure.com/OpenDucktor/Desktop/_git/app/pullrequest/1",
+          state: "closed_unmerged",
+        },
+      ],
+      recentOnly: false,
+    });
+    const [list] = listUrls(urls);
+    expect(list?.searchParams.get("searchCriteria.status")).toBe("all");
+    expect(list?.searchParams.get("$top")).toBe("20");
+  });
+
+  test("finds one pull request by its ID", async () => {
+    const { port, urls } = searchPort((url) =>
+      url.pathname.endsWith("/pullrequests/42")
+        ? new Response(JSON.stringify(searchResponse(42)))
+        : undefined,
+    );
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }),
+    );
+
+    expect(result.items.map((item) => item.number)).toEqual([42]);
+    expect(urls.some((url) => url.pathname.endsWith("/pullrequests/42"))).toBe(true);
+  });
+
+  test("returns no match only for the pull request not-found error", async () => {
+    const { port } = searchPort((url) =>
+      url.pathname.endsWith("/pullrequests/99")
+        ? new Response(
+            JSON.stringify({
+              message: "TF401180: The requested pull request was not found.",
+              typeKey: "GitPullRequestNotFoundException",
+            }),
+            { status: 404 },
+          )
+        : undefined,
+    );
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 99 } }),
+    );
+
+    expect(result).toEqual({ items: [], recentOnly: false });
+  });
+
+  test.each([
+    {
+      name: "a missing repository",
+      status: 404,
+      body: JSON.stringify({
+        message: "TF401019: The Git repository does not exist.",
+        typeKey: "GitRepositoryNotFoundException",
+      }),
+      message: "TF401019",
+    },
+    { name: "a rejected credential", status: 401, body: "", message: "Sign in again" },
+  ])("reports $name during a number search", async ({ status, body, message }) => {
+    const { port } = searchPort((url) =>
+      url.pathname.endsWith("/pullrequests/99") ? new Response(body, { status }) : undefined,
+    );
+
+    const failure = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 99 } }).pipe(Effect.flip),
+    );
+
+    expect(failure.message).toContain(message);
+  });
+
+  /** A repository with `total` pull requests that answers each page as Azure DevOps does. */
+  const repositoryOf = (total: number) =>
+    searchPort((url) => {
+      if (!url.pathname.endsWith("/pullrequests")) return undefined;
+      const skip = Number(url.searchParams.get("$skip") ?? "0");
+      const top = Number(url.searchParams.get("$top"));
+      const value = Array.from({ length: Math.max(0, Math.min(top, total - skip)) }, (_, index) =>
+        searchResponse(skip + index + 1, {
+          title: (skip + index) % 2 === 0 ? `Fix LOGIN ${skip + index + 1}` : "Other",
+        }),
+      );
+      return new Response(JSON.stringify({ value }));
+    });
+
+  test("filters titles of the newest 200 pull requests without case", async () => {
+    const { port, urls } = repositoryOf(250);
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "login" } }),
+    );
+
+    expect(result.recentOnly).toBe(true);
+    expect(result.items).toHaveLength(20);
+    expect(result.items[0]).toMatchObject({ number: 199, title: "Fix LOGIN 199" });
+    expect(result.items.every((item) => item.title.startsWith("Fix LOGIN"))).toBe(true);
+    expect(
+      listUrls(urls).map((url) => [url.searchParams.get("$skip"), url.searchParams.get("$top")]),
+    ).toEqual([
+      ["0", "100"],
+      ["100", "101"],
+    ]);
+  });
+
+  test("searches every pull request of a repository with exactly 200", async () => {
+    const { port } = repositoryOf(200);
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "login" } }),
+    );
+
+    expect(result.recentOnly).toBe(false);
+    expect(result.items[0]).toMatchObject({ number: 199 });
+  });
+
+  test("reads one page and searches every pull request when the first page is short", async () => {
+    const { port, urls } = searchPort((url) =>
+      url.pathname.endsWith("/pullrequests")
+        ? new Response(
+            JSON.stringify({
+              value: [searchResponse(1, { title: "Login page" }), searchResponse(2)],
+            }),
+          )
+        : undefined,
+    );
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "LOGIN" } }),
+    );
+
+    expect(result).toMatchObject({ items: [{ number: 1 }], recentOnly: false });
+    expect(listUrls(urls)).toHaveLength(1);
+  });
+});

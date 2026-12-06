@@ -147,6 +147,7 @@ const makeProvider = (
         refresh: () => unexpectedProviderOperation(),
         resolvePublishRemote: () => unexpectedProviderOperation(),
         upsert: () => unexpectedProviderOperation(),
+        search: () => unexpectedProviderOperation(),
       }),
     pullRequestReview:
       options.pullRequestReview ??

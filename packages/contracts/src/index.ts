@@ -152,6 +152,8 @@ export * from "./git-provider-descriptors";
 export * from "./git-provider-repository";
 export * from "./git-schemas";
 export * from "./issue-import-schemas";
+export * from "./pull-request-reference";
+export * from "./pull-request-search-schemas";
 export * from "./local-image-schemas";
 export * from "./host-event-schemas";
 export * from "./settings-patch-schema";

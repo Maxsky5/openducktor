@@ -1,21 +1,29 @@
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type GithubGitProviderRepository,
+  PULL_REQUEST_SEARCH_LIMIT,
   type PullRequest,
+  type PullRequestSearchItem,
+  type PullRequestSearchQuery,
   type TaskApprovalContext,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { z } from "zod";
 import { checkoutBranch } from "../../../domain/task";
 import {
+  HostOperationError,
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../../effect/host-errors";
 import { runGithubApi, type GithubCli } from "./cli";
+import { githubGraphqlErrorsSchema, isGithubGraphqlNotFound } from "./graphql-errors";
+import { parsePullRequestSearchItems } from "../pull-request-search-items";
 import type {
   GitProviderRepositoryPort,
   PullRequestProviderPort,
 } from "../../../ports/git-provider-port";
 import {
+  githubPullRequestState,
   isEditablePullRequest,
   parseGithubPullListResponse,
   parseGithubPullResponse,
@@ -93,6 +101,16 @@ export const createGithubPullRequestProviderPort = ({
           input.approval,
           input.title,
           input.body,
+        );
+      }),
+    search: (input) =>
+      Effect.gen(function* () {
+        const repository = yield* repositoryPort.getRepository(input.repoConfig);
+        return yield* searchPullRequests(
+          githubCli,
+          input.repoConfig.repoPath,
+          repository,
+          input.query,
         );
       }),
   };
@@ -246,4 +264,198 @@ const upsertPullRequest = (
       catch: toPullRequestValidationError,
     });
     return pullRequest.record;
+  });
+
+/** The shape of a search row. `parsePullRequestSearchItems` checks its title and URL. */
+const githubSearchNodeSchema = z.object({
+  number: z.number().int().positive(),
+  title: z.string(),
+  url: z.string(),
+  state: z.enum(["OPEN", "CLOSED", "MERGED"]),
+  isDraft: z.boolean(),
+});
+type GithubSearchNode = z.infer<typeof githubSearchNodeSchema>;
+
+/** The parts of a response that every search reads. Each query kind then reads its own `data`. */
+const githubSearchResponseSchema = z.object({
+  data: z.unknown(),
+  errors: githubGraphqlErrorsSchema,
+  /** An HTTP error body, such as a secondary rate limit, has only a message. */
+  message: z.string().optional(),
+});
+type GithubSearchResponse = z.infer<typeof githubSearchResponseSchema>;
+
+const nodesSchema = z.array(githubSearchNodeSchema);
+const recentDataSchema = z.object({
+  repository: z.object({ pullRequests: z.object({ nodes: nodesSchema }) }),
+});
+const titleDataSchema = z.object({
+  repository: z.object({
+    pullRequests: z.object({
+      nodes: nodesSchema,
+      pageInfo: z.object({ hasNextPage: z.boolean() }),
+    }),
+  }),
+  search: z.object({ nodes: nodesSchema }),
+});
+const numberDataSchema = z.object({
+  repository: z.object({ pullRequest: githubSearchNodeSchema.nullable() }),
+});
+
+const SEARCH_NODE_FIELDS = "number title url state isDraft";
+/**
+ * GitHub search matches whole words only. A title search therefore also reads the newest pull
+ * requests, at most one GraphQL page, and keeps each one whose title contains the text.
+ */
+const TITLE_SCAN_SIZE = 100;
+const RECENT_PULL_REQUESTS = (first: number) =>
+  `pullRequests(first: ${first}, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ${SEARCH_NODE_FIELDS} } pageInfo { hasNextPage } }`;
+
+/** The GraphQL query and its variables for one search. The variables keep user text out of the query. */
+const githubSearchRequest = (
+  repository: GithubGitProviderRepository,
+  query: PullRequestSearchQuery,
+) => {
+  const owner = ["-f", `owner=${repository.owner}`, "-f", `name=${repository.name}`];
+  switch (query.kind) {
+    case "recent":
+      return {
+        graphql: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${RECENT_PULL_REQUESTS(PULL_REQUEST_SEARCH_LIMIT)} } }`,
+        fields: owner,
+      };
+    case "number":
+      return {
+        graphql: `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${SEARCH_NODE_FIELDS} } } }`,
+        fields: [...owner, "-F", `number=${query.number}`],
+      };
+    case "title":
+      return {
+        graphql: `query($owner: String!, $name: String!, $search: String!) { repository(owner: $owner, name: $name) { ${RECENT_PULL_REQUESTS(TITLE_SCAN_SIZE)} } search(type: ISSUE, first: ${PULL_REQUEST_SEARCH_LIMIT}, query: $search) { nodes { ... on PullRequest { ${SEARCH_NODE_FIELDS} } } } }`,
+        fields: [
+          ...owner,
+          "-f",
+          `search=repo:${repository.owner}/${repository.name} is:pr in:title ${JSON.stringify(query.text)} sort:created-desc`,
+        ],
+      };
+  }
+};
+
+const githubSearchItem = (node: GithubSearchNode): PullRequestSearchItem => ({
+  number: node.number,
+  title: node.title,
+  url: node.url,
+  state: githubPullRequestState({
+    merged: node.state === "MERGED",
+    open: node.state === "OPEN",
+    draft: node.isDraft,
+  }),
+});
+
+/** The response of a command, or null when its output is no GitHub response. */
+const readSearchResponse = (stdout: string): GithubSearchResponse | null => {
+  if (!stdout.trim().startsWith("{")) return null;
+  try {
+    return githubSearchResponseSchema.safeParse(JSON.parse(stdout)).data ?? null;
+  } catch {
+    // Output that is not JSON has no GitHub message. The caller reports the command output.
+    return null;
+  }
+};
+
+/** Only GitHub's own answer that the number has no pull request counts as no match. */
+const isMissingPullRequest = (response: GithubSearchResponse | null): boolean =>
+  response !== null &&
+  numberDataSchema.safeParse(response.data).data?.repository.pullRequest === null &&
+  isGithubGraphqlNotFound(response.errors, "repository/pullRequest");
+
+/**
+ * The title matches: the whole-word matches of GitHub search in every pull request, and the newest
+ * pull requests whose title contains the text, newest first.
+ */
+const titleMatches = (data: z.infer<typeof titleDataSchema>, text: string) => {
+  const recentPage = data.repository.pullRequests;
+  const needle = text.toLowerCase();
+  const byNumber = new Map<number, GithubSearchNode>();
+  for (const node of data.search.nodes) byNumber.set(node.number, node);
+  for (const node of recentPage.nodes) {
+    if (node.title.toLowerCase().includes(needle)) byNumber.set(node.number, node);
+  }
+  return {
+    // GitHub numbers the pull requests of a repository in creation order.
+    nodes: [...byNumber.values()]
+      .toSorted((left, right) => right.number - left.number)
+      .slice(0, PULL_REQUEST_SEARCH_LIMIT),
+    // Older titles stay unread for parts of words.
+    recentOnly: recentPage.pageInfo.hasNextPage,
+  };
+};
+
+/** The rows of a response, or undefined when its data does not fit the query. */
+const searchNodes = (
+  response: GithubSearchResponse,
+  query: PullRequestSearchQuery,
+): { nodes: GithubSearchNode[]; recentOnly: boolean } | undefined => {
+  const { data } = response;
+  switch (query.kind) {
+    case "title": {
+      const parsed = titleDataSchema.safeParse(data);
+      return parsed.success ? titleMatches(parsed.data, query.text) : undefined;
+    }
+    case "recent": {
+      const nodes = recentDataSchema.safeParse(data).data?.repository.pullRequests.nodes;
+      return nodes === undefined ? undefined : { nodes, recentOnly: false };
+    }
+    case "number": {
+      const node = numberDataSchema.safeParse(data).data?.repository.pullRequest;
+      return node ? { nodes: [node], recentOnly: false } : undefined;
+    }
+  }
+};
+
+const searchPullRequests = (
+  githubCli: GithubCli,
+  repoPath: string,
+  repository: GithubGitProviderRepository,
+  query: PullRequestSearchQuery,
+) =>
+  Effect.gen(function* () {
+    const request = githubSearchRequest(repository, query);
+    const command = yield* githubCli.resolve();
+    const result = yield* command.run(
+      [
+        "api",
+        "--hostname",
+        repository.host,
+        "graphql",
+        "-f",
+        `query=${request.graphql}`,
+        ...request.fields,
+      ],
+      { cwd: repoPath },
+    );
+    const response = readSearchResponse(result.stdout);
+    if (query.kind === "number" && isMissingPullRequest(response)) {
+      return { items: [], recentOnly: false };
+    }
+    // `gh` exits with an error for a GraphQL or HTTP error and prints the response, when it has one.
+    const errorMessage = response?.errors?.[0]?.message ?? response?.message;
+    if (!result.ok || errorMessage !== undefined) {
+      return yield* new HostOperationError({
+        operation: "github.pullRequests.search",
+        message:
+          errorMessage ??
+          (result.stderr.trim() ||
+            "GitHub pull request search failed. Check GitHub access and retry."),
+        details: { repoPath },
+      });
+    }
+    const matches = response === null ? undefined : searchNodes(response, query);
+    if (matches === undefined) {
+      return yield* new HostOperationError({
+        operation: "github.pullRequests.search",
+        message: "GitHub returned invalid pull request data. Retry the search.",
+      });
+    }
+    const items = yield* parsePullRequestSearchItems("GitHub", matches.nodes.map(githubSearchItem));
+    return { items, recentOnly: matches.recentOnly };
   });

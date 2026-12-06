@@ -65,18 +65,29 @@ const parseGithubPullPayload = (value: JSONType): GithubPullResponse => {
   });
 };
 
+/** A merged or closed pull request keeps its end state. Only an open one can be a draft. */
+export const githubPullRequestState = ({
+  merged,
+  open,
+  draft,
+}: {
+  merged: boolean;
+  open: boolean;
+  draft: boolean;
+}): PullRequest["state"] => {
+  if (merged) return "merged";
+  if (!open) return "closed_unmerged";
+  return draft ? "draft" : "open";
+};
+
 const normalizeGithubPullRequest = (response: GithubPullResponse): ResolvedPullRequest => {
   const mergedAt = response.merged_at ?? undefined;
   const closedAt = response.closed_at ?? undefined;
-  const rawState = response.state.toLowerCase();
-  const state =
-    mergedAt !== undefined
-      ? "merged"
-      : response.draft === true
-        ? "draft"
-        : rawState === "open"
-          ? "open"
-          : "closed_unmerged";
+  const state = githubPullRequestState({
+    merged: mergedAt !== undefined,
+    open: response.state.toLowerCase() === "open",
+    draft: response.draft === true,
+  });
   const recordInput: z.input<typeof pullRequestSchema> = {
     providerId: GITHUB_PROVIDER_ID,
     number: response.number,

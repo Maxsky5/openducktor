@@ -1,5 +1,7 @@
 import { createPullRequestReviewService } from "../../application/pull-requests/pull-request-review-service";
 import { createPullRequestReviewCommandHandlers } from "../../interface/commands/pull-request-review-command-handlers";
+import { createPullRequestSearchService } from "../../application/pull-requests/pull-request-search-service";
+import { createPullRequestSearchCommandHandlers } from "../../interface/commands/pull-request-search-command-handlers";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import { createAzureDevOpsConnectionService } from "../../application/git/azure-devops-connection-service";
@@ -19,6 +21,7 @@ import type { IssueImportStorePort } from "../../ports/issue-import-store-port";
 
 type NodeGitProviderCommandHandlers = ReturnType<typeof createGitProviderCommandHandlers> &
   ReturnType<typeof createIssueImportCommandHandlers> &
+  ReturnType<typeof createPullRequestSearchCommandHandlers> &
   ReturnType<typeof createAzureAreaPathsCommandHandlers> &
   ReturnType<typeof createAzureDevOpsConnectionCommandHandlers> &
   ReturnType<typeof createPullRequestReviewCommandHandlers>;
@@ -62,6 +65,9 @@ export const createNodeGitProviderCommandHandlers = ({
       publishTaskCreated: taskSyncService.publishExternalTaskCreated,
       runStatusMutation: taskSyncService.runStatusMutation,
     }),
+  ),
+  ...createPullRequestSearchCommandHandlers(
+    createPullRequestSearchService({ resolver, taskReader, workspaceSettingsService }),
   ),
   ...createAzureAreaPathsCommandHandlers(
     createAzureAreaPathsService({ resolver, areaPaths: azureAreaPaths, workspaceSettingsService }),

@@ -347,3 +347,111 @@ describe("GitLab pull request adapter", () => {
     expect(await Effect.runPromise(port.resolvePublishRemote({ repoConfig }))).toBe("upstream");
   });
 });
+
+describe("GitLab pull request search", () => {
+  const searchQuery = (requests: readonly { path: string; query: URLSearchParams }[]) =>
+    Object.fromEntries(requests.find((request) => request.path === MR_PATH)?.query.entries() ?? []);
+
+  test("lists the newest merge requests of every state in one page", async () => {
+    const { port, requests } = portFor({
+      [`GET ${MR_PATH}`]: {
+        json: [
+          mergeRequest(9, { draft: true }),
+          mergeRequest(8, { state: "merged" }),
+          mergeRequest(7, { state: "closed" }),
+          mergeRequest(6, { source_project_id: 99 }),
+        ],
+      },
+    });
+
+    const result = await Effect.runPromise(port.search({ repoConfig, query: { kind: "recent" } }));
+
+    expect(result).toEqual({
+      items: [
+        {
+          number: 9,
+          title: "Merge request 9",
+          url: `${PROJECT_WEB_URL}/-/merge_requests/9`,
+          state: "draft",
+        },
+        {
+          number: 8,
+          title: "Merge request 8",
+          url: `${PROJECT_WEB_URL}/-/merge_requests/8`,
+          state: "merged",
+        },
+        {
+          number: 7,
+          title: "Merge request 7",
+          url: `${PROJECT_WEB_URL}/-/merge_requests/7`,
+          state: "closed_unmerged",
+        },
+        {
+          number: 6,
+          title: "Merge request 6",
+          url: `${PROJECT_WEB_URL}/-/merge_requests/6`,
+          state: "open",
+        },
+      ],
+      recentOnly: false,
+    });
+    expect(searchQuery(requests)).toEqual({
+      state: "all",
+      order_by: "created_at",
+      sort: "desc",
+      page: "1",
+      per_page: "20",
+    });
+  });
+
+  test("finds one merge request by its number", async () => {
+    const { port, requests } = portFor({ [`GET ${MR_PATH}`]: { json: [mergeRequest(42)] } });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }),
+    );
+
+    expect(result.items.map((item) => item.number)).toEqual([42]);
+    expect(searchQuery(requests)).toMatchObject({ state: "all", "iids[]": "42" });
+  });
+
+  test("returns no match when no merge request has the number", async () => {
+    const { port } = portFor({ [`GET ${MR_PATH}`]: { json: [] } });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }),
+    );
+
+    expect(result).toEqual({ items: [], recentOnly: false });
+  });
+
+  test("searches merge request titles", async () => {
+    const { port, requests } = portFor({ [`GET ${MR_PATH}`]: { json: [mergeRequest(5)] } });
+
+    const result = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "title", text: "login" } }),
+    );
+
+    expect(result.items.map((item) => item.number)).toEqual([5]);
+    expect(searchQuery(requests)).toMatchObject({
+      state: "all",
+      search: "login",
+      in: "title",
+      order_by: "created_at",
+      sort: "desc",
+      per_page: "20",
+    });
+  });
+
+  test("reports a rate limit instead of an empty result", async () => {
+    const { port } = portFor({
+      [`GET ${MR_PATH}`]: { status: 429, json: { message: "Too Many Requests" } },
+    });
+
+    const failure = await Effect.runPromise(
+      port.search({ repoConfig, query: { kind: "number", number: 42 } }).pipe(Effect.flip),
+    );
+
+    expect(failure.message).toContain("GitLab limited the request rate.");
+  });
+});

@@ -135,7 +135,7 @@ export const gitlabIssueSchema = z.object({
 });
 export type GitlabIssue = z.output<typeof gitlabIssueSchema>;
 
-const pullRequestState = (mergeRequest: GitlabMergeRequest): PullRequest["state"] => {
+export const gitlabPullRequestState = (mergeRequest: GitlabMergeRequest): PullRequest["state"] => {
   switch (mergeRequest.state) {
     case "opened":
     case "locked":
@@ -153,7 +153,7 @@ export const gitlabPullRequest = (
   repositoryIdentity: string,
   observedAt = new Date().toISOString(),
 ): ProviderPullRequest => {
-  const state = pullRequestState(mergeRequest);
+  const state = gitlabPullRequestState(mergeRequest);
   const record: PullRequest = {
     providerId: "gitlab",
     repositoryIdentity,

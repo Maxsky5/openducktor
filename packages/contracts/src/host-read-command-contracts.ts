@@ -51,6 +51,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "issue_items_list",
   "local_image_read",
   "pull_request_review_context_get",
+  "repo_pull_requests_search",
   "runtime_definitions_list",
   "runtime_restart_impact",
   "runtime_status",

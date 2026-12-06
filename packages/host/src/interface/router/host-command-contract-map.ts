@@ -26,6 +26,7 @@ import type { createGitlabConnectionCommandHandlers } from "../commands/gitlab-c
 import type { createLocalAttachmentCommandHandlers } from "../commands/local-attachment-command-handlers";
 import type { createOpenInToolsCommandHandlers } from "../commands/open-in-tools-command-handlers";
 import type { createPullRequestReviewCommandHandlers } from "../commands/pull-request-review-command-handlers";
+import type { createPullRequestSearchCommandHandlers } from "../commands/pull-request-search-command-handlers";
 import type { createRuntimeDefinitionsCommandHandlers } from "../commands/runtime-definitions-command-handlers";
 import type { createRuntimeExecutableCommandHandlers } from "../commands/runtime-executable-command-handlers";
 import type { createRuntimeCommandHandlers } from "../commands/runtime-command-handlers";
@@ -72,6 +73,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createLocalAttachmentCommandHandlers> &
   ReturnType<typeof createOpenInToolsCommandHandlers> &
   ReturnType<typeof createPullRequestReviewCommandHandlers> &
+  ReturnType<typeof createPullRequestSearchCommandHandlers> &
   ReturnType<typeof createRuntimeDefinitionsCommandHandlers> &
   ReturnType<typeof createRuntimeExecutableCommandHandlers> &
   ReturnType<typeof createRuntimeCommandHandlers> &
