@@ -68,64 +68,59 @@ export const resolveTaskReference = <Task extends TaskReference>(
   if (exact) {
     return exact;
   }
-  const caseInsensitiveId = tasks.filter((task) => normalizeKey(task.id) === requestedLower);
-  const singleCaseInsensitiveId = singleMatch(caseInsensitiveId);
-  if (singleCaseInsensitiveId) {
-    return singleCaseInsensitiveId;
-  }
-  if (caseInsensitiveId.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, caseInsensitiveId);
-  }
-  if (requestedSlug) {
-    const byIdSegment = tasks.filter((task) => {
-      const normalizedId = normalizeKey(task.id);
-      return (
-        normalizedId === requestedSlug ||
-        normalizedId.split("-").some((segment) => segment === requestedSlug)
-      );
-    });
-    const singleIdSegment = singleMatch(byIdSegment);
-    if (singleIdSegment) {
-      return singleIdSegment;
-    }
-    if (byIdSegment.length > 1) {
-      throw ambiguousTaskError(requestedTaskId, byIdSegment);
-    }
-  }
-  const byTitleExact = tasks.filter((task) => normalizeKey(task.title) === requestedLower);
-  const singleTitleExact = singleMatch(byTitleExact);
-  if (singleTitleExact) {
-    return singleTitleExact;
-  }
-  if (byTitleExact.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, byTitleExact);
+  const byCaseInsensitiveId = matchTaskReference(
+    tasks.filter((task) => normalizeKey(task.id) === requestedLower),
+    requestedTaskId,
+  );
+  if (byCaseInsensitiveId) {
+    return byCaseInsensitiveId;
   }
   if (requestedSlug) {
-    const byTitleSlug = tasks.filter((task) => sanitizeSlug(task.title) === requestedSlug);
-    const singleTitleSlug = singleMatch(byTitleSlug);
-    if (singleTitleSlug) {
-      return singleTitleSlug;
-    }
-    if (byTitleSlug.length > 1) {
-      throw ambiguousTaskError(requestedTaskId, byTitleSlug);
+    const byIdSegment = matchTaskReference(
+      tasks.filter((task) => {
+        const normalizedId = normalizeKey(task.id);
+        return (
+          normalizedId === requestedSlug ||
+          normalizedId.split("-").some((segment) => segment === requestedSlug)
+        );
+      }),
+      requestedTaskId,
+    );
+    if (byIdSegment) {
+      return byIdSegment;
     }
   }
-  const byTitleContains = tasks
-    .filter((task) => {
-      const titleLower = normalizeKey(task.title);
-      const titleSlug = sanitizeSlug(task.title);
-      return (
-        (requestedLower && titleLower.includes(requestedLower)) ||
-        (requestedSlug && titleSlug.includes(requestedSlug))
-      );
-    })
-    .slice(0, MAX_TASK_CANDIDATES + 1);
-  const singleTitleContains = singleMatch(byTitleContains);
-  if (singleTitleContains) {
-    return singleTitleContains;
+  const byTitleExact = matchTaskReference(
+    tasks.filter((task) => normalizeKey(task.title) === requestedLower),
+    requestedTaskId,
+  );
+  if (byTitleExact) {
+    return byTitleExact;
   }
-  if (byTitleContains.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, byTitleContains);
+  if (requestedSlug) {
+    const byTitleSlug = matchTaskReference(
+      tasks.filter((task) => sanitizeSlug(task.title) === requestedSlug),
+      requestedTaskId,
+    );
+    if (byTitleSlug) {
+      return byTitleSlug;
+    }
+  }
+  const byTitleContains = matchTaskReference(
+    tasks
+      .filter((task) => {
+        const titleLower = normalizeKey(task.title);
+        const titleSlug = sanitizeSlug(task.title);
+        return (
+          (requestedLower && titleLower.includes(requestedLower)) ||
+          (requestedSlug && titleSlug.includes(requestedSlug))
+        );
+      })
+      .slice(0, MAX_TASK_CANDIDATES + 1),
+    requestedTaskId,
+  );
+  if (byTitleContains) {
+    return byTitleContains;
   }
   const hints = tasks
     .filter((task) => {
@@ -268,7 +263,17 @@ const ambiguousTaskError = (
     details: { taskId: requested },
   });
 
-const singleMatch = <Task extends TaskReference>(matches: readonly Task[]): Task | null => {
+/** Return the only match, reject several matches, and return null when none match. */
+const matchTaskReference = <Task extends TaskReference>(
+  matches: readonly Task[],
+  requestedTaskId: string,
+): Task | null => {
   const [match] = matches;
-  return matches.length === 1 && match ? match : null;
+  if (matches.length === 1 && match) {
+    return match;
+  }
+  if (matches.length > 1) {
+    throw ambiguousTaskError(requestedTaskId, matches);
+  }
+  return null;
 };
