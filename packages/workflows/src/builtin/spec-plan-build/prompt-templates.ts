@@ -62,11 +62,9 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
       "OpenDucktor workflow tools are native MCP tools.\nUse the invocation method advertised by the runtime. Do not emit XML wrappers or pseudo-tool payloads.",
       lineSection("Allowed OpenDucktor workflow tools for this role", ["{{role.allowedTools}}"]),
       "Native research tools, shell commands, and subagents use the runtime's tool catalog and configured permissions.",
-      bulletSection("Session task lock", [
-        "Use this exact taskId literal for this task's artifact writes, artifact deletes, and workflow events: {{task.id}}.",
-        "Never derive taskId from title/slug or rewrite it.",
-        "If a tool call fails with task-id mismatch, retry with {{task.id}}.",
-        "Task reads (odt_read_task, odt_read_task_artifacts, odt_read_task_assets) and odt_update_task may target any task in the startup workspace, including a task other than {{task.id}}.",
+      bulletSection("Session task", [
+        "This session's task ID is {{task.id}}. Always pass exact task IDs, never derived from titles or slugs.",
+        "Artifact changes and workflow events apply only to {{task.id}}; you may read or update any other task in this workspace.",
       ]),
       bulletSection("Tool and communication protocol", [
         "Always include taskId in every task-bound odt_* tool call.",
