@@ -1,7 +1,8 @@
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { mapTaskMutationProgressErrors } from "../task-error-mapping";
 import { loadTaskSessions } from "../support/task-sessions";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { worktreeResetArtifacts } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { workflowArtifactChange } from "../artifact-changes";
@@ -73,7 +74,10 @@ export const createWorktreeResetEffect = ({
         hasAffectedSessions && { id: "session-records", label: "Unlink affected sessions" },
         hasReviewArtifacts && { id: "artifacts", label: "Clear review artifacts" },
       ]);
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        cleanupSettings([current]),
+      );
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const {
         managedWorktreeBasePath,
@@ -95,16 +99,19 @@ export const createWorktreeResetEffect = ({
       };
       yield* requireActivityGuard(activity);
       const { worktreePaths, canonicalTarget, cleanupTargets } =
-        yield* collectImplementationResetTargets(dependencies, {
-          workspaceId: input.workspaceId,
-          repoPath: effectiveRepoPath,
-          repoConfig,
-          managedWorktreeBasePath,
-          canonicalWorktree: canonicalSessionState.canonicalExists ? canonicalWorktree : null,
-          task: current,
-          sessions: currentSessions,
-          resetRoles: effect.clearsSessionsOf,
-        });
+        yield* collectImplementationResetTargets(
+          { ...dependencies, taskStore },
+          {
+            workspaceId: input.workspaceId,
+            repoPath: effectiveRepoPath,
+            repoConfig,
+            managedWorktreeBasePath,
+            canonicalWorktree: canonicalSessionState.canonicalExists ? canonicalWorktree : null,
+            task: current,
+            sessions: currentSessions,
+            resetRoles: effect.clearsSessionsOf,
+          },
+        );
       // The canonical worktree stays, so only the removed worktrees count.
       const removedWorktreePaths = yield* acquireRemovableWorktrees(
         { lifecycle: coordinator, worktreeOwners },
@@ -123,6 +130,7 @@ export const createWorktreeResetEffect = ({
       let taskStoreWriteCompleted = false;
       return yield* Effect.gen(function* () {
         yield* runTaskLocalCleanup({
+          taskStore,
           beforeWorktreeRemoval: {
             commands: repoConfig.hooks.beforeWorktreeRemoval,
             systemCommands,

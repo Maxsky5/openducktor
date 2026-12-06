@@ -3,6 +3,11 @@ import { searchTasksInDatabase } from "./sqlite-task-search";
 import { latestWorkflowArtifactRows } from "./sqlite-task-workflow-artifact-queries";
 import { HostValidationError } from "../../effect/host-errors";
 import { Effect } from "effect";
+import {
+  deleteTaskBranchClaims,
+  readTaskBranchClaims,
+  writeTaskBranchClaims,
+} from "./sqlite-task-branch-claims";
 import { errorMessage } from "../../effect/host-errors";
 import type { TaskRecord, TaskStorePort } from "../../ports/task-repository-ports";
 import {
@@ -27,6 +32,7 @@ import { taskMetadata, taskDelivery, toMetadataArtifact } from "./sqlite-task-me
 import { listPullRequestSyncCandidatesInDatabase } from "./sqlite-task-pull-request-read-model";
 import {
   listDirectMergeTaskIdsInDatabase,
+  listTaskBranchClaimsInDatabase,
   listTaskIdsInDatabase,
   requireTaskRow,
   taskReferenceCandidates,
@@ -363,6 +369,33 @@ export const createSqliteTaskRepository = ({
         "sqliteTaskRepository.listTasks",
         ({ session, workspaceId, taskWorkflows }) =>
           listTasksInDatabase(session, workspaceId, input, now, taskWorkflows),
+      ),
+    claimTaskBranches: (input) =>
+      withDatabase(input, "sqliteTaskRepository.claimTaskBranches", ({ session, workspaceId }) =>
+        session.transaction("sqliteTaskRepository.claimTaskBranches", (transaction) =>
+          writeTaskBranchClaims(transaction, workspaceId, input.claims),
+        ),
+      ),
+    releaseTaskBranchClaims: (input) =>
+      withDatabase(
+        input,
+        "sqliteTaskRepository.releaseTaskBranchClaims",
+        ({ session, workspaceId }) =>
+          session.transaction("sqliteTaskRepository.releaseTaskBranchClaims", (transaction) =>
+            deleteTaskBranchClaims(transaction, workspaceId, input.branchNames),
+          ),
+      ),
+    readTaskBranchClaims: (input) =>
+      withReadDatabase(
+        input,
+        "sqliteTaskRepository.readTaskBranchClaims",
+        ({ session, workspaceId }) => readTaskBranchClaims(session, workspaceId, input.taskId),
+      ),
+    listTaskBranchClaims: (input) =>
+      withReadDatabase(
+        input,
+        "sqliteTaskRepository.listTaskBranchClaims",
+        ({ session, workspaceId }) => listTaskBranchClaimsInDatabase(session, workspaceId),
       ),
     setDirectMerge: (input) =>
       withDatabase(input, "sqliteTaskRepository.setDirectMerge", (context) =>

@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
 import { describe, expect, test } from "bun:test";
@@ -20,6 +21,7 @@ const setup = () => {
   const service = createWorkspaceSettingsService(
     settingsConfig,
     testWorkflowSettings(),
+    createRepositoryFilesAdapter(),
     createTestRuntimeProfileService({ settingsConfig }),
   );
   return { service, config: () => config };

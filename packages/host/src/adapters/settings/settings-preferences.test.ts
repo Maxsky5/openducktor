@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import type { SettingsConfigView } from "../../ports/settings-config-port";
 import { expect, test } from "bun:test";
@@ -62,6 +63,7 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
     const service = createWorkspaceSettingsService(
       observed,
       testWorkflowSettings(),
+      createRepositoryFilesAdapter(),
       createTestRuntimeProfileService({ settingsConfig: observed }),
     );
     await Effect.runPromise(service.setTheme("dark"));

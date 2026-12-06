@@ -13,7 +13,14 @@ export const listPullRequestSyncCandidatesInDatabase = (
     const rows = yield* session.execute(
       (db) =>
         db
-          .select({ task: { id: tasks.id, status: tasks.status }, pullRequest: taskPullRequests })
+          .select({
+            task: {
+              id: tasks.id,
+              status: tasks.status,
+              removeWorktreeOnClose: tasks.removeWorktreeOnClose,
+            },
+            pullRequest: taskPullRequests,
+          })
           .from(tasks)
           .innerJoin(
             taskPullRequests,
@@ -36,6 +43,13 @@ export const listPullRequestSyncCandidatesInDatabase = (
       validateWithSchema(pullRequestSchema, pullRequestFromRow(pullRequest), "pull request", {
         workspaceId,
         taskId: task.id,
-      }).pipe(Effect.map((record) => ({ id: task.id, status: task.status, pullRequest: record }))),
+      }).pipe(
+        Effect.map((record) => ({
+          id: task.id,
+          status: task.status,
+          removeWorktreeOnClose: task.removeWorktreeOnClose,
+          pullRequest: record,
+        })),
+      ),
     );
   });

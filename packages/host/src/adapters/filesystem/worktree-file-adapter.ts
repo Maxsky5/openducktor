@@ -1,23 +1,19 @@
 import { resolveWorktreeRemovalPath } from "./worktree-removal-path";
 import { prepareWorktreeAliasRemoval } from "./worktree-alias-removal";
-import { cp, lstat, mkdir, readdir, readlink, realpath, rm, symlink } from "node:fs/promises";
+import { cp, lstat, mkdir, readlink, realpath, rm, symlink } from "node:fs/promises";
 import path from "node:path";
+import { copyPathProblem } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { z } from "zod";
 import {
   HostOperationError,
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
 import type { WorktreeFileError, WorktreeFilePort } from "../../ports/worktree-file-port";
+import { hasErrorCode } from "./filesystem-error-code";
+import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 
-const metadataDirectoryName = ".git";
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
-const nodeErrorSchema = z.object({ code: z.string() }).passthrough();
-const hasErrorCode = (cause: unknown, code: string): boolean => {
-  const parsed = nodeErrorSchema.safeParse(cause);
-  return parsed.success && parsed.data.code === code;
-};
 const resolvePathThroughExistingAncestor = (
   inputPath: string,
   missingSegments: string[] = [],
@@ -102,38 +98,16 @@ const normalizeForComparison = (inputPath: string) =>
       );
     }),
   );
+/** Checks a configured copy path with the rule of the shared settings file. */
 const ensureRelativeCopyPath = (relativePath: string): string => {
-  const trimmed = relativePath.trim();
-  if (!trimmed) {
+  const problem = copyPathProblem(relativePath);
+  if (problem !== null)
     throw new HostValidationError({
       field: "relativePath",
-      message: "Configured worktree copy path cannot be empty",
-    });
-  }
-  if (path.isAbsolute(trimmed)) {
-    throw new HostValidationError({
-      field: "relativePath",
-      message: `Configured worktree copy path must be relative: ${relativePath}`,
+      message: `Configured worktree copy path "${relativePath}" is invalid. ${problem}`,
       details: { relativePath },
     });
-  }
-  const normalized = path.normalize(trimmed);
-  if (normalized === "." || normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
-    throw new HostValidationError({
-      field: "relativePath",
-      message: `Configured worktree copy path cannot traverse outside the repository: ${relativePath}`,
-      details: { relativePath },
-    });
-  }
-  const components = normalized.split(path.sep);
-  if (components.includes(metadataDirectoryName)) {
-    throw new HostValidationError({
-      field: "relativePath",
-      message: `Configured worktree copy path cannot include the repository metadata directory: ${relativePath}`,
-      details: { relativePath },
-    });
-  }
-  return normalized;
+  return path.normalize(relativePath);
 };
 const ensurePathWithinRoot = (
   rootPath: string,
@@ -188,69 +162,11 @@ const ensureNoSymlinkedDestinationComponents = (
       }
     }
   });
-const validateSourceTree = (
-  repoPath: string,
-  sourcePath: string,
-  original: string,
-): Effect.Effect<void, WorktreeFileError> =>
-  Effect.gen(function* () {
-    const stats = yield* Effect.tryPromise({
-      try: () => lstat(sourcePath),
-      catch: (cause) =>
-        toHostOperationError(cause, "worktreeFile.lstatSource", {
-          path: sourcePath,
-        }),
-    }).pipe(
-      Effect.mapError(
-        (error) =>
-          new HostOperationError({
-            operation: "worktreeFile.lstatSource",
-            message: `Configured worktree copy source is unavailable: ${sourcePath}`,
-            cause: error,
-            details: { sourcePath },
-          }),
-      ),
-    );
-    if (stats.isSymbolicLink()) {
-      const target = yield* Effect.tryPromise({
-        try: () => readlink(sourcePath),
-        catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.readSourceSymlink", { path: sourcePath }),
-      });
-      if (path.isAbsolute(target)) {
-        return yield* Effect.fail(
-          new HostValidationError({
-            field: "relativePath",
-            message: `Configured worktree copy source cannot include absolute symlink: ${original}`,
-            details: { repoPath, sourcePath, original, target },
-          }),
-        );
-      }
-      yield* ensurePathWithinRoot(
-        repoPath,
-        path.resolve(path.dirname(sourcePath), target),
-        original,
-        "source",
-      );
-      return;
-    }
-    if (stats.isDirectory()) {
-      const entries = yield* Effect.tryPromise({
-        try: () => readdir(sourcePath),
-        catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.readSourceDirectory", { path: sourcePath }),
-      });
-      for (const entry of entries) {
-        yield* validateSourceTree(repoPath, path.join(sourcePath, entry), `${original}/${entry}`);
-      }
-      return;
-    }
-    yield* ensurePathWithinRoot(repoPath, sourcePath, original, "source");
-  });
 const copyPath = (
   repoPath: string,
   worktreePath: string,
   relativePath: string,
+  links: string[],
 ): Effect.Effect<void, WorktreeFileError> =>
   Effect.gen(function* () {
     const sourcePath = path.join(repoPath, relativePath);
@@ -270,7 +186,7 @@ const copyPath = (
           }),
       ),
     );
-    yield* validateSourceTree(repoPath, sourcePath, relativePath);
+    yield* validateSourceTree(repoPath, sourcePath, relativePath, links);
     yield* ensureNoSymlinkedDestinationComponents(worktreePath, relativePath, relativePath);
     yield* ensurePathWithinRoot(
       worktreePath,
@@ -287,6 +203,7 @@ const copyPath = (
             force: true,
             preserveTimestamps: true,
             recursive: true,
+            verbatimSymlinks: true,
           }),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.copyDirectory", {
@@ -389,6 +306,7 @@ export const createWorktreeFileAdapter = (): WorktreeFilePort => ({
             }),
         ),
       );
+      const links: string[] = [];
       for (const relativePath of relativePaths) {
         const normalizedRelativePath = yield* Effect.try({
           try: () => ensureRelativeCopyPath(relativePath),
@@ -399,8 +317,10 @@ export const createWorktreeFileAdapter = (): WorktreeFilePort => ({
                   relativePath,
                 }),
         });
-        yield* copyPath(repoRoot, worktreeRoot, normalizedRelativePath);
+        yield* copyPath(repoRoot, worktreeRoot, normalizedRelativePath, links);
       }
+      // A link can point to a file that a later copy path adds, so the check runs after all copies.
+      for (const link of links) yield* ensureCopiedLinkStaysInWorktree(worktreeRoot, link);
     });
   },
   removePathIfPresent(inputPath) {

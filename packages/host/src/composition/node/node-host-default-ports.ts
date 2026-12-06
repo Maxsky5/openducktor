@@ -18,6 +18,8 @@ import {
 } from "../../adapters/codex/codex-app-server-transport-registry";
 import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createWorktreeFileAdapter } from "../../adapters/filesystem/worktree-file-adapter";
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
+import type { RepositoryFilesPort } from "../../ports/repository-files-port";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createOpenInToolsAdapter } from "../../adapters/open-in-tools/open-in-tools-adapter";
 import type { HostRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
@@ -93,6 +95,7 @@ export type NodeHostDefaultPorts = {
   /** The environment at host startup. Use it only for values that do not depend on `PATH`. */
   startupEnv: NodeJS.ProcessEnv;
   worktreeFiles: WorktreeFilePort;
+  repositoryFiles: RepositoryFilesPort;
 };
 
 export type NodeHostBootstrapPorts = Omit<NodeHostDefaultPorts, "settingsConfig">;
@@ -144,6 +147,7 @@ export type CreateNodeHostDefaultPortsInput = CodexAppServerInput & {
     toolDiscovery: ToolDiscoveryPort;
     providedToolPaths: Partial<Record<ToolDiscoveryId, string>>;
     worktreeFiles: WorktreeFilePort;
+    repositoryFiles: RepositoryFilesPort;
   }>;
 
 export const createNodeHostDefaultPorts = (
@@ -261,6 +265,7 @@ export const createNodeHostDefaultPorts = (
           readEnv,
           startupEnv,
           worktreeFiles: input.worktreeFiles ?? createWorktreeFileAdapter(),
+          repositoryFiles: input.repositoryFiles ?? createRepositoryFilesAdapter(),
         };
       },
       catch: (cause) => cause,

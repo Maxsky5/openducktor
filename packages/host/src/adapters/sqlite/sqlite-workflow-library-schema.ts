@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { workspaces } from "./sqlite-host-settings-schema";
 import { column } from "./sqlite-schema-sql";
 
@@ -78,6 +78,31 @@ export const workflowAvailabilityWorkspaces = sqliteTable(
   (table) => [primaryKey({ columns: [table.workflowId, table.workspaceId] })],
 );
 
+/**
+ * An immutable version of a workflow file of a checkout. `workflow_id` is the host ID of the file.
+ * `document_json` holds a `workflowVersionDocumentSchema` value with host IDs, and `roles_json` the
+ * bundled roles of the version. `content_digest` identifies the normalized content.
+ */
+export const repositoryWorkflowVersions = sqliteTable(
+  "repository_workflow_versions",
+  {
+    workflowId: text("workflow_id").notNull(),
+    version: integer("version").notNull(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+    contentDigest: text("content_digest").notNull(),
+    publishedAtMs: integer("published_at_ms").notNull(),
+    rolesJson: text("roles_json").notNull(),
+    documentJson: text("document_json").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workflowId, table.version] }),
+    index("idx_repository_workflow_versions_workspace").on(table.workspaceId),
+    check("chk_repository_workflow_versions_version", sql`${column(table.version)} >= 1`),
+  ],
+);
+
 export const workflowLibrarySchema = {
   workflows,
   workflowDrafts,
@@ -85,4 +110,5 @@ export const workflowLibrarySchema = {
   workflowRoles,
   workflowAvailability,
   workflowAvailabilityWorkspaces,
+  repositoryWorkflowVersions,
 };

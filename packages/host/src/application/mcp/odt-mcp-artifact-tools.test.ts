@@ -155,8 +155,8 @@ const bridgeWith = (
     sessionHtmlPreviews: { publish: () => Effect.die("Unexpected HTML preview publish") },
     workspaceSettingsService: {
       listWorkspaces: () => Effect.die("Unexpected workspace scan"),
-      getRepoConfig: (workspaceId) => {
-        scopeCalls.push(workspaceId);
+      getLocalRepoConfig: (workspace) => {
+        scopeCalls.push(workspace instanceof Object ? workspace.workspaceId : workspace);
         return Effect.succeed(
           repoConfigFixture({
             workspaceName: "Fixture",

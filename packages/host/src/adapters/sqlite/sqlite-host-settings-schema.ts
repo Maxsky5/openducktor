@@ -6,7 +6,6 @@ import {
 } from "@openducktor/contracts";
 import { sql } from "drizzle-orm";
 import {
-  type AnySQLiteColumn,
   check,
   foreignKey,
   index,
@@ -38,17 +37,17 @@ export const workspaces = sqliteTable(
     branchPrefix: text("branch_prefix").notNull(),
     defaultTargetRemote: text("default_target_remote"),
     defaultTargetBranch: text("default_target_branch").notNull(),
+    /** The local default action. It can name a local action or an action of the settings file. */
     defaultActionId: text("default_action_id"),
     closed: integer("closed", { mode: "boolean" }).notNull(),
+    /** The checkout path that the user trusted for shared files. Trust ends when the path changes. */
+    sharedFilesTrustedRepoPath: text("shared_files_trusted_repo_path"),
+    /** The digest of the shared commands that the user trusted. See `SharedFilesTrustRecord`. */
+    sharedFilesTrustedCommandsDigest: text("shared_files_trusted_commands_digest"),
   },
   (table) => [
     index("idx_workspaces_repo_path").on(table.repoPath),
     check("chk_workspaces_closed", booleanCheck(table.closed)),
-    foreignKey({
-      name: "fk_workspaces_default_action",
-      columns: [table.workspaceId, table.defaultActionId],
-      foreignColumns: [workspaceActions.workspaceId, workspaceActions.actionId],
-    }),
   ],
 );
 
@@ -144,7 +143,7 @@ export const workspaceActions = sqliteTable(
   {
     workspaceId: text("workspace_id")
       .notNull()
-      .references((): AnySQLiteColumn => workspaces.workspaceId, { onDelete: "cascade" }),
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     actionId: text("action_id").notNull(),
     position: integer("position").notNull(),
     icon: text("icon", { enum: REPO_ACTION_ICON_VALUES }).notNull(),

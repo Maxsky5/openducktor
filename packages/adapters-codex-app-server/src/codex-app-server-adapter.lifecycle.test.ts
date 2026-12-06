@@ -39,10 +39,11 @@ const expectedTurnPolicy = (workingDirectory: string) => ({
 const codexPolicy = (
   config: ReturnType<typeof defaultCodexRuntimeConfig>,
   role: "build" | "spec",
-) => ({
-  kind: "codex" as const,
-  policy: resolveCodexRolePolicy(config, role),
-});
+) => {
+  const resolution = resolveCodexRolePolicy(config, role);
+  if (!resolution.ok) throw new Error(resolution.problem);
+  return { kind: "codex" as const, policy: resolution.policy };
+};
 
 class FailingSkillsTransport extends RecordingTransport {
   async request(request: CodexJsonRpcRequest) {

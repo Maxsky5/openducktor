@@ -52,11 +52,16 @@ type PullRequestSyncCandidate = {
   id: string;
   pullRequest: PullRequest;
   status: string;
+  /** Null follows the global setting. */
+  removeWorktreeOnClose: boolean | null;
 };
 export type TaskMergeCandidate = Pick<
   TaskRecord,
   "id" | "status" | "targetBranch" | "targetBranchError"
->;
+> & {
+  /** The exact local branches that the worktree setup of the task created. */
+  readonly branchClaims: readonly string[];
+};
 export type TaskReference = Pick<TaskCard, "id" | "title">;
 /**
  * A stored task with its workflow assignment. The response drops the assignment and adds the
@@ -281,6 +286,41 @@ type DirectMergeRepository = {
     directMerge: DirectMergeRecord | null;
   }): Effect.Effect<boolean, TaskStoreError>;
 };
+/** A task and the exact local branches that its worktree setup created. */
+export type TaskBranchClaims = {
+  readonly taskId: string;
+  readonly branchClaims: readonly string[];
+};
+/** The exact local branches that the worktree setup of each task created. */
+type TaskBranchClaimRepository = {
+  /**
+   * Records that each task owns its branch. A branch has one owner: a new claim of a name takes it
+   * from the task that claimed it before, because Git created the branch again after the earlier
+   * branch of that name was deleted.
+   */
+  claimTaskBranches(input: {
+    workspaceId: string;
+    repoPath: string;
+    claims: readonly { readonly taskId: string; readonly branchName: string }[];
+  }): Effect.Effect<void, TaskStoreError>;
+  /** Removes the claims of branches that OpenDucktor deleted, for every task of the workspace. */
+  releaseTaskBranchClaims(input: {
+    workspaceId: string;
+    repoPath: string;
+    branchNames: readonly string[];
+  }): Effect.Effect<void, TaskStoreError>;
+  /** The claimed branches of one task. */
+  readTaskBranchClaims(input: {
+    workspaceId: string;
+    repoPath: string;
+    taskId: string;
+  }): Effect.Effect<readonly string[], TaskStoreError>;
+  /** Every task of the workspace, closed tasks too, in `listTaskIds` order, with its claims. */
+  listTaskBranchClaims(input: {
+    workspaceId: string;
+    repoPath: string;
+  }): Effect.Effect<TaskBranchClaims[], TaskStoreError>;
+};
 export type RepoStoreDiagnostics = {
   diagnoseRepoStore(input: {
     workspaceId: string;
@@ -289,8 +329,7 @@ export type RepoStoreDiagnostics = {
   }): Effect.Effect<RepoStoreHealth, TaskStoreError>;
 };
 /** A task and the working directories of its sessions. */
-export type TaskWorktreeDirectories = {
-  taskId: string;
+export type TaskWorktreeDirectories = TaskBranchClaims & {
   title: string;
   /** Trimmed, with empty directories left out. */
   sessionDirectories: string[];
@@ -310,6 +349,7 @@ export type TaskOwnershipReader = {
 export type TaskStorePort = AgentSessionRepository &
   TaskArtifactRepository &
   DirectMergeRepository &
+  TaskBranchClaimRepository &
   PullRequestRepository &
   RepoStoreDiagnostics &
   TaskReader &

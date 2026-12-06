@@ -1,12 +1,23 @@
-import type { WorkflowReference, WorkspaceWorkflowContext } from "@openducktor/contracts";
+import type {
+  AgentRoleDefinition,
+  WorkflowCatalog,
+  WorkflowDescriptor,
+  WorkflowReference,
+  WorkspaceWorkflowContext,
+} from "@openducktor/contracts";
 import {
+  latestWorkflowRevisions,
   resolveWorkspaceBoard,
+  taskWorkflowDescriptor,
   workflowReferenceKey,
   type BoardWorkflow,
+  type CatalogWorkflow,
   type TaskWorkflow,
 } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import type { WorkflowSettingsOwners } from "../../ports/task-workflow-port";
+import { roleCatalogOf } from "../tasks/task-workflows";
 
 /** The rule of a workflow that not every workspace can use. */
 export type WorkflowAvailabilityRule = {
@@ -32,8 +43,10 @@ const byName = (left: TaskWorkflow, right: TaskWorkflow) =>
 
 /**
  * The workflows that a workspace offers for a new task: the built-in workflow and the latest version
- * of each listed custom workflow, when its rule allows the workspace. The host default comes first,
- * then the others by name. The default is available to every workspace, so it is always there.
+ * of each listed custom workflow, when its rule allows the workspace, then the current versions of
+ * the trusted workflow files of its checkout. The host default comes first, then the other host
+ * workflows by name, then the repository workflows by name. The default is available to every
+ * workspace, so it is always there.
  */
 export const orderAvailableWorkflows = (
   workspaceId: string,
@@ -49,6 +62,7 @@ export const orderAvailableWorkflows = (
   },
   builtin: TaskWorkflow,
   latest: ReadonlyMap<string, TaskWorkflow>,
+  repositoryWorkflows: readonly TaskWorkflow[] = [],
 ) =>
   Effect.gen(function* () {
     const ruleOf = new Map(rules.map((rule) => [rule.workflowId, rule]));
@@ -66,9 +80,26 @@ export const orderAvailableWorkflows = (
     const ordered: [TaskWorkflow, ...TaskWorkflow[]] = [
       defaultWorkflow,
       ...available.filter((workflow) => workflow !== defaultWorkflow).sort(byName),
+      ...repositoryWorkflows.toSorted(byName),
     ];
     return ordered;
   });
+
+/**
+ * The latest version of each custom workflow of a workspace, by workflow ID: the host workflows,
+ * then the stored repository versions of the workspace, then the current versions of its trusted
+ * workflow files. A later source replaces the entry of an earlier one.
+ */
+export const workspaceLatestWorkflows = (
+  host: ReadonlyMap<string, TaskWorkflow>,
+  storedRepositoryVersions: readonly TaskWorkflow[],
+  repositoryWorkflows: readonly TaskWorkflow[],
+): Map<string, TaskWorkflow> => {
+  const latest = new Map(host);
+  for (const workflow of [...storedRepositoryVersions, ...repositoryWorkflows])
+    latest.set(workflow.reference.id, workflow);
+  return latest;
+};
 
 /**
  * The versions between an active older version and the latest version of its workflow, when the
@@ -190,3 +221,74 @@ export const composeWorkspaceWorkflows = ({
     newTaskWorkflow: { ...defaultWorkflow.reference },
   };
 };
+
+/**
+ * The definition of each role that the workflows bundle, from the latest version that has it, in
+ * first-use order. A client that drops the bundled roles of a descriptor then still finds each role
+ * in the role catalog.
+ */
+const latestBundledRoles = (workflows: readonly CatalogWorkflow[]): AgentRoleDefinition[] => {
+  const latest = new Map<
+    string,
+    { readonly revision: number; readonly role: AgentRoleDefinition }
+  >();
+  for (const workflow of workflows)
+    for (const role of workflow.bundledRoles ?? []) {
+      const known = latest.get(role.id);
+      if (!known || known.revision < workflow.reference.revision)
+        latest.set(role.id, { revision: workflow.reference.revision, role });
+    }
+  return [...latest.values()].map(({ role }) => role);
+};
+
+/** The catalog descriptor of a workflow version, with the bundled roles and origin of a file. */
+const catalogDescriptor = (workflow: CatalogWorkflow): WorkflowDescriptor => ({
+  ...taskWorkflowDescriptor(workflow),
+  ...(workflow.bundledRoles && { bundledRoles: [...workflow.bundledRoles] }),
+  ...(workflow.origin && { origin: workflow.origin }),
+});
+
+/**
+ * The host workflow catalog: the built-in workflow, then each other version once, and the role
+ * catalog with the latest definition of each bundled role.
+ */
+export const composeWorkflowCatalog = ({
+  builtin,
+  customRoles,
+  versions,
+}: {
+  readonly builtin: TaskWorkflow;
+  readonly customRoles: readonly AgentRoleDefinition[];
+  /** The latest custom versions and the versions in use. */
+  readonly versions: readonly CatalogWorkflow[];
+}): Omit<WorkflowCatalog, "hostInstanceId"> => {
+  const unique = new Map<string, CatalogWorkflow>();
+  for (const workflow of versions) unique.set(workflowReferenceKey(workflow.reference), workflow);
+  const workflows = [builtin, ...unique.values()];
+  return {
+    roles: [...roleCatalogOf(customRoles), ...latestBundledRoles(workflows)],
+    workflows: workflows.map(catalogDescriptor),
+  };
+};
+
+/**
+ * The owners of workflow settings. Tasks keep older repository versions, so the bundled roles of
+ * every stored version stay owners; the latest version gives the definition of a role that several
+ * versions have.
+ */
+export const composeSettingsOwners = ({
+  builtin,
+  hostLatest,
+  customRoles,
+  repositoryVersions,
+}: {
+  readonly builtin: TaskWorkflow;
+  /** The latest version of each custom host workflow. */
+  readonly hostLatest: readonly CatalogWorkflow[];
+  readonly customRoles: readonly AgentRoleDefinition[];
+  /** Every stored repository version. */
+  readonly repositoryVersions: readonly CatalogWorkflow[];
+}): WorkflowSettingsOwners => ({
+  latest: [builtin, ...hostLatest, ...latestWorkflowRevisions(repositoryVersions)],
+  roles: [...roleCatalogOf(customRoles), ...latestBundledRoles(repositoryVersions)],
+});

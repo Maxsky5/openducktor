@@ -1,3 +1,4 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
@@ -23,8 +24,33 @@ import {
   extendGitPort,
   task,
 } from "./test-support/task-workflow-harness";
+import { SHARED_SETTING_NAMES, type SharedSettingName } from "@openducktor/contracts";
 
 const input = { workspaceId: "repo", repoPath: "/repo", taskId: "task-1", removeWorktree: true };
+/**
+ * Blocks shared settings, as a broken trusted file does. `true` blocks every setting; a list
+ * blocks only those settings, as local overrides of the others do.
+ */
+const withBrokenSharedSettings = (
+  settings: ReturnType<typeof createBuildWorkspaceSettingsService>,
+  broken: boolean | readonly SharedSettingName[],
+): ReturnType<typeof createBuildWorkspaceSettingsService> =>
+  broken === false
+    ? settings
+    : {
+        ...settings,
+        readRepoSettings: (workspace) =>
+          settings
+            .readRepoSettings(workspace)
+            .pipe(
+              Effect.map((read) =>
+                blockSharedSettings(
+                  read,
+                  broken === true ? [...SHARED_SETTING_NAMES] : [...broken],
+                ),
+              ),
+            ),
+      };
 const createHarness = ({
   countLiveSessions = () => Effect.succeed({ liveSessionCount: 0 }),
   ensureNoUnresolvedHandoff = () => Effect.void,
@@ -34,6 +60,7 @@ const createHarness = ({
   role = "build",
   gitOverrides = {},
   closure = Effect.void,
+  brokenSharedSettings = false,
 }: {
   countLiveSessions?: TaskActivityGuardPort["countLiveSessions"];
   ensureNoUnresolvedHandoff?: TaskActivityGuardPort["ensureNoUnresolvedHandoff"];
@@ -43,6 +70,8 @@ const createHarness = ({
   role?: AgentSessionRecord["role"];
   gitOverrides?: Partial<GitPort>;
   closure?: Effect.Effect<void, TaskStoreError>;
+  /** A trusted shared settings file that the host cannot parse. */
+  brokenSharedSettings?: boolean | readonly SharedSettingName[];
 } = {}) => {
   const calls: unknown[] = [];
   const observations: TaskCompletionObservation[] = [];
@@ -93,12 +122,15 @@ const createHarness = ({
     taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
     worktreeOwners: noWorktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
-    workspaceSettingsService: createBuildWorkspaceSettingsService({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      hooks: { beforeWorktreeRemoval: [] },
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-    }),
+    workspaceSettingsService: withBrokenSharedSettings(
+      createBuildWorkspaceSettingsService({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        hooks: { beforeWorktreeRemoval: [] },
+        defaultTargetBranch: { remote: "origin", branch: "main" },
+      }),
+      brokenSharedSettings,
+    ),
     taskStore: {
       listTasks: () => Effect.sync(() => [current]),
       getTaskMetadata: () =>
@@ -364,6 +396,22 @@ describe("direct merge completion session guard", () => {
       expect(calls.includes("cleanup")).toBe(status !== "closed");
     },
   );
+
+  test("a broken shared settings file stops completion before it publishes the merge", async () => {
+    const { service, calls, observations } = createHarness({ brokenSharedSettings: true });
+    await expect(Effect.runPromise(service.completeDirectMerge(input))).rejects.toThrow(
+      ".openducktor.json is not valid JSON.",
+    );
+    expect(observations.map(({ phase }) => phase)).not.toContain("publishing");
+    expect(calls).not.toContain("cleanup");
+    expect(calls).not.toContain("closed");
+  });
+
+  test("completion uses the recorded merge target, not the repository default", async () => {
+    const { service, calls } = createHarness({ brokenSharedSettings: ["defaultTargetBranch"] });
+    await Effect.runPromise(service.completeDirectMerge(input));
+    expect(calls).toContain("closed");
+  });
 
   test("does not close after cleanup failure and releases the guard", async () => {
     const { service, calls, coordinator } = createHarness({

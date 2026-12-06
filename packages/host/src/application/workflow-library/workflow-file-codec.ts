@@ -1,4 +1,5 @@
 import {
+  formatProblemPath,
   WORKFLOW_FILE_FORMAT_VERSION,
   workflowFileSchema,
   workflowProblemSchema,
@@ -7,7 +8,7 @@ import {
   type WorkflowFile,
   type WorkflowVersionDocument,
 } from "@openducktor/contracts";
-import { formatProblemPath, roleInputOf, versionToDocument } from "@openducktor/workflows";
+import { roleInputOf, versionToDocument } from "@openducktor/workflows";
 import {
   isMap,
   isNode,

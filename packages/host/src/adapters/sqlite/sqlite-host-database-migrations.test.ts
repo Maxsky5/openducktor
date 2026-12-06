@@ -642,3 +642,63 @@ test("0010 creates runtime_profiles, backfills sessions and defaults, and enforc
     [1, "codex", "codex-work-2"],
   ]);
 });
+
+test("0012 lets the default action name any action and keeps the workspaces and their rows", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const initialFolder = await copyMigrationsUpTo(directory, 11);
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        const read = (query: string) =>
+          session.execute((db) => db.values(sql.raw(query)), "test.read");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        yield* run(
+          `INSERT INTO workspaces (workspace_id, workspace_name, repo_path, branch_prefix, default_target_branch, closed, shared_files_trusted_repo_path)
+           VALUES ('ws', 'Workspace', '/repo', 'odt', 'main', 0, '/repo')`,
+        );
+        yield* run(
+          `INSERT INTO workspace_actions (workspace_id, action_id, position, icon, name, command, run_on_worktree_create, wait_before_agent_start)
+           VALUES ('ws', 'dev', 0, 'play', 'Dev', 'bun run dev', 0, 0)`,
+        );
+        yield* run("UPDATE workspaces SET default_action_id = 'dev'");
+        yield* run(
+          "INSERT INTO workspace_copy_paths (workspace_id, position, path) VALUES ('ws', 0, '.env')",
+        );
+        yield* ensureSchema(session, databasePath);
+        const kept = yield* read(
+          "SELECT default_action_id, shared_files_trusted_repo_path FROM workspaces",
+        );
+        yield* run("UPDATE workspaces SET default_action_id = 'repository-action'");
+        return {
+          kept,
+          defaults: yield* read("SELECT default_action_id FROM workspaces"),
+          actions: yield* read("SELECT action_id FROM workspace_actions"),
+          paths: yield* read("SELECT path FROM workspace_copy_paths"),
+          index: yield* read(
+            "SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'idx_workspaces_repo_path'",
+          ),
+          foreignKeys: yield* read("PRAGMA foreign_key_check"),
+        };
+      }),
+    ),
+  );
+
+  expect(result).toEqual({
+    kept: [["dev", "/repo"]],
+    defaults: [["repository-action"]],
+    actions: [["dev"]],
+    paths: [[".env"]],
+    index: [["idx_workspaces_repo_path"]],
+    foreignKeys: [],
+  });
+});

@@ -247,7 +247,13 @@ test("cleanup claims retain closed tasks in a closed workspace with incomplete r
         ownership.listTaskDirectoriesForWorktreeOwnership({ workspaces: [scope] }),
       ),
     ).toEqual([
-      { workspaceId: "alpha", taskId: "same-task", title: "alpha", sessionDirectories: [] },
+      {
+        workspaceId: "alpha",
+        taskId: "same-task",
+        title: "alpha",
+        sessionDirectories: [],
+        branchClaims: [],
+      },
     ]);
     await expect(
       Effect.runPromise(ownership.listOpenTasksForWorktreeOwnership({ workspaces: [scope] })),
@@ -529,12 +535,14 @@ test("cross-workspace ownership reads keep same-path workspaces and same task ID
         taskId: "same-task",
         title: "alpha",
         sessionDirectories: ["/trees/alpha-task"],
+        branchClaims: [],
       },
       {
         workspaceId: "twin",
         taskId: "same-task",
         title: "twin",
         sessionDirectories: ["/trees/twin-task"],
+        branchClaims: [],
       },
     ]);
     expect(queries).toBe(2);

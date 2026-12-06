@@ -189,8 +189,10 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       expect.arrayContaining([
         "__drizzle_migrations",
         "agent_session_turns",
+        "repository_workflow_versions",
         "runtime_handoffs",
         "task_artifacts",
+        "task_branch_claims",
         "task_assets",
         "tasks",
         "workspace_sessions",
@@ -199,7 +201,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     expect(tableNames).not.toContain("task_store_schema_migrations");
     expect(tableNames).not.toContain("task_documents");
     expect(readDrizzleMigrationRows(databasePath)).toEqual(
-      Array.from({ length: 11 }, () => ({
+      Array.from({ length: 13 }, () => ({
         hash: expect.stringMatching(/^[a-f0-9]{64}$/),
       })),
     );
@@ -218,7 +220,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
 
     expect(results).toEqual(Array.from({ length: 8 }, () => []));
-    expect(readDrizzleMigrationRows(databasePath)).toHaveLength(11);
+    expect(readDrizzleMigrationRows(databasePath)).toHaveLength(13);
   });
 
   test("enforces the approved task asset registry shape and cascades task deletion", async () => {

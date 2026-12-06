@@ -1,3 +1,4 @@
+import { requireShared, type RepoConfigFor } from "./shared-repo-settings-reads";
 import {
   planBackgroundSteps,
   backgroundStep,
@@ -60,6 +61,7 @@ import { readWorktreeOwners, requireNoWorktreeOwners } from "./workspace-session
 import { listWorkspaceSessionWorktrees } from "./workspace-session-existing-worktree";
 import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
 import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
+import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependencies &
   WorkspaceSessionForkDependencies &
@@ -75,7 +77,7 @@ export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependen
     claudeSessionMetadata: ClaudeSessionMetadataPort;
     terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
     browserTabs: BrowserOwnerCleanupPort;
-    settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "listCustomAgentRoles">;
+    settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
     live: Pick<
       AgentSessionLiveStateService,
       "resumeSession" | "read" | "stopSession" | "updateSessionTitle"
@@ -259,7 +261,11 @@ export const createWorkspaceSessionService = (
             message: "This Workspace Session does not have a worktree.",
           });
         }
-        const config = yield* settings.getRepoConfig(input.workspaceId);
+        // The archive protects the repository default branch from deletion.
+        const config = yield* requireShared(
+          yield* settings.readRepoSettings(input.workspaceId),
+          DEFAULT_TARGET_SETTINGS,
+        );
         const { owners, preview } = yield* Effect.all(
           {
             owners: readWorktreeOwners(dependencies, ref, session),
@@ -299,6 +305,8 @@ export const createWorkspaceSessionService = (
               });
             let target = session.executionTarget;
             let worktreePath = target.workingDirectory;
+            // A removal protects the repository default branch from deletion.
+            let removalConfig: RepoConfigFor<typeof DEFAULT_TARGET_SETTINGS> | null = null;
             if (input.removeWorktree) {
               worktreePath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
                 target.workingDirectory,
@@ -312,11 +320,17 @@ export const createWorkspaceSessionService = (
                   message: "Cannot remove a repository checkout when archiving a session.",
                 });
               }
-              const config = yield* settings.getRepoConfig(input.workspaceId);
+              removalConfig = {
+                ...(yield* requireShared(
+                  yield* settings.readRepoSettings(input.workspaceId),
+                  DEFAULT_TARGET_SETTINGS,
+                )),
+                repoPath: ref.repoPath,
+              };
               yield* requireNoWorktreeOwners(dependencies, ref, session);
               const preview = yield* readWorkspaceSessionArchivePreview(
                 dependencies,
-                { ...config, repoPath: ref.repoPath },
+                removalConfig,
                 target,
               );
               if (
@@ -393,13 +407,10 @@ export const createWorkspaceSessionService = (
                   yield* store.setExecutionTarget({ ...ref, executionTarget: target });
                 }
                 const executionTarget =
-                  input.removeWorktree && target.kind === "local_worktree"
+                  removalConfig && target.kind === "local_worktree"
                     ? yield* removeWorkspaceSessionWorktree(
                         dependencies,
-                        {
-                          ...(yield* settings.getRepoConfig(input.workspaceId)),
-                          repoPath: ref.repoPath,
-                        },
+                        removalConfig,
                         target,
                         worktreePath,
                       )

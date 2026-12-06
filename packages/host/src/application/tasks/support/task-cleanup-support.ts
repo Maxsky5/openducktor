@@ -4,17 +4,8 @@ import {
   updateBackgroundOperation,
 } from "../../operation-progress/background-operation-progress";
 import { reportPartialTerminalCleanup } from "../../terminals/terminal-cleanup-progress";
-import type { TaskWorkflow } from "@openducktor/workflows";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { normalizePathForComparison } from "../../../domain/path-comparison";
-import { cleanTaskBranchPrefix } from "../../../domain/task";
-import {
-  errorMessage,
-  HostDependencyError,
-  HostOperationError,
-  HostValidationError,
-} from "../../../effect/host-errors";
+import { errorMessage, HostDependencyError, HostOperationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
@@ -28,209 +19,16 @@ import {
   type RemoveWorktreeAndFilesystemPathInput,
   removeWorktreeAndFilesystemPath,
 } from "../../git/worktree-removal";
-import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
 import type { TaskTerminalCleanupPort } from "../task-service";
 import { type TaskCleanupOperation, type TaskCleanupProgressState } from "./task-cleanup-progress";
 import type { OwnerCheckedWorktreePaths } from "./task-worktree-owner-guard";
 import { type BeforeWorktreeRemovalScript, runBeforeWorktreeRemovalScript } from "./workflow-hooks";
-/**
- * The roles that a whole-task cleanup stops and removes: the roles of the task workflow and the
- * roles of the task sessions. A task that moved to a version without a role keeps the sessions of
- * that role, and the cleanup releases them too.
- */
-export const taskCleanupRoles = (
-  workflow: TaskWorkflow,
-  sessions: readonly AgentSessionRecord[],
-): Set<string> =>
-  new Set([
-    ...workflow.definition.roles.map(({ id }) => id),
-    ...sessions.map(({ role }) => role.trim()),
-  ]);
-export type TaskSessionRecords = {
-  taskId: string;
-  sessions: AgentSessionRecord[];
-};
-/**
- * The sessions that a worktree reset stops: the sessions of the reset roles, and every session
- * that works in the canonical task worktree.
- */
-export const collectSessionsUsingCanonicalWorktree = (
-  gitPort: GitPort,
-  settingsConfig: SettingsConfigPort,
-  resetRoles: readonly string[],
-  sessions: AgentSessionRecord[],
-  canonicalWorktreePath: string,
-) =>
-  Effect.gen(function* () {
-    const guarded: AgentSessionRecord[] = [];
-    const canonicalExists = yield* settingsConfig.pathExists(canonicalWorktreePath);
-    const canonical = canonicalExists
-      ? normalizePathForComparison(yield* gitPort.canonicalizePath(canonicalWorktreePath))
-      : null;
-    for (const session of sessions) {
-      if (resetRoles.includes(session.role.trim())) {
-        guarded.push(session);
-      } else if (
-        canonical &&
-        (yield* settingsConfig.pathExists(session.workingDirectory)) &&
-        normalizePathForComparison(yield* gitPort.canonicalizePath(session.workingDirectory)) ===
-          canonical
-      ) {
-        guarded.push(session);
-      }
-    }
-    return { canonicalExists, guarded };
-  });
-export const isRelatedTaskBranch = (
-  branchName: string,
-  branchPrefix: string,
-  taskId: string,
-): boolean => {
-  const taskPrefix = `${cleanTaskBranchPrefix(branchPrefix)}/${taskId}`;
-  return branchName === taskPrefix || branchName.startsWith(`${taskPrefix}-`);
-};
-export const validateExistingTaskWorktreeCandidate = (
-  gitPort: GitPort,
-  repoPath: string,
-  worktreePath: string,
-  taskId: string,
-  operationLabel: string,
-) =>
-  Effect.gen(function* () {
-    const canonicalRepoPath = yield* gitPort.canonicalizePath(repoPath);
-    const canonicalWorktreePath = yield* gitPort.canonicalizePath(worktreePath);
-    const checkout = yield* classifyWorkspaceCheckout(gitPort, {
-      canonicalRepoPath,
-      canonicalDirectory: canonicalWorktreePath,
-    });
-    if (checkout !== "local_worktree") {
-      const reason = {
-        local_repo_root: `worktree ${worktreePath} resolves to the repository root`,
-        not_git_directory: `${worktreePath} is not a Git worktree owned by the repository`,
-        outside_workspace: `${worktreePath} is not a registered worktree of ${canonicalRepoPath}`,
-      }[checkout];
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "taskId",
-          message: `Cannot ${operationLabel} task ${taskId} because ${reason}.`,
-          details: { repoPath: canonicalRepoPath, taskId, worktreePath: canonicalWorktreePath },
-        }),
-      );
-    }
-    return canonicalWorktreePath;
-  });
-const collectManagedTaskWorktreePaths = (
-  dependencies: {
-    gitPort: GitPort;
-    settingsConfig: SettingsConfigPort;
-  },
-  repoPath: string,
-  managedWorktreeBasePath: string,
-  targetTaskSessions: Array<TaskSessionRecords & { sessionRoles: Set<string> }>,
-  operationLabel: "delete" | "reset implementation" | "reset task",
-) =>
-  Effect.gen(function* () {
-    const normalizedRepo = normalizePathForComparison(repoPath);
-    const seen = new Set<string>();
-    const paths: string[] = [];
-    for (const { taskId, sessions, sessionRoles } of targetTaskSessions) {
-      const canonicalWorktree = dependencies.settingsConfig.join(managedWorktreeBasePath, taskId);
-      const normalizedCanonical = normalizePathForComparison(canonicalWorktree);
-      if (normalizedCanonical === normalizedRepo) {
-        return yield* Effect.fail(
-          new HostValidationError({
-            field: "taskId",
-            message: `Cannot ${operationLabel} task ${taskId} because its canonical worktree resolves to the repository root.`,
-            details: { repoPath, taskId, canonicalWorktree },
-          }),
-        );
-      }
-      if (yield* dependencies.settingsConfig.pathExists(canonicalWorktree)) {
-        const validated = yield* validateExistingTaskWorktreeCandidate(
-          dependencies.gitPort,
-          repoPath,
-          canonicalWorktree,
-          taskId,
-          operationLabel,
-        );
-        seen.add(normalizePathForComparison(validated));
-        paths.push(validated);
-      }
-      for (const session of sessions) {
-        if (!sessionRoles.has(session.role.trim())) {
-          continue;
-        }
-        const workingDirectory = session.workingDirectory.trim();
-        if (!workingDirectory) {
-          continue;
-        }
-        const normalizedWorktree = normalizePathForComparison(workingDirectory);
-        if (normalizedWorktree === normalizedRepo) {
-          continue;
-        }
-        if (seen.has(normalizedWorktree)) {
-          continue;
-        }
-        if (yield* dependencies.settingsConfig.pathExists(workingDirectory)) {
-          const validated = yield* validateExistingTaskWorktreeCandidate(
-            dependencies.gitPort,
-            repoPath,
-            workingDirectory,
-            taskId,
-            operationLabel,
-          );
-          const normalizedValidated = normalizePathForComparison(validated);
-          if (seen.has(normalizedValidated)) continue;
-          seen.add(normalizedValidated);
-          paths.push(validated);
-          continue;
-        }
-        seen.add(normalizedWorktree);
-        paths.push(workingDirectory);
-      }
-    }
-    return paths;
-  });
-
-export const collectDeleteWorktreePaths = (
-  dependencies: {
-    gitPort: GitPort;
-    settingsConfig: SettingsConfigPort;
-  },
-  repoPath: string,
-  managedWorktreeBasePath: string,
-  targetTaskSessions: (TaskSessionRecords & { workflow: TaskWorkflow })[],
-) =>
-  collectManagedTaskWorktreePaths(
-    dependencies,
-    repoPath,
-    managedWorktreeBasePath,
-    targetTaskSessions.map(({ workflow, ...target }) => ({
-      ...target,
-      sessionRoles: taskCleanupRoles(workflow, target.sessions),
-    })),
-    "delete",
-  );
-
-export const collectResetWorktreePaths = (
-  dependencies: {
-    gitPort: GitPort;
-    settingsConfig: SettingsConfigPort;
-  },
-  repoPath: string,
-  managedWorktreeBasePath: string,
-  taskId: string,
-  sessions: AgentSessionRecord[],
-  sessionRoles: Set<string>,
-  operationLabel: "reset implementation" | "reset task",
-) =>
-  collectManagedTaskWorktreePaths(
-    dependencies,
-    repoPath,
-    managedWorktreeBasePath,
-    [{ taskId, sessions, sessionRoles }],
-    operationLabel,
-  );
+import {
+  deleteTaskBranchInGit,
+  type DeletedTaskBranch,
+  type TaskBranchDeletePorts,
+} from "./task-branch-claims";
+import type { TaskSessionRecords } from "./task-cleanup-worktree-paths";
 
 type TaskWorktreeCleanupOperation = TaskCleanupOperation;
 
@@ -366,7 +164,8 @@ export const runTaskLocalCleanup = ({
   worktreeFiles,
   worktreePaths,
   forceWorktreeRemoval = true,
-  onBranchDeleting,
+  onBranchDeleted,
+  taskStore,
 }: {
   /** Runs in each existing worktree right before its removal. */
   beforeWorktreeRemoval: BeforeWorktreeRemovalScript;
@@ -385,8 +184,12 @@ export const runTaskLocalCleanup = ({
   worktreePaths: OwnerCheckedWorktreePaths;
   /** False makes a worktree with uncommitted changes fail the cleanup. */
   forceWorktreeRemoval?: boolean;
-  /** Gets each branch and its tip just before Git deletes it, so a caller can restore it. */
-  onBranchDeleting?: ((branch: { name: string; oid: string }) => void) | undefined;
+  /**
+   * Gets each deleted branch and its tip, so a caller can restore it. With it, Git deletes the tip
+   * that it read and keeps the tracking settings of the branch.
+   */
+  onBranchDeleted?: ((branch: DeletedTaskBranch) => void) | undefined;
+  taskStore: TaskBranchDeletePorts["taskStore"];
 }) =>
   Effect.gen(function* () {
     if (!terminalService) {
@@ -473,28 +276,49 @@ export const runTaskLocalCleanup = ({
       yield* backgroundStep(
         { id: "branches", label: "Delete local branches" },
         Effect.gen(function* () {
-          for (const [index, branchName] of branchNames.entries()) {
-            // The task worktrees are gone, so a retry cannot find a branch that only the worktree
-            // checkout tied to the task. The error names each branch that stays.
-            yield* gitPort.deleteLocalBranch(repoPath, branchName, true, onBranchDeleting).pipe(
-              Effect.mapError((cause) => {
-                const remaining = branchNames.slice(index).join(" ");
-                return new HostOperationError({
-                  operation: "task.cleanup.delete_branch",
-                  message: `${errorMessage(cause)} OpenDucktor removed the task worktrees, so a retry may not find the branches ${remaining}. Delete them with git branch -D ${remaining}.`,
-                  cause,
-                });
-              }),
-            );
-            progress.deletedBranches.push(branchName);
-            yield* updateBackgroundOperation((operation) =>
-              operation.addResource("branches", {
-                kind: "branch",
-                value: branchName,
-                state: "removed",
-              }),
-            );
-          }
+          const deleted: string[] = [];
+          const deletes = yield* Effect.result(
+            Effect.forEach(
+              branchNames,
+              (branchName, index) =>
+                deleteTaskBranchInGit(gitPort, repoPath, branchName, {
+                  force: true,
+                  keepTip: onBranchDeleted !== undefined,
+                }).pipe(
+                  // The task worktrees are gone, so a retry cannot find a branch that only the
+                  // worktree checkout tied to the task. The error names each branch that stays.
+                  Effect.mapError((cause) => {
+                    const remaining = branchNames.slice(index).join(" ");
+                    return new HostOperationError({
+                      operation: "task.cleanup.delete_branch",
+                      message: `${errorMessage(cause)} OpenDucktor removed the task worktrees, so a retry may not find the branches ${remaining}. Delete them with git branch -D ${remaining}.`,
+                      cause,
+                    });
+                  }),
+                  Effect.andThen((tip) => {
+                    if (tip) onBranchDeleted?.(tip);
+                    deleted.push(branchName);
+                    progress.deletedBranches.push(branchName);
+                    return updateBackgroundOperation((operation) =>
+                      operation.addResource("branches", {
+                        kind: "branch",
+                        value: branchName,
+                        state: "removed",
+                      }),
+                    );
+                  }),
+                ),
+              { discard: true },
+            ),
+          );
+          // One write drops the claims of the deleted branches, also after a failed delete.
+          if (deleted.length > 0)
+            yield* taskStore.releaseTaskBranchClaims({
+              workspaceId,
+              repoPath,
+              branchNames: deleted,
+            });
+          if (deletes._tag === "Failure") return yield* Effect.fail(deletes.failure);
         }),
       );
   });

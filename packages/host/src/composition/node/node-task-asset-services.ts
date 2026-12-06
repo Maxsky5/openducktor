@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../application/workspaces/scoped-repo-config";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
 import { createSqliteAgentSessionTurnStore } from "../../adapters/sqlite/sqlite-agent-session-turn-store";
 import { Effect } from "effect";
@@ -139,7 +138,7 @@ export const createNodeTaskAssetServices = ({
     registry,
     resolveRepoPath: (workspaceId) =>
       workspaceSettingsService
-        .getRepoConfig(workspaceId)
+        .getLocalRepoConfig(workspaceId)
         .pipe(Effect.map((repoConfig) => repoConfig.repoPath)),
   });
   const recoveryServiceInput: Parameters<typeof createTaskAssetRecoveryService>[0] = {
@@ -147,7 +146,7 @@ export const createNodeTaskAssetServices = ({
     registry,
     resolveRepoPath: (workspaceId) =>
       workspaceSettingsService
-        .getRepoConfig(workspaceId)
+        .getLocalRepoConfig(workspaceId)
         .pipe(Effect.map((repoConfig) => repoConfig.repoPath)),
     taskStore: inner,
   };
@@ -196,7 +195,7 @@ export const createNodeTaskAssetServices = ({
       persistence: configuredTaskStore ? null : registry,
       resolveWorkspaceId: (scope) =>
         Effect.gen(function* () {
-          const config = yield* getScopedRepoConfig(workspaceSettingsService, {
+          const config = yield* workspaceSettingsService.getLocalRepoConfig({
             workspaceId: scope.workspaceId,
             repoPath: scope.repoPath,
           });

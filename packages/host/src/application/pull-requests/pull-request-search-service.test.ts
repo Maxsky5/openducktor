@@ -106,7 +106,7 @@ const makeService = ({
     resolver: Effect.runSync(createGitProviderResolver([provider])),
     taskReader,
     workspaceSettingsService: {
-      getRepoConfig: () =>
+      getLocalRepoConfig: () =>
         Effect.succeed(repoConfigFixture({ git: { provider: { id: "github", enabled: true } } })),
     },
   });

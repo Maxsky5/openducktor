@@ -4,6 +4,7 @@ import path from "node:path";
 import { Effect } from "effect";
 import { z } from "zod";
 import { toHostOperationError } from "../../../effect/host-errors";
+import { hasErrorCode } from "../../filesystem/filesystem-error-code";
 
 const credentialScopeSchema = z.strictObject({
   scope: z.string().min(1),
@@ -27,8 +28,6 @@ export type AzureDevOpsCredentialIndex = {
 };
 
 const hash = (value: string): string => createHash("sha256").update(value).digest("hex");
-const hasErrorCode = (cause: unknown, code: string): boolean =>
-  cause instanceof Error && "code" in cause && cause.code === code;
 
 export const createAzureDevOpsCredentialIndex = ({
   configDir,

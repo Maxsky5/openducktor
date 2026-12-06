@@ -407,21 +407,56 @@ export const createWorkflowLibraryQueries = (
       };
     });
 
-  const exportWorkflow = (input: Inputs["workflow_export"]): Result<WorkflowExport> =>
+  /** The file of the latest published version of a custom workflow, and that version number. */
+  const exportLatestVersion = (
+    workflowId: string,
+  ): Result<WorkflowExport & { readonly version: number }> =>
     store.read("workflow-library.export", (reads) =>
       Effect.gen(function* () {
-        if (input.workflowId === BUILTIN_WORKFLOW_ID)
+        if (workflowId === BUILTIN_WORKFLOW_ID)
           return yield* invalid(
             `The built-in workflow "${builtinName}" has no export. Duplicate it, publish the copy, then export the copy.`,
           );
-        const row = yield* requireCustomWorkflow(reads, input.workflowId);
+        const row = yield* requireCustomWorkflow(reads, workflowId);
         const latest = yield* requireLatestVersion(reads, row);
         const roles = yield* reads.roles();
-        return exportWorkflowFile(
-          latest.document,
-          roles.map(({ role }) => role),
+        return {
+          ...exportWorkflowFile(
+            latest.document,
+            roles.map(({ role }) => role),
+          ),
+          version: latest.version,
+        };
+      }),
+    );
+
+  /**
+   * The file of each published version of a custom workflow, newest first. Each file bundles the
+   * custom roles of the library now, as a save of that version would write them.
+   */
+  const exportPublishedVersions = (
+    workflowId: string,
+  ): Result<readonly { readonly version: number; readonly text: string }[]> =>
+    store.read("workflow-library.export-versions", (reads) =>
+      Effect.gen(function* () {
+        const row = yield* requireCustomWorkflow(reads, workflowId);
+        const summaries = yield* reads.versions(row.workflowId);
+        const roles = (yield* reads.roles()).map(({ role }) => role);
+        const newestFirst = summaries.map(({ version }) => version).sort((a, b) => b - a);
+        return yield* Effect.forEach(newestFirst, (version) =>
+          requireVersion(reads, row.workflowId, version).pipe(
+            Effect.map(({ document }) => ({
+              version,
+              text: exportWorkflowFile(document, roles).text,
+            })),
+          ),
         );
       }),
+    );
+
+  const exportWorkflow = (input: Inputs["workflow_export"]): Result<WorkflowExport> =>
+    exportLatestVersion(input.workflowId).pipe(
+      Effect.map(({ fileName, text }) => ({ fileName, text })),
     );
 
   const importPreview = (input: Inputs["workflow_import_preview"]): Result<WorkflowImportPreview> =>
@@ -450,6 +485,8 @@ export const createWorkflowLibraryQueries = (
     taskMoves,
     roleImpact,
     exportWorkflow,
+    exportLatestVersion,
+    exportPublishedVersions,
     importPreview,
   };
 };

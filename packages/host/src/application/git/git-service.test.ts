@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import type {
   CommitsAheadBehind,
@@ -1221,6 +1222,7 @@ describe("createGitService", () => {
       }),
       settingsConfig: createFakeSettingsConfig(createConfig()),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     await expect(
       Effect.runPromise(
@@ -1246,6 +1248,7 @@ describe("createGitService", () => {
       gitPort: createFakeGitPort({ calls }),
       settingsConfig: createFakeSettingsConfig(createConfig()),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     await expect(
       Effect.runPromise(
@@ -1268,6 +1271,7 @@ describe("createGitService", () => {
         calls,
       }),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     const error = await Effect.runPromise(
       Effect.flip(
@@ -1317,6 +1321,7 @@ describe("createGitService", () => {
       }),
       settingsConfig: createFakeSettingsConfig(globalConfigSchema.parse({ version: 4 })),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     const error = await Effect.runPromise(
       Effect.flip(
@@ -1356,6 +1361,7 @@ describe("createGitService", () => {
       }),
       settingsConfig,
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     const result = await Effect.runPromise(
       service.removeWorktree({
@@ -1380,6 +1386,7 @@ describe("createGitService", () => {
       }),
       settingsConfig: createFakeSettingsConfig(createConfig()),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
 
     await expect(
@@ -1402,6 +1409,7 @@ describe("createGitService", () => {
         calls,
       }),
       worktreeFiles: createFakeWorktreeFiles(calls),
+      repositoryFiles: createRepositoryFilesAdapter(),
     });
     const error = await Effect.runPromise(
       Effect.flip(

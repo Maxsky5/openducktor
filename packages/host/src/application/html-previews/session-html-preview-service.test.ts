@@ -49,10 +49,10 @@ const createHarness = async (owner: RuntimeSessionOwner) => {
       resolve: () => Effect.succeed(owner),
     },
     workspaceSettingsService: {
-      getRepoConfig: (workspaceId) =>
+      getLocalRepoConfig: (workspace) =>
         Effect.succeed(
           repoConfigFixture({
-            workspaceId,
+            workspaceId: workspace instanceof Object ? workspace.workspaceId : workspace,
             workspaceName: "Workspace",
             repoPath: repoDir,
           }),

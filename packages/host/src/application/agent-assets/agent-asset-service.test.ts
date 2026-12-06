@@ -154,7 +154,7 @@ const setup = async (
       resolveForScope: ({ runtimeKind }) => Effect.succeed({ agentAssets: adapter(runtimeKind) }),
     },
     settings: {
-      getRepoConfig: (workspaceId) => Effect.succeed({ workspaceId, repoPath: repo }),
+      getLocalRepoConfig: ({ workspaceId }) => Effect.succeed({ workspaceId, repoPath: repo }),
     },
     git: {
       listTrackedPaths: (repoPath, paths) =>

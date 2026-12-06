@@ -1,3 +1,7 @@
+import { requireShared } from "./shared-repo-settings-reads";
+import { targetBranchSettings, workspaceSessionDestinationSettings } from "./shared-setting-needs";
+import type { WorkspaceSessionDestination } from "./workspace-session-target";
+import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import {
   WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
@@ -57,6 +61,7 @@ export type WorkspaceSessionForkDependencies = WorkspaceSessionRecordReaderDepen
   RuntimeOwnershipScopeDependencies &
   WorkspaceSessionTargetCreationDependencies &
   WorkspaceSessionTargetValidationDependencies & {
+    settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "readRepoSettings">;
     git: Pick<GitPort, "getCurrentBranch">;
     worktreeFiles: Pick<WorktreeFilePort, "resolveWorktreeRemovalPath">;
     store: Pick<WorkspaceSessionStorePort, "create">;
@@ -155,7 +160,21 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     });
                   if (input.destination.kind === "same_folder")
                     return yield* create({ ...source.executionTarget }, () => {});
-                  const config = yield* deps.settings.getRepoConfig(input.workspaceId);
+                  const destination: WorkspaceSessionDestination = {
+                    location: "local_worktree",
+                    worktree: {
+                      mode: "from_name",
+                      name: input.destination.name,
+                      branchName: input.destination.branchName,
+                    },
+                  };
+                  const config = yield* requireShared(
+                    yield* deps.settings.readRepoSettings(input.workspaceId),
+                    [
+                      ...workspaceSessionDestinationSettings(destination),
+                      ...targetBranchSettings([source]),
+                    ],
+                  );
                   const targetBranch = effectiveWorkspaceSessionTargetBranch(
                     "local_worktree",
                     source.targetBranch,
@@ -183,14 +202,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     {
                       owner: { workspaceId: input.workspaceId, sessionId: id },
                       repoConfig: { ...config, repoPath: ref.repoPath },
-                      destination: {
-                        location: "local_worktree",
-                        worktree: {
-                          mode: "from_name",
-                          name: input.destination.name,
-                          branchName: input.destination.branchName,
-                        },
-                      },
+                      destination,
                       targetBranch,
                       startPoint: head.revision,
                       rollbackMode: "all_owned",

@@ -3,6 +3,7 @@ import {
   type CustomAgentRole,
   type CustomAgentRoleInput,
   DEFAULT_BRANCH_PREFIX,
+  type EffectiveRepoConfig,
   type GlobalConfig,
   type KanbanTaskCardView,
   globalConfigSchema,
@@ -24,11 +25,14 @@ import {
   type WorkspaceAgentStudioStateAction,
   type WorkspaceRemovalPhase,
   type WorkspaceRemovalRecord,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { LoadedGlobalConfig } from "../../config/global-config";
 import type { PreparedRuntimeProfilePlan } from "../runtimes/runtime-profile-patch-planner";
 import { workspaceRecordForId } from "./workspace-catalog-model";
+import type { LocalRepoConfig, RepoSettingsRead } from "./shared-repo-settings-reads";
+import type { SharedFilesTrustChange } from "./shared-files-trust";
 import {
   type HostInvariantErrorAggregate,
   type HostOperationErrorAggregate,
@@ -103,8 +107,36 @@ export type WorkspaceSettingsService = {
   reorderWorkspaces(
     workspaceOrder: string[],
   ): Effect.Effect<WorkspaceRecord[], WorkspaceSettingsError>;
-  getRepoConfig(workspaceId: string): Effect.Effect<RepoConfig, WorkspaceSettingsError>;
-  getRepoConfigByRepoPath(repoPath: string): Effect.Effect<RepoConfig, WorkspaceSettingsError>;
+  /**
+   * The settings of a workspace for one operation. A trusted checkout reads its settings file once.
+   * The operation reads shared values through `requireShared`. With a scope, the read fails when
+   * the workspace no longer matches it.
+   */
+  readRepoSettings(
+    workspace: string | WorkspaceRef,
+  ): Effect.Effect<RepoSettingsRead, WorkspaceSettingsError>;
+  /**
+   * The effective settings of a workspace for a client. A broken shared file does not fail the
+   * read: blocked settings keep their local values and `blockedSharedSettings` names them.
+   */
+  getEffectiveRepoConfig(
+    workspace: string | WorkspaceRef,
+  ): Effect.Effect<EffectiveRepoConfig, WorkspaceSettingsError>;
+  /** Changes the trust of the shared files of the workspace of `scope`. */
+  changeSharedFilesTrust(
+    scope: WorkspaceRef,
+    change: SharedFilesTrustChange,
+  ): Effect.Effect<void, WorkspaceSettingsError>;
+  /**
+   * The saved identity and paths, for callers that use no shared setting. It reads no file. With a
+   * scope, the read fails when the workspace no longer matches it.
+   */
+  getLocalRepoConfig(
+    workspace: string | WorkspaceRef,
+  ): Effect.Effect<LocalRepoConfig, WorkspaceSettingsError>;
+  getLocalRepoConfigByRepoPath(
+    repoPath: string,
+  ): Effect.Effect<LocalRepoConfig, WorkspaceSettingsError>;
   replaceAgentStudioState(
     workspaceId: string,
     state: RepoConfig["agentStudioState"],

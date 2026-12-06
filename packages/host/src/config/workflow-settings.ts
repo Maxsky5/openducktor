@@ -4,12 +4,15 @@ import {
   ROLE_INSTRUCTIONS_PROMPT_ID,
   TASK_NOTIFICATION_KIND_VALUES,
   autopilotRuleKey,
+  isRepositoryScopedId,
+  isRepositoryScopedIdOf,
   parsePromptOverrideKey,
   type AgentRoleDefinition,
   type AutopilotRule,
   type GlobalConfig,
   type NotificationKindSetting,
   type RepoConfig,
+  type SharedMapSettingName,
 } from "@openducktor/contracts";
 import {
   BUILTIN_WORKFLOW_ID,
@@ -20,6 +23,7 @@ import {
 } from "@openducktor/workflows";
 import { HostValidationError } from "../effect/host-errors";
 import type { GlobalSettings } from "../ports/settings-config-port";
+import { settingEntryText } from "./setting-entry-text";
 
 /**
  * The owners of workflow settings: the latest version of each workflow, the built-in workflow
@@ -34,7 +38,11 @@ export type WorkflowSettingsSource = {
 /** The workflow-keyed settings that the saved settings already hold. */
 export type SavedWorkflowSettingKeys = {
   readonly prompts: ReadonlySet<string>;
+  /** The saved role defaults, as JSON arrays of the workspace ID and the role ID. */
+  readonly roleDefaults: ReadonlySet<string>;
   readonly notificationKinds: ReadonlySet<string>;
+  /** The roles that the saved settings already give a read-only Codex sandbox. */
+  readonly codexReadOnlyRoles: ReadonlySet<string>;
   /** The saved action IDs of each saved rule, by rule key. */
   readonly autopilotRules: ReadonlyMap<string, ReadonlySet<string>>;
 };
@@ -56,7 +64,19 @@ export const savedWorkflowSettingKeys = (config: GlobalConfig): SavedWorkflowSet
       ...Object.keys(workspace.promptAppends),
     ]),
   ]),
+  roleDefaults: new Set(
+    Object.values(config.workspaces).flatMap((workspace) =>
+      Object.keys(workspace.agentDefaults).map((role) =>
+        JSON.stringify([workspace.workspaceId, role]),
+      ),
+    ),
+  ),
   notificationKinds: new Set(Object.keys(config.notifications.kinds)),
+  codexReadOnlyRoles: new Set(
+    Object.entries(config.agentRuntimes.codex.roleOverrides).flatMap(([role, override]) =>
+      override?.sandboxMode === "read-only" ? [role] : [],
+    ),
+  ),
   autopilotRules: new Map(
     config.autopilot.rules.map((rule) => [
       autopilotRuleKey(rule.workflowId, rule.eventId),
@@ -140,6 +160,12 @@ const hostOwners = (source: WorkflowSettingsSource, mode: WorkflowSettingsMode) 
 };
 type HostOwners = ReturnType<typeof hostOwners>;
 
+/** The roles and prompt keys that settings can name on this host, as a settings read accepts them. */
+export const settingOwnersOf = (source: WorkflowSettingsSource) => {
+  const owners = hostOwners(source, "read");
+  return { roles: owners.roles, knowsPrompt: owners.knowsPrompt };
+};
+
 const requireKnownPrompts = (keys: Iterable<string>, host: HostOwners, field: string) => {
   for (const key of keys)
     if (!host.knowsPrompt(key))
@@ -170,8 +196,16 @@ export const applyGlobalTaskWorkflowSettings = (
       );
     }
   }
+  // A save rejects a new read-only sandbox for a role whose latest version writes. A saved override
+  // stays readable, because tasks on an older role version can use it. A session start checks the
+  // role version of its task.
   for (const [role, override] of Object.entries(config.agentRuntimes.codex.roleOverrides)) {
-    if (host.writeRoles.has(role) && override?.sandboxMode === "read-only") {
+    if (
+      mode !== "read" &&
+      !mode.saved.codexReadOnlyRoles.has(role) &&
+      host.writeRoles.has(role) &&
+      override?.sandboxMode === "read-only"
+    ) {
       invalid(
         `agentRuntimes.codex.roleOverrides.${role}.sandboxMode`,
         `Codex ${role} role sandboxMode cannot be read-only; use workspace-write or danger-full-access.`,
@@ -267,6 +301,33 @@ export const applyGlobalTaskWorkflowSettings = (
   };
 };
 
+/**
+ * A new setting of a repository workflow or of its bundled role belongs to the workspace that
+ * shares the workflow. Saved keys stay, as for older versions of host workflows.
+ */
+const requireOwnRepositoryKeys = (
+  workspace: RepoConfig,
+  source: WorkflowSettingsSource,
+  saved: SavedWorkflowSettingKeys,
+  field: string,
+) => {
+  const foreign = (ownerId: string) =>
+    isRepositoryScopedId(ownerId) && !isRepositoryScopedIdOf(ownerId, workspace.workspaceId);
+  const refuse = (name: SharedMapSettingName, key: string) =>
+    invalid(
+      `${field}.${name}.${key}`,
+      `${workspace.workspaceName} cannot use ${settingEntryText(name, key, source)}, because it belongs to a repository workflow of another workspace. Set it in the Repository settings of that workspace.`,
+    );
+  for (const role of Object.keys(workspace.agentDefaults))
+    if (foreign(role) && !saved.roleDefaults.has(JSON.stringify([workspace.workspaceId, role])))
+      refuse("agentDefaults", role);
+  for (const name of ["promptOverrides", "promptAppends"] as const)
+    for (const key of Object.keys(workspace[name])) {
+      const target = parsePromptOverrideKey(key);
+      if (target && foreign(target.ownerId) && !saved.prompts.has(key)) refuse(name, key);
+    }
+};
+
 export const validateRepoTaskWorkflowSettings = (
   workspace: RepoConfig,
   source: WorkflowSettingsSource,
@@ -274,6 +335,7 @@ export const validateRepoTaskWorkflowSettings = (
 ): RepoConfig => {
   const host = hostOwners(source, mode);
   const field = `workspaces.${workspace.workspaceId}`;
+  if (mode !== "read") requireOwnRepositoryKeys(workspace, source, mode.saved, field);
   requireKnownKeys(
     Object.keys(workspace.agentDefaults),
     host.roles,

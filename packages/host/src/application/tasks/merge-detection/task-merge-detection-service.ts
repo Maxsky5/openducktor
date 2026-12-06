@@ -1,16 +1,20 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import type {
   TaskAutoCloseFailure,
   TaskMergeStatusSnapshot,
   WorkspaceRef,
 } from "@openducktor/contracts";
 import { Clock, Effect, Exit, Scope, Semaphore } from "effect";
-import { canonicalTargetBranch, targetBranchRef } from "../../../domain/task";
+import { canonicalTargetBranch, checkoutBranch, targetBranchRef } from "../../../domain/task";
 import { errorMessage, HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../../effect/shared-flight";
 import type { GitPort, GitPortError } from "../../../ports/git-port";
 import type { SettingsConfigError, SettingsConfigPort } from "../../../ports/settings-config-port";
-import type { TaskStoreError, TaskStorePort } from "../../../ports/task-repository-ports";
+import type {
+  TaskMergeCandidate,
+  TaskStoreError,
+  TaskStorePort,
+} from "../../../ports/task-repository-ports";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
 import type {
   WorkspaceSettingsError,
@@ -24,6 +28,7 @@ import {
 } from "../support/task-branch-tips";
 import { checkMovedTasks, type MovedTask } from "./task-merge-batch";
 import {
+  type TaskTarget,
   type Entry,
   failedEntry,
   hasStatusChange,
@@ -33,6 +38,10 @@ import {
   planTaskCheck,
   withCheckedAt,
 } from "./task-merge-entries";
+import {
+  BRANCH_PREFIX_SETTINGS,
+  DEFAULT_TARGET_SETTINGS,
+} from "../../workspaces/shared-setting-needs";
 
 /** The task checks of all workspaces run at most this many Git commands at a time. */
 const CHECK_CONCURRENCY = 4;
@@ -78,7 +87,10 @@ export type CreateTaskMergeDetectionServiceInput = {
   /** The fetch that the Git panel shares, so each remote fetches once for both. */
   remoteFetch: RemoteFetchService;
   settingsConfig: SettingsConfigPort;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig" | "getWorkspaceCatalog">;
+  workspaceSettingsService: Pick<
+    WorkspaceSettingsService,
+    "readRepoSettings" | "getWorkspaceCatalog"
+  >;
   publish(snapshot: TaskMergeStatusSnapshot): void;
   logger: { error(message: string): Effect.Effect<void, unknown> };
 };
@@ -157,6 +169,25 @@ export const createTaskMergeDetectionService = ({
       return snapshot;
     });
 
+  /** The repository default target, or why a task that inherits it cannot use it. */
+  const readDefaultTarget = (repoSettings: RepoSettingsRead): Effect.Effect<TaskTarget> =>
+    requireShared(repoSettings, DEFAULT_TARGET_SETTINGS).pipe(
+      Effect.match({
+        onSuccess: ({ defaultTargetBranch }) => ({ kind: "branch", branch: defaultTargetBranch }),
+        onFailure: (failure) => ({ kind: "unavailable", message: errorMessage(failure) }),
+      }),
+    );
+
+  /** The target of one task. Only a task without its own target uses the default. */
+  const taskTarget = (
+    task: Pick<TaskMergeCandidate, "targetBranch" | "targetBranchError">,
+    defaultTarget: TaskTarget,
+  ): TaskTarget => {
+    if (task.targetBranchError) return { kind: "unavailable", message: task.targetBranchError };
+    if (task.targetBranch) return { kind: "branch", branch: task.targetBranch };
+    return defaultTarget;
+  };
+
   const detectEntries = (
     workspace: WorkspaceRef,
     last: ReadonlyMap<string, Entry>,
@@ -170,7 +201,11 @@ export const createTaskMergeDetectionService = ({
       const candidates = yield* taskStore.listMergeCandidates(workspace);
       // Without candidates, the pass makes no Git call.
       if (candidates.length === 0) return next;
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, workspace);
+      // The pass reads the settings once. Each task needs the branch prefix. Only a task without
+      // its own target needs the default target, so a broken default fails only those tasks.
+      const repoSettings = yield* workspaceSettingsService.readRepoSettings(workspace);
+      const repoConfig = yield* requireShared(repoSettings, BRANCH_PREFIX_SETTINGS);
+      const defaultTarget = yield* readDefaultTarget(repoSettings);
       if (repoConfig.repoPath !== workspace.repoPath)
         return yield* new HostValidationError({
           field: "repoPath",
@@ -187,11 +222,17 @@ export const createTaskMergeDetectionService = ({
       const directMergeTaskIds = new Set(yield* taskStore.listDirectMergeTaskIds(workspace));
       const pending: PendingCheck[] = [];
       for (const task of candidates) {
-        const checkout = taskCheckout(settingsConfig, worktreeBase, repoConfig, task);
+        const target = taskTarget(task, defaultTarget);
+        const checkout = taskCheckout(
+          settingsConfig,
+          worktreeBase,
+          task,
+          target.kind === "branch" ? checkoutBranch(target.branch) : null,
+        );
         const plan = planTaskCheck(task, {
           relatedTips: relatedTaskBranchTips(branchTips, repoConfig.branchPrefix, checkout),
           taskWorktreePath: checkout.worktreePath,
-          defaultTarget: repoConfig.defaultTargetBranch,
+          target,
           hasPendingDirectMerge: directMergeTaskIds.has(task.id),
           last: last.get(task.id),
           checkedAt,

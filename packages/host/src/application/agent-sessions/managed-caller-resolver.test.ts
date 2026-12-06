@@ -66,7 +66,7 @@ const createResolver = ({
   let liveReads = 0;
   const input: CreateManagedCallerResolverInput = {
     workspaceSettings: {
-      getRepoConfig: (workspaceId) =>
+      getLocalRepoConfig: (workspaceId) =>
         workspaceId === "repo"
           ? Effect.succeed({
               workspaceId: "repo",

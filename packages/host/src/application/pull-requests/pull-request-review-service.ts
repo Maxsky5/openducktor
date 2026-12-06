@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
 import {
   type GitProviderId,
   type WorkspaceRef,
@@ -34,11 +33,11 @@ export const createPullRequestReviewService = ({
 }: {
   resolver: GitProviderResolver;
   taskReader: Pick<TaskReader, "getTask">;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 }): PullRequestReviewService => ({
   getContext(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       let pullRequest: PullRequest | null = null;
       if (input.taskId) {
         const taskResult = yield* Effect.result(

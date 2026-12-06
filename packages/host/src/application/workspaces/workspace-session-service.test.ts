@@ -1,3 +1,6 @@
+import { requireShared } from "./shared-repo-settings-reads";
+import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaces } from "../../adapters/sqlite/sqlite-host-settings-schema";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -96,7 +99,10 @@ type SeedSessionInput = {
 const seedSession =
   (dependencies: WorkspaceSessionServiceDependencies) => (input: SeedSessionInput) =>
     Effect.gen(function* () {
-      const config = yield* dependencies.settings.getRepoConfig(input.workspaceId);
+      const config = yield* requireShared(
+        yield* dependencies.settings.readRepoSettings(input.workspaceId),
+        SHARED_SETTING_NAMES,
+      );
       const roles = yield* dependencies.settings.listCustomAgentRoles();
       const role = input.customAgentRoleId
         ? (roles.find((entry) => entry.id === input.customAgentRoleId) ?? null)
@@ -195,7 +201,8 @@ describe("host-owned Workspace Session lifecycle", () => {
           taskReader: createTaskStoreTestDouble({}),
           settings: {
             ...h.dependencies.settings,
-            getRepoConfigByRepoPath: () => h.dependencies.settings.getRepoConfig("fairnest"),
+            getLocalRepoConfigByRepoPath: () =>
+              h.dependencies.settings.getLocalRepoConfig("fairnest"),
           },
           finalize: () => Effect.die(new Error("Should not finalize after publish failure")),
           runtime: {
@@ -352,7 +359,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         },
       },
       settings: {
-        getRepoConfig: () => Effect.succeed(config),
+        ...savedRepoSettingsReads(config),
         getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
         listCustomAgentRoles: () => Effect.succeed(roles),
       },
@@ -887,7 +894,11 @@ describe("host-owned Workspace Session lifecycle", () => {
       if (branchName === null) throw new Error("Expected named branch");
       h.paths.clear();
       h.registered.clear();
-      const config = await Effect.runPromise(h.dependencies.settings.getRepoConfig("fairnest"));
+      const config = await Effect.runPromise(
+        h.dependencies.settings
+          .readRepoSettings("fairnest")
+          .pipe(Effect.flatMap((read) => requireShared(read, SHARED_SETTING_NAMES))),
+      );
       const protectedConfig = {
         ...config,
         defaultTargetBranch: {
@@ -898,7 +909,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         ...h.dependencies,
         settings: {
           ...h.dependencies.settings,
-          getRepoConfig: () => Effect.succeed(protectedConfig),
+          ...savedRepoSettingsReads(protectedConfig),
         },
         git: {
           ...h.dependencies.git,
@@ -2309,14 +2320,11 @@ describe("host-owned Workspace Session lifecycle", () => {
               }),
               settings: {
                 ...h.dependencies.settings,
-                getRepoConfig: (id) =>
-                  h.dependencies.settings.getRepoConfig(id).pipe(
-                    Effect.map((config) => ({
-                      ...config,
-                      workspaceId: id,
-                      repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
-                    })),
-                  ),
+                ...savedRepoSettingsReads((id) => ({
+                  ...h.config,
+                  workspaceId: id,
+                  repoPath: id === "fairnest" ? database.repoPath : "/repos/Other",
+                })),
               },
               runtime: {
                 requireReady: (kind) =>

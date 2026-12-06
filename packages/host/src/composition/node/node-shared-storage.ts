@@ -23,10 +23,14 @@ import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
 import { createSqliteWorkflowLibraryStore } from "../../adapters/sqlite/sqlite-workflow-library-store";
 import { createSqliteWorkspaceWorkflows } from "../../adapters/sqlite/sqlite-workspace-workflows";
 import type { NodeHostBootstrapPorts } from "./node-host-default-ports";
+import { withRepositoryWorkflows } from "../../application/workflow-library/repository-workflow-catalog";
 import { toHostStorageStartupError } from "./host-startup-storage-error";
 import { guardRuntimeConfigInitializer } from "./user-path-guards";
 
-type StoragePorts = Pick<NodeHostBootstrapPorts, "configDir" | "toolDiscovery" | "userEnvironment">;
+type StoragePorts = Pick<
+  NodeHostBootstrapPorts,
+  "configDir" | "repositoryFiles" | "toolDiscovery" | "userEnvironment"
+>;
 
 /**
  * Loads the legacy settings to import. Another host can commit the import and write
@@ -107,13 +111,16 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
       sharedSettings: createSqliteSharedSettingsDatabase(taskDatabase),
     });
     const databasePath = resolveSqliteHostDatabasePath(configRoot);
-    const workspaceWorkflows = createSqliteWorkspaceWorkflows({
-      withDatabase: taskDatabase.withDatabase,
-      withHostDatabase: taskDatabase.withHostDatabase,
-      databasePath,
-      cache: taskWorkflows,
-      hostInstanceId,
-    });
+    const workspaceWorkflows = withRepositoryWorkflows(
+      createSqliteWorkspaceWorkflows({
+        withDatabase: taskDatabase.withDatabase,
+        withHostDatabase: taskDatabase.withHostDatabase,
+        databasePath,
+        cache: taskWorkflows,
+        hostInstanceId,
+      }),
+      { settingsConfig, repositoryFiles: ports.repositoryFiles },
+    );
     const workflowLibraryStore = createSqliteWorkflowLibraryStore({
       withHostDatabase: taskDatabase.withHostDatabase,
       databasePath,

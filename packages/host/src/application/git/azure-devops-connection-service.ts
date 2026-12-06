@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
 import {
   azureDevOpsRepositorySchema,
   type AzureDevOpsConnectionState,
@@ -42,7 +41,7 @@ export const createAzureDevOpsConnectionService = ({
   workspaceSettingsService,
 }: {
   connection?: AzureDevOpsConnectionPort | undefined;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 }): AzureDevOpsConnectionService => {
   const requireConnection = () =>
     connection
@@ -56,7 +55,7 @@ export const createAzureDevOpsConnectionService = ({
 
   const readConfig = (input: AzureDevOpsConnectionInput, requireEnabled: boolean) =>
     Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const provider = repoConfig.git.provider;
       const savedRepository = azureDevOpsRepositorySchema.safeParse(provider?.repository);
       const requestedRepository = azureDevOpsRepositorySchema.safeParse(input.repository);

@@ -153,6 +153,7 @@ const createHarness = (
               taskId: task.taskId,
               title: task.taskId,
               sessionDirectories: task.sessionDirectories ?? [],
+              branchClaims: [],
             })),
         ),
     },

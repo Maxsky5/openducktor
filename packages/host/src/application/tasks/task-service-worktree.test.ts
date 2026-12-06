@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
@@ -148,15 +149,14 @@ const createService = ({
       getTaskWorktree: () =>
         Effect.succeed(worktreeExists ? { workingDirectory: worktreePath } : null),
     },
-    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            worktreeBasePath: "/worktrees/repo",
-            hooks: { beforeWorktreeRemoval },
-          }),
-        ),
-    }),
+    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble(
+      savedRepoSettingsReads(
+        repoConfigFixture({
+          worktreeBasePath: "/worktrees/repo",
+          hooks: { beforeWorktreeRemoval },
+        }),
+      ),
+    ),
     worktreeOwners,
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreePath: (_repoPath: string, path: string) => path,

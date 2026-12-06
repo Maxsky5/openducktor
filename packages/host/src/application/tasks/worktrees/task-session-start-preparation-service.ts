@@ -1,4 +1,5 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
+import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { resolveTaskSessionStartTarget } from "./task-session-start-target";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../../agent-sessions/worktree-setup-plan";
@@ -54,6 +55,8 @@ export type TaskSessionStartPreparationInput = {
   runtimeKind: string;
   runtimeProfileId?: RuntimeProfileId;
   targetWorkingDirectory?: string;
+  /** The settings that a launch read. Without them, the preparation reads them. */
+  repoSettings?: RepoSettingsRead;
 };
 
 export type TaskSessionStartPreparationService = ReturnType<
@@ -88,34 +91,63 @@ export const createTaskSessionStartPreparationService = ({
   taskSessionLifecycleCoordinator,
   naming,
 }: TaskSessionStartPreparationDependencies) => {
+  const requireStartDependencies = () =>
+    requireDependencies(() =>
+      requireBuildStartDependencies(
+        gitPort,
+        runtimeDefinitionsService,
+        runtimeRegistry,
+        settingsConfig,
+        worktreeActions,
+        worktreeFiles,
+        workspaceSettingsService,
+      ),
+    );
+  type StartDependencies = Effect.Success<ReturnType<typeof requireStartDependencies>>;
+
+  /** The task worktree of a fresh start. A target directory must be that worktree. */
+  const resolveTaskWorktree = (
+    dependencies: StartDependencies,
+    repoConfig: RepoSettingsRead["local"],
+    input: TaskSessionStartPreparationInput,
+  ) => {
+    const targetInput: Parameters<typeof resolveTaskSessionStartTarget>[0] = {
+      settingsConfig: dependencies.settingsConfig,
+      gitPort: dependencies.gitPort,
+      repoConfig,
+      taskId: input.taskId,
+      role: input.role,
+    };
+    if (input.targetWorkingDirectory)
+      targetInput.targetWorkingDirectory = input.targetWorkingDirectory;
+    return resolveTaskSessionStartTarget(targetInput);
+  };
+
+  /** The settings of a new task worktree. A reused worktree needs no shared setting. */
+  const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
+    requireShared(repoSettings, taskWorktreeSetupSettings(task));
+
   return {
-    validateTarget(input: TaskSessionStartPreparationInput): Effect.Effect<void, TaskServiceError> {
+    /**
+     * Checks a fresh start before the launch changes the task, with the rules of `prepare`: its
+     * target directory, and the settings of a new worktree when the task worktree does not exist.
+     */
+    validateFreshStart(
+      input: TaskSessionStartPreparationInput & { repoSettings: RepoSettingsRead },
+    ): Effect.Effect<void, TaskServiceError> {
       return Effect.gen(function* () {
-        const dependencies = yield* requireDependencies(() =>
-          requireBuildStartDependencies(
-            gitPort,
-            runtimeDefinitionsService,
-            runtimeRegistry,
-            settingsConfig,
-            worktreeActions,
-            worktreeFiles,
-            workspaceSettingsService,
-          ),
-        );
-        const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, {
+        const dependencies = yield* requireStartDependencies();
+        const target = yield* resolveTaskWorktree(dependencies, input.repoSettings.local, input);
+        const exists =
+          target.worktreeExists ??
+          (yield* dependencies.settingsConfig.pathExists(target.worktreePath));
+        if (exists) return;
+        const task = yield* taskStore.getTask({
           workspaceId: input.workspaceId,
           repoPath: input.canonicalRepoPath,
-        });
-        const targetInput: Parameters<typeof resolveTaskSessionStartTarget>[0] = {
-          settingsConfig: dependencies.settingsConfig,
-          gitPort: dependencies.gitPort,
-          repoConfig,
           taskId: input.taskId,
-          role: input.role,
-        };
-        if (input.targetWorkingDirectory)
-          targetInput.targetWorkingDirectory = input.targetWorkingDirectory;
-        yield* resolveTaskSessionStartTarget(targetInput);
+        });
+        yield* requireNewWorktreeSettings(input.repoSettings, task);
       });
     },
     prepare(
@@ -123,17 +155,7 @@ export const createTaskSessionStartPreparationService = ({
     ): Effect.Effect<PreparedTaskSessionStart, TaskServiceError> {
       return Effect.gen(function* () {
         const { canonicalRepoPath: canonicalInputRepoPath, runtimeKind, taskId, role } = input;
-        const dependencies = yield* requireDependencies(() =>
-          requireBuildStartDependencies(
-            gitPort,
-            runtimeDefinitionsService,
-            runtimeRegistry,
-            settingsConfig,
-            worktreeActions,
-            worktreeFiles,
-            workspaceSettingsService,
-          ),
-        );
+        const dependencies = yield* requireStartDependencies();
         // The caller holds the task lifecycle, so the task stays the same during the preparation.
         const task = yield* taskStore.getTask({
           workspaceId: input.workspaceId,
@@ -148,10 +170,14 @@ export const createTaskSessionStartPreparationService = ({
         );
         // Fail before worktree setup when the shared runtime of this profile cannot accept work.
         yield* dependencies.runtimeRegistry.requireReady(input.runtimeProfileId ?? descriptor.kind);
-        const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, {
-          workspaceId: input.workspaceId,
-          repoPath: input.canonicalRepoPath,
-        });
+        // A reused worktree needs no shared setting. Only a new worktree needs its setup settings.
+        const repoSettings =
+          input.repoSettings ??
+          (yield* dependencies.workspaceSettingsService.readRepoSettings({
+            workspaceId: input.workspaceId,
+            repoPath: input.canonicalRepoPath,
+          }));
+        const repoConfig = repoSettings.local;
         const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
         if (
           normalizePathForComparison(canonicalRepoPath) !==
@@ -174,16 +200,11 @@ export const createTaskSessionStartPreparationService = ({
             }),
           );
         }
-        const targetInput: Parameters<typeof resolveTaskSessionStartTarget>[0] = {
-          settingsConfig: dependencies.settingsConfig,
-          gitPort: dependencies.gitPort,
+        const { worktreeBase, worktreePath } = yield* resolveTaskWorktree(
+          dependencies,
           repoConfig,
-          taskId,
-          role,
-        };
-        if (input.targetWorkingDirectory)
-          targetInput.targetWorkingDirectory = input.targetWorkingDirectory;
-        const { worktreeBase, worktreePath } = yield* resolveTaskSessionStartTarget(targetInput);
+          input,
+        );
 
         let rollback: PreparedTaskWorktree["rollback"] = () => Effect.void;
         const prepared = yield* Effect.result(
@@ -216,21 +237,22 @@ export const createTaskSessionStartPreparationService = ({
                     ),
                   );
                 } else {
+                  const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
                   const startPoint = yield* planNewTaskWorktree(
                     dependencies,
-                    repoConfig,
+                    setupConfig,
                     task,
                     canonicalRepoPath,
                     worktreePath,
-                    taskBranchNamingStep(repoConfig),
+                    taskBranchNamingStep(setupConfig),
                   );
                   const branch = yield* nameTaskBranch(
                     { naming, git: dependencies.gitPort },
-                    { repoConfig, repoPath: canonicalRepoPath, task },
+                    { repoConfig: setupConfig, repoPath: canonicalRepoPath, task },
                   );
                   const newWorktree = yield* prepareNewTaskWorktree(
-                    dependencies,
-                    repoConfig,
+                    { ...dependencies, taskStore },
+                    setupConfig,
                     task,
                     canonicalRepoPath,
                     worktreeBase,

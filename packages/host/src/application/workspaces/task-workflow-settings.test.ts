@@ -64,7 +64,10 @@ test("workspace preference writes reject unknown workflow roles before saving", 
   try {
     const before = await readFile(configPath, "utf8");
     const settings = withTaskWorkflowSettings(fixture.settingsConfig, () =>
-      Effect.succeed({ latest: [createReviewTaskWorkflow()], roles: reviewTaskRoles }),
+      Effect.succeed({
+        latest: [createReviewTaskWorkflow()],
+        roles: reviewTaskRoles,
+      }),
     );
     const result = await Effect.runPromise(
       Effect.result(
@@ -96,7 +99,10 @@ test("workspace preference writes keep the stored active role after its role is 
   const fixture = await createSharedSettingsFixture({ configPath, config });
   try {
     const settings = withTaskWorkflowSettings(fixture.settingsConfig, () =>
-      Effect.succeed({ latest: [createReviewTaskWorkflow()], roles: reviewTaskRoles }),
+      Effect.succeed({
+        latest: [createReviewTaskWorkflow()],
+        roles: reviewTaskRoles,
+      }),
     );
     const saved = await Effect.runPromise(
       settings.updateWorkspacePreferences("repo", (workspace) => ({

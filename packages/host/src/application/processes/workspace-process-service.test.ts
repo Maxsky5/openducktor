@@ -220,13 +220,26 @@ const createService = (
     taskOwnership: {
       listTaskDirectoriesForWorktreeOwnership: () =>
         Effect.succeed([
-          { workspaceId: "repo", taskId: "task-1", title: "Add login", sessionDirectories: [] },
-          { workspaceId: "repo", taskId: "task-3", title: "Stale task", sessionDirectories: [] },
+          {
+            workspaceId: "repo",
+            taskId: "task-1",
+            title: "Add login",
+            sessionDirectories: [],
+            branchClaims: [],
+          },
+          {
+            workspaceId: "repo",
+            taskId: "task-3",
+            title: "Stale task",
+            sessionDirectories: [],
+            branchClaims: [],
+          },
           {
             workspaceId: "repo",
             taskId: "task-2",
             title: "Closed task",
             sessionDirectories: [join(root, "worktrees", "removed")],
+            branchClaims: [],
           },
         ]),
     },

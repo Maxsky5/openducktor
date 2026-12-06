@@ -1,4 +1,5 @@
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
+import { requireShared } from "../workspaces/shared-repo-settings-reads";
+import { promptSettings, readModelDefault } from "../workspaces/shared-setting-needs";
 import {
   resolveRuntimeProfileId,
   type AgentMessageTarget,
@@ -9,6 +10,7 @@ import {
 import { promptSettingsOf, type PromptSettings, type TaskWorkflow } from "@openducktor/workflows";
 import {
   resolveSavedSessionModel,
+  savedSessionModelNeedsDefault,
   isSameSelection,
   canChangeLiveProfile,
   findCatalogModel,
@@ -31,7 +33,7 @@ type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId"> & {
 };
 
 export const createSessionTurnPreparation = (deps: {
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
   taskReader: Pick<TaskStorePort, "getTask">;
@@ -47,9 +49,20 @@ export const createSessionTurnPreparation = (deps: {
         });
       return read.models.catalog;
     });
-  const promptSettingsFor = (scope: WorkspaceRef) =>
+  /** The role default, then the repository default. */
+  const readDefaultModel = (scope: PreparationTarget["sessionScope"], repoPath: string) =>
+    deps.settings
+      .readRepoSettings({ workspaceId: scope.workspaceId, repoPath })
+      .pipe(
+        Effect.flatMap((read) =>
+          readModelDefault(read, scope.kind === "workflow" ? scope.role : null),
+        ),
+      );
+  /** The prompt settings, with the shared entries of the prompts that the caller builds. */
+  const promptSettingsFor = (scope: WorkspaceRef, promptKeys: readonly string[]) =>
     Effect.gen(function* () {
-      const config = yield* getScopedRepoConfig(deps.settings, scope);
+      const read = yield* deps.settings.readRepoSettings(scope);
+      const config = yield* requireShared(read, promptSettings(promptKeys));
       const global = yield* deps.settingsConfig.readGlobalConfig();
       return promptSettingsOf(global, config);
     });
@@ -63,8 +76,12 @@ export const createSessionTurnPreparation = (deps: {
         Effect.mapError((cause) => toHostOperationError(cause, "session.prepare-context")),
       ),
     /** The saved prompt layers of the global settings and of the repository of a scope. */
-    promptSettings: (scope: WorkspaceRef): Effect.Effect<PromptSettings, HostError> =>
-      promptSettingsFor(scope).pipe(
+    /** The prompt settings of the prompts with `promptKeys`. */
+    promptSettings: (
+      scope: WorkspaceRef,
+      promptKeys: readonly string[],
+    ): Effect.Effect<PromptSettings, HostError> =>
+      promptSettingsFor(scope, promptKeys).pipe(
         Effect.mapError((cause) => toHostOperationError(cause, "session.prepare-context")),
       ),
     context: (target: PreparationTarget) =>
@@ -76,10 +93,11 @@ export const createSessionTurnPreparation = (deps: {
           taskId: target.sessionScope.taskId,
         });
         const workflow = deps.taskWorkflows.forTask(task);
-        const settings = yield* promptSettingsFor({
-          workspaceId: target.sessionScope.workspaceId,
-          repoPath: target.repoPath,
-        });
+        // The context builds the system prompt of the role, so it needs only those prompts.
+        const settings = yield* promptSettingsFor(
+          { workspaceId: target.sessionScope.workspaceId, repoPath: target.repoPath },
+          workflow.prompts.sessionPromptKeys({ role: target.sessionScope.role }),
+        );
         const layerProblem = workflow.prompts.findLayerProblem(settings, {
           role: target.sessionScope.role,
         });
@@ -125,22 +143,24 @@ export const createSessionTurnPreparation = (deps: {
             message:
               "The selected model belongs to another runtime profile. Select a model for this session's runtime profile.",
           });
-        const config = yield* getScopedRepoConfig(deps.settings, {
-          workspaceId: target.sessionScope.workspaceId,
-          repoPath: target.repoPath,
-        });
         const catalogProfileId = saved?.runtimeProfileId ?? targetProfileId;
         const catalog = yield* catalogFor(
           catalogProfileId ? { ...target, runtimeProfileId: catalogProfileId } : target,
         );
         const current = saved ? resolveSavedModelAlias(catalog, saved) : null;
+        const scope = target.sessionScope;
+        // A saved model that the catalog has needs no default, so its read needs no shared file.
+        const defaultSelection = savedSessionModelNeedsDefault({
+          runtimeKind: target.runtimeKind,
+          savedSelection: saved,
+          catalog,
+        })
+          ? yield* readDefaultModel(scope, target.repoPath)
+          : null;
         const decision = resolveSavedSessionModel({
           runtimeKind: target.runtimeKind,
           savedSelection: saved,
-          defaultSelection:
-            target.sessionScope.kind === "workflow"
-              ? (config.agentDefaults[target.sessionScope.role] ?? config.defaultModel ?? null)
-              : (config.defaultModel ?? null),
+          defaultSelection,
           catalog,
         });
         if (decision.kind === "blocked")

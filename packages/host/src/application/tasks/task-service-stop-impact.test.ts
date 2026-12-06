@@ -66,7 +66,14 @@ const createService = (
   guard?: TaskActivityGuardPort,
   tasks?: ReturnType<typeof task>[],
   existingPaths = new Set(["/repo", "/worktrees/repo/task-1"]),
+  /** Fails any read of the shared settings file. */
+  brokenSharedFile = false,
 ) => {
+  const settings = createBuildWorkspaceSettingsService({
+    workspaceId: "repo",
+    repoPath: "/repo",
+    hooks: { beforeWorktreeRemoval: [] },
+  });
   const input = {
     gitPort: createDirectMergeGitPort({ calls: [] }),
     settingsConfig: createBuildSettingsConfig(existingPaths),
@@ -79,11 +86,13 @@ const createService = (
             : null,
         ),
     },
-    workspaceSettingsService: createBuildWorkspaceSettingsService({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      hooks: { beforeWorktreeRemoval: [] },
-    }),
+    workspaceSettingsService: {
+      ...settings,
+      readRepoSettings: (workspace: Parameters<typeof settings.readRepoSettings>[0]) =>
+        brokenSharedFile
+          ? Effect.die(new Error("The preview must not read the shared settings file."))
+          : settings.readRepoSettings(workspace),
+    },
   };
   if (guard) {
     return createTaskService({
@@ -96,6 +105,19 @@ const createService = (
 };
 
 describe("getTaskStopImpact", () => {
+  test("a close preview reads no shared setting", async () => {
+    const service = createService({}, undefined, undefined, undefined, true);
+    const result = await Effect.runPromise(
+      service.getTaskStopImpact({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        taskIds: ["task-1"],
+        operation: "close",
+      }),
+    );
+    expect(result).toEqual({ stoppableSessionCount: 0, removedWorktreeCount: 1 });
+  });
+
   test("previews no stoppable session without probing when tasks have no agent sessions", async () => {
     const countCalls: Array<{ sessionIds: string[]; sessionRoles: string[] }> = [];
     const service = createService({}, makeGuard(new Set(["live-1"]), countCalls));

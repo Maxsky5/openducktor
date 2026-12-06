@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import {
   type TaskWorktreeSummary,
   type WorkspaceRef,
@@ -43,7 +42,7 @@ export const createTaskWorktreeService = ({
       const { taskId } = input;
       const idError = taskWorktreeIdError(taskId);
       if (idError) return yield* idError;
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const worktreePath = settingsConfig.join(
         managedWorktreeBaseForRepoConfig(settingsConfig, repoConfig),
         taskId,

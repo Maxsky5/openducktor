@@ -1,14 +1,13 @@
 import type { AgentSessionRecord, RepoConfig } from "@openducktor/contracts";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
-import { collectRelatedTaskBranches } from "./task-branch-tips";
+import { collectRelatedTaskBranches, type TaskCheckoutReaders } from "./task-branch-tips";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { checkoutBranch } from "../../../domain/task";
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
-import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import {
   appendTaskCleanupProgress,
   stopTaskSessionsWithProgress,
@@ -18,8 +17,13 @@ import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roo
 import {
   collectResetWorktreePaths,
   collectSessionsUsingCanonicalWorktree,
-} from "./task-cleanup-support";
-import { loadTaskTargetBranch, resolveTaskWorktreeStartPoint } from "./task-branches";
+} from "./task-cleanup-worktree-paths";
+import {
+  loadTaskTargetBranch,
+  resolveTaskWorktreeStartPoint,
+  type TaskTargetSettings,
+} from "./task-branches";
+import type { BranchOwnershipConfig } from "../../workspaces/shared-setting-needs";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 
 type CanonicalImplementationResetTarget = {
@@ -61,7 +65,7 @@ export const collectImplementationResetSessionState = (
   dependencies: { gitPort: GitPort; settingsConfig: SettingsConfigPort },
   /** The roles whose sessions the `worktree.reset` effect clears. */
   resetRoles: readonly string[],
-  repoConfig: RepoConfig,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
   taskId: string,
   sessions: AgentSessionRecord[],
 ) =>
@@ -128,11 +132,10 @@ export const cleanupImplementationResetActivity = (
 
 const resolveCanonicalImplementationResetTarget = (
   gitPort: GitPort,
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">,
+  config: TaskTargetSettings,
   task: TaskRecord,
   repoPath: string,
   canonicalWorktreePath: string,
-  workspaceId: string,
 ) =>
   Effect.gen(function* () {
     const worktreePath = yield* gitPort.canonicalizePath(canonicalWorktreePath);
@@ -147,11 +150,7 @@ const resolveCanonicalImplementationResetTarget = (
         }),
       );
     }
-    const { branch: targetBranch } = yield* loadTaskTargetBranch(workspaceSettingsService, {
-      task,
-      repoPath,
-      workspaceId,
-    });
+    const { branch: targetBranch } = yield* loadTaskTargetBranch(config, { task, repoPath });
     // The reset keeps this worktree and hard-resets its branch, so the branch must not be the
     // target branch. The branch of the task worktree is the task branch, whatever its name.
     if (branch === checkoutBranch(targetBranch)) {
@@ -163,10 +162,10 @@ const resolveCanonicalImplementationResetTarget = (
         }),
       );
     }
-    const { reference: restoreReference } = yield* resolveTaskWorktreeStartPoint(
-      { gitPort, workspaceSettingsService },
-      { task, repoPath, workspaceId },
-    );
+    const { reference: restoreReference } = yield* resolveTaskWorktreeStartPoint(gitPort, config, {
+      task,
+      repoPath,
+    });
     return { branch, restoreReference, worktreePath };
   });
 
@@ -217,15 +216,11 @@ const collectImplementationResetWorktreePaths = (
  * to its start point, so `cleanupTargets` lists only what the reset removes.
  */
 export const collectImplementationResetTargets = (
-  dependencies: {
-    gitPort: GitPort;
-    settingsConfig: SettingsConfigPort;
-    workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
-  },
+  dependencies: TaskCheckoutReaders,
   input: {
     workspaceId: string;
     repoPath: string;
-    repoConfig: RepoConfig;
+    repoConfig: BranchOwnershipConfig;
     managedWorktreeBasePath: string;
     /** The existing canonical worktree, or null when it does not exist. */
     canonicalWorktree: string | null;
@@ -251,11 +246,10 @@ export const collectImplementationResetTargets = (
     const canonicalTarget = input.canonicalWorktree
       ? yield* resolveCanonicalImplementationResetTarget(
           dependencies.gitPort,
-          dependencies.workspaceSettingsService,
+          repoConfig,
           task,
           repoPath,
           input.canonicalWorktree,
-          input.workspaceId,
         )
       : null;
     const cleanupTargets = excludeCanonicalImplementationTargets(

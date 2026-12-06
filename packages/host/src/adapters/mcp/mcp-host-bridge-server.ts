@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../application/workspaces/scoped-repo-config";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type HostMcpBridgeStatus } from "@openducktor/contracts";
@@ -317,14 +316,14 @@ export const createMcpHostBridgeServer = ({
       return Effect.gen(function* () {
         const repoConfig = yield* (
           input.workspaceId === undefined
-            ? workspaceSettingsService.getRepoConfigByRepoPath(input.repoPath)
-            : getScopedRepoConfig(workspaceSettingsService, {
+            ? workspaceSettingsService.getLocalRepoConfigByRepoPath(input.repoPath)
+            : workspaceSettingsService.getLocalRepoConfig({
                 workspaceId: input.workspaceId,
                 repoPath: input.repoPath,
               })
         ).pipe(
           Effect.mapError((cause) =>
-            toMcpHostBridgeError(cause, "mcpHostBridge.getRepoConfigByRepoPath"),
+            toMcpHostBridgeError(cause, "mcpHostBridge.getLocalRepoConfig"),
           ),
         );
         const connection = yield* ensureStarted();

@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import {
   type AgentSessionRecord,
   type RepoConfig,
@@ -44,7 +43,7 @@ const countStoppableSessions = (
   dependencies: TaskStopImpactDependencies,
   taskActivityGuard: TaskActivityGuardPort | undefined,
   input: TaskStopImpactRequest,
-  repoConfig: RepoConfig,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
   effectiveRepoPath: string,
   targets: StopImpactTarget[],
 ) =>
@@ -105,7 +104,8 @@ export const createTaskStopImpactUseCase = ({
       const dependencies = yield* requireDependencies(() =>
         requireTaskStopImpactDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      // The preview counts sessions and worktree folders, so it reads no shared setting.
+      const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const targets: StopImpactTarget[] = [];
       for (const taskId of new Set(input.taskIds)) {

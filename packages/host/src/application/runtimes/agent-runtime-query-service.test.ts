@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -189,7 +190,7 @@ const harness = async (
       resolveConfiguredPath: (path) => path,
     }),
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getRepoConfig: () =>
+      getLocalRepoConfig: () =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: "workspace",
@@ -198,7 +199,7 @@ const harness = async (
             worktreeBasePath: options.worktreeBasePath,
           }),
         ),
-      getRepoConfigByRepoPath: () =>
+      getLocalRepoConfigByRepoPath: () =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: "workspace",
@@ -272,16 +273,13 @@ test("a fresh workflow session reads its catalog before native session ownership
     taskWorkflows: builtinTaskWorkflows,
     queries: h.service,
     settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
-    settings: {
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace",
-            workspaceName: "Workspace",
-            repoPath,
-          }),
-        ),
-    },
+    settings: savedRepoSettingsReads(
+      repoConfigFixture({
+        workspaceId: "workspace",
+        workspaceName: "Workspace",
+        repoPath,
+      }),
+    ),
     taskReader: {
       getTask: () =>
         Effect.succeed(

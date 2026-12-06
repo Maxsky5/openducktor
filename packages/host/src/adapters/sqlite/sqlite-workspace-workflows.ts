@@ -1,23 +1,20 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
-import {
-  specPlanBuildWorkflow,
-  taskWorkflowDescriptor,
-  workflowReferenceKey,
-  type TaskWorkflow,
-} from "@openducktor/workflows";
+import { specPlanBuildWorkflow, type TaskWorkflow } from "@openducktor/workflows";
 import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { roleCatalogOf } from "../../application/tasks/task-workflows";
+import { Clock, Effect } from "effect";
 import {
+  composeSettingsOwners,
+  composeWorkflowCatalog,
   composeWorkspaceWorkflows,
   type DisplayVersionRange,
   displayVersionRanges,
   orderAvailableWorkflows,
+  workspaceLatestWorkflows,
 } from "../../application/workflow-library/workspace-workflow-composition";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type {
   TaskWorkflowVersionCache,
-  WorkspaceWorkflowPort,
+  WorkspaceWorkflowStore,
 } from "../../ports/task-workflow-port";
 import { type HostDatabaseSession, tasks } from "./sqlite-host-database-schema";
 import type {
@@ -25,6 +22,12 @@ import type {
   SqliteTaskRepositoryContextProvider,
 } from "./sqlite-task-repository-context";
 import { mapSqliteTaskStoreAdapterError } from "./sqlite-task-store-errors";
+import {
+  admitRepositoryWorkflow,
+  readAllRepositoryVersions,
+  readCurrentRepositoryVersions,
+  readLatestRepositoryVersions,
+} from "./sqlite-repository-workflow-versions";
 import {
   loadWorkflowVersions,
   refreshTaskWorkflowRoles,
@@ -98,12 +101,13 @@ const readDisplayVersions = (
     return rows.map((row) => cache.forTask(row));
   });
 
-/** The workflows that a workspace offers for a new task, the default first, then by name. */
+/** The workflows that a workspace offers for a new task, in the order of `orderAvailableWorkflows`. */
 const readAvailableWorkflows = (
   session: HostDatabaseSession,
   workspaceId: string,
   builtin: TaskWorkflow,
   latest: ReadonlyMap<string, TaskWorkflow>,
+  repositoryWorkflows: readonly TaskWorkflow[] = [],
 ) =>
   Effect.gen(function* () {
     const [defaultWorkflowId, rules, listed] = yield* Effect.all([
@@ -123,6 +127,7 @@ const readAvailableWorkflows = (
       { defaultWorkflowId, rules, listedIds: new Set(listed.map(({ id }) => id)) },
       builtin,
       latest,
+      repositoryWorkflows,
     );
   });
 
@@ -140,7 +145,7 @@ export const createSqliteWorkspaceWorkflows = ({
   cache: TaskWorkflowVersionCache;
   hostInstanceId: string;
   builtin?: TaskWorkflow;
-}): WorkspaceWorkflowPort => {
+}): WorkspaceWorkflowStore => {
   const readHost = <A>(
     operation: string,
     use: (session: HostDatabaseSession) => Effect.Effect<A, unknown>,
@@ -149,16 +154,22 @@ export const createSqliteWorkspaceWorkflows = ({
       Effect.mapError((cause) => mapSqliteTaskStoreAdapterError(operation, databasePath, cause)),
     );
   return {
-    context: (scope) =>
+    context: (scope, repositoryWorkflows) =>
       withDatabase(scope, "workspaceWorkflows.context", ({ session, workspaceId }) =>
         session.readTransaction("workspaceWorkflows.context", (transaction) =>
           Effect.gen(function* () {
-            const latest = yield* readLatestWorkflows(transaction, cache);
+            const hostLatest = yield* readLatestWorkflows(transaction, cache);
+            const latest = workspaceLatestWorkflows(
+              hostLatest,
+              yield* readLatestRepositoryVersions(transaction, cache, workspaceId),
+              repositoryWorkflows,
+            );
             const available = yield* readAvailableWorkflows(
               transaction,
               workspaceId,
               builtin,
-              latest,
+              hostLatest,
+              repositoryWorkflows,
             );
             const used = yield* transaction.execute(
               (db) =>
@@ -194,6 +205,32 @@ export const createSqliteWorkspaceWorkflows = ({
           }),
         ),
       ),
+    admit: (scope, bundles) =>
+      bundles.length === 0
+        ? Effect.succeed([])
+        : withDatabase(
+            scope,
+            "workspaceWorkflows.admitRepositoryWorkflows",
+            ({ session, workspaceId }) =>
+              Effect.gen(function* () {
+                // Most reads find every file unchanged, so they take no write lock.
+                const current = yield* session.readTransaction(
+                  "workspaceWorkflows.admitRepositoryWorkflows.read",
+                  (transaction) => readCurrentRepositoryVersions(transaction, cache, bundles),
+                );
+                if (current) return current;
+                return yield* session.transaction(
+                  "workspaceWorkflows.admitRepositoryWorkflows",
+                  (transaction) =>
+                    Effect.gen(function* () {
+                      const nowMs = yield* Clock.currentTimeMillis;
+                      return yield* Effect.forEach(bundles, (bundle) =>
+                        admitRepositoryWorkflow(transaction, cache, workspaceId, bundle, nowMs),
+                      );
+                    }),
+                );
+              }),
+          ),
     newTaskWorkflow: (scope, workflowId) =>
       withDatabase(scope, "workspaceWorkflows.newTaskWorkflow", ({ session, workspaceId }) =>
         session.readTransaction("workspaceWorkflows.newTaskWorkflow", (transaction) =>
@@ -222,6 +259,7 @@ export const createSqliteWorkspaceWorkflows = ({
         Effect.gen(function* () {
           const roles = yield* readCustomRoles(session);
           const latest = yield* readLatestWorkflows(session, cache);
+          const repositoryLatest = yield* readLatestRepositoryVersions(session, cache);
           const used = yield* session.execute(
             (db) =>
               db
@@ -235,18 +273,17 @@ export const createSqliteWorkspaceWorkflows = ({
             "workspaceWorkflows.catalog.usedVersions",
           );
           yield* loadWorkflowVersions(session, cache, used);
-          const custom = new Map<string, TaskWorkflow>();
-          for (const workflow of [
-            ...latest.values(),
-            ...used.map((assignment) => cache.forTask(assignment)),
-          ])
-            custom.set(workflowReferenceKey(workflow.reference), workflow);
           return {
             hostInstanceId,
-            roles: roleCatalogOf(roles.map(({ role }) => role)),
-            workflows: [builtin, ...custom.values()].map((workflow) =>
-              taskWorkflowDescriptor(workflow),
-            ),
+            ...composeWorkflowCatalog({
+              builtin,
+              customRoles: roles.map(({ role }) => role),
+              versions: [
+                ...latest.values(),
+                ...repositoryLatest,
+                ...used.map((assignment) => cache.forTask(assignment)),
+              ],
+            }),
           };
         }),
       ),
@@ -255,11 +292,19 @@ export const createSqliteWorkspaceWorkflows = ({
         Effect.gen(function* () {
           const latest = yield* readLatestWorkflows(session, cache);
           const roles = yield* readCustomRoles(session);
-          return {
-            latest: [builtin, ...latest.values()],
-            roles: roleCatalogOf(roles.map(({ role }) => role)),
-          };
+          return composeSettingsOwners({
+            builtin,
+            hostLatest: [...latest.values()],
+            customRoles: roles.map(({ role }) => role),
+            repositoryVersions: yield* readAllRepositoryVersions(session, cache),
+          });
         }),
+      ),
+    hostWorkflows: () =>
+      readHost("workspaceWorkflows.hostWorkflows", (session) =>
+        readLatestWorkflows(session, cache).pipe(
+          Effect.map((latest) => [...latest.values()].map(({ definition }) => definition)),
+        ),
       ),
     sessionTaskWorkflow: (scope) =>
       withDatabase(scope, "workspaceWorkflows.sessionTaskWorkflow", ({ session, workspaceId }) =>

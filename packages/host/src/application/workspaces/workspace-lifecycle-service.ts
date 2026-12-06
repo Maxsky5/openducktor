@@ -22,6 +22,7 @@ import type {
   TaskOwnershipReader,
 } from "../../ports/task-repository-ports";
 import type { WorktreeFileError, WorktreeFilePort } from "../../ports/worktree-file-port";
+import { readSavedRepoConfig, type LocalRepoConfig } from "./shared-repo-settings-reads";
 import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
 import { removeWorktreeAndFilesystemPath } from "../git/worktree-removal";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
@@ -48,13 +49,13 @@ type WorkspaceLifecycleError =
 
 export type WorkspaceStoragePort = {
   removeWorkspaceTaskAssets(workspaceId: string): Effect.Effect<void, TaskAssetError>;
-  removeWorkspaceCredentials(repoConfig: RepoConfig): Effect.Effect<void, HostOperationError>;
+  removeWorkspaceCredentials(repoConfig: LocalRepoConfig): Effect.Effect<void, HostOperationError>;
   /** Closes the browser tabs of the workspace and deletes its browser profile. Idempotent. */
   removeWorkspaceBrowserData(workspaceId: string): Effect.Effect<void, HostOperationError>;
   /** Deletes stored session HTML preview files for the workspace. Idempotent. */
   removeWorkspaceSessionHtmlPreviews(workspaceId: string): Effect.Effect<void, HostOperationError>;
   /** Deletes provider accounts that only the removed workspace used. Logs failures. */
-  releaseWorkspaceAccounts(repoConfig: RepoConfig): Effect.Effect<void>;
+  releaseWorkspaceAccounts(repoConfig: LocalRepoConfig): Effect.Effect<void>;
 };
 
 export type WorkspaceLifecycleService = {
@@ -95,7 +96,7 @@ type CreateWorkspaceLifecycleServiceInput = {
   settingsConfig: SettingsConfigPort;
   storage: WorkspaceStoragePort;
   taskSessionLifecycleCoordinator: Pick<TaskSessionLifecycleCoordinator, "runWorkspaceLifecycle">;
-  taskStore: Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
+  taskStore: Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
   workspaceSettingsService: WorkspaceSettingsService;
   onWorkspaceReopened: (repoPath: string) => void;
@@ -124,7 +125,9 @@ export const createWorkspaceLifecycleService = ({
 }: CreateWorkspaceLifecycleServiceInput): WorkspaceLifecycleService => {
   const requireTarget = (workspaceId: string, expectedRepoPath: string) =>
     Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getRepoConfig(workspaceId);
+      // Close, reopen, and removal read no shared file, so a missing checkout or a broken file
+      // cannot keep a workspace. Task branches stay owned through their claims and the saved prefix.
+      const repoConfig = yield* readSavedRepoConfig(settingsConfig, workspaceId);
       const change = workspaceLifecyclePathChange(repoConfig, expectedRepoPath);
       if (change) return yield* change;
       return repoConfig;

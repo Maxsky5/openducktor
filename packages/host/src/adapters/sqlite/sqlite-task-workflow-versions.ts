@@ -1,7 +1,8 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { isRepositoryScopedId } from "@openducktor/contracts";
+import { inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { compileWorkflowVersion } from "../../application/tasks/task-workflows";
-import { HostResourceError, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type {
   StampedTaskWorkflowAssignment,
   TaskWorkflowVersionCache,
@@ -13,21 +14,22 @@ import type {
 } from "../../ports/workflow-library-store-port";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import { sqliteValues } from "./sqlite-parameters";
+import { loadRepositoryVersions } from "./sqlite-repository-workflow-versions";
 import { readCustomRoles, storedVersionOf } from "./sqlite-workflow-library-store";
 import { workflowRoles, workflowVersions } from "./sqlite-workflow-library-schema";
-
-/** Each query names at most this many versions, to stay within the SQLite bind limit. */
-const VERSION_BATCH = 100;
+import { readVersionRows } from "./sqlite-workflow-version-rows";
 
 /**
  * The `published_at_ms` of the stored version of a task row, as a column of a `tasks` read. Null
  * for the built-in workflow. Each row costs one primary key lookup in the same statement.
  */
-export const taskVersionPublishedAtMs = sql<number | null>`(${sql.raw(
+export const taskVersionPublishedAtMs = sql<number | null>`coalesce((${sql.raw(
   // Each column names its table: a single-table select drops the table names of Drizzle columns,
   // so the subquery would compare the version columns with themselves.
   `select "stored_version"."published_at_ms" from "workflow_versions" as "stored_version" where "stored_version"."workflow_id" = "tasks"."workflow_id" and "stored_version"."version" = "tasks"."workflow_version"`,
-)})`;
+)}), (${sql.raw(
+  `select "repository_version"."published_at_ms" from "repository_workflow_versions" as "repository_version" where "repository_version"."workflow_id" = "tasks"."workflow_id" and "repository_version"."version" = "tasks"."workflow_version"`,
+)}))`;
 
 /** A task row with the stamp of its stored version. */
 type StampedTask = StampedTaskWorkflowAssignment & {
@@ -71,41 +73,14 @@ const compileStoredVersions = (
   });
 
 const readVersions = (session: HostDatabaseSession, keys: readonly WorkflowVersionKey[]) =>
-  Effect.gen(function* () {
-    const rows: (typeof workflowVersions.$inferSelect)[] = [];
-    for (let start = 0; start < keys.length; start += VERSION_BATCH) {
-      const batch = keys.slice(start, start + VERSION_BATCH);
-      rows.push(
-        ...(yield* session.execute(
-          (db) =>
-            db
-              .select()
-              .from(workflowVersions)
-              .where(
-                or(
-                  ...batch.map(({ workflowId, version }) =>
-                    and(
-                      eq(workflowVersions.workflowId, workflowId),
-                      eq(workflowVersions.version, version),
-                    ),
-                  ),
-                ),
-              ),
-          "sqliteTaskStore.readWorkflowVersions",
-        )),
-      );
-    }
-    const found = new Set(rows.map(({ workflowId, version }) => `${workflowId}@${version}`));
-    const absent = keys.find(({ workflowId, version }) => !found.has(`${workflowId}@${version}`));
-    if (absent)
-      return yield* new HostResourceError({
-        resource: "workflow",
-        operation: "sqliteTaskStore.readWorkflowVersions",
-        message: `Workflow "${absent.workflowId}" version ${absent.version} does not exist in the host database. Move its tasks to a published version.`,
-        details: { workflowId: absent.workflowId, version: absent.version },
-      });
-    return yield* Effect.forEach(rows, storedVersionOf);
-  });
+  readVersionRows(
+    session,
+    workflowVersions,
+    keys,
+    "sqliteTaskStore.readWorkflowVersions",
+    ({ workflowId, version }) =>
+      `Workflow "${workflowId}" version ${version} does not exist in the host database. Move its tasks to a published version.`,
+  ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, storedVersionOf)));
 
 /**
  * Loads the custom versions of these tasks that the cache lacks or holds from another stored
@@ -129,7 +104,14 @@ export const loadWorkflowVersions = (
   Effect.gen(function* () {
     const missing = cache.missing(assignments);
     if (missing.length === 0) return;
-    const versions = yield* readVersions(session, missing);
+    yield* loadRepositoryVersions(
+      session,
+      cache,
+      missing.filter(({ workflowId }) => isRepositoryScopedId(workflowId)),
+    );
+    const host = missing.filter(({ workflowId }) => !isRepositoryScopedId(workflowId));
+    if (host.length === 0) return;
+    const versions = yield* readVersions(session, host);
     yield* compileStoredVersions(cache, versions, yield* readCustomRoles(session));
   });
 

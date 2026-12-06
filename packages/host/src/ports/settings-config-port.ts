@@ -1,4 +1,9 @@
-import type { AutopilotSettings, GlobalConfig, RepoConfig } from "@openducktor/contracts";
+import type {
+  AutopilotSettings,
+  GlobalConfig,
+  RepoConfig,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostPreferences } from "../config/global-config";
 import type {
@@ -53,8 +58,34 @@ type SharedWorkspaceCatalogSnapshot = {
 export type WorkspaceCatalogSnapshot = SharedWorkspaceCatalogSnapshot &
   Pick<GlobalConfig, "workspaceOrder" | "activeWorkspace">;
 
+/**
+ * The host-only trust of the shared files of a workspace. The host stores it with the workspace,
+ * and no client reads it.
+ */
+export type SharedFilesTrustRecord = {
+  /** The checkout path that the user trusted. Trust ends when the workspace path changes. */
+  readonly repoPath: string;
+  /** The digest of the shared commands that the user trusted. Null when none were trusted. */
+  readonly commandsDigest: string | null;
+};
+
+/** The trust record methods of the host settings store. */
+type SharedFilesTrustStore = {
+  readSharedFilesTrust(
+    workspaceId: string,
+  ): Effect.Effect<SharedFilesTrustRecord | null, SettingsConfigError>;
+  /**
+   * Replaces the trust record of the workspace of `scope` in one transaction. It fails when the
+   * workspace no longer has the repository path of `scope`.
+   */
+  updateSharedFilesTrust(
+    scope: WorkspaceRef,
+    change: (current: SharedFilesTrustRecord | null) => SharedFilesTrustRecord | null,
+  ): Effect.Effect<void, SettingsConfigError>;
+};
+
 /** Omit workspaceIds for all workspace configs; pass [] for global settings only. */
-export type SharedSettingsDatabase = {
+export type SharedSettingsDatabase = SharedFilesTrustStore & {
   readGlobalConfig(): Effect.Effect<GlobalSettings, SettingsConfigError>;
   readAutopilotSettings(): Effect.Effect<AutopilotSettings, SettingsConfigError>;
   readRepoConfig(workspaceId: string): Effect.Effect<SharedRepoConfig | null, SettingsConfigError>;
@@ -81,7 +112,7 @@ export type SharedSettingsDatabase = {
 };
 
 /** Omit workspaceIds for all workspace configs; pass [] for global settings only. */
-export type SettingsConfigPort = {
+export type SettingsConfigPort = SharedFilesTrustStore & {
   readGlobalConfig(): Effect.Effect<GlobalSettings, SettingsConfigError>;
   /** Reads only the saved Autopilot settings, with one database statement. */
   readAutopilotSettings(): Effect.Effect<AutopilotSettings, SettingsConfigError>;

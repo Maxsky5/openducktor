@@ -102,8 +102,10 @@ describe("host workflow approval policy", () => {
       definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
       preparation: {
         taskWorkflow: () => Effect.succeed(specPlanBuildWorkflow),
-        promptSettings: () =>
+        promptSettings: (_scope, promptKeys) =>
           Effect.suspend(() => {
+            // The rejection builds one prompt, so the read needs only its settings.
+            expect(promptKeys).toEqual(specPlanBuildWorkflow.prompts.readOnlyRejectionKeys);
             promptReads += 1;
             return promptReads === 1
               ? Effect.fail(

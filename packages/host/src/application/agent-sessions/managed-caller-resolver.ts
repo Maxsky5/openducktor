@@ -45,7 +45,7 @@ type LiveSessionSource = Pick<AgentSessionLiveAdapterPort, "resolveCallerBinding
 };
 
 export type CreateManagedCallerResolverInput = {
-  workspaceSettings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listRuntimeOwners">;
   liveSessions: { list(): ReadonlyArray<LiveSessionSource> };
   stagedOwners?: ((workspaceId: string) => readonly RuntimeSessionOwner[]) | undefined;
@@ -111,7 +111,7 @@ export const createManagedCallerResolver = ({
     resolve: ({ workspaceId, caller: nativeCaller }) =>
       Effect.gen(function* () {
         const caller = yield* toRuntimeSessionCaller(nativeCaller);
-        const { repoPath } = yield* workspaceSettings.getRepoConfig(workspaceId);
+        const { repoPath } = yield* workspaceSettings.getLocalRepoConfig(workspaceId);
         const readOwners = (externalSessionIds: readonly string[]) =>
           workspaceSessions
             .listRuntimeOwners({

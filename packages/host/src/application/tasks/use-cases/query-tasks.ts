@@ -1,5 +1,4 @@
 import { loadTaskSessions } from "../support/task-sessions";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import { Effect } from "effect";
 import { HostDependencyError } from "../../../effect/host-errors";
 import { requireAgentSessionDependencies } from "../support/required-task-dependencies";
@@ -100,7 +99,7 @@ export const createTaskQueryUseCases = ({
           workspaceSettingsService,
         );
 
-        const workspace = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+        const workspace = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
         yield* validateAgentSessionWorkingDirectory(
           dependencies.settingsConfig,
           workspace,

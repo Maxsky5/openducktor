@@ -1,3 +1,4 @@
+import { requireShared } from "./shared-repo-settings-reads";
 import {
   defaultRuntimeProfileId,
   effectiveWorkspaceSessionTargetBranch,
@@ -28,6 +29,7 @@ import {
   type WorkspaceSessionImportDependencies as Dependencies,
 } from "./workspace-session-import-types";
 import { createSerialLane } from "../../effect/serial-gate";
+import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export const createWorkspaceSessionImportService = (dependencies: Dependencies) => {
   const { settings, runtime, git, registry, publishUpdated, lifecycle, runtimeAdmission } =
@@ -56,11 +58,10 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
   const importGate = createSerialLane();
   const repoFor = (workspaceId: string) =>
     Effect.gen(function* () {
-      const config = yield* settings
-        .getRepoConfig(workspaceId)
-        .pipe(
-          Effect.mapError((cause) => toHostOperationError(cause, "workspaceSessionImport.scope")),
-        );
+      const config = yield* settings.readRepoSettings(workspaceId).pipe(
+        Effect.flatMap((read) => requireShared(read, DEFAULT_TARGET_SETTINGS)),
+        Effect.mapError((cause) => toHostOperationError(cause, "workspaceSessionImport.scope")),
+      );
       return {
         scope: { workspaceId, repoPath: yield* git.canonicalizePath(config.repoPath) },
         defaultTargetBranch: config.defaultTargetBranch,

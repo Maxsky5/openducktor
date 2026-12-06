@@ -258,7 +258,7 @@ describe("workflow library store", () => {
     const reads = workspaceWorkflows(createTaskWorkflowVersionCache());
     const catalog = await run(reads.catalog());
     expect(catalog.workflows.map(({ definition }) => definition.id)).not.toContain("review");
-    expect((await run(reads.context(harness.scope))).newTaskWorkflows).toHaveLength(1);
+    expect((await run(reads.context(harness.scope, []))).newTaskWorkflows).toHaveLength(1);
     expect((await run(reads.settingsOwners())).latest).toHaveLength(1);
   });
 
@@ -374,11 +374,11 @@ describe("version cache on task reads", () => {
         return keys;
       },
     };
-    await run(workspaceWorkflows(recording).context(harness.scope));
+    await run(workspaceWorkflows(recording).context(harness.scope, []));
     reported.length = 0;
     // A warm cache serves each later read of the task version without a version read. The board
     // reads the tasks of one table, so its subquery must name the table of each column.
-    await run(workspaceWorkflows(recording).context(harness.scope));
+    await run(workspaceWorkflows(recording).context(harness.scope, []));
     await run(workspaceWorkflows(recording).catalog());
     expect(reported).toEqual([]);
   });
@@ -428,7 +428,7 @@ describe("workspace workflows", () => {
     sql("UPDATE tasks SET status = 'closed' WHERE id = ?", closed.id);
 
     const port = workspaceWorkflows();
-    const context = await run(port.context(harness.scope));
+    const context = await run(port.context(harness.scope, []));
     expect(context.newTaskWorkflow).toEqual(specPlanBuildWorkflow.reference);
     expect(context.newTaskWorkflows).toEqual([
       specPlanBuildWorkflow.reference,
@@ -451,7 +451,7 @@ describe("workspace workflows", () => {
 
     // Not available, the review workflow stays on the board only for its task that is not closed.
     await offer({ review: false, defaultWorkflowId: "openducktor-spec-plan-build" });
-    const disabled = await run(port.context(harness.scope));
+    const disabled = await run(port.context(harness.scope, []));
     expect(disabled.newTaskWorkflows).toEqual([specPlanBuildWorkflow.reference]);
     // Its latest version gives the display of the columns of that task and adds no column.
     expect(disabled.board).toEqual(
@@ -473,7 +473,7 @@ describe("workspace workflows", () => {
       }),
     );
     await createTask("Old", REVIEW_V1, "writing");
-    const context = await run(workspaceWorkflows().context(harness.scope));
+    const context = await run(workspaceWorkflows().context(harness.scope, []));
     expect(context.board.states.find(({ id }) => id === "writing")?.label).toBe("Drafting");
   });
 
@@ -494,7 +494,7 @@ describe("workspace workflows", () => {
       }),
     );
     await createTask("Old", REVIEW_V1, "retired_review");
-    const context = await run(workspaceWorkflows().context(harness.scope));
+    const context = await run(workspaceWorkflows().context(harness.scope, []));
     expect(context.board.states.find(({ id }) => id === "retired_review")?.label).toBe(
       "New review",
     );
@@ -622,7 +622,7 @@ describe("version cache after a workflow is deleted and created again", () => {
       )?.definition.label;
     expect(await catalogLabel(caches.catalog)).toBe("Recreated review");
     expect(await catalogLabel(caches.deleting)).toBe("Recreated review");
-    const context = await run(workspaceWorkflows(caches.board).context(harness.scope));
+    const context = await run(workspaceWorkflows(caches.board).context(harness.scope, []));
     expect(context.board.states.find(({ id }) => id === "writing")?.label).toBe("Drafting");
     const newTask = await run(
       workspaceWorkflows(caches.newTask).newTaskWorkflow(harness.scope, "review"),

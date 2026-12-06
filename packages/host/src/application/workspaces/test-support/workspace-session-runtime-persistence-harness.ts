@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import { assertAgentWorkStartCurrent } from "@openducktor/core";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { Effect } from "effect";
 import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import type { SqliteTaskStoreTestHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
@@ -225,7 +226,7 @@ export const createPersistenceHarness = async (
     | ((title: string) => Effect.Effect<AgentSessionTitleUpdateOutcome, HostError>)
     | null = null;
   const naming = createNamingTestDependencies({
-    settings: { getRepoConfig: () => Effect.sync(() => config) },
+    settings: savedRepoSettingsReads(() => config),
   });
   const workspacePersistence = createWorkspaceSessionRuntimePersistence({
     naming,
@@ -523,7 +524,7 @@ export const createPersistenceHarness = async (
         state.beforeBind.pipe(Effect.andThen(store.bindRuntimeSession(input))),
     },
     settings: {
-      getRepoConfig: () => Effect.succeed(config),
+      ...savedRepoSettingsReads(config),
       getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
       listCustomAgentRoles: () => Effect.succeed([]),
     },

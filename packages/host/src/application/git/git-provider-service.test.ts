@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { GITHUB_PROVIDER_DESCRIPTOR } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -84,8 +85,8 @@ describe("GitProviderService", () => {
     const service = createGitProviderService({
       resolver,
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: (workspaceId) => {
-          calls.push(`settings:${workspaceId}`);
+        getLocalRepoConfig: (workspace) => {
+          calls.push(`settings:${workspace instanceof Object ? workspace.workspaceId : workspace}`);
           const repoConfig = repoConfigs.shift();
           return repoConfig
             ? Effect.succeed(repoConfig)
@@ -131,7 +132,7 @@ describe("GitProviderService", () => {
     const service = createGitProviderService({
       resolver,
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: () => Effect.succeed(repoConfig),
+        ...savedRepoSettingsReads(repoConfig),
       }),
     });
 

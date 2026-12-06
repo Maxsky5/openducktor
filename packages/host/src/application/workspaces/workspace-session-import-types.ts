@@ -45,7 +45,7 @@ export type WorkspaceSessionImportDependencies = Pick<
   WorkspaceSessionServiceDependencies,
   "store" | "runtime" | "git"
 > & {
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "getWorkspaceCatalog">;
+  settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "getWorkspaceCatalog">;
   registry: AgentSessionLiveAdapterRegistryPort;
   publishUpdated: WorkspaceSessionUpdatedPublisher;
   lifecycle: TaskSessionLifecycleCoordinator;

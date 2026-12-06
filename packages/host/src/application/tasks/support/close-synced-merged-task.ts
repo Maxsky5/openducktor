@@ -1,3 +1,4 @@
+import type { PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
@@ -8,8 +9,13 @@ import type { TaskServiceError } from "../task-service";
 import type { TaskSessionLifecycleCoordinator } from "../worktrees/task-session-lifecycle-coordinator";
 import type { requireMergedTaskCleanupDependencies } from "./required-task-dependencies";
 import { completeTaskClosure } from "./task-closure";
+import type { RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { coreTaskTransition, decideCoreTaskAction } from "./task-workflow-events";
-import { cleanupMergedTaskState } from "./task-worktree-cleanup";
+import {
+  cleanupMergedTaskState,
+  readMergedCloseCleanup,
+  type MergedCloseCleanup,
+} from "./task-worktree-cleanup";
 
 /**
  * Closes a task whose linked pull request merged. The close is an OpenDucktor rule, so no workflow
@@ -30,6 +36,8 @@ export const closeSyncedMergedTask = (
     taskId: string;
     sourceBranch: string;
     targetBranch: string;
+    /** Read before the sync recorded the merge. */
+    cleanup: MergedCloseCleanup;
   },
 ) =>
   Effect.gen(function* () {
@@ -47,7 +55,7 @@ export const closeSyncedMergedTask = (
         taskId,
         input.sourceBranch,
         input.targetBranch,
-        current.removeWorktreeOnClose,
+        input.cleanup,
         workspaceId,
       ),
       gitPort: services.gitPort,
@@ -59,6 +67,39 @@ export const closeSyncedMergedTask = (
       taskSessionLifecycleCoordinator,
       taskStore,
     });
+  });
+
+/**
+ * Records the merged pull request of a task, then closes the task. A close that removes the
+ * worktree first checks that it can read its cleanup commands, so a broken shared file stops the
+ * task before its pull request record or sessions change.
+ */
+export const syncMergedPullRequest = (
+  services: Parameters<typeof closeSyncedMergedTask>[0],
+  input: Omit<Parameters<typeof closeSyncedMergedTask>[1], "cleanup"> & {
+    removeWorktreeOnClose: boolean | null | undefined;
+    pullRequest: PullRequest;
+    /** The settings that the sync read once for its workspace. */
+    repoSettings: RepoSettingsRead;
+  },
+  onRecorded: () => void,
+) =>
+  Effect.gen(function* () {
+    const cleanup = yield* readMergedCloseCleanup(
+      services,
+      services.taskStore,
+      input,
+      input.removeWorktreeOnClose,
+      input.repoSettings,
+    );
+    yield* services.taskStore.setPullRequest({
+      workspaceId: input.workspaceId,
+      repoPath: input.repoPath,
+      taskId: input.taskId,
+      pullRequest: input.pullRequest,
+    });
+    onRecorded();
+    yield* closeSyncedMergedTask(services, { ...input, cleanup });
   });
 
 /**

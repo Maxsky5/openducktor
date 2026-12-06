@@ -78,6 +78,20 @@
       "when": 1796340000000,
       "tag": "0010_runtime_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796670191000,
+      "tag": "0011_shared_repository_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796670192000,
+      "tag": "0012_default_action_without_foreign_key",
+      "breakpoints": true
     }
   ]
 }

@@ -6,9 +6,8 @@ import {
 import {
   BUILTIN_WORKFLOW_ID,
   checkWorkflowDocument,
-  definitionOfDocument,
   newWorkflowDocument,
-  nextVersionPrompts,
+  nextVersionDocument,
   workflowIdFromName,
 } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
@@ -168,11 +167,7 @@ export const createWorkflowCommands = ({
             workflowId: row.workflowId,
             version: targetVersion,
             nowMs,
-            document: {
-              definition: definitionOfDocument(draft.document, targetVersion),
-              prompts: nextVersionPrompts(draft.document.prompts, previousPrompts),
-              layout: structuredClone(draft.document.layout),
-            },
+            document: nextVersionDocument(draft.document, previousPrompts, targetVersion),
           });
           yield* transaction.deleteDraft(row.workflowId);
           const moved = yield* transaction.moveTasks({

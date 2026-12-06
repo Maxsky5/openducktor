@@ -1,4 +1,4 @@
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
+import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import type { TerminalCreateResponse, TerminalRunActionRequest } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
 import type { TerminalCommandService } from "../terminals/terminal-command";
@@ -31,11 +31,13 @@ export const createRepoActionService = ({
   settings,
 }: {
   terminals: Pick<TerminalCommandService, "startCommand">;
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
 }): RepoActionService => ({
   run: (request) =>
     Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(settings, request.context);
+      const repoConfig = yield* requireShared(yield* settings.readRepoSettings(request.context), [
+        "actions",
+      ]);
       const action = repoConfig.actions.items.find(
         (candidate) => candidate.id === request.actionId,
       );

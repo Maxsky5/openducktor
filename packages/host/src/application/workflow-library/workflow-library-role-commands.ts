@@ -1,4 +1,8 @@
-import type { WorkflowRoleInput, WorkflowRoleSaveResult } from "@openducktor/contracts";
+import {
+  isRepositoryScopedId,
+  type WorkflowRoleInput,
+  type WorkflowRoleSaveResult,
+} from "@openducktor/contracts";
 import { checkWorkflowRole, roleFromInput, roleInputOf, withFields } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import type { WorkflowLibraryTransaction } from "../../ports/workflow-library-store-port";
@@ -81,6 +85,11 @@ export const createWorkflowRoleCommands = ({
       if (builtinRoleIds.has(input.role.id) && input.mode === "update")
         return yield* invalid(
           `Built-in role "${input.role.id}" is read-only. Duplicate it to make a custom role.`,
+          "role.id",
+        );
+      if (isRepositoryScopedId(input.role.id))
+        return yield* invalid(
+          `Role ID "${input.role.id}" starts with "repository:", which only repository workflows use. Pick another ID.`,
           "role.id",
         );
       const nowMs = yield* Clock.currentTimeMillis;

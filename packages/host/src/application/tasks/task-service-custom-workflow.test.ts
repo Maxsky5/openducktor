@@ -455,7 +455,7 @@ describe("task service with a custom task workflow", () => {
       gitPort: createBuildStartGitPort({ calls: [] }),
       settingsConfig: createBuildSettingsConfig(new Set([harness.repoPath])),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: () =>
+        readRepoSettings: () =>
           Effect.fail(
             new HostOperationError({
               operation: "test.settings",

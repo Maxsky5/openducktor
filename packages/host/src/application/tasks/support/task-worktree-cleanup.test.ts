@@ -1,3 +1,7 @@
+import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
+import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
+import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import {
@@ -25,6 +29,7 @@ import { createTaskWorktreeService } from "../worktrees/task-worktree-service";
 import { noWorktreeOwners } from "../../../test-support/service-test-doubles";
 import {
   cleanupMergedTaskState,
+  readMergedCloseCleanup,
   findLatestCleanupTarget,
   resolveRuntimeDescriptorForTaskSession,
 } from "./task-worktree-cleanup";
@@ -74,6 +79,10 @@ const taskStoreWithTasks = (
     updateTask: () => Effect.die(new Error("unexpected updateTask")),
     updateAgentSessionModel: () => Effect.die(new Error("unexpected updateAgentSessionModel")),
     upsertAgentSession: () => Effect.die(new Error("unexpected upsertAgentSession")),
+    readTaskBranchClaims: () => Effect.succeed([]),
+    listTaskBranchClaims: () => Effect.die(new Error("unexpected listTaskBranchClaims")),
+    claimTaskBranches: () => Effect.die(new Error("unexpected claimTaskBranches")),
+    releaseTaskBranchClaims: () => Effect.void,
   }) satisfies RealTaskStorePort;
 
 const emptyHooks = {
@@ -402,20 +411,28 @@ describe("task worktree cleanup", () => {
             worktreeOwners: noWorktreeOwners,
             worktreeFiles: createBuildStartWorktreeFiles(calls),
           },
-          taskStoreWithTasks([task()]),
+          {
+            ...taskStoreWithTasks([task()]),
+            releaseTaskBranchClaims: (input) =>
+              Effect.sync(() => {
+                calls.push({ type: "releaseClaims", branchNames: input.branchNames });
+              }),
+          },
           "/repo",
           "task-1",
           "odt/task-1",
           "main",
-          true,
+          {
+            removeWorktree: true,
+            cleanupTarget: "/worktrees/repo/task-1",
+            beforeWorktreeRemoval: [],
+          },
           "repo",
         ),
       ),
     );
 
     expect(calls).toEqual([
-      // The owner check runs before the close stops anything.
-      { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
       { type: "acquireTerminalCleanup", repoPath: "/repo", taskIds: ["task-1"] },
       {
         type: "removeWorktree",
@@ -427,9 +444,49 @@ describe("task worktree cleanup", () => {
       { type: "listBranches", workingDir: "/repo" },
       { type: "isAncestor", workingDir: "/repo", ancestor: "odt/task-1", descendant: "main" },
       { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: true },
+      // A later branch of that name has no owner.
+      { type: "releaseClaims", branchNames: ["odt/task-1"] },
       { type: "releaseTerminalCleanup" },
     ]);
   });
+
+  test.each([
+    ["exists", ["/repo", "/worktrees/repo/task-1"], "Failure"],
+    ["is gone", ["/repo"], "Success"],
+  ] as const)(
+    "a broken shared settings file fails the cleanup read of a merged close only when the worktree %s",
+    async (_name, paths, outcome) => {
+      const services = {
+        gitPort: createDirectMergeGitPort({
+          calls: [],
+          currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
+        }),
+        settingsConfig: createBuildSettingsConfig(new Set(paths)),
+        taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
+      };
+      const saved = localRepoSettingsRead(
+        repoConfigFixture({ workspaceId: "repo", repoPath: "/repo" }),
+      );
+      const brokenSettings = blockSharedSettings(saved, [...SHARED_SETTING_NAMES]);
+      const scope = {
+        workspaceId: "repo",
+        repoPath: "/repo",
+        taskId: "task-1",
+        sourceBranch: "odt/task-1",
+      };
+      const store = taskStoreWithTasks([task()]);
+      const removal = await Effect.runPromise(
+        Effect.result(readMergedCloseCleanup(services, store, scope, true, brokenSettings)),
+      );
+      expect(removal._tag).toBe(outcome);
+      // A close that keeps the worktree runs no command, so it needs no shared setting.
+      expect(
+        await Effect.runPromise(
+          readMergedCloseCleanup(services, store, scope, false, brokenSettings),
+        ),
+      ).toEqual({ removeWorktree: false, cleanupTarget: null, beforeWorktreeRemoval: [] });
+    },
+  );
 
   test("runs the before worktree removal script before it removes the worktree of a merged task", async () => {
     const calls: unknown[] = [];
@@ -466,13 +523,17 @@ describe("task worktree cleanup", () => {
           "task-1",
           "odt/task-1",
           "main",
-          true,
+          {
+            removeWorktree: true,
+            cleanupTarget: "/worktrees/repo/task-1",
+            beforeWorktreeRemoval: ["make clean"],
+          },
           "repo",
         ),
       ),
     );
 
-    expect(calls.slice(1, 4)).toMatchObject([
+    expect(calls.slice(0, 3)).toMatchObject([
       { type: "acquireTerminalCleanup", repoPath: "/repo", taskIds: ["task-1"] },
       { command: "make", args: ["clean"], options: { cwd: "/worktrees/repo/task-1" } },
       { type: "removeWorktree", repoPath: "/repo", worktreePath: "/worktrees/repo/task-1" },
@@ -526,7 +587,11 @@ describe("task worktree cleanup", () => {
             "task-1",
             "odt/task-1",
             "main",
-            true,
+            {
+              removeWorktree: true,
+              cleanupTarget: "/worktrees/repo/task-1",
+              beforeWorktreeRemoval: [],
+            },
             "repo",
           ),
         ),
@@ -616,7 +681,11 @@ describe("task worktree cleanup", () => {
           "task-1",
           "odt/task-1",
           "main",
-          true,
+          {
+            removeWorktree: true,
+            cleanupTarget: "/worktrees/repo/task-1",
+            beforeWorktreeRemoval: [],
+          },
           "repo",
         ),
       ),
@@ -624,8 +693,8 @@ describe("task worktree cleanup", () => {
     expect(reads).toHaveLength(1);
     await Effect.runPromise(Effect.forEach(reads, Fiber.join));
 
-    expect(calls.slice(0, 8)).toEqual([
-      { type: "currentBranch", workingDir: worktreePath },
+    // The cleanup read found the worktree before the close, so the close checks no branch.
+    expect(calls.slice(0, 7)).toEqual([
       { type: "acquireTerminalCleanup", repoPath: "/repo", taskIds: ["task-1"] },
       { type: "cleanupTaskSessions", repoPath: "/repo", sessionIds: ["build-1", "planner-1"] },
       { type: "removeWorktree", repoPath: "/repo", worktreePath, force: false },
@@ -635,8 +704,8 @@ describe("task worktree cleanup", () => {
       { type: "deleteLocalBranch", repoPath: "/repo", branch: "odt/task-1", force: false },
     ]);
     // The scope end releases the terminals and the worktree lock in any order.
-    expect(calls.slice(8)).toHaveLength(2);
-    expect(calls.slice(8)).toEqual(
+    expect(calls.slice(7)).toHaveLength(2);
+    expect(calls.slice(7)).toEqual(
       expect.arrayContaining([{ type: "worktreeRead" }, { type: "releaseTerminalCleanup" }]),
     );
   });
@@ -669,7 +738,11 @@ describe("task worktree cleanup", () => {
             "task-1",
             "odt/task-1",
             "main",
-            true,
+            {
+              removeWorktree: true,
+              cleanupTarget: "/worktrees/repo/task-1",
+              beforeWorktreeRemoval: [],
+            },
             "repo",
           ),
         ),
@@ -711,7 +784,11 @@ describe("task worktree cleanup", () => {
           "task-1",
           "odt/task-1",
           "main",
-          true,
+          {
+            removeWorktree: true,
+            cleanupTarget: "/worktrees/repo/task-1",
+            beforeWorktreeRemoval: [],
+          },
           "repo",
         ),
       ),
@@ -782,7 +859,11 @@ describe("task worktree cleanup", () => {
             "task-1",
             "odt/task-1",
             "main",
-            true,
+            {
+              removeWorktree: true,
+              cleanupTarget: "/worktrees/repo/task-1",
+              beforeWorktreeRemoval: [],
+            },
             "repo",
           ),
         ),
@@ -847,7 +928,11 @@ describe("task worktree cleanup", () => {
             "task-1",
             "odt/task-1",
             "main",
-            true,
+            {
+              removeWorktree: true,
+              cleanupTarget: worktreePath,
+              beforeWorktreeRemoval: [],
+            },
             "repo",
           ),
         ),
@@ -897,7 +982,11 @@ describe("task worktree cleanup", () => {
             "task-1",
             "odt/task-1",
             "main",
-            true,
+            {
+              removeWorktree: true,
+              cleanupTarget: "/worktrees/repo/task-1",
+              beforeWorktreeRemoval: [],
+            },
             "repo",
           ),
         ),

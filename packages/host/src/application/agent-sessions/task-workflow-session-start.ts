@@ -24,6 +24,12 @@ import type {
   TaskLifecycle,
 } from "./task-session-operations";
 import { storeWorkflowSession, toControlSessionRef } from "./task-workflow-session-storage";
+import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+
+/** A start of a workflow session. A launch gives the settings that it read, so the start reuses them. */
+export type TaskWorkflowSessionStartInput = AgentWorkflowSessionStartInput & {
+  repoSettings?: RepoSettingsRead;
+};
 
 export const createStartTaskWorkflowSession =
   ({
@@ -42,7 +48,7 @@ export const createStartTaskWorkflowSession =
     taskSessionStart: Pick<TaskSessionStartPreparationService, "prepare" | "complete">;
   }) =>
   (
-    input: AgentWorkflowSessionStartInput,
+    input: TaskWorkflowSessionStartInput,
     progress: TaskSessionProgress,
   ): Effect.Effect<PreparedTaskSession, TaskServiceError> =>
     Effect.scoped(
@@ -89,6 +95,7 @@ export const createStartTaskWorkflowSession =
           if (input.targetWorkingDirectory) {
             preparationInput.targetWorkingDirectory = input.targetWorkingDirectory;
           }
+          if (input.repoSettings) preparationInput.repoSettings = input.repoSettings;
           // Record the prepared worktree before an interruption can skip its rollback.
           prepared = yield* Effect.uninterruptibleMask((restore) =>
             restore(taskSessionStart.prepare(preparationInput)).pipe(

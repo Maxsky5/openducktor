@@ -27,6 +27,8 @@ export const withSerializedConfigWrites = (
       serialize(service.replaceAgentStudioState(workspaceId, state)),
     applyAgentStudioStateAction: (workspaceId, action) =>
       serialize(service.applyAgentStudioStateAction(workspaceId, action)),
+    changeSharedFilesTrust: (scope, change) =>
+      serialize(service.changeSharedFilesTrust(scope, change)),
     updateRepoGitConfig: (workspaceId, git) =>
       serialize(service.updateRepoGitConfig(workspaceId, git)),
     saveSettingsSnapshotWith: (prepared, commit) =>

@@ -1,5 +1,6 @@
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
+import { CLEANUP_COMMAND_SETTINGS } from "../../workspaces/shared-setting-needs";
 import type { TaskWorkflowRole } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { canonicalPathsEqual } from "../../../domain/path-comparison";
@@ -21,6 +22,7 @@ import { createTaskCleanupProgressState } from "./task-cleanup-progress";
 import { removeTaskWorktree, runTaskRuntimeCleanup } from "./task-cleanup-support";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
 import { acquireRemovableWorktrees } from "./task-worktree-owner-guard";
+import { deleteTaskBranch } from "./task-branch-claims";
 
 const canonicalPathPlatform = process.platform === "win32" ? "windows" : "posix";
 export const findLatestCleanupTarget = (
@@ -150,6 +152,78 @@ export const cleanupKeptTaskWorktree = (
     yield* releaseMergedTaskSessions(dependencies, taskStore, repoPath, taskId, workspaceId);
   });
 
+/** The cleanup choice and commands of a merged close, read before the close changes anything. */
+export type MergedCloseCleanup = {
+  readonly removeWorktree: boolean;
+  /** The worktree that has the source branch checked out, or null. */
+  readonly cleanupTarget: string | null;
+  readonly beforeWorktreeRemoval: readonly string[];
+};
+
+/** True when a merged close removes `target`: it exists and is not the repository checkout. */
+const removesCleanupTarget = (
+  dependencies: Pick<MergedTaskCleanupServices, "gitPort" | "settingsConfig">,
+  repoPath: string,
+  target: string | null,
+) =>
+  Effect.gen(function* () {
+    if (!target || !(yield* dependencies.settingsConfig.pathExists(target))) return false;
+    const [canonicalTarget, canonicalRepoPath] = yield* Effect.all([
+      dependencies.gitPort.canonicalizePath(target),
+      dependencies.gitPort.canonicalizePath(repoPath),
+    ]);
+    return !canonicalPathsEqual(canonicalTarget, canonicalRepoPath, canonicalPathPlatform);
+  });
+
+/**
+ * Reads the cleanup of a merged close: the task value, else the global setting, the worktree that
+ * the close removes, and for that removal the cleanup commands. A broken shared file fails this
+ * read only when a worktree goes, so the caller stops before it records the merge, publishes Git
+ * changes, or stops terminals and sessions.
+ */
+export const readMergedCloseCleanup = (
+  dependencies: Pick<
+    MergedTaskCleanupServices,
+    "gitPort" | "settingsConfig" | "taskWorktreeService"
+  >,
+  taskStore: TaskStorePort,
+  scope: { workspaceId: string; repoPath: string; taskId: string; sourceBranch: string },
+  removeWorktreeOnClose: boolean | null | undefined,
+  repoSettings: RepoSettingsRead,
+) =>
+  Effect.gen(function* () {
+    const removeWorktree =
+      removeWorktreeOnClose ?? (yield* loadRemoveWorktreeOnClose(dependencies.settingsConfig));
+    if (!removeWorktree) {
+      const kept: MergedCloseCleanup = {
+        removeWorktree,
+        cleanupTarget: null,
+        beforeWorktreeRemoval: [],
+      };
+      return kept;
+    }
+    const cleanupTarget =
+      (yield* findLatestCleanupTarget(
+        dependencies,
+        taskStore,
+        scope.repoPath,
+        scope.taskId,
+        scope.sourceBranch,
+        scope.workspaceId,
+      )) ?? null;
+    const beforeWorktreeRemoval = (yield* removesCleanupTarget(
+      dependencies,
+      scope.repoPath,
+      cleanupTarget,
+    ))
+      ? // A merged close deletes the source branch of the pull request, so it needs only the
+        // commands.
+        (yield* requireShared(repoSettings, CLEANUP_COMMAND_SETTINGS)).hooks.beforeWorktreeRemoval
+      : [];
+    const removed: MergedCloseCleanup = { removeWorktree, cleanupTarget, beforeWorktreeRemoval };
+    return removed;
+  });
+
 /**
  * The cleanup of a pull request sync that closes a merged task. No user confirms it, so it follows
  * the task value, else the global setting. It removes only the task worktree that has the source
@@ -163,23 +237,14 @@ export const cleanupMergedTaskState = (
   taskId: string,
   sourceBranch: string,
   targetBranch: string,
-  removeWorktreeOnClose: boolean | null,
+  cleanup: MergedCloseCleanup,
   workspaceId: string,
 ) =>
   Effect.gen(function* () {
-    const removeWorktree =
-      removeWorktreeOnClose ?? (yield* loadRemoveWorktreeOnClose(dependencies.settingsConfig));
-    if (!removeWorktree) {
+    if (!cleanup.removeWorktree) {
       return yield* cleanupKeptTaskWorktree(dependencies, taskStore, repoPath, taskId, workspaceId);
     }
-    const cleanupTarget = yield* findLatestCleanupTarget(
-      dependencies,
-      taskStore,
-      repoPath,
-      taskId,
-      sourceBranch,
-      workspaceId,
-    );
+    const { cleanupTarget } = cleanup;
     // Runtime reads of the worktree wait until the cleanup ends, so none restores a released
     // session. No user confirms this close, so the owner check also blocks on native history.
     const [checkedTarget] = yield* acquireRemovableWorktrees(
@@ -204,33 +269,25 @@ export const cleanupMergedTaskState = (
       terminalService: dependencies.terminalService,
     });
     yield* releaseMergedTaskSessions(dependencies, taskStore, repoPath, taskId, workspaceId);
-    if (checkedTarget && (yield* dependencies.settingsConfig.pathExists(checkedTarget))) {
+    if (checkedTarget && (yield* removesCleanupTarget(dependencies, repoPath, checkedTarget))) {
       const worktreeFiles = yield* requireWorktreeFiles(dependencies.worktreeFiles);
-      const canonicalCleanupTarget = yield* dependencies.gitPort.canonicalizePath(checkedTarget);
-      const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(repoPath);
-      if (!canonicalPathsEqual(canonicalCleanupTarget, canonicalRepoPath, canonicalPathPlatform)) {
-        const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, {
-          workspaceId,
+      yield* removeTaskWorktree(
+        {
+          beforeWorktreeRemoval: {
+            commands: [...cleanup.beforeWorktreeRemoval],
+            systemCommands: dependencies.systemCommands,
+          },
+          gitPort: dependencies.gitPort,
+          settingsConfig: dependencies.settingsConfig,
+          worktreeFiles,
+        },
+        {
+          force: false,
+          missingOutsideManagedRootPathPolicy: "fail",
           repoPath,
-        });
-        yield* removeTaskWorktree(
-          {
-            beforeWorktreeRemoval: {
-              commands: repoConfig.hooks.beforeWorktreeRemoval,
-              systemCommands: dependencies.systemCommands,
-            },
-            gitPort: dependencies.gitPort,
-            settingsConfig: dependencies.settingsConfig,
-            worktreeFiles,
-          },
-          {
-            force: false,
-            missingOutsideManagedRootPathPolicy: "fail",
-            repoPath,
-            worktreePath: checkedTarget,
-          },
-        );
-      }
+          worktreePath: checkedTarget,
+        },
+      );
     }
     const sourceBranchExists = (yield* dependencies.gitPort.listBranches(repoPath)).some(
       (branch) => !branch.isRemote && branch.name === sourceBranch,
@@ -243,7 +300,12 @@ export const cleanupMergedTaskState = (
       sourceBranch,
       targetBranch,
     ));
-    yield* dependencies.gitPort.deleteLocalBranch(repoPath, sourceBranch, forceDelete);
+    yield* deleteTaskBranch(
+      { gitPort: dependencies.gitPort, taskStore },
+      { workspaceId, repoPath },
+      sourceBranch,
+      { force: forceDelete },
+    );
   });
 export const resolveRuntimeDescriptorForTaskSession = (
   runtimeDefinitionsService: RuntimeDefinitionsService,

@@ -35,6 +35,7 @@ export const createNodeLocalToolCommandHandlers = ({
   userEnvironment,
   usageReportService,
   worktreeFiles,
+  repositoryFiles,
   settingsConfig,
   assets,
   workspaceSettings,
@@ -51,6 +52,7 @@ export const createNodeLocalToolCommandHandlers = ({
   | "toolDiscovery"
   | "userEnvironment"
   | "worktreeFiles"
+  | "repositoryFiles"
 > & {
   settingsConfig: SettingsConfigPort;
   usageReportService: UsageReportService;
@@ -61,7 +63,7 @@ export const createNodeLocalToolCommandHandlers = ({
 }) => ({
   ...createFilesystemCommandHandlers(createFilesystemService(filesystem)),
   ...createGitCommandHandlers(
-    createGitService({ gitPort: git, settingsConfig, worktreeFiles, remoteFetch }),
+    createGitService({ gitPort: git, settingsConfig, worktreeFiles, repositoryFiles, remoteFetch }),
   ),
   ...createOpenInToolsCommandHandlers(createOpenInToolsService(openInTools)),
   ...createSystemDiagnosticsCommandHandlers(

@@ -113,6 +113,9 @@ export const createSettingsConfigAdapter = ({
       });
     },
     readAutopilotSettings: () => sharedSettings.readAutopilotSettings(),
+    readSharedFilesTrust: (workspaceId) => sharedSettings.readSharedFilesTrust(workspaceId),
+    updateSharedFilesTrust: (scope, change) =>
+      serialize(sharedSettings.updateSharedFilesTrust(scope, change)),
     readRepoConfig: (workspaceId) =>
       withRepoPreferences(sharedSettings.readRepoConfig(workspaceId)),
     readRepoConfigByRepoPath: (repoPath) =>

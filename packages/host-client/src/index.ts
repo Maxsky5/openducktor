@@ -41,6 +41,7 @@ import { HostTaskClient } from "./task-client";
 import { HostTerminalClient } from "./terminal-client";
 import { HostBrowserClient } from "./browser-client";
 import { HostWorkflowLibraryClient } from "./workflow-library-client";
+import { HostSharedRepoFilesClient } from "./shared-repo-files-client";
 
 export {
   HOST_UNREACHABLE_MESSAGE,
@@ -79,7 +80,8 @@ type HostClientApi = {
   PublicMethods<HostAgentRuntimeQueryClient> &
   PublicMethods<HostAgentAssetClient> &
   PublicMethods<HostGitClient> &
-  PublicMethods<HostWorkflowLibraryClient>;
+  PublicMethods<HostWorkflowLibraryClient> &
+  PublicMethods<HostSharedRepoFilesClient>;
 
 export type HostClient = HostClientApi;
 
@@ -107,7 +109,20 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
   const agentAssetClient = new HostAgentAssetClient(invokeFn);
   const gitClient = new HostGitClient(invokeFn);
   const workflowLibraryClient = new HostWorkflowLibraryClient(invokeFn);
+  const sharedRepoFilesClient = new HostSharedRepoFilesClient(invokeFn);
   const hostClient = {
+    workspaceGetSharedRepoSettings:
+      sharedRepoFilesClient.workspaceGetSharedRepoSettings.bind(sharedRepoFilesClient),
+    workspaceSaveSharedRepoSettings:
+      sharedRepoFilesClient.workspaceSaveSharedRepoSettings.bind(sharedRepoFilesClient),
+    workspaceSetSharedRepoSettingsTrust:
+      sharedRepoFilesClient.workspaceSetSharedRepoSettingsTrust.bind(sharedRepoFilesClient),
+    workflowRepositorySave:
+      sharedRepoFilesClient.workflowRepositorySave.bind(sharedRepoFilesClient),
+    workflowRepositoryVersions:
+      sharedRepoFilesClient.workflowRepositoryVersions.bind(sharedRepoFilesClient),
+    workflowRepositoryRemove:
+      sharedRepoFilesClient.workflowRepositoryRemove.bind(sharedRepoFilesClient),
     workflowCatalogGet: taskClient.workflowCatalogGet.bind(taskClient),
     workspaceWorkflowGet: taskClient.workspaceWorkflowGet.bind(taskClient),
     notificationPublishAction: (occurrence: NotificationOccurrence) =>

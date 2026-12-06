@@ -361,7 +361,7 @@ export const createWorkspaceProviderSetupService = (input: {
                 }
                 session.progress.phase = "credentials";
                 if (credentialKey(config) && !session.progress.credentialsSaved) {
-                  const destination = yield* input.settings.getRepoConfig(
+                  const destination = yield* input.settings.getLocalRepoConfig(
                     session.progress.workspace!.workspaceId,
                   );
                   yield* input.credentials.transfer(config, destination);

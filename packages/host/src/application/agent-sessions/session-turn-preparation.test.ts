@@ -1,14 +1,17 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
 import {
   agentModelCatalogSchema,
   RUNTIME_DESCRIPTORS_BY_KIND,
+  SHARED_SETTING_NAMES,
   type AgentMessageTarget,
   type AgentSessionModelSelection,
 } from "@openducktor/contracts";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
+import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
@@ -44,7 +47,8 @@ const catalog = agentModelCatalogSchema.parse({
   defaultModelsByProvider: { provider: "current" },
   profiles: [{ name: "build", mode: "primary" }],
 });
-const setup = () => {
+/** `brokenSharedFile` blocks every shared setting, as a broken trusted file does. */
+const setup = (brokenSharedFile = false) => {
   let currentCatalog = catalog;
   let description = "First task context";
   const settings = createDefaultGlobalConfig();
@@ -54,12 +58,12 @@ const setup = () => {
     taskWorkflows: builtinTaskWorkflows,
     settingsConfig: { readGlobalConfig },
     settings: createWorkspaceSettingsServiceTestDouble({
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceName: "Workspace",
-          }),
-        ),
+      readRepoSettings: () =>
+        Effect.sync(() => {
+          const read = localRepoSettingsRead(repoConfigFixture({ workspaceName: "Workspace" }));
+          if (!brokenSharedFile) return read;
+          return blockSharedSettings(read, [...SHARED_SETTING_NAMES]);
+        }),
       getSettingsSnapshot,
     }),
     queries: {
@@ -113,6 +117,18 @@ describe("session turn preparation", () => {
     expect(
       await Effect.runPromise(preparation.model(target, selected, { ...selected, variant: "low" })),
     ).toEqual(selected);
+  });
+
+  test("a saved model that the catalog has needs no shared default", async () => {
+    const { preparation } = setup(true);
+    expect(await Effect.runPromise(preparation.model(target, selected))).toEqual(selected);
+    const repair = await Effect.runPromise(
+      Effect.result(preparation.model(target, { ...selected, modelId: "gone" })),
+    );
+    expect(repair).toMatchObject({
+      _tag: "Failure",
+      failure: { message: expect.stringContaining(".openducktor.json is not valid JSON.") },
+    });
   });
 
   test.each([{ profiles: [] }, { profiles: [{ name: "replacement", mode: "primary" as const }] }])(

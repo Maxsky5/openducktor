@@ -195,7 +195,7 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
       } satisfies WorkspaceFilesService,
       createWorkspaceSessionFileAccess({
         settings: {
-          getRepoConfig: () =>
+          getLocalRepoConfig: () =>
             Effect.succeed(
               repoConfigFixture({
                 workspaceId: "fairnest",

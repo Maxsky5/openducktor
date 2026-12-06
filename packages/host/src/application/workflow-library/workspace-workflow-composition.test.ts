@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import type { AgentRoleDefinition, WorkflowOrigin } from "@openducktor/contracts";
 import {
   createTaskWorkflow,
   resolveWorkspaceBoard,
+  roleFromInput,
   specPlanBuildWorkflow,
+  type CatalogWorkflow,
   type TaskWorkflow,
 } from "@openducktor/workflows";
 import {
@@ -12,6 +15,8 @@ import {
 } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import {
+  composeSettingsOwners,
+  composeWorkflowCatalog,
   composeWorkspaceWorkflows,
   displayVersionRanges,
   orderAvailableWorkflows,
@@ -52,10 +57,17 @@ const order = (
   defaultWorkflowId: string,
   rules: { workflowId: string; mode: "only" | "except"; workspaceIds: string[] }[] = [],
   listedIds: ReadonlySet<string> = new Set(["zeta", "alpha"]),
+  repositoryWorkflows: readonly TaskWorkflow[] = [],
 ) =>
   Effect.runSync(
     Effect.result(
-      orderAvailableWorkflows("repo", { defaultWorkflowId, rules, listedIds }, builtin, latest),
+      orderAvailableWorkflows(
+        "repo",
+        { defaultWorkflowId, rules, listedIds },
+        builtin,
+        latest,
+        repositoryWorkflows,
+      ),
     ),
   );
 const ids = (ordered: ReturnType<typeof order>) =>
@@ -89,6 +101,17 @@ describe("orderAvailableWorkflows", () => {
     expect(ids(order(builtin.reference.id, [], new Set(["alpha"])))).toEqual([
       builtin.reference.id,
       "alpha",
+    ]);
+  });
+
+  test("offers the repository workflows after the host workflows, by name", () => {
+    const shared = [version("repo-zulu", "Zulu", 1), version("repo-beta", "Beta", 4)];
+    expect(ids(order("zeta", [], undefined, shared))).toEqual([
+      "zeta",
+      "alpha",
+      builtin.reference.id,
+      "repo-beta",
+      "repo-zulu",
     ]);
   });
 
@@ -139,5 +162,69 @@ describe("composeWorkspaceWorkflows", () => {
         { workflow: zeta1, latest: false },
       ]),
     );
+  });
+});
+
+const role = (label: string): AgentRoleDefinition =>
+  roleFromInput({
+    id: "repo-designer",
+    label,
+    tools: [],
+    workspaceAccess: "read",
+    runtimeScopes: ["workspace"],
+    instructions: "Design.",
+  });
+const origin: WorkflowOrigin = {
+  kind: "repository",
+  workspaceId: "repo",
+  authoredWorkflowId: "design",
+};
+/** A repository version that bundles the designer role with the given label, or no role. */
+const shared = (revision: number, designer?: string): CatalogWorkflow => ({
+  ...version("repo-design", "Design", revision),
+  origin,
+  bundledRoles: designer === undefined ? [] : [role(designer)],
+});
+
+describe("composeWorkflowCatalog", () => {
+  test("lists each version once, and the role catalog has the latest definition of a bundled role", () => {
+    const [first, second] = [shared(1, "Designer 1"), shared(2, "Designer 2")];
+    const catalog = composeWorkflowCatalog({
+      builtin,
+      customRoles: [],
+      versions: [alpha, second, first, second],
+    });
+    expect(catalog.workflows.map(({ definition }) => definition.id)).toEqual([
+      builtin.reference.id,
+      "alpha",
+      "repo-design",
+      "repo-design",
+    ]);
+    expect(catalog.roles.filter(({ id }) => id === "repo-designer")).toEqual([role("Designer 2")]);
+    // Each version keeps its own definitions and its origin.
+    const versions = catalog.workflows.filter(({ origin }) => origin !== undefined);
+    expect(versions.map(({ bundledRoles }) => bundledRoles?.[0]?.label)).toEqual([
+      "Designer 2",
+      "Designer 1",
+    ]);
+    expect(versions.every((descriptor) => descriptor.origin === origin)).toBe(true);
+    expect(catalog.workflows[1]).not.toHaveProperty("origin");
+  });
+});
+
+describe("composeSettingsOwners", () => {
+  test("keeps the roles that only older repository versions bundle", () => {
+    const owners = composeSettingsOwners({
+      builtin,
+      hostLatest: [alpha],
+      customRoles: [],
+      repositoryVersions: [shared(1, "Designer 1"), shared(2, "Designer 2"), shared(3)],
+    });
+    expect(owners.latest.map(({ reference }) => `${reference.id}@${reference.revision}`)).toEqual([
+      `${builtin.reference.id}@${builtin.reference.revision}`,
+      "alpha@2",
+      "repo-design@3",
+    ]);
+    expect(owners.roles.filter(({ id }) => id === "repo-designer")).toEqual([role("Designer 2")]);
   });
 });

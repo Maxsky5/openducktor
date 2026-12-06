@@ -1,5 +1,6 @@
 import { planBackgroundSteps } from "../../operation-progress/background-operation-progress";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { collectRelatedTaskBranches } from "../support/task-branch-tips";
 import { HostDependencyError } from "../../../effect/host-errors";
@@ -12,8 +13,8 @@ import {
   stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
 import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
+import { collectDeleteWorktreePaths } from "../support/task-cleanup-worktree-paths";
 import {
-  collectDeleteWorktreePaths,
   readTaskSessionRecords,
   runTaskBrowserTabCleanup,
   runTaskLocalCleanup,
@@ -58,7 +59,10 @@ export const createTaskDeleteUseCase = ({
       const workflow = taskWorkflows.forTask(task);
 
       const targetTaskIds = [taskId];
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        cleanupSettings([task]),
+      );
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const targetTaskSessions = yield* readTaskSessionRecords(
         taskStore,
@@ -101,7 +105,7 @@ export const createTaskDeleteUseCase = ({
         },
       );
       const branchNames = yield* collectRelatedTaskBranches(
-        dependencies,
+        { ...dependencies, taskStore },
         repoConfig,
         effectiveRepoPath,
         task,
@@ -122,6 +126,7 @@ export const createTaskDeleteUseCase = ({
       let durableDeleteCommitted = false;
       return yield* Effect.gen(function* () {
         yield* runTaskLocalCleanup({
+          taskStore,
           beforeWorktreeRemoval: {
             commands: repoConfig.hooks.beforeWorktreeRemoval,
             systemCommands,

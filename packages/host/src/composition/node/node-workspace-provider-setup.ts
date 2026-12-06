@@ -39,6 +39,7 @@ export const createNodeWorkspaceProviderSetup = (
   const savedSettings = createWorkspaceSettingsService(
     ports.settingsConfig,
     readWorkflowSettings,
+    ports.repositoryFiles,
     runtimeProfileService,
     (profiles) =>
       ports.usageIndex

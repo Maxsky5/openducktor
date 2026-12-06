@@ -317,6 +317,7 @@ describe("workspace session worktree task owners", () => {
     taskId,
     title: `Task ${taskId}`,
     sessionDirectories,
+    branchClaims: [],
   });
   const config = globalConfigSchema.parse({
     version: 4,

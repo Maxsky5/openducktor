@@ -37,6 +37,11 @@ export type PendingCheck = {
   ownCommit: OwnCommit | null;
 };
 
+/** The target branch of the check of one task, or why the task has none. */
+export type TaskTarget =
+  | { readonly kind: "branch"; readonly branch: GitTargetBranch }
+  | { readonly kind: "unavailable"; readonly message: string };
+
 /**
  * Plans the Git check of one task. It gives an entry when no check can run, and null when merge
  * detection does not check the task.
@@ -46,7 +51,7 @@ export const planTaskCheck = (
   context: {
     relatedTips: GitRefTip[];
     taskWorktreePath: string;
-    defaultTarget: GitTargetBranch;
+    target: TaskTarget;
     hasPendingDirectMerge: boolean;
     last: Entry | undefined;
     checkedAt: string;
@@ -56,7 +61,7 @@ export const planTaskCheck = (
   const { hasPendingDirectMerge, last } = context;
   if (!hasCheckableTaskBranch({ taskBranch, hasPendingDirectMerge })) return null;
   const branch = taskBranch.kind === "found" ? taskBranch.branch : null;
-  const target = task.targetBranchError ? null : (task.targetBranch ?? context.defaultTarget);
+  const target = context.target.kind === "branch" ? context.target.branch : null;
   // A result belongs to one branch and target. A changed target needs a new check.
   const carried =
     last?.status.branch === branch && target && sameTarget(last.status.targetBranch, target)
@@ -80,8 +85,9 @@ export const planTaskCheck = (
   }
   // The candidate rule leaves out a task without a branch, so this only narrows the type.
   if (taskBranch.kind !== "found") return null;
-  if (!target) return failed(task.targetBranchError ?? "The task target branch is invalid.");
-  if (checkoutBranch(target) === UPSTREAM_TARGET_BRANCH) {
+  if (context.target.kind === "unavailable") return failed(context.target.message);
+  const checkedTarget = context.target.branch;
+  if (checkoutBranch(checkedTarget) === UPSTREAM_TARGET_BRANCH) {
     return failed(
       "Merge detection needs an explicit target branch. Set the target branch of the task.",
     );
@@ -89,7 +95,7 @@ export const planTaskCheck = (
   return {
     kind: "check",
     check: {
-      status: { ...status, branch: taskBranch.branch, targetBranch: target },
+      status: { ...status, branch: taskBranch.branch, targetBranch: checkedTarget },
       branchOid: taskBranch.oid,
       lastTips: carried?.checkedTips ?? null,
       // The own commit result belongs to one branch tip, whatever the target is.

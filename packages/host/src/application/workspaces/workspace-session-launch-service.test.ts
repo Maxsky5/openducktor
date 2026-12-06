@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import {
@@ -264,7 +265,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
 
   const service = createWorkspaceSessionLaunchService({
     settings: {
-      getRepoConfig: () => Effect.succeed(config),
+      ...savedRepoSettingsReads(config),
       getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
       listCustomAgentRoles: () => Effect.succeed([]),
     },
@@ -447,7 +448,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
   let createdDir = "";
   const service = createWorkspaceSessionLaunchService({
     settings: {
-      getRepoConfig: () => Effect.succeed(config),
+      ...savedRepoSettingsReads(config),
       getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
       listCustomAgentRoles: () => Effect.succeed([]),
     },

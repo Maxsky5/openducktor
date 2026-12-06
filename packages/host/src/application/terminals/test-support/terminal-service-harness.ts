@@ -213,7 +213,7 @@ export const workspaceSessionRecord = (
 
 export const workspaceTerminalDependencies = (records: Map<string, WorkspaceSession>) => ({
   settings: {
-    getRepoConfig: () =>
+    getLocalRepoConfig: () =>
       Effect.succeed(
         repoConfigFixture({
           workspaceId: "workspace-1",

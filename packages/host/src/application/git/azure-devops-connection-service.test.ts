@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, mock, test } from "bun:test";
 import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -48,7 +49,7 @@ describe("AzureDevOpsConnectionService", () => {
     const service = createAzureDevOpsConnectionService({
       connection,
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: () => Effect.succeed(repoConfig),
+        ...savedRepoSettingsReads(repoConfig),
       }),
     });
 

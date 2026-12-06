@@ -1,5 +1,6 @@
 import { planBackgroundSteps } from "../../operation-progress/background-operation-progress";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { closeSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostDependencyError } from "../../../effect/host-errors";
 import { requireDependencies } from "../support/required-task-dependencies";
@@ -52,7 +53,10 @@ export const createTaskCloseUseCase = ({
       const dependencies = yield* requireDependencies(() =>
         requireTaskCloseDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        closeSettings(removeWorktree, current),
+      );
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const managedWorktreeBasePath = managedWorktreeBaseForRepoConfig(
         dependencies.settingsConfig,
@@ -99,6 +103,7 @@ export const createTaskCloseUseCase = ({
             task: current,
             sessions: currentSessions,
             operationLabel: "close",
+            taskStore,
           });
         });
         // A kept worktree keeps its branch, because the worktree has that branch checked out.
@@ -121,6 +126,7 @@ export const createTaskCloseUseCase = ({
           );
         }
         yield* runTaskLocalCleanup({
+          taskStore,
           beforeWorktreeRemoval: {
             commands: repoConfig.hooks.beforeWorktreeRemoval,
             systemCommands,

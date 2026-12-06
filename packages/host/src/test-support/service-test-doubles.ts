@@ -179,10 +179,19 @@ export const createWorkspaceSettingsServiceTestDouble = <
     "beginWorkspaceRemoval",
   ),
   closeWorkspace: unexpectedEffectCall("workspace settings service", "closeWorkspace"),
-  getRepoConfig: unexpectedEffectCall("workspace settings service", "getRepoConfig"),
-  getRepoConfigByRepoPath: unexpectedEffectCall(
+  readRepoSettings: unexpectedEffectCall("workspace settings service", "readRepoSettings"),
+  getEffectiveRepoConfig: unexpectedEffectCall(
     "workspace settings service",
-    "getRepoConfigByRepoPath",
+    "getEffectiveRepoConfig",
+  ),
+  changeSharedFilesTrust: unexpectedEffectCall(
+    "workspace settings service",
+    "changeSharedFilesTrust",
+  ),
+  getLocalRepoConfig: unexpectedEffectCall("workspace settings service", "getLocalRepoConfig"),
+  getLocalRepoConfigByRepoPath: unexpectedEffectCall(
+    "workspace settings service",
+    "getLocalRepoConfigByRepoPath",
   ),
   getSettingsSnapshot: unexpectedEffectCall("workspace settings service", "getSettingsSnapshot"),
   getWorkspaceCatalog: unexpectedEffectCall("workspace settings service", "getWorkspaceCatalog"),

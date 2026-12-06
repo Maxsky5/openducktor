@@ -19,7 +19,7 @@ import type {
   WorktreeOwnershipChat,
 } from "../../ports/workspace-session-store-port";
 import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import { isRelatedTaskBranch } from "../tasks/support/task-cleanup-support";
+import { ownsTaskBranch } from "../tasks/support/task-branch-claims";
 import { createGitEntryWalk, type GitEntryWalk } from "./git-entry-walk";
 import { keyContains, pathKey } from "./process-path-keys";
 import {
@@ -169,10 +169,10 @@ const linkOwners = (
     const { repoConfig } = links;
     const issues: WorkspaceProcessIssue[] = [];
     const roots: LinkedRoot[] = listed.worktrees.map((root) => ({ ...root, owners: [] }));
-    const isTaskBranch = (branch: string | null, taskId: string) =>
+    const isTaskBranch = (branch: string | null, task: TaskWorktreeDirectories) =>
       repoConfig !== undefined &&
       branch !== null &&
-      isRelatedTaskBranch(branch, repoConfig.branchPrefix, taskId);
+      ownsTaskBranch(repoConfig.branchPrefix, task, branch);
 
     // Links a saved path to the listed root whose checkout holds it.
     const linkPath = (path: string) =>
@@ -211,7 +211,7 @@ const linkOwners = (
             const root = yield* linkPath(directory);
             if (root) linked.add(root);
           }
-          for (const root of roots) if (isTaskBranch(root.branch, task.taskId)) linked.add(root);
+          for (const root of roots) if (isTaskBranch(root.branch, task)) linked.add(root);
           return linked;
         }),
       { concurrency: PATH_READ_CONCURRENCY },

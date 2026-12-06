@@ -11,7 +11,7 @@ import type {
   TaskOwnershipReader,
 } from "../../ports/task-repository-ports";
 import { managedWorktreeBaseForRepoConfig } from "../git/managed-worktree-roots";
-import { isRelatedTaskBranch } from "../tasks/support/task-cleanup-support";
+import { ownsTaskBranch } from "../tasks/support/task-branch-claims";
 import type { WorkspaceSettingsError, WorkspaceSettingsService } from "./workspace-settings-model";
 
 export type WorkspaceWorktreeInventoryError =
@@ -23,7 +23,7 @@ export type WorkspaceWorktreeInventoryError =
 export type WorkspaceWorktreeInventoryDependencies = {
   gitPort: Pick<GitPort, "canonicalizePath" | "listWorktrees">;
   settingsConfig: SettingsConfigPort;
-  taskStore: Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
+  taskStore: Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
 };
@@ -40,7 +40,8 @@ export const collectWorkspaceTaskWorktreePaths = (
 ) =>
   Effect.gen(function* () {
     const { repoPath, workspaceId } = repoConfig;
-    const taskIds = yield* dependencies.taskStore.listTaskIds({ workspaceId, repoPath });
+    const tasks = yield* dependencies.taskStore.listTaskBranchClaims({ workspaceId, repoPath });
+    const taskIds = tasks.map(({ taskId }) => taskId);
     const sessionsByTask =
       taskIds.length === 0
         ? []
@@ -110,9 +111,9 @@ export const collectWorkspaceTaskWorktreePaths = (
     for (const worktree of inventory) {
       const { branch } = worktree;
       if (branch === null) continue;
-      const taskId = taskIds.find((candidate) =>
-        isRelatedTaskBranch(branch, repoConfig.branchPrefix, candidate),
-      );
+      const taskId = tasks.find((task) =>
+        ownsTaskBranch(repoConfig.branchPrefix, task, branch),
+      )?.taskId;
       if (taskId) {
         candidates.set(normalizePathForComparison(worktree.worktreePath), {
           path: worktree.worktreePath,

@@ -1,3 +1,6 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
+import { SHARED_SETTING_NAMES, type SharedSettingName } from "@openducktor/contracts";
+import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
@@ -148,9 +151,15 @@ const createSettingsConfig = (existingPaths = new Set<string>()): SettingsConfig
     join: (...paths: string[]) => paths.join("/"),
   });
 
-const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
+const createWorkspaceSettingsService = (
+  blockedNames: readonly SharedSettingName[] = [],
+): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig: () => Effect.succeed(repoConfig),
+    readRepoSettings: () => {
+      const read = localRepoSettingsRead(repoConfig);
+      if (blockedNames.length === 0) return Effect.succeed(read);
+      return Effect.succeed(blockSharedSettings(read, [...blockedNames]));
+    },
   });
 
 const createTaskWorktreeService = (workingDirectory: string | null): TaskWorktreeService => ({
@@ -237,6 +246,57 @@ describe("TaskService.closeTask", () => {
     expect(closed.artifactSummary.spec?.present).toBe(true);
     expect(closed.pullRequest?.number).toBe(12);
     expect(calls).toEqual(["transition:task-1:closed"]);
+  });
+
+  test("a close that keeps the worktree needs no shared setting", async () => {
+    const calls: string[] = [];
+    const service = createTaskService({
+      taskWorkflows: builtinTaskWorkflows,
+      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+      taskStore: createTaskStore([task()], calls),
+      gitPort: createGitPort({ calls }),
+      settingsConfig: createSettingsConfig(),
+      taskWorktreeService: createTaskWorktreeService(null),
+      workspaceSettingsService: createWorkspaceSettingsService(SHARED_SETTING_NAMES),
+      worktreeOwners: noWorktreeOwners,
+      worktreeFiles: createWorktreeFiles(calls),
+    });
+    const scope = { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" };
+    await expect(run(service.closeTask({ ...scope, removeWorktree: true }))).rejects.toThrow(
+      ".openducktor.json is not valid JSON.",
+    );
+    expect((await run(service.closeTask({ ...scope, removeWorktree: false }))).status).toBe(
+      "closed",
+    );
+  });
+
+  test("a removal with a saved task target does not need the shared default target", async () => {
+    const calls: string[] = [];
+    const service = createTaskService({
+      taskWorkflows: builtinTaskWorkflows,
+      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+      taskStore: createTaskStore(
+        [task({ targetBranch: { remote: "origin", branch: "main" } })],
+        calls,
+      ),
+      gitPort: createGitPort({ calls }),
+      settingsConfig: createSettingsConfig(),
+      taskWorktreeService: createTaskWorktreeService(null),
+      // Local overrides cover the prefix and the cleanup commands, so only the default target
+      // stays blocked.
+      workspaceSettingsService: createWorkspaceSettingsService(["defaultTargetBranch"]),
+      worktreeOwners: noWorktreeOwners,
+      worktreeFiles: createWorktreeFiles(calls),
+    });
+    const closed = await run(
+      service.closeTask({
+        workspaceId: "workspace-1",
+        repoPath: "/repo",
+        taskId: "task-1",
+        removeWorktree: true,
+      }),
+    );
+    expect(closed.status).toBe("closed");
   });
 
   test("does not require task worktree service when no task worktree exists", async () => {

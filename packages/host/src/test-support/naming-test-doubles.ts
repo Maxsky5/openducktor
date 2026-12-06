@@ -56,6 +56,6 @@ export const createNamingTestDependencies = (
   overrides: Partial<WorkspaceSessionNamingDependencies> = {},
 ): WorkspaceSessionNamingDependencies => ({
   service: disabledNamingService,
-  settings: { getRepoConfig: unexpectedEffectCall("workspace settings", "getRepoConfig") },
+  settings: { readRepoSettings: unexpectedEffectCall("workspace settings", "readRepoSettings") },
   ...overrides,
 });

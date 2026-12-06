@@ -4,6 +4,7 @@ import {
   resolveCodexEffectivePolicy,
   type RuntimeKind,
 } from "@openducktor/contracts";
+import { requireCodexPolicy } from "../../application/runtimes/codex-session-policy";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import {
   createRuntimeOrchestrator,
@@ -155,7 +156,7 @@ export const createNodeHostRuntimeComposition = ({
                     )
                   : resolveCodexEffectivePolicy(codex, null, false),
               catch: (cause) => toHostOperationError(cause, "codex.resolve-runtime-policy"),
-            }),
+            }).pipe(Effect.flatMap(requireCodexPolicy)),
           ),
         ),
       resolveWorkflowRolePolicy,

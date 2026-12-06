@@ -28,6 +28,7 @@ import {
   type GitProviderRepository,
   type KanbanTaskCardView,
   type RepositoryGitProviderContext,
+  type EffectiveRepoConfig,
   type RepoConfig,
   type SettingsSnapshot,
   type SettingsSnapshotSaveInput,
@@ -102,7 +103,7 @@ const workspaceReorder = async (
 const workspaceGetRepoConfig = async (
   invokeFn: HostCommandInvoke,
   workspaceId: string,
-): Promise<RepoConfig> => {
+): Promise<EffectiveRepoConfig> => {
   return invokeFn("workspace_get_repo_config", { workspaceId });
 };
 
@@ -368,7 +369,7 @@ export class HostWorkspaceClient {
     return workspaceReorder(this.invokeFn, workspaceOrder);
   }
 
-  async workspaceGetRepoConfig(workspaceId: string): Promise<RepoConfig> {
+  async workspaceGetRepoConfig(workspaceId: string): Promise<EffectiveRepoConfig> {
     return workspaceGetRepoConfig(this.invokeFn, workspaceId);
   }
 

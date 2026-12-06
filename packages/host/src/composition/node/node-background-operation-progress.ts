@@ -11,7 +11,6 @@ import {
   operationFailure,
   rememberBackgroundOperationFailure,
 } from "../../application/operation-progress/background-operation-progress";
-import { getScopedRepoConfig } from "../../application/workspaces/scoped-repo-config";
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { causeToHostBoundaryError, HostValidationError } from "../../effect/host-errors";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
@@ -31,7 +30,7 @@ export const createNodeBackgroundOperationTracker = ({
 }: {
   hostInstanceId: string;
   eventBus: HostEventBusPort | undefined;
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 }) => {
   const workers = createHostOperationWorkers();
   const running = new Set<string>();
@@ -57,9 +56,10 @@ export const createNodeBackgroundOperationTracker = ({
                 cause,
               }),
           });
+          // The tracker needs only the workspace scope, which no shared file sets.
           const config = yield* "taskId" in parsed
-            ? getScopedRepoConfig(settings, parsed)
-            : settings.getRepoConfig(parsed.workspaceId);
+            ? settings.getLocalRepoConfig(parsed)
+            : settings.getLocalRepoConfig(parsed.workspaceId);
           const target = backgroundOperationTargetSchema.parse(
             "taskId" in parsed
               ? { kind: "task", taskId: parsed.taskId }

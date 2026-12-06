@@ -11,7 +11,6 @@ import { createEffectHostCommandRouter } from "../../interface/router/host-comma
 import { createRuntimeAdmissionGate } from "@openducktor/runtime-orchestration";
 import { createNodeNotificationServices } from "./node-notification-services";
 import { createNotificationCommandHandlers } from "../../interface/commands/notification-command-handlers";
-import { createNodeKeyboardShortcutHandlers } from "./node-keyboard-shortcut-handlers";
 import { createNodeSessionAutomation } from "./node-session-automation";
 import { createNodeImageCommandHandlers } from "./node-image-command-handlers";
 import { createNodeLocalToolCommandHandlers } from "./node-local-tool-command-handlers";
@@ -27,7 +26,6 @@ import { createRuntimeAdmissionPort } from "../../application/runtimes/host-runt
 import { createTaskSessionStopService } from "../../application/tasks/task-session-stop-service";
 import { createTaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { createTaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
-import { createRepoActionService } from "../../application/actions/repo-action-service";
 import { createNodeSessionLaunchControls } from "./node-session-launch-controls";
 import {
   resolveSessionMessageParts,
@@ -38,11 +36,9 @@ import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connect
 import type { AzureAreaPathsPort } from "../../ports/azure-area-paths-port";
 import { createLocalAttachmentCommandHandlers } from "../../interface/commands/local-attachment-command-handlers";
 import { createRuntimeCommandHandlers } from "../../interface/commands/runtime-command-handlers";
-import { createRepoActionCommandHandlers } from "../../interface/commands/repo-action-command-handlers";
 import { createTerminalCommandHandlers } from "../../interface/commands/terminal-command-handlers";
 import { createWorkspaceFilesCommandHandlers } from "../../interface/commands/workspace-files-command-handlers";
-import { createWorkspaceLifecycleCommandHandlers } from "../../interface/commands/workspace-lifecycle-command-handlers";
-import { createWorkspaceSettingsCommandHandlers } from "../../interface/commands/workspace-settings-command-handlers";
+import { createNodeWorkspaceSettingsCommandHandlers } from "./node-workspace-settings-command-handlers";
 import { createHostRuntimeDefinitionsService } from "./create-host-runtime-definitions-service";
 import type {
   CreateNodeHostCommandRouterInput,
@@ -467,12 +463,15 @@ export const assembleNodeEffectHostCommandRouter = (
     ...createTerminalCommandHandlers(terminalService),
     ...createBrowserCommandHandlers(browserService),
     ...htmlPreviews.handlers,
-    ...createRepoActionCommandHandlers(
-      createRepoActionService({ terminals: terminalService, settings: workspaceSettingsService }),
-    ),
-    ...createWorkspaceSettingsCommandHandlers(workspaceSettingsService, hostRuntimeService),
-    ...createNodeKeyboardShortcutHandlers(settingsConfig, eventBus),
-    ...createWorkspaceLifecycleCommandHandlers(workspaceSettingsService, workspaceLifecycleService),
+    ...createNodeWorkspaceSettingsCommandHandlers(workspaceSettingsService, hostRuntimeService, {
+      settingsConfig,
+      ports: defaultPorts,
+      taskStore,
+      workflowLibrary: taskSessions.workflowLibrary,
+      eventBus,
+      lifecycle: workspaceLifecycleService,
+      terminals: terminalService,
+    }),
   };
   const router = createEffectHostCommandRouter({
     initialize: hostRouterLifecycle.initialize,

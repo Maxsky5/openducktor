@@ -25,7 +25,6 @@ import {
 import { Deferred, Effect } from "effect";
 import { type HostError, HostValidationError, errorMessage } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
-import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
 import type { GitPort } from "../../ports/git-port";
 import type {
@@ -46,7 +45,8 @@ type Dependencies = {
     ): Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
   };
   settings: {
-    getRepoConfig(workspaceId: string): Effect.Effect<WorkspaceRef, HostError>;
+    /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
+    getLocalRepoConfig(workspace: WorkspaceRef): Effect.Effect<WorkspaceRef, HostError>;
   };
   git: Pick<GitPort, "listTrackedPaths">;
   homeDirectory: () => string | null;
@@ -82,8 +82,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
         });
       }
       if (!scope.workspace) return { homeDir, repoRoot: null };
-      const config = yield* dependencies.settings.getRepoConfig(scope.workspace.workspaceId);
-      if (!workspaceMatchesScope(scope.workspace, config)) return yield* workspaceScopeMismatch();
+      const config = yield* dependencies.settings.getLocalRepoConfig(scope.workspace);
       return { homeDir, repoRoot: config.repoPath };
     });
 

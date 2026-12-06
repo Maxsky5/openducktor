@@ -50,6 +50,7 @@ test("a closed workspace still reports its open tasks and session directories", 
         taskId: "open",
         title: "Task",
         sessionDirectories: ["/trees/a"],
+        branchClaims: [],
       },
     ]);
   } finally {

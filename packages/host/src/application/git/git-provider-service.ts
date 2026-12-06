@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
 import type {
   GitProviderId,
   GitProviderRepository,
@@ -40,18 +39,18 @@ export const createGitProviderService = ({
   workspaceSettingsService,
 }: {
   resolver: GitProviderResolver;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 }): GitProviderService => ({
   detectRepository(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const provider = yield* resolver.resolve(detectionConfig(repoConfig, input.providerId));
       return yield* provider.repository().detectRepository(repoConfig.repoPath);
     });
   },
   getContext(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const config = repoConfig.git.provider;
       if (!config) {
         return null;
@@ -67,7 +66,10 @@ export const createGitProviderService = ({
   },
 });
 
-const detectionConfig = (repoConfig: RepoConfig, providerId: GitProviderId): RepoConfig => {
+const detectionConfig = <Config extends Pick<RepoConfig, "git">>(
+  repoConfig: Config,
+  providerId: GitProviderId,
+): Config => {
   const configuredProvider = repoConfig.git.provider;
   const matchingProvider = configuredProvider?.id === providerId ? configuredProvider : undefined;
   return {

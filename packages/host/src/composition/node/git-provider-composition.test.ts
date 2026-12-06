@@ -62,7 +62,7 @@ test("node composition leaves Azure storage untouched without an Azure repositor
     const service = createGitProviderService({
       resolver,
       workspaceSettingsService: {
-        getRepoConfig: () => Effect.succeed(noProviderConfig),
+        getLocalRepoConfig: () => Effect.succeed(noProviderConfig),
       },
     });
 

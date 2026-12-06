@@ -142,7 +142,7 @@ const createHarness = async () => {
     },
     settings: {
       getWorkspaceCatalog: () => Effect.succeed(catalog),
-      getRepoConfig: () => Effect.die(new Error("unexpected repository settings read")),
+      readRepoSettings: () => Effect.die(new Error("unexpected repository settings read")),
     },
     naming: disabledNamingService,
     git: createGitPortTestDouble({}),

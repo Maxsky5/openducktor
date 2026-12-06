@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { type RepoAction } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -25,16 +26,13 @@ const request = {
 const makeService = (actions: RepoAction[]) => {
   const started: Array<Parameters<TerminalCommandService["startCommand"]>[0]> = [];
   const service = createRepoActionService({
-    settings: {
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            workspaceId: "workspace-1",
-            workspaceName: "Workspace",
-            actions: { items: actions, defaultActionId: actions[0]?.id ?? null },
-          }),
-        ),
-    },
+    settings: savedRepoSettingsReads(
+      repoConfigFixture({
+        workspaceId: "workspace-1",
+        workspaceName: "Workspace",
+        actions: { items: actions, defaultActionId: actions[0]?.id ?? null },
+      }),
+    ),
     terminals: {
       startCommand: (input) =>
         Effect.sync(() => {
