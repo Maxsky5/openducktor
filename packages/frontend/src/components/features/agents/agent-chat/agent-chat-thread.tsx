@@ -59,6 +59,16 @@ import {
   useAgentChatRenderedTranscript,
 } from "./use-agent-chat-rendered-transcript";
 import type { AgentChatTranscriptNavigation } from "./use-agent-chat-transcript-navigation";
+import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import {
+  ChatCitationNavigatorContext,
+  useTranscriptCitations,
+} from "@/features/chat-citations/chat-citation-navigator";
+import {
+  ChatCitationOwnerContext,
+  CitationSurface,
+} from "@/features/chat-citations/citation-surface";
+import { ArtifactCitationsContext } from "@/features/chat-citations/artifact-citations";
 
 export function AgentChatThread({
   model,
@@ -127,6 +137,18 @@ export function AgentChatThread({
     toolRunFolds,
   });
 
+  const citationOwnerKey = use(ChatCitationOwnerContext);
+  const artifactCitations = use(ArtifactCitationsContext);
+  const citations = useTranscriptCitations(
+    {
+      messages: session?.messages.items ?? NO_MESSAGES,
+      navigation,
+      containerRef: messagesContainerRef,
+      openArtifact: artifactCitations?.navigator.open ?? null,
+    },
+    sessionKey,
+  );
+
   const hasVisibleTodo = getActionableSessionTodo(getVisibleSessionTodos(todos)) !== null;
   const hasWaitingInput = pendingQuestionRequests.length > 0 || pendingApprovalRequests.length > 0;
   const runtimeStatusMessage = isSessionWorking && session ? session.runtimeStatusMessage : null;
@@ -142,88 +164,101 @@ export function AgentChatThread({
 
   return (
     <AgentChatForkActionsContext value={model.forkActions ?? null}>
-      <AgentChatImageSessionContext value={imageSessionRef}>
-        <ToolPartSessionContext value={toolPartSession}>
-          <ToolDetailsStoreContext value={toolDetails}>
-            <ToolCallSourceContext value={toolCallSourceContext}>
-              <ToolRunActionsContext value={toolRunActions}>
-                <div className="relative flex min-h-0 flex-1 flex-col">
-                  {/* Details beside the transcript take the width of its rows, not of its bottom cards. */}
-                  <div className="flex min-h-0 flex-1">
-                    <div className="@container/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
-                      <AgentChatTranscript
-                        topContent={topContent}
-                        emptyState={transcriptEmptyState}
-                        modelCatalog={modelCatalog}
-                        isStarting={isStarting}
-                        isSending={isSending}
-                        isInteractionEnabled={isInteractionEnabled}
-                        subagentPendingApprovalCountBySessionKey={
-                          subagentPendingApprovalCountBySessionKey
-                        }
-                        subagentPendingQuestionCountBySessionKey={
-                          subagentPendingQuestionCountBySessionKey
-                        }
-                        transcriptTarget={transcriptTarget}
-                        runtimePresentation={runtimePresentation}
-                        messagesContainerRef={messagesContainerRef}
-                        messagesContentRef={messagesContentRef}
-                        turnsClipRef={turnsClipRef}
-                        turnsRef={turnsRef}
-                        renderedTurns={renderedTurns}
-                        view={transcriptView}
-                        userMessageAnchors={userMessageAnchors}
-                        navigation={navigation}
-                      />
-                    </div>
-                    {ownToolDetails ? <AgentChatToolDetailsBeside store={ownToolDetails} /> : null}
-                  </div>
+      <ChatCitationNavigatorContext value={citations.navigator}>
+        <CitationSurface
+          registry={citations.navigator}
+          ownerKey={citationOwnerKey}
+          containerRef={messagesContainerRef}
+          sourceOf={citations.sourceOf}
+        >
+          <AgentChatImageSessionContext value={imageSessionRef}>
+            <ToolPartSessionContext value={toolPartSession}>
+              <ToolDetailsStoreContext value={toolDetails}>
+                <ToolCallSourceContext value={toolCallSourceContext}>
+                  <ToolRunActionsContext value={toolRunActions}>
+                    <div className="relative flex min-h-0 flex-1 flex-col">
+                      {/* Details beside the transcript take the width of its rows, not of its bottom cards. */}
+                      <div className="flex min-h-0 flex-1">
+                        <div className="@container/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
+                          <AgentChatTranscript
+                            topContent={topContent}
+                            emptyState={transcriptEmptyState}
+                            modelCatalog={modelCatalog}
+                            isStarting={isStarting}
+                            isSending={isSending}
+                            isInteractionEnabled={isInteractionEnabled}
+                            subagentPendingApprovalCountBySessionKey={
+                              subagentPendingApprovalCountBySessionKey
+                            }
+                            subagentPendingQuestionCountBySessionKey={
+                              subagentPendingQuestionCountBySessionKey
+                            }
+                            transcriptTarget={transcriptTarget}
+                            runtimePresentation={runtimePresentation}
+                            messagesContainerRef={messagesContainerRef}
+                            messagesContentRef={messagesContentRef}
+                            turnsClipRef={turnsClipRef}
+                            turnsRef={turnsRef}
+                            renderedTurns={renderedTurns}
+                            view={transcriptView}
+                            userMessageAnchors={userMessageAnchors}
+                            navigation={navigation}
+                          />
+                        </div>
+                        {ownToolDetails ? (
+                          <AgentChatToolDetailsBeside store={ownToolDetails} />
+                        ) : null}
+                      </div>
 
-                  {hasBottomStack ? (
-                    <div className="min-h-0 overflow-y-auto">
-                      <AgentChatBottomStack
-                        sessionKey={sessionKey}
-                        collapseResetKey={collapseResetKey}
-                        interruptedTurnResume={interruptedTurnResume}
-                        resumeDisabled={!isInteractionEnabled || isSending || isStarting}
-                        pendingQuestions={pendingQuestionRequests}
-                        pendingApprovals={pendingApprovalRequests}
-                        todos={todos}
-                        canSubmitQuestionAnswers={canSubmitQuestionAnswers}
-                        isSubmittingQuestionByRequestId={isSubmittingQuestionByRequestId}
-                        onSubmitQuestionAnswers={onSubmitQuestionAnswers}
-                        canReplyToApprovals={canReplyToApprovals}
-                        runtimeSupportedApprovalReplyOutcomes={
-                          runtimePresentation.supportedApprovalReplyOutcomes
-                        }
-                        isSubmittingApprovalByRequestId={isSubmittingApprovalByRequestId}
-                        approvalReplyErrorByRequestId={approvalReplyErrorByRequestId}
-                        onReplyApproval={onReplyApproval}
-                        sessionAuxiliaryError={sessionAuxiliaryError}
-                        runtimeStatusMessage={runtimeStatusMessage}
-                        todoPanelCollapsed={todoPanelCollapsed}
-                        isSessionWorking={isSessionWorking}
-                        sessionAccentColor={sessionAccentColor}
-                        onToggleTodoPanel={onToggleTodoPanel}
-                      />
+                      {hasBottomStack ? (
+                        <div className="min-h-0 overflow-y-auto">
+                          <AgentChatBottomStack
+                            sessionKey={sessionKey}
+                            collapseResetKey={collapseResetKey}
+                            interruptedTurnResume={interruptedTurnResume}
+                            resumeDisabled={!isInteractionEnabled || isSending || isStarting}
+                            pendingQuestions={pendingQuestionRequests}
+                            pendingApprovals={pendingApprovalRequests}
+                            todos={todos}
+                            canSubmitQuestionAnswers={canSubmitQuestionAnswers}
+                            isSubmittingQuestionByRequestId={isSubmittingQuestionByRequestId}
+                            onSubmitQuestionAnswers={onSubmitQuestionAnswers}
+                            canReplyToApprovals={canReplyToApprovals}
+                            runtimeSupportedApprovalReplyOutcomes={
+                              runtimePresentation.supportedApprovalReplyOutcomes
+                            }
+                            isSubmittingApprovalByRequestId={isSubmittingApprovalByRequestId}
+                            approvalReplyErrorByRequestId={approvalReplyErrorByRequestId}
+                            onReplyApproval={onReplyApproval}
+                            sessionAuxiliaryError={sessionAuxiliaryError}
+                            runtimeStatusMessage={runtimeStatusMessage}
+                            todoPanelCollapsed={todoPanelCollapsed}
+                            isSessionWorking={isSessionWorking}
+                            sessionAccentColor={sessionAccentColor}
+                            onToggleTodoPanel={onToggleTodoPanel}
+                          />
+                        </div>
+                      ) : null}
+                      {session ? (
+                        <ScrollToTopButton visible={!isNearTop} onClick={scrollToTop} />
+                      ) : null}
+                      {session ? (
+                        <ScrollToBottomButton visible={!isNearBottom} onClick={scrollToBottom} />
+                      ) : null}
                     </div>
-                  ) : null}
-                  {session ? (
-                    <ScrollToTopButton visible={!isNearTop} onClick={scrollToTop} />
-                  ) : null}
-                  {session ? (
-                    <ScrollToBottomButton visible={!isNearBottom} onClick={scrollToBottom} />
-                  ) : null}
-                </div>
-              </ToolRunActionsContext>
-            </ToolCallSourceContext>
-          </ToolDetailsStoreContext>
-        </ToolPartSessionContext>
-      </AgentChatImageSessionContext>
+                  </ToolRunActionsContext>
+                </ToolCallSourceContext>
+              </ToolDetailsStoreContext>
+            </ToolPartSessionContext>
+          </AgentChatImageSessionContext>
+        </CitationSurface>
+      </ChatCitationNavigatorContext>
       {model.forkDialog}
     </AgentChatForkActionsContext>
   );
 }
+
+const NO_MESSAGES: readonly AgentChatMessage[] = [];
 
 /** The session facts that the tool calls of a transcript read, and the store of their details. */
 type TranscriptToolCalls = {

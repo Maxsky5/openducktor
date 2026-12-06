@@ -1,4 +1,8 @@
 import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
+import {
+  type ChatCitationSelector,
+  resolveCitationSelector,
+} from "@openducktor/frontend-core/citations/chat-citations";
 
 /** What the file viewer shows for a host file read. */
 export type FileContentView =
@@ -51,3 +55,19 @@ export const textLineCount = (contents: string): number => {
  */
 export const lineNumberColumnChars = (lineCount: number): number =>
   String(Math.max(1, lineCount)).length + 1.25;
+
+/**
+ * The indexes of the first and last line of the passage that `mark` finds in `text`, or null when
+ * the text does not have it.
+ */
+export const markedLines = (
+  text: string,
+  mark: ChatCitationSelector,
+): { first: number; last: number } | null => {
+  const range = resolveCitationSelector(text, mark);
+  if (range === null) return null;
+  // The code view splits lines at each line break, as `textLineCount` counts them.
+  const lineAt = (offset: number): number =>
+    text.slice(0, offset).match(/\r\n|\r|\n/g)?.length ?? 0;
+  return { first: lineAt(range.start), last: lineAt(Math.max(range.start, range.end - 1)) };
+};

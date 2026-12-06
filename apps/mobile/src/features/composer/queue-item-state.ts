@@ -10,16 +10,19 @@ import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
-import { stripWorkflowEditorContextFromParts } from "@openducktor/frontend-core/sessions/messages/workflow-editor-context-parts";
+import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
+import { readQueuedMessage } from "@openducktor/frontend-core/citations/queued-message-citations";
 import { composerDraftPreview } from "./composer-segments";
 
 /** What one Message Queue card shows and which actions it offers. */
 export type QueueItemView = {
   submissionId: string;
   state: AgentQueuedMessage["state"];
-  /** The parts of the message, which the card shows as text and reference chips. */
+  /** The parts of the message without its citations block, which the card shows as text and chips. */
   parts: readonly AgentSessionUserMessagePart[];
-  /** The text of the message, with chips as their labels. */
+  /** The cited passages that the message carries. */
+  citations: readonly SentChatCitation[];
+  /** The text of the message without its citations block, with chips as their labels. */
   preview: string;
   attachmentNames: string[];
   /** The delivery label, such as "Queued" or "Delivery unknown". */
@@ -54,11 +57,14 @@ export const resolveQueuedMessageEditState = (
     attachmentUnavailableReason,
     commandsOpen,
     isPending,
+    hasCitations,
   }: {
     attachmentSupport: AgentModelAttachmentSupport | undefined;
     attachmentUnavailableReason: string | null;
     commandsOpen: boolean;
     isPending: boolean;
+    /** The message keeps cited passages, so it can be saved without text. */
+    hasCitations: boolean;
   },
 ) => {
   const attachments = draft.attachments ?? [];
@@ -70,7 +76,7 @@ export const resolveQueuedMessageEditState = (
     canSave:
       commandsOpen &&
       !isPending &&
-      draftHasMeaningfulContent(draft) &&
+      (draftHasMeaningfulContent(draft) || hasCitations) &&
       Object.keys(attachmentErrors).length === 0,
   };
 };
@@ -93,14 +99,16 @@ export const buildQueueItemView = (
     commandsOpen: boolean;
   },
 ): QueueItemView => {
-  const draft = userMessagePartsToComposerDraft(entry.parts);
+  const { parts, citations } = readQueuedMessage(entry.parts);
+  const draft = userMessagePartsToComposerDraft(parts);
   const isQueued = entry.state === "queued";
   const idle = isQueued && commandsOpen && !actionRuns;
   const steerBlockedReason = isQueued ? queuedMessageSteerBlockedReason(entry, steerContext) : null;
   return {
     submissionId: entry.submissionId,
     state: entry.state,
-    parts: stripWorkflowEditorContextFromParts(entry.parts),
+    parts,
+    citations,
     preview: composerDraftPreview(draft),
     attachmentNames: (draft.attachments ?? []).map((attachment) => attachment.name),
     statusLabel: STATUS_LABELS[entry.state],
@@ -123,7 +131,11 @@ export const queueCardLabel = (
   view: QueueItemView,
   { spread, count }: { spread: boolean; count: number },
 ): string => {
-  const summary = [view.preview, ...view.attachmentNames].filter(Boolean).join(", ");
+  const citationCount = view.citations.length;
+  const citations = citationCount === 1 ? "1 cited passage" : `${citationCount} cited passages`;
+  const summary = [view.preview, citationCount > 0 ? citations : null, ...view.attachmentNames]
+    .filter(Boolean)
+    .join(", ");
   const base = spread
     ? `${view.statusLabel}: ${summary}`
     : `${count} queued ${count === 1 ? "message" : "messages"}. ${summary}`;

@@ -20,6 +20,8 @@ export type WorkViewLink = {
 export type WorkViewLinkSessionContext = {
   sessionIdentity?: AgentSessionIdentity | undefined;
   readOnly?: boolean | undefined;
+  /** The owner key of the chat that takes passages cited in the task artifacts. */
+  citeTo?: string | null | undefined;
 };
 
 /**
@@ -41,7 +43,9 @@ export const buildWorkViewLinks = (
         key: "artifacts",
         label: "Artifacts",
         icon: "files",
-        route: routes.artifacts(owner.workspaceId, owner.taskId),
+        route: routes.artifacts(owner.workspaceId, owner.taskId, {
+          citeTo: sessionContext?.citeTo,
+        }),
       },
       {
         key: "checks",

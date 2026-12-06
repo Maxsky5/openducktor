@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { registerHtmlDocument } from "@openducktor/frontend-core/test-support/html-document";
 import { encodeTerminalTouchKey } from "@openducktor/frontend-core/terminals/terminal-keyboard-policy";
 import { restoreTerminalPrecedingJoinState } from "@openducktor/frontend-core/terminals/terminal-rep-state";
 
-if (globalThis.document === undefined) GlobalRegistrator.register();
+registerHtmlDocument();
 
 // The page imports the xterm.js module file. This test pins the parts that the page relies on.
 const { Terminal } = await import("@xterm/xterm");

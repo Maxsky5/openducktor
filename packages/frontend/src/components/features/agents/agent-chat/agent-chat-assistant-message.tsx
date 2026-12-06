@@ -13,6 +13,8 @@ import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 import { getAssistantFooterData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import { isFinalAssistantChatMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { canCopyAssistantMessage } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
+import { isCitableReply } from "@openducktor/frontend-core/citations/chat-citations";
+import { CitationSourceRoot } from "@/features/chat-citations/citation-source-root";
 
 type AssistantMessageProps = {
   message: AgentChatMessage;
@@ -37,11 +39,17 @@ export const AgentChatAssistantMessage = ({
       className={cn("group/message relative space-y-2", !finalReply && "pr-9")}
     >
       {copyable && !finalReply ? <AssistantMessageCopyButton markdown={message.content} /> : null}
-      <AgentChatMarkdownRenderer
-        markdown={message.content}
-        streaming={streaming}
-        variant="document"
-      />
+      <CitationSourceRoot
+        sourceKey={message.id}
+        content={{ format: "markdown", value: message.content }}
+        citable={isCitableReply(message, streaming)}
+      >
+        <AgentChatMarkdownRenderer
+          markdown={message.content}
+          streaming={streaming}
+          variant="document"
+        />
+      </CitationSourceRoot>
       <AssistantMessageFooter
         message={message}
         modelCatalog={modelCatalog}

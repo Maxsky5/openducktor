@@ -1,0 +1,43 @@
+/* The Cite page styles: the citation text in Space Grotesk, in the colors of the app theme. */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../../../../node_modules/@expo-google-fonts/space-grotesk/400Regular/SpaceGrotesk_400Regular.ttf")
+    format("truetype");
+}
+
+:root {
+  --text: #020618;
+  --selection: #7f22fe40;
+  --font-size: 15px;
+  --line-height: 1.6;
+  --font-scale: 1;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  -webkit-text-size-adjust: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The text keeps its line breaks and wraps long lines. Only the text can be selected. */
+#root {
+  box-sizing: border-box;
+  padding: 16px 20px 48px;
+  color: var(--text);
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--font-size) * var(--font-scale));
+  line-height: var(--line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#root::selection {
+  background: var(--selection);
+}

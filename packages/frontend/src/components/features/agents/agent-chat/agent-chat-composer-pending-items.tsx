@@ -1,69 +1,32 @@
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { AlertTriangle, LoaderCircle, SendHorizontal } from "lucide-react";
 import { memo, type ReactElement } from "react";
-import { cn } from "@/lib/utils";
-import type {
-  AgentChatPendingSendGroup,
-  AgentChatPendingSendGroupKey,
-} from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import type { AgentChatPendingSendGroup } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 
-const SEND_PENDING_ITEMS_BADGE_CLASS_NAME =
-  "inline-flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none text-neutral-950 ring-2 ring-card";
-// Each group keeps its own color, so the user can tell the counts apart.
-const SEND_PENDING_ITEMS_BADGE_TONES = {
-  review_comments: "bg-amber-300",
-  browser_annotations: "bg-sky-300",
-} satisfies Record<AgentChatPendingSendGroupKey, string>;
-
-/** The Send button, with one count badge for each group of pending items. */
+/** The Send button. The feedback row of the composer shows what the message carries. */
 export const AgentChatComposerSendControl = memo(function AgentChatComposerSendControl({
   sendDisabled,
   showSubmittingState,
-  pendingSendItems,
 }: {
   sendDisabled: boolean;
   showSubmittingState: boolean;
-  pendingSendItems: AgentChatComposerModel["pendingSendItems"];
 }): ReactElement {
-  const pendingGroups = visiblePendingSendGroups(pendingSendItems);
   return (
-    <div className="relative">
-      <ShortcutButton
-        shortcutId="session-send"
-        type="submit"
-        size="icon"
-        className="size-8 rounded-lg"
-        aria-label={showSubmittingState ? "Preparing message" : "Send message"}
-        disabled={sendDisabled}
-      >
-        {showSubmittingState ? (
-          <LoaderCircle className="size-3.5 animate-spin" />
-        ) : (
-          <SendHorizontal className="size-3.5" />
-        )}
-      </ShortcutButton>
-      {pendingGroups.length > 0 ? (
-        <div className="pointer-events-none absolute -right-2 -top-2 flex gap-0.5">
-          {pendingGroups.map((group) => (
-            <span
-              key={group.key}
-              aria-label={group.accessibleLabel}
-              title={group.accessibleLabel}
-              className={cn(
-                SEND_PENDING_ITEMS_BADGE_CLASS_NAME,
-                SEND_PENDING_ITEMS_BADGE_TONES[group.key],
-              )}
-              data-pending-group={group.key}
-              data-testid="agent-chat-send-pending-items-badge"
-              role="status"
-            >
-              {group.count}
-            </span>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <ShortcutButton
+      shortcutId="session-send"
+      type="submit"
+      size="icon"
+      className="size-8 rounded-lg"
+      aria-label={showSubmittingState ? "Preparing message" : "Send message"}
+      disabled={sendDisabled}
+    >
+      {showSubmittingState ? (
+        <LoaderCircle className="size-3.5 animate-spin" />
+      ) : (
+        <SendHorizontal className="size-3.5" />
+      )}
+    </ShortcutButton>
   );
 });
 

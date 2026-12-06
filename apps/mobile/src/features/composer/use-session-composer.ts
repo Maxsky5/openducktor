@@ -19,7 +19,7 @@ import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/compo
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
 import { useAgentStudioChatSettings } from "@openducktor/frontend-core/sessions/composer/use-agent-studio-chat-settings";
-import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/composer/use-review-comment-composer";
+import { useChatPendingItems } from "@openducktor/frontend-core/sessions/composer/use-chat-pending-items";
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { findRunningTurnMessage } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -39,6 +39,8 @@ import { type SessionTarget, useSessionScreen } from "@/features/session/session
 import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
 import { useSessionSelector } from "@/features/session/use-session-selector";
+import { chatCitationOwnerOf } from "@/features/session/citations/citation-owner";
+import { usePublishCitationOwnerKey } from "@/features/session/citations/session-citation-slots";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { composerFieldText } from "./composer-presentation";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
@@ -235,19 +237,28 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     runtimeDescriptor: descriptor,
   });
   const backgroundTasks = useSessionBackgroundTasks({ repoPath: target.repoPath, identity });
+  // The citations use the chat of the draft.
+  const taskChatAnchor = taskHandoff?.chat.first;
+  const citationOwner = useMemo(
+    () => chatCitationOwnerOf(target, taskChatAnchor),
+    [target, taskChatAnchor],
+  );
   const inlineCommentOwner = useMemo(() => inlineCommentOwnerOf(target), [target]);
-  const reviewComments = useReviewCommentComposer({
-    owner: inlineCommentOwner,
+  const chatItems = useChatPendingItems({
+    commentOwner: inlineCommentOwner,
+    citationOwner,
     onSend: delivery.onSend,
     visibility: draftFlushVisibility,
   });
-  const reviewOnSend = reviewComments.onSend;
+  // The transcript adds citations only while this chat can send a message.
+  usePublishCitationOwnerKey(readOnly ? null : chatItems.citationOwnerKey);
+  const chatItemsOnSend = chatItems.onSend;
   const sendDraft = useCallback(
     (draft: AgentChatComposerDraft, mode: AgentMessageSubmitMode) => {
       setFailure(null);
-      return reviewOnSend(draft, mode);
+      return chatItemsOnSend(draft, mode);
     },
-    [reviewOnSend],
+    [chatItemsOnSend],
   );
 
   const settingsReady = settings.chatSettings !== null;
@@ -273,9 +284,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     isWaitingInput: facts.isWaitingInput,
     isResumingSession: false,
     speed: null,
-    pendingSendItems: reviewComments.pendingSendItems
-      ? [reviewComments.pendingSendItems]
-      : undefined,
+    pendingSendItems:
+      chatItems.pendingSendItems.length > 0 ? chatItems.pendingSendItems : undefined,
     supportsAttachments: promptInput.support.supportsAttachments,
     steerBlockedReason: delivery.steerBlockedReason,
     supportsFileSearch: promptInput.support.supportsFileSearch,
@@ -354,7 +364,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     goalRow,
     backgroundTasks,
     promptInput,
-    reviewComments,
+    /** The pending groups that go with the next message: review comments, then citations. */
+    pendingSendItems: chatItems.pendingSendItems,
+    /** The key of the chat whose next message carries the pending citations, or null. */
+    citationOwnerKey: chatItems.citationOwnerKey,
     /** The task or chat whose Changes hold the review comments of this composer. */
     commentOwner: inlineCommentOwner,
     selectedModelDescriptor,

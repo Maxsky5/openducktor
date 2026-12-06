@@ -9,6 +9,7 @@ import {
   HTML_PREVIEW_SANDBOX,
   HTML_PREVIEW_THEME_MESSAGE,
 } from "@openducktor/contracts";
+import { registerHtmlDocument } from "@openducktor/frontend-core/test-support/html-document";
 import { buildHtmlPreviewWrapper, parseHtmlPreviewWebViewMessage } from "./html-preview-page";
 
 const TEST_TOKEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -118,7 +119,7 @@ const openPreview = () => {
 describe("HTML preview wrapper in a document", () => {
   beforeEach(() => {
     if (globalThis.document !== undefined) GlobalRegistrator.unregister();
-    GlobalRegistrator.register();
+    registerHtmlDocument();
   });
 
   afterEach(() => {

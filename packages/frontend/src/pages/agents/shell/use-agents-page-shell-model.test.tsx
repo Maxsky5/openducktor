@@ -844,7 +844,10 @@ describe("useAgentsPageShellModel", () => {
           );
         }
         await harness.run((state) =>
-          state.chatArtifactLinkOwner?.onOpenArtifact("exact-artifact-id"),
+          state.chatArtifactLinkOwner?.showArtifact({
+            kind: "artifact",
+            artifactId: "exact-artifact-id",
+          }),
         );
         expect(onSelectionChange.mock.calls).toEqual([
           [{ kind: "artifact", artifactId: "exact-artifact-id" }],

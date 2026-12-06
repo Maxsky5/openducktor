@@ -49,6 +49,8 @@ const buildModel = () => ({
     isInteractionEnabled: true,
     isReadOnly: false,
     readOnlyReason: null,
+    citationOwnerKey: null,
+    commentOwnerKey: null,
     busySendBlockedReason: null,
     steerBlockedReason: null,
     runningTurnModel: null,

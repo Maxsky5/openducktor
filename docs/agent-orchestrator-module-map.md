@@ -365,6 +365,7 @@ Files: `components/features/agents/agent-chat/use-agent-chat-transcript-navigati
 - `useAgentChatTranscriptNavigation` owns the jump, the jump highlight, and the viewport rows. `useAgentChatWindow` calls it after its own layout effects, so a landing reads the committed row window and scroll position. `jumpToRow` mounts a row window around a target that is not mounted, then puts the target near the top of the viewport before paint. In the latest row window, a target that cannot reach the top, or that lands within the bottom edge distance, goes to the bottom through `pin()`.
 - A jump unpins like an upward user scroll. The scroll controller pin rules then apply without change.
 - `readViewportRows` maps mounted `[data-row-key]` elements to row indexes with the window start. Mounted rows must render in row window order. A new window start notifies the viewport row listeners, because rows that mount above change the indexes of the rows on screen.
+- The minimap shows from the first user message, when the setting is on and the transcript frame is wide enough.
 - The minimap owns only UI state: hover, keyboard focus, the preview card, and the tick wave. Its rail stays outside the scroll container, so rail focus and keys never reach the scroll controller.
 - The scroll controller owns wheel input from a control outside the transcript, such as the rail. It applies the same upward-wheel rule as a wheel over the transcript.
 - Inside a dialog, the preview card goes into the dialog content, so it shows above the dialog layer.

@@ -1,0 +1,38 @@
+/**
+ * Markdown that both clients must turn into the same citation text, so a citation from one client
+ * opens on the other. Matching ignores whitespace, so `text` gives the characters in order and its
+ * whitespace does not count. Math counts as its TeX source, and code language labels and images
+ * do not count.
+ */
+export const CITATION_TEXT_CASES: readonly { name: string; markdown: string; text: string }[] = [
+  {
+    name: "inline formatting",
+    markdown: "Run **the build**, then _check_ [the log](https://a.dev) and `bun test`.",
+    text: "Run the build, then check the log and bun test.",
+  },
+  {
+    name: "a code fence with a language",
+    markdown: "Intro text\n\n```typescript\nconst a = 1;\n```\n\nAfter the code.",
+    text: "Intro text const a = 1; After the code.",
+  },
+  {
+    name: "inline and display math",
+    markdown: "Area $a^2$ grows.\n\n$$\ny = mx + b\n$$\n\nThen stop.",
+    text: "Area a^2 grows. y = mx + b Then stop.",
+  },
+  {
+    name: "headings, lists, and quotes",
+    markdown: "## Plan\n\n1. First step\n2. Second step\n\n- A point\n\n> A quote",
+    text: "Plan First step Second step A point A quote",
+  },
+  {
+    name: "a table",
+    markdown: "| Name | Size |\n| --- | --- |\n| a.ts | 12 |",
+    text: "Name Size a.ts 12",
+  },
+  {
+    name: "an image in a paragraph",
+    markdown: "See ![a chart](chart.png) above.",
+    text: "See above.",
+  },
+];

@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { registerHtmlDocument } from "@openducktor/frontend-core/test-support/html-document";
 
-if (globalThis.document === undefined) GlobalRegistrator.register();
+registerHtmlDocument();
 const { installTerminalTouchSelection } = await import("./terminal-touch-selection");
 const { Terminal } = await import("@xterm/xterm");
 const opened: InstanceType<typeof Terminal>[] = [];

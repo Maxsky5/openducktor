@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -9,6 +9,10 @@ import {
 } from "@/features/browser-annotations/browser-annotation-test-support";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { MessageBody } from "./agent-chat-message-card-content";
+import { formatCitationsBlock } from "@openducktor/frontend-core/citations/chat-citation-block";
+import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
+import { ChatCitationNavigatorContext } from "@/features/chat-citations/chat-citation-navigator";
+import { createCitationNavigator } from "@/features/chat-citations/citation-navigator";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
@@ -173,22 +177,72 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
     );
     const rendered = render(createUserMessageBody(`Fix these.\n\n${block}`));
 
-    const chips = rendered.getAllByTestId("browser-annotation-message-chip");
+    const chips = rendered.getAllByTestId("feedback-chip");
     expect(chips.map((chip) => chip.textContent)).toEqual([
-      "Make it blue",
-      "Make the save button blue.",
+      "Settings #1Make it blue",
+      "Settings #2Make the save button blue.",
     ]);
-    expect(chips[0]?.getAttribute("aria-label")).toBe(
-      "Browser annotation 1: Make it blue. “Save” button on localhost:5173/settings",
-    );
     expect(rendered.container.textContent).toContain("Fix these.");
     expect(rendered.container.textContent).not.toContain("browser_annotations");
 
-    const [first] = chips;
-    if (!first) throw new Error("Expected an annotation chip");
-    fireEvent.focus(first);
-    const tooltip = await rendered.findByRole("tooltip");
-    expect(tooltip.textContent).toContain("save-button.tsx:12");
+    fireEvent.click(
+      rendered.getByRole("button", { name: /Page annotation on .* #1: Make it blue/ }),
+    );
+    const details = await rendered.findByTestId("comment-card");
+    // A sent annotation names its element as the pending annotation did.
+    expect(details.textContent).toContain('button "Save"');
+    expect(details.textContent).toContain("save-button.tsx:12");
+  });
+
+  test("shows the diff comments of a user message as chips, not as their Markdown", async () => {
+    const block = [
+      "## Git Diff Comments",
+      "### Comment 1\nFile: `src/auth.ts`\nDiff: uncommitted changes\nChange: added\nLines: 4-5\nContext:\n```ts\n4 | const a = 1;\n5 | const b = 2;\n```\nInstruction: Merge these.",
+    ].join("\n\n");
+    const rendered = render(createUserMessageBody(`Please fix.\n\n${block}`));
+
+    expect(rendered.getByTestId("feedback-chip").textContent).toBe("auth.ts:4–5Merge these.");
+    expect(rendered.container.textContent).toContain("Please fix.");
+    expect(rendered.container.textContent).not.toContain("Git Diff Comments");
+    fireEvent.click(rendered.getByRole("button", { name: /Diff comment on auth.ts:4–5/ }));
+    const details = await rendered.findByTestId("comment-card");
+    expect(details.textContent).toContain("const b = 2;");
+    expect(details.textContent).toContain("Merge these.");
+  });
+
+  test("shows the quote and comment of a sent citation and opens its source", async () => {
+    const citation = {
+      source: { kind: "reply" as const, messageId: "msg-1", textIndex: 0 },
+      selector: { quote: "Run the migration twice.", occurrence: 0 },
+      markdown: "Run the migration twice.",
+      comment: "Why twice?",
+    };
+    const open = mock((_citation: SentChatCitation, onUnavailable: () => void) => onUnavailable());
+    const navigator = {
+      ...createCitationNavigator({ show: () => null, scrollContainer: () => null }),
+      open,
+    };
+    const rendered = render(
+      createElement(
+        ChatCitationNavigatorContext,
+        { value: navigator },
+        createUserMessageBody(`Explain this.\n\n${formatCitationsBlock([citation])}`),
+      ),
+    );
+
+    expect(rendered.getByTestId("feedback-chip").textContent).toBe("Agent messageWhy twice?");
+    expect(rendered.container.textContent).toContain("Explain this.");
+    expect(rendered.container.textContent).not.toContain("cited_passages");
+    fireEvent.click(
+      rendered.getByRole("button", { name: /Comment on Agent message: Why twice\?/ }),
+    );
+    const details = await rendered.findByTestId("comment-card");
+    expect(details.textContent).toContain("Run the migration twice.");
+    fireEvent.click(rendered.getByRole("button", { name: "Show in source" }));
+    expect(open).toHaveBeenCalledWith(citation, expect.any(Function));
+    expect(rendered.getByRole("status").textContent).toContain(
+      "The original passage is unavailable.",
+    );
   });
 
   test("renders the computer use card without a generic tool presentation", () => {

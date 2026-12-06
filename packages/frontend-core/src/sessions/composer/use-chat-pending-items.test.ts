@@ -19,10 +19,34 @@ import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { toInlineCommentDraftStorageKey } from "../../drafts/inline-comment-draft-storage";
 import { type ClientStorage, createMemoryClientStorage } from "../../platform/client-storage";
-import { useReviewCommentComposer } from "./use-review-comment-composer";
+import type { AgentChatSend } from "../send/agent-chat.types";
+import type { AppVisibility } from "../../platform/app-visibility";
+import type { ChatCitationOwner } from "../../citations/chat-citation-storage";
+import { toChatCitationOwnerKey } from "../../citations/chat-citation-store";
+import { readSentMessageBlocks } from "../messages/sent-message-blocks";
+import { useChatPendingItems } from "./use-chat-pending-items";
 
 import { createAppVisibilityFake, VISIBLE_APP } from "../../test-support/app-visibility-fake";
 // The test client never hides, so only unmount writes the drafts.
+
+/** The review comment group and the send of a chat without citations. */
+const useComments = ({
+  owner,
+  onSend,
+  visibility,
+}: {
+  owner: InlineCommentOwner | null;
+  onSend: AgentChatSend["onSend"];
+  visibility: AppVisibility;
+}) => {
+  const items = useChatPendingItems({
+    commentOwner: owner,
+    citationOwner: null,
+    onSend,
+    visibility,
+  });
+  return { pendingSendItems: items.pendingSendItems[0] ?? null, onSend: items.onSend };
+};
 
 const OWNER_KEY = toInlineCommentDraftStorageKey({
   workspaceId: "workspace-1",
@@ -51,7 +75,7 @@ const buildStoredPayload = (text: string): string =>
     ],
   });
 
-describe("useReviewCommentComposer", () => {
+describe("useChatPendingItems review comments", () => {
   let storage: ClientStorage;
   let connection: ClientConnection;
   let feedback: ReturnType<typeof createFeedbackFake>;
@@ -74,7 +98,7 @@ describe("useReviewCommentComposer", () => {
 
     const rendered = renderHook(
       () =>
-        useReviewCommentComposer({
+        useComments({
           owner: { kind: "task", workspaceId: "workspace-1", taskId: "task-1" },
           onSend: async () => true,
           visibility: VISIBLE_APP,
@@ -91,7 +115,7 @@ describe("useReviewCommentComposer", () => {
     const visibility = createAppVisibilityFake();
     const rendered = renderHook(
       () =>
-        useReviewCommentComposer({
+        useComments({
           owner: { kind: "task", workspaceId: "workspace-1", taskId: "task-1" },
           onSend: async () => true,
           visibility,
@@ -153,7 +177,7 @@ describe("useReviewCommentComposer", () => {
     let accepted = false;
     const view = renderHook(
       () =>
-        useReviewCommentComposer({
+        useComments({
           owner,
           visibility: VISIBLE_APP,
           onSend: async (message) => {
@@ -241,14 +265,12 @@ describe("useReviewCommentComposer", () => {
         .addDraft(secondKey, { ...input, text: "Other workspace" });
       const accepted = Promise.withResolvers<boolean>();
       let sentText = "";
-      const firstSend = (
-        draft: Parameters<ReturnType<typeof useReviewCommentComposer>["onSend"]>[0],
-      ) => {
+      const firstSend = (draft: AgentChatComposerDraft) => {
         sentText = draftToSerializedText(draft);
         return accepted.promise;
       };
       const view = renderHook(
-        ({ owner, onSend }) => useReviewCommentComposer({ owner, onSend, visibility: VISIBLE_APP }),
+        ({ owner, onSend }) => useComments({ owner, onSend, visibility: VISIBLE_APP }),
         {
           initialProps: { owner: first, onSend: firstSend },
           wrapper,
@@ -315,7 +337,7 @@ describe("useReviewCommentComposer", () => {
     };
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     const view = renderHook(
-      () => useReviewCommentComposer({ owner, onSend: async () => true, visibility: VISIBLE_APP }),
+      () => useComments({ owner, onSend: async () => true, visibility: VISIBLE_APP }),
       {
         wrapper,
       },
@@ -336,5 +358,162 @@ describe("useReviewCommentComposer", () => {
       view.unmount();
       consoleError.mockRestore();
     }
+  });
+
+  const CITATION_OWNER: ChatCitationOwner = {
+    workspaceId: "workspace-1",
+    workspaceSessionId: "s-1",
+  };
+  const COMMENT_OWNER: InlineCommentOwner = {
+    kind: "task",
+    workspaceId: "workspace-1",
+    taskId: "task-1",
+  };
+  const CITATION = {
+    source: { kind: "reply" as const, messageId: "msg_1", textIndex: 0 },
+    selector: { quote: "Run the migration twice.", occurrence: 0 },
+    markdown: "Run the migration twice.",
+    comment: "Why twice?",
+  };
+  const addCitation = () =>
+    connection.drafts.citations
+      .getState()
+      .addCitation(toChatCitationOwnerKey(CITATION_OWNER)!, CITATION);
+  const addComment = () =>
+    commentDrafts()
+      .getState()
+      .addDraft(OWNER_KEY, {
+        filePath: "src/a.ts",
+        diffScope: "uncommitted",
+        startLine: 1,
+        endLine: 1,
+        side: "new",
+        text: "Pending instruction",
+        codeContext: [{ lineNumber: 1, text: "const a = 1;", isSelected: true }],
+        language: "ts",
+      });
+  const renderItems = (onSend: AgentChatSend["onSend"], owners = true) =>
+    renderHook(
+      () =>
+        useChatPendingItems({
+          commentOwner: owners ? COMMENT_OWNER : null,
+          citationOwner: owners ? CITATION_OWNER : null,
+          onSend,
+          visibility: VISIBLE_APP,
+        }),
+      { wrapper },
+    );
+  const text = (segment: string): AgentChatComposerDraft => ({
+    segments: [createTextSegment(segment)],
+  });
+
+  test("sends the user text, the comments, then the citations, and clears them", async () => {
+    addComment();
+    addCitation();
+    let sent = "";
+    const view = renderItems(async (draft) => {
+      sent = draftToSerializedText(draft);
+      return true;
+    });
+    expect(view.result.current.pendingSendItems.map((group) => group.key)).toEqual([
+      "review_comments",
+      "citations",
+    ]);
+    await act(async () => {
+      expect(await view.result.current.onSend(text("Please explain."), "default")).toBe(true);
+    });
+
+    const blocks = readSentMessageBlocks(sent);
+    expect(sent.slice(0, blocks?.start)).toBe("Please explain.");
+    expect(blocks?.end).toBe(sent.length);
+    expect(blocks?.reviewComments.map((comment) => comment.comment)).toEqual([
+      "Pending instruction",
+    ]);
+    expect(blocks?.citations).toEqual([CITATION]);
+    expect(view.result.current.pendingSendItems).toEqual([]);
+    view.unmount();
+  });
+
+  test("keeps citations pending after a failed send and for a system command", async () => {
+    addCitation();
+    const sent: string[] = [];
+    const view = renderItems(async (draft) => {
+      sent.push(draftToSerializedText(draft));
+      return sent.length > 1;
+    });
+    const compact = {
+      segments: [createSlashCommandSegment({ ...MANUAL_SESSION_COMPACTION_SLASH_COMMAND })],
+    };
+    await act(async () => {
+      expect(await view.result.current.onSend(text("Explain."), "default")).toBe(false);
+      expect(await view.result.current.onSend(compact, "default")).toBe(true);
+    });
+    expect(sent[0]).toContain("<cited_passages");
+    expect(sent[1]).not.toContain("cited_passages");
+    expect(view.result.current.pendingSendItems.map((group) => group.count)).toEqual([1]);
+    view.unmount();
+  });
+
+  test("carries the comments in a runtime command, and as the whole text of an empty draft", async () => {
+    addComment();
+    const sent: string[] = [];
+    const view = renderItems(async (draft) => {
+      sent.push(draftToSerializedText(draft));
+      return sent.length > 1;
+    });
+    const review = {
+      segments: [
+        createSlashCommandSegment({
+          id: "review",
+          trigger: "review",
+          title: "Review",
+          source: "command",
+          hints: [],
+        }),
+      ],
+    };
+    await act(async () => {
+      expect(await view.result.current.onSend(review, "default")).toBe(false);
+      expect(await view.result.current.onSend({ segments: [] }, "steer")).toBe(true);
+    });
+    expect(sent[0]).toStartWith("/review");
+    expect(sent[0]).toContain("Instruction: Pending instruction");
+    expect(readSentMessageBlocks(sent[1]!)).toMatchObject({ start: 0, end: sent[1]!.length });
+    view.unmount();
+  });
+
+  test("restores the pending items and propagates a thrown send failure", async () => {
+    addComment();
+    addCitation();
+    const view = renderItems(async () => {
+      throw new Error("Runtime send failed");
+    });
+    let failure: unknown;
+    await act(async () => {
+      try {
+        await view.result.current.onSend(text("Explain."), "default");
+      } catch (error) {
+        failure = error;
+      }
+    });
+    expect(String(failure)).toContain("Runtime send failed");
+    expect(view.result.current.pendingSendItems.map((group) => group.count)).toEqual([1, 1]);
+    view.unmount();
+  });
+
+  test("sends the draft unchanged without owners", async () => {
+    addComment();
+    addCitation();
+    let sent = "";
+    const view = renderItems(async (draft) => {
+      sent = draftToSerializedText(draft);
+      return true;
+    }, false);
+    await act(async () => {
+      expect(await view.result.current.onSend(text("Plain."), "default")).toBe(true);
+    });
+    expect(sent).toBe("Plain.");
+    expect(commentDrafts().getState().getPendingDrafts(OWNER_KEY)).toHaveLength(1);
+    view.unmount();
   });
 });

@@ -3,7 +3,7 @@ import { type ReactElement, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BrowserAnnotationCommentBox } from "./browser-annotation-comment-box";
-import { describeBrowserAnnotationElements } from "./browser-annotation-message";
+import { annotatedElements, describeBrowserAnnotationElements } from "./browser-annotation-message";
 import type { BrowserAnnotation, BrowserAnnotationChanges } from "./browser-annotation-store";
 
 /** Number badge of an annotation. Page markers use the same look. */
@@ -77,7 +77,7 @@ function BrowserAnnotationListItem({
   onRemove: BrowserAnnotationListProps["onRemove"];
 }): ReactElement {
   const isSubmitting = annotation.status === "submitting";
-  const elementLabel = describeBrowserAnnotationElements(annotation.elements);
+  const elementLabel = describeBrowserAnnotationElements(annotatedElements(annotation.elements));
   const sendsScreenshot = annotation.includeScreenshot && annotation.image !== null;
   const pageLabel = annotation.page.title.trim() || annotation.page.url;
 

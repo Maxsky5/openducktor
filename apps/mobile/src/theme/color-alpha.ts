@@ -35,3 +35,31 @@ export const hexColorToArgbInt = (color: string): number => {
   const alpha = match[2] === undefined ? 0xff : Number.parseInt(match[2], 16);
   return (alpha << 24) | rgb;
 };
+
+/**
+ * The opaque color of `top` at `opacity` over the opaque color `base`, as the desktop paints a
+ * tint such as `bg-foreground/[0.035]` over a surface. The alpha of a `#rrggbbaa` top color adds
+ * to `opacity`. A gradient that fades into a tinted surface needs this color.
+ */
+export const mixColors = (base: string, top: string, opacity: number): string => {
+  const channels = (color: string) => {
+    const match = HEX_WITH_ALPHA.exec(color);
+    if (!match?.[1]) throw new Error(`mixColors needs a #rrggbb or #rrggbbaa color, not ${color}.`);
+    const hex = match[1];
+    return {
+      rgb: [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)),
+      alpha: match[2] === undefined ? 1 : Number.parseInt(match[2], 16) / 255,
+    };
+  };
+  const under = channels(base);
+  if (under.alpha !== 1) throw new Error(`mixColors needs an opaque base color, not ${base}.`);
+  const over = channels(top);
+  const amount = opacity * over.alpha;
+  return `#${under.rgb
+    .map((channel, index) =>
+      Math.round(channel + ((over.rgb[index] ?? channel) - channel) * amount)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+};

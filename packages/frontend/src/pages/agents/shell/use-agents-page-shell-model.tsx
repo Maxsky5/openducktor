@@ -356,8 +356,8 @@ function useAgentStudioArtifactLinkOwner(
             repoPath: documentsModel.repoPath,
             taskId: documentsModel.taskId,
             ownerKey: ownerKey,
-            onOpenArtifact: (artifactId) => {
-              documentsModel.onSelectionChange({ kind: "artifact", artifactId });
+            showArtifact: (artifact) => {
+              documentsModel.onSelectionChange(artifact);
               panels.right.onPick("document");
               if (panels.rightToggle && !panels.rightToggle.isOpen) {
                 panels.rightToggle.onToggle();

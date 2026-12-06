@@ -26,7 +26,7 @@ import {
 import { createAppVisibilityFake } from "../../test-support/app-visibility-fake";
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentSessionsContext } from "../session-contexts";
-import { sendWithPendingItems, type PendingSendSource } from "../composer/agent-chat-pending-send";
+import { sendWithPendingItems, type PendingSendItems } from "../composer/agent-chat-pending-send";
 import { createWorkspaceSessionChatDraftPersistence } from "../composer/workspace-session-chat-draft";
 import { useAgentChatComposerDraftState } from "../composer/use-agent-chat-composer-draft-state";
 import { useAgentChatComposerSubmit } from "../composer/use-agent-chat-composer-submit";
@@ -238,7 +238,7 @@ test.each([false, true])(
     const visibility = createAppVisibilityFake();
     const complete = mock((_id: string) => {});
     const restore = mock((_id: string) => {});
-    const items: PendingSendSource = {
+    const items: PendingSendItems = {
       itemName: "comment",
       lock: (message) => ({ message, submissionId: "comment-revision-1" }),
       complete,

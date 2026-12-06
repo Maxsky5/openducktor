@@ -31,6 +31,7 @@ import { useSessionRuntimeInfo } from "../use-session-runtime-info";
 import { quickActionItems, sessionHistoryItems } from "./session-header-menus";
 import { sessionHeaderText } from "./session-header-text";
 import { buildWorkViewLinks } from "./work-view-links";
+import { useCitationOwnerKey } from "../citations/session-citation-slots";
 import { SessionHeaderTitle } from "./session-header-title";
 import { titleMaxWidth } from "./session-header-width";
 import { SessionWorkflowRail } from "./session-workflow-rail";
@@ -61,9 +62,11 @@ const useSessionMenu = (
   const openLink = useLinkOpener(undefined);
   const { owner, readOnly, workspace, identity, workOwner } = target;
   const taskId = owner.kind === "task" ? owner.taskId : null;
+  // The artifacts take citations for the chat of this screen while it can send.
+  const citeTo = useCitationOwnerKey();
   const links = useMemo(
-    () => buildWorkViewLinks(workOwner, { sessionIdentity: identity, readOnly }),
-    [identity, readOnly, workOwner],
+    () => buildWorkViewLinks(workOwner, { sessionIdentity: identity, readOnly, citeTo }),
+    [citeTo, identity, readOnly, workOwner],
   );
   const { workspaceId } = workspace;
   const openTask = useCallback(() => {

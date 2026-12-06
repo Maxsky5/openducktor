@@ -1,4 +1,6 @@
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
+import { SentFeedback } from "@/features/session/citations/sent-citations";
+import { usePublishedTranscriptCitations } from "@/features/session/citations/session-citation-slots";
 import {
   type AgentMessageQueueAction,
   type AgentQueuedMessage,
@@ -12,6 +14,7 @@ import {
   type ComposerFailure,
   describeComposerFailure,
 } from "@openducktor/frontend-core/sessions/composer/composer-failure";
+import { citationQuoteLine } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import type { QueuedMessageSteerContext } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import type { AgentChatMessageQueueModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
@@ -334,50 +337,68 @@ const QueueCard = memo(function QueueCard({
   const delivery = view.state === "queued" || view.state === "editing" ? null : view.statusLabel;
   return (
     <View style={styles.card}>
-      <Touchable
-        feedback="opacity"
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={
-          spread ? "Hides the queued messages." : "Shows each queued message and its actions."
-        }
-        accessibilityState={{ expanded: spread, busy: view.state !== "queued" }}
-        containerStyle={styles.grow}
-        style={styles.cardContent}
-      >
-        <View style={styles.glyph}>
-          {glyph === "spinner" ? (
-            <LoaderSpinner size={14} color={theme.desktop.mutedForeground} />
-          ) : (
-            <Icon name={glyph.icon} size={14} colorValue={glyph.color} />
-          )}
-        </View>
-        <View style={styles.grow}>
-          <Text numberOfLines={spread ? 6 : 1} style={styles.cardText}>
-            <QueuedMessageInline parts={view.parts} fallback={attachmentNames.join(", ")} />
-          </Text>
-          {spread ? <QueueCardDetails view={view} /> : null}
-        </View>
-        {!spread && attachmentNames.length > 0 ? (
-          <View style={styles.attachmentCount}>
-            <Icon name="paperclip" size={12} colorValue={theme.desktop.mutedForeground} />
-            <Text variant="caption2" tabular style={styles.trailingText}>
-              {attachmentNames.length}
-            </Text>
+      <View style={styles.cardRow}>
+        <Touchable
+          feedback="opacity"
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint={
+            spread ? "Hides the queued messages." : "Shows each queued message and its actions."
+          }
+          accessibilityState={{ expanded: spread, busy: view.state !== "queued" }}
+          containerStyle={styles.grow}
+          style={styles.cardContent}
+        >
+          <View style={styles.glyph}>
+            {glyph === "spinner" ? (
+              <LoaderSpinner size={14} color={theme.desktop.mutedForeground} />
+            ) : (
+              <Icon name={glyph.icon} size={14} colorValue={glyph.color} />
+            )}
           </View>
-        ) : null}
-      </Touchable>
-      {delivery || !spread ? (
-        <Text variant="caption2" style={[styles.trailingText, styles.trailing]}>
-          {delivery || (count > 1 ? `${count} queued` : "Queued")}
-        </Text>
-      ) : (
-        <QueueCardActions view={view} onAction={onAction} />
-      )}
+          <View style={styles.grow}>
+            <Text numberOfLines={spread ? 6 : 1} style={styles.cardText}>
+              <QueuedMessageInline
+                parts={view.parts}
+                fallback={citationQuoteLine(view.citations) ?? attachmentNames.join(", ")}
+              />
+            </Text>
+            {spread ? <QueueCardDetails view={view} /> : null}
+          </View>
+          {!spread && attachmentNames.length > 0 ? (
+            <View style={styles.attachmentCount}>
+              <Icon name="paperclip" size={12} colorValue={theme.desktop.mutedForeground} />
+              <Text variant="caption2" tabular style={styles.trailingText}>
+                {attachmentNames.length}
+              </Text>
+            </View>
+          ) : null}
+        </Touchable>
+        {delivery || !spread ? (
+          <Text variant="caption2" style={[styles.trailingText, styles.trailing]}>
+            {delivery || (count > 1 ? `${count} queued` : "Queued")}
+          </Text>
+        ) : (
+          <QueueCardActions view={view} onAction={onAction} />
+        )}
+      </View>
+      {/* The passages sit outside the toggle, so a screen reader reaches each one and its action. */}
+      {spread ? <QueuedCitations citations={view.citations} /> : null}
     </View>
   );
 });
+
+/** The cited passages of an open card. A press on one shows its passage in the transcript. */
+function QueuedCitations({
+  citations,
+}: {
+  citations: QueueItemView["citations"];
+}): ReactElement | null {
+  const citationActions = usePublishedTranscriptCitations();
+  if (citations.length === 0) return null;
+  return <SentFeedback citations={citations} actions={citationActions} style={styles.citations} />;
+}
 
 /** The rest of an open card: its attachments, its note, and its error. */
 function QueueCardDetails({ view }: { view: QueueItemView }): ReactElement {
@@ -451,7 +472,7 @@ function QueuedMessageInline({
   fallback,
 }: {
   parts: readonly AgentSessionUserMessagePart[];
-  /** The attachment names, for a message without text. */
+  /** The first quote or the attachment names, for a message without text. */
   fallback: string;
 }): ReactNode {
   const inline = parts.filter((part) => part.kind !== "attachment");
@@ -655,9 +676,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   // text-[13px] leading-5 text-muted-foreground shadow-xs`.
   // The gap holds the touch area of the first card action, so it does not cover the card.
   card: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: touchSlop(24),
     paddingHorizontal: theme.space.md,
     paddingTop: theme.space.sm,
     borderRadius: theme.radius.xl,
@@ -674,6 +692,7 @@ const styles = StyleSheet.create((theme, rt) => ({
       },
     },
   },
+  cardRow: { flexDirection: "row", alignItems: "flex-start", gap: touchSlop(24) },
   cardContent: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.sm },
   // The glyph stays on the middle of the first text line, which grows with the text size.
   glyph: { height: CARD_LINE_HEIGHT * rt.fontScale, justifyContent: "center" },
@@ -686,6 +705,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   },
   inlineChip: { marginHorizontal: 4, transform: [{ translateY: 4 }] },
   attachments: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
+  citations: { marginTop: theme.space.sm },
   attachmentChip: {
     flexDirection: "row",
     alignItems: "center",

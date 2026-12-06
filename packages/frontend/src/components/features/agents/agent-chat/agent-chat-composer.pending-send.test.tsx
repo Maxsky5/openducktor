@@ -63,14 +63,11 @@ const sendButton = (): HTMLButtonElement => {
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
 describe("AgentChatComposer pending send groups", () => {
-  test("shows a separate count and label for review comments and annotations", () => {
+  test("keeps Send open for pending items without a badge on it", () => {
     render(<AgentChatComposer model={modelWith([REVIEW_COMMENTS, TEXT_ONLY_ANNOTATIONS], true)} />);
 
-    const badges = screen.getAllByTestId("agent-chat-send-pending-items-badge");
-    expect(badges.map((badge) => [badge.getAttribute("aria-label"), badge.textContent])).toEqual([
-      ["2 pending review comments", "2"],
-      ["1 pending browser annotation", "1"],
-    ]);
+    // The feedback row of the composer shows the items, so Send carries no count.
+    expect(screen.queryByTestId("agent-chat-send-pending-items-badge")).toBeNull();
     expect(sendButton().disabled).toBe(false);
   });
 

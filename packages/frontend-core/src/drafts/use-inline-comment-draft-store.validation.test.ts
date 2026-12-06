@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { readInlineCommentDraftsFromStorage } from "./inline-comment-draft-storage";
+import { inlineCommentDraftCodec } from "./inline-comment-draft-storage";
 import {
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
@@ -93,9 +93,9 @@ for (const owner of [
       expect(store.getPendingDrafts(otherOwnerKey).map((draft) => draft.filePath)).toEqual([
         "src/missing.ts",
       ]);
-      const saved = readInlineCommentDraftsFromStorage({ storage, ownerKey });
+      const saved = inlineCommentDraftCodec.read({ storage, ownerKey });
       if (saved.status !== "restored") throw new Error("Expected saved remaining drafts.");
-      expect(saved.comments.map((draft) => draft.id)).toEqual(
+      expect(saved.items.map((draft) => draft.id)).toEqual(
         outcome === "accepted" ? [laterId] : [validId, laterId],
       );
     },

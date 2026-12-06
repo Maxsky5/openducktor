@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { registerHtmlDocument } from "@openducktor/frontend-core/test-support/html-document";
 import {
   createTerminalTextInput,
   installTerminalTextInput,
   terminalFieldEdit,
 } from "./terminal-text-input";
 
-if (globalThis.document === undefined) GlobalRegistrator.register();
+registerHtmlDocument();
 
 const { Terminal } = await import("@xterm/xterm");
 

@@ -357,6 +357,13 @@
               "@openducktor/workflows",
               "@tanstack/react-query",
               "anser",
+              "mdast",
+              "mdast-util-from-markdown",
+              "mdast-util-gfm",
+              "mdast-util-math",
+              "mdast-util-to-markdown",
+              "micromark-extension-gfm",
+              "micromark-extension-math",
               "react",
               "zod",
               "zustand"

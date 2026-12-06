@@ -1,7 +1,9 @@
 /**
  * The Markdown that a block page renders for one block. The page parses the block alone, so the
  * text adds the definitions of the link and image references that other blocks define. Without
- * them, such a reference shows as text in brackets.
+ * them, such a reference shows as text in brackets. A footnote reference gets a stand-in
+ * definition, so it renders as a reference and not as `[^label]` text. The page hides the footnote
+ * list, because the native views show each footnote definition as its own block.
  */
 import type { Nodes } from "mdast";
 import { MAX_BLOCK_MARKDOWN_LENGTH } from "../isolated-page/block-page-messages";
@@ -16,6 +18,11 @@ export const blockPageMarkdown = (
   const lines: string[] = [];
   const added = new Set<string>();
   const visit = (current: Nodes): void => {
+    if (current.type === "footnoteReference" && !added.has(`^${current.identifier}`)) {
+      added.add(`^${current.identifier}`);
+      const label = current.label ?? current.identifier;
+      lines.push(`[^${label}]: ${label}`);
+    }
     if (current.type === "linkReference" || current.type === "imageReference") {
       const definition = definitions.get(current.identifier);
       if (definition !== undefined && !added.has(current.identifier)) {

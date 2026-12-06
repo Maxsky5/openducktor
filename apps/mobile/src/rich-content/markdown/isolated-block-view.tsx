@@ -1,6 +1,15 @@
 import { Image } from "expo-image";
 import type { RootContent } from "mdast";
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactElement,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type LayoutChangeEvent, View, type ViewStyle } from "react-native";
 import Animated, { type CSSStyle } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
@@ -21,13 +30,19 @@ import { type IsolatedPageHandle, IsolatedPageView } from "../isolated-page/isol
 import type { IsolatedPage } from "../isolated-page/page-asset";
 import { contentHash, createHostContentCache } from "../lru-cache";
 import { useInViewport } from "../viewport/use-in-viewport";
-import { MARKDOWN_BODY, useMarkdownVisible } from "./markdown-context";
+import { MARKDOWN_BODY, MarkdownMarkRevealContext, useMarkdownVisible } from "./markdown-context";
 import { blockPageMarkdown } from "./block-page-markdown";
+import type { BlockPageMark } from "./citation-text";
 import type { MarkdownAppearance } from "./markdown-context";
 import type { MarkdownDefinitions } from "./markdown-document";
+import { citationMark } from "@/theme/citation-colors";
 
 /** Heights that block pages reported, so a remounted row keeps its height. */
 const heights = createHostContentCache<string, number>(512);
+/** Where the page drew the first line of a marked passage, in points from the block top. */
+type BlockMarkPlace = NonNullable<
+  Extract<BlockPageOutboundMessage, { type: "block_mark" }>["place"]
+>;
 type BlockSnapshot = Omit<Extract<BlockPageOutboundMessage, { type: "block_snapshot" }>, "type">;
 /** A render message without its `id`, which each page view counts itself. */
 type BlockRender = Omit<BlockRenderMessage, "id">;
@@ -48,6 +63,8 @@ export type IsolatedBlockViewProps = {
   definitions: MarkdownDefinitions;
   appearance: MarkdownAppearance;
   onLinkPress: (href: string) => void;
+  /** The cited passage that the page marks, or null. */
+  mark: BlockPageMark | null;
 };
 
 /**
@@ -62,6 +79,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
   definitions,
   appearance,
   onLinkPress,
+  mark,
 }: IsolatedBlockViewProps): ReactElement {
   const theme = useAppTheme();
   const fontScale = useFontScale();
@@ -114,6 +132,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
               fill: theme.colors.fill,
               codeBackground: theme.colors.insetFill,
               error: theme.desktop.destructiveMuted,
+              mark: citationMark(theme),
             },
             variant,
             fontSize: MARKDOWN_BODY[variant].fontSize,
@@ -121,8 +140,20 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
             italic,
             // The message schema limits the scale to the range that a page can lay out.
             fontScale: Math.min(4, Math.max(0.5, fontScale)),
+            mark: mark?.passage ?? null,
           },
-    [fontScale, italic, markdown, muted, theme, variant],
+    [fontScale, italic, mark, markdown, muted, theme, variant],
+  );
+  // The block where a cited passage starts tells the list where the page drew it.
+  const revealMark = use(MarkdownMarkRevealContext);
+  const reveals = mark?.reveals ?? false;
+  const onMark = useCallback(
+    (place: BlockMarkPlace | null) => {
+      const view = viewportRef.current;
+      if (!reveals || revealMark === null || view === null) return;
+      revealMark(place === null ? null : { view, top: place.top, height: place.height });
+    },
+    [revealMark, reveals, viewportRef],
   );
 
   const onLayout = useCallback(
@@ -189,7 +220,9 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
   }
   return (
     <View ref={viewportRef} style={styles.frame(height)} onLayout={onLayout}>
-      {inView ? (
+      {/* The block where an opened citation starts mounts at once, wherever it is, so its page
+          can report the passage for the list to scroll to. */}
+      {inView || reveals ? (
         // A new page or a restart mounts a new view, with its own load and ready state.
         <BlockPage
           key={`${page.name}:${pageGeneration}`}
@@ -201,6 +234,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
           onFailure={onFailure}
           onRestart={restartPage}
           onLinkPress={onLinkPress}
+          onMark={onMark}
         />
       ) : null}
     </View>
@@ -242,6 +276,8 @@ type BlockPageProps = {
   /** Mounts a new page in place of this one. */
   onRestart: () => void;
   onLinkPress: (href: string) => void;
+  /** The place of the marked passage of the latest render, or null when the page lacks it. */
+  onMark: (place: BlockMarkPlace | null) => void;
 };
 
 /**
@@ -258,6 +294,7 @@ function BlockPage({
   onFailure,
   onRestart,
   onLinkPress,
+  onMark,
 }: BlockPageProps): ReactElement {
   const handle = useRef<IsolatedPageHandle<BlockRenderMessage>>(null);
   const [ready, setReady] = useState(false);
@@ -290,9 +327,12 @@ function BlockPage({
         case "link":
           onLinkPress(received.url);
           return;
+        case "block_mark":
+          if (received.id === renderId.current) onMark(received.place);
+          return;
       }
     },
-    [onFailure, onLinkPress, onSize, onSnapshot],
+    [onFailure, onLinkPress, onMark, onSize, onSnapshot],
   );
   return (
     <>

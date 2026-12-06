@@ -5,10 +5,11 @@ import type { AccessibilityActionEvent, AccessibilityActionInfo } from "react-na
 import { useFeedbackStore } from "@/app-shell/app-services";
 import type { JumpToLatestSignal } from "./jump-to-latest-signal";
 import type { TranscriptFollowEvent } from "./transcript-follow";
-import type {
-  TranscriptListItem,
-  TranscriptListItems,
-  TranscriptListKind,
+import {
+  rowItemIndex,
+  type TranscriptListItem,
+  type TranscriptListItems,
+  type TranscriptListKind,
 } from "./transcript-list-items";
 import { isNearListStart, type ListPlace } from "./transcript-list-slots";
 import { nextUserMessageIndex, previousUserMessageIndex } from "./transcript-navigation";
@@ -43,7 +44,7 @@ export type ShownTranscriptList = {
 /**
  * The jumps of the transcript, instant and exact. A short jump to the start of the list on screen
  * scrolls there. A longer jump shows a list that waits, hidden, at its start. A jump to a user
- * message scrolls the list on screen to it.
+ * message, or to the row of a cited passage, scrolls the list on screen to it.
  */
 export const useTranscriptListJumps = ({
   shown,
@@ -77,6 +78,25 @@ export const useTranscriptListJumps = ({
     dispatch({ type: "jumped_to_top" });
     jumpTo("first");
   }, [dispatch, jumpTo]);
+  /**
+   * Scrolls the list on screen to a row of its rows, or to the part `partKey` of a long row, at
+   * the top of the screen. It ends when the scroll ends. Null when the list does not show the row.
+   */
+  const jumpToRow = useCallback(
+    (rowIndex: number, partKey: string | null): Promise<void> | null => {
+      const shownItems = items();
+      const listIndex = shownItems === null ? null : rowItemIndex(shownItems, rowIndex, partKey);
+      const shownList = list.current;
+      if (listIndex === null || shownList === null) return null;
+      // The top of the screen is the view position 1 of the inverted list, and 0 of the other.
+      return shownList.scrollToIndex({
+        index: listIndex,
+        viewPosition: kind === "latest" ? 1 : 0,
+        animated: false,
+      });
+    },
+    [items, kind, list],
+  );
   const jumpToUserMessage = useCallback(
     (direction: "previous" | "next") => {
       const anchor = topRow.current;
@@ -85,22 +105,14 @@ export const useTranscriptListJumps = ({
         direction === "previous"
           ? previousUserMessageIndex(shownRows, anchor)
           : nextUserMessageIndex(shownRows, anchor);
-      const listIndex = index === null ? undefined : items()?.topItemOfRow[index];
-      if (listIndex === undefined) {
+      if (index === null || jumpToRow(index, null) === null) {
         feedback.show(
           "info",
           direction === "previous" ? "No earlier user message." : "No later user message.",
         );
-        return;
       }
-      // The top of the screen is the view position 1 of the inverted list, and 0 of the other.
-      void list.current?.scrollToIndex({
-        index: listIndex,
-        viewPosition: kind === "latest" ? 1 : 0,
-        animated: false,
-      });
     },
-    [feedback, items, kind, list, rows, topRow],
+    [feedback, jumpToRow, rows, topRow],
   );
   // Screen readers move between turns through the actions of the list.
   const onAccessibilityAction = useCallback(
@@ -123,5 +135,5 @@ export const useTranscriptListJumps = ({
     [jumpToLatest, jumpToTop, jumpToUserMessage],
   );
   useEffect(() => latestSignal.subscribe(jumpToLatest), [jumpToLatest, latestSignal]);
-  return { jumpToLatest, jumpToTop, onAccessibilityAction };
+  return { jumpToLatest, jumpToTop, jumpToRow, onAccessibilityAction };
 };

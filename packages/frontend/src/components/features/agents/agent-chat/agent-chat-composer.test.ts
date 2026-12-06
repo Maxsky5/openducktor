@@ -32,6 +32,8 @@ const buildModel = () => ({
   isInteractionEnabled: true,
   isReadOnly: false,
   readOnlyReason: null,
+  citationOwnerKey: null,
+  commentOwnerKey: null,
   busySendBlockedReason: null,
   steerBlockedReason: null,
   runningTurnModel: null,
@@ -598,7 +600,7 @@ describe("AgentChatComposer", () => {
     expect(html).toContain('aria-label="Send message" disabled');
   });
 
-  test("shows caller-owned pending send items and keeps send enabled when the draft is empty", () => {
+  test("keeps send enabled for caller-owned pending send items when the draft is empty", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
         model: {
@@ -610,9 +612,6 @@ describe("AgentChatComposer", () => {
       }),
     );
 
-    expect(html).toContain("agent-chat-send-pending-items-badge");
-    expect(html).toContain('aria-label="3 pending review comments"');
-    expect(html).toContain(">3<");
     expect(html).not.toContain('aria-label="Send message" disabled');
   });
 

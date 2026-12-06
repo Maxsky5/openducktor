@@ -137,6 +137,17 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - The rows that come after a load of the session fade in and rise from the latest row up. `useCellReveal` gives this motion to the content of each cell that mounts while the list reveals, not to the cell itself. A cell of a `latest` list reads `revealedAt` of `useTranscriptLoadPhase` once, when it mounts. It reveals only during the reveal window, so rows that the list mounts later show at once, and no cell renders again when the window ends.
 - [`modules/openducktor-scroll`](modules/openducktor-scroll/README.md) makes each Android transcript scroll view draw a scroll in the frame of the layout change that caused it.
 
+### Cited passages
+
+- React Native cannot read a selection in native Markdown text, and on Android a text field with `editable={false}` is off. So each finished reply has a Cite action. It opens the Cite sheet: the isolated page `page-src/cite-text.ts` shows the text as plain text, and the user selects a passage with the native touch handles of the WebView. The page sends the selection offsets through `CITE_PAGE_CHANNEL`.
+- `src/rich-content/markdown/citation-text.ts` makes the citation text from the mdast nodes, without view marks such as list bullets, quote marks, or copy buttons. The Cite page, the citation selector, and the mark of a cited passage all use this text. A long reply that shows as parts joins the texts of its parts.
+- A call that saves a task document, such as Set Plan, shows Open, which opens the document. The user cites the document there.
+- The composer owns the chat of the citations, because it owns the draft. It publishes the owner key of that chat through `src/features/session/citations/session-citation-slots.tsx`, and the transcript adds citations to it. A read-only session has no Cite action.
+- The pending citations show on the top edge of the composer. A tap on one opens a sheet with the full quote, the comment, and Remove. A citation that sends with a message is read-only until the send settles.
+- The transcript list reuses its rows, so the rows hold no sheets. `TranscriptCitationsScope` shows one sheet of each kind, and a row opens it through `TranscriptCitations`. The composer is outside the transcript list, so its `SentFeedback` has its own sheet.
+- A sent message shows its citations. A tap on one scrolls to the source row, or to the part of a long reply where the passage starts, and marks the passage. When the transcript does not have the passage, a notice says so, and the message keeps the quote.
+- A citation of a task document or artifact opens its screen with the `citeTo` and `mark` route params. `src/navigation/citation-params.ts` writes and reads them as base64url text, because the router decodes `%` escapes in param values.
+
 ### Transport rules
 
 `src/platform/native-remote-transport.ts` connects the [network module](modules/openducktor-network/README.md) to `RemoteTransport`. The module README lists the native rules. The adapter adds two rules:
@@ -271,7 +282,7 @@ Run these commands in `apps/mobile`. `bun run ios`, `bun run android`, and `bun 
 |---|---|
 | Navigation | `expo-router` (native stack, JavaScript tabs with the app tab bar in `src/navigation/tab-bar`), `react-native-screens`. The swipe back of `src/navigation/swipe-back-detector.tsx` reads a source module and the Fabric fields of `react-native-screens`, so `package.json` pins its exact version. Test the swipe back before you change it. |
 | Styles | `react-native-unistyles` v3 with `react-native-nitro-modules`. `AppSystemBars` in `src/ui/app-system-bars.tsx` sets the system bar icons: the React Native `StatusBar` for the activity status bar and `react-native-edge-to-edge` for Android navigation buttons. `AndroidModalWindow` applies icon styles to each Android modal window. |
-| Lists | `@shopify/flash-list` v2, with `patches/@shopify%2Fflash-list@2.3.3.patch`. The patch applies the guard of the open upstream pull request [Shopify/flash-list#2293](https://github.com/Shopify/flash-list/pull/2293): a cell layout event that arrives after the list data shrank no longer stops the app. It also changes the anchor of an inverted list. See [Transcript list](#transcript-list). Remove each part when a release has it. |
+| Lists | `@shopify/flash-list` v2, with `patches/@shopify%2Fflash-list@2.3.3.patch`. The patch applies the guard of the open upstream pull request [Shopify/flash-list#2293](https://github.com/Shopify/flash-list/pull/2293): a cell layout event that arrives after the list data shrank no longer stops the app. It also skips a render stack entry past the end of the data in the render after the data shrank, so the list does not read an item that is gone. It also changes the anchor of an inverted list. See [Transcript list](#transcript-list). Remove each part when a release has it. |
 | Motion and gestures | `react-native-reanimated` 4, `react-native-worklets`, `react-native-gesture-handler` |
 | Keyboard | `react-native-keyboard-controller`, `modules/openducktor-keyboard` |
 | Storage | `react-native-mmkv` v4 for device data and `expo-secure-store` for host credentials. No biometric prompt or plaintext credential fallback. |

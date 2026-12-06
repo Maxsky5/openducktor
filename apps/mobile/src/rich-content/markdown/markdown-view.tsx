@@ -14,15 +14,33 @@
  * Native views draw blocks without math or Mermaid. Math and Mermaid blocks render in the
  * isolated page view, which mounts only while `visibility` reports the row in view.
  */
-import { memo, type ReactElement, useId, useMemo } from "react";
+import {
+  type ComponentRef,
+  memo,
+  type ReactElement,
+  use,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+} from "react";
 import { View, type ViewStyle } from "react-native";
 import type { TaskImageContext } from "../images/image-source";
 import { type FileLinkHandler, useLinkOpener } from "../links/use-link-opener";
+import {
+  type BlockCitationMarks,
+  blockCitationMarks,
+  type CitationRange,
+  documentCitationMarks,
+} from "./citation-text";
 import { IsolatedBlockView } from "./isolated-block-view";
 import {
   DEFAULT_MARKDOWN_APPEARANCE,
   type MarkdownAppearance,
   MarkdownContext,
+  MarkdownHighlightContext,
+  MarkdownMarkRevealContext,
+  MarkdownMarkStartContext,
   type MarkdownRenderContext,
   type MarkdownVariant,
   type MarkdownVisibility,
@@ -33,7 +51,7 @@ import {
   type MarkdownDocument,
   readMarkdownDocument,
 } from "./markdown-document";
-import { NativeBlock } from "./markdown-native-block";
+import { MarkedBlock, NativeBlock } from "./markdown-native-block";
 import { markdownBlockGap } from "./markdown-spacing";
 
 export type { MarkdownBlock, MarkdownDefinitions, MarkdownDocument } from "./markdown-document";
@@ -91,6 +109,11 @@ export type MarkdownBlockViewProps = MarkdownAppearanceProps & {
    * Only they read it, so the text does not render again when the row scrolls in or out.
    */
   visibility?: MarkdownVisibility | null | undefined;
+  /**
+   * The marks of a cited passage in this block, from `blockCitationMarks`, or null for a block
+   * without a part of the passage.
+   */
+  marks?: BlockCitationMarks | null | undefined;
 };
 
 const sameImageContext = (left: TaskImageContext | null, right: TaskImageContext | null): boolean =>
@@ -113,6 +136,7 @@ export const MarkdownBlockView = memo(
     selectable = false,
     streaming = false,
     visibility = null,
+    marks = null,
     ...appearanceProps
   }: MarkdownBlockViewProps): ReactElement {
     const openLink = useLinkOpener(onFileLinkPress);
@@ -139,11 +163,15 @@ export const MarkdownBlockView = memo(
         visibility,
       ],
     );
-    return (
-      <MarkdownContext value={context}>
-        {block.route === "native" ? (
-          <NativeBlock node={block.node} streaming={block.streaming} />
-        ) : (
+    const pageMark = marks?.pageMark ?? null;
+    let content: ReactElement;
+    if (block.route === "native") {
+      content = <NativeBlock node={block.node} streaming={block.streaming} />;
+    } else {
+      // A diagram, or a passage of math alone, shows the mark on the whole block. The page marks
+      // a passage in the text of its math.
+      content = (
+        <MarkedBlock marked={pageMark === null && (marks?.highlights.size ?? 0) > 0}>
           <IsolatedBlockView
             source={block.source}
             node={block.node}
@@ -151,8 +179,18 @@ export const MarkdownBlockView = memo(
             definitions={definitions}
             appearance={appearance}
             onLinkPress={openLink}
+            mark={pageMark}
           />
-        )}
+        </MarkedBlock>
+      );
+    }
+    return (
+      <MarkdownContext value={context}>
+        <MarkdownHighlightContext value={marks?.highlights ?? null}>
+          <MarkdownMarkStartContext value={marks?.markStart ?? null}>
+            {content}
+          </MarkdownMarkStartContext>
+        </MarkdownHighlightContext>
       </MarkdownContext>
     );
   },
@@ -163,6 +201,7 @@ export const MarkdownBlockView = memo(
     previous.selectable === next.selectable &&
     previous.streaming === next.streaming &&
     previous.visibility === next.visibility &&
+    previous.marks === next.marks &&
     previous.stagedImages === next.stagedImages &&
     previous.variant === next.variant &&
     previous.muted === next.muted &&
@@ -179,6 +218,11 @@ export type MarkdownBlocksProps = MarkdownAppearanceProps & {
   selectable?: boolean | undefined;
   streaming?: boolean | undefined;
   visibility?: MarkdownVisibility | null | undefined;
+  /**
+   * The range of a cited passage to mark, in the citation text of `document` (see
+   * `documentCitationText`), or null for no mark.
+   */
+  highlight?: CitationRange | null | undefined;
 };
 
 const gapStyles = new Map<number, ViewStyle>();
@@ -200,13 +244,31 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
   document,
   variant = DEFAULT_MARKDOWN_APPEARANCE.variant,
   streaming = false,
+  highlight = null,
   ...props
 }: MarkdownBlocksProps): ReactElement {
+  const marks = useMemo(
+    () => (highlight === null ? null : documentCitationMarks(document, highlight)),
+    [document, highlight],
+  );
+  const revealMark = use(MarkdownMarkRevealContext);
+  const startBlockRef = useRef<ComponentRef<typeof View>>(null);
+  const start = marks?.start ?? null;
+  // A passage that starts in a paragraph or a heading reports its line from that text view, and
+  // one that starts in a math page reports its line from the page. In any other block, such as
+  // code, the list brings the whole block into view.
+  const wholeStart =
+    start !== null && !start.inText && !blockCitationMarks(marks, start.blockIndex)?.pageMark;
+  useEffect(() => {
+    const view = startBlockRef.current;
+    if (wholeStart && view !== null) revealMark?.({ view, top: 0, height: null });
+  }, [revealMark, wholeStart, start]);
   return (
     <View>
       {document.blocks.map((block, index) => (
         <View
           key={block.key}
+          ref={index === start?.blockIndex ? startBlockRef : undefined}
           style={gapStyleOf(markdownBlockGap(document.blocks[index - 1], block, variant))}
         >
           <MarkdownBlockView
@@ -214,6 +276,8 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
             definitions={document.definitions}
             variant={variant}
             streaming={streaming && block.streaming}
+            // Only the blocks of the passage get marks, so the other blocks do not render.
+            marks={blockCitationMarks(marks, index)}
             {...props}
           />
         </View>

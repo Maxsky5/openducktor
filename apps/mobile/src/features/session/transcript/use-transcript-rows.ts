@@ -4,6 +4,7 @@ import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/ses
 import { useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useSessionTarget } from "@/features/session/session-target";
+import { useReadCitationOwnerKey } from "@/features/session/citations/session-citation-slots";
 import type { HostDocumentKey } from "@/features/tasks/documents/document-rows";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
 import { routes } from "@/navigation/routes";
@@ -43,6 +44,9 @@ export const useTranscriptRowsContext = ({
 >): TranscriptRowsContextValue => {
   const router = useRouter();
   const target = useSessionTarget();
+  // The documents and artifacts that a row opens take citations for this chat while it can send.
+  // The press reads the chat, so the rows do not render again when the composer publishes it.
+  const readCiteTo = useReadCitationOwnerKey();
   const { modelCatalog } = useSessionRuntimeInfo();
   const { runtimeDefinitions } = useRuntimeDefinitionsContext();
   const { chatSettings } = useWorkspaceChatSettings({ hasWorkspace: true });
@@ -68,14 +72,20 @@ export const useTranscriptRowsContext = ({
     () =>
       workOwner && "taskId" in workOwner
         ? (document: HostDocumentKey) =>
-            router.push(routes.documents(workOwner.workspaceId, workOwner.taskId, document))
+            router.push(
+              routes.documents(workOwner.workspaceId, workOwner.taskId, document, {
+                citeTo: readCiteTo(),
+              }),
+            )
         : null,
-    [router, workOwner],
+    [readCiteTo, router, workOwner],
   );
   const onOpenArtifact = useCallback(
     (artifactTaskId: string, code: string) =>
-      router.push(routes.artifact(workspace.workspaceId, artifactTaskId, code)),
-    [router, workspace.workspaceId],
+      router.push(
+        routes.artifact(workspace.workspaceId, artifactTaskId, code, { citeTo: readCiteTo() }),
+      ),
+    [readCiteTo, router, workspace.workspaceId],
   );
   const optionalSurfaces = runtimeDefinitions.find(
     (runtime) => runtime.kind === identity.runtimeKind,

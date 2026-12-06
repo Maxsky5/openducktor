@@ -4,6 +4,7 @@ import {
   fileContentView,
   HIGHLIGHT_LINE_LIMIT,
   lineNumberColumnChars,
+  markedLines,
   textLineCount,
 } from "./file-content-model";
 import { fileIcon, fileIconToken } from "./file-icons";
@@ -200,6 +201,16 @@ describe("file content", () => {
     expect(textLineCount("a\r\nb\rc")).toBe(3);
     expect(textLineCount("\n")).toBe(1);
     expect(textLineCount("x\n".repeat(HIGHLIGHT_LINE_LIMIT + 1))).toBe(HIGHLIGHT_LINE_LIMIT + 1);
+  });
+
+  test("marks the lines of a cited passage of a text", () => {
+    const text = "first line\nsecond line\r\nthird line\nfourth";
+    expect(markedLines(text, { quote: "line third", occurrence: 0 })).toEqual({
+      first: 1,
+      last: 2,
+    });
+    expect(markedLines(text, { quote: "fourth", occurrence: 0 })).toEqual({ first: 3, last: 3 });
+    expect(markedLines(text, { quote: "missing", occurrence: 0 })).toBeNull();
   });
 });
 

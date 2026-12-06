@@ -1,3 +1,7 @@
+import {
+  type MarkdownMarkLayout,
+  MarkdownMarkRevealContext,
+} from "@/rich-content/markdown/markdown-context";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import {
   NO_TOOL_RUNS,
@@ -384,7 +388,16 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     },
     [kind, listRef, onPlace],
   );
+  const revealMark = use(MarkdownMarkRevealContext);
   const shownRef = useRef(shown);
+  // Only the list on screen reports a cited passage, so a hidden copy never takes it. The check
+  // runs when a row reports, so the context value stays the same when the list shows or hides.
+  const reportMark = useCallback(
+    (mark: MarkdownMarkLayout | null) => {
+      if (shownRef.current) revealMark?.(mark);
+    },
+    [revealMark],
+  );
   const onRestShown = useCallback(() => {
     if (shownRef.current) onRest();
   }, [onRest]);
@@ -430,41 +443,43 @@ export const TranscriptChatList = memo(function TranscriptChatList({
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
     >
       <TranscriptShownContext value={shown}>
-        <TranscriptRowsProvider value={context}>
-          <FoldMotionListProvider value={foldList}>
-            <FoldMotionProvider value={foldMotion}>
-              <FlashList
-                ref={listRef}
-                data={items}
-                inverted={kind === "latest"}
-                drawDistance={DRAW_DISTANCE}
-                renderItem={renderItem}
-                CellRendererComponent={TranscriptCell}
-                keyExtractor={keyExtractor}
-                getItemType={getItemType}
-                onLayout={onLayout}
-                onScroll={onScroll}
-                onContentSizeChange={onContentSizeChange}
-                onViewableItemsChanged={onViewableItemsChanged}
-                onScrollEndDrag={onRestShown}
-                onMomentumScrollEnd={onRestShown}
-                // As on desktop, no scroll bar: the list measures rows as they come near.
-                showsVerticalScrollIndicator={false}
-                // A drag closes the keyboard; a tap keeps it. The composer suggestions float over the
-                // transcript, and Android gives their taps to the list below them too.
-                keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
-                keyboardShouldPersistTaps="always"
-                // On Android, tapping a focusable element inside an embedded HTML preview WebView
-                // triggers ReactScrollView.requestChildFocus -> scrollToChild, jumping the transcript
-                // to align the entire tall WebView frame. Keep taps in place.
-                scrollsChildToFocus={false}
-                accessibilityLabel="Transcript"
-                accessibilityActions={accessibilityActions}
-                onAccessibilityAction={onAccessibilityAction}
-              />
-            </FoldMotionProvider>
-          </FoldMotionListProvider>
-        </TranscriptRowsProvider>
+        <MarkdownMarkRevealContext value={revealMark === null ? null : reportMark}>
+          <TranscriptRowsProvider value={context}>
+            <FoldMotionListProvider value={foldList}>
+              <FoldMotionProvider value={foldMotion}>
+                <FlashList
+                  ref={listRef}
+                  data={items}
+                  inverted={kind === "latest"}
+                  drawDistance={DRAW_DISTANCE}
+                  renderItem={renderItem}
+                  CellRendererComponent={TranscriptCell}
+                  keyExtractor={keyExtractor}
+                  getItemType={getItemType}
+                  onLayout={onLayout}
+                  onScroll={onScroll}
+                  onContentSizeChange={onContentSizeChange}
+                  onViewableItemsChanged={onViewableItemsChanged}
+                  onScrollEndDrag={onRestShown}
+                  onMomentumScrollEnd={onRestShown}
+                  // As on desktop, no scroll bar: the list measures rows as they come near.
+                  showsVerticalScrollIndicator={false}
+                  // A drag closes the keyboard; a tap keeps it. The composer suggestions float over the
+                  // transcript, and Android gives their taps to the list below them too.
+                  keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
+                  keyboardShouldPersistTaps="always"
+                  // On Android, tapping a focusable element inside an embedded HTML preview WebView
+                  // triggers ReactScrollView.requestChildFocus -> scrollToChild, jumping the transcript
+                  // to align the entire tall WebView frame. Keep taps in place.
+                  scrollsChildToFocus={false}
+                  accessibilityLabel="Transcript"
+                  accessibilityActions={accessibilityActions}
+                  onAccessibilityAction={onAccessibilityAction}
+                />
+              </FoldMotionProvider>
+            </FoldMotionListProvider>
+          </TranscriptRowsProvider>
+        </MarkdownMarkRevealContext>
       </TranscriptShownContext>
     </View>
   );

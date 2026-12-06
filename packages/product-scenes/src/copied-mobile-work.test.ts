@@ -58,13 +58,10 @@ const { emptyDiffCopy } = await importProduct<{
     upstreamStatus: undefined;
   }) => { title: string };
 }>("packages/frontend-core/src/git/model/empty-diff-copy.ts");
-// SAFETY: inline-comment-draft-store.ts exports this function.
-const { createInlineCommentDraftStore } = await importProduct<{
-  createInlineCommentDraftStore: (options: { storage: Storage }) => {
-    getState: () => { formatBatchMessage: (drafts: Draft[]) => string };
-    dispose: () => void;
-  };
-}>("packages/frontend-core/src/drafts/inline-comment-draft-store.ts");
+// SAFETY: review-comment-message.ts exports this function.
+const { formatReviewCommentsBlock } = await importProduct<{
+  formatReviewCommentsBlock: (drafts: Draft[]) => string;
+}>("packages/frontend-core/src/drafts/review-comment-message.ts");
 // SAFETY: highlight.ts exports this function.
 const { languageForFilePath } = await importProduct<{
   languageForFilePath: (path: string) => string | null;
@@ -92,16 +89,6 @@ const lucideComponent = (name: string): string =>
     .split("-")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
-
-/** Storage that keeps nothing: the test formats a message and saves no draft. */
-const NO_STORAGE: Storage = {
-  length: 0,
-  clear: () => {},
-  key: () => null,
-  getItem: () => null,
-  setItem: () => {},
-  removeItem: () => {},
-};
 
 describe("the work views of the mobile app copied in the replicas", () => {
   test("the queue cards show the delivery labels of the app", () => {
@@ -171,9 +158,8 @@ describe("the work views of the mobile app copied in the replicas", () => {
   });
 
   test("the sent message holds the comment as the app formats it", () => {
-    const store = createInlineCommentDraftStore({ storage: NO_STORAGE });
     const lines = [RANGE.first, RANGE.last];
-    const comment = store.getState().formatBatchMessage([
+    const comment = formatReviewCommentsBlock([
       {
         id: "comment",
         filePath: HOOK.path,
@@ -190,7 +176,6 @@ describe("the work views of the mobile app copied in the replicas", () => {
         language: languageForFilePath(HOOK.path),
       },
     ]);
-    store.dispose();
     expect(SENT_MESSAGE).toBe(`${TYPED}\n\n${comment}`);
   });
 });

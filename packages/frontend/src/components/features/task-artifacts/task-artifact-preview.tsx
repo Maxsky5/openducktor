@@ -1,15 +1,31 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { TaskArtifact, TaskAssetRenderContext } from "@openducktor/contracts";
 import {
   artifactPreviewKind,
   decodeArtifactText,
 } from "@openducktor/frontend-core/tasks/artifacts/artifact-presentation";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
+import {
+  ARTIFACT_SCROLL_ATTRIBUTE,
+  ArtifactCitationsContext,
+} from "@/features/chat-citations/artifact-citations";
+import { CitationSurface } from "@/features/chat-citations/citation-surface";
+import type { ChatCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
+import { CitationSourceRoot } from "@/features/chat-citations/citation-source-root";
 import { cn } from "@/lib/utils";
 import { TaskArtifactHtmlPreview } from "./task-artifact-html-preview";
 
 export type TaskArtifactPreviewProps = {
-  artifact: Pick<TaskArtifact, "taskId" | "artifactId" | "name" | "mediaType">;
+  artifact: Pick<TaskArtifact, "taskId" | "artifactId" | "code" | "name" | "mediaType">;
   markdownAssetContext?: Omit<TaskAssetRenderContext, "assetId">;
 } & ({ bytes: Uint8Array; markdown?: never } | { markdown: string; bytes?: never });
 
@@ -17,8 +33,11 @@ export const TaskArtifactPreview = memo(function TaskArtifactPreview(
   props: TaskArtifactPreviewProps,
 ) {
   const isHtml = props.artifact.mediaType.toLowerCase() === "text/html";
+  const scrollRef = useRef<HTMLDivElement>(null);
   return (
     <div
+      ref={scrollRef}
+      {...{ [ARTIFACT_SCROLL_ATTRIBUTE]: "" }}
       role={isHtml ? undefined : "region"}
       aria-label={isHtml ? undefined : `${props.artifact.name} preview`}
       tabIndex={isHtml ? undefined : 0}
@@ -27,13 +46,78 @@ export const TaskArtifactPreview = memo(function TaskArtifactPreview(
         isHtml ? "flex flex-col overflow-hidden" : "overflow-auto p-4",
       )}
     >
-      <PreviewContent
-        key={`${props.artifact.taskId}:${props.artifact.artifactId}:${props.artifact.mediaType.toLowerCase()}`}
-        {...props}
-      />
+      <ArtifactCitationSurface artifact={props.artifact} scrollRef={scrollRef} isHtml={isHtml}>
+        <PreviewContent
+          key={`${props.artifact.taskId}:${props.artifact.artifactId}:${props.artifact.mediaType.toLowerCase()}`}
+          {...props}
+        />
+      </ArtifactCitationSurface>
     </div>
   );
 });
+
+/** An artifact next to a task chat, as a surface whose text the user can comment on. */
+function ArtifactCitationSurface({
+  artifact,
+  scrollRef,
+  isHtml,
+  children,
+}: {
+  artifact: TaskArtifactPreviewProps["artifact"];
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  /** An HTML artifact is not citable. */
+  isHtml: boolean;
+  children: ReactNode;
+}) {
+  const citations = use(ArtifactCitationsContext);
+  const { taskId, artifactId, code, name } = artifact;
+  const sourceOf = useCallback(
+    (key: string): ChatCitationSource | null =>
+      key === artifactId ? { kind: "artifact", taskId, artifactId, code, name } : null,
+    [artifactId, code, name, taskId],
+  );
+  if (!citations || isHtml) return children;
+  return (
+    <CitationSurface
+      registry={citations.navigator}
+      ownerKey={citations.ownerKey}
+      containerRef={scrollRef}
+      sourceOf={sourceOf}
+    >
+      {children}
+    </CitationSurface>
+  );
+}
+
+/**
+ * The text of an artifact next to a task chat, in a source root: a citation jump marks its
+ * passage, and a selection in it can become a citation.
+ */
+function CitableArtifactText({
+  artifactId,
+  format,
+  value,
+  children,
+}: {
+  artifactId: string;
+  format: "markdown" | "text";
+  value: string;
+  children: ReactNode;
+}) {
+  const citations = use(ArtifactCitationsContext);
+  if (!citations) return children;
+  return (
+    <CitationSourceRoot
+      sourceKey={artifactId}
+      content={{ format, value }}
+      citable={citations.ownerKey !== null}
+      // The comment pins of the passages sit in a gutter before the text.
+      className="ml-5"
+    >
+      {children}
+    </CitationSourceRoot>
+  );
+}
 
 function PreviewContent({
   artifact,
@@ -66,13 +150,19 @@ function PreviewContent({
     if (kind === "html") return <TaskArtifactHtmlPreview html={text.value} name={artifact.name} />;
     if (kind === "markdown")
       return (
-        <MarkdownRenderer
-          markdown={text.value}
-          variant="document"
-          {...(markdownAssetContext ? { taskAssetContext: markdownAssetContext } : {})}
-        />
+        <CitableArtifactText artifactId={artifact.artifactId} format="markdown" value={text.value}>
+          <MarkdownRenderer
+            markdown={text.value}
+            variant="document"
+            {...(markdownAssetContext ? { taskAssetContext: markdownAssetContext } : {})}
+          />
+        </CitableArtifactText>
       );
-    return <pre className="whitespace-pre-wrap break-words font-mono text-sm">{text.value}</pre>;
+    return (
+      <CitableArtifactText artifactId={artifact.artifactId} format="text" value={text.value}>
+        <pre className="whitespace-pre-wrap break-words font-mono text-sm">{text.value}</pre>
+      </CitableArtifactText>
+    );
   }
   if (kind === "image" && bytes)
     return <ImagePreview bytes={bytes} mediaType={mediaType} name={artifact.name} />;

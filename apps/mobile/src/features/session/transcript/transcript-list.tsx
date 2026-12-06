@@ -14,6 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { TranscriptCitationsScope } from "@/features/session/citations/transcript-citations-scope";
 import { useSessionTarget } from "@/features/session/session-target";
 import { routes, SINGLE_SHEET } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
@@ -343,49 +344,56 @@ export function TranscriptList({
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <NativeParagraphKeyContext value={paragraphKey}>
-          <TranscriptStartupContext value={startupAttemptId}>
-            <TranscriptNoticeContext value={notice}>
-              {TRANSCRIPT_LIST_SLOTS.map((slot) =>
-                ready.has(slot) ? (
-                  // Only the latest lists open on screen at their latest row, where the reveal
-                  // starts.
-                  <TranscriptRevealContext
-                    key={slot}
-                    value={SLOT_KIND[slot] === "latest" ? revealedAt : null}
-                  >
-                    <TranscriptChatList
+        <TranscriptCitationsScope
+          frameRef={frameRef}
+          shown={shown}
+          presentToolCall={presentToolCall}
+          jumpToRow={jumps.jumpToRow}
+        >
+          <NativeParagraphKeyContext value={paragraphKey}>
+            <TranscriptStartupContext value={startupAttemptId}>
+              <TranscriptNoticeContext value={notice}>
+                {TRANSCRIPT_LIST_SLOTS.map((slot) =>
+                  ready.has(slot) ? (
+                    // Only the latest lists open on screen at their latest row, where the reveal
+                    // starts.
+                    <TranscriptRevealContext
                       key={slot}
-                      kind={SLOT_KIND[slot]}
-                      rows={slotRows[slot]}
-                      shown={slot === shownSlot}
-                      listRef={refs[slot]}
-                      itemsRef={itemRefs[slot]}
-                      rowState={rowState}
-                      presentToolCall={presentToolCall}
-                      onOpenSubagent={onOpenSubagent}
-                      openFullView={openFullView}
-                      onPlace={placeHandlers[slot]}
-                      onRest={onRest}
-                      onTopRow={onTopRow}
-                      accessibilityActions={TRANSCRIPT_ACTIONS}
-                      onAccessibilityAction={jumps.onAccessibilityAction}
-                    />
-                  </TranscriptRevealContext>
-                ) : null,
-              )}
-            </TranscriptNoticeContext>
-          </TranscriptStartupContext>
-        </NativeParagraphKeyContext>
-        <TranscriptTopButton atTop={follow.atTop} onJumpToTop={jumps.jumpToTop} />
-        <TranscriptLatestButton
-          atBottom={follow.atBottom}
-          hasNewActivity={follow.hasNewActivity}
-          onJumpToLatest={jumps.jumpToLatest}
-        />
-        <TranscriptRowsProvider value={sheetContext}>
-          <TranscriptFullViewSheet view={fullView} onClose={closeFullView} />
-        </TranscriptRowsProvider>
+                      value={SLOT_KIND[slot] === "latest" ? revealedAt : null}
+                    >
+                      <TranscriptChatList
+                        key={slot}
+                        kind={SLOT_KIND[slot]}
+                        rows={slotRows[slot]}
+                        shown={slot === shownSlot}
+                        listRef={refs[slot]}
+                        itemsRef={itemRefs[slot]}
+                        rowState={rowState}
+                        presentToolCall={presentToolCall}
+                        onOpenSubagent={onOpenSubagent}
+                        openFullView={openFullView}
+                        onPlace={placeHandlers[slot]}
+                        onRest={onRest}
+                        onTopRow={onTopRow}
+                        accessibilityActions={TRANSCRIPT_ACTIONS}
+                        onAccessibilityAction={jumps.onAccessibilityAction}
+                      />
+                    </TranscriptRevealContext>
+                  ) : null,
+                )}
+              </TranscriptNoticeContext>
+            </TranscriptStartupContext>
+          </NativeParagraphKeyContext>
+          <TranscriptTopButton atTop={follow.atTop} onJumpToTop={jumps.jumpToTop} />
+          <TranscriptLatestButton
+            atBottom={follow.atBottom}
+            hasNewActivity={follow.hasNewActivity}
+            onJumpToLatest={jumps.jumpToLatest}
+          />
+          <TranscriptRowsProvider value={sheetContext}>
+            <TranscriptFullViewSheet view={fullView} onClose={closeFullView} />
+          </TranscriptRowsProvider>
+        </TranscriptCitationsScope>
       </View>
     </ViewportProvider>
   );

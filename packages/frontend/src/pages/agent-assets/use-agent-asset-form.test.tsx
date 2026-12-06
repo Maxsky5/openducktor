@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { AgentAssetSaveResult } from "@openducktor/contracts";
 import { agentAssetTargets } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { type AgentAssetFormState, createFormState } from "./agent-asset-form-model";
@@ -46,6 +46,8 @@ describe("useAgentAssetForm", () => {
     });
 
     await act(() => result.current.actions.save());
+    // The mutation tells the form that it settled after the save returns.
+    await waitFor(() => expect(result.current.meta.isSaving).toBe(false));
 
     expect(onClose).not.toHaveBeenCalled();
     expect(result.current.meta.issuesFor("command")).toEqual([
@@ -64,6 +66,8 @@ describe("useAgentAssetForm", () => {
     });
 
     await act(() => result.current.actions.save());
+    // The mutation tells the form that it settled after the save returns.
+    await waitFor(() => expect(result.current.meta.isSaving).toBe(false));
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });

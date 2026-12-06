@@ -5,7 +5,7 @@ import { MINIMAP_MIN_FRAME_WIDTH_PX, MINIMAP_RAIL_INSET_PX } from "./constants";
 
 /**
  * Gives the maximum rail height when the minimap shows, or null when it does not. It shows when
- * the setting is on, the transcript has 2 or more user messages, and the transcript frame is wide
+ * the setting is on, the transcript has a user message, and the transcript frame is wide
  * enough. A narrow window, where one panel fills the page, is always too narrow.
  *
  * Only the rail height is state. A horizontal panel resize changes the frame width, and a state
@@ -21,7 +21,7 @@ export function useMinimapRailHeight(
   // Settings are null until they load, and the minimap stays hidden until then.
   const isEnabled = useAgentChatSettings()?.showConversationMinimap === true;
   const isNarrowWindow = useNarrowWindow();
-  const canShow = isEnabled && messageCount >= 2 && !isNarrowWindow;
+  const canShow = isEnabled && messageCount >= 1 && !isNarrowWindow;
   const [railHeight, setRailHeight] = useState<number | null>(null);
   const railHeightRef = useRef<number | null>(null);
 

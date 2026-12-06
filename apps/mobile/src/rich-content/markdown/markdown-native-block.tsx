@@ -8,21 +8,36 @@ import type {
   ListItem,
   Nodes,
   Paragraph,
+  PhrasingContent,
   RootContent,
   Table,
 } from "mdast";
-import { createContext, type ReactElement, use, useMemo } from "react";
-import { ScrollView, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import { createContext, type ReactElement, type ReactNode, use, useMemo } from "react";
+import {
+  ScrollView,
+  Text,
+  type TextProps,
+  type TextStyle,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
 import { useFontScale } from "@/ui/window-metrics";
 import { CodeBlock } from "../code/code-block";
-import { MARKDOWN_BODY, type MarkdownAppearance, useMarkdownContext } from "./markdown-context";
+import {
+  MARKDOWN_BODY,
+  type MarkdownAppearance,
+  MarkdownHighlightContext,
+  MarkdownMarkStartContext,
+  useMarkdownContext,
+} from "./markdown-context";
 import { lastDescendant } from "./markdown-document";
 import { MarkdownImage } from "./markdown-image";
 import { InlineContent } from "./markdown-inline";
+import { useMarkLine } from "./use-mark-line";
 import {
   type ListItemMarker,
   listItemMarker,
@@ -119,33 +134,94 @@ function FlowBlock({ node }: { node: FlowContent }): ReactElement | null {
       return <View style={styles.rule} />;
     case "code":
       return (
-        <CodeBlock
-          code={node.value}
-          language={node.lang ?? null}
-          plain={node === openFence || !appearance.highlightCode}
-          streaming={streaming && node === openFence}
-          variant={appearance.variant}
-        />
+        <MarkedNode node={node}>
+          <CodeBlock
+            code={node.value}
+            language={node.lang ?? null}
+            plain={node === openFence || !appearance.highlightCode}
+            streaming={streaming && node === openFence}
+            variant={appearance.variant}
+          />
+        </MarkedNode>
       );
     case "math":
       // A math fence that is still streaming shows as code until it closes.
       return (
-        <CodeBlock
-          code={node.value}
-          language="latex"
-          copyable={false}
-          plain
-          variant={appearance.variant}
-        />
+        <MarkedNode node={node}>
+          <CodeBlock
+            code={node.value}
+            language="latex"
+            copyable={false}
+            plain
+            variant={appearance.variant}
+          />
+        </MarkedNode>
       );
     case "html":
       // Raw HTML shows as its text. It never renders as HTML.
-      return <PlainTextBlock text={node.value} />;
+      return (
+        <MarkedNode node={node}>
+          <PlainTextBlock text={node.value} />
+        </MarkedNode>
+      );
     case "definition":
       return null;
     case "footnoteDefinition":
       return <FootnoteBlock node={node} />;
   }
+}
+
+/**
+ * A block that draws its text in its own view, such as a code block, with a ring when it holds a
+ * part of a cited passage that the reader opened. The wrapper view stays when the mark comes or
+ * goes, so the block in it does not mount again: a code block keeps its colors, and an isolated
+ * page does not load again.
+ */
+export function MarkedBlock({
+  marked,
+  children,
+}: {
+  marked: boolean;
+  children: ReactNode;
+}): ReactElement {
+  // The view must not flatten away without the ring. Its children would move to another native
+  // parent, and an iOS web view that leaves its parent drops its page.
+  return (
+    <View collapsable={false} style={marked ? styles.markedBlock : null}>
+      {children}
+    </View>
+  );
+}
+
+/** A block of one node that draws its text in its own view, marked when the node is cited. */
+function MarkedNode({ node, children }: { node: Nodes; children: ReactNode }): ReactElement {
+  const marked = use(MarkdownHighlightContext)?.has(node) ?? false;
+  return <MarkedBlock marked={marked}>{children}</MarkedBlock>;
+}
+
+/**
+ * A text view of inline nodes. Only a text view in the block where a cited passage starts reads
+ * the line of that start, so other text views add no hooks and no layout event.
+ */
+function MarkableText({ nodes, leading = null, ...props }: MarkableTextProps): ReactElement {
+  const start = use(MarkdownMarkStartContext);
+  if (start === null) return <Text {...props} />;
+  return <MarkLineText nodes={nodes} leading={leading} {...props} />;
+}
+
+type MarkableTextProps = TextProps & {
+  nodes: readonly PhrasingContent[];
+  /** Text that the view draws before the nodes, such as an opening quote mark. */
+  leading?: string | null;
+};
+
+/**
+ * A text view in the block where a cited passage starts. When it shows the start, it reports the
+ * line of that start, so the list can bring the passage into view.
+ */
+function MarkLineText({ nodes, leading = null, ...props }: MarkableTextProps): ReactElement {
+  const markLine = useMarkLine(nodes, leading?.length ?? 0);
+  return <Text {...props} {...markLine} />;
 }
 
 function PlainTextBlock({ text }: { text: string }): ReactElement {
@@ -211,8 +287,10 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
   const first = segments[0];
   if (segments.length === 1 && first?.kind === "text") {
     return (
-      <Text
+      <MarkableText
         key={paragraphKey}
+        nodes={first.nodes}
+        leading={open}
         style={[
           styles.paragraph,
           ...textAppearance(appearance),
@@ -223,7 +301,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
         {open}
         <InlineContent nodes={first.nodes} />
         {close}
-      </Text>
+      </MarkableText>
     );
   }
   const lastIndex = segments.length - 1;
@@ -235,9 +313,11 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
           // react-doctor-disable-next-line react-doctor/no-array-index-as-key
           <MarkdownImage key={index} url={segment.url} alt={segment.alt} />
         ) : (
-          <Text
+          <MarkableText
             // react-doctor-disable-next-line react-doctor/no-array-index-as-key
             key={paragraphKey === undefined ? index : `${index}:${paragraphKey}`}
+            nodes={segment.nodes}
+            leading={index === 0 ? open : null}
             style={[
               styles.paragraph,
               ...textAppearance(appearance),
@@ -248,7 +328,7 @@ function ParagraphBlock({ node }: { node: Paragraph }): ReactElement {
             {index === 0 ? open : null}
             <InlineContent nodes={segment.nodes} />
             {index === lastIndex ? close : null}
-          </Text>
+          </MarkableText>
         ),
       )}
     </View>
@@ -276,8 +356,9 @@ function HeadingBlock({ node }: { node: Heading }): ReactElement {
   const level: HeadingLevel =
     appearance.variant === "compact" ? "compactHeading" : HEADING_LEVELS[node.depth];
   return (
-    <Text
+    <MarkableText
       key={paragraphKey}
+      nodes={node.children}
       accessibilityRole="header"
       style={[
         styles.heading,
@@ -288,7 +369,7 @@ function HeadingBlock({ node }: { node: Heading }): ReactElement {
       selectable={selectable}
     >
       <InlineContent nodes={node.children} />
-    </Text>
+    </MarkableText>
   );
 }
 
@@ -521,6 +602,14 @@ const PARAGRAPH_MARGIN = { document: 8, compact: 4 } as const;
 
 const styles = StyleSheet.create((theme, rt) => ({
   flow: { flex: 1, minWidth: 0 },
+  // The ring of a block with a cited passage, in the warning color of the text mark.
+  markedBlock: {
+    borderRadius: theme.radius.md,
+    outlineWidth: 2,
+    outlineStyle: "solid",
+    outlineColor: theme.desktop.warningBorder,
+    outlineOffset: 2,
+  },
   segments: { gap: 16 },
   paragraph: { ...sansWeight("regular"), color: theme.desktop.foreground },
   documentBody: MARKDOWN_BODY.document,

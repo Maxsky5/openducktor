@@ -6,7 +6,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
-import { readInlineCommentDraftsFromStorage } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
+import { inlineCommentDraftCodec } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
@@ -156,9 +156,9 @@ for (const contextMode of ["repository", "worktree"] as const) {
           ).toEqual(["src/present.ts"]),
         );
         expect(read.mock.calls.length).toBe(reads);
-        const saved = readInlineCommentDraftsFromStorage({ storage, ownerKey });
+        const saved = inlineCommentDraftCodec.read({ storage, ownerKey });
         if (saved.status !== "restored") throw new Error("Expected the valid comment in storage.");
-        expect(saved.comments.map((draft) => draft.filePath)).toEqual(["src/present.ts"]);
+        expect(saved.items.map((draft) => draft.filePath)).toEqual(["src/present.ts"]);
       } finally {
         completed.resolve(status(diffScope));
         await act(async () => {

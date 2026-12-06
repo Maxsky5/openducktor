@@ -1,3 +1,7 @@
+import {
+  type ChatCitationStoreApi,
+  createChatCitationStore,
+} from "../citations/chat-citation-store";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import {
   createBackgroundOperationStore,
@@ -76,6 +80,7 @@ type ClientDrafts = {
   readonly chat: AgentChatDraftStore;
   readonly newWorkspaceSessions: NewWorkspaceSessionDraftStore;
   readonly inlineComments: InlineCommentDraftStoreApi;
+  readonly citations: ChatCitationStoreApi;
   readonly queuedMessageEdits: QueuedMessageEditDrafts;
 };
 
@@ -97,7 +102,7 @@ export type ClientConnection = {
   readonly backgroundOperations: BackgroundOperationStore;
   readonly startupAttempts: StartupAttemptStore;
   /**
-   * Writes every unsaved chat and inline comment draft now. It rejects with an actionable message
+   * Writes every unsaved chat draft, inline comment, and citation now. It rejects with an actionable message
    * when a draft could not be saved. That draft stays in memory.
    */
   saveDrafts(): Promise<void>;
@@ -177,6 +182,10 @@ export const createClientConnection = ({
       storage,
       ...(scheduleTask && { scheduleTask }),
     }),
+    citations: createChatCitationStore({
+      storage,
+      ...(scheduleTask && { scheduleTask }),
+    }),
     queuedMessageEdits: createQueuedMessageEditDrafts(),
   };
   const saveDrafts = async (): Promise<void> => {
@@ -184,6 +193,7 @@ export const createClientConnection = ({
     const results = await Promise.allSettled([
       drafts.chat.saveAll(),
       (async () => drafts.inlineComments.saveAll())(),
+      (async () => drafts.citations.saveAll())(),
     ]);
     const failures = results.flatMap((result) =>
       result.status === "rejected" ? [result.reason] : [],
@@ -244,6 +254,7 @@ export const createClientConnection = ({
         drafts.chat.dispose();
         drafts.newWorkspaceSessions.dispose();
         drafts.inlineComments.dispose();
+        drafts.citations.dispose();
         queryClient.clear();
         connectionsByQueryClient.delete(queryClient);
         if (releaseHost) await attempt(releaseHost);

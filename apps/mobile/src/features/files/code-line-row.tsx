@@ -9,6 +9,7 @@ import {
   PIERRE_COLORS,
 } from "@/rich-content/diff/pierre-colors";
 import { PierreCodeTokens } from "@/rich-content/diff/pierre-code-tokens";
+import { citationMark } from "@/theme/citation-colors";
 
 /**
  * One line of the desktop code view: the line number in a column of `numberChars` monospaced
@@ -19,12 +20,15 @@ export const CodeLineRow = memo(function CodeLineRow({
   tokens,
   lineNumber,
   numberChars,
+  marked = false,
 }: {
   /** Read them with `highlightLines(code, language).line(index)` in the list row. */
   tokens: HighlightedLine;
   lineNumber: number;
   /** The width of the number column in characters. Give every row of a file the same width. */
   numberChars: number;
+  /** True for a line of a cited passage that the user opened. */
+  marked?: boolean;
 }): ReactElement {
   // A line without highlight, as each line of a file over the highlight limit, is one plain
   // token. The code text shows it in the plain syntax color, with no nested text per token.
@@ -34,7 +38,11 @@ export const CodeLineRow = memo(function CodeLineRow({
   // again for each line.
   const numberWidth = useMemo(() => styles.numberWidth(numberChars), [numberChars]);
   return (
-    <View style={styles.row} accessible accessibilityLabel={`Line ${lineNumber}: ${text}`}>
+    <View
+      style={[styles.row, marked ? styles.marked : null]}
+      accessible
+      accessibilityLabel={`${marked ? "Cited line" : "Line"} ${lineNumber}: ${text}`}
+    >
       <Text style={[styles.code, styles.number, numberWidth]}>{lineNumber}</Text>
       <Text style={[styles.code, styles.content]}>
         {plainText ?? <PierreCodeTokens tokens={tokens} />}
@@ -48,6 +56,8 @@ const GUTTER_GAP = 2;
 
 const styles = StyleSheet.create((theme, rt) => ({
   row: { flexDirection: "row" },
+  // A cited line takes the passage mark color of the Markdown views.
+  marked: { backgroundColor: citationMark(theme) },
   code: {
     fontFamily: theme.fonts.mono.regular,
     fontSize: CODE_FONT_SIZE,

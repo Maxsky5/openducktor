@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type AgentQueuedMessage, appendWorkflowEditorContext } from "@openducktor/contracts";
 import { BLOCKED_ON_INPUT_REASON, type AgentModelAttachmentSupport } from "@openducktor/core";
 import { userMessagePartsToComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { formatCitationsBlock } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { resolveAttachmentPickers } from "./composer-attachments";
 import {
   DELIVERY_UNKNOWN_NOTE,
@@ -147,6 +148,22 @@ describe("queueCardLabel", () => {
 });
 
 describe("resolveQueuedMessageEditState", () => {
+  test("saves a message without text that keeps cited passages", () => {
+    const options = {
+      attachmentSupport: undefined,
+      attachmentUnavailableReason: null,
+      commandsOpen: true,
+      isPending: false,
+    };
+    const empty = userMessagePartsToComposerDraft([]);
+    expect(resolveQueuedMessageEditState(empty, { ...options, hasCitations: true }).canSave).toBe(
+      true,
+    );
+    expect(resolveQueuedMessageEditState(empty, { ...options, hasCitations: false }).canSave).toBe(
+      false,
+    );
+  });
+
   test("blocks attachment saves until model support is available and allows text edits", () => {
     const textDraft = userMessagePartsToComposerDraft(base.parts);
     const attachmentDraft = userMessagePartsToComposerDraft([
@@ -165,6 +182,7 @@ describe("resolveQueuedMessageEditState", () => {
         }).unavailableReason,
         commandsOpen: true,
         isPending: false,
+        hasCitations: false,
       });
 
     expect(state(attachmentDraft)).toEqual({
@@ -182,5 +200,23 @@ describe("resolveQueuedMessageEditState", () => {
       attachmentErrors: {},
       canSave: true,
     });
+  });
+});
+
+describe("queued messages with cited passages", () => {
+  test("show and read the text without the block, and keep the citations", () => {
+    const citation = {
+      source: { kind: "reply" as const, messageId: "msg-1", textIndex: 0 },
+      selector: { quote: "Run it twice.", occurrence: 0 },
+      markdown: "Run it twice.",
+      comment: "Why?",
+    };
+    const text = `Explain this.\n\n${formatCitationsBlock([citation])}`;
+    const card = view({ ...entry(), parts: [{ kind: "text", text }] });
+    expect(card.preview).toBe("Explain this.");
+    expect(card.citations).toEqual([citation]);
+    expect(queueCardLabel(card, { spread: true, count: 1 })).toBe(
+      "Queued: Explain this., 1 cited passage",
+    );
   });
 });

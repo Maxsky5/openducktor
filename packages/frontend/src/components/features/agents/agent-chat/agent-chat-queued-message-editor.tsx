@@ -16,8 +16,12 @@ import {
   appendAttachmentsToDraft,
   draftHasMeaningfulContent,
   removeAttachmentFromDraft,
-  userMessagePartsToComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import {
+  readQueuedMessageEdit,
+  withQueuedMessageCitations,
+} from "@openducktor/frontend-core/citations/queued-message-citations";
+import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { focusEditorEnd } from "./agent-chat-composer-selection";
 import {
   ACTIVE_COMPOSER_CARD_CLASS_NAME,
@@ -58,9 +62,8 @@ export function QueuedMessageEditor({
 }): ReactElement {
   const { editId } = entry;
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
-  const [draft, setDraft] = useState(
-    () => editDrafts.read(target, editId) ?? userMessagePartsToComposerDraft(entry.parts),
-  );
+  const [edit] = useState(() => readQueuedMessageEdit(entry.parts));
+  const [draft, setDraft] = useState(() => editDrafts.read(target, editId) ?? edit.draft);
   // The unsaved edit outlives this editor, so it comes back after navigation.
   const changeDraft = (next: AgentChatComposerDraft): void => {
     setDraft(next);
@@ -78,9 +81,9 @@ export function QueuedMessageEditor({
     const added = buildComposerAttachmentsFromFiles(files);
     if (added.length > 0) changeDraft(appendAttachmentsToDraft(draft, added));
   };
-  const canSave = !isPending && draftHasMeaningfulContent(draft);
+  const canSave = !isPending && (draftHasMeaningfulContent(draft) || edit.citations.length > 0);
   const save = (): void => {
-    if (canSave) onSave(draft);
+    if (canSave) onSave(withQueuedMessageCitations(draft, edit.citations));
   };
 
   return (
@@ -135,6 +138,8 @@ export function QueuedMessageEditor({
         }}
         catalog={composer}
       />
+      {/* The cited passages stay as they are. The edit changes only the text. */}
+      <SentFeedbackRow citations={edit.citations} className="px-3 pb-1" />
       <div className="flex flex-wrap items-center gap-2 px-2 pb-2 pt-1">
         <div className="flex min-w-0 flex-auto items-center gap-1">
           {composer.supportsAttachments ? (

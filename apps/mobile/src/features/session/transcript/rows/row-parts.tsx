@@ -109,6 +109,32 @@ export const CopyControl = memo(function CopyControl({
   );
 });
 
+/** A small Cite icon that opens the Cite sheet of a reply, as the copy control. */
+export const CiteControl = memo(function CiteControl({
+  what,
+  color,
+  onPress,
+}: {
+  /** The source, such as "reply" or the name of an artifact. */
+  what: string;
+  color: string;
+  onPress: () => void;
+}): ReactElement {
+  return (
+    <Touchable
+      feedback="opacity"
+      onPress={onPress}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={`Comment on a passage of this ${what}`}
+      accessibilityHint="Opens the text, where you select the passage."
+      style={styles.copy}
+    >
+      <Icon name="message-square-plus" size={13} colorValue={color} />
+    </Touchable>
+  );
+});
+
 /**
  * The desktop `ToolMessageTiming`: a spinner while the agent prepares the call, moving bars while
  * it runs, the run time, and the clock time, in 11-point muted text at the end of a line.

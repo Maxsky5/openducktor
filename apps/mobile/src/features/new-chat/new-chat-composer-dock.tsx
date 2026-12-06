@@ -12,6 +12,8 @@ import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
 import type { NewChatDraftController } from "./use-new-chat-draft-controller";
 
+/** A new chat has no transcript, so no review comments or citations go with its message. */
+
 export function NewChatHeroView({
   workspaceName,
   preSaveError,
@@ -120,8 +122,6 @@ export function NewChatComposerDock({
                 busy={composer.sendState === "busy"}
                 label="Send message"
                 hint={composer.policy.sendBlockedReason}
-                pendingCount={0}
-                pendingLabel={null}
                 onPress={onSend}
               />
             }

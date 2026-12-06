@@ -48,6 +48,8 @@ export type SentBrowserAnnotation = {
   number: number;
   comment: string;
   pageUrl: string;
+  /** The page title, or empty when the page had none. */
+  pageTitle: string;
   /** The first element. `role` is empty when the tag already says it. */
   element: { tag: string; name: string; role: string };
   elementCount: number;
@@ -63,20 +65,39 @@ export const browserAnnotationSendImage = (
 export const browserAnnotationImageName = (annotation: Pick<BrowserAnnotation, "number">): string =>
   `annotation-${annotation.number}.png`;
 
-/** A short name of an element, for example `button "Save"`. */
-const browserAnnotationElementLabel = (element: BrowserAnnotationElement): string => {
-  const name = truncate(element.accessible?.name.trim() || element.text, MAX_LABEL_NAME);
-  const tag = oneLine(element.tag);
-  return name ? `${tag} ${JSON.stringify(name)}` : tag;
-};
+/** An element as a message names it: its tag and its short name, which can be empty. */
+type NamedElement = { tag: string; name: string };
 
-/** The label of the first element, and the number of the other elements. */
-export const describeBrowserAnnotationElements = (
+const nameElement = (element: BrowserAnnotationElement): NamedElement => ({
+  tag: oneLine(element.tag),
+  name: truncate(element.accessible?.name.trim() || element.text, MAX_LABEL_NAME),
+});
+
+/** A short name of an element, for example `button "Save"`. */
+const elementLabel = ({ tag, name }: NamedElement): string =>
+  name ? `${tag} ${JSON.stringify(name)}` : tag;
+
+/** The first element of an annotation and the number of its elements, as a sent message keeps them. */
+export type AnnotatedElements = { element: NamedElement | null; elementCount: number };
+
+/** The annotated elements of a pending annotation. */
+export const annotatedElements = (
   elements: readonly BrowserAnnotationElement[],
-): string => {
-  const [first, ...others] = elements;
-  const label = first ? browserAnnotationElementLabel(first) : "element";
-  return others.length > 0 ? `${label} and ${others.length} more` : label;
+): AnnotatedElements => ({
+  element: elements[0] ? nameElement(elements[0]) : null,
+  elementCount: elements.length,
+});
+
+/**
+ * The label of the first element, and the number of the other elements, for example
+ * `button "Save" and 2 more`. A pending and a sent annotation get the same label.
+ */
+export const describeBrowserAnnotationElements = ({
+  element,
+  elementCount,
+}: AnnotatedElements): string => {
+  const label = element ? elementLabel(element) : "element";
+  return elementCount > 1 ? `${label} and ${elementCount - 1} more` : label;
 };
 
 /**
@@ -167,7 +188,7 @@ const formatAnnotation = (
 
 const elementSummary = (element: BrowserAnnotationElement): string => {
   const role = oneLine(element.accessible?.role ?? "");
-  const label = browserAnnotationElementLabel(element);
+  const label = elementLabel(nameElement(element));
   return PLAIN_ROLES.has(role) || TAG_ROLES.get(element.tag) === role
     ? label
     : `${label} (${role})`;
@@ -203,7 +224,8 @@ const readSentEntry = (entry: string): SentBrowserAnnotation | null => {
   const pageLine = lines.find((line) => line.startsWith(PAGE_LINE));
   const elements = lines.flatMap((line) => ELEMENT_LINE.exec(line)?.[1] ?? []);
   const element = readElementSummary(elements[0] ?? "");
-  if (!match || comment === null || pageLine === undefined || element === null) return null;
+  const page = pageLine === undefined ? null : readPage(pageLine.slice(PAGE_LINE.length));
+  if (!match || comment === null || page === null || element === null) return null;
   const firstElement = lines.findIndex((line) => ELEMENT_LINE.test(line));
   const nextElement = lines.findIndex(
     (line, index) => index > firstElement && ELEMENT_LINE.test(line),
@@ -214,11 +236,20 @@ const readSentEntry = (entry: string): SentBrowserAnnotation | null => {
   return {
     number: Number(match[1]),
     comment,
-    pageUrl: pageLine.slice(PAGE_LINE.length).split(" ", 1)[0] ?? "",
+    pageUrl: page.url,
+    pageTitle: page.title,
     element,
     elementCount: elements.length,
     source: sourceLine === undefined ? null : sourceLine.slice(SOURCE_LINE.length),
   };
+};
+
+/** The page line: the URL, then the title as a JSON string when the page had one. */
+const readPage = (line: string): { url: string; title: string } | null => {
+  const space = line.indexOf(" ");
+  if (space < 0) return { url: line, title: "" };
+  const title = readJsonString(line.slice(space + 1));
+  return title === null ? null : { url: line.slice(0, space), title };
 };
 
 const readElementSummary = (summary: string): SentBrowserAnnotation["element"] | null => {

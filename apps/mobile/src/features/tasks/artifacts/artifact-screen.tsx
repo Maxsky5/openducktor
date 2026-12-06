@@ -1,4 +1,5 @@
 import type { FreeTaskArtifact, WorkspaceRef } from "@openducktor/contracts";
+import type { ChatCitationSelector } from "@openducktor/frontend-core/citations/chat-citations";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { taskArtifactsQueryOptions } from "@openducktor/frontend-core/queries/artifacts";
@@ -9,6 +10,11 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { CodeLines, ImagePreview, MarkdownFile } from "@/features/files/file-viewer";
+import {
+  plainTextCiteRequest,
+  wholeMarkdownCiteRequest,
+} from "@/features/session/citations/cite-request";
+import { useCiteIntoChat } from "@/features/session/citations/use-cite-into-chat";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useCommandGate } from "@/host-session/active-session-context";
@@ -21,6 +27,7 @@ import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { type ArtifactFile, artifactFileQueryOptions } from "./artifact-file-query";
 import { artifactDetail, artifactIcon } from "./artifact-list-model";
+import { useCitationRouteParams } from "@/navigation/use-citation-route-params";
 
 /** One saved file of a task, opened from the Artifacts view or from the chat that saved it. */
 export function ArtifactScreen(): ReactElement {
@@ -113,19 +120,29 @@ function ArtifactView({
   // A failed read shows its error instead of an earlier version, as the desktop preview does.
   const file = read.error ? null : (read.data ?? null);
   const { sharing, share } = useShareArtifact(artifact);
+  const { cite, sheet, mark } = useArtifactCitation(artifact, file);
   const options = useMemo(
     () => ({
       title: artifact.name,
       headerRight: () => (
-        <IconButton
-          icon="share"
-          disabled={file === null || sharing}
-          accessibilityLabel={`Share ${artifact.name}`}
-          onPress={() => file && share(file.uri)}
-        />
+        <View style={styles.headerActions}>
+          {cite ? (
+            <IconButton
+              icon="message-square-plus"
+              accessibilityLabel="Comment on a passage"
+              onPress={cite}
+            />
+          ) : null}
+          <IconButton
+            icon="share"
+            disabled={file === null || sharing}
+            accessibilityLabel={`Share ${artifact.name}`}
+            onPress={() => file && share(file.uri)}
+          />
+        </View>
       ),
     }),
-    [artifact.name, file, share, sharing],
+    [artifact.name, cite, file, share, sharing],
   );
   let body: ReactElement;
   if (read.error) {
@@ -137,7 +154,7 @@ function ArtifactView({
       />
     );
   } else if (file) {
-    body = <ArtifactPreview file={file} onShare={() => share(file.uri)} />;
+    body = <ArtifactPreview file={file} mark={mark} onShare={() => share(file.uri)} />;
   } else {
     body = <LoadingState label="Loading artifact" />;
   }
@@ -151,9 +168,36 @@ function ArtifactView({
         </View>
       ) : null}
       {body}
+      {sheet}
     </View>
   );
 }
+
+/**
+ * The citations of the shown artifact. A session that opened the screen passes its chat in
+ * `citeTo`, so Cite adds a passage of a Markdown or text artifact to its next message. A sent
+ * citation passes its passage in `mark`, which the preview marks.
+ */
+const useArtifactCitation = (artifact: FreeTaskArtifact, file: ArtifactFile | null) => {
+  const { citeTo: ownerKey, mark } = useCitationRouteParams();
+  const citeIntoChat = useCiteIntoChat(ownerKey, { confirmAdded: true });
+  const source = {
+    kind: "artifact" as const,
+    taskId: artifact.taskId,
+    artifactId: artifact.artifactId,
+    code: artifact.code,
+    name: artifact.name,
+  };
+  const preview = file?.preview;
+  let cite: (() => void) | null = null;
+  if (ownerKey && preview?.kind === "markdown") {
+    const revision = `artifact:${artifact.artifactId}:${artifact.revision}`;
+    cite = () => citeIntoChat.open(wholeMarkdownCiteRequest(source, preview.text, revision));
+  } else if (ownerKey && preview?.kind === "text") {
+    cite = () => citeIntoChat.open(plainTextCiteRequest(source, preview.text));
+  }
+  return { cite, sheet: citeIntoChat.sheet, mark };
+};
 
 /** The file name and its format, size, and age, as the desktop preview footer. */
 function ArtifactInfo({ artifact }: { artifact: FreeTaskArtifact }): ReactElement {
@@ -173,9 +217,12 @@ function ArtifactInfo({ artifact }: { artifact: FreeTaskArtifact }): ReactElemen
 /** The preview of each desktop format. Other formats offer Share, the phone form of Download. */
 function ArtifactPreview({
   file,
+  mark,
   onShare,
 }: {
   file: ArtifactFile;
+  /** A cited passage that the preview marks, or null. */
+  mark: ChatCitationSelector | null;
   onShare: () => void;
 }): ReactElement {
   const { artifact } = file;
@@ -206,9 +253,9 @@ function ArtifactPreview({
         />
       );
     case "markdown":
-      return <MarkdownFile path={path} contents={preview.text} />;
+      return <MarkdownFile path={path} contents={preview.text} mark={mark} />;
     case "text":
-      return <CodeLines path={path} contents={preview.text} />;
+      return <CodeLines path={path} contents={preview.text} mark={mark} />;
     case "html":
       return (
         <View style={styles.fill}>
@@ -250,6 +297,7 @@ const useShareArtifact = (artifact: FreeTaskArtifact) => {
 
 const styles = StyleSheet.create((theme) => ({
   fill: { flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
   info: {
     gap: 2,
     paddingHorizontal: theme.layout.screenPadding,

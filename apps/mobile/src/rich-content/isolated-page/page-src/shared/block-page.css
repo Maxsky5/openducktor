@@ -314,3 +314,26 @@ hr {
   max-width: 100%;
   height: auto;
 }
+
+/* A cited passage that the reader opened: a wash under each line of the quote. */
+#root {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-block-mark] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+[data-block-mark] > div {
+  position: absolute;
+  border-radius: 2px;
+}
+
+/* The native views show each footnote definition as its own block, so the page hides its list. */
+[data-footnotes] {
+  display: none;
+}

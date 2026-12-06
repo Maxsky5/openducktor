@@ -13,8 +13,8 @@ import type {
   AgentChatSend,
 } from "../send/agent-chat.types";
 
-/** A store of pending items, such as review comments, that the next regular message carries. */
-export type PendingSendSource = {
+/** The pending items, such as review comments, that the next regular message carries. */
+export type PendingSendItems = {
   /** Names one item in errors, for example "comment". */
   itemName: string;
   /** Adds the pending items to the draft and locks them. A null submission locked no item. */
@@ -35,12 +35,12 @@ export async function sendWithPendingItems(
   draft: AgentChatComposerDraft,
   mode: AgentMessageSubmitMode,
   onSend: AgentChatSend["onSend"],
-  source: PendingSendSource,
+  items: PendingSendItems,
   feedback: ClientFeedback,
 ): Promise<AgentChatSendResult> {
   if (draftHasSystemSlashCommand(draft)) return onSend(draft, mode);
 
-  const { message, submissionId } = source.lock(draft);
+  const { message, submissionId } = items.lock(draft);
   let accepted = false;
   try {
     const result = await onSend(message, mode);
@@ -48,12 +48,12 @@ export async function sendWithPendingItems(
 
     if (result !== true && result !== false && result.kind === "handoff_pending") {
       const settled = result.settled.then((committed) => {
-        if (!committed) source.restore(submissionId);
+        if (!committed) items.restore(submissionId);
         else {
           try {
-            source.complete(submissionId);
+            items.complete(submissionId);
           } catch (error) {
-            feedback.show("error", `Message sent, but ${source.itemName} cleanup failed`, {
+            feedback.show("error", `Message sent, but ${items.itemName} cleanup failed`, {
               description: String(error),
             });
           }
@@ -64,17 +64,17 @@ export async function sendWithPendingItems(
     }
     if (result === true) {
       accepted = true;
-      source.complete(submissionId);
-    } else source.restore(submissionId);
+      items.complete(submissionId);
+    } else items.restore(submissionId);
     return result;
   } catch (error) {
     if (accepted) {
-      feedback.show("error", `Message sent, but ${source.itemName} cleanup failed`, {
+      feedback.show("error", `Message sent, but ${items.itemName} cleanup failed`, {
         description: String(error),
       });
       return true;
     }
-    if (submissionId) source.restore(submissionId);
+    if (submissionId) items.restore(submissionId);
     throw error;
   }
 }

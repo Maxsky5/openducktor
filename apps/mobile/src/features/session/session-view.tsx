@@ -33,6 +33,7 @@ import { LiveSessionTranscript, ReadOnlySessionTranscript } from "./session-tran
 import { createJumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { PublishVisibleSession } from "./publish-visible-session";
 import { useSessionFork } from "./fork/session-fork";
+import { SessionCitationSlotsProvider } from "./citations/session-citation-slots";
 
 const MAX_INPUT_AREA_HEIGHT_SHARE = 0.62;
 
@@ -113,49 +114,51 @@ export const SessionView = memo(function SessionView(): ReactElement {
   const Transcript = readOnly ? ReadOnlySessionTranscript : LiveSessionTranscript;
 
   return (
-    <Screen>
-      <PublishVisibleSession target={target} />
-      <InlineStartupLease attemptId={startupId} />
-      <View style={styles.row}>
-        <View style={styles.main}>
-          <SessionHeader showsRail={!side} />
-          {readOnly ? null : <SessionGitConflict />}
-          {/* A read-only session has no composer, so its column keeps the bottom safe area. */}
-          <KeyboardInsetView
-            style={styles.column}
-            bottomSafeArea={readOnly}
-            barSafeArea={!readOnly}
-          >
-            <View
+    <SessionCitationSlotsProvider>
+      <Screen>
+        <PublishVisibleSession target={target} />
+        <InlineStartupLease attemptId={startupId} />
+        <View style={styles.row}>
+          <View style={styles.main}>
+            <SessionHeader showsRail={!side} />
+            {readOnly ? null : <SessionGitConflict />}
+            {/* A read-only session has no composer, so its column keeps the bottom safe area. */}
+            <KeyboardInsetView
               style={styles.column}
-              onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
+              bottomSafeArea={readOnly}
+              barSafeArea={!readOnly}
             >
-              <View style={styles.transcript}>
-                <Transcript
-                  latestSignal={latestSignal}
-                  onOpenSubagent={openSubagent}
-                  startupAttemptId={inlineStartupId}
-                />
+              <View
+                style={styles.column}
+                onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
+              >
+                <View style={styles.transcript}>
+                  <Transcript
+                    latestSignal={latestSignal}
+                    onOpenSubagent={openSubagent}
+                    startupAttemptId={inlineStartupId}
+                  />
+                </View>
+                {readOnly ? (
+                  <>
+                    <SessionRuntimeStatus />
+                    {side ? null : <SessionTodosPanel variant="inline" />}
+                  </>
+                ) : (
+                  <SessionInputArea
+                    side={side}
+                    availableHeight={availableHeight}
+                    focusPendingInput={focusPendingInput}
+                    onSent={onSent}
+                  />
+                )}
               </View>
-              {readOnly ? (
-                <>
-                  <SessionRuntimeStatus />
-                  {side ? null : <SessionTodosPanel variant="inline" />}
-                </>
-              ) : (
-                <SessionInputArea
-                  side={side}
-                  availableHeight={availableHeight}
-                  focusPendingInput={focusPendingInput}
-                  onSent={onSent}
-                />
-              )}
-            </View>
-          </KeyboardInsetView>
+            </KeyboardInsetView>
+          </View>
+          {side ? <SessionSidePanel compact={compact} /> : null}
         </View>
-        {side ? <SessionSidePanel compact={compact} /> : null}
-      </View>
-    </Screen>
+      </Screen>
+    </SessionCitationSlotsProvider>
   );
 });
 

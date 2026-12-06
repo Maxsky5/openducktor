@@ -1,3 +1,4 @@
+import { PendingFeedbackRow } from "@/features/feedback/pending-feedback-row";
 import {
   ShortcutScope,
   ShortcutButton,
@@ -424,7 +425,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   onStopSession,
   showSubmittingState,
   sendDisabled,
-  pendingSendItems,
 }: {
   speed: AgentChatComposerModel["speed"];
   onPickAttachments: () => void;
@@ -443,7 +443,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   onStopSession: AgentChatComposerModel["onStopSession"];
   showSubmittingState: boolean;
   sendDisabled: boolean;
-  pendingSendItems: AgentChatComposerModel["pendingSendItems"];
 }): ReactElement {
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const shortcutDisabledReason = hardModelPickerReadOnlyReason ?? closedModelPickerDisabledReason;
@@ -546,7 +545,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
             <AgentChatComposerSendControl
               sendDisabled={sendDisabled}
               showSubmittingState={showSubmittingState}
-              pendingSendItems={pendingSendItems}
             />
           </div>
         </div>
@@ -769,6 +767,10 @@ function AgentChatComposerFormView({
           />
         ) : null}
         <div className="relative z-10">
+          <PendingFeedbackRow
+            citationOwnerKey={model.citationOwnerKey}
+            commentOwnerKey={model.commentOwnerKey}
+          />
           {model.messageQueue && !model.isReadOnly ? (
             <AgentChatMessageQueuePauseNotice model={model.messageQueue} />
           ) : null}
@@ -817,7 +819,6 @@ function AgentChatComposerFormView({
             onStopSession={onStopSession}
             showSubmittingState={isSubmitting}
             sendDisabled={sendDisabled}
-            pendingSendItems={pendingSendItems}
           />
         </div>
       </div>

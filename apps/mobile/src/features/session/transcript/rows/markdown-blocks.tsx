@@ -1,5 +1,6 @@
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
+import type { CitationRange } from "@/rich-content/markdown/citation-text";
 import { readMarkdownDocument } from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
 import {
@@ -27,6 +28,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   variant,
   muted,
   italic,
+  highlight,
 }: Omit<MarkdownAppearanceProps, "highlightCode"> & {
   markdown: string;
   /** The message ID. It keys the parse cache. */
@@ -36,6 +38,8 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   previousMarkdown?: string | undefined;
   previousRevision?: string | undefined;
   streaming?: boolean | undefined;
+  /** The range of a cited passage to mark, in the citation text of `markdown`. */
+  highlight?: CitationRange | null | undefined;
 }): ReactElement {
   const { visibleRows, onFileLinkPress, imageContext } = useTranscriptRows();
   const visibility = useMemo(() => rowVisibility(visibleRows, rowKey), [rowKey, visibleRows]);
@@ -61,6 +65,7 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
       muted={muted}
       italic={italic}
       highlightCode={false}
+      highlight={highlight}
     />
   );
   return space === 0 ? blocks : <View style={{ paddingTop: space }}>{blocks}</View>;

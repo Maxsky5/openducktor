@@ -10,6 +10,7 @@ import {
   type BlockPageOutboundMessage,
   type BlockRenderMessage,
 } from "../../block-page-messages";
+import { markBlockPassage } from "./block-mark";
 import {
   observePageSize,
   pageDocument,
@@ -72,12 +73,12 @@ export const startBlockPage = (
   const render = async (message: BlockRenderMessage): Promise<void> => {
     await fontsLoaded;
     applyTheme(message);
-    // Words drops raw HTML and unsafe link destinations, and the page policy runs only the page
-    // script.
-    // react-doctor-disable-next-line react-doctor/dangerous-html-sink
-    root.innerHTML = renderMarkdown(message.markdown);
-    replaceImages(root);
+    renderBlockContent(root, message.markdown);
     renderDiagrams?.(root, message);
+    if (message.mark !== null) {
+      const place = markBlockPassage(root, message.mark, message.colors.mark);
+      post({ type: "block_mark", id: message.id, place });
+    }
     // The app keys each height by its render message, so each message gets a size reply, also
     // when the height stays the same.
     lastHeight = -1;
@@ -107,6 +108,8 @@ export const startBlockPage = (
     const anchor = event.target?.closest("a") ?? null;
     if (anchor === null) return;
     event.preventDefault();
+    // A footnote reference points into the footnote list, which the page hides.
+    if (anchor.closest("[data-footnote-ref]") !== null) return;
     // Words drops an unsafe destination, so the app gets an empty URL and shows why it stays
     // closed.
     post({ type: "link", url: anchor.getAttribute("href") ?? "" });
@@ -153,6 +156,15 @@ const renderMarkdown = (markdown: string): string => {
   } finally {
     renderer.dispose();
   }
+};
+
+/** Draws the block Markdown in `root`, with the alt text of each image in its place. */
+export const renderBlockContent = (root: PageElement, markdown: string): void => {
+  // Words drops raw HTML and unsafe link destinations, and the page policy runs only the page
+  // script.
+  // react-doctor-disable-next-line react-doctor/dangerous-html-sink
+  root.innerHTML = renderMarkdown(markdown);
+  replaceImages(root);
 };
 
 /** Images cannot load in the page, so each one shows its alt text. */

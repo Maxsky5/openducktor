@@ -4,7 +4,7 @@ import type { GitFileDiff } from "@openducktor/contracts";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import type { ClientConnection } from "../connection/client-connection";
 import { ClientConnectionProvider } from "../connection/client-connection-react";
-import { readInlineCommentDraftsFromStorage } from "../drafts/inline-comment-draft-storage";
+import { inlineCommentDraftCodec } from "../drafts/inline-comment-draft-storage";
 import {
   type AddInlineCommentDraftInput,
   toInlineCommentDraftOwnerKey,
@@ -144,11 +144,11 @@ for (const owner of [
       await harness.mount();
 
       expect(pendingCommentPaths()).toEqual(["src/present.ts"]);
-      const stored = readInlineCommentDraftsFromStorage({ storage, ownerKey: COMMENT_OWNER_KEY });
+      const stored = inlineCommentDraftCodec.read({ storage, ownerKey: COMMENT_OWNER_KEY });
       if (stored.status !== "restored") {
         throw new Error("Expected restored comments after missing-file validation.");
       }
-      expect(stored.comments.map((comment) => comment.filePath)).toEqual(["src/present.ts"]);
+      expect(stored.items.map((comment) => comment.filePath)).toEqual(["src/present.ts"]);
 
       await harness.unmount();
     });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   toInlineCommentDraftStorageKey,
-  readInlineCommentDraftsFromStorage,
+  inlineCommentDraftCodec,
   type PersistedInlineCommentDraft,
 } from "./inline-comment-draft-storage";
 import type { ScheduleTask } from "../lib/scheduling";
@@ -11,6 +11,7 @@ import {
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
 } from "./inline-comment-draft-store";
+import { formatReviewCommentsBlock } from "./review-comment-message";
 
 type TestStorage = ClientStorage;
 
@@ -396,7 +397,7 @@ describe("use-inline-comment-draft-store", () => {
       }),
     );
 
-    expect(drafts.getState().formatPendingBatchMessage(OWNER)).toBe(
+    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toBe(
       [
         "## Git Diff Comments",
         "",
@@ -438,13 +439,15 @@ describe("use-inline-comment-draft-store", () => {
       }),
     );
 
-    expect(drafts.getState().formatPendingBatchMessage(OWNER)).toContain(
+    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
       "Instruction: First line\nSecond line",
     );
-    expect(drafts.getState().formatPendingBatchMessage(OWNER)).toContain(
+    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
       ["Context:", "```ts", "5 | target", "```"].join("\n"),
     );
-    expect(drafts.getState().formatPendingBatchMessage(OWNER)).toContain("Diff: branch changes");
+    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
+      "Diff: branch changes",
+    );
   });
 
   test("schedules a coalesced background write and persists on flush", () => {
@@ -465,13 +468,13 @@ describe("use-inline-comment-draft-store", () => {
 
     drafts.getState().flush();
 
-    const readResult = readInlineCommentDraftsFromStorage({ storage, ownerKey: OWNER });
+    const readResult = inlineCommentDraftCodec.read({ storage, ownerKey: OWNER });
     expect(readResult.status).toBe("restored");
     if (readResult.status !== "restored") {
       throw new Error("Expected restored comments.");
     }
-    expect(readResult.comments).toHaveLength(1);
-    expect(readResult.comments[0]).toMatchObject({
+    expect(readResult.items).toHaveLength(1);
+    expect(readResult.items[0]).toMatchObject({
       filePath: "packages/frontend/src/file-a.ts",
       text: "Initial note",
       language: "ts",
@@ -493,9 +496,7 @@ describe("use-inline-comment-draft-store", () => {
     expect(drafts.getState().getDraftCount(OWNER)).toBe(1);
     storage.use(createMemoryStorage());
     drafts.getState().flush();
-    expect(readInlineCommentDraftsFromStorage({ storage, ownerKey: OWNER }).status).toBe(
-      "restored",
-    );
+    expect(inlineCommentDraftCodec.read({ storage, ownerKey: OWNER }).status).toBe("restored");
   });
 
   test("hydrates stored comments as pending and keeps in-memory owners", () => {
@@ -557,12 +558,12 @@ describe("use-inline-comment-draft-store", () => {
       "packages/frontend/src/present.ts",
     ]);
 
-    const firstWrite = readInlineCommentDraftsFromStorage({ storage, ownerKey: OWNER });
+    const firstWrite = inlineCommentDraftCodec.read({ storage, ownerKey: OWNER });
     expect(firstWrite.status).toBe("restored");
     if (firstWrite.status !== "restored") {
       throw new Error("Expected restored comments.");
     }
-    expect(firstWrite.comments.map((comment) => comment.filePath)).toEqual([
+    expect(firstWrite.items.map((comment) => comment.filePath)).toEqual([
       "packages/frontend/src/present.ts",
     ]);
 

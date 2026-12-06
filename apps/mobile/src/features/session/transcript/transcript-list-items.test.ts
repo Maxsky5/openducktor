@@ -7,6 +7,7 @@ import type { MessagePartItem } from "./transcript-message-parts";
 import {
   createTranscriptListBuilder,
   type MessagePartsOf,
+  rowItemIndex,
   topRowIndex,
   type TranscriptListItems,
   type TranscriptListKind,
@@ -67,6 +68,20 @@ describe("transcript list items", () => {
     for (const kind of [latest, first] as const) {
       expect(topKeys(kind, whole)).toEqual(["a", "b", "c"]);
       expect(topKeys(kind, splitB)).toEqual(["a", "b:0", "c"]);
+    }
+  });
+
+  test("finds the item of a row, or of the part of a long row", () => {
+    for (const kind of [latest, first] as const) {
+      const list = transcriptListItems(kind, rows, splitB, classify);
+      const keyAt = (index: number | null) => (index === null ? null : list.items[index]?.key);
+      expect(keyAt(rowItemIndex(list, 0, null))).toBe("a");
+      expect(keyAt(rowItemIndex(list, 1, null))).toBe("b:0");
+      expect(keyAt(rowItemIndex(list, 1, "b:10"))).toBe("b:10");
+      expect(keyAt(rowItemIndex(list, 1, "b:20"))).toBe("b:20");
+      // A part of another row, or a row that the list does not have, has no item.
+      expect(rowItemIndex(list, 0, "b:10")).toBeNull();
+      expect(rowItemIndex(list, 7, null)).toBeNull();
     }
   });
 

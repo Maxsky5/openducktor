@@ -43,6 +43,8 @@ export type AgentChatComposerConfig = {
   canSend?: boolean;
   readOnlyReason: string | null;
   pendingSendItems?: AgentChatComposerModel["pendingSendItems"];
+  citationOwnerKey?: AgentChatComposerModel["citationOwnerKey"];
+  commentOwnerKey?: AgentChatComposerModel["commentOwnerKey"];
   draftScope: AgentChatDraftScope;
   onSend: AgentChatComposerModel["onSend"];
   steerBlockedReason: string | null;
@@ -124,6 +126,8 @@ export function useAgentChatComposerModel({
       isReadOnly: composer.isReadOnly,
       canSend: composer.canSend ?? true,
       readOnlyReason: composer.readOnlyReason,
+      citationOwnerKey: composer.isReadOnly ? null : (composer.citationOwnerKey ?? null),
+      commentOwnerKey: composer.isReadOnly ? null : (composer.commentOwnerKey ?? null),
       draftScope: composer.draftScope,
       onSend: async (
         draft: AgentChatComposerDraft,

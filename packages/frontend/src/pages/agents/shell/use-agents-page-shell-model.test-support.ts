@@ -49,6 +49,8 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       isInteractionEnabled: false,
       isReadOnly: true,
       readOnlyReason: "No session selected.",
+      citationOwnerKey: null,
+      commentOwnerKey: null,
       steerBlockedReason: null,
       runningTurnModel: null,
       messageQueue: null,

@@ -63,6 +63,10 @@ import {
   FileTabsLeaveDialog,
   type FileTabsLeaveController,
 } from "@/features/file-tabs/use-file-tabs-leave-controller";
+import {
+  ArtifactCitationsContext,
+  useTaskChatArtifactCitations,
+} from "@/features/chat-citations/artifact-citations";
 
 const PANEL_CONTAINMENT_STYLE = {
   contain: "layout paint",
@@ -261,6 +265,11 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
     panels,
     toolDetails,
   } = model;
+  // The chat and the Artifacts tab share the citations of the task chat.
+  const artifactCitations = useTaskChatArtifactCitations(
+    chatArtifactLinkOwner,
+    chatModel.composer?.citationOwnerKey ?? null,
+  );
   const refreshWorktreeRef = useRef<GitDiffRefresh | null>(null);
   const refreshWorktreeAfterFileSave = useCallback((): void => {
     void refreshWorktreeRef.current?.("soft");
@@ -433,19 +442,21 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
             onShowFile={(file) => panels.files.open(file, { focus: true })}
           />
         </WhileSessionViewShown>
-        <AgentsPageShell
-          activeWorkspace={activeWorkspace}
-          navigationPersistenceError={navigationPersistenceError}
-          navigationPersistenceOperation={navigationPersistenceOperation}
-          isRetryingNavigationPersistence={isRetryingNavigationPersistence ?? false}
-          chatSettingsLoadError={chatSettingsLoadError}
-          gitProviderContextLoadError={gitProviderContextLoadError}
-          onRetryNavigationPersistence={onRetryNavigationPersistence}
-          onRetryChatSettingsLoad={onRetryChatSettingsLoad}
-          onRetryGitProviderContext={onRetryGitProviderContext}
-          workspace={workspaceContent}
-          modalContent={modalContentElement}
-        />
+        <ArtifactCitationsContext value={artifactCitations}>
+          <AgentsPageShell
+            activeWorkspace={activeWorkspace}
+            navigationPersistenceError={navigationPersistenceError}
+            navigationPersistenceOperation={navigationPersistenceOperation}
+            isRetryingNavigationPersistence={isRetryingNavigationPersistence ?? false}
+            chatSettingsLoadError={chatSettingsLoadError}
+            gitProviderContextLoadError={gitProviderContextLoadError}
+            onRetryNavigationPersistence={onRetryNavigationPersistence}
+            onRetryChatSettingsLoad={onRetryChatSettingsLoad}
+            onRetryGitProviderContext={onRetryGitProviderContext}
+            workspace={workspaceContent}
+            modalContent={modalContentElement}
+          />
+        </ArtifactCitationsContext>
       </PageToolDetailsProvider>
     </ComposerTerminalTargetProvider>
   );

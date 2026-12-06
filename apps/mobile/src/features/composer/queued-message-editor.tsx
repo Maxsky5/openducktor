@@ -2,9 +2,10 @@ import type { AgentMessageTarget, AgentQueuedMessage } from "@openducktor/contra
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
-  type AgentChatComposerDraft,
-  userMessagePartsToComposerDraft,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+  readQueuedMessageEdit,
+  withQueuedMessageCitations,
+} from "@openducktor/frontend-core/citations/queued-message-citations";
+import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { type ReactElement, useCallback, useState } from "react";
@@ -23,6 +24,7 @@ import { ComposerTextButton, GhostIconButton } from "./composer-controls";
 import { ComposerTextField } from "./composer-text-field";
 import { FailureNotice } from "./composer-failure-notice";
 import { resolveQueuedMessageEditState } from "./queue-item-state";
+import { SentFeedback } from "@/features/session/citations/sent-citations";
 import { useAttachmentPickers } from "./use-attachment-pickers";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { ComposerSuggestionList } from "./composer-suggestion-list";
@@ -112,9 +114,8 @@ function QueuedMessageEditor({
   const theme = useAppTheme();
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
   const { editId } = entry;
-  const [draft, setDraft] = useState(
-    () => editDrafts.read(target, editId) ?? userMessagePartsToComposerDraft(entry.parts),
-  );
+  const [edit] = useState(() => readQueuedMessageEdit(entry.parts));
+  const [draft, setDraft] = useState(() => editDrafts.read(target, editId) ?? edit.draft);
   const commitDraft = useCallback(
     (next: AgentChatComposerDraft) => {
       setDraft(next);
@@ -167,6 +168,7 @@ function QueuedMessageEditor({
     attachmentUnavailableReason: pickers.unavailableReason,
     commandsOpen,
     isPending,
+    hasCitations: edit.citations.length > 0,
   });
   const supportsAttachments = pickers.unavailableReason === null;
 
@@ -213,6 +215,10 @@ function QueuedMessageEditor({
             autoFocus
           />
         </HardwareKeyboardView>
+        {/* The cited passages stay as they are. The edit changes only the text. */}
+        {edit.citations.length > 0 ? (
+          <SentFeedback citations={edit.citations} actions={null} style={styles.citations} />
+        ) : null}
         <View style={styles.bar}>
           <View style={styles.barStart}>
             {supportsAttachments ? (
@@ -252,7 +258,7 @@ function QueuedMessageEditor({
               command
               busy={isSaving}
               disabled={!canSave}
-              onPress={() => onSave(draft)}
+              onPress={() => onSave(withQueuedMessageCitations(draft, edit.citations))}
             />
           </View>
         </View>
@@ -286,6 +292,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingBottom: theme.space.sm,
     paddingTop: theme.space.xs,
   },
+  // The desktop list of cited passages: `px-3 pb-1`.
+  citations: { paddingHorizontal: theme.space.md, paddingBottom: theme.space.xs },
   barStart: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, flexShrink: 1 },
   editingLabel: {
     flexDirection: "row",
