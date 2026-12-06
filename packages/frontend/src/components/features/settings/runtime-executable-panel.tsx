@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { runtimeExecutableResultForPath } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
+import { executableDirectory } from "./settings-runtime-profiles-model";
 
 type RuntimeExecutablePanelProps = {
   runtimes: AgentRuntimes;
@@ -25,17 +26,6 @@ type RuntimeExecutablePanelProps = {
   onFocusRuntimeHandled?: (runtimeKind: RuntimeKind) => void;
   onChange: (next: AgentRuntimes) => void;
   onCheckAgain: () => void;
-};
-
-export const executableDirectory = (executablePath: string): string | undefined => {
-  const path = executablePath.trim();
-  if (!path) return undefined;
-
-  const separatorIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  if (separatorIndex < 0) return undefined;
-  if (separatorIndex === 0) return path.slice(0, 1);
-  if (separatorIndex === 2 && /^[A-Za-z]:[\\/]/.test(path)) return path.slice(0, 3);
-  return path.slice(0, separatorIndex);
 };
 
 type RuntimeStatusProps = {

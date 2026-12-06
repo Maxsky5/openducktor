@@ -237,7 +237,21 @@ export const createRuntimeProfileService = ({
             if (action.kind === "delete") {
               yield* secretStore.delete(profileId);
             } else {
-              yield* secretStore.save(profileId, action.secrets);
+              const nextSecrets: Record<string, string> = {};
+              if (action.keepNames.length > 0) {
+                const liveSecrets = (yield* secretStore.read(profileId)) ?? {};
+                for (const name of action.keepNames) {
+                  if (!Object.hasOwn(liveSecrets, name)) {
+                    return yield* new HostOperationError({
+                      operation: "runtimeProfiles.commitWithSecrets",
+                      message: `Runtime profile "${action.profileName}" cannot keep secret variable "${name}" because no saved value exists. Enter a new value.`,
+                    });
+                  }
+                  nextSecrets[name] = liveSecrets[name]!;
+                }
+              }
+              Object.assign(nextSecrets, action.setSecrets);
+              yield* secretStore.save(profileId, nextSecrets);
             }
           }
           return yield* commitDb(plan.dbPlan);

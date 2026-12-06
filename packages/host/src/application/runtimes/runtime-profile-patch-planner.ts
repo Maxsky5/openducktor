@@ -37,7 +37,12 @@ import {
 import type { DirectoryCheck } from "../../ports/runtime-profile-launch-port";
 
 export type SecretChangeAction =
-  | { readonly kind: "save"; readonly secrets: RuntimeProfileSecretMap }
+  | {
+      readonly kind: "save";
+      readonly profileName: string;
+      readonly keepNames: readonly string[];
+      readonly setSecrets: RuntimeProfileSecretMap;
+    }
   | { readonly kind: "delete" };
 
 export type PreparedRuntimeProfilePlan = {
@@ -145,7 +150,8 @@ const buildSecretsForInput = (
       ? ((yield* secretStore.read(profileId)) ?? {})
       : {};
 
-    const nextSecrets: Record<string, string> = {};
+    const keepNames: string[] = [];
+    const setSecrets: Record<string, string> = {};
     let secretValuesChanged = false;
     const nextSecretNames = new Set<string>();
 
@@ -158,9 +164,9 @@ const buildSecretsForInput = (
             "runtimeProfiles.environment",
           );
         }
-        nextSecrets[entry.name] = existingSecrets[entry.name]!;
+        keepNames.push(entry.name);
       } else if ("value" in entry) {
-        nextSecrets[entry.name] = entry.value;
+        setSecrets[entry.name] = entry.value;
         secretValuesChanged = true;
       }
     }
@@ -171,7 +177,9 @@ const buildSecretsForInput = (
       }
     }
 
-    return secretValuesChanged ? { kind: "save" as const, secrets: nextSecrets } : null;
+    return secretValuesChanged
+      ? { kind: "save" as const, profileName, keepNames, setSecrets }
+      : null;
   });
 
 const synthesizeLegacyProfileUpdates = (

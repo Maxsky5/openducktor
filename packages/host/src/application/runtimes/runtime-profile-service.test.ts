@@ -339,6 +339,62 @@ describe("runtime-profile-service", () => {
     expect(failed.message).toContain("Settings > Agent runtimes");
   });
 
+  test("resolves kept secrets from live secure storage during serialized commit", async () => {
+    const initial = makeDefaultProfiles();
+    initial[1]!.environment = [
+      { name: "SECRET_A", secret: true },
+      { name: "SECRET_B", secret: true },
+    ];
+    const { store: profileStore, applyWritePlan } = createFakeProfileStore(initial);
+    const { store: secretStore } = createFakeSecretStore();
+    await Effect.runPromise(secretStore.save("claude", { SECRET_A: "old-a", SECRET_B: "old-b" }));
+    const service = createRuntimeProfileService({
+      profileStore,
+      secretStore,
+      readEnv: () => ({}),
+      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
+    });
+
+    const planA = await Effect.runPromise(
+      service.planPatch({
+        patch: {
+          update: [
+            {
+              id: "claude",
+              environment: [
+                { name: "SECRET_A", secret: true, value: "new-a" },
+                { name: "SECRET_B", secret: true, keep: true },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const planB = await Effect.runPromise(
+      service.planPatch({
+        patch: {
+          update: [
+            {
+              id: "claude",
+              environment: [
+                { name: "SECRET_A", secret: true, keep: true },
+                { name: "SECRET_B", secret: true, value: "new-b" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    await Effect.runPromise(service.commitWithSecrets(planA, applyWritePlan));
+    await Effect.runPromise(service.commitWithSecrets(planB, applyWritePlan));
+
+    expect(await Effect.runPromise(secretStore.read("claude"))).toEqual({
+      SECRET_A: "new-a",
+      SECRET_B: "new-b",
+    });
+  });
+
   test("reports unknown custom profile IDs with null runtimeKind in resolveLaunchSettingsById", async () => {
     const { store: profileStore } = createFakeProfileStore(makeDefaultProfiles());
     const { store: secretStore } = createFakeSecretStore();

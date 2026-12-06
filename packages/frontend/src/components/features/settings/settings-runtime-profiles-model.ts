@@ -200,6 +200,18 @@ export const isSavedEmptyOrdinaryVariable = (
 export const hasPendingSecretEdits = (pendingSecrets: PendingRuntimeProfileSecrets): boolean =>
   Object.values(pendingSecrets).some((vars) => Object.keys(vars).length > 0);
 
+/** Returns the parent directory of an executable path for the folder picker. */
+export const executableDirectory = (executablePath: string): string | undefined => {
+  const path = executablePath.trim();
+  if (!path) return undefined;
+
+  const separatorIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (separatorIndex < 0) return undefined;
+  if (separatorIndex === 0) return path.slice(0, 1);
+  if (separatorIndex === 2 && /^[A-Za-z]:[\\/]/.test(path)) return path.slice(0, 3);
+  return path.slice(0, separatorIndex);
+};
+
 /** Blank draft rows added via "+ Add variable" / "+ Add secret" are ignored until filled. */
 const isBlankEnvironmentVariable = (entry: RuntimeProfileVariable): boolean =>
   entry.secret

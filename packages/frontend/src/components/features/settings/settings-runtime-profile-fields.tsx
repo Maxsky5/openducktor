@@ -15,11 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import {
-  executableDirectory,
-  RuntimeStatusBadge,
-  RuntimeStatusMessage,
-} from "./runtime-executable-panel";
+import { RuntimeStatusBadge, RuntimeStatusMessage } from "./runtime-executable-panel";
+import { executableDirectory } from "./settings-runtime-profiles-model";
 
 const LOGIN_FOLDER_COMMANDS = {
   claude: "claude auth login",

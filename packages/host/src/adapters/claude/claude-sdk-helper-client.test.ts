@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { pathEnvironmentKey } from "../../domain/runtimes/child-process-environment";
 import { createClaudeSdkHelperClient } from "./claude-sdk-helper-client";
 
 describe("createClaudeSdkHelperClient", () => {
@@ -33,11 +34,13 @@ describe("createClaudeSdkHelperClient", () => {
       const sessions = await client.listSessions({ dir: "/repo" });
       expect(sessions).toEqual([]);
       expect(capturedEnvs).toHaveLength(1);
-      expect(capturedEnvs[0]?.CLAUDE_CONFIG_DIR).toBe("/tmp/claude-work");
-      expect(capturedEnvs[0]?.PATH).toBe("/usr/bin");
-      expect(capturedEnvs[0]?.ODT_HOST_TOKEN).toBeUndefined();
-      expect(capturedEnvs[0]?.ODT_RUNTIME_CALLER_BINDING_ID).toBeUndefined();
-      expect(capturedEnvs[0]?.OPENDUCKTOR_CONTROL_TOKEN).toBeUndefined();
+      const capturedEnv = capturedEnvs[0];
+      expect(capturedEnv?.CLAUDE_CONFIG_DIR).toBe("/tmp/claude-work");
+      expect(capturedEnv?.[pathEnvironmentKey(capturedEnv, process.platform)]).toBe("/usr/bin");
+      expect(capturedEnv?.HOME).toBe("/Users/tester");
+      expect(capturedEnv?.ODT_HOST_TOKEN).toBeUndefined();
+      expect(capturedEnv?.ODT_RUNTIME_CALLER_BINDING_ID).toBeUndefined();
+      expect(capturedEnv?.OPENDUCKTOR_CONTROL_TOKEN).toBeUndefined();
     } finally {
       await client.dispose();
     }
