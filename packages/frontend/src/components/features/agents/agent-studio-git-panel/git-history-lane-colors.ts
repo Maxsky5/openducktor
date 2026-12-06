@@ -18,7 +18,7 @@ const LANE_COLORS = {
     "text-orange-500 dark:text-orange-400",
     "text-rose-500 dark:text-rose-400",
   ],
-  boundary: ["text-slate-400 dark:text-slate-500"],
+  boundary: ["text-slate-400 dark:text-zinc-500"],
 } satisfies Record<GitHistoryCommitMembership, string[]>;
 
 /**

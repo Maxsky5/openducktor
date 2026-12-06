@@ -72,7 +72,7 @@ function BoardButtons({ event }: { event: WorkflowEventDefinition }): ReactEleme
                   {key === null ? null : (
                     <ChevronRight
                       aria-hidden="true"
-                      className="size-4 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+                      className="size-4 text-faint-60 transition-colors group-hover:text-foreground"
                     />
                   )}
                 </button>

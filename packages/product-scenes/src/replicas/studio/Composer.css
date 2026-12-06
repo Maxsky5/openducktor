@@ -249,7 +249,7 @@
       width: calc(32 * var(--u));
       height: calc(32 * var(--u));
       border-radius: calc(12 * var(--u));
-      background: var(--destructive);
+      background: var(--destructive-fill);
       color: var(--destructive-foreground);
     }
     .st-stop .lucide {

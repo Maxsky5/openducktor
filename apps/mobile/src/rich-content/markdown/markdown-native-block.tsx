@@ -563,10 +563,9 @@ const styles = StyleSheet.create((theme, rt) => ({
     paddingRight: 4,
     fontVariant: ["tabular-nums"],
   },
-  // `prose` with no color modifier: gray-500 numbers and gray-300 bullets. The mobile palette has
-  // slate, the closest family.
-  orderedMarker: { color: theme.palette.slate500 },
-  bulletMarker: { color: theme.palette.slate300 },
+  // The desktop list markers: muted foreground numbers, and the theme bullet.
+  orderedMarker: { color: theme.desktop.mutedForeground },
+  bulletMarker: { color: theme.colors.markdownBullet },
   // A column holds the bullet, or the longest number of an ordered list. A Space Grotesk digit is
   // about 0.6 of the font size wide.
   markerColumn: (numberCharacters: number, compact: boolean) => {
@@ -584,13 +583,13 @@ const styles = StyleSheet.create((theme, rt) => ({
   documentCheckbox: { height: MARKDOWN_BODY.document.lineHeight },
   compactCheckbox: { height: MARKDOWN_BODY.compact.lineHeight },
   tableScroll: { flexGrow: 0 },
-  // The `prose` table rules: gray-200 between rows and gray-300 under the header.
+  // The desktop table rules: the border between rows and the input border under the header.
   tableRow: {
     flexDirection: "row",
     borderBottomWidth: 1,
-    borderBottomColor: theme.palette.slate200,
+    borderBottomColor: theme.desktop.border,
   },
-  tableHeaderRow: { borderBottomColor: theme.palette.slate300, alignItems: "flex-end" },
+  tableHeaderRow: { borderBottomColor: theme.desktop.input, alignItems: "flex-end" },
   tableLastRow: { borderBottomWidth: 0 },
   // `0.5714286em` cell padding; the outer cells have none on their outer side.
   tableCell: { paddingHorizontal: 8, paddingVertical: 8 },
@@ -603,5 +602,5 @@ const styles = StyleSheet.create((theme, rt) => ({
   compactCellText: { fontSize: 12, lineHeight: 18 },
   headerText: sansWeight("semibold"),
   footnote: { flexDirection: "row", gap: MARKER_GAP },
-  footnoteLabel: { color: theme.palette.slate500, fontVariant: ["tabular-nums"] },
+  footnoteLabel: { color: theme.desktop.mutedForeground, fontVariant: ["tabular-nums"] },
 }));

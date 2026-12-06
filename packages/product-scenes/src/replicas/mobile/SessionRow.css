@@ -41,6 +41,10 @@
       width: calc(9 * var(--u));
       height: calc(9 * var(--u));
     }
+    /* A session that you did not read has a bold title, as in the app. */
+    .mob-row[data-unread] .mob-row-title {
+      font-weight: 700;
+    }
     /* The glow of a running dot: a flat 15 dp disc in the running color at 28%, with no blur. */
     .mob-row .mob-dot[data-dot="running"]::before {
       background: color-mix(in oklab, var(--status-running) 28%, transparent);
@@ -117,6 +121,10 @@
     }
     .mob-row[data-title="attention"] .mob-row-title {
       color: var(--warning-muted);
+    }
+    /* A read session that needs you has a dimmer title and icon. */
+    .mob-row[data-title="attention_read"] :is(.mob-row-title, .mob-row-icon) {
+      color: var(--warning-read-foreground);
     }
     .mob-row[data-title="read"] .mob-row-title {
       color: var(--sidebar-read-foreground);

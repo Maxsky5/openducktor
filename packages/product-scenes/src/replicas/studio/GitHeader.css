@@ -53,7 +53,7 @@
       flex: 0 0 auto;
       color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
     }
-    /* ComparisonCounts: font-mono text-[11px], emerald ahead and rose behind. */
+    /* ComparisonCounts: font-mono text-[11px], success-muted ahead and destructive-muted behind. */
     .gh-counts {
       display: inline-flex;
       flex: 0 0 auto;
@@ -72,16 +72,10 @@
       height: calc(12 * var(--u));
     }
     .gh [data-tone="ahead"] {
-      color: var(--emerald-600);
+      color: var(--success-muted);
     }
     .gh [data-tone="behind"] {
-      color: var(--rose-600);
-    }
-    :where([data-theme="dark"]) & .gh [data-tone="ahead"] {
-      color: var(--emerald-400);
-    }
-    :where([data-theme="dark"]) & .gh [data-tone="behind"] {
-      color: var(--rose-400);
+      color: var(--destructive-muted);
     }
     /* The action row: border-y px-1 py-1 gap-0.5, with ghost icon buttons of 36 pixels. */
     .gh-actions {

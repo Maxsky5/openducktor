@@ -1,21 +1,21 @@
 @layer replica {
   :where(.stage) {
     /* ODT tool card: Set Spec, Set Plan, Set Artifact, Build Completed, Reject QA, and Set Pull
-       Request. A completed call: rounded-md border-success-border bg-success-surface px-3 py-2
+       Request. A completed call: rounded-md border-success-border bg-success-tint px-3 py-2
        my-2 text-success-surface-foreground. */
     .st-card {
       margin: calc(8 * var(--u)) 0;
       padding: calc(8 * var(--u)) calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--success-border);
       border-radius: calc(10 * var(--u));
-      background: var(--success-surface);
+      background: var(--success-tint);
       color: var(--success-surface-foreground);
       font-size: calc(14 * var(--u));
     }
     /* A running call takes the info colors. */
     .st-card[data-running] {
       border-color: var(--info-border);
-      background: var(--info-surface);
+      background: var(--info-tint);
       color: var(--info-surface-foreground);
     }
     .st-card-head {

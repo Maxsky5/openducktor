@@ -6,4 +6,4 @@ import { laneTheme } from "@/lib/task-status-presentation";
  * column, but a dot needs one.
  */
 export const toneAccentClass = (tone: WorkflowTone): string =>
-  tone === "neutral" ? "bg-muted-foreground/35" : laneTheme(tone).headerAccentClass;
+  tone === "neutral" ? "bg-muted-foreground" : laneTheme(tone).headerAccentClass;

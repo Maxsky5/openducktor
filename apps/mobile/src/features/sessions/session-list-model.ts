@@ -215,10 +215,12 @@ export const sessionRowSurface = (entry: SessionNavigationEntry): SessionRowSurf
 };
 
 /**
- * The desktop workflow icon colors (`AGENT_WORKFLOW_TONE_ICON_CLASSES`), and the muted sidebar
- * color for a row without a workflow state.
+ * The desktop workflow icon colors (`AGENT_WORKFLOW_TONE_ICON_CLASSES`), the warning colors of a
+ * session that needs you, and the muted sidebar color for a row without a workflow state.
  */
 const ICON_COLORS = {
+  attention: "warningMuted",
+  attention_read: "warningReadForeground",
   in_progress: "infoMuted",
   done: "successIcon",
   available: "foreground",
@@ -235,6 +237,7 @@ const ICON_COLORS = {
 
 const TITLE_COLORS = {
   attention: "warningMuted",
+  attention_read: "warningReadForeground",
   read: "sidebarReadForeground",
   default: "foreground",
 } as const satisfies Record<SessionEntryTitleTone, DesktopColorName>;
@@ -248,11 +251,16 @@ const DOT_COLORS = {
   read: "statusRead",
 } as const satisfies Record<SessionEntryDotTone, DesktopColorName>;
 
-/** The color of the role or chat icon of a row, by the shared session row rules. */
-export const sessionEntryIconColor = (entry: SessionNavigationEntry): DesktopColorName =>
-  ICON_COLORS[sessionEntryIconTone(entry)];
+/**
+ * The color of the role or chat icon of a row, by the shared session row rules. A session that
+ * needs you keeps the color of its title.
+ */
+export const sessionEntryIconColor = (
+  entry: SessionNavigationEntry,
+  unread: boolean,
+): DesktopColorName => ICON_COLORS[sessionEntryIconTone(entry, unread)];
 
-/** The title color: warning when the session needs you, dimmed when it is read and settled. */
+/** The title color: warning when the session needs you, dimmed when it is read. */
 export const sessionEntryTitleColor = (
   entry: SessionNavigationEntry,
   unread: boolean,

@@ -1,8 +1,9 @@
 import type { WorkflowStepTone } from "@openducktor/frontend-core/types/agent-workflow";
-import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 
 export type WorkflowToneColors = { surface: string; border: string; text: string; icon: string };
+
+export type WorkflowViewedPaint = { fill: string; text: string };
 
 /**
  * The desktop workflow step colors of each state, from the semantic status families: the
@@ -13,10 +14,10 @@ export const workflowToneColors = (theme: AppTheme, tone: WorkflowStepTone): Wor
   const d = theme.desktop;
   switch (tone) {
     case "in_progress":
-      return { surface: d.infoSurface, border: d.infoBorder, text: d.infoMuted, icon: d.infoMuted };
+      return { surface: d.infoTint, border: d.infoBorder, text: d.infoMuted, icon: d.infoMuted };
     case "done":
       return {
-        surface: d.successSurface,
+        surface: d.successTint,
         border: d.successBorder,
         text: d.successMuted,
         icon: d.successIcon,
@@ -26,21 +27,21 @@ export const workflowToneColors = (theme: AppTheme, tone: WorkflowStepTone): Wor
       return { surface: d.card, border: d.input, text: d.foreground, icon: d.foreground };
     case "rejected":
       return {
-        surface: d.rejectedSurface,
+        surface: d.rejectedTint,
         border: d.rejectedBorder,
         text: d.rejectedMuted,
         icon: d.rejectedMuted,
       };
     case "waiting_input":
       return {
-        surface: d.warningSurface,
+        surface: d.warningTint,
         border: d.warningBorder,
         text: d.warningMuted,
         icon: d.warningMuted,
       };
     case "failed":
       return {
-        surface: d.destructiveSurface,
+        surface: d.destructiveTint,
         border: d.destructiveBorder,
         text: d.destructiveMuted,
         icon: d.destructiveMuted,
@@ -49,34 +50,34 @@ export const workflowToneColors = (theme: AppTheme, tone: WorkflowStepTone): Wor
       return {
         surface: d.muted,
         border: d.border,
-        text: d.secondaryForeground,
+        text: d.mutedForeground,
         icon: d.mutedForeground,
       };
   }
 };
 
 /**
- * The desktop `WORKFLOW_CONNECTOR_CLASSES` color between two steps, from the state of the next
- * step: the `*-ring` color of each tone.
+ * The desktop `WORKFLOW_SELECTION_CLASSES` paint of the viewed step: the solid fill of its tone and
+ * the text color of that fill. A step without a tone takes the foreground fill.
  */
-export const workflowConnectorColor = (theme: AppTheme, tone: WorkflowStepTone): string => {
+export const workflowViewedPaint = (
+  theme: AppTheme,
+  tone: WorkflowStepTone,
+): WorkflowViewedPaint => {
   const d = theme.desktop;
   switch (tone) {
     case "done":
-      return d.successRing;
+      return { fill: d.solidSuccess, text: d.solidForeground };
     case "in_progress":
-      return d.infoRing;
+      return { fill: d.solidInfo, text: d.solidForeground };
     case "rejected":
-      return d.rejectedRing;
-    case "waiting_input":
-      return d.warningRing;
     case "failed":
-      // The desktop theme defines no `destructive-ring`, so the destructive accent stands in.
-      return d.destructiveAccent;
+      return { fill: d.destructiveFill, text: d.destructiveForeground };
+    case "waiting_input":
+      return { fill: d.solidWarning, text: d.solidWarningForeground };
     case "available":
     case "optional":
-      return withAlpha(d.mutedForeground, 0.4);
     case "blocked":
-      return withAlpha(d.mutedForeground, 0.2);
+      return { fill: d.foreground, text: d.solidForeground };
   }
 };

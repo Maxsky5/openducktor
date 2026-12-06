@@ -11,6 +11,8 @@
     "**/*.yaml",
     "**/*.yml",
     "tools/oxlint/anti-slop/**",
-    "packages/product-scenes/styles/theme.css"
+    "packages/product-scenes/styles/theme.css",
+    "packages/product-scenes/styles/theme-dark.css",
+    "packages/product-scenes/styles/theme-midnight.css"
   ]
 }

@@ -239,7 +239,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderRadius: theme.radius.pill,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   chipText: { color: theme.desktop.mutedForeground },
 }));

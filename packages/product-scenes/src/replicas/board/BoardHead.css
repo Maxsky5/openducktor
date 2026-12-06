@@ -64,25 +64,32 @@
     .board-refresh {
       gap: calc(6 * var(--u));
     }
-    /* The task card view control. The first view is active. */
+    /* The task card view control, ToggleTabs in size sm: inline-flex h-8 items-center rounded-lg
+       bg-segmented-track p-1 text-muted-foreground. The first view is active. */
     .view-toggle {
-      display: flex;
-      gap: calc(4 * var(--u));
+      display: inline-flex;
+      align-items: center;
+      height: calc(32 * var(--u));
       padding: calc(4 * var(--u));
-      border-radius: calc(10 * var(--u));
-      background: var(--muted);
+      border-radius: calc(12 * var(--u));
+      background: var(--segmented-track);
+      color: var(--muted-foreground);
     }
+    /* ToggleTabsItem with size-6 px-0: rounded-md border border-transparent. The checked item has
+       border-segmented-selected-border bg-segmented-selected text-segmented-selected-foreground
+       shadow-sm. */
     .view-toggle span {
       display: grid;
       place-items: center;
       width: calc(24 * var(--u));
       height: calc(24 * var(--u));
-      border-radius: calc(6 * var(--u));
-      color: var(--muted-foreground);
+      border: calc(1 * var(--u)) solid transparent;
+      border-radius: calc(10 * var(--u));
     }
     .view-toggle span[data-active] {
-      background: var(--card);
-      color: var(--foreground);
+      border-color: var(--segmented-selected-border);
+      background: var(--segmented-selected);
+      color: var(--segmented-selected-foreground);
       box-shadow: var(--shadow-sm);
     }
     /* A narrow stage keeps only the search field, in one lower row. */

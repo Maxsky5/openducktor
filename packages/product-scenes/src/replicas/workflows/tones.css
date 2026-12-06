@@ -38,7 +38,7 @@
       background: var(--cyan-500);
     }
     .wfe-accent[data-tone="success"] {
-      background: var(--emerald-500);
+      background: var(--green-500);
     }
   }
 }

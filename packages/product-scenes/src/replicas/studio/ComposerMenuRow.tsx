@@ -17,7 +17,8 @@ type ComposerMenuRowProps = {
   /** The label of a skill, or the path of a file. */
   detail?: string | undefined;
   description?: string | undefined;
-  tone?: "muted" | "skill";
+  /** The kind of the row. A dark slash command, file, or skill icon takes the hue of its chip. */
+  tone?: "muted" | "slash" | "file" | "skill";
   active?: boolean;
   /** The text that a typed query filters, such as the trigger of a slash command. The name by default. */
   match?: string;

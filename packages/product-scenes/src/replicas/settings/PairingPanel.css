@@ -277,8 +277,9 @@
       width: calc(8 * var(--u));
       height: calc(8 * var(--u));
       border-radius: 50%;
-      background: var(--primary);
-      box-shadow: 0 0 0 calc(3 * var(--u)) color-mix(in oklab, var(--primary) 25%, transparent);
+      background: var(--primary-emphasis);
+      box-shadow: 0 0 0 calc(3 * var(--u))
+        color-mix(in oklab, var(--primary-emphasis) 25%, transparent);
     }
     /* Button variant destructiveSoft. */
     .rc-stop.ui-button {

@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { readThemeBlocks, TOKENS_FILE } from "./blocks";
 
 describe("readThemeBlocks", () => {
-  test("reads the light and the dark declarations of tokens.css without their selectors", async () => {
-    const { light, dark } = readThemeBlocks(await readFile(TOKENS_FILE, "utf8"));
+  test("reads the declarations of each theme of tokens.css without their selectors", async () => {
+    const { light, dark, midnight } = readThemeBlocks(await readFile(TOKENS_FILE, "utf8"));
     for (const block of [light, dark]) {
       expect(block).toContain("--primary:");
       expect(block).toContain("--sidebar-foreground:");
@@ -12,6 +12,8 @@ describe("readThemeBlocks", () => {
     }
     expect(light).toContain("color-scheme: light");
     expect(dark).toContain("color-scheme: dark");
+    expect(midnight).toContain("--background:");
+    expect(midnight).not.toContain("{");
   });
 
   test("fails with an actionable error when a theme block moves", () => {

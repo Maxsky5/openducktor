@@ -177,7 +177,7 @@ export function TaskDetailsSheetHeader({
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="flex items-center gap-2 text-xl font-semibold text-foreground">
-            <Sparkles className="size-5 shrink-0 text-primary" />
+            <Sparkles className="size-5 shrink-0 text-primary-emphasis" />
             <span className="truncate" title={task.title}>
               {task.title}
             </span>

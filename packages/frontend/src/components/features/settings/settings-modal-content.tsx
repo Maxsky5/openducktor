@@ -110,7 +110,7 @@ export function SettingsModalContent({
 
   if (isLoadingSettings || !snapshotDraft) {
     return (
-      <div className="rounded-md border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
+      <div className="rounded-md border border-border bg-well-50 p-4 text-sm text-muted-foreground">
         Loading settings…
       </div>
     );

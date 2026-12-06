@@ -1,8 +1,9 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 import type { AgentRuntimes, UsageReport, UsageReportReadInput } from "@openducktor/contracts";
+import { runtimeDefinitionsQueryOptions } from "@openducktor/frontend-core/queries/runtime";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
-import { onlineManager } from "@tanstack/react-query";
+import { notifyManager, onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { SKELETON_MIN_MS } from "./use-skeleton-hold";
@@ -212,7 +213,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
   test("disables Refresh and skips usage reads while runtime settings are still loading", async () => {
     const usageReportRead = mock(async () => report());
-    renderPageWithAppRuntime({
+    const { connection } = renderPageWithAppRuntime({
       workspaceGetSettingsSnapshot: mock(() => new Promise<never>(() => {})),
       usageReportRead,
     });
@@ -220,7 +221,11 @@ describe("UsagePage runtime filtering and refresh", () => {
     const refreshButton = screen.getByRole<HTMLButtonElement>("button", { name: "Refreshing" });
     expect(refreshButton.disabled).toBe(true);
     fireEvent.click(refreshButton);
-    await act(async () => {});
+    // The runtime definitions read ends, and TanStack Query renders it on its next notify tick.
+    await act(async () => {
+      await connection.queryClient.ensureQueryData(runtimeDefinitionsQueryOptions());
+      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+    });
     expect(usageReportRead).not.toHaveBeenCalled();
   });
 

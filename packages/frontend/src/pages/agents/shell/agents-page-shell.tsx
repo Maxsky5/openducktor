@@ -33,7 +33,7 @@ export function AgentsPageShell({
   }
 
   return (
-    <div className="flex h-full min-h-0 max-h-full flex-col overflow-hidden bg-card">
+    <div className="flex h-full min-h-0 max-h-full flex-col overflow-hidden bg-panel">
       {chatSettingsLoadError ? (
         <LoadErrorBanner
           error={chatSettingsLoadError}
@@ -52,7 +52,7 @@ export function AgentsPageShell({
           title="Task sessions couldn't load Git provider features."
         />
       ) : null}
-      <div className="min-h-0 flex-1 bg-card">{workspace}</div>
+      <div className="min-h-0 flex-1 bg-panel">{workspace}</div>
       {modalContent}
     </div>
   );
@@ -93,7 +93,7 @@ function LoadErrorBanner({
         type="button"
         size="sm"
         variant="outline"
-        className="h-7 border-destructive-border bg-card text-destructive-muted hover:bg-destructive-surface"
+        className="h-7 border-destructive-border bg-card text-destructive-muted hover:bg-destructive-hover"
         onClick={onRetry}
       >
         <RefreshCcw className="size-3.5" />

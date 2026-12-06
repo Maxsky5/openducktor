@@ -9,10 +9,10 @@ import {
   settingsSnapshotSchema,
   themePreferenceSchema,
   type HostCommandArgs,
-  type ThemePreference,
 } from "@openducktor/contracts";
 import { errorMessage } from "../effect/electron-errors";
 import type { createElectronMainRuntimeBindings } from "./electron-main-runtime-bindings";
+import { type NativeThemeSource, nativeThemeSource } from "./native-theme-source";
 
 import { runElectronEffect } from "../effect/electron-boundary";
 import { hostCommandFailure, type HostChannelReply } from "@openducktor/remote-host/host-channel";
@@ -30,7 +30,7 @@ export const createElectronHostInvoke =
   (
     router: Pick<EffectNodeHostCommandRouter, "invoke">,
     bindings: Pick<ReturnType<typeof createElectronMainRuntimeBindings>, "runHostCommand">,
-    nativeTheme: { themeSource: ThemePreference },
+    nativeTheme: { themeSource: NativeThemeSource },
   ): EffectNodeHostCommandRouter["invoke"] =>
   (command: string, args?: HostCommandArgs) =>
     Effect.suspend(() => {
@@ -39,9 +39,13 @@ export const createElectronHostInvoke =
         Effect.tap((value) =>
           Effect.sync(() => {
             if (command === "workspace_get_settings_snapshot")
-              nativeTheme.themeSource = settingsSnapshotSchema.parse(value).theme;
+              nativeTheme.themeSource = nativeThemeSource(
+                settingsSnapshotSchema.parse(value).theme,
+              );
             else if (command === "set_theme")
-              nativeTheme.themeSource = themePreferenceSchema.unwrap().parse(args?.theme);
+              nativeTheme.themeSource = nativeThemeSource(
+                themePreferenceSchema.unwrap().parse(args?.theme),
+              );
           }),
         ),
         Effect.tapError((error) =>

@@ -21,9 +21,10 @@ export type BadgeProps = {
 /** The plain styles of a tone. Lists render many badges, so a badge calls no style function. */
 const toneStyles = themeStyleCache((theme, tone: Tone) => {
   const colors = theme.tones[tone];
+  const badge = theme.badges[tone];
   return {
-    box: { backgroundColor: colors.surface, borderColor: colors.border },
-    text: { color: colors.text },
+    box: { backgroundColor: badge.surface, borderColor: badge.border },
+    text: { color: badge.text },
     dot: { backgroundColor: colors.accent },
     halo: { boxShadow: `0 0 0 3px ${colors.surface}` },
   };

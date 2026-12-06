@@ -67,7 +67,7 @@ export function DiagnosticsCard({
       )}
     >
       {title ? (
-        <div className="bg-muted/40 px-4 py-2.5">
+        <div className="bg-well-40 px-4 py-2.5">
           <div className="min-w-0 text-sm font-medium text-foreground">{title}</div>
         </div>
       ) : null}

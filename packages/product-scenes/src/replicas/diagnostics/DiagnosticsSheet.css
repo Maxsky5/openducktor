@@ -4,17 +4,21 @@
      * The Diagnostics sheet. Values copy packages/frontend/src/components/ui/sheet.tsx and
      * features/diagnostics at 1:1 in design pixels.
      */
-    /* SheetContent, side right: sm:max-w-xl, bg-popover, without padding. */
+    /* SheetContent, side right: sm:max-w-xl, bg-card, without padding. */
     .diag-sheet {
       display: flex;
       flex-direction: column;
       width: min(100%, calc(576 * var(--u)));
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-sheet);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .diag-sheet {
+      --card: var(--dialog);
     }
     /* SheetHeader: border-b px-6 pb-4 pt-5, with the title, Refresh, and the close button. */
     .diag-header {

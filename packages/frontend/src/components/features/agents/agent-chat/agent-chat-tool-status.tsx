@@ -90,8 +90,8 @@ export const ToolStatusLabel = ({ phase }: { phase: ToolLifecyclePhase }): React
  * the other tool icons, so only running, failed, blocked, and cancelled calls stand out.
  */
 const TOOL_CALL_ICON_COLORS = {
-  preparing: "text-muted-foreground/60",
-  queued: "text-muted-foreground/60",
+  preparing: "text-faint-60",
+  queued: "text-faint-60",
   executing: "text-status-running-foreground",
   completed: "text-muted-foreground",
   failed: "text-destructive-muted",

@@ -36,7 +36,7 @@ export type WorkflowRowCommands = {
  * its room, and the status and availability columns get narrower.
  */
 const GRID =
-  "grid grid-cols-[minmax(14rem,1fr)_minmax(0,12rem)_minmax(0,13rem)_2.5rem] items-center gap-x-6";
+  "grid grid-cols-[minmax(14rem,1fr)_minmax(0,14rem)_minmax(0,12rem)_2.5rem] items-center gap-x-6";
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -72,10 +72,10 @@ function NameCell({
     <div className="flex min-w-0 items-center gap-3">
       <span
         className={cn(
-          "flex size-9 shrink-0 items-center justify-center rounded-lg",
+          "flex size-9 shrink-0 items-center justify-center rounded-lg dark:ring-1 dark:ring-border/(--tile-edge) dark:ring-inset",
           builtin
-            ? "bg-primary/10 text-primary-emphasis dark:bg-primary/20"
-            : "bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300",
+            ? "bg-primary/10 text-primary-emphasis dark:bg-primary/(--tile-tint)"
+            : "bg-sky-500/12 text-sky-600 dark:bg-sky-400/(--tile-tint) dark:text-sky-300",
         )}
       >
         <Workflow aria-hidden="true" className="size-4" />
@@ -99,7 +99,7 @@ function NameCell({
           {isDefault ? (
             <span
               title="New tasks use this workflow unless you pick another one."
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 text-[11px] font-medium text-primary-emphasis dark:bg-primary/20"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 text-[11px] font-medium text-primary-emphasis dark:bg-primary/(--tile-tint)"
             >
               <Star aria-hidden="true" className="size-2.5 fill-current" />
               Default

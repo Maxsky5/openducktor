@@ -65,7 +65,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     variants: {
       active: {
         true: { borderStyle: "solid", boxShadow: theme.shadows.card },

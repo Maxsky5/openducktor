@@ -27,7 +27,7 @@ type StepColors = {
 
 /**
  * The New Task stages as the desktop stepper on a narrow screen: a numbered card per stage, sky
- * for the current stage and emerald with a check for a finished one. A finished stage opens
+ * for the current stage and green with a check for a finished one. A finished stage opens
  * again; a later stage does not.
  */
 export function ComposerStepper({
@@ -188,7 +188,9 @@ export function EditSectionSwitcher({
       {items.map((item) => {
         const selected = item.id === selectedId;
         // The white thumb of the segmented controls of the app.
-        const color = selected ? theme.desktop.foreground : theme.desktop.mutedForeground;
+        const color = selected
+          ? theme.desktop.segmentedSelectedForeground
+          : theme.desktop.mutedForeground;
         return (
           <Touchable
             key={item.id}
@@ -216,7 +218,9 @@ export function EditSectionSwitcher({
               {item.label}
             </Text>
             {item.dirty ? (
-              <View style={styles.unsaved}>
+              // Keep the native view: the fill is transparent in Dark, and Android drops the
+              // radius of a view that Fabric creates later for a new fill.
+              <View collapsable={false} style={styles.unsaved}>
                 <Text variant="caption2" overline style={styles.unsavedText}>
                   Unsaved
                 </Text>

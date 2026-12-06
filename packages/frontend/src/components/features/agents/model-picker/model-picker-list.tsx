@@ -251,7 +251,7 @@ const ModelSelectionButton = ({
           <Check
             aria-hidden="true"
             data-selected-indicator=""
-            className="ml-0.5 size-3.5 shrink-0 text-primary"
+            className="ml-0.5 size-3.5 shrink-0 text-primary-emphasis"
           />
         ) : null}
       </span>
@@ -334,7 +334,7 @@ const ModelRow = ({
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1 rounded-lg border transition-colors has-[button[data-model-select]:focus-visible]:ring-2 has-[button[data-model-select]:focus-visible]:ring-inset has-[button[data-model-select]:focus-visible]:ring-ring",
           selected
-            ? "border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.1] dark:border-primary/35 dark:bg-primary/[0.14] dark:hover:bg-primary/[0.18]"
+            ? "border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.1] dark:border-transparent dark:bg-selected-surface dark:hover:bg-selected-surface"
             : "border-transparent hover:bg-muted/70",
         )}
       >

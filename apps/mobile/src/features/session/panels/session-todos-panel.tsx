@@ -215,7 +215,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRightWidth: 1,
     borderLeftWidth: 4,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   header: {
     minHeight: theme.touchTarget,

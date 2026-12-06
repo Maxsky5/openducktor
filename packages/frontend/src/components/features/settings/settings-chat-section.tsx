@@ -199,7 +199,7 @@ export function SettingsChatSection({
         }
       />
 
-      <div className="rounded-md border border-border bg-muted/60 p-3 text-xs text-muted-foreground">
+      <div className="rounded-md border border-border bg-well-60 p-3 text-xs text-muted-foreground">
         Changes to session settings apply after you save your settings.
       </div>
     </div>

@@ -12,7 +12,7 @@
       background: rgb(0 0 0 / 0.2);
     }
     :where([data-theme="dark"]) & .pal-overlay {
-      background: rgb(0 0 0 / 0.5);
+      background: rgb(0 0 0 / 0.7);
     }
     /* The dialog: max-w-3xl rounded-2xl border bg-popover shadow-2xl, without padding. */
     .pal {
@@ -21,14 +21,11 @@
       align-self: flex-start;
       width: min(100%, calc(768 * var(--u)));
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
       background: var(--popover);
       color: var(--popover-foreground);
       box-shadow: 0 calc(25 * var(--u)) calc(50 * var(--u)) calc(-12 * var(--u)) rgb(0 0 0 / 0.25);
-    }
-    :where([data-theme="dark"]) & .pal {
-      border-color: color-mix(in oklab, var(--foreground) 15%, transparent);
     }
     /* The input row: a 56 pixel input between the search icon and the workspace filter. */
     .pal-head {

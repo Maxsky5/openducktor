@@ -236,7 +236,7 @@ describe("usage scene copies", () => {
       "animate-[usage-enter_320ms_var(--motion-ease-out)]",
       // The Usage link of the sidebar footer and its look as the current page.
       '{ route: USAGE_PATH, label: "Usage", title: usageTitle, icon: ChartSpline }',
-      'activeClassName="bg-accent text-accent-foreground ring-1 ring-border"',
+      'activeClassName="bg-sidebar-active text-sidebar-active-foreground ring-1 ring-sidebar-active-ring"',
     ])
       expect(words).toContain(word);
   });

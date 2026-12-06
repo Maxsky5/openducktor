@@ -29,7 +29,7 @@ export const PierreFilePairDiffViewer = memo(function PierreFilePairDiffViewer({
   lineAnnotations,
   renderAnnotation,
 }: Props) {
-  const { theme } = useTheme();
+  const { appearance } = useTheme();
   const oldFile = useMemo(
     () => ({ name: filePath, contents: oldContent, lang: getFiletypeFromFileName(filePath) }),
     [filePath, oldContent],
@@ -41,7 +41,7 @@ export const PierreFilePairDiffViewer = memo(function PierreFilePairDiffViewer({
   const options = useMemo(
     () => ({
       theme: PIERRE_DIFF_THEME,
-      themeType: theme,
+      themeType: appearance,
       diffStyle,
       diffIndicators,
       overflow: lineOverflow,
@@ -49,7 +49,7 @@ export const PierreFilePairDiffViewer = memo(function PierreFilePairDiffViewer({
       disableFileHeader: true,
       tokenizeMaxLength: PIERRE_HIGHLIGHT_LINE_LIMIT,
     }),
-    [theme, diffStyle, diffIndicators, lineOverflow, hunkSeparators],
+    [appearance, diffStyle, diffIndicators, lineOverflow, hunkSeparators],
   );
   return (
     <div

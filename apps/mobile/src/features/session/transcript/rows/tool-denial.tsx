@@ -140,7 +140,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderRadius: theme.radius.sm,
     borderColor: withAlpha(theme.desktop.warningBorder, 0.5),
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },

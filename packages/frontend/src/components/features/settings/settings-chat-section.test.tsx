@@ -32,16 +32,18 @@ const expectSwitchChecked = (name: string, checked: boolean): void => {
 };
 
 const expectSegmentedOptions = (name: string, labels: string[]): void => {
-  const group = screen.getByRole("group", { name });
+  const group = screen.getByRole("radiogroup", { name });
   expect(
     within(group)
-      .getAllByRole("button")
+      .getAllByRole("radio")
       .map((button) => button.textContent),
   ).toEqual(labels);
 };
 
 const clickSegmentedOption = (name: string, label: string): void => {
-  fireEvent.click(within(screen.getByRole("group", { name })).getByRole("button", { name: label }));
+  fireEvent.click(
+    within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: label }),
+  );
 };
 
 afterEach(() => {
@@ -187,15 +189,6 @@ describe("settings chat section", () => {
     ]);
   });
 
-  test("uses wrapping segmented controls for variable option counts", () => {
-    const chatSettings = createChatSettings();
-
-    renderSettingsChatSection(chatSettings);
-
-    expect(screen.getByRole("group", { name: "Diff indicators" }).className).toContain("flex-wrap");
-    expect(screen.getByRole("group", { name: "Hunk separators" }).className).toContain("flex-wrap");
-  });
-
   test("marks saved transcript diff setting values as active", () => {
     const chatSettings = createChatSettings({
       diffStyle: "unified",
@@ -208,29 +201,29 @@ describe("settings chat section", () => {
     renderSettingsChatSection(chatSettings);
 
     expect(
-      within(screen.getByRole("group", { name: "Diff style" }))
-        .getByRole("button", { name: "Unified" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "Diff style" }))
+        .getByRole("radio", { name: "Unified" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
-      within(screen.getByRole("group", { name: "Diff indicators" }))
-        .getByRole("button", { name: "None" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "Diff indicators" }))
+        .getByRole("radio", { name: "None" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
-      within(screen.getByRole("group", { name: "Diff height" }))
-        .getByRole("button", { name: "Scroll" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "Diff height" }))
+        .getByRole("radio", { name: "Scroll" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
-      within(screen.getByRole("group", { name: "Line overflow" }))
-        .getByRole("button", { name: "Scroll" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "Line overflow" }))
+        .getByRole("radio", { name: "Scroll" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
-      within(screen.getByRole("group", { name: "Hunk separators" }))
-        .getByRole("button", { name: "Simple" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "Hunk separators" }))
+        .getByRole("radio", { name: "Simple" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
   });
 
@@ -239,7 +232,7 @@ describe("settings chat section", () => {
 
     renderSettingsChatSection(chatSettings, true);
 
-    const optionButtons = screen.getAllByRole("button");
+    const optionButtons = screen.getAllByRole("radio");
     expect(optionButtons).toHaveLength(13);
     expect(optionButtons.every((control) => control.hasAttribute("disabled"))).toBe(true);
   });

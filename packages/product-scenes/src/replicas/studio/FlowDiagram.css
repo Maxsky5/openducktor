@@ -17,13 +17,14 @@
       border-radius: calc(12 * var(--u));
       background: var(--flow-canvas);
     }
-    /* In the dark theme, nodes mix into the canvas, and the hue is Tailwind indigo-400. */
+    /* In the dark theme, the canvas is the page and the nodes are cards without a tint, as the
+       diagram theme: the borders and the labels carry the hue, Tailwind indigo-400. */
     :where([data-theme="dark"]) & .flow {
-      --flow-canvas: color-mix(in oklab, var(--muted) 38%, var(--card));
-      --flow-node-base: var(--flow-canvas);
+      --flow-canvas: var(--background);
+      --flow-node-base: var(--card);
       --flow-hue: oklch(0.673 0.182 276.935);
-      --flow-fill-mix: 20%;
-      --flow-text-mix: 25%;
+      --flow-fill-mix: 0%;
+      --flow-text-mix: 0%;
     }
     .flow svg {
       width: calc(240 * var(--u));

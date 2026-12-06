@@ -118,7 +118,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
   },
   main: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.md },
@@ -165,7 +165,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   buttonText: {
     ...sansWeight("medium"),

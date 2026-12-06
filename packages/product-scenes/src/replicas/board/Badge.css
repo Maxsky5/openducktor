@@ -16,9 +16,26 @@
       font-weight: 600;
       white-space: nowrap;
     }
+    /* A dark chip is a 500 shade at 25% with light text and no gray fill, as in
+       kanban-task-badge-model.ts. A Task badge is emerald. */
+    :where([data-theme="dark"]) & .badge {
+      border-color: color-mix(in oklab, var(--emerald-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--emerald-500) var(--chip-fill), transparent);
+      color: var(--emerald-300);
+    }
     .badge .lucide {
       width: calc(12 * var(--u));
       height: calc(12 * var(--u));
+    }
+    /* A dark issue type icon is the 400 shade, a step brighter than its text. */
+    :where([data-theme="dark"]) & .badge .lucide {
+      color: var(--emerald-400);
+    }
+    :where([data-theme="dark"]) & .badge[data-tone="bug"] .lucide {
+      color: var(--rose-400);
+    }
+    :where([data-theme="dark"]) & .badge[data-tone="feature"] .lucide {
+      color: var(--sky-400);
     }
     .badge i {
       width: calc(6 * var(--u));
@@ -32,8 +49,8 @@
       color: var(--rose-700);
     }
     :where([data-theme="dark"]) & .badge[data-tone="bug"] {
-      border-color: var(--rose-800);
-      background: color-mix(in oklab, var(--rose-950) 50%, transparent);
+      border-color: color-mix(in oklab, var(--rose-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--rose-500) var(--chip-fill), transparent);
       color: var(--rose-300);
     }
     .badge[data-tone="feature"],
@@ -44,8 +61,8 @@
     }
     :where([data-theme="dark"]) & .badge[data-tone="feature"],
     :where([data-theme="dark"]) & .badge[data-tone="p3"] {
-      border-color: var(--sky-800);
-      background: color-mix(in oklab, var(--sky-950) 50%, transparent);
+      border-color: color-mix(in oklab, var(--sky-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--sky-500) var(--chip-fill), transparent);
       color: var(--sky-300);
     }
     .badge[data-tone="p1"] {
@@ -54,8 +71,8 @@
       color: var(--orange-700);
     }
     :where([data-theme="dark"]) & .badge[data-tone="p1"] {
-      border-color: var(--orange-800);
-      background: color-mix(in oklab, var(--orange-950) 50%, transparent);
+      border-color: color-mix(in oklab, var(--orange-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--orange-500) var(--chip-fill), transparent);
       color: var(--orange-300);
     }
     .badge[data-tone="p2"] {
@@ -64,8 +81,8 @@
       color: var(--amber-700);
     }
     :where([data-theme="dark"]) & .badge[data-tone="p2"] {
-      border-color: var(--amber-800);
-      background: color-mix(in oklab, var(--amber-950) 50%, transparent);
+      border-color: color-mix(in oklab, var(--amber-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--amber-500) var(--chip-fill), transparent);
       color: var(--amber-300);
     }
     .badge[data-tone="p1"] i {
@@ -81,6 +98,12 @@
       border-color: var(--rejected-border);
       background: var(--rejected-surface);
       color: var(--rejected-muted);
+    }
+    /* A dark QA rejection is a rose chip, as the Bug chip in review-rejected-badge.tsx. */
+    :where([data-theme="dark"]) & .badge[data-tone="rejected"] {
+      border-color: color-mix(in oklab, var(--rose-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--rose-500) var(--chip-fill), transparent);
+      color: var(--rose-300);
     }
     /* MergedBadge: a success Badge with h-6 gap-1 rounded-full px-2 text-[11px] font-medium, and a
        size-3 GitMerge icon. */
@@ -100,7 +123,7 @@
     .badge[data-tone="pr"] .lucide:first-child {
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
-      color: var(--emerald-600);
+      color: var(--green-700);
     }
     .badge[data-tone="pr"][data-merged] .lucide:first-child {
       color: var(--violet-600);

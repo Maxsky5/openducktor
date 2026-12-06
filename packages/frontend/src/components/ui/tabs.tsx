@@ -22,9 +22,9 @@ const LIST_VARIANTS = {
 
 const TRIGGER_VARIANTS = {
   default:
-    "h-[calc(100%-1px)] border border-transparent text-muted-foreground hover:text-foreground data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+    "h-[calc(100%-1px)] border border-transparent text-muted-foreground hover:text-foreground data-[state=active]:border-segmented-selected-border data-[state=active]:bg-segmented-selected data-[state=active]:text-segmented-selected-foreground data-[state=active]:shadow-sm",
   segmented:
-    "h-7 text-muted-foreground transition-[background-color,color,box-shadow] hover:bg-segmented-selected/50 hover:text-foreground data-[state=active]:bg-segmented-selected data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:not-focus-visible:ring-1 data-[state=active]:not-focus-visible:ring-input",
+    "h-7 border border-transparent text-muted-foreground hover:text-foreground data-[state=active]:border-segmented-selected-border data-[state=active]:bg-segmented-selected data-[state=active]:text-segmented-selected-foreground data-[state=active]:shadow-sm",
 } as const;
 
 type TabsVariant = keyof typeof LIST_VARIANTS;
@@ -43,7 +43,7 @@ function TabsList({
         data-slot="tabs-list"
         data-variant={variant}
         className={cn(
-          "inline-flex w-fit items-center justify-center rounded-lg bg-muted",
+          "inline-flex w-fit items-center justify-center rounded-lg bg-segmented-track",
           LIST_VARIANTS[variant],
           className,
         )}

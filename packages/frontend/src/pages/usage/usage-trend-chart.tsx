@@ -199,7 +199,7 @@ export function UsageTrendChart({
               y1: "low",
               y2: "high",
               fill: USAGE_RUNTIME_COLORS[runtime],
-              fillOpacity: single ? 0.16 : 0.26,
+              // The `--chart-area-fill` strength of the theme sets the opacity of the fill.
               curve,
             }),
           ),
@@ -275,9 +275,11 @@ export function UsageTrendChart({
           scale: scaleUtc,
           axis: {
             line: false,
-            // The first and the last date of the range always show, inside the plot.
+            // The first and the last date of the range always show, inside the plot. Full opacity
+            // keeps the 11 px labels at 4.5:1.
             tickLabels: {
               fontSize: 11,
+              opacity: 1,
               anchor: ({ value }) =>
                 value.getTime() === firstTick
                   ? "start"
@@ -300,7 +302,8 @@ export function UsageTrendChart({
           grid: { stroke: "var(--muted-foreground)", strokeOpacity: 0.22, strokeWidth: 1 },
           axis: {
             line: false,
-            tickLabels: { fontSize: 11 },
+            // Full opacity, so the 11 px labels reach 4.5:1.
+            tickLabels: { fontSize: 11, opacity: 1 },
             ticks: {
               count: 4,
               size: 0,

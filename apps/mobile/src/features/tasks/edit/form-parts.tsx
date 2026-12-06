@@ -224,7 +224,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
     borderWidth: 1,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
     variants: {
       focused: {
@@ -263,7 +263,7 @@ const styles = StyleSheet.create((theme) => ({
         ghost: { borderColor: "transparent" },
         outline: {
           borderColor: theme.desktop.input,
-          backgroundColor: theme.desktop.card,
+          backgroundColor: theme.desktop.raised,
           boxShadow: theme.shadows.card,
         },
         danger: { borderColor: "transparent" },

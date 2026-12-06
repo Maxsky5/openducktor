@@ -157,7 +157,7 @@ const styles = StyleSheet.create((theme) => ({
           boxShadow: theme.shadows.primary,
         },
         false: {
-          backgroundColor: theme.desktop.card,
+          backgroundColor: theme.desktop.raised,
           borderColor: theme.desktop.border,
           boxShadow: theme.shadows.raised,
         },

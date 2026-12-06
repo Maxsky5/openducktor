@@ -16,20 +16,17 @@ const FONT_FAMILY_MONO = "ui-monospace, Menlo, monospace";
 
 /**
  * The mobile base colors of the diagram theme in `@openducktor/theme/diagrams.css`. Node tints mix
- * into white on light, so nodes sit above the screen background. On dark, warm hues mix into a
- * neutral base, because the navy background would gray them.
+ * into white on light, so nodes sit above the screen background. On dark, they mix into the
+ * screen background.
  */
 const BASE_COLORS = {
   light: {
     "--diagram-node-base": "white",
     "--diagram-surface": "white",
-    "--diagram-warm-base": "white",
   },
   dark: {
     "--diagram-node-base": "var(--pele-bg)",
     "--diagram-surface": "color-mix(in oklab, var(--pele-fg) 5%, var(--pele-bg))",
-    // The screen background of the app is darker than the desktop diagram canvas.
-    "--diagram-warm-base": "oklch(0.17 0.008 265)",
   },
 } as const;
 

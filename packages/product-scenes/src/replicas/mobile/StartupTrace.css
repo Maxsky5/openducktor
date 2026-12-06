@@ -1,10 +1,10 @@
 @layer replica {
   :where(.stage) {
     /* StartupTrace in the start sheet: 16 points of padding, and the header, the steps, and the
-       actions 8 points apart. The green of `theme.colors.green` is emerald 500, and emerald 400
-       in the dark theme. */
+       actions 8 points apart. The green of `theme.colors.green` is green 500, and green 400 in
+       the dark theme. */
     .mob-startup {
-      --m-green: var(--emerald-500);
+      --m-green: var(--green-500);
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       align-content: start;
@@ -12,7 +12,7 @@
       padding: calc(16 * var(--u));
     }
     :where([data-theme="dark"]) & .mob-startup {
-      --m-green: var(--emerald-400);
+      --m-green: var(--green-400);
     }
     /* The header: the icon of the phase in a 32 point circle and the heading, 12 points apart. */
     .mob-startup-head {

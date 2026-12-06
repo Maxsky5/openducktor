@@ -110,7 +110,7 @@ export function KanbanFilterMenu<Value extends string | number>({
                         "flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
                         isChecked
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-input",
+                          : "border-control-border",
                       )}
                     >
                       {isChecked ? <Check className="size-3" /> : null}

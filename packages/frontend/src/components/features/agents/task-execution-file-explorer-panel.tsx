@@ -36,7 +36,7 @@ const TREE_THEME_BY_MODE = {
   light: {
     name: "openducktor-light",
     type: "light",
-    bg: "var(--card)",
+    bg: "var(--panel)",
     fg: "var(--foreground)",
     colors: {
       focusBorder: "var(--ring)",
@@ -44,7 +44,7 @@ const TREE_THEME_BY_MODE = {
       "list.activeSelectionForeground": "var(--foreground)",
       "list.focusBackground": "var(--selected-surface)",
       "list.hoverBackground": "var(--muted)",
-      "sideBar.background": "var(--card)",
+      "sideBar.background": "var(--panel)",
       "sideBar.foreground": "var(--foreground)",
       "sideBarSectionHeader.background": "var(--muted)",
       "sideBarSectionHeader.foreground": "var(--foreground)",
@@ -53,7 +53,7 @@ const TREE_THEME_BY_MODE = {
   dark: {
     name: "openducktor-dark",
     type: "dark",
-    bg: "var(--card)",
+    bg: "var(--panel)",
     fg: "var(--foreground)",
     colors: {
       focusBorder: "var(--ring)",
@@ -61,7 +61,7 @@ const TREE_THEME_BY_MODE = {
       "list.activeSelectionForeground": "var(--foreground)",
       "list.focusBackground": "var(--selected-surface)",
       "list.hoverBackground": "var(--muted)",
-      "sideBar.background": "var(--card)",
+      "sideBar.background": "var(--panel)",
       "sideBar.foreground": "var(--foreground)",
       "sideBarSectionHeader.background": "var(--muted)",
       "sideBarSectionHeader.foreground": "var(--foreground)",
@@ -72,7 +72,7 @@ const TREE_THEME_BY_MODE = {
 type TreeCssProperties = CSSProperties & Record<`--trees-${string}`, string>;
 const treeStylesForTheme = (theme: "light" | "dark"): TreeCssProperties => ({
   ...themeToTreeStyles(TREE_THEME_BY_MODE[theme]),
-  "--trees-bg-override": "var(--card)",
+  "--trees-bg-override": TREE_THEME_BY_MODE[theme].bg,
   "--trees-fg-override": "var(--foreground)",
   "--trees-border-color-override": "var(--border)",
   "--trees-selected-bg-override": "var(--selected-surface)",
@@ -251,8 +251,8 @@ export function TaskExecutionFileExplorerPanel({
   });
   const resolvedRootPath = treeData?.rootPath ?? null;
   const rootPath = resolvedRootPath ?? requestedRootPath;
-  const { theme } = useTheme();
-  const treeStyle = useMemo(() => treeStylesForTheme(theme), [theme]);
+  const { appearance } = useTheme();
+  const treeStyle = useMemo(() => treeStylesForTheme(appearance), [appearance]);
   const entriesByPath = useMemo(() => buildEntriesByPath(treeData?.entries), [treeData?.entries]);
   const gitStatusEntries = useMemo(
     () => buildTaskExecutionFileTreeGitStatusEntries(treeData?.entries),
@@ -379,7 +379,7 @@ export function TaskExecutionFileExplorerPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-panel">
       <FileExplorerRootPathHeader rootPath={rootPath} />
       <div className="min-h-0 flex-1 overflow-hidden py-2.5">
         {isTreeLoading ? (

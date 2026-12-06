@@ -87,7 +87,7 @@ export function ProcessCommandRow({
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ease-(--motion-ease-out) group-hover/command:text-muted-foreground",
+              "size-3.5 shrink-0 text-faint-60 transition-transform duration-200 ease-(--motion-ease-out) group-hover/command:text-muted-foreground",
               open && "rotate-90",
             )}
             aria-hidden="true"
@@ -98,7 +98,7 @@ export function ProcessCommandRow({
                 <span className="max-w-48 min-w-0 truncate text-muted-foreground">
                   {root.directory}
                 </span>
-                <span className="shrink-0 text-muted-foreground/60" aria-hidden="true">
+                <span className="shrink-0 text-faint-60" aria-hidden="true">
                   $
                 </span>
               </>
@@ -199,7 +199,7 @@ export function ProcessAppRow({
         >
           <ChevronRight
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ease-(--motion-ease-out) group-hover/command:text-muted-foreground",
+              "size-3.5 shrink-0 text-faint-60 transition-transform duration-200 ease-(--motion-ease-out) group-hover/command:text-muted-foreground",
               open && "rotate-90",
             )}
             aria-hidden="true"

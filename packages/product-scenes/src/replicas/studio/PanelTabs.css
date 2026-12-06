@@ -1,7 +1,7 @@
 @layer replica {
   :where(.stage) {
     /* The CI Checks indicator of task-execution-ci-tab-indicator.tsx: a 6 pixel dot on the top
-       right of the icon: sky while the checks run, rose when one fails, and emerald when they pass. */
+       right of the icon: sky while the checks run, rose when one fails, and green when they pass. */
     .ci-dot {
       position: absolute;
       top: calc(-2 * var(--u));
@@ -13,7 +13,7 @@
       box-shadow: 0 0 0 calc(1 * var(--u)) var(--card);
     }
     .ci-dot[data-checks="passing"] {
-      background: var(--emerald-500);
+      background: var(--green-500);
     }
     .ci-dot[data-checks="failing"] {
       background: var(--rose-500);

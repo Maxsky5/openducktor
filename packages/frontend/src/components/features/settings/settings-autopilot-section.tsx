@@ -105,7 +105,7 @@ export function SettingsAutopilotSection({
             return (
               <div
                 key={labelId}
-                className="grid gap-3 rounded-md border border-border/70 bg-muted/40 p-3 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start"
+                className="grid gap-3 rounded-md border border-border/70 bg-well-40 p-3 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start"
               >
                 <div className="space-y-1">
                   <Label id={labelId} className="text-sm font-medium text-foreground">
@@ -143,7 +143,7 @@ export function SettingsAutopilotSection({
         </section>
       ))}
 
-      <div className="rounded-md border border-border bg-muted/60 p-3 text-xs text-muted-foreground">
+      <div className="rounded-md border border-border bg-well-60 p-3 text-xs text-muted-foreground">
         Autopilot reacts only to task changes committed while the host runs. It does not start work
         for changes from before the host started. Work that has not started when the host stops is
         lost.

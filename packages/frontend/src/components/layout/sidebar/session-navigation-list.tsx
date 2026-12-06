@@ -3,7 +3,7 @@ import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import { memo, type ReactElement, useId } from "react";
 import { Badge } from "@/components/ui/badge";
-import { statusBadgeClassName } from "@/lib/task-status-presentation";
+import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { sessionEntryTitleTone } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
@@ -38,6 +38,9 @@ import {
   SESSION_GROUP_ICON_CLASSES,
   SESSION_TITLE_CLASSES,
   sessionEntryIconClassName,
+  sessionEntryIconStrokeWidth,
+  sessionEntryTitleWeightClassName,
+  sessionEntryWorkspaceClassName,
   sessionRowClassName,
 } from "./session-navigation-styles";
 import { useSessionCommands } from "@/features/session-navigation/use-session-commands";
@@ -125,7 +128,7 @@ function SessionRowMetadata({
       {shortTime ? (
         <span
           className={cn(
-            "text-[10px] font-medium leading-4 tabular-nums text-sidebar-foreground",
+            "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground",
             entry.time.kind === "started" && "italic",
           )}
         >
@@ -158,7 +161,9 @@ export function SessionRowContent({
   /** The fixed time of sample rows, such as in the feature tour. Live rows follow the clock. */
   sampleNow?: number;
 }): ReactElement {
-  const titleClassName = SESSION_TITLE_CLASSES[sessionEntryTitleTone(entry, unread)];
+  // The title and icon of the viewed row read at full strength, also when its session is read.
+  const fullStrength = unread || isSelected;
+  const titleClassName = SESSION_TITLE_CLASSES[sessionEntryTitleTone(entry, fullStrength)];
   const task = entry.context.kind === "task" ? entry.context.task : null;
   const draft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const isSavedWorkspaceStarting =
@@ -168,7 +173,12 @@ export function SessionRowContent({
     <>
       <span className="flex w-full min-w-0 items-center gap-2">
         <SessionEntryStatusDot entry={entry} unread={unread} id={readStatusId} />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium leading-4 text-sidebar-foreground">
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[11px] font-medium leading-4",
+            sessionEntryWorkspaceClassName(entry),
+          )}
+        >
           {entry.workspace.workspaceName}
         </span>
         {task && (
@@ -187,9 +197,9 @@ export function SessionRowContent({
             variant="outline"
             className={cn(
               "h-4 shrink-0 px-1.5 py-0 text-[10px] leading-none",
-              isSavedWorkspaceStarting || draft?.isStarting
-                ? "border-info-border bg-info-surface text-info-muted"
-                : "border-border bg-muted text-muted-foreground",
+              toneBadgeClassName(
+                isSavedWorkspaceStarting || draft?.isStarting ? "info" : "neutral",
+              ),
             )}
           >
             {isSavedWorkspaceStarting || draft?.isStarting ? "Starting" : "Draft"}
@@ -202,15 +212,17 @@ export function SessionRowContent({
           <Icon
             className={cn(
               "shortcut-position-replaced col-start-1 row-start-1 size-4",
-              sessionEntryIconClassName(entry),
+              sessionEntryIconClassName(entry, fullStrength),
             )}
+            strokeWidth={sessionEntryIconStrokeWidth(unread)}
             aria-hidden="true"
           />
           {positionHint}
         </span>
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-[13px] font-medium leading-5",
+            "min-w-0 flex-1 truncate text-[13px] leading-5",
+            sessionEntryTitleWeightClassName(unread),
             titleClassName,
           )}
         >
@@ -258,7 +270,10 @@ export function SessionGroupHeaderContent({
         {count}
       </span>
       <ChevronDown
-        className={cn("size-3 shrink-0 text-sidebar-muted-foreground", collapsed && "-rotate-90")}
+        className={cn(
+          "size-3 shrink-0 text-sidebar-muted-foreground dark:text-sidebar-foreground",
+          collapsed && "-rotate-90",
+        )}
         aria-hidden="true"
       />
     </>

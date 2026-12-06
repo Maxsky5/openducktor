@@ -51,18 +51,26 @@ const taskSessionEntry = chatEntry({
 
 describe("session entry presentation", () => {
   test("the icon keeps the attention cue, then follows the status and the workflow", () => {
-    expect(sessionEntryIconTone(chatEntry({ attention: ["question"] }))).toBe("waiting_input");
-    expect(sessionEntryIconTone(chatEntry({ status: { kind: "checking" } }))).toBe("muted");
-    expect(sessionEntryIconTone(taskSessionEntry)).toBe("done");
-    expect(sessionEntryIconTone(chatEntry({ status: { kind: "running" } }))).toBe("in_progress");
-    expect(sessionEntryIconTone(chatEntry({ status: { kind: "settled", failed: true } }))).toBe(
-      "failed",
+    expect(sessionEntryIconTone(chatEntry({ attention: ["question"] }), true)).toBe("attention");
+    expect(sessionEntryIconTone(chatEntry({ attention: ["question"] }), false)).toBe(
+      "attention_read",
     );
-    expect(sessionEntryIconTone(chatEntry())).toBe("muted");
+    expect(sessionEntryIconTone(chatEntry({ status: { kind: "checking" } }), true)).toBe("muted");
+    expect(sessionEntryIconTone(taskSessionEntry, true)).toBe("done");
+    expect(sessionEntryIconTone(chatEntry({ status: { kind: "running" } }), true)).toBe(
+      "in_progress",
+    );
+    expect(
+      sessionEntryIconTone(chatEntry({ status: { kind: "settled", failed: true } }), true),
+    ).toBe("failed");
+    expect(sessionEntryIconTone(chatEntry(), true)).toBe("muted");
   });
 
-  test("the title shows attention and dims a read settled session", () => {
-    expect(sessionEntryTitleTone(chatEntry({ attention: ["question"] }), false)).toBe("attention");
+  test("the title shows attention and dims a read session", () => {
+    expect(sessionEntryTitleTone(chatEntry({ attention: ["question"] }), true)).toBe("attention");
+    expect(sessionEntryTitleTone(chatEntry({ attention: ["question"] }), false)).toBe(
+      "attention_read",
+    );
     expect(sessionEntryTitleTone(chatEntry(), false)).toBe("read");
     expect(sessionEntryTitleTone(chatEntry(), true)).toBe("default");
     expect(sessionEntryTitleTone(chatEntry({ status: { kind: "running" } }), false)).toBe(
@@ -81,7 +89,7 @@ describe("session entry presentation", () => {
 
   test("a running session that waits on background tasks shows the Background style", () => {
     const waiting = chatEntry({ status: { kind: "running", waitingOnBackground: true } });
-    expect(sessionEntryIconTone(waiting)).toBe("background");
+    expect(sessionEntryIconTone(waiting, true)).toBe("background");
     expect(sessionEntryDotTone(waiting, true)).toBe("background");
 
     // Attention always wins over the Background style.
@@ -89,7 +97,7 @@ describe("session entry presentation", () => {
       attention: ["question"],
       status: { kind: "running", waitingOnBackground: true },
     });
-    expect(sessionEntryIconTone(asking)).toBe("waiting_input");
+    expect(sessionEntryIconTone(asking, true)).toBe("attention");
     expect(sessionEntryDotTone(asking, true)).toBe("input_unread");
   });
 

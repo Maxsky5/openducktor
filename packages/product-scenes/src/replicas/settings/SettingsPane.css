@@ -11,7 +11,7 @@
       overflow: hidden;
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--card);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-sheet);
     }

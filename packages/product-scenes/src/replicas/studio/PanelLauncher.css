@@ -6,7 +6,7 @@
       height: 100%;
       padding: calc(16 * var(--u));
       overflow: hidden;
-      background: var(--card);
+      background: var(--panel);
     }
     .pl-grid {
       display: grid;

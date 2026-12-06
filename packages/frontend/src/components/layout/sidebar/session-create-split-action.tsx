@@ -10,6 +10,7 @@ import {
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { cn } from "@/lib/utils";
 import { useWorkspaceRepositorySettings } from "@/state/queries/use-workspace-repository-settings";
@@ -60,7 +61,10 @@ function MenuItem({
       type="button"
       variant="ghost"
       size="sm"
-      className="h-auto min-h-8 w-full justify-start gap-2 whitespace-normal px-2.5 py-1.5 text-left font-normal"
+      className={cn(
+        "h-auto min-h-8 w-full justify-start gap-2 whitespace-normal px-2.5 py-1.5 text-left font-normal",
+        MENU_ITEM_FOCUS_CLASS_NAME,
+      )}
       disabled={disabled}
       title={title}
       aria-description={title}

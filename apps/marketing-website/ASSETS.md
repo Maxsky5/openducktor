@@ -117,7 +117,7 @@ The duck mark hops once on the water when the page opens, and it bobs when the v
 
 ## Theme and typography
 
-`packages/product-scenes/scripts/build-theme.ts` writes the light and dark token blocks of `packages/theme/src/tokens.css` to `packages/product-scenes/styles/theme.css`, scoped to the root of each copied UI. A test fails when the file does not match its source, and a missing or changed block stops the script with an actionable error. The output includes no desktop selectors, Tailwind runtime, or JavaScript.
+`packages/product-scenes/scripts/build-theme.ts` writes the light, dark, and Midnight token blocks of `packages/theme/src/tokens.css` to `packages/product-scenes/styles/theme.css`, `packages/product-scenes/styles/theme-dark.css`, and `packages/product-scenes/styles/theme-midnight.css`, scoped to the root of each copied UI. A `.light` scope in a copied UI takes the light block in both themes. A test fails when a file does not match its source, and a missing or changed block stops the script with an actionable error. The output includes no desktop selectors, Tailwind runtime, or JavaScript.
 
 The website styles use their own page tokens. The product views use the semantic tokens of the product, which apply only inside the root of each copied UI.
 

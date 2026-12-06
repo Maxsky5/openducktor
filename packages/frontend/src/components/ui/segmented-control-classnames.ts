@@ -1,12 +1,12 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const segmentedControlRootVariants = cva("inline-flex items-center bg-muted p-1", {
+const segmentedControlRootVariants = cva("inline-flex items-center bg-segmented-track p-1", {
   variants: {
     size: {
       sm: "h-9 gap-1",
       md: "h-10 gap-2 rounded-lg",
-      lg: "min-h-11 gap-2 rounded-xl bg-muted/70",
+      lg: "min-h-11 gap-2 rounded-xl bg-segmented-track/70",
     },
   },
   defaultVariants: {

@@ -509,7 +509,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.space.lg,
     paddingRight: theme.space.xs + MENU_WIDTH,
     paddingVertical: 14,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   body: { flex: 1, minWidth: 0, gap: theme.space.xxs },
   statusLine: {
@@ -530,7 +530,7 @@ const styles = StyleSheet.create((theme) => ({
   rename: {
     gap: theme.space.md,
     padding: theme.space.lg,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   renameActions: { flexDirection: "row", justifyContent: "flex-end", gap: theme.space.sm },
   damagedRow: {
@@ -539,7 +539,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.space.md,
     paddingHorizontal: theme.space.lg,
     paddingVertical: 14,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   damagedText: { gap: theme.space.xxs },
   damagedActions: { flexDirection: "row", paddingTop: theme.space.sm },

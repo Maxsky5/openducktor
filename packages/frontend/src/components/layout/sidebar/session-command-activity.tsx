@@ -46,7 +46,7 @@ export function SessionPreviewCommands({
               type="button"
               variant="ghost"
               size="xs"
-              className="h-6 gap-1.5 px-1.5 text-xs tabular-nums text-info-muted hover:bg-info-surface hover:text-info-muted"
+              className="h-6 gap-1.5 px-1.5 text-xs tabular-nums text-info-muted hover:bg-info-hover hover:text-info-muted"
               aria-label={countLabel}
             >
               <SquareTerminal

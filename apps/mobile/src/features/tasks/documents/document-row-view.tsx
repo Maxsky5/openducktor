@@ -169,7 +169,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomRightRadius: theme.radius.lg,
     borderCurve: "continuous",
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   stateBox: {
     paddingHorizontal: theme.space.md,
@@ -191,7 +191,7 @@ const styles = StyleSheet.create((theme) => ({
     borderTopRightRadius: theme.radius.lg,
     borderCurve: "continuous",
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   // A single paragraph shares the header's rounded surface. Longer content keeps its own rows.
   wholeCard: {
@@ -201,7 +201,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.radius.lg,
     borderCurve: "continuous",
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   cardHeaderPress: {
     minHeight: 46,
@@ -225,7 +225,7 @@ const styles = StyleSheet.create((theme) => ({
     borderLeftWidth: 1,
     borderRightWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   // The card header above the first block draws the top of the card.
   firstBlock: { paddingTop: theme.space.xs },

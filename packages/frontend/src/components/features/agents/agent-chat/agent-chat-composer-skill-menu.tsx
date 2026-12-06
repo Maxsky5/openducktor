@@ -78,7 +78,7 @@ export function AgentChatComposerSkillMenu({
           isActive={index === activeIndex}
           onSelect={() => onSelectSkill(skill)}
         >
-          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-200">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700 dark:bg-purple-500/(--chip-fill) dark:text-purple-300">
             <ScrollText className="size-3.5" />
           </span>
           <span className="min-w-0 flex-1">

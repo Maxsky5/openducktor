@@ -86,31 +86,31 @@
       --tone-text: var(--info-muted);
       --tone-icon: var(--info-muted);
       border-color: var(--info-border);
-      background: var(--info-surface);
+      background: var(--info-tint);
     }
     .mob-rail-step[data-tone="done"] {
       --tone-text: var(--success-muted);
       --tone-icon: var(--success-icon);
       border-color: var(--success-border);
-      background: var(--success-surface);
+      background: var(--success-tint);
     }
     .mob-rail-step[data-tone="waiting_input"] {
-      --tone-text: var(--warning-muted);
-      --tone-icon: var(--warning-muted);
-      border-color: var(--warning-border);
-      background: var(--warning-surface);
+      --tone-text: var(--attention-foreground);
+      --tone-icon: var(--attention-foreground);
+      border-color: var(--attention-border);
+      background: var(--attention);
     }
     .mob-rail-step[data-tone="rejected"] {
       --tone-text: var(--rejected-muted);
       --tone-icon: var(--rejected-muted);
       border-color: var(--rejected-border);
-      background: var(--rejected-surface);
+      background: var(--rejected-tint);
     }
     .mob-rail-step[data-tone="failed"] {
       --tone-text: var(--destructive-muted);
       --tone-icon: var(--destructive-muted);
       border-color: var(--destructive-border);
-      background: var(--destructive-surface);
+      background: var(--destructive-tint);
     }
     .mob-rail-step[data-tone="blocked"] {
       --tone-text: var(--secondary-foreground);

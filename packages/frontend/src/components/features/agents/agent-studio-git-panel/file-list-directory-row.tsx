@@ -41,11 +41,9 @@ export function FileListDirectoryRow({
         {row.fileCount}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[10px] whitespace-nowrap tabular-nums">
-        {row.additions > 0 ? (
-          <span className="text-green-700 dark:text-green-400">+{row.additions}</span>
-        ) : null}
+        {row.additions > 0 ? <span className="text-success-muted">+{row.additions}</span> : null}
         {row.deletions > 0 ? (
-          <span className="text-red-600 dark:text-red-400">-{row.deletions}</span>
+          <span className="text-destructive-muted">-{row.deletions}</span>
         ) : null}
       </span>
     </button>

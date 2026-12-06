@@ -47,7 +47,7 @@
       position: absolute;
       z-index: 5;
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(12 * var(--u));
       background: var(--popover);
       color: var(--popover-foreground);

@@ -255,11 +255,11 @@ describe("runElectronHostChannelInvoke", () => {
 });
 
 test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
-  "%s updates the native theme after success",
+  "%s updates the native theme after success, with Midnight as the dark look",
   async (command) => {
     const nativeTheme: Parameters<typeof createElectronHostInvoke>[2] = { themeSource: "light" };
     const snapshot = settingsSnapshotSchema.parse({
-      theme: "dark",
+      theme: "midnight",
       agentRuntimes: DEFAULT_AGENT_RUNTIMES,
     });
     let failure: HostOperationError | null = null;
@@ -277,7 +277,7 @@ test.each(["set_theme", "workspace_get_settings_snapshot"] as const)(
     });
     const invoke = createElectronHostInvoke(router, bindings, nativeTheme);
     try {
-      await Effect.runPromise(invoke(command, { theme: "dark" }));
+      await Effect.runPromise(invoke(command, { theme: "midnight" }));
       expect(nativeTheme.themeSource).toBe("dark");
       failure = new HostOperationError({
         operation: command,

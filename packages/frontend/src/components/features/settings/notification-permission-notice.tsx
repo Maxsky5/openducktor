@@ -123,7 +123,7 @@ const getNotice = (capability: NotificationOsCapability | undefined): Notice => 
 
   return {
     title: capability ? "System notifications are available" : "Checking system notifications",
-    className: "border-border bg-muted/40 text-foreground",
+    className: "border-border bg-well-40 text-foreground",
     iconClassName: "border-border bg-background text-muted-foreground",
     icon: BellRing,
     role: "status",

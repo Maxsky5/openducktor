@@ -240,7 +240,7 @@ const styles = StyleSheet.create((theme) => ({
           borderColor: theme.desktop.destructiveBorder,
           backgroundColor: theme.desktop.destructiveSurface,
         },
-        false: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.card },
+        false: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.raised },
       },
     },
   },

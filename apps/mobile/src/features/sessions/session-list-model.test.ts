@@ -359,15 +359,21 @@ describe("row colors", () => {
   test("paint a session that needs you in the warning colors", () => {
     const asking = titled("Chat asking");
     expect(sessionRowSurface(asking)).toBe("attention");
-    expect(sessionEntryIconColor(asking)).toBe("warningMuted");
-    expect(sessionEntryTitleColor(asking, false)).toBe("warningMuted");
+    expect(sessionEntryIconColor(asking, true)).toBe("warningMuted");
+    expect(sessionEntryTitleColor(asking, true)).toBe("warningMuted");
     expect(sessionEntryDotColor(asking, true)).toBe("statusInputUnread");
+  });
+
+  test("dim the title and icon of a read session that needs you", () => {
+    const asking = titled("Chat asking");
+    expect(sessionEntryIconColor(asking, false)).toBe("warningReadForeground");
+    expect(sessionEntryTitleColor(asking, false)).toBe("warningReadForeground");
   });
 
   test("paint running work in the info colors", () => {
     const running = titled("Build login");
     expect(sessionRowSurface(running)).toBe("running");
-    expect(sessionEntryIconColor(running)).toBe("infoMuted");
+    expect(sessionEntryIconColor(running, false)).toBe("infoMuted");
     expect(sessionEntryDotColor(running, false)).toBe("statusRunning");
   });
 

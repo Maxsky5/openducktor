@@ -128,7 +128,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.border,
     borderRadius: theme.radius.xl,
     borderCurve: "continuous",
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
   },
   cardHeader: { gap: theme.space.md, paddingHorizontal: theme.space.xl, paddingTop: 28 },

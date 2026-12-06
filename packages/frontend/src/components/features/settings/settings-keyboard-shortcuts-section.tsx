@@ -4,7 +4,7 @@ import { ChevronDown, RotateCcw, SearchX } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ToolbarSearchField } from "@/components/ui/search-field";
-import { RadioGroup, RadioGroupSegmentItem } from "@/components/ui/radio-group";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { spokenShortcut } from "@openducktor/frontend-core/shortcuts/key-labels";
 import {
@@ -101,24 +101,18 @@ export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boole
             onValueChange={setSearch}
           />
         </div>
-        <RadioGroup
+        <ToggleTabs
           aria-label={term ? "Show: a search shows all commands" : "Show"}
-          orientation="horizontal"
-          data-variant="segmented"
-          className="grid h-9 grid-cols-2 items-center gap-1 rounded-lg bg-muted p-1"
           value={shown}
           disabled={term !== ""}
-          onValueChange={(value) => {
-            const next = FILTERS.find((option) => option.value === value);
-            if (next) changeFilter(next.value);
-          }}
+          onValueChange={changeFilter}
         >
           {FILTERS.map((option) => (
-            <RadioGroupSegmentItem key={option.value} value={option.value} className="px-3">
+            <ToggleTabsItem key={option.value} value={option.value}>
               {option.label}
-            </RadioGroupSegmentItem>
+            </ToggleTabsItem>
           ))}
-        </RadioGroup>
+        </ToggleTabs>
         {changed && (
           <Button type="button" variant="outline" disabled={!editable} onClick={editor.resetAll}>
             <RotateCcw data-icon="inline-start" aria-hidden="true" /> Reset all
@@ -374,7 +368,7 @@ function FamilyRows({
         </span>
       </button>
       {expanded && (
-        <ul className="divide-y divide-border border-t border-border bg-muted/30 [&>li]:min-h-12 [&>li]:py-2 [&>li]:pl-8">
+        <ul className="divide-y divide-border border-t border-border bg-well-30 [&>li]:min-h-12 [&>li]:py-2 [&>li]:pl-8">
           {family.commands.map((view) => (
             <CommandRow
               key={view.entry.id}

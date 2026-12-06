@@ -5,7 +5,7 @@
     .ctd-overlay {
       padding: calc(16 * var(--u));
     }
-    /* DialogContent with max-w-lg overflow-hidden p-0: rounded-xl border bg-popover shadow-xl, at
+    /* DialogContent with max-w-lg overflow-hidden p-0: rounded-xl border bg-card shadow-xl, at
        most the height of the window less 2rem. The body sits between the header and the footer,
        and it clips its content while the dialog takes a new size. */
     .ctd-dialog {
@@ -16,11 +16,15 @@
       max-width: 100%;
       max-height: 100%;
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-xl);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .ctd-dialog {
+      --card: var(--dialog);
     }
     /* TaskDialogHeader: DialogHeader with gap-4 px-6 pb-5 pt-6 pr-14. The title row is items-start
        gap-3. */

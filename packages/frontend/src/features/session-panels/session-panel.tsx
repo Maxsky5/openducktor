@@ -189,7 +189,7 @@ export const SessionPanel = memo(function SessionPanel({
           value={model.selectedTabId ?? ""}
           onValueChange={model.onSelect}
           data-testid={`session-panel-${model.panel}`}
-          className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-card"
+          className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-panel"
         >
           <SessionViewShownActivity>
             {isShown && <SessionPanelTabStrip model={model} toolTabs={toolTabs} />}
@@ -332,7 +332,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
       ref={setNodeRef}
       data-drop={dropState ?? undefined}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-card px-1",
+        "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-panel px-1",
         dropState === "accepted" && "bg-primary/5 ring-2 ring-primary/40 ring-inset",
         dropState === "rejected" &&
           "cursor-not-allowed bg-destructive/5 ring-2 ring-destructive/40 ring-inset",
@@ -551,7 +551,7 @@ function SessionPanelTab({
             // beside it keep their labels.
             view?.label ? "max-w-40" : "max-w-48",
             isSelected
-              ? "bg-muted text-foreground ring-1 ring-border ring-inset"
+              ? "bg-muted text-foreground ring-1 ring-border ring-inset dark:bg-selected-surface dark:ring-0"
               : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
             isDragging && "opacity-0",
           )}

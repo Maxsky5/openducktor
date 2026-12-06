@@ -110,7 +110,7 @@ export function SessionSelectionIndicator({ className }: { className?: string })
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-4 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-accent-foreground",
+        "flex size-4 shrink-0 items-center justify-center rounded-full bg-session-row-check-fill text-session-row-check-foreground",
         className,
       )}
     >

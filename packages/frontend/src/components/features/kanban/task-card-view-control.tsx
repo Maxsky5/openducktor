@@ -1,9 +1,8 @@
 import type { KanbanTaskCardView } from "@openducktor/contracts";
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import type { ReactElement } from "react";
-import { RadioGroup, RadioGroupSegmentItem } from "@/components/ui/radio-group";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import { TASK_CARD_VIEW_OPTIONS } from "@openducktor/frontend-core/tasks/board/task-card-view-options";
 import { TASK_CARD_VIEW_ICONS } from "./task-card-view-options";
 
@@ -28,13 +27,12 @@ export function TaskCardViewControl({
 
   return (
     <TooltipProvider>
-      <RadioGroup
+      <ToggleTabs
         aria-label={ariaLabelledBy ? undefined : "Task card view"}
         aria-labelledby={ariaLabelledBy}
         aria-disabled={isUnavailable}
         value={value ?? ""}
-        data-variant="segmented"
-        className={cn("flex w-auto items-center gap-1 rounded-lg bg-muted p-1", classes.group)}
+        className={classes.group}
         onValueChange={(nextValue) => {
           if (isUnavailable) {
             return;
@@ -51,14 +49,14 @@ export function TaskCardViewControl({
             <Tooltip key={option.value}>
               <TooltipTrigger asChild>
                 <span className="inline-flex">
-                  <RadioGroupSegmentItem
+                  <ToggleTabsItem
                     value={option.value}
                     aria-label={option.label}
                     aria-disabled={isUnavailable}
-                    className={cn("flex-none p-0 text-foreground/70", classes.item)}
+                    className={classes.item}
                   >
                     <Icon aria-hidden="true" />
-                  </RadioGroupSegmentItem>
+                  </ToggleTabsItem>
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom">
@@ -69,12 +67,13 @@ export function TaskCardViewControl({
             </Tooltip>
           );
         })}
-      </RadioGroup>
+      </ToggleTabs>
     </TooltipProvider>
   );
 }
 
+/** The icon items are square. `md` has the height of the other segmented controls of a form. */
 const SIZE_CLASSES = {
-  sm: { group: "h-8", item: "size-6 [&_svg]:size-3.5" },
-  md: { group: "h-10", item: "size-8 [&_svg]:size-4" },
+  sm: { group: "h-8", item: "size-6 px-0 [&_svg]:size-3.5" },
+  md: { group: "h-9", item: "size-7 px-0 [&_svg]:size-4" },
 } as const;

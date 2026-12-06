@@ -73,7 +73,7 @@ function worktreeTriggerToneClass({
   needsSelectionClass?: string;
   quietClass?: string;
 }): string {
-  if (hasError) return "bg-destructive-surface/70 text-destructive hover:bg-destructive-surface";
+  if (hasError) return "bg-destructive-surface/70 text-destructive hover:bg-destructive-hover";
   if (needsSelection) return cn("bg-muted/60 text-foreground hover:bg-muted", needsSelectionClass);
   if (quiet) return cn("hover:bg-muted/70", COMPOSER_QUIET_CONTROL_CLASS_NAME, quietClass);
   return "text-foreground hover:bg-muted/70";

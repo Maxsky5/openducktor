@@ -146,7 +146,7 @@ function FolderPickerDirectoryBrowser({
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     {entry.isDirectory ? (
-                      <Folder className="size-4 shrink-0 text-primary" />
+                      <Folder className="size-4 shrink-0 text-primary-emphasis" />
                     ) : (
                       <File className="size-4 shrink-0 text-muted-foreground" />
                     )}

@@ -19,6 +19,7 @@ import { DocumentCopyButton } from "@/components/ui/document-copy-button";
 import { MarkdownPreviewModal } from "@/components/ui/markdown-preview-modal";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
 import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { ArtifactAction } from "./artifact-action-dialog";
@@ -148,7 +149,7 @@ export function FreeArtifactControls({
                   type="button"
                   variant={kind === "delete" ? "destructiveGhost" : "ghost"}
                   size="sm"
-                  className="w-full justify-start"
+                  className={`w-full justify-start ${MENU_ITEM_FOCUS_CLASS_NAME}`}
                   onClick={(event) => {
                     opensDialog.current = true;
                     setMenuOpen(false);

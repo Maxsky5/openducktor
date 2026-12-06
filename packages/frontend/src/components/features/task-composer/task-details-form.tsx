@@ -84,8 +84,8 @@ export function TaskDetailsForm({
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
                 {selectedType?.label ?? state.issueType}
                 {workflowLabel ? (
-                  <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-muted/50 px-2 text-xs font-medium text-muted-foreground">
-                    <Workflow aria-hidden="true" className="size-3" />
+                  <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-muted/50 px-2 text-xs font-medium text-muted-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-200">
+                    <Workflow aria-hidden="true" className="size-3 dark:text-violet-300" />
                     {workflowLabel}
                   </span>
                 ) : null}

@@ -153,7 +153,7 @@ function OwnerResults({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       {/* The name of the owner stays at the top while its rows scroll, in long results. */}
-      <div className="sticky top-0 z-10 -my-1 bg-popover py-1">
+      <div className="sticky top-0 z-10 -my-1 bg-card py-1">
         <ListHeading id={headingId} title={title} />
       </div>
       {/* A row that the keyboard reaches stops below the sticky heading, not under it. */}

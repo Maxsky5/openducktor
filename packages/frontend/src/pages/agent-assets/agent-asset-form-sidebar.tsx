@@ -94,7 +94,7 @@ export function FormSidebar({
   return (
     <aside
       aria-label="Form pages"
-      className="min-h-0 min-w-0 overflow-y-auto border-b border-border bg-muted/50 p-3 md:border-b-0 md:border-r"
+      className="min-h-0 min-w-0 overflow-y-auto border-b border-border bg-pane/50 p-3 md:border-b-0 md:border-r"
     >
       <div className="md:hidden">
         <Label id={labelId} className="sr-only">

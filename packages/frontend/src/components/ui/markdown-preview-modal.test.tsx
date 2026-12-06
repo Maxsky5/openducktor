@@ -14,6 +14,15 @@ describe("MarkdownPreviewModal", () => {
     expect(within(dialog).getByRole("heading", { name: "Content" }).textContent).toBe("Content");
   });
 
+  test("focuses the dialog, not the copy control, so the Copy tooltip stays closed", async () => {
+    await act(async () => {
+      render(<MarkdownPreviewModal open onOpenChange={() => {}} markdown="# Content" />);
+    });
+
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Artifact preview" }));
+    expect(screen.queryByRole("tooltip", { name: "Copy" })).toBeNull();
+  });
+
   test("renders the named artifact and copies its raw markdown", async () => {
     const writeClipboard = mock(async (_value: string) => {});
     const restoreClipboard = replaceNavigatorClipboard(writeClipboard);

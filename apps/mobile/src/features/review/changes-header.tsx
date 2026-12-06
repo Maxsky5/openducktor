@@ -361,7 +361,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   pendingText: { flex: 1, gap: theme.space.xxs },
   pendingTitle: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },

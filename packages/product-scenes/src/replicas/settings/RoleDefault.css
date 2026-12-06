@@ -8,14 +8,18 @@
       border-radius: calc(16 * var(--u));
       background: var(--card);
     }
-    /* flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-2.5. */
+    /* flex items-center justify-between gap-3 border-b border-border bg-well-30 px-4 py-2.5. */
     .rd-section-head {
       display: grid;
       gap: calc(2 * var(--u));
       padding: calc(10 * var(--u)) calc(16 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(15 * var(--u)) calc(15 * var(--u)) 0 0;
-      background: color-mix(in oklab, var(--muted) 30%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .rd-section-title {
       font-size: calc(14 * var(--u));
@@ -42,7 +46,11 @@
       padding: calc(12 * var(--u));
       border: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 80%, transparent);
       border-radius: calc(12 * var(--u));
-      background: color-mix(in oklab, var(--muted) 20%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(20% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .rd-head {
       display: flex;

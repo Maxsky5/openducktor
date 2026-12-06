@@ -19,7 +19,7 @@ export function DemoModeLabel(): ReactElement {
       accessibilityRole="text"
       accessibilityLabel="Demo mode. Sample data on this device."
     >
-      <Icon name="flask-conical" size={13} colorValue={theme.desktop.selectedAccent} />
+      <Icon name="flask-conical" size={13} colorValue={theme.desktop.infoMuted} />
       <Text variant="footnote" weight="medium" numberOfLines={1} style={styles.text}>
         Demo mode
       </Text>
@@ -39,5 +39,6 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: theme.hairline,
     borderBottomColor: withAlpha(theme.desktop.selectedAccent, 0.3),
   },
-  text: { color: theme.desktop.selectedAccent, flexShrink: 1 },
+  // The info text reaches 4.5:1 on the light fill, where the accent itself does not.
+  text: { color: theme.desktop.infoMuted, flexShrink: 1 },
 }));

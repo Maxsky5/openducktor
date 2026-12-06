@@ -18,7 +18,7 @@ export function HeaderNotice({
       role={tone === "error" ? "alert" : "status"}
       className={cn(
         "border-b border-border px-3 py-1.5 text-xs",
-        tone === "warning" && "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300",
+        tone === "warning" && "bg-warning-surface text-warning-surface-foreground",
         tone === "error" && "bg-destructive/10 text-destructive",
         tone === "muted" && "bg-muted text-muted-foreground",
       )}

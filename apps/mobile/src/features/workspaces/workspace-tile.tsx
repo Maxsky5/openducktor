@@ -72,12 +72,9 @@ const styles = StyleSheet.create((theme) => ({
         lg: { width: TILE_SIZES.lg, height: TILE_SIZES.lg, borderRadius: theme.radius.sm },
       },
       active: {
-        // `bg-sidebar-accent` marks the active tile; other tiles use `bg-workspace-rail-tile`,
-        // which is the card color in light mode and the muted color in dark mode.
-        true: { backgroundColor: theme.desktop.sidebarAccent },
-        false: {
-          backgroundColor: theme.scheme === "dark" ? theme.desktop.muted : theme.desktop.card,
-        },
+        // The theme sets the active tile and the other tiles, as `noColorTileClasses` on desktop.
+        true: { backgroundColor: theme.desktop.workspaceRailTileActive },
+        false: { backgroundColor: theme.desktop.workspaceRailTile },
       },
       long: { true: {}, false: {} },
     },
@@ -87,7 +84,7 @@ const styles = StyleSheet.create((theme) => ({
     ...sansWeight("semibold"),
     variants: {
       active: {
-        true: { color: theme.desktop.sidebarAccentForeground },
+        true: { color: theme.desktop.workspaceRailTileActiveForeground },
         false: { color: theme.desktop.foreground },
       },
       size: {

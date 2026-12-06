@@ -50,7 +50,7 @@ export function CollapsibleCard({
               {icon}
               <span className="truncate">{title}</span>
               {summary ? (
-                <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal text-foreground">
+                <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal text-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-200">
                   {summary}
                 </span>
               ) : null}

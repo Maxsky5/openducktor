@@ -130,7 +130,7 @@ export function ToolFields({ input, onChange, problems, disabled }: FieldsProps)
                     <button
                       type="button"
                       aria-label={`${all ? "Clear" : "Select all"} ${group.title.toLowerCase()}`}
-                      className="rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="rounded-sm font-medium text-primary-emphasis underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => toggleGroup(group.tools, !all)}
                     >
                       {all ? "Clear" : "Select all"}

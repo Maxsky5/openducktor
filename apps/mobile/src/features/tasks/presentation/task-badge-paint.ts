@@ -49,7 +49,7 @@ export const priorityPaint = (priority: number): PriorityPaint => {
   return { ...PRIORITY_LABELS[level], tone: PRIORITY_TONES[level] };
 };
 
-/** The desktop pull request states: open emerald, draft neutral, merged violet, closed rose. */
+/** The desktop pull request states: open green, draft neutral, merged violet, closed rose. */
 const PULL_REQUEST_STATE_PAINT = {
   open: { tone: "success", icon: "git-pull-request" },
   draft: { tone: "neutral", icon: "git-pull-request-draft" },

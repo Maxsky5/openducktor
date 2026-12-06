@@ -26,7 +26,7 @@ function ToggleTabs<Value extends string>({
         onValueChange(next as Value)
       }
       className={cn(
-        "inline-flex h-9 w-fit items-center rounded-lg bg-muted p-1 text-muted-foreground",
+        "inline-flex h-9 w-fit items-center rounded-lg bg-segmented-track p-1 text-muted-foreground",
         className,
       )}
       {...props}
@@ -42,7 +42,7 @@ function ToggleTabsItem({
     <RadioGroupPrimitive.Item
       data-slot="toggle-tabs-item"
       className={cn(
-        "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-3 text-[13px] font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=checked]:border-border data-[state=checked]:bg-card data-[state=checked]:text-foreground data-[state=checked]:shadow-sm",
+        "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-3 text-[13px] font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=checked]:border-segmented-selected-border data-[state=checked]:bg-segmented-selected data-[state=checked]:text-segmented-selected-foreground data-[state=checked]:shadow-sm",
         className,
       )}
       {...props}

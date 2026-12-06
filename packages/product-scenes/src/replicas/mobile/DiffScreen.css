@@ -160,7 +160,7 @@
       --m-fill-strong: oklch(92.9% 0.013 255.508);
     }
     :where([data-theme="dark"]) & .mob-review-page {
-      --m-fill-strong: oklch(37.2% 0.044 257.287);
+      --m-fill-strong: oklch(37% 0.013 285.805);
     }
   }
 }

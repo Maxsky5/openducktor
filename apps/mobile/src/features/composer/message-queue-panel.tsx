@@ -680,7 +680,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   attachmentName: { flexShrink: 1, color: theme.desktop.foreground },
   note: { marginTop: 6, color: theme.desktop.warningMuted },

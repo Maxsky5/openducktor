@@ -28,12 +28,17 @@ function WorkflowOption({
       value={workflow.reference.id}
       aria-labelledby={nameId}
       aria-describedby={pathId}
-      onDoubleClick={onContinue}
-      // A radio ignores Enter, so Enter goes on to the details as a double click does.
+      // A pointer click picks the workflow and goes on to the details, as a click on an issue type
+      // does. Radix clicks the item when an arrow key moves the pick, with a detail of 0, so the
+      // arrow keys only move the pick and a keyboard user can compare the workflows first.
+      onClick={(event) => {
+        if (event.detail > 0) onContinue();
+      }}
+      // A radio ignores Enter, so Enter goes on to the details as a click does.
       onKeyDown={(event) => {
         if (event.key === "Enter") onContinue();
       }}
-      className="grid grid-cols-[auto_minmax(0,14rem)_minmax(0,1fr)] items-start gap-x-5 rounded-xl pt-4 pb-3 pr-5 pl-5 focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
+      className="grid grid-cols-[auto_minmax(0,14rem)_minmax(0,1fr)] items-start gap-x-5 rounded-xl pt-4 pb-3 pr-5 pl-5 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
     >
       <OptionCardMark className="mt-2" />
       {/* A long name wraps to a second line, so names that start alike stay apart. */}
@@ -60,8 +65,7 @@ function WorkflowOption({
 
 /**
  * The workflows that take the picked type, one under the other, each with the track of a new
- * task at the same pitch, so the paths compare at a glance. A double click goes on to the
- * details.
+ * task at the same pitch, so the paths compare at a glance. A click goes on to the details.
  */
 export function WorkflowPicker({
   workflows,

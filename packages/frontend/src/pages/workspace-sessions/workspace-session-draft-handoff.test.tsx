@@ -13,6 +13,7 @@ import {
   TasksStateContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { StartupProgressListener } from "@openducktor/frontend-core/connection/host-connection";
+import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { createAgentMessageQueuesStore } from "@openducktor/frontend-core/sessions/agent-message-queues-store";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -32,6 +33,7 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { notifyManager } from "@tanstack/react-query";
 import { StrictMode, useLayoutEffect, useState } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
@@ -416,6 +418,13 @@ function renderHandoffApp({
     connection,
     searches,
     navigate: (to: string) => nav(to),
+    /** Lets the settings read reach the tree inside act, so its theme update cannot land after a later wait. */
+    settleSettingsRead: async () => {
+      await act(async () => {
+        await connection.queryClient.ensureQueryData(settingsSnapshotQueryOptions());
+        await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+      });
+    },
     waitForLaunch: async () => {
       await waitFor(() => expect(launchContext).not.toBeNull());
       return getLaunchContext();
@@ -436,6 +445,7 @@ test("StrictMode SSE saved handoff transitions in place to the saved session wit
   const runtimeSession = makeRuntimeSession("native-1");
   const app = renderHandoffApp();
   try {
+    await app.settleSettingsRead();
     const editor = app.view.container.querySelector("[data-composer-editor]");
     if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
@@ -523,6 +533,7 @@ test("StrictMode opening a new draft from an existing session and submitting han
     characterData: true,
   });
   try {
+    await app.settleSettingsRead();
     await waitFor(() => expect(app.view.getByText("Existing session")).toBeDefined());
     const draft = app.connection.drafts.newWorkspaceSessions.createDraft(WORKSPACE.workspaceId);
     await act(async () => {

@@ -5,13 +5,13 @@
        header holds the icon, the name, the pull request, and the pill, and wraps on the start
        side. The timing stays at the end of the first header line. */
     .mob-wf-row {
-      --wf-surface: var(--success-surface);
+      --wf-surface: var(--success-tint);
       --wf-border: var(--success-border);
       --wf-text: var(--success-surface-foreground);
       padding: calc(8 * var(--u)) 0;
     }
     .mob-wf-row[data-phase="executing"] {
-      --wf-surface: var(--info-surface);
+      --wf-surface: var(--info-tint);
       --wf-border: var(--info-border);
       --wf-text: var(--info-surface-foreground);
     }
@@ -70,10 +70,10 @@
     .mob-wf-link-state.lucide {
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
-      color: var(--emerald-600);
+      color: var(--green-700);
     }
     :where([data-theme="dark"]) & .mob-wf-link-state.lucide {
-      color: var(--emerald-400);
+      color: var(--green-400);
     }
     .mob-wf-link-out.lucide {
       width: calc(12 * var(--u));

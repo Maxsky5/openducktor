@@ -14,11 +14,15 @@
       max-width: 100%;
       max-height: 100%;
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
-      background: var(--popover);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-xl);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .sc-dialog {
+      --card: var(--dialog);
     }
     /* The close button: absolute right-3 top-3 size-9. A dialog that starts a session has none. */
     .sc-close {

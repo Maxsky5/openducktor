@@ -126,6 +126,7 @@ const BUILTIN_COMMANDS = {
   "reopen-workspace": { label: "Reopen a workspace", group: "App", scope: APP },
   "theme:light": { label: "Theme: Light", group: "App", scope: APP },
   "theme:dark": { label: "Theme: Dark", group: "App", scope: APP },
+  "theme:midnight": { label: "Theme: Midnight", group: "App", scope: APP },
   "theme:system": { label: "Theme: System", group: "App", scope: APP },
   "task-cards:normal": { label: "Task cards: Normal", group: "App", scope: APP },
   "task-cards:compact": { label: "Task cards: Compact", group: "App", scope: APP },

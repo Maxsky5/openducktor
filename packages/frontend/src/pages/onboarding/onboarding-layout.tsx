@@ -166,6 +166,7 @@ export function OnboardingLayout({
                   <span
                     className={cn(
                       "z-10 flex size-10 shrink-0 items-center justify-center rounded-full border bg-card ring-4 ring-card",
+                      // A done stage and the current stage take the solid primary color in every theme.
                       complete && "border-primary bg-primary text-primary-foreground",
                       current && "border-primary bg-primary text-primary-foreground shadow-sm",
                       !complete && !current && "border-input bg-card text-muted-foreground",

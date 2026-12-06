@@ -19,7 +19,7 @@ export function SessionsEmptyState({
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col items-center justify-center gap-4 bg-card p-6 text-center">
+    <section className="flex h-full min-h-0 flex-col items-center justify-center gap-4 bg-panel p-6 text-center">
       <MessagesSquare className="size-8 text-muted-foreground" aria-hidden="true" />
       <h1 className="text-lg font-semibold text-foreground">Choose a session</h1>
       <p className="max-w-sm text-sm text-muted-foreground">

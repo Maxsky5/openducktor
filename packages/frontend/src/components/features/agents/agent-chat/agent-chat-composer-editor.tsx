@@ -230,7 +230,7 @@ const buildComposerContentMarkup = (segments: AgentChatComposerSegments): string
         return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segment.id)}" data-segment-id="${escapeHtml(segment.id)}" data-slash-command-id="${escapeHtml(segment.command.id)}" class="${escapeHtml(
           cn(
             badgeVariants({ variant: "secondary" }),
-            "mx-0.5 mr-2 inline-flex h-6 bg-yellow-300 dark:bg-yellow-600 items-center rounded-full px-2.5 text-xs font-medium align-middle",
+            "mx-0.5 mr-2 inline-flex h-6 bg-yellow-300 dark:bg-yellow-500/(--chip-fill) dark:text-yellow-200 items-center rounded-full px-2.5 text-xs font-medium align-middle",
           ),
         )}">/${escapeHtml(segment.command.trigger)}</span>`;
       }

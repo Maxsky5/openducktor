@@ -63,30 +63,35 @@ const familyColors = (theme: AppTheme, family: Family) => {
     case "info":
       return {
         surface: desktop.infoSurface,
+        tint: desktop.infoTint,
         border: desktop.infoBorder,
         text: desktop.infoSurfaceForeground,
       };
     case "pending":
       return {
         surface: desktop.pendingSurface,
+        tint: desktop.pendingTint,
         border: desktop.pendingBorder,
         text: desktop.pendingSurfaceForeground,
       };
     case "destructive":
       return {
         surface: desktop.destructiveSurface,
+        tint: desktop.destructiveTint,
         border: desktop.destructiveBorder,
         text: desktop.destructiveSurfaceForeground,
       };
     case "cancelled":
       return {
         surface: desktop.cancelledSurface,
+        tint: desktop.cancelledTint,
         border: desktop.cancelledBorder,
         text: desktop.cancelledSurfaceForeground,
       };
     case "success":
       return {
         surface: desktop.successSurface,
+        tint: desktop.successTint,
         border: desktop.successBorder,
         text: desktop.successSurfaceForeground,
       };
@@ -154,7 +159,7 @@ export const WorkflowToolRow = memo(function WorkflowToolRow({
   const text = card.text;
   return (
     <View
-      style={[styles.card, { backgroundColor: card.surface, borderColor: card.border }]}
+      style={[styles.card, { backgroundColor: card.tint, borderColor: card.border }]}
       accessible={false}
     >
       <View style={styles.headerRow}>

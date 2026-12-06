@@ -9,7 +9,7 @@ const TONE_CLASSES = {
     icon: "bg-success-accent/15 text-success-accent",
   },
   checking: {
-    card: "border-border bg-muted/40 text-foreground",
+    card: "border-border bg-well-40 text-foreground",
     icon: "bg-muted text-muted-foreground",
   },
   warning: {

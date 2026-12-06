@@ -14,7 +14,7 @@ export function SessionPanelLauncher({
   onPick: (kind: PanelTabKind) => void;
 }): ReactElement {
   return (
-    <section aria-label="Open a tab" className="h-full min-h-0 overflow-y-auto bg-card p-4">
+    <section aria-label="Open a tab" className="h-full min-h-0 overflow-y-auto bg-panel p-4">
       {entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">All tabs that this panel can show are open.</p>
       ) : (

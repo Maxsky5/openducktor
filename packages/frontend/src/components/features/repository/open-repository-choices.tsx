@@ -21,7 +21,7 @@ export function OpenRepositoryChoices({
   return (
     <div className={closedWorkspaces.length > 0 ? "grid gap-5 lg:grid-cols-2" : "grid"}>
       <section className="flex flex-col items-start rounded-xl border border-border bg-card p-5 sm:p-6">
-        <div className="mb-5 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <div className="mb-5 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary-emphasis">
           <FolderOpen className="size-6" aria-hidden="true" />
         </div>
         <h3 className="text-base font-semibold text-foreground">Open a new workspace</h3>

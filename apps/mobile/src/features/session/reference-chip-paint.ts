@@ -36,37 +36,41 @@ export const referenceChipIcon = (
 };
 
 /**
- * The desktop chip colors. File: `bg-sky-200 dark:bg-sky-800`. Skill: the purple family. Subagent:
- * the teal family. Slash Command: `bg-yellow-300 dark:bg-yellow-600`. The mobile palette has no
- * purple, teal, or yellow family, so the chips use violet, cyan, and amber.
+ * The desktop chip colors. File: `bg-sky-200`, and in a dark theme `bg-sky-500/(--chip-fill)
+ * border-sky-800/(--chip-edge) text-sky-200`. Skill: the purple family. Subagent: the teal family.
+ * Slash Command: `bg-yellow-300`, and in a dark theme `bg-yellow-500/(--chip-fill) text-yellow-200`
+ * without an edge. The mobile palette has no purple, teal, or yellow family, so the chips use violet,
+ * cyan, and amber.
  */
 export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) => {
-  const { palette, desktop } = theme;
-  const dark = theme.scheme === "dark";
+  const { palette, desktop, chip } = theme;
+  const dark = chip !== null;
+  const fill = (color: string) => withAlpha(color, chip?.fill ?? 1);
+  const edge = (color: string) => withAlpha(color, chip?.edge ?? 0);
   switch (kind) {
     case "file":
       return {
-        backgroundColor: dark ? palette.sky800 : palette.sky200,
-        borderColor: "transparent",
-        color: desktop.secondaryForeground,
+        backgroundColor: dark ? fill(palette.sky500) : palette.sky200,
+        borderColor: dark ? edge(palette.sky800) : "transparent",
+        color: dark ? palette.sky200 : desktop.secondaryForeground,
       };
     case "skill":
       return {
-        backgroundColor: dark ? withAlpha(palette.violet950, 0.5) : palette.violet100,
-        borderColor: dark ? palette.violet800 : palette.violet200,
+        backgroundColor: dark ? fill(palette.violet500) : palette.violet100,
+        borderColor: dark ? edge(palette.violet800) : palette.violet200,
         color: dark ? palette.violet200 : palette.violet800,
       };
     case "subagent":
       return {
-        backgroundColor: dark ? withAlpha(palette.cyan950, 0.5) : palette.cyan100,
-        borderColor: dark ? palette.cyan800 : palette.cyan200,
+        backgroundColor: dark ? fill(palette.cyan500) : palette.cyan100,
+        borderColor: dark ? edge(palette.cyan800) : palette.cyan200,
         color: dark ? palette.cyan200 : palette.cyan800,
       };
     case "slash_command":
       return {
-        backgroundColor: dark ? palette.amber600 : palette.amber300,
+        backgroundColor: dark ? fill(palette.amber500) : palette.amber300,
         borderColor: "transparent",
-        color: desktop.secondaryForeground,
+        color: dark ? palette.amber200 : desktop.secondaryForeground,
       };
     case "goal":
       return {

@@ -360,7 +360,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     boxShadow: theme.shadows.card,
   },
   header: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 32 },

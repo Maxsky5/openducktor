@@ -18,14 +18,14 @@ export type ChipColors = {
   dot: string;
 };
 
-type PaletteName = keyof AppTheme["palette"];
 type Family = "rose" | "orange" | "amber" | "sky" | "violet" | "emerald" | "indigo" | "cyan";
 
 /**
  * The name of a desktop badge paint. A style resolves it in the current theme, so a theme change
  * repaints a badge without a render. `muted` is `border-border bg-muted text-foreground`. `card`
  * is `border-border bg-card text-muted-foreground`, and `card-strong` has the foreground text.
- * `task-type` is the muted Task type badge with a foreground icon.
+ * `task-type` is the muted Task type badge with a foreground icon, and emerald in the dark theme.
+ * `priority-low` is the muted P4 badge, and violet in the dark theme, as no dark chip is gray.
  */
 export type ChipPaint =
   | Family
@@ -33,100 +33,47 @@ export type ChipPaint =
   | "card"
   | "card-strong"
   | "task-type"
+  | "priority-low"
   | `status-${TaskStatusTone}`;
 
 /**
  * The Tailwind shades of a desktop badge family. Light: `bg-*-50 border-*-200 text-*-700`, icon
- * `*-600`. Dark: `bg-*-950/50 border-*-800 text-*-300`, icon `*-400`. Dots are `*-500` in both.
+ * `*-600`. A dark theme: `bg-*-500` and `border-*-800` at the strengths of its chip recipe,
+ * `text-*-300`, icon `*-400`. Dots are `*-500` in every theme.
  */
 const FAMILY_SHADES = {
-  rose: ["rose50", "rose200", "rose700", "rose600", "rose950", "rose800", "rose300", "rose400"],
-  orange: [
-    "orange50",
-    "orange200",
-    "orange700",
-    "orange600",
-    "orange950",
-    "orange800",
-    "orange300",
-    "orange400",
-  ],
-  amber: [
-    "amber50",
-    "amber200",
-    "amber700",
-    "amber600",
-    "amber950",
-    "amber800",
-    "amber300",
-    "amber400",
-  ],
-  sky: ["sky50", "sky200", "sky700", "sky600", "sky950", "sky800", "sky300", "sky400"],
-  violet: [
-    "violet50",
-    "violet200",
-    "violet700",
-    "violet600",
-    "violet950",
-    "violet800",
-    "violet300",
-    "violet400",
-  ],
-  emerald: [
-    "emerald50",
-    "emerald200",
-    "emerald700",
-    "emerald600",
-    "emerald950",
-    "emerald800",
-    "emerald300",
-    "emerald400",
-  ],
-  indigo: [
-    "indigo50",
-    "indigo200",
-    "indigo700",
-    "indigo600",
-    "indigo950",
-    "indigo800",
-    "indigo300",
-    "indigo400",
-  ],
-  cyan: ["cyan50", "cyan200", "cyan700", "cyan600", "cyan950", "cyan800", "cyan300", "cyan400"],
-} as const satisfies Record<Family, readonly PaletteName[]>;
+  light: { surface: "50", border: "200", text: "700", icon: "600" },
+  dark: { surface: "500", border: "800", text: "300", icon: "400" },
+  dot: "500",
+} as const;
 
-const FAMILY_DOTS = {
-  rose: "rose500",
-  orange: "orange500",
-  amber: "amber500",
-  sky: "sky500",
-  violet: "violet500",
-  emerald: "emerald500",
-  indigo: "indigo500",
-  cyan: "cyan500",
-} as const satisfies Record<Family, PaletteName>;
+type Shade = "50" | "200" | "300" | "400" | "500" | "600" | "700" | "800";
+
+/** A shade of a family in the palette, such as `sky700`. */
+const shade = (theme: AppTheme, family: Family, step: Shade): string =>
+  theme.palette[`${family}${step}`];
 
 /** The colors of a desktop badge of one Tailwind family, in the current theme. */
 const familyChipColors = (theme: AppTheme, family: Family): ChipColors => {
-  const [soft, border, text, icon, darkSoft, darkBorder, darkText, darkIcon] =
-    FAMILY_SHADES[family];
-  const { palette } = theme;
-  const dot = palette[FAMILY_DOTS[family]];
-  return theme.scheme === "dark"
-    ? {
-        surface: withAlpha(palette[darkSoft], 0.5),
-        border: palette[darkBorder],
-        text: palette[darkText],
-        icon: palette[darkIcon],
-        dot,
-      }
-    : {
-        surface: palette[soft],
-        border: palette[border],
-        text: palette[text],
-        icon: palette[icon],
-        dot,
-      };
+  const dot = shade(theme, family, FAMILY_SHADES.dot);
+  if (theme.chip) {
+    const { surface, border, text, icon } = FAMILY_SHADES.dark;
+    return {
+      surface: withAlpha(shade(theme, family, surface), theme.chip.fill),
+      border: withAlpha(shade(theme, family, border), theme.chip.edge),
+      text: shade(theme, family, text),
+      icon: shade(theme, family, icon),
+      dot,
+    };
+  }
+  const { surface, border, text, icon } = FAMILY_SHADES.light;
+  return {
+    surface: shade(theme, family, surface),
+    border: shade(theme, family, border),
+    text: shade(theme, family, text),
+    icon: shade(theme, family, icon),
+    dot,
+  };
 };
 
 /** The desktop status badge colors, from the semantic status families of the desktop theme. */
@@ -158,9 +105,9 @@ const statusChipColors = (theme: AppTheme, tone: TaskStatusTone): ChipColors => 
     case "success":
       return semantic(d.successSurface, d.successBorder, d.successMuted, d.successAccent);
     case "review":
-      return familyChipColors(theme, "indigo");
+      return semantic(d.reviewSurface, d.reviewBorder, d.reviewMuted, d.reviewAccent);
     case "approval":
-      return familyChipColors(theme, "cyan");
+      return semantic(d.approvalSurface, d.approvalBorder, d.approvalMuted, d.approvalAccent);
   }
 };
 
@@ -168,20 +115,28 @@ const statusChipColors = (theme: AppTheme, tone: TaskStatusTone): ChipColors => 
 export const chipColors = (theme: AppTheme, paint: ChipPaint): ChipColors => {
   const d = theme.desktop;
   switch (paint) {
-    case "muted":
+    // The Task type and the lowest priority are muted in light and take a hue in dark, as on the
+    // desktop board, because no dark chip is gray.
     case "task-type":
+      if (theme.scheme === "dark") return familyChipColors(theme, "emerald");
+      return { ...chipColors(theme, "muted"), icon: d.foreground };
+    case "priority-low":
+      if (theme.scheme === "dark") return familyChipColors(theme, "violet");
+      return chipColors(theme, "muted");
+    case "muted":
       return {
         surface: d.muted,
         border: d.border,
         text: d.foreground,
-        icon: paint === "task-type" ? d.foreground : d.mutedForeground,
+        icon: d.mutedForeground,
         dot: d.mutedForeground,
       };
     case "card":
     case "card-strong":
+      // A dark pull request or source issue badge has no fill and a visible light edge.
       return {
-        surface: d.card,
-        border: d.border,
+        surface: theme.scheme === "dark" ? "transparent" : d.card,
+        border: theme.scheme === "dark" ? withAlpha(d.foreground, 0.15) : d.border,
         text: paint === "card-strong" ? d.foreground : d.mutedForeground,
         icon: d.mutedForeground,
         dot: d.mutedForeground,
@@ -224,23 +179,23 @@ const PRIORITY_FAMILIES = {
   4: null,
 } as const satisfies Record<ReturnType<typeof toPriorityLevel>, Family | null>;
 
-/** The desktop priority paint: P0 rose, P1 orange, P2 amber, P3 sky, and P4 neutral. */
+/** The desktop priority paint: P0 rose, P1 orange, P2 amber, P3 sky, and P4 low. */
 export const priorityChipPaint = (priority: number): ChipPaint =>
-  PRIORITY_FAMILIES[toPriorityLevel(priority)] ?? "muted";
+  PRIORITY_FAMILIES[toPriorityLevel(priority)] ?? "priority-low";
 
 /** The desktop status badge paint, from the semantic status families of the desktop theme. */
 export const statusChipPaint = (status: SharedBoardState): ChipPaint =>
   `status-${statusTone(status)}`;
 
-/** The desktop pull request state icon colors: emerald, zinc, violet, and rose. */
+/** The desktop pull request state icon colors: green, zinc, violet, and rose. */
 export const pullRequestIconColor = (theme: AppTheme, state: PullRequest["state"]): string => {
   const dark = theme.scheme === "dark";
   const { palette } = theme;
   switch (state) {
     case "open":
-      return dark ? palette.emerald400 : palette.emerald600;
+      return dark ? palette.green400 : palette.green700;
     case "draft":
-      return dark ? palette.slate400 : palette.slate600;
+      return dark ? palette.zinc400 : palette.zinc600;
     case "merged":
       return dark ? palette.violet400 : palette.violet600;
     case "closed_unmerged":

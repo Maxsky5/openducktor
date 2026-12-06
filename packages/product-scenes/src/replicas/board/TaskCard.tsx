@@ -6,7 +6,6 @@ import { Copy, GitMerge, SquareArrowOutUpRight } from "lucide-react";
 import type { ReactElement } from "react";
 import { TASKS } from "../../sample/tasks";
 import { taskId } from "../../sample/workspace";
-import { Ray } from "../ui/Ray";
 import type { Activity } from "../vocabulary";
 import { Badge } from "./Badge";
 import { CardActions } from "./CardActions";
@@ -33,7 +32,7 @@ export function TaskCard({
   const { title, kind, priority } = TASKS[task];
   return (
     <div className="card" data-activity={activityOf(session)} data-card={name ?? ""}>
-      <Ray className="card-ray" />
+      <span className="card-beam" aria-hidden="true" />
       <div className="card-content">
         <p className="card-title">{title}</p>
         <div className="card-meta">

@@ -455,7 +455,7 @@ describe("AgentChatMessageCard messages", () => {
     expect(html).toContain("check ");
     expect(html).toContain('title="src/main.ts"');
     expect(html).toContain(">main.ts<");
-    expect(html).toContain("bg-sky-200");
+    expect(html).toContain("bg-sky-100");
     // The chip shows the icon of the file type, as the file tree does.
     expect(html).toContain('href="#file-tree-builtin-typescript"');
     expect(html).toContain("please");

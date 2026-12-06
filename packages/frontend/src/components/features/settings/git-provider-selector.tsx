@@ -53,13 +53,13 @@ export function GitProviderSelector({
               className={cn(
                 "relative flex min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-input bg-card p-3 transition-colors hover:bg-accent/50",
                 "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                selected && "border-primary shadow-sm hover:bg-card",
+                selected && "border-primary-emphasis shadow-sm hover:bg-card",
               )}
             >
               <span
                 className={cn(
                   "flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground",
-                  selected && "border-primary bg-primary text-primary-foreground",
+                  selected && "border-primary-emphasis bg-primary-emphasis text-primary-foreground",
                 )}
               >
                 <Icon className="size-4" />
@@ -74,7 +74,9 @@ export function GitProviderSelector({
                 value={option.value}
                 className="sr-only"
               />
-              {selected ? <Check className="absolute right-3 size-4 text-primary" /> : null}
+              {selected ? (
+                <Check className="absolute right-3 size-4 text-primary-emphasis" />
+              ) : null}
             </Label>
           );
         })}

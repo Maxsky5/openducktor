@@ -1,9 +1,9 @@
-import type { WorkflowTone } from "@openducktor/contracts";
+import { themeAppearance, type WorkflowTone } from "@openducktor/contracts";
 import { type Insets, Platform, type TextStyle, type ViewStyle } from "react-native";
 import { type CSSStyle, cubicBezier, Easing } from "react-native-reanimated";
 import { withAlpha } from "./color-alpha";
-import { type SemanticColors, semanticColors } from "./colors";
-import { desktopColors, paletteColors } from "./desktop-colors";
+import { type SemanticColors, semanticColors, type ThemeName } from "./colors";
+import { desktopChipRecipes, desktopColors, paletteColors } from "./desktop-colors";
 
 export type FontWeightName = "regular" | "medium" | "semibold" | "bold";
 
@@ -216,6 +216,9 @@ export const DELAYED_FADE_IN: CSSStyle<ViewStyle> = {
 /** `surface` washes a badge, `border` outlines it, `text` colors its label, `accent` a dot. */
 export type ToneColors = { surface: string; border: string; text: string; accent: string };
 
+/** The fill, the outline, and the text of a badge, one style in every place. */
+type BadgeColors = { surface: string; border: string; text: string };
+
 export type Tone =
   | "neutral"
   | "primary"
@@ -305,12 +308,69 @@ const buildLanes = (
   } satisfies Record<WorkflowTone, LaneColors>;
 };
 
-const buildTheme = (scheme: "light" | "dark") => {
-  const semantic = semanticColors[scheme];
-  const desktop = desktopColors[scheme];
+/** The desktop task status badge families. */
+type BadgeFamily =
+  | "neutral"
+  | "info"
+  | "success"
+  | "warning"
+  | "destructive"
+  | "pending"
+  | "review"
+  | "approval";
+
+/**
+ * The badge colors of each tone. A tone of a desktop badge family takes the `*-badge`,
+ * `*-badge-border`, and `*-badge-foreground` tokens of that family in every theme. Primary and
+ * Cancelled have no desktop badge: they take their tinted tone colors, and in the dark theme the
+ * fill of their 500 color at 30% on the page.
+ */
+const buildBadges = (
+  name: ThemeName,
+  tones: Record<Tone, ToneColors>,
+  desktop: (typeof desktopColors)[ThemeName],
+) => {
+  const familyBadge = (family: BadgeFamily): BadgeColors => ({
+    surface: desktop[`${family}Badge`],
+    border: desktop[`${family}BadgeBorder`],
+    text: desktop[`${family}BadgeForeground`],
+  });
+  const toneBadge = ({ surface, border, text }: ToneColors, hue: string): BadgeColors => {
+    if (name !== "dark") return { surface, border, text };
+    const fill = mix(hue, desktop.background, 0.3);
+    return { surface: fill, border: fill, text };
+  };
+  return {
+    neutral: familyBadge("neutral"),
+    primary: toneBadge(tones.primary, paletteColors.violet500),
+    info: familyBadge("info"),
+    running: familyBadge("info"),
+    success: familyBadge("success"),
+    warning: familyBadge("warning"),
+    cancelled: toneBadge(tones.cancelled, paletteColors.orange500),
+    destructive: familyBadge("destructive"),
+    rejected: familyBadge("destructive"),
+    pending: familyBadge("pending"),
+    review: familyBadge("review"),
+    approval: familyBadge("approval"),
+  } satisfies Record<Tone, BadgeColors>;
+};
+
+const buildTheme = (name: ThemeName) => {
+  // `scheme` gives the light or dark look of native views and libraries.
+  const scheme = themeAppearance(name);
+  const semantic = semanticColors[name];
+  const desktop = desktopColors[name];
   const tones = buildTones(semantic);
   return {
+    name,
     scheme,
+    /**
+     * The desktop `dark:bg-<hue>-500/(--chip-fill)` and `dark:border-<hue>-800/(--chip-edge)` of a
+     * colored chip in a dark theme. The light theme has no chip recipe.
+     */
+    chip: name === "light" ? null : desktopChipRecipes[name],
+    badges: buildBadges(name, tones, desktop),
     colors: {
       ...semantic,
       /** The selected segment of a segmented control. */
@@ -333,6 +393,11 @@ const buildTheme = (scheme: "light" | "dark") => {
       diffDivider: withAlpha(desktop.border, 0.5),
       /** `bg-destructive/10`: the wash behind an error strip or an error icon. */
       destructiveWash: withAlpha(desktop.destructive, 0.1),
+      /**
+       * The Markdown list bullet of `markdown.css`: the input border in light, and the muted text in
+       * dark, where the input border is too faint.
+       */
+      markdownBullet: desktop.markdownBullet,
       runtimeOpencode: desktop.odtRuntimeAccentOpencode,
       runtimeCodex: desktop.odtRuntimeAccentCodex,
       runtimeClaude: desktop.odtRuntimeAccentClaude,
@@ -367,5 +432,6 @@ const buildTheme = (scheme: "light" | "dark") => {
 
 export const lightTheme = buildTheme("light");
 export const darkTheme = buildTheme("dark");
+export const midnightTheme = buildTheme("midnight");
 export type AppTheme = typeof lightTheme;
 export type ThemeColorName = keyof AppTheme["colors"];

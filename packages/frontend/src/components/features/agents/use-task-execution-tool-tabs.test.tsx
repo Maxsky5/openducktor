@@ -306,7 +306,7 @@ describe("useTaskExecutionToolTabs", () => {
   test("renders cached CI status dot colors in the tab header", () => {
     const cases = [
       {
-        expectedClassName: "bg-emerald-500",
+        expectedClassName: "bg-green-500",
         context: createLoadedCiContext({
           checks: [
             {

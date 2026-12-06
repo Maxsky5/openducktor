@@ -5,14 +5,19 @@ import type { ReactElement } from "react";
 import { flag } from "../flag";
 import { RoleIcon } from "../ui/RoleIcon";
 import { StatusDot } from "../ui/StatusDot";
-import { navDot, type NavEntry, navTone } from "./nav";
+import { navDot, type NavEntry, navTone, navUnread } from "./nav";
 import "./NavRow.css";
 import "./NavIcon.css";
 
 export function NavIcon({ entry }: { entry: NavEntry }): ReactElement {
   return (
     <li className="sbc-item" hidden={entry.later} data-nav-entry={entry.id}>
-      <span className="nav-row sbc-entry" data-selected={flag(entry.selected)} data-nav-row="">
+      <span
+        className="nav-row sbc-entry"
+        data-selected={flag(entry.selected)}
+        data-unread={flag(navUnread(entry))}
+        data-nav-row=""
+      >
         <span className="nav-icon" data-tone={navTone(entry)} data-nav-icon="">
           {entry.role ? <RoleIcon role={entry.role} /> : <MessagesSquare />}
         </span>

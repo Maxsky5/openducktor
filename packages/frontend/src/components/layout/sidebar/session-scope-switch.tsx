@@ -42,7 +42,8 @@ export function SessionScopeSwitch({
               disabled={all && !workspace}
               className={cn(
                 "size-8 text-sidebar-muted-foreground hover:text-sidebar-foreground",
-                all && "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
+                all &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent dark:bg-segmented-selected dark:text-segmented-selected-foreground dark:hover:bg-segmented-selected",
               )}
               onClick={() => onScopeChange(all ? "current" : "all")}
             >
@@ -63,7 +64,7 @@ export function SessionScopeSwitch({
         if (value === "current" || value === "all") onScopeChange(value);
       }}
       data-variant="segmented"
-      className="grid h-8 w-full grid-cols-2 items-center gap-1 rounded-lg bg-muted p-1"
+      className="grid h-8 w-full grid-cols-2 items-center gap-1 rounded-lg bg-segmented-track p-1"
     >
       <RadioGroupSegmentItem
         value="current"

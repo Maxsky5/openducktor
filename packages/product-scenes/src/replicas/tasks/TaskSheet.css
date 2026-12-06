@@ -10,7 +10,7 @@
     .ts-shade {
       position: absolute;
       inset: 0;
-      background: rgb(0 0 0 / 0.45);
+      background: var(--scrim);
       backdrop-filter: blur(calc(4 * var(--u)));
     }
     /* w-full sm:max-w-[680px], with border-l and shadow-xl. */
@@ -22,9 +22,13 @@
       flex-direction: column;
       width: 100%;
       max-width: calc(680 * var(--u));
-      border-left: calc(1 * var(--u)) solid var(--border);
-      background: var(--popover);
+      border-left: calc(1 * var(--u)) solid var(--overlay-border);
+      background: var(--dialog);
       box-shadow: var(--shadow-xl);
+    }
+    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+    .ts-sheet {
+      --card: var(--dialog);
     }
     /* The header: px-5 py-4 with a bottom border. */
     .ts-head {
@@ -33,7 +37,7 @@
       gap: calc(12 * var(--u));
       padding: calc(16 * var(--u)) calc(20 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--dialog);
     }
     .ts-row {
       display: flex;
@@ -60,7 +64,7 @@
       flex: none;
       width: calc(20 * var(--u));
       height: calc(20 * var(--u));
-      color: var(--primary);
+      color: var(--primary-emphasis);
     }
     .ts-title span {
       min-width: 0;
@@ -176,7 +180,7 @@
       gap: calc(8 * var(--u));
       padding: calc(12 * var(--u)) calc(20 * var(--u));
       border-top: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--dialog);
     }
     .ts-foot-group {
       display: flex;

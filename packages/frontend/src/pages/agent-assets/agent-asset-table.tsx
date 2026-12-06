@@ -204,7 +204,7 @@ const AgentAssetTableRow = memo(function AgentAssetTableRow({
     <li
       className={cn(
         "group/row border-b border-border transition-colors last:border-b-0",
-        expanded ? "bg-muted/40" : "hover:bg-muted/30",
+        expanded ? "bg-well-40" : "hover:bg-muted/30",
       )}
     >
       <div style={columns} className={cn(GRID, "relative items-center px-3 py-2")}>

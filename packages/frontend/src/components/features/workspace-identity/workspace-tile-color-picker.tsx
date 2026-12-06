@@ -67,7 +67,7 @@ function TileColorSwatchButton({
       onClick={onSelect}
       style={style}
       className={cn(
-        "flex size-8 items-center justify-center rounded-md border border-border/60 outline-none",
+        "flex size-8 items-center justify-center rounded-md border border-control-border outline-none",
         className,
         // The neutral focus ring sits tight, unlike the ring plus offset gap that marks the
         // selection, so a focused swatch never reads as a selected one.

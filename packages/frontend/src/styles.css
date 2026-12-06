@@ -17,7 +17,9 @@
 @import "./components/features/agents/agent-chat/agent-chat-jump-highlight.css";
 @import "@openducktor/theme/tokens.css";
 @source "./";
-@custom-variant dark (&:where(.dark, .dark *));
+/* The dark styles skip a light scope in the dark theme, such as the app update prompt. Midnight keeps
+   its dark styles in a light scope, as the theme did before the black dark theme. */
+@custom-variant dark (&:where(.dark, .dark *):not(:where(:root.dark:not(.midnight) .light, :root.dark:not(.midnight) .light *)));
 @plugin "@tailwindcss/typography";
 
 /* Expose CSS variables as Tailwind v4 color utilities (bg-*, text-*, etc.) */
@@ -25,12 +27,16 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-raised: var(--raised);
   --color-card-foreground: var(--card-foreground);
   --color-workspace-rail: var(--workspace-rail);
+  --color-workspace-rail-tile-active: var(--workspace-rail-tile-active);
+  --color-workspace-rail-tile-active-foreground: var(--workspace-rail-tile-active-foreground);
   --color-workspace-rail-tile: var(--workspace-rail-tile);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-disabled: var(--primary-disabled);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-emphasis: var(--primary-emphasis);
   --color-status-running: var(--status-running);
@@ -45,6 +51,12 @@
   --color-selected-control: var(--selected-control);
   --color-selected-control-foreground: var(--selected-control-foreground);
   --color-segmented-selected: var(--segmented-selected);
+  --color-segmented-selected-foreground: var(--segmented-selected-foreground);
+  --color-segmented-track: var(--segmented-track);
+  --color-segmented-selected-border: var(--segmented-selected-border);
+  --color-segmented-selected-ring: var(--segmented-selected-ring);
+  --color-segmented-hover: var(--segmented-hover);
+  --color-control-border: var(--control-border);
   --color-switch-checked: var(--switch-checked);
   --color-switch-thumb: var(--switch-thumb);
   --color-chat-background: var(--chat-background);
@@ -59,6 +71,31 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-warning-hover: var(--warning-hover);
+  --color-info-hover: var(--info-hover);
+  --color-step-current: var(--step-current);
+  --color-step-current-edge: var(--step-current-edge);
+  --color-step-current-mark: var(--step-current-mark);
+  --color-step-done: var(--step-done);
+  --color-step-done-edge: var(--step-done-edge);
+  --color-step-done-mark: var(--step-done-mark);
+  --color-step-idle: var(--step-idle);
+  --color-step-idle-edge: var(--step-idle-edge);
+  --color-step-idle-mark: var(--step-idle-mark);
+  --color-solid-foreground: var(--solid-foreground);
+  --color-solid-success: var(--solid-success);
+  --color-solid-info: var(--solid-info);
+  --color-solid-warning: var(--solid-warning);
+  --color-solid-warning-foreground: var(--solid-warning-foreground);
+  --color-destructive-tint: var(--destructive-tint);
+  --color-rejected-tint: var(--rejected-tint);
+  --color-success-tint: var(--success-tint);
+  --color-warning-tint: var(--warning-tint);
+  --color-info-tint: var(--info-tint);
+  --color-pending-tint: var(--pending-tint);
+  --color-cancelled-tint: var(--cancelled-tint);
   --color-destructive-surface: var(--destructive-surface);
   --color-destructive-surface-foreground: var(--destructive-surface-foreground);
   --color-destructive-border: var(--destructive-border);
@@ -106,6 +143,93 @@
   --color-cancelled-ring: var(--cancelled-ring);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-button-border: var(--button-border);
+  --color-button-surface: var(--button-surface);
+  --color-field-border: var(--field-border);
+  --color-field-read-only: var(--field-read-only);
+  --color-field-read-only-border: var(--field-read-only-border);
+  --color-dialog: var(--dialog);
+  --color-panel: var(--panel);
+  --color-review-surface: var(--review-surface);
+  --color-review-surface-foreground: var(--review-surface-foreground);
+  --color-review-border: var(--review-border);
+  --color-review-muted: var(--review-muted);
+  --color-review-accent: var(--review-accent);
+  --color-approval-surface: var(--approval-surface);
+  --color-approval-surface-foreground: var(--approval-surface-foreground);
+  --color-approval-border: var(--approval-border);
+  --color-approval-muted: var(--approval-muted);
+  --color-approval-accent: var(--approval-accent);
+  --color-pending-surface-selected: var(--pending-surface-selected);
+  --color-session-row-hover: var(--session-row-hover);
+  --color-session-row-selected: var(--session-row-selected);
+  --color-session-row-check-fill: var(--session-row-check-fill);
+  --color-session-row-check-foreground: var(--session-row-check-foreground);
+  --color-attention: var(--attention);
+  --color-attention-hover: var(--attention-hover);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-border: var(--attention-border);
+  --color-attention-divider: var(--attention-divider);
+  --color-warning-read-foreground: var(--warning-read-foreground);
+  --color-running-chip: var(--running-chip);
+  --color-running-chip-hover: var(--running-chip-hover);
+  --color-running-chip-foreground: var(--running-chip-foreground);
+  --color-running-chip-border: var(--running-chip-border);
+  --color-running-chip-divider: var(--running-chip-divider);
+  --color-running-chip-status: var(--running-chip-status);
+  --color-pending-badge: var(--pending-badge);
+  --color-pending-badge-border: var(--pending-badge-border);
+  --color-pending-badge-foreground: var(--pending-badge-foreground);
+  --color-info-badge: var(--info-badge);
+  --color-info-badge-border: var(--info-badge-border);
+  --color-info-badge-foreground: var(--info-badge-foreground);
+  --color-warning-badge: var(--warning-badge);
+  --color-warning-badge-border: var(--warning-badge-border);
+  --color-warning-badge-foreground: var(--warning-badge-foreground);
+  --color-destructive-badge: var(--destructive-badge);
+  --color-destructive-badge-border: var(--destructive-badge-border);
+  --color-destructive-badge-foreground: var(--destructive-badge-foreground);
+  --color-review-badge: var(--review-badge);
+  --color-review-badge-border: var(--review-badge-border);
+  --color-review-badge-foreground: var(--review-badge-foreground);
+  --color-approval-badge: var(--approval-badge);
+  --color-approval-badge-border: var(--approval-badge-border);
+  --color-approval-badge-foreground: var(--approval-badge-foreground);
+  --color-success-badge: var(--success-badge);
+  --color-success-badge-border: var(--success-badge-border);
+  --color-success-badge-foreground: var(--success-badge-foreground);
+  --color-neutral-badge: var(--neutral-badge);
+  --color-neutral-badge-border: var(--neutral-badge-border);
+  --color-neutral-badge-foreground: var(--neutral-badge-foreground);
+  --color-session-row-info-hover: var(--session-row-info-hover);
+  --color-session-row-pending-hover: var(--session-row-pending-hover);
+  --color-scrim: var(--scrim);
+  --color-board-lane: var(--board-lane);
+  --color-board-lane-border: var(--board-lane-border);
+  --color-board-lane-empty: var(--board-lane-empty);
+  --color-board-lane-empty-border: var(--board-lane-empty-border);
+  --color-board-lane-empty-foreground: var(--board-lane-empty-foreground);
+  --color-well: var(--well);
+  --color-pane: var(--pane);
+  --color-table-header: var(--table-header);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+  --color-sidebar-active-ring: var(--sidebar-active-ring);
+  --color-board-card: var(--board-card);
+  --color-board-card-hover: var(--board-card-hover);
+  --color-board-card-border: var(--board-card-border);
+  --color-board-card-border-hover: var(--board-card-border-hover);
+  --color-board-card-divider: var(--board-card-divider);
+  --color-board-action: var(--board-action);
+  --color-board-action-foreground: var(--board-action-foreground);
+  --color-board-action-hover: var(--board-action-hover);
+  --color-board-action-divider: var(--board-action-divider);
+  --color-board-action-secondary: var(--board-action-secondary);
+  --color-board-action-secondary-foreground: var(--board-action-secondary-foreground);
+  --color-board-action-secondary-hover: var(--board-action-secondary-hover);
+  --color-board-action-secondary-border: var(--board-action-secondary-border);
+  --color-board-action-secondary-divider: var(--board-action-secondary-divider);
+  --color-overlay-border: var(--overlay-border);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -451,8 +575,48 @@ body:has([data-separator="active"]) [data-browser-surface] {
 .kanban-active-session-card {
   position: relative;
   isolation: isolate;
-  border-color: rgba(14, 165, 233, 0.58);
-  box-shadow: 0 0 9px rgba(14, 165, 233, 0.22);
+  border-color: var(--running-card-border);
+  box-shadow: var(--running-card-shadow);
+}
+
+/* A running board card: a soft light circles its edge. A large gradient rotates inside a ring
+   mask, so only a transform animates, and the light keeps moving while the main thread works. */
+.kanban-running-beam {
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  overflow: hidden;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.kanban-running-beam::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 200%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    transparent 0deg 250deg,
+    var(--running-beam-tail) 320deg,
+    var(--running-beam) 356deg,
+    transparent 360deg
+  );
+  content: "";
+  animation: kanban-running-beam-turn 2.8s linear infinite;
+}
+
+@keyframes kanban-running-beam-turn {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
 }
 
 .kanban-waiting-input-card,
@@ -516,6 +680,57 @@ body:has([data-separator="active"]) [data-browser-surface] {
   z-index: 2;
 }
 
+/* Faint text, fills, and icons: a muted color at a strength from 0 to 100. The theme lifts it with
+   `--faint-lift`, so the dark theme shows it at full strength. */
+@utility text-faint-* {
+  color: color-mix(
+    in oklab,
+    var(--muted-foreground) min(100%, calc(--value(integer) * 1% + var(--faint-lift) * 100%)),
+    transparent
+  );
+}
+
+@utility bg-faint-* {
+  background-color: color-mix(
+    in oklab,
+    var(--muted-foreground) min(100%, calc(--value(integer) * 1% + var(--faint-lift) * 100%)),
+    transparent
+  );
+}
+
+@utility opacity-faint-* {
+  opacity: min(1, calc(--value(integer) * 0.01 + var(--faint-lift)));
+}
+
+/* The edge of a board lane: the neutral lane edge, with the edge of the lane status mixed in by the
+   theme with `--lane-tone`. */
+@utility border-lane-* {
+  border-color: color-mix(in oklab, --value(--color-*) var(--lane-tone), var(--board-lane-border));
+}
+
+/* The fill of a board lane: its status surface at 60% on the `--lane-ground` of the theme. */
+@utility bg-lane-* {
+  background-color: oklch(from --value(--color-*) var(--lane-ground));
+  background-image: linear-gradient(
+    color-mix(in oklab, --value(--color-*) 60%, transparent),
+    color-mix(in oklab, --value(--color-*) 60%, transparent)
+  );
+}
+
+/* An inset box at a strength from 0 to 100 of the `--well` fill, lifted as faint text. */
+@utility bg-well-* {
+  background-color: color-mix(
+    in oklab,
+    var(--well) min(100%, calc(--value(integer) * 1% + var(--faint-lift) * 100%)),
+    transparent
+  );
+}
+
+/* A focused control paints above the joined half of its split button, so its whole ring shows. */
+.kanban-task-card-clickable button:not([data-kanban-control="details"]):focus-visible {
+  z-index: 3;
+}
+
 /* Disabled controls must still block clicks on the card beneath them. */
 .kanban-task-card-clickable button:disabled {
   pointer-events: auto;
@@ -527,4 +742,29 @@ body:has([data-separator="active"]) [data-browser-surface] {
   .running-status-dot::after {
     animation: none;
   }
+
+  /* The beam stands still at the top edge. */
+  .kanban-running-beam::before {
+    animation: none;
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* A card in a dialog or a sheet keeps its edge and takes the dialog color, so the dialog reads as
+   one surface in every theme. */
+:is([data-slot="dialog-content"], [data-slot="sheet-content"]) {
+  --card: var(--dialog);
+}
+
+/* A small icon draws a line of about one pixel, which looks dim on black. In the dark theme, small
+   icons with the default line draw a thicker line, so they keep the brightness of their text. An
+   icon that sets its own line keeps it. */
+:root.dark:not(.midnight) svg.lucide[stroke-width="2"]:is(.size-3, .size-3\.5) {
+  stroke-width: 2.5;
+}
+
+/* The chart library writes the opacity of an area fill as an attribute. The theme sets it, so the
+   fill keeps the hue of its line on a dark page. */
+.ts-chart__area path {
+  fill-opacity: var(--chart-area-fill);
 }

@@ -4,21 +4,23 @@
 // Run `bun run scripts/desktop-theme-tokens.ts` after a change to packages/theme/src/tokens.css.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  colorResolver,
-  type Declarations,
-  readBlock,
-  readDeclarations,
-  toHex,
-} from "@openducktor/theme/colors";
-import { readThemeBlocks, TOKENS_FILE } from "@openducktor/theme/blocks";
+import { colorResolver, type Declarations, readBlock, toHex } from "@openducktor/theme/colors";
+import { readThemeDeclarations, TOKENS_FILE } from "@openducktor/theme/blocks";
 
 /** Desktop custom properties that the mobile theme uses, without the leading `--`. */
 const DESKTOP_TOKEN_NAMES = [
   "background",
   "foreground",
   "card",
+  "raised",
   "card-foreground",
+  "board-card",
+  "board-card-border",
+  "board-action",
+  "board-action-foreground",
+  "board-action-secondary",
+  "board-action-secondary-foreground",
+  "board-action-secondary-border",
   "popover",
   "popover-foreground",
   "primary",
@@ -30,6 +32,7 @@ const DESKTOP_TOKEN_NAMES = [
   "selected-control",
   "selected-control-foreground",
   "segmented-selected",
+  "segmented-selected-foreground",
   "switch-checked",
   "switch-thumb",
   "chat-background",
@@ -42,6 +45,7 @@ const DESKTOP_TOKEN_NAMES = [
   "accent-foreground",
   "destructive",
   "destructive-foreground",
+  "destructive-fill",
   "destructive-surface",
   "destructive-surface-foreground",
   "destructive-border",
@@ -85,7 +89,6 @@ const DESKTOP_TOKEN_NAMES = [
   "sidebar",
   "sidebar-foreground",
   "sidebar-border",
-  "sidebar-accent",
   "sidebar-accent-foreground",
   "sidebar-muted-foreground",
   "sidebar-read-foreground",
@@ -107,17 +110,73 @@ const DESKTOP_TOKEN_NAMES = [
   "terminal-selection",
   "terminal-selection-inactive",
   "workspace-rail-tile",
-  "rejected-ring",
-  "success-ring",
+  "markdown-bullet",
+  "workspace-rail-tile-active",
+  "workspace-rail-tile-active-foreground",
   "warning-ring",
-  "info-ring",
   "pending-ring",
   "cancelled-ring",
+  "review-surface",
+  "review-border",
+  "review-muted",
+  "review-accent",
+  "neutral-badge",
+  "neutral-badge-border",
+  "neutral-badge-foreground",
+  "info-badge",
+  "info-badge-border",
+  "info-badge-foreground",
+  "success-badge",
+  "success-badge-border",
+  "success-badge-foreground",
+  "warning-badge",
+  "warning-badge-border",
+  "warning-badge-foreground",
+  "destructive-badge",
+  "destructive-badge-border",
+  "destructive-badge-foreground",
+  "pending-badge",
+  "pending-badge-border",
+  "pending-badge-foreground",
+  "review-badge",
+  "review-badge-border",
+  "review-badge-foreground",
+  "approval-badge",
+  "approval-badge-border",
+  "approval-badge-foreground",
+  "approval-surface",
+  "approval-border",
+  "approval-muted",
+  "approval-accent",
+  "destructive-tint",
+  "rejected-tint",
+  "success-tint",
+  "info-tint",
+  "warning-tint",
+  "pending-tint",
+  "cancelled-tint",
+  "attention",
+  "attention-foreground",
+  "attention-border",
+  "warning-read-foreground",
+  "solid-foreground",
+  "solid-success",
+  "solid-info",
+  "solid-warning",
+  "solid-warning-foreground",
+  "running-card-border",
+  "running-card-glow",
+  "running-chip",
+  "running-chip-foreground",
+  "running-chip-border",
+  "running-chip-status",
 ] as const;
 
 /** Tailwind palette families and shades that desktop badges and lanes use. */
 const PALETTE_FAMILIES = [
   "slate",
+  "zinc",
+  "neutral",
   "violet",
   "sky",
   "amber",
@@ -150,18 +209,35 @@ const PALETTE_SHADES = [
 const camelCase = (name: string) =>
   name.replace(/-([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
 
+/** The strength of the fill and of the 800 edge of a colored chip, from 0 to 1. */
+type ChipRecipe = { fill: number; edge: number };
+
 export type DesktopThemeColors = {
   light: Record<string, string>;
   dark: Record<string, string>;
+  midnight: Record<string, string>;
+  /** `--chip-fill` and `--chip-edge` of each dark theme. */
+  chips: { dark: ChipRecipe; midnight: ChipRecipe };
   palette: Record<string, string>;
 };
+
+/** A percentage token, such as `--chip-fill: 25%`, as a share from 0 to 1. */
+const readShare = (declarations: Declarations, name: string): number => {
+  const value = declarations.get(name);
+  const match = value?.match(/^(\d+(?:\.\d+)?)%$/);
+  if (!match) throw new Error(`Set --${name} to a percentage in tokens.css. It is ${value}.`);
+  return Number(match[1]) / 100;
+};
+
+const readChipRecipe = (declarations: Declarations): ChipRecipe => ({
+  fill: readShare(declarations, "chip-fill"),
+  edge: readShare(declarations, "chip-edge"),
+});
 
 /** Resolves the mobile token set from the desktop theme and the Tailwind palette. */
 const resolveDesktopThemeColors = (themeCss: string, paletteCss: string): DesktopThemeColors => {
   const palette = readBlock(paletteCss, /@theme default \{/);
-  const blocks = readThemeBlocks(themeCss);
-  const light = readDeclarations(blocks.light);
-  const dark = new Map([...light, ...readDeclarations(blocks.dark)]);
+  const { light, dark, midnight } = readThemeDeclarations(themeCss);
   const build = (declarations: Declarations) => {
     const resolveVariable = colorResolver(declarations, palette);
     return Object.fromEntries(
@@ -172,6 +248,8 @@ const resolveDesktopThemeColors = (themeCss: string, paletteCss: string): Deskto
   return {
     light: build(light),
     dark: build(dark),
+    midnight: build(midnight),
+    chips: { dark: readChipRecipe(dark), midnight: readChipRecipe(midnight) },
     palette: Object.fromEntries(
       PALETTE_FAMILIES.flatMap((family) =>
         PALETTE_SHADES.map((shade) => [
@@ -205,6 +283,15 @@ export const renderDesktopColorsModule = (colors: DesktopThemeColors): string =>
     "  dark: {",
     record(colors.dark),
     "  },",
+    "  midnight: {",
+    record(colors.midnight),
+    "  },",
+    "} as const;",
+    "",
+    "/** The fill and the 800 edge of a colored chip in each dark theme, from `--chip-fill` and `--chip-edge`. */",
+    "export const desktopChipRecipes = {",
+    `  dark: { fill: ${colors.chips.dark.fill}, edge: ${colors.chips.dark.edge} },`,
+    `  midnight: { fill: ${colors.chips.midnight.fill}, edge: ${colors.chips.midnight.edge} },`,
     "} as const;",
     "",
     "export const paletteColors = {",

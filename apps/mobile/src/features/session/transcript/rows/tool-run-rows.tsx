@@ -24,7 +24,6 @@ import { View, type ViewStyle } from "react-native";
 import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { withAlpha } from "@/theme/color-alpha";
 import { type AppTheme, FADE_IN, monoWeight, motion, sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { useValueAtMount } from "@/ui/use-value-at-mount";
@@ -334,7 +333,6 @@ function CallLineEnd({
         activity={null}
         durationMs={getToolDuration(message.meta, message.timestamp)}
         timeLabel={messageTimeLabel(message)}
-        color={withAlpha(desktop.foreground, 0.75)}
       />
     </>
   );

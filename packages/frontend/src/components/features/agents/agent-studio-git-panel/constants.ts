@@ -13,11 +13,11 @@ export const FILE_STATUS_LETTER = new Map<string, string>([
 ]);
 
 export const FILE_STATUS_COLOR = new Map<string, string>([
-  ["modified", "text-blue-600 dark:text-blue-400"],
-  ["added", "text-green-600 dark:text-green-400"],
-  ["deleted", "text-red-600 dark:text-red-400"],
-  ["renamed", "text-blue-600 dark:text-blue-400"],
-  ["submodule", "text-blue-600 dark:text-blue-400"],
+  ["modified", "text-info-muted"],
+  ["added", "text-success-muted"],
+  ["deleted", "text-destructive-muted"],
+  ["renamed", "text-info-muted"],
+  ["submodule", "text-info-muted"],
 ]);
 
 /** The internal views of the Git panel, in display order. */

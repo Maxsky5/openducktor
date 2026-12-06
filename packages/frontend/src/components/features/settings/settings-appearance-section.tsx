@@ -9,7 +9,7 @@ import { ThemePicker } from "@/components/layout/theme-picker";
 import { useTheme } from "@/components/layout/theme-provider";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupSegmentItem } from "@/components/ui/radio-group";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { SettingsOpenInTool } from "./settings-open-in-tool";
 
 type SettingsAppearanceSectionProps = {
@@ -78,8 +78,8 @@ export function SettingsAppearanceSection({
         <div className="grid gap-2">
           <Label id={themeLabelId}>Theme</Label>
           <p id={themeDescriptionId} className="text-xs text-muted-foreground">
-            System default follows the current operating system appearance. Light and Dark keep the
-            chosen appearance on every system.
+            System default follows the current operating system appearance. Light, Dark, and
+            Midnight keep the chosen appearance on every system.
           </p>
         </div>
 
@@ -104,23 +104,23 @@ export function SettingsAppearanceSection({
             each session separately.
           </p>
         </div>
-        <RadioGroup
+        <ToggleTabs
           aria-labelledby="appearance-sidebar-sessions-label"
           aria-describedby="appearance-sidebar-sessions-description"
-          orientation="horizontal"
-          data-variant="segmented"
-          className="grid h-9 grid-cols-2 items-center gap-1 rounded-lg bg-muted p-1"
+          className="w-full"
           value={appearance.sidebarSessionGrouping}
           disabled={disabled}
-          onValueChange={(value) => {
-            if (value === "task" || value === "none") {
-              onUpdateAppearance((current) => ({ ...current, sidebarSessionGrouping: value }));
-            }
-          }}
+          onValueChange={(sidebarSessionGrouping) =>
+            onUpdateAppearance((current) => ({ ...current, sidebarSessionGrouping }))
+          }
         >
-          <RadioGroupSegmentItem value="task">By task</RadioGroupSegmentItem>
-          <RadioGroupSegmentItem value="none">Ungrouped</RadioGroupSegmentItem>
-        </RadioGroup>
+          <ToggleTabsItem value="task" className="flex-1">
+            By task
+          </ToggleTabsItem>
+          <ToggleTabsItem value="none" className="flex-1">
+            Ungrouped
+          </ToggleTabsItem>
+        </ToggleTabs>
       </div>
       <div className="grid gap-3 rounded-md border border-border bg-card p-4 md:grid-cols-[minmax(0,1fr)_16rem] md:items-start">
         <div className="grid gap-2">

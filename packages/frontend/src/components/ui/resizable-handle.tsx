@@ -18,7 +18,7 @@ export function ResizableHandle({
     <ResizablePrimitive.Separator
       data-slot="resizable-handle"
       className={cn(
-        "group relative flex h-full w-px shrink-0 items-center justify-center bg-input focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none data-[separator=active]:bg-selected-accent data-[separator=hover]:bg-selected-accent aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:cursor-row-resize aria-[orientation=vertical]:cursor-col-resize",
+        "group relative flex h-full w-px shrink-0 items-center justify-center bg-input dark:bg-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none data-[separator=active]:bg-selected-accent data-[separator=hover]:bg-selected-accent aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:cursor-row-resize aria-[orientation=vertical]:cursor-col-resize",
         className,
       )}
       {...props}

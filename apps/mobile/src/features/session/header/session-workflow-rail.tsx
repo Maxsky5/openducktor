@@ -3,7 +3,6 @@ import {
   type WorkflowRoleId as AgentRole,
 } from "@openducktor/workflows";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
-import type { WorkflowStepTone } from "@openducktor/frontend-core/types/agent-workflow";
 import { useRouter } from "expo-router";
 import {
   type ComponentRef,
@@ -20,8 +19,8 @@ import { StyleSheet } from "react-native-unistyles";
 import { useFontScale } from "@/ui/window-metrics";
 import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
 import {
-  workflowConnectorColor,
   workflowToneColors,
+  workflowViewedPaint,
 } from "@/features/tasks/presentation/workflow-tone-paint";
 import {
   type TaskWorkflowStep,
@@ -29,7 +28,6 @@ import {
 } from "@/features/tasks/details/task-workflow-model";
 import { routes, SINGLE_SHEET, switchedSessionParams } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { withAlpha } from "@/theme/color-alpha";
 import { type AppTheme, sansWeight } from "@/theme/tokens";
 import { RoleIcon } from "@/ui/brand-icons";
 import { Icon, type IconName } from "@/ui/icon";
@@ -49,7 +47,7 @@ const ROW_STEP_MIN_WIDTH = 72;
  * Planner, Builder, and QA, each in the color of its state. In a row, each step is a tile of
  * equal width with the role icon and state mark above the role name, so each role is an easy tap
  * target. In a column, each step is a row with the role name and its state. The step of this
- * session has a ring. A step with a session opens its newest session in place, and a step
+ * session has the solid fill of its tone. A step with a session opens its newest session in place, and a step
  * without one opens the start sheet when the host allows that start.
  */
 export function SessionWorkflowRail({
@@ -155,7 +153,7 @@ function WorkflowRailSteps({
           <View
             style={[
               column ? styles.columnConnector : styles.connector,
-              { backgroundColor: workflowConnectorColor(theme, next.state.tone) },
+              { backgroundColor: theme.desktop.mutedForeground },
             ]}
           />
         ) : null}
@@ -189,14 +187,6 @@ function WorkflowRailSteps({
   );
 }
 
-/** The desktop `WORKFLOW_SELECTION_CLASSES` ring colors. A selected blocked step rings in warning. */
-const ringColor = (theme: AppTheme, tone: WorkflowStepTone): string => {
-  if (tone === "available" || tone === "optional")
-    return withAlpha(theme.desktop.mutedForeground, 0.5);
-  if (tone === "blocked") return theme.desktop.warningRing;
-  return workflowConnectorColor(theme, tone);
-};
-
 /** The color of a state mark: success for done, violet for background tasks, else the step text. */
 const markColor = (theme: AppTheme, mark: IconName, text: string): string => {
   if (mark === "check") return theme.desktop.successAccent;
@@ -208,9 +198,12 @@ const markColor = (theme: AppTheme, mark: IconName, text: string): string => {
 function StepMarks({
   marks,
   text,
+  solid,
 }: {
   marks: readonly WorkflowStepMark[];
   text: string;
+  /** The marks sit on a solid fill, so they all take its foreground. */
+  solid: boolean;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -219,7 +212,12 @@ function StepMarks({
         mark === "spinner" ? (
           <LoaderSpinner key={mark} size={11} color={text} />
         ) : (
-          <Icon key={mark} name={mark} size={11} colorValue={markColor(theme, mark, text)} />
+          <Icon
+            key={mark}
+            name={mark}
+            size={11}
+            colorValue={solid ? text : markColor(theme, mark, text)}
+          />
         ),
       )}
     </>
@@ -239,11 +237,17 @@ const WorkflowStep = memo(function WorkflowStep({
 }): ReactElement {
   const theme = useAppTheme();
   const { tone } = step.state;
-  const colors = workflowToneColors(theme, tone);
+  const tint = workflowToneColors(theme, tone);
+  // Only the viewed step has a solid fill, the color of its tone, as on desktop.
+  const paint = selected ? workflowViewedPaint(theme, tone) : null;
+  const colors = paint ? { text: paint.text, icon: paint.text } : tint;
+  const viewed = paint ? { backgroundColor: paint.fill, borderColor: "transparent" } : null;
   styles.useVariants({ tone });
-  const markView = <StepMarks marks={workflowStepMarks(step.state)} text={colors.text} />;
+  const markView = (
+    <StepMarks marks={workflowStepMarks(step.state)} text={colors.text} solid={selected} />
+  );
   const content = column ? (
-    <View style={[styles.step, styles.columnStep, tone === "optional" && styles.dashed]}>
+    <View style={[styles.step, styles.columnStep, tone === "optional" && styles.dashed, viewed]}>
       <RoleIcon hint={step.iconHint} size={16} color={colors.icon} />
       <View style={styles.columnText}>
         <Text style={[styles.label, { color: colors.text }]}>{step.label}</Text>
@@ -252,7 +256,7 @@ const WorkflowStep = memo(function WorkflowStep({
       {markView}
     </View>
   ) : (
-    <View style={[styles.step, tone === "optional" && styles.dashed]}>
+    <View style={[styles.step, tone === "optional" && styles.dashed, viewed]}>
       <View style={styles.marks}>
         <RoleIcon hint={step.iconHint} size={14} color={colors.icon} />
         {markView}
@@ -260,11 +264,6 @@ const WorkflowStep = memo(function WorkflowStep({
       <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
         {step.label}
       </Text>
-    </View>
-  );
-  const frame = (
-    <View style={[styles.ring, selected ? { borderColor: ringColor(theme, tone) } : null]}>
-      {content}
     </View>
   );
   const label = step.state.waitingOnBackground
@@ -278,7 +277,7 @@ const WorkflowStep = memo(function WorkflowStep({
         accessibilityLabel={label}
         accessibilityState={{ selected }}
       >
-        {frame}
+        {content}
       </View>
     );
   }
@@ -293,7 +292,7 @@ const WorkflowStep = memo(function WorkflowStep({
       accessibilityHint={press.hint}
       accessibilityState={{ selected }}
     >
-      {frame}
+      {content}
     </Touchable>
   );
 });
@@ -309,7 +308,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
     borderBottomWidth: 1,
     borderBottomColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   // The steps of a column fill the side panel, one under the other.
   columnBand: { alignItems: "stretch", gap: 3, padding: theme.space.md },
@@ -318,18 +317,10 @@ const styles = StyleSheet.create((theme) => ({
   holder: { flex: 1, minWidth: 0 },
   enlargedHolder: { flexGrow: 1, flexShrink: 0, flexBasis: "auto" },
   columnHolder: { alignSelf: "stretch" },
-  // The desktop connectors between the steps, in the ring color of the next step.
+  // The desktop connectors between the steps are neutral, so the steps carry the tone.
   connector: { width: 8, height: 2, borderRadius: 1 },
   // The connector of a column runs down the middle of the panel, between two steps.
   columnConnector: { alignSelf: "center", width: 2, height: 8, borderRadius: 1 },
-  // The selection ring: `ring-2 ring-offset-1`. Other steps keep the same size.
-  ring: {
-    padding: 1,
-    borderRadius: theme.radius.md + 3,
-    borderCurve: "continuous",
-    borderWidth: 2,
-    borderColor: "transparent",
-  },
   step: {
     minHeight: 40,
     alignItems: "center",
@@ -344,25 +335,25 @@ const styles = StyleSheet.create((theme) => ({
       tone: {
         in_progress: {
           borderColor: theme.desktop.infoBorder,
-          backgroundColor: theme.desktop.infoSurface,
+          backgroundColor: theme.desktop.infoTint,
         },
         done: {
           borderColor: theme.desktop.successBorder,
-          backgroundColor: theme.desktop.successSurface,
+          backgroundColor: theme.desktop.successTint,
         },
-        available: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
-        optional: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.card },
+        available: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
+        optional: { borderColor: theme.desktop.input, backgroundColor: theme.desktop.raised },
         rejected: {
           borderColor: theme.desktop.rejectedBorder,
-          backgroundColor: theme.desktop.rejectedSurface,
+          backgroundColor: theme.desktop.rejectedTint,
         },
         waiting_input: {
           borderColor: theme.desktop.warningBorder,
-          backgroundColor: theme.desktop.warningSurface,
+          backgroundColor: theme.desktop.warningTint,
         },
         failed: {
           borderColor: theme.desktop.destructiveBorder,
-          backgroundColor: theme.desktop.destructiveSurface,
+          backgroundColor: theme.desktop.destructiveTint,
         },
         blocked: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.muted },
       },

@@ -1,8 +1,8 @@
 @layer replica {
   :where(.stage) {
     /* TaskWorkflowActionGroup: flex items-center gap-2, with the button of the next step, or the
-       session, and the menu. The button of the next step has min-w-0 flex-1 h-9 rounded-lg
-       font-semibold shadow-sm. */
+       session, and the menu. The button of the next step has min-w-0 flex-1 h-8 rounded-md
+       font-semibold. */
     .card-actions {
       display: flex;
       align-items: center;
@@ -12,27 +12,29 @@
       flex: 1;
       min-width: 0;
       gap: calc(8 * var(--u));
-      height: calc(36 * var(--u));
-      border-radius: calc(12 * var(--u));
+      height: calc(32 * var(--u));
+      border-radius: calc(6 * var(--u));
       font-weight: 600;
       box-shadow: var(--shadow-sm);
-    }
-    .card-action[data-variant="default"] {
-      border-color: var(--primary);
     }
     .card-action .lucide {
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
     }
     /* A running session has the colors of the session chip. */
+    /* The session chip and its menu: the running chip colors while the session runs, or the
+       attention colors of a session that waits for input. */
+    .card-session,
+    .card-actions[data-joined="session"] .card-menu {
+      border-color: var(--running-chip-border);
+      background: var(--running-chip);
+      color: var(--running-chip-foreground);
+      box-shadow: none;
+    }
     .card-session {
       gap: calc(6 * var(--u));
       padding: calc(4 * var(--u)) calc(8 * var(--u));
-      border-color: var(--info-border);
-      background: var(--info-surface);
-      color: var(--info-muted);
       font-size: calc(11 * var(--u));
-      box-shadow: none;
     }
     .card-session .lucide {
       width: calc(12 * var(--u));
@@ -42,25 +44,70 @@
       font-size: calc(10 * var(--u));
       font-style: normal;
       font-weight: 500;
-      color: var(--status-running);
+      color: var(--running-chip-status);
     }
-    .card-session[data-waiting] {
-      border-color: var(--warning-border);
-      background: var(--warning-surface);
-      color: var(--warning-muted);
+    .card-actions[data-waiting] :is(.card-session, .card-menu) {
+      border-color: var(--attention-border);
+      background: var(--attention);
+      color: var(--attention-foreground);
     }
-    .card-session[data-waiting] em {
-      color: var(--warning-surface-foreground);
+    .card-actions[data-waiting] .card-session em {
+      color: var(--attention-foreground);
     }
     /* The menu of the other actions: an outline button of size sm with px-2.5 shrink-0 h-9
        shadow-sm, rounded-md, and a size-3.5 ChevronDown at 80% opacity. */
     .card-menu {
       flex: 0 0 auto;
       width: calc(36 * var(--u));
-      height: calc(36 * var(--u));
+      height: calc(32 * var(--u));
       padding: 0;
-      border-radius: calc(10 * var(--u));
+      border-radius: calc(6 * var(--u));
       box-shadow: var(--shadow-sm);
+    }
+    /* The board action and the secondary action take the theme colors of a board card action
+       (variants boardAction and boardSecondary). With the menu, each reads as one 32 pixel split
+       button with a thin divider, as task-workflow-action-group.tsx. Another menu is a 32 pixel
+       secondary button. A session or a warning action keeps its own look. */
+    .card-action[data-variant="default"] {
+      border-color: transparent;
+      background: var(--board-action);
+      color: var(--board-action-foreground);
+    }
+    .card-action[data-variant="outline"]:not(.card-session),
+    .card-menu {
+      border-color: var(--board-action-secondary-border);
+      background: var(--board-action-secondary);
+      color: var(--board-action-secondary-foreground);
+      box-shadow: none;
+    }
+    .card-actions[data-joined] {
+      gap: 0;
+    }
+    .card-actions[data-joined] .card-action {
+      height: calc(32 * var(--u));
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      box-shadow: none;
+    }
+    .card-actions:is([data-joined="outline"], [data-joined="session"]) .card-action {
+      border-right: 0;
+    }
+    .card-actions[data-joined="session"] .card-menu {
+      border-left-color: var(--running-chip-divider);
+    }
+    .card-actions[data-joined="session"][data-waiting] .card-menu {
+      border-left-color: var(--attention-divider);
+    }
+    .card-actions[data-joined] .card-menu {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      border-left-color: var(--board-action-secondary-divider);
+    }
+    .card-actions[data-joined="default"] .card-menu {
+      border: 0;
+      border-left: calc(1 * var(--u)) solid var(--board-action-divider);
+      background: var(--board-action);
+      color: var(--board-action-foreground);
     }
     .card-menu .lucide {
       width: calc(14 * var(--u));

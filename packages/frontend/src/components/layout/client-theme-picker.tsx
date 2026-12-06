@@ -1,6 +1,6 @@
 import { themePreferenceSchema, type ThemePreference } from "@openducktor/contracts";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Moon, MoonStar, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { applyThemeToDocument } from "./theme-dom";
 import { ThemePicker } from "./theme-picker";
@@ -12,7 +12,7 @@ import {
 } from "./theme-preference";
 
 const CLIENT_THEME_KEY = "openducktor:client-theme";
-const THEME_ICONS = { light: Sun, dark: Moon, system: Monitor };
+const THEME_ICONS = { light: Sun, dark: Moon, midnight: MoonStar, system: Monitor };
 type ThemeState = { preference: ThemePreference; error: string | null };
 
 export function ClientThemePicker() {

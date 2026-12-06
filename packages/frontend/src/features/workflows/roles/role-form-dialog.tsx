@@ -203,7 +203,7 @@ function RoleFormDialog({
           {/* A fade at the bottom edge tells that the form scrolls under the footer. */}
           <div
             aria-hidden="true"
-            className="pointer-events-none sticky -bottom-10 -mt-3 -mb-10 h-10 shrink-0 bg-linear-to-t from-popover to-transparent"
+            className="pointer-events-none sticky -bottom-10 -mt-3 -mb-10 h-10 shrink-0 bg-linear-to-t from-card to-transparent"
           />
         </DialogBody>
         <DialogFooter className={WORKFLOW_DIALOG.footer}>

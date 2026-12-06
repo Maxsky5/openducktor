@@ -5,4 +5,5 @@ export const THEME_PREFERENCES = [
   "system",
   "light",
   "dark",
+  "midnight",
 ] as const satisfies readonly ThemePreference[];

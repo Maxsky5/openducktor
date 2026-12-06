@@ -587,7 +587,7 @@ function GoalModeField({
 const styles = StyleSheet.create((theme) => ({
   backgroundActionContainer: { flexGrow: 1, flexShrink: 1 },
   backgroundAction: {
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     borderColor: theme.desktop.input,
     borderWidth: 1,
     minHeight: theme.touchTarget,

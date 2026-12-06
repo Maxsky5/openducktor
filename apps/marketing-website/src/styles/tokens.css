@@ -25,12 +25,12 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --faint-ink: #8391a7;
-    --display-quiet-ink: #8391a7;
+    --faint-ink: #8e8e96;
+    --display-quiet-ink: #8e8e96;
     --success-line: oklch(0.5 0.13 153);
     --success-ink: oklch(0.72 0.14 162);
     --success-soft: oklch(0.3 0.08 157 / 0.55);
-    --shadow-tint: 222 60% 3%;
+    --shadow-tint: 240 6% 3%;
   }
   @media (prefers-reduced-motion: reduce) {
     :root {

@@ -12,6 +12,21 @@ const PRIMARY_ACTION_VARIANTS = {
   warning: "warning",
 } as const;
 
+/** On a board card, the next step is a board action and an optional step a secondary action. */
+const BOARD_PRIMARY_ACTION_VARIANTS = {
+  prominent: "boardAction",
+  neutral: "boardSecondary",
+  destructive: "destructive",
+  warning: "warning",
+} as const;
+
+/** The place of a workflow action: a board card or the task details. */
+export type TaskActionSurface = "board" | "details";
+
+export type TaskPrimaryActionVariant =
+  | (typeof PRIMARY_ACTION_VARIANTS)[keyof typeof PRIMARY_ACTION_VARIANTS]
+  | (typeof BOARD_PRIMARY_ACTION_VARIANTS)[keyof typeof BOARD_PRIMARY_ACTION_VARIANTS];
+
 const MENU_ACTION_VARIANTS = {
   prominent: "ghost",
   neutral: "ghost",
@@ -22,8 +37,11 @@ const MENU_ACTION_VARIANTS = {
 export const taskPrimaryActionVariant = (
   action: TaskWorkflowAction,
   task: ResolvedTaskCard,
-): "default" | "outline" | "destructive" | "warning" =>
-  PRIMARY_ACTION_VARIANTS[taskActionTone(action, task)];
+  surface: TaskActionSurface = "details",
+): TaskPrimaryActionVariant =>
+  (surface === "board" ? BOARD_PRIMARY_ACTION_VARIANTS : PRIMARY_ACTION_VARIANTS)[
+    taskActionTone(action, task)
+  ];
 
 export const taskMenuActionVariant = (
   action: TaskWorkflowAction,

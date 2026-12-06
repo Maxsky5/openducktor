@@ -1,7 +1,7 @@
 // The workflow chapter player: one tab and one session page for each step. Without JavaScript the
 // panels stack under their own headings. The page styles the tabs, the headings, and the copy.
 import type { ReactElement } from "react";
-import type { SceneViewProps } from "../../frame/SceneFrame";
+import { type SceneViewProps, sceneThemeAttributes } from "../../frame/SceneFrame";
 import { CHAPTERS } from "./sample";
 import { STEPS } from "./steps";
 
@@ -9,7 +9,12 @@ const number = (index: number): string => String(index + 1).padStart(2, "0");
 
 export function WorkflowView({ theme, keys, ref }: SceneViewProps): ReactElement {
   return (
-    <div className="wrap-wide chapters" data-chapters="workflow" data-theme={theme} ref={ref}>
+    <div
+      className="wrap-wide chapters"
+      data-chapters="workflow"
+      {...sceneThemeAttributes(theme)}
+      ref={ref}
+    >
       <div className="chapter-tabs" role="tablist" aria-label="Workflow steps" hidden>
         {CHAPTERS.map((chapter, index) => (
           <button

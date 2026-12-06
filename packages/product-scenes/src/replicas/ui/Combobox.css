@@ -1,6 +1,6 @@
 @layer product {
   :where(.stage) {
-    /* The trigger: h-9 px-3 border-input bg-card shadow-xs text-sm, with the chevron at the end. */
+    /* The trigger: h-9 px-3 border-field-border bg-card shadow-xs text-sm, with the chevron at the end. */
     .ui-combobox {
       display: flex;
       align-items: center;
@@ -8,7 +8,7 @@
       height: calc(36 * var(--u));
       min-width: 0;
       padding: 0 calc(12 * var(--u));
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--field-border);
       border-radius: calc(10 * var(--u));
       background: var(--card);
       box-shadow: var(--shadow-xs);

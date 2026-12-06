@@ -186,7 +186,7 @@ const styles = StyleSheet.create((theme) => ({
     borderLeftWidth: 2,
     variants: {
       state: {
-        idle: { borderLeftColor: "transparent", backgroundColor: theme.desktop.card },
+        idle: { borderLeftColor: "transparent", backgroundColor: theme.desktop.raised },
         selected: {
           borderLeftColor: theme.desktop.primary,
           backgroundColor: withAlpha(theme.desktop.primary, 0.05),
@@ -213,7 +213,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     alignItems: "center",
     justifyContent: "center",
   },

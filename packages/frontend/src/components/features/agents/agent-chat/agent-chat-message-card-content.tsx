@@ -154,25 +154,20 @@ type SessionNoticeMessageProps = {
   timeLabel: string;
 };
 
+/** The status chip of a subagent takes the status colors of the theme, as a task status badge. */
+const SUBAGENT_WAITING_CLASS_NAME = "border-warning-border bg-warning-surface text-warning-muted";
+
 const subagentStatusClassName = (status: SubagentMeta["status"]): string => {
-  if (status === "running") {
-    return "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300";
-  }
-  if (status === "completed") {
-    return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300";
-  }
+  if (status === "running") return "border-info-border bg-info-surface text-info-muted";
+  if (status === "completed") return "border-success-border bg-success-surface text-success-muted";
   if (status === "cancelled") {
     return "border-cancelled-border bg-cancelled-surface text-cancelled-surface-foreground";
   }
   if (status === "error") {
-    return "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300";
+    return "border-destructive-border bg-destructive-surface text-destructive-muted";
   }
-
-  return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300";
+  return SUBAGENT_WAITING_CLASS_NAME;
 };
-
-const SUBAGENT_WAITING_APPROVAL_CLASS_NAME =
-  "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300";
 
 type SubagentMessageProps = {
   meta: SubagentMeta;
@@ -213,7 +208,7 @@ const SubagentMessage = ({
               className={cn(
                 "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
                 isWaitingForInput
-                  ? SUBAGENT_WAITING_APPROVAL_CLASS_NAME
+                  ? SUBAGENT_WAITING_CLASS_NAME
                   : subagentStatusClassName(meta.status),
               )}
             >

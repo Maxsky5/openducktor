@@ -211,7 +211,7 @@ function RepositoryRoleDefaultsHeader({
   }
 
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-2.5">
+    <div className="flex items-center justify-between gap-3 border-b border-border bg-well-30 px-4 py-2.5">
       <div className="min-w-0 space-y-0.5">
         <h3 id={headingId} className="text-sm font-semibold text-foreground">
           {isCreation ? "Role defaults" : "Agent defaults by role"}
@@ -294,7 +294,7 @@ function RepositoryRoleDefaultRow({
   return (
     <div
       aria-label={label}
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/80 bg-muted/20 p-3"
+      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/80 bg-well-20 p-3"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm font-medium text-foreground">{label}</p>

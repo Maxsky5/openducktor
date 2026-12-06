@@ -162,7 +162,7 @@ function SubagentReferenceMenuRow({
       isActive={isActive}
       onSelect={() => onSelect(subagent)}
     >
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 dark:bg-teal-950/50 dark:text-teal-200">
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 dark:bg-teal-500/(--chip-fill) dark:text-teal-300">
         <Bot className="size-3.5" />
       </span>
       <span className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ function FileReferenceMenuRow({
       isActive={isActive}
       onSelect={() => onSelect(result)}
     >
-      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground dark:bg-sky-500/(--chip-fill)">
         <AgentChatFileReferenceIcon
           kind={result.kind}
           path={result.path}

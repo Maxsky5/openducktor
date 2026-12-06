@@ -58,7 +58,7 @@ export function WorkflowRail({
                 <ChevronRight
                   className={cn(
                     "size-4 shrink-0 @max-[480px]/workflow:size-3",
-                    workflowConnectorClassName(nextStep.state),
+                    WORKFLOW_CONNECTOR_CLASS,
                   )}
                 />
               ) : null}
@@ -90,7 +90,7 @@ export function WorkflowRailPreview({
           {index < steps.length - 1 ? (
             <ChevronRight
               aria-hidden="true"
-              className={cn("size-3 shrink-0", workflowConnectorClassName(steps[index + 1]!.state))}
+              className={cn("size-3 shrink-0", WORKFLOW_CONNECTOR_CLASS)}
             />
           ) : null}
         </li>
@@ -126,7 +126,6 @@ function WorkflowStepButton({
         AGENT_WORKFLOW_TONE_TEXT_CLASSES[step.state.tone],
         workflowBorderStyleClassName(step.state),
         workflowSelectionClassName(isSelected, step.state),
-        isSelected && compact && "ring-offset-1 ring-offset-popover",
       )}
       disabled={disabled || step.human}
       aria-pressed={isSelected}
@@ -208,37 +207,38 @@ function WorkflowStepContent({ step }: { step: WorkflowRailStep }): ReactElement
   );
 }
 
+// A step shows its tone in a tint, and only the viewed step has a solid fill. A hover changes no fill.
 const WORKFLOW_STEP_CLASSES = {
-  in_progress: "border-info-border bg-info-surface hover:bg-info-surface shadow-sm",
-  done: "border-success-border bg-success-surface hover:bg-success-surface shadow-sm",
-  available: "border-input bg-card",
-  optional: "border-input bg-card",
-  rejected: "border-rejected-border bg-rejected-surface shadow-sm hover:bg-rejected-surface",
-  waiting_input: "border-warning-border bg-warning-surface hover:bg-warning-surface shadow-sm",
-  failed: "border-destructive-border bg-destructive-surface hover:bg-destructive-surface shadow-sm",
-  blocked: "border-border bg-muted",
+  in_progress: "border-info-border bg-info-tint hover:bg-info-tint shadow-sm",
+  done: "border-success-border bg-success-tint hover:bg-success-tint shadow-sm",
+  available: "border-input bg-card hover:bg-card",
+  optional: "border-input bg-card hover:bg-card",
+  rejected: "border-rejected-border bg-rejected-tint shadow-sm hover:bg-rejected-tint",
+  waiting_input: "border-warning-border bg-warning-tint hover:bg-warning-tint shadow-sm",
+  failed: "border-destructive-border bg-destructive-tint hover:bg-destructive-tint shadow-sm",
+  blocked: "border-border bg-muted hover:bg-muted",
 } satisfies Record<WorkflowStepPresentation["tone"], string>;
 
-const WORKFLOW_CONNECTOR_CLASSES = {
-  done: "text-success-ring",
-  in_progress: "text-info-ring",
-  available: "text-muted-foreground/40",
-  optional: "text-muted-foreground/40",
-  rejected: "text-rejected-ring",
-  waiting_input: "text-warning-ring",
-  failed: "text-destructive-ring",
-  blocked: "text-muted-foreground/20",
-} satisfies Record<WorkflowStepPresentation["tone"], string>;
+// The chevrons between the steps are neutral, so the steps carry the tone.
+const WORKFLOW_CONNECTOR_CLASS = "text-muted-foreground";
+
+// The viewed step takes the solid fill of its tone, and its text and icons take the foreground of that
+// fill. A step without a tone, such as an available or a blocked step, takes the foreground fill.
+const SOLID_TEXT = "border-transparent text-solid-foreground [&_svg]:text-solid-foreground";
+const NEUTRAL_VIEWED = `${SOLID_TEXT} bg-foreground hover:bg-foreground`;
+const DESTRUCTIVE_VIEWED =
+  "border-transparent bg-destructive-fill hover:bg-destructive-fill text-destructive-foreground [&_svg]:text-destructive-foreground";
 
 const WORKFLOW_SELECTION_CLASSES = {
-  done: "ring-2 ring-offset-2 ring-offset-card ring-success-ring",
-  in_progress: "ring-2 ring-offset-2 ring-offset-card ring-info-ring",
-  available: "ring-2 ring-offset-2 ring-offset-card ring-muted-foreground/50",
-  optional: "ring-2 ring-offset-2 ring-offset-card ring-muted-foreground/50",
-  rejected: "ring-2 ring-offset-2 ring-offset-card ring-rejected-ring",
-  waiting_input: "ring-2 ring-offset-2 ring-offset-card ring-warning-ring",
-  failed: "ring-2 ring-offset-2 ring-offset-card ring-destructive-ring",
-  blocked: "ring-2 ring-offset-2 ring-offset-card ring-warning-ring",
+  done: `${SOLID_TEXT} bg-solid-success hover:bg-solid-success`,
+  in_progress: `${SOLID_TEXT} bg-solid-info hover:bg-solid-info`,
+  available: NEUTRAL_VIEWED,
+  optional: NEUTRAL_VIEWED,
+  rejected: DESTRUCTIVE_VIEWED,
+  waiting_input:
+    "border-transparent bg-solid-warning hover:bg-solid-warning text-solid-warning-foreground [&_svg]:text-solid-warning-foreground",
+  failed: DESTRUCTIVE_VIEWED,
+  blocked: NEUTRAL_VIEWED,
 } satisfies Record<WorkflowStepPresentation["tone"], string>;
 
 const requireWorkflowToneClass = (
@@ -255,9 +255,6 @@ const requireWorkflowToneClass = (
 
 const workflowStepClassName = (state: WorkflowStepPresentation): string =>
   requireWorkflowToneClass(WORKFLOW_STEP_CLASSES, state.tone, "workflow step");
-
-const workflowConnectorClassName = (state: WorkflowStepPresentation): string =>
-  requireWorkflowToneClass(WORKFLOW_CONNECTOR_CLASSES, state.tone, "workflow connector");
 
 const workflowSelectionClassName = (
   isSelected: boolean,

@@ -197,7 +197,7 @@ function RepositoryBranchRow({
                     aria-hidden="true"
                   />
                   <span className="min-w-0 truncate">{value || placeholder}</span>
-                  <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+                  <ChevronDown className="size-3 shrink-0 opacity-faint-60" aria-hidden="true" />
                 </button>
               ),
             }

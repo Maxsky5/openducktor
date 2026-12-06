@@ -62,7 +62,7 @@ export function AgentChatGeneratedImageActions({
               onClick={() => void copyImage()}
             >
               {copied ? (
-                <Check aria-hidden="true" className="text-emerald-500 dark:text-emerald-400" />
+                <Check aria-hidden="true" className="text-success-icon" />
               ) : (
                 <Copy aria-hidden="true" />
               )}

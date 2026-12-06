@@ -1,3 +1,4 @@
+import { themeAppearance } from "@openducktor/contracts";
 import { Appearance } from "react-native";
 import { UnistylesRuntime } from "react-native-unistyles";
 import type { ThemePreference } from "@/device-data/device-records";
@@ -8,7 +9,8 @@ import type { DevicePreferences } from "@/preferences/device-preferences";
  * system sheets. `system` follows the device again.
  */
 const applyTheme = (theme: ThemePreference) => {
-  Appearance.setColorScheme(theme === "system" ? "unspecified" : theme);
+  // The native views take the light or dark look of the theme.
+  Appearance.setColorScheme(theme === "system" ? "unspecified" : themeAppearance(theme));
   if (theme === "system") {
     UnistylesRuntime.setAdaptiveThemes(true);
     return;

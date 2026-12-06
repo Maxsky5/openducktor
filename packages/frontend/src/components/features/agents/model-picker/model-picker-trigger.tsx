@@ -70,7 +70,7 @@ export function ModelPickerTrigger({
             >
               {summary.profileLabel}
             </span>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground/70">
+            <span aria-hidden="true" className="shrink-0 text-faint-70">
               /
             </span>
           </>

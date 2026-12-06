@@ -160,7 +160,7 @@ const styles = StyleSheet.create((theme) => ({
     boxShadow: theme.shadows.card,
     variants: {
       loading: {
-        true: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.card },
+        true: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.raised },
         false: {
           borderColor: theme.desktop.destructiveBorder,
           backgroundColor: theme.desktop.destructiveSurface,
@@ -206,7 +206,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: theme.desktop.destructiveBorder,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   actionText: {
     ...sansWeight("medium"),
@@ -222,7 +222,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   emptyText: {
     ...sansWeight("regular"),

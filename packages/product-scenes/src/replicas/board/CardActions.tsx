@@ -48,13 +48,7 @@ function ActionIcon({ action }: { action: CardAction }): ReactElement {
 function MainAction({ action, session }: CardActionsData): ReactNode {
   if (session) {
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        className="card-action card-session"
-        data-waiting={flag(session.status === "Waiting input")}
-        data-card-action
-      >
+      <Button variant="outline" size="sm" className="card-action card-session" data-card-action>
         <CirclePlay />
         {session.role}
         <em>{session.status}</em>
@@ -71,8 +65,21 @@ function MainAction({ action, session }: CardActionsData): ReactNode {
 }
 
 export function CardActions(data: CardActionsData): ReactElement {
+  // A board action, a secondary action, or a session chip and its menu read as one split button,
+  // as task-workflow-action-group.tsx. A warning action keeps its menu apart.
+  const variant = !data.session && data.action !== undefined ? variantOf(data.action) : undefined;
+  const joined = data.session
+    ? "session"
+    : variant === "default" || variant === "outline"
+      ? variant
+      : undefined;
   return (
-    <div className="card-actions" data-card-actions="">
+    <div
+      className="card-actions"
+      data-card-actions=""
+      data-joined={joined}
+      data-waiting={flag(data.session?.status === "Waiting input")}
+    >
       <MainAction {...data} />
       <Button variant="outline" size="sm" className="card-menu" data-card-menu>
         <ChevronDown />

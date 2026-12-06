@@ -56,40 +56,40 @@
     .ss-search:not([data-filled]) > .ss-clear {
       display: none;
     }
-    /* The choice of the list: a segmented RadioGroup with grid h-9 grid-cols-2 items-center gap-1
-       rounded-lg bg-muted p-1. A search disables it, so its items have opacity-50. */
+    /* The choice of the list: ToggleTabs, inline-flex h-9 w-fit items-center rounded-lg
+       bg-segmented-track p-1 text-muted-foreground. A search disables it, so its items have
+       opacity-50. */
     .ss-filter {
-      display: grid;
+      display: inline-flex;
       flex: none;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       align-items: center;
-      gap: calc(4 * var(--u));
       height: calc(36 * var(--u));
       padding: calc(4 * var(--u));
       border-radius: calc(12 * var(--u));
-      background: var(--muted);
+      background: var(--segmented-track);
+      color: var(--muted-foreground);
     }
-    /* RadioGroupSegmentItem with px-3: inline-flex h-6 items-center justify-center rounded-md
-       text-xs font-medium text-muted-foreground. The checked item has bg-segmented-selected
-       text-foreground shadow-sm ring-1 ring-input. */
+    /* ToggleTabsItem: inline-flex h-full items-center justify-center rounded-md border
+       border-transparent px-3 text-[13px] font-medium. The checked item has
+       border-segmented-selected-border bg-segmented-selected text-segmented-selected-foreground
+       shadow-sm. */
     .ss-filter-item {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: calc(24 * var(--u));
+      height: 100%;
       padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid transparent;
       border-radius: calc(10 * var(--u));
-      color: var(--muted-foreground);
-      font-size: calc(12 * var(--u));
+      font-size: calc(13 * var(--u));
       font-weight: 500;
       white-space: nowrap;
     }
     .ss-filter-item[data-checked] {
+      border-color: var(--segmented-selected-border);
       background: var(--segmented-selected);
-      box-shadow:
-        0 0 0 calc(1 * var(--u)) var(--input),
-        var(--shadow-sm);
-      color: var(--foreground);
+      box-shadow: var(--shadow-sm);
+      color: var(--segmented-selected-foreground);
     }
     .ss-filter[data-disabled] > .ss-filter-item {
       opacity: 0.5;

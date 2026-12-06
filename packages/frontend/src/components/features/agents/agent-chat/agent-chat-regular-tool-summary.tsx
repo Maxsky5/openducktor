@@ -82,7 +82,7 @@ export const RegularToolSummary = ({
           activity={null}
           durationMs={durationMs}
           timeLabel={timeLabel}
-          className="text-foreground/75"
+          className="text-muted-foreground"
         />
       </span>
       {summary.errorPreview ? (

@@ -732,7 +732,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: withAlpha(theme.desktop.card, 0.7),
+    backgroundColor: withAlpha(theme.desktop.raised, 0.7),
   },
   toneText: { flex: 1, gap: 6 },
   branchBox: {

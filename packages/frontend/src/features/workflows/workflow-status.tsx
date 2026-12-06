@@ -5,7 +5,7 @@ import type { StatusText, StatusTone } from "./workflow-status-text";
 
 const DOT_CLASS = {
   draft: "bg-amber-500",
-  published: "bg-emerald-500",
+  published: "bg-green-500",
 } satisfies Record<Exclude<StatusTone, "locked">, string>;
 
 /** The look of the status pill. The version picker of the editor uses it for its button. */

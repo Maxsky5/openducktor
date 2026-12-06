@@ -258,6 +258,7 @@ export function setupAgentStudioGitPanelTests(): void {
     moduleSpies = [
       spyOn(actualThemeProvider, "useTheme").mockImplementation(() => ({
         theme: "light",
+        appearance: "light",
         themePreference: "light",
         setThemePreference: () => {},
       })),

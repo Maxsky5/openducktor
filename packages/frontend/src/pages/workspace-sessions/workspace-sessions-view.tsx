@@ -471,7 +471,7 @@ function WorkspaceSessionActiveContent({
 function WorkspaceSessionUnavailable({ onDismiss }: { onDismiss: () => void }): ReactElement {
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-card p-6 text-center"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-panel p-6 text-center"
       role="alert"
     >
       <h1 className="text-lg font-semibold">This session is unavailable</h1>

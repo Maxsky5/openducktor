@@ -31,6 +31,7 @@ import { useSessionEntrySelection } from "./session-navigation-selection";
 import {
   SESSION_GROUP_COUNT_CLASSES,
   sessionEntryIconClassName,
+  sessionEntryIconStrokeWidth,
   sessionEntrySurfaceClassName,
 } from "./session-navigation-styles";
 
@@ -143,8 +144,9 @@ const SessionRailIcon = memo(function SessionRailIcon({
           <Icon
             className={cn(
               "shortcut-position-replaced col-start-1 row-start-1 size-4",
-              sessionEntryIconClassName(entry),
+              sessionEntryIconClassName(entry, unread || isSelected),
             )}
+            strokeWidth={sessionEntryIconStrokeWidth(unread)}
             aria-hidden="true"
           />
           <SessionPositionHint entryKey={entry.key} className="max-w-8" />

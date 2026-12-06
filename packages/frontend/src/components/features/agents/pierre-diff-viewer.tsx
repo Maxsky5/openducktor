@@ -110,6 +110,10 @@ const DIFF_WRAPPER_STYLE: DiffCssProperties = {
   "--diffs-line-height": "1.5",
   "--diffs-tab-size": 2,
 };
+// A dark diff line takes a faint, clean tint of the dark diff colors of Pierre. Its own dark wash mixes
+// a fifth of the hue toward gray, which looks dark and dull on black. The number column takes no wash.
+const DARK_DIFF_LINE_CLASS_NAME =
+  "dark:[--diffs-bg-addition-override:rgb(94_204_113/0.1)] dark:[--diffs-bg-deletion-override:rgb(255_103_98/0.1)] dark:[--diffs-bg-addition-number-override:transparent] dark:[--diffs-bg-deletion-number-override:transparent]";
 const RAW_DIFF_FALLBACK_BASE_CLASS_NAME =
   "px-3 py-2 font-mono text-[11px] leading-5 text-foreground";
 const HUNK_ACTIONS_ANNOTATION_CLASS_NAME = "pointer-events-none relative h-0";
@@ -325,7 +329,7 @@ export const PierreFileViewer = memo(function PierreFileViewer({
   heightMode = "scroll",
   className,
 }: PierreFileViewerProps): ReactElement {
-  const { theme } = useTheme();
+  const { appearance } = useTheme();
   const workerPool = useWorkerPool();
   const { file, fileCacheKey, lineCount } = useMemo<{
     file: FileContents;
@@ -385,12 +389,12 @@ export const PierreFileViewer = memo(function PierreFileViewer({
   const options = useMemo(
     () => ({
       theme: DIFF_THEME,
-      themeType: theme,
+      themeType: appearance,
       overflow: "wrap" as const,
       disableFileHeader: true,
       tokenizeMaxLength: PIERRE_HIGHLIGHT_LINE_LIMIT,
     }),
-    [theme],
+    [appearance],
   );
   const isHighlightReady = highlightState === "ready";
 
@@ -406,7 +410,7 @@ export const PierreFileViewer = memo(function PierreFileViewer({
   }
 
   return (
-    <div className={cn("min-w-0", className)} style={DIFF_WRAPPER_STYLE}>
+    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
       <div className={getPierreViewerContainerClassName(heightMode)}>
         <div className="grid min-w-0">
           {isHighlightReady ? (
@@ -442,7 +446,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   renderAnnotation,
   className,
 }: PierreDiffViewerProps): ReactElement {
-  const { theme } = useTheme();
+  const { appearance } = useTheme();
   const isSelectionControlled = selectedLines !== undefined;
   const shouldMirrorSelectionChanges =
     isSelectionControlled &&
@@ -497,7 +501,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   >(() => {
     const nextOptions: NonNullable<ComponentProps<typeof PierreReactFileDiff>["options"]> = {
       theme: DIFF_THEME,
-      themeType: theme,
+      themeType: appearance,
       diffStyle,
       diffIndicators,
       hunkSeparators,
@@ -533,7 +537,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
     hunkSeparators,
     lineOverflow,
     lineDiffType,
-    theme,
+    appearance,
   ]);
   const renderedSelectedLines =
     transientSelectedLines !== undefined ? transientSelectedLines : selectedLines;
@@ -605,7 +609,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   }
 
   return (
-    <div className={cn("min-w-0", className)} style={DIFF_WRAPPER_STYLE}>
+    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
       <div className={getPierreViewerContainerClassName(heightMode)}>{content}</div>
     </div>
   );

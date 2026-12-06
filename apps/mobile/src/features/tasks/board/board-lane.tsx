@@ -106,7 +106,7 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     borderRadius: theme.radius.pill,
     borderWidth: 1,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   empty: {
     minHeight: 112,
@@ -119,7 +119,7 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderStyle: "dashed",
-    backgroundColor: withAlpha(theme.desktop.card, 0.8),
+    backgroundColor: withAlpha(theme.desktop.raised, 0.8),
   },
   emptyIcon: { opacity: 0.7 },
   center: { textAlign: "center", maxWidth: 300 },

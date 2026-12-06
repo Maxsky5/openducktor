@@ -11,7 +11,7 @@
       flex-direction: column;
       width: calc(672 * var(--u));
       overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(12 * var(--u));
       background: var(--popover);
       color: var(--popover-foreground);
@@ -92,18 +92,22 @@
       border: calc(1 * var(--u)) solid transparent;
       border-radius: calc(12 * var(--u));
     }
-    /* border-primary/25 bg-primary/[0.07], and border-primary/35 bg-primary/[0.14] in dark, as
-       opaque sRGB mixes over the popover: they give the colors of the translucent layers. The
-       primary is outside the sRGB colors, and a translucent primary border gets a yellow edge in
-       the headless Chromium of the video tool. A scene fades the tint in with --tint. */
+    /* border-primary/25 bg-primary/[0.07], as opaque sRGB mixes over the popover: they give the
+       colors of the translucent layers. The primary is outside the sRGB colors, and a translucent
+       primary border gets a yellow edge in the headless Chromium of the video tool. In dark, the row
+       is the neutral selected-surface fill without an edge. A scene fades the tint in with --tint. */
     .mp-row[data-selected] {
       --row: color-mix(in srgb, var(--primary) calc(7% * var(--tint, 1)), var(--popover));
       border-color: color-mix(in srgb, var(--primary) calc(25% * var(--tint, 1)), var(--row));
       background: var(--row);
     }
     :where([data-theme="dark"]) & .mp-row[data-selected] {
-      --row: color-mix(in srgb, var(--primary) calc(14% * var(--tint, 1)), var(--popover));
-      border-color: color-mix(in srgb, var(--primary) calc(35% * var(--tint, 1)), var(--row));
+      --row: color-mix(
+        in srgb,
+        var(--selected-surface) calc(100% * var(--tint, 1)),
+        var(--popover)
+      );
+      border-color: transparent;
     }
     /* The select button: min-h-11 rounded-lg px-2.5 py-1.5 gap-2. */
     .mp-pick {

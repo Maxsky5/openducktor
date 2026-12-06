@@ -235,6 +235,8 @@ describe("TaskCreateModal", () => {
       // Nothing to continue with before a type.
       expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
 
+      const picks: string[] = [];
+      const nextSteps: string[] = [];
       controllerForTest = {
         ...typeStep,
         step: "workflow",
@@ -245,6 +247,12 @@ describe("TaskCreateModal", () => {
         steps: ["type", "workflow", "details"],
         stepAfter: "details",
         stepBefore: "type",
+        selectWorkflow: (workflowId: string) => {
+          picks.push(workflowId);
+        },
+        setStep: (nextStep: "type" | "workflow" | "details") => {
+          nextSteps.push(nextStep);
+        },
       };
       rendered.rerender(createElement(TaskCreateModal, { ...props }));
       const list = screen.getByRole("radiogroup", { name: "Workflows" });
@@ -260,6 +268,16 @@ describe("TaskCreateModal", () => {
       expect(screen.getAllByRole("radio")).toHaveLength(2);
       expect(screen.getByRole("button", { name: /Back/ })).toBeTruthy();
       expect(screen.getByRole("button", { name: /Continue/ })).toBeTruthy();
+      // An arrow key only moves the pick, so a keyboard user can compare the workflows.
+      fireEvent.keyDown(picked, { key: "ArrowDown" });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(picks).toEqual([review.reference.id]);
+      expect(nextSteps).toEqual([]);
+      // A pointer click on a workflow picks it and goes on to the details, as a click on a type does.
+      fireEvent.click(screen.getByRole("radio", { checked: false }), { detail: 1 });
+      expect(nextSteps).toEqual(["details"]);
     } finally {
       await act(async () => rendered.unmount());
     }

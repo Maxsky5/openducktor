@@ -1,7 +1,7 @@
 import { withShellPlatform } from "@/test-utils/focused-fixture";
 import { IsolatedMarkdownWrapper } from "@/test-utils/isolated-markdown-wrapper";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { act, fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
 import { toast } from "sonner";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
@@ -426,9 +426,13 @@ describe("diagrams", () => {
     expect(alert.textContent).toContain("Edit the Mermaid source to fix the diagram.");
   });
 
-  test("keeps a Mermaid fence as code in a lightweight preview", () => {
+  test("keeps a Mermaid fence as code in a lightweight preview", async () => {
     const view = render(<MarkdownRenderer markdown={FLOWCHART} lightweight />);
 
+    // The highlighter loads when a view first shows code. Wait for it, so it lands in the test.
+    await waitFor(() =>
+      expect(view.container.querySelector('code span[style*="light-dark("]')).not.toBeNull(),
+    );
     expect(view.container.querySelector("svg.pele")).toBeNull();
     expect(view.container.querySelector("code")?.textContent).toContain("flowchart LR");
   });
@@ -474,12 +478,10 @@ describe("streaming", () => {
   });
 });
 
-test("preview modal shows the document and its title", async () => {
+test("preview modal shows the document and its title", () => {
   const view = render(
     <MarkdownPreviewModal markdown="# Plan" open onOpenChange={() => {}} title="Spec" />,
   );
-  // The dialog focuses the copy button, and its tooltip places itself after the render.
-  await act(async () => {});
 
   expect(view.getByRole("heading", { name: "Plan" })).toBeTruthy();
   expect(view.getByText("Spec")).toBeTruthy();

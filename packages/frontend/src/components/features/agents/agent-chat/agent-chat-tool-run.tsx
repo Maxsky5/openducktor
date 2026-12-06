@@ -454,7 +454,7 @@ const ToolRunLineContent = ({
           activity={null}
           durationMs={getToolDuration(meta, message.timestamp)}
           timeLabel={readMessageTimeLabel(message)}
-          className="ml-0 text-foreground/75"
+          className="ml-0 text-muted-foreground"
         />
       </span>
       {line.errorPreview ? (

@@ -91,8 +91,10 @@ export function HistoryGraphCell({
         <span
           aria-hidden="true"
           className={cn(
-            "absolute inset-y-[3px] right-0 rounded-l-full bg-current opacity-15 transition-opacity dark:opacity-20",
-            "group-hover/history-row:opacity-25 group-data-[state=open]/history-row:opacity-35 dark:group-hover/history-row:opacity-30",
+            // A faint band of the branch hue looks dark and dull on black, so the dark graph shows the branch
+            // only in its lines and its node.
+            "absolute inset-y-[3px] right-0 rounded-l-full bg-current opacity-15 transition-opacity dark:[display:var(--rail-display)]",
+            "group-hover/history-row:opacity-25 group-data-[state=open]/history-row:opacity-35",
             color,
           )}
           style={{ left: `max(0px, calc(${nodeX - BAND_INSET}px - ${offset}))` }}

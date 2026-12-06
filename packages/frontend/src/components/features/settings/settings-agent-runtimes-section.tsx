@@ -763,7 +763,7 @@ export function AgentRuntimesSection({
         <div className="grid gap-4 overflow-hidden rounded-md border border-border bg-card @min-[48rem]/runtime-settings:grid-cols-[15rem_minmax(0,1fr)]">
           <aside
             aria-label="Agent runtimes"
-            className="border-b border-border bg-muted/50 p-3 @min-[48rem]/runtime-settings:border-r @min-[48rem]/runtime-settings:border-b-0"
+            className="border-b border-border bg-pane/50 p-3 @min-[48rem]/runtime-settings:border-r @min-[48rem]/runtime-settings:border-b-0"
           >
             <div
               className="grid gap-1 @min-[32rem]/runtime-settings:grid-cols-3 @min-[48rem]/runtime-settings:grid-cols-1"
@@ -786,7 +786,7 @@ export function AgentRuntimesSection({
                     className={cn(
                       "w-full justify-between gap-2 border px-3 text-left",
                       selectedDefinition.kind === definition.kind
-                        ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                        ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:border-transparent dark:bg-selected-surface dark:text-foreground dark:hover:bg-selected-surface dark:hover:text-foreground"
                         : "border-transparent text-muted-foreground hover:bg-background hover:text-foreground",
                     )}
                     disabled={disabled}
@@ -809,7 +809,7 @@ export function AgentRuntimesSection({
                       className={cn(
                         "shrink-0 border",
                         enabled
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          ? "border-green-200 bg-green-50 text-green-700 dark:border-success-border dark:bg-success-surface dark:text-green-300"
                           : "border-border bg-muted text-muted-foreground",
                       )}
                     >

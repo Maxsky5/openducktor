@@ -262,7 +262,7 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
     borderCurve: "continuous",
     boxShadow: theme.shadows.card,
     variants: {
@@ -293,7 +293,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.space.md,
     paddingHorizontal: theme.space.lg,
     paddingVertical: 14,
-    backgroundColor: theme.desktop.card,
+    backgroundColor: theme.desktop.raised,
   },
   rowLine: {
     minHeight: TILE,

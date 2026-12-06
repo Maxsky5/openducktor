@@ -9,7 +9,7 @@ import { RoleIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { workflowConnectorColor, workflowToneColors } from "../presentation/workflow-tone-paint";
+import { workflowToneColors } from "../presentation/workflow-tone-paint";
 import type { TaskWorkflowStep } from "./task-workflow-model";
 
 /**
@@ -89,11 +89,7 @@ export const TaskWorkflowRail = memo(function TaskWorkflowRail({
           <Fragment key={step.id}>
             {index > 0 ? (
               <View style={styles.connector}>
-                <Icon
-                  name="chevron-right"
-                  size={12}
-                  colorValue={workflowConnectorColor(theme, step.state.tone)}
-                />
+                <Icon name="chevron-right" size={12} colorValue={theme.desktop.mutedForeground} />
               </View>
             ) : null}
             <View style={styles.step}>

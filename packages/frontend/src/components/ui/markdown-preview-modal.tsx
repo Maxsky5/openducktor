@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { DocumentCopyButton } from "@/components/ui/document-copy-button";
 import { type MarkdownImages, MarkdownRenderer } from "@/components/ui/markdown-renderer";
+import { focusDialogContent } from "@/lib/focus-dialog-content";
 
 export type MarkdownPreviewModalProps = {
   markdown: string;
@@ -37,6 +38,7 @@ export function MarkdownPreviewModal({
       <DialogContent
         data-markdown-preview
         className="flex max-w-5xl flex-col overflow-hidden p-0"
+        onOpenAutoFocus={focusDialogContent}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className="shrink-0 border-b border-border px-6 py-4">

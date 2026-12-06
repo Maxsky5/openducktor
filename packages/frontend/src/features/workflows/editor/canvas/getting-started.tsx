@@ -55,7 +55,7 @@ export const GettingStarted = memo(function GettingStarted(): ReactElement | nul
           }}
           className="flex w-full items-center gap-2.5 px-3 py-1 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary-emphasis dark:bg-primary/20">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary-emphasis dark:bg-primary/(--tile-tint) dark:ring-1 dark:ring-inset dark:ring-border/(--tile-edge)">
             <Compass aria-hidden="true" className="size-3.5" />
           </span>
           {/* Folded, the card names the next step, so it still guides. */}
@@ -95,15 +95,15 @@ export const GettingStarted = memo(function GettingStarted(): ReactElement | nul
                   key={step.id}
                   className={cn(
                     "flex items-start gap-2.5 rounded-lg px-2 py-1.5",
-                    active && "bg-primary/8 dark:bg-primary/12",
+                    active && "bg-primary/8 dark:bg-accent",
                   )}
                 >
                   <span
                     aria-hidden="true"
                     className={cn(
                       "mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums",
-                      step.done && "border-emerald-500 bg-emerald-500 text-white",
-                      active && "border-primary text-primary-emphasis",
+                      step.done && "border-green-600 bg-green-600 text-white",
+                      active && "border-primary-emphasis text-primary-emphasis",
                       !step.done && !active && "border-border text-muted-foreground",
                     )}
                   >

@@ -48,7 +48,7 @@ export function SessionActionMenuTrigger({
       )}
       {...props}
     >
-      <ChevronDown className="size-3 opacity-80" aria-hidden="true" />
+      <ChevronDown className="size-3 opacity-faint-80" aria-hidden="true" />
     </Button>
   );
 }

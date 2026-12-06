@@ -10,7 +10,7 @@
  * page, or to a drawing with the `dark` class. Each app sets its base colors for its theme:
  * - `--pele-bg` (the canvas), `--pele-fg`, `--pele-muted`, `--pele-surface`, `--pele-surface-alt`,
  *   `--pele-border`, and `--pele-error`.
- * - `--diagram-node-base`, `--diagram-warm-base`, `--diagram-surface`, and `--diagram-rule`.
+ * - `--diagram-node-base`, `--diagram-surface`, and `--diagram-rule`.
  */
 
 /*
@@ -69,8 +69,9 @@
   --diagram-fuchsia: oklch(0.74 0.238 322.16);
   --diagram-violet: oklch(0.702 0.183 293.541);
   --diagram-lime: oklch(0.841 0.238 128.85);
-  --diagram-fill-mix: 20%;
-  --diagram-text-mix: 25%;
+  /* No tint: a dark tint of a hue looks dark and dull on black. The borders and labels carry the hue. */
+  --diagram-fill-mix: 0%;
+  --diagram-text-mix: 0%;
   --diagram-solid-mix: 100%;
   --diagram-event-opacity: 0.14;
 }
@@ -79,8 +80,7 @@
 :is(.pele-flowchart, .pele-state, .pele-sequence, .pele-class, .pele-er, .pele-gantt, .pele-journey)
   :is(.pele-node, .pele-note, .pele-task, .pele-frame, .pele-cluster) {
   --hue: var(--diagram-indigo);
-  --tint-base: var(--diagram-node-base);
-  --_s: color-mix(in oklab, var(--hue) var(--diagram-fill-mix), var(--tint-base));
+  --_s: color-mix(in oklab, var(--hue) var(--diagram-fill-mix), var(--diagram-node-base));
   --_a: var(--_s);
   --_b: color-mix(in oklab, var(--hue) var(--diagram-border-mix), var(--pele-fg));
   --_c: var(--hue);
@@ -100,7 +100,6 @@
 .pele .pele-shape-diam,
 .pele .pele-note {
   --hue: var(--diagram-amber);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele :is(.pele-shape-stadium, .pele-shape-circle, .pele-shape-dbl-circ),
@@ -116,12 +115,10 @@
 
 .pele :is(.pele-shape-hex, .pele-shape-fr-rect, .pele-shape-odd) {
   --hue: var(--diagram-fuchsia);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele-gantt .pele-crit {
   --hue: var(--diagram-rose);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele-gantt .pele-done {
@@ -212,7 +209,6 @@
  */
 .pele.pele-sequence .pele-hue-fuchsia {
   --hue: var(--diagram-fuchsia);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele.pele-sequence .pele-hue-emerald {
@@ -221,7 +217,6 @@
 
 .pele.pele-sequence .pele-hue-amber {
   --hue: var(--diagram-amber);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele.pele-sequence .pele-hue-sky {
@@ -230,7 +225,6 @@
 
 .pele.pele-sequence .pele-hue-rose {
   --hue: var(--diagram-rose);
-  --tint-base: var(--diagram-warm-base);
 }
 
 .pele.pele-sequence .pele-hue-lime {
@@ -338,7 +332,7 @@
   --diagram-header-fill: color-mix(
     in oklab,
     var(--hue) calc(var(--diagram-fill-mix) * 1.6),
-    var(--tint-base)
+    var(--diagram-node-base)
   );
 }
 
@@ -352,11 +346,15 @@
 }
 
 .pele .pele-banded > rect:first-child {
-  fill: color-mix(in oklab, var(--hue) calc(var(--diagram-fill-mix) / 3), var(--tint-base));
+  fill: color-mix(in oklab, var(--hue) calc(var(--diagram-fill-mix) / 3), var(--diagram-node-base));
 }
 
 .pele .pele-er-stripes {
-  fill: color-mix(in oklab, var(--hue) calc(var(--diagram-fill-mix) * 0.8), var(--tint-base));
+  fill: color-mix(
+    in oklab,
+    var(--hue) calc(var(--diagram-fill-mix) * 0.8),
+    var(--diagram-node-base)
+  );
 }
 
 .pele :is(.pele-er-type, .pele-member) {
@@ -443,7 +441,7 @@
 }
 
 .pele .pele-face > circle {
-  fill: color-mix(in oklab, var(--face) 22%, var(--diagram-warm-base));
+  fill: color-mix(in oklab, var(--face) 22%, var(--diagram-node-base));
   stroke: var(--face);
 }
 

@@ -44,7 +44,7 @@ function WorkflowChips({ names }: { names: readonly string[] }): ReactElement {
       {names.slice(0, SHOWN_WORKFLOWS).map((name) => (
         <li
           key={name}
-          className="min-w-0 truncate rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+          className="min-w-0 truncate rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-200"
         >
           {name}
         </li>
@@ -115,7 +115,7 @@ export function WorkflowRolesSection({
                 className={cn(GRID, "relative px-4 py-3 transition-colors hover:bg-accent/50")}
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/(--tile-tint) dark:ring-1 dark:ring-inset dark:ring-border/(--tile-edge) dark:text-emerald-300">
                     <RoleIcon aria-hidden="true" className="size-4" />
                   </span>
                   <div className="flex min-w-0 flex-col">

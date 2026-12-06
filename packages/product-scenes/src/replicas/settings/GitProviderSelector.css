@@ -30,7 +30,7 @@
     }
     /* A tile: the Label with relative flex min-h-14 items-center gap-3 rounded-lg border
        border-input bg-card p-3 text-sm font-medium transition-colors. The selected tile has
-       border-primary shadow-sm. */
+       border-primary-emphasis shadow-sm. */
     .gps-tile {
       position: relative;
       display: flex;
@@ -45,11 +45,12 @@
       transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
     }
     .gps-tile[data-selected] {
-      border-color: var(--primary);
+      border-color: var(--primary-emphasis);
       box-shadow: var(--shadow-sm);
     }
     /* The icon box: size-8 rounded-md border border-border bg-muted text-muted-foreground, or
-       border-primary bg-primary text-primary-foreground when the tile is selected. */
+       border-primary-emphasis bg-primary-emphasis text-primary-foreground when the tile is
+       selected. */
     .gps-icon {
       display: flex;
       flex: none;
@@ -63,8 +64,8 @@
       color: var(--muted-foreground);
     }
     .gps-tile[data-selected] .gps-icon {
-      border-color: var(--primary);
-      background: var(--primary);
+      border-color: var(--primary-emphasis);
+      background: var(--primary-emphasis);
       color: var(--primary-foreground);
     }
     /* The label: min-w-0 flex-1 pr-6, with a truncated text-sm font-medium text-foreground. */
@@ -79,11 +80,11 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* The check of the selected tile: absolute right-3 size-4 text-primary. */
+    /* The check of the selected tile: absolute right-3 size-4 text-primary-emphasis. */
     .gps-check {
       position: absolute;
       right: calc(12 * var(--u));
-      color: var(--primary);
+      color: var(--primary-emphasis);
     }
     .gps-tile:not([data-selected]) .gps-check {
       display: none;

@@ -43,7 +43,7 @@ const TONE_TILE_CLASSES = {
   destructive: "bg-rose-500/15 text-rose-600 dark:text-rose-300",
   review: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300",
   approval: "bg-cyan-500/15 text-cyan-600 dark:text-cyan-300",
-  success: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
+  success: "bg-green-500/15 text-green-700 dark:text-green-300",
 } satisfies Record<WorkflowTone, string>;
 
 /** The first column takes new tasks, the last one closes them, the others hold work. */

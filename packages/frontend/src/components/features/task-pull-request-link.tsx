@@ -18,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 
 const PULL_REQUEST_STATUS_STYLES = {
-  open: "text-emerald-600 dark:text-emerald-400",
+  open: "text-success-icon",
   draft: "text-zinc-600 dark:text-zinc-400",
   merged: "text-violet-600 dark:text-violet-400",
   closed_unmerged: "text-rose-600 dark:text-rose-400",
@@ -55,7 +55,7 @@ export function TaskPullRequestLink({
       onClick={openPullRequest}
       className={cn(
         badgeVariants({ variant: "outline" }),
-        "inline-flex text-muted-foreground items-center gap-1.5 rounded-full border-border bg-card px-2.5 py-1 text-[11px] font-semibold hover:bg-muted",
+        "inline-flex text-muted-foreground items-center gap-1.5 rounded-full border-border bg-card dark:border-foreground/15 dark:bg-transparent px-2.5 py-1 text-[11px] font-semibold hover:bg-muted",
         className,
       )}
     >

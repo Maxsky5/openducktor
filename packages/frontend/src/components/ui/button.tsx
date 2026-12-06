@@ -8,23 +8,30 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
+        default:
+          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 disabled:bg-primary-disabled",
+        // The main and the secondary action of a board card. The theme sets their colors.
+        // Each sets the divider that a joined menu takes in a split button.
+        boardAction:
+          "border border-transparent bg-board-action text-board-action-foreground shadow-sm transition-colors hover:bg-board-action-hover [--split-divider:var(--board-action-divider)]",
+        boardSecondary:
+          "border border-board-action-secondary-border bg-board-action-secondary text-board-action-secondary-foreground transition-colors hover:bg-board-action-secondary-hover [--split-divider:var(--board-action-secondary-divider)]",
         secondary: "bg-secondary/70 text-secondary-foreground hover:bg-secondary",
         ghost: "text-foreground hover:bg-accent/60",
-        outline: "border border-input bg-card hover:bg-accent",
+        outline: "border border-button-border bg-button-surface hover:bg-accent",
         // An on/off button, such as a filter. Set `aria-pressed`: when on, it takes the look of the
         // accent variant, the selected item of the Settings and sidebar menus.
         toggle:
-          "border border-input bg-card hover:bg-accent aria-pressed:border-transparent aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground aria-pressed:hover:bg-sidebar-accent/90 aria-pressed:[--foreground:var(--sidebar-accent-foreground)] aria-pressed:[--muted-foreground:var(--sidebar-accent-foreground)]",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+          "border border-button-border bg-button-surface hover:bg-accent aria-pressed:border-transparent aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground aria-pressed:hover:bg-sidebar-accent/90 aria-pressed:[--foreground:var(--sidebar-accent-foreground)] aria-pressed:[--muted-foreground:var(--sidebar-accent-foreground)]",
+        destructive: "bg-destructive-fill text-destructive-foreground hover:bg-destructive-fill/90",
         destructiveSoft:
-          "border border-destructive-border bg-destructive-surface text-destructive-surface-foreground hover:bg-destructive-surface/80",
+          "border border-destructive-border bg-destructive-surface text-destructive-surface-foreground hover:bg-destructive-hover/80",
         destructiveGhost:
-          "text-destructive-muted hover:border-destructive-border/60 hover:bg-destructive-surface/70 hover:text-destructive-surface-foreground dark:hover:bg-destructive-surface/55",
+          "text-destructive-muted hover:border-destructive-border/60 hover:bg-destructive-hover/70 hover:text-destructive-surface-foreground",
         warning:
-          "border border-warning-border bg-warning-surface text-warning-muted hover:bg-warning-surface/80 hover:text-warning-surface-foreground",
+          "border border-warning-border bg-warning-surface text-warning-muted hover:bg-warning-hover/80 hover:text-warning-surface-foreground",
         warningGhost:
-          "text-warning-muted hover:border-warning-border/60 hover:bg-warning-surface/70 hover:text-warning-surface-foreground dark:hover:bg-warning-surface/55",
+          "text-warning-muted hover:border-warning-border/60 hover:bg-warning-hover/70 hover:text-warning-surface-foreground",
         // Text inside, such as a muted second line or an outline badge, takes the accent foreground.
         accent:
           "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent/90 [--foreground:var(--sidebar-accent-foreground)] [--muted-foreground:var(--sidebar-accent-foreground)]",

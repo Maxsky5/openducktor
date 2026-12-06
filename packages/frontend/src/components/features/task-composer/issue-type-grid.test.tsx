@@ -43,8 +43,8 @@ describe("IssueTypeGrid", () => {
     );
 
     const tile = container.querySelector("button > span");
-    expect(tile?.className).toContain("dark:bg-info-surface-selected");
-    expect(tile?.className).toContain("dark:text-info-surface-foreground");
+    expect(tile?.className).toContain("dark:bg-sky-500/(--chip-fill)");
+    expect(tile?.className).toContain("text-info-muted");
     unmount();
   });
 });

@@ -37,7 +37,7 @@ export function KanbanCollapsedColumn({
         >
           <span
             className={cn(
-              "flex w-full flex-col items-center justify-between border-b border-border/80 px-1.5 pb-3 pt-4",
+              "flex w-full flex-col items-center justify-between border-b border-border/80 px-1.5 pb-3 pt-4 dark:border-foreground/[0.06]",
               KANBAN_LANE_HEADER_HEIGHT_CLASS,
               theme.headerSurfaceClass,
             )}
@@ -56,12 +56,13 @@ export function KanbanCollapsedColumn({
             </span>
           </span>
           <span className="flex w-full flex-1 flex-col items-center gap-3 px-1.5 py-4">
-            <span className="max-h-64 truncate text-xs font-semibold uppercase tracking-wide text-foreground/75 transition-colors [writing-mode:vertical-rl] group-hover:text-foreground">
+            <span className="max-h-64 truncate text-xs font-semibold uppercase tracking-wide text-foreground/75 transition-colors dark:text-foreground [writing-mode:vertical-rl] group-hover:text-foreground">
               {column.title}
             </span>
             <span
               className={cn(
-                "w-1 flex-1 rounded-full opacity-25 transition-opacity group-hover:opacity-45",
+                // A faint hue line looks dark and dull on black, so the dark lane keeps only its bar and disc.
+                "w-1 flex-1 rounded-full opacity-25 transition-opacity group-hover:opacity-45 dark:[display:var(--rail-display)]",
                 accentClass,
               )}
               aria-hidden="true"
