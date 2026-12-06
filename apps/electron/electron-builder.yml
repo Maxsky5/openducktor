@@ -58,6 +58,10 @@ mac:
     - Contents/Resources/bin/openducktor-mcp
   category: public.app-category.developer-tools
   hardenedRuntime: true
+  # Sign only code. The app signature seals these data files, and each extra
+  # signature costs one timestamp request to Apple.
+  signIgnore:
+    - "\\.(asar|bin|dat|icns|nib|pak|png)$"
   gatekeeperAssess: false
   notarize: true
   target:

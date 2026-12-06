@@ -40,6 +40,14 @@ Electron bundles `electron-updater`, `semver`, and `yaml`. The web runner bundle
 
 The host owns the Claude Agent SDK dependency, and both host bundles include its JavaScript. The host supplies the selected external Claude executable through `pathToClaudeCodeExecutable`. The web package therefore does not install another SDK copy and its optional Claude binaries. The external Claude installation remains required as described in the [runtime integration guide](runtime-integration-guide.md).
 
+## Local macOS signing
+
+`bun run electron:package` signs the macOS app ad hoc and needs no certificate. An ad hoc signature identifies the app by the hash of its code, and each build changes this hash. Thus macOS sees each new build as a different app. The Privacy & Security permissions, such as Accessibility, stop working, and the app asks again for access to its keychain items.
+
+Use `bun run electron:package:signed` when your login keychain contains a `Developer ID Application` certificate. Electron Builder finds the certificate and signs the app with it. macOS then identifies the app by its bundle ID and team ID, and each build keeps the permissions and the keychain access. The command stops with an error when the keychain contains no signing identity. The local package is for this Mac only. It skips the secure timestamp and notarization. A secure timestamp sends one request to Apple for each signed file, and this step made the build approximately 6 minutes slower. Release packages use `--stage-release-artifacts --signed` and keep both steps.
+
+After you change from ad hoc builds to signed builds, remove the old permission records one time with `tccutil reset All com.openducktor.app`. Then give the permissions again. At the next keychain prompt, select "Always Allow".
+
 ## Native process module
 
 `packages/process-native` builds the Rust module of the Processes view with Cargo. The Electron and web builds compile the module for the host platform first, so `bun run electron:package` and the web build work from a fresh checkout with the Rust toolchain. Cargo skips the work when the build is current. Each shell build then copies the module into its `dist/native` directory, and the host loads it from there on first use.
