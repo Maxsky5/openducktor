@@ -6,14 +6,8 @@ import type {
   WorkspaceFileTree,
 } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type PropsWithChildren,
-  type ReactElement,
-  useEffect,
-  useState,
-} from "react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { createElement, type PropsWithChildren, type ReactElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import type { TaskArtifactsViewProps } from "@/components/features/task-artifacts/task-artifacts";
@@ -23,8 +17,6 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { QueryProvider } from "@/test-utils/query-provider";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { pullRequestReviewQueryKeys } from "@openducktor/frontend-core/queries/pull-request-review";
-import { useTaskExecutionFilePreviewController } from "./file-preview/use-task-execution-file-preview-controller";
-import { TaskExecutionSelectedFilePreview } from "./task-execution-file-preview";
 import type { AgentStudioGitPanelModel } from "./agent-studio-git-panel";
 import { SessionPanel, type ToolTabKind } from "@/features/session-panels";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
@@ -223,8 +215,7 @@ const basePanelModel = {
     targetBranch: null,
     unavailableReason: "No repository is selected.",
     isActive: false,
-    selectedFile: null,
-    onSelectFile: () => {},
+    onOpenFile: () => {},
   },
   ciChecksModel: {
     isActive: false,
@@ -448,8 +439,7 @@ describe("useTaskExecutionToolTabs", () => {
         targetBranch: "origin/main",
         unavailableReason: null,
         isActive: true,
-        selectedFile: null,
-        onSelectFile: () => {},
+        onOpenFile: () => {},
       },
       ciChecksModel: null,
     });
@@ -461,59 +451,8 @@ describe("useTaskExecutionToolTabs", () => {
     expect(html).not.toContain("Search files");
   });
 
-  test("clears the PierreTrees selection when the file preview is closed", async () => {
-    fileTreeSelectedPaths = ["src/old.ts"];
-    const fileTree: WorkspaceFileTree = {
-      rootPath: "/repo/.worktrees/task-12",
-      entries: [
-        {
-          kind: "file",
-          path: "src/old.ts",
-          size: 24,
-          mtimeMs: 1_760_000_000_000,
-          gitStatus: null,
-        },
-      ],
-    };
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(filesystemQueryKeys.tree(fileTree.rootPath, "origin/main"), fileTree);
-
-    await renderAsync(
-      createElement(
-        ClientConnectionProvider,
-        { connection },
-        createElement(
-          ThemeProvider,
-          null,
-          createElement(TaskRightPanel, {
-            model: {
-              ...basePanelModel,
-              tabs: ["diffs", "files"],
-              activeTabId: "files",
-              documentModel: null,
-              fileExplorerModel: {
-                rootPath: fileTree.rootPath,
-                targetBranch: "origin/main",
-                unavailableReason: null,
-                isActive: true,
-                selectedFile: null,
-                onSelectFile: () => {},
-              },
-              ciChecksModel: null,
-            },
-          }),
-        ),
-      ),
-    );
-
-    await waitFor(() => expect(deselectedFileTreePaths).toEqual(["src/old.ts"]));
-    expect(fileTreeSelectedPaths).toEqual([]);
-    expect(selectedOnlyFileTreePaths).toEqual([]);
-  });
-
   test("selects files with the canonical root returned by the host", async () => {
-    const onSelectFile = mock(() => {});
+    const onOpenFile = mock(() => {});
     const requestedRoot = "/repo/symlinked-worktree";
     const fileTree: WorkspaceFileTree = {
       rootPath: "/private/repo/worktree",
@@ -548,8 +487,7 @@ describe("useTaskExecutionToolTabs", () => {
                 targetBranch: "origin/main",
                 unavailableReason: null,
                 isActive: true,
-                selectedFile: null,
-                onSelectFile,
+                onOpenFile,
               },
             },
           }),
@@ -561,21 +499,18 @@ describe("useTaskExecutionToolTabs", () => {
     fileTreeSelectedPaths = ["src/index.ts"];
     act(() => fileTreeSubscriber?.());
 
-    expect(onSelectFile).toHaveBeenCalledWith({
+    expect(onOpenFile).toHaveBeenCalledWith({
       rootPath: fileTree.rootPath,
       relativePath: "src/index.ts",
     });
   });
 
-  test("restores the controlled file selection when a requested switch is rejected", async () => {
-    const onSelectFile = mock((): false => false);
+  test("opens each picked file and clears the tree selection, so a second click opens it again", async () => {
+    const onOpenFile = mock((_file: { rootPath: string; relativePath: string }) => {});
     const rootPath = "/repo/.worktrees/task-12";
     const fileTree: WorkspaceFileTree = {
       rootPath,
-      entries: [
-        { kind: "file", path: "src/first.ts", size: 24, mtimeMs: 1, gitStatus: null },
-        { kind: "file", path: "src/second.ts", size: 24, mtimeMs: 1, gitStatus: null },
-      ],
+      entries: [{ kind: "file", path: "src/first.ts", size: 24, mtimeMs: 1, gitStatus: null }],
     };
     await renderAsync(
       createElement(
@@ -598,8 +533,7 @@ describe("useTaskExecutionToolTabs", () => {
                   targetBranch: "origin/main",
                   unavailableReason: null,
                   isActive: true,
-                  selectedFile: { rootPath, relativePath: "src/first.ts" },
-                  onSelectFile,
+                  onOpenFile,
                 },
                 ciChecksModel: null,
               },
@@ -609,86 +543,16 @@ describe("useTaskExecutionToolTabs", () => {
       ),
     );
 
-    await waitFor(() => expect(fileTreeSelectedPaths).toEqual(["src/first.ts"]));
-    fileTreeSelectedPaths = ["src/second.ts"];
-    act(() => fileTreeSubscriber?.());
-
-    expect(onSelectFile).toHaveBeenCalledWith({ rootPath, relativePath: "src/second.ts" });
-    expect(fileTreeSelectedPaths).toEqual(["src/first.ts"]);
-  });
-
-  test("a late explorer root does not clear the mounted preview; owner departure does", async () => {
-    const requestedRoot = "/repo/task-worktree";
-    const selectedFile = { rootPath: "/private/repo/task-a", relativePath: "src/index.ts" };
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    const treeKey = filesystemQueryKeys.tree(requestedRoot, "origin/main");
-    queryClient.setQueryData(treeKey, { rootPath: selectedFile.rootPath, entries: [] });
-    queryClient.setQueryData(
-      filesystemQueryKeys.textFile(selectedFile.rootPath, selectedFile.relativePath),
-      {
-        kind: "unsupported",
-        ...selectedFile,
-        reason: "binary",
-        message: "Task A preview",
-        size: 3,
-        mtimeMs: 1,
-      },
-    );
-    function PreviewWithExplorer() {
-      const preview = useTaskExecutionFilePreviewController();
-      const { onSelectFile } = preview;
-      const [owner, setOwner] = useState("a");
-      useEffect(() => {
-        onSelectFile(selectedFile);
-      }, [onSelectFile]);
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => preview.requestContextTransition(() => setOwner("b"))}
-          >
-            Leave task {owner}
-          </button>
-          <TaskRightPanel
-            model={{
-              ...basePanelModel,
-              tabs: ["files"],
-              activeTabId: "files",
-              documentModel: null,
-              fileExplorerModel: {
-                rootPath: requestedRoot,
-                targetBranch: "origin/main",
-                unavailableReason: null,
-                isActive: true,
-                selectedFile: preview.model.selectedFile,
-                onSelectFile: preview.onSelectFile,
-              },
-            }}
-          />
-          <TaskExecutionSelectedFilePreview model={preview.model} onFileSaved={() => {}} />
-        </>
-      );
+    await waitFor(() => expect(fileTreeSubscriber).not.toBeNull());
+    for (let click = 0; click < 2; click += 1) {
+      fileTreeSelectedPaths = ["src/first.ts"];
+      act(() => fileTreeSubscriber?.());
+      expect(fileTreeSelectedPaths).toEqual([]);
     }
-    const view = await renderAsync(
-      <ClientConnectionProvider connection={connection}>
-        <ThemeProvider>
-          <PreviewWithExplorer />
-        </ThemeProvider>
-      </ClientConnectionProvider>,
-    );
-    try {
-      await view.findByText("Task A preview");
-      await act(async () => {
-        queryClient.setQueryData(treeKey, { rootPath: "/private/repo/task-b", entries: [] });
-      });
-      expect(view.getByText("Task A preview")).toBeTruthy();
-      fireEvent.click(view.getByRole("button", { name: "Leave task a" }));
-      expect(view.queryByLabelText("Selected file preview")).toBeNull();
-      expect(view.getByRole("button", { name: "Leave task b" })).toBeTruthy();
-    } finally {
-      view.unmount();
-      queryClient.clear();
-    }
+
+    expect(onOpenFile.mock.calls).toEqual([
+      [{ rootPath, relativePath: "src/first.ts" }],
+      [{ rootPath, relativePath: "src/first.ts" }],
+    ]);
   });
 });

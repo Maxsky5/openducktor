@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { DEFAULT_AGENT_RUNTIMES } from "@openducktor/contracts";
 import type { PropsWithChildren, ReactElement } from "react";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
-import type { TaskExecutionSelectedFilePreviewModel } from "@/components/features/agents/task-execution-file-preview";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import type { AgentChatModel } from "@/components/features/agents/agent-chat";
 import type { ChatArtifactLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-artifact-link-context";
@@ -168,8 +167,6 @@ type OrchestrationState = {
     hasLinkedPullRequest: boolean;
     unavailableReason: string | null;
   };
-  taskExecutionSelectedFilePreviewModel: TaskExecutionSelectedFilePreviewModel;
-  onSelectTaskExecutionFile: (file: { rootPath: string; relativePath: string }) => void;
 };
 type OrchestrationControllerArgs = {
   selection: ReturnType<
@@ -412,18 +409,6 @@ let orchestrationState: OrchestrationState = {
     hasLinkedPullRequest: false,
     unavailableReason: null,
   },
-  taskExecutionSelectedFilePreviewModel: {
-    selectedFile: null,
-    previewSessionKey: 0,
-    preservePreviousSnapshot: false,
-    hasPendingDiscard: false,
-    isApplyingTransition: false,
-    onClose: mock(() => {}),
-    onLeavePolicyChange: () => {},
-    onKeepEditing: () => {},
-    onDiscard: () => {},
-  },
-  onSelectTaskExecutionFile: mock(() => {}),
 };
 let orchestrationControllerArgs: OrchestrationControllerArgs[] = [];
 type OrchestrationShellArgs = Parameters<
@@ -588,21 +573,16 @@ const registerModuleMocks = (): void => {
       scheduleQueryUpdate: querySyncState.updateQuery,
       selection: selectionState,
       selectAgentStudioSelection: mock(() => {}),
-      taskExecutionFilePreview: {
-        hasUnsavedChanges: false,
-        model: {
-          selectedFile: null,
-          previewSessionKey: 0,
-          preservePreviousSnapshot: false,
-          hasPendingDiscard: false,
-          isApplyingTransition: false,
-          onClose: () => {},
-          onLeavePolicyChange: () => {},
-          onKeepEditing: () => {},
+      fileTabsLeave: {
+        requestContextTransition: (applyTransition) => void applyTransition(),
+        cancelPending: () => {},
+        dialog: {
+          open: false,
+          fileCount: 0,
+          isApplying: false,
+          onKeepEditing: () => null,
           onDiscard: () => {},
         },
-        onSelectFile: () => undefined,
-        requestContextTransition: (applyTransition) => applyTransition(),
       },
     })),
     spyOn(repoSettingsModule, "useWorkspaceRepositorySettings").mockImplementation(
@@ -814,18 +794,6 @@ beforeEach(async () => {
       hasLinkedPullRequest: false,
       unavailableReason: null,
     },
-    taskExecutionSelectedFilePreviewModel: {
-      selectedFile: null,
-      previewSessionKey: 0,
-      preservePreviousSnapshot: false,
-      hasPendingDiscard: false,
-      isApplyingTransition: false,
-      onClose: mock(() => {}),
-      onLeavePolicyChange: () => {},
-      onKeepEditing: () => {},
-      onDiscard: () => {},
-    },
-    onSelectTaskExecutionFile: mock(() => {}),
   };
   orchestrationControllerArgs = [];
   lastOrchestrationSelectionSource = null;

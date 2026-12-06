@@ -3,11 +3,10 @@ import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
-import { useWorkspaceSessionPreview } from "@/pages/workspace-sessions/use-workspace-session-preview";
+import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import {
   NotificationContext,
@@ -23,23 +22,6 @@ test("notification workspace selection keeps the draft on cancel and failure", a
   });
   const selectWorkspace = mock(async () => {});
   let navigateToNotification: ((target: NotificationNavigationTarget) => Promise<void>) | undefined;
-
-  function PreviewGuard() {
-    const [file, setFile] = useState<{ rootPath: string; relativePath: string } | null>({
-      rootPath: "/first",
-      relativePath: "draft.ts",
-    });
-    const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
-    return (
-      <>
-        <output data-testid="draft">{preview.model.selectedFile?.relativePath ?? "none"}</output>
-        <output data-testid="pending-discard">{String(preview.model.hasPendingDiscard)}</output>
-        <button onClick={() => preview.model.onLeavePolicyChange("confirm")}>Edit draft</button>
-        <button onClick={preview.model.onKeepEditing}>Keep editing</button>
-        <button onClick={onDiscard}>Discard draft</button>
-      </>
-    );
-  }
 
   const workspace = {
     workspaceId: "second",
@@ -128,7 +110,7 @@ test("notification workspace selection keeps the draft on cancel and failure", a
           <NotificationContext.Provider value={notificationContext}>
             <SettingsModalProvider>
               <WorkspacePreviewTransitionGuardProvider>
-                <PreviewGuard />
+                <DirtyFileTabs rootPath="/first" />
                 <NotificationNavigationRegistrar />
               </WorkspacePreviewTransitionGuardProvider>
             </SettingsModalProvider>

@@ -136,8 +136,9 @@ function TranscriptContent({
             <DiffWorkerProvider>
               <div className="absolute inset-0 min-h-0 bg-background">
                 <TaskExecutionSelectedFilePreview
-                  key={preview.model.previewSessionKey}
-                  model={preview.model}
+                  key={preview.sessionKey}
+                  {...preview.model}
+                  store={preview.store}
                   onFileSaved={() => {
                     if (workspaceRepoPath && target.sessionScope?.kind === "workflow")
                       onFileSaved(workspaceRepoPath, target.sessionScope.taskId);

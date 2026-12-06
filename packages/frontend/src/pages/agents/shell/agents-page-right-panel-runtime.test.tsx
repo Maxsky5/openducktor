@@ -98,7 +98,7 @@ test("invalidates the visible file when the panel is hidden", async () => {
         ]}
       >
         <AgentsPageSelectedFileRefreshRuntime
-          selectedFile={selectedFile}
+          rootPaths={[selectedFile.rootPath]}
           selectedView={{ role: "build", loadedSession: null }}
         />
       </SeedQueryData>

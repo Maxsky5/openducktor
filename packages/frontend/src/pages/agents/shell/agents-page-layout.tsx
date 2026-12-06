@@ -9,7 +9,6 @@ import {
   type ReactElement,
   type ReactNode,
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
@@ -24,7 +23,6 @@ import { SessionRepoActions } from "@/components/features/repository-actions/ses
 import { WorkflowRail } from "@/components/features/agents/agent-studio-header-workflow-rail";
 import { SessionOpenInAction } from "@/components/features/agents/session-open-in-action";
 import { SessionViewControls } from "@/components/features/agents/session-view-controls";
-import { TaskExecutionSelectedFilePreview } from "@/components/features/agents/task-execution-file-preview";
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import {
   BottomPanelSplit,
@@ -55,6 +53,16 @@ import type {
   AgentStudioSelectedFileRefreshModel,
 } from "./use-agent-studio-right-panel-bridge";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
+import { FileTabView } from "@/features/file-tabs/file-tab-view";
+import {
+  type SessionFileContext,
+  type SessionFileTabs,
+  SessionFileTabsContext,
+} from "@/features/file-tabs/session-file-tabs-context";
+import {
+  FileTabsLeaveDialog,
+  type FileTabsLeaveController,
+} from "@/features/file-tabs/use-file-tabs-leave-controller";
 
 const PANEL_CONTAINMENT_STYLE = {
   contain: "layout paint",
@@ -82,15 +90,14 @@ type AgentsPageWorkspaceProps = {
   headerContent: ReactNode;
   workflowContent: ReactNode;
   chatContent: ReactElement;
-  hasSelectedFilePreview: boolean;
-  selectedFilePreviewContent: ReactNode;
   rightPanelContent: ReactNode;
   panels: SessionPanelsModel;
+  fileTabs: SessionFileTabs;
 };
 
 export type AgentsPageWorkspacePanesProps = Omit<
   AgentsPageWorkspaceProps,
-  "hasSelectedTask" | "unavailableTaskId" | "panels" | "headerContent"
+  "hasSelectedTask" | "unavailableTaskId" | "panels" | "headerContent" | "fileTabs"
 > & { rightPanel: Pick<SessionPanelModel, "presence" | "onSettled" | "onCollapsed"> };
 
 type AgentChatPaneProps = {
@@ -100,8 +107,6 @@ type AgentChatPaneProps = {
 export function AgentsPageWorkspacePanes({
   workflowContent,
   chatContent,
-  hasSelectedFilePreview,
-  selectedFilePreviewContent,
   rightPanelContent,
   rightPanel,
 }: AgentsPageWorkspacePanesProps): ReactElement {
@@ -121,20 +126,7 @@ export function AgentsPageWorkspacePanes({
             className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
             style={PANEL_CONTAINMENT_STYLE}
           >
-            {hasSelectedFilePreview ? (
-              <div
-                className="absolute inset-0 h-full min-h-0 overflow-hidden"
-                data-testid="task-execution-selected-file-preview-pane"
-              >
-                {selectedFilePreviewContent}
-              </div>
-            ) : null}
-            <div
-              className="min-h-0 flex-1 overflow-hidden"
-              style={{ visibility: hasSelectedFilePreview ? "hidden" : undefined }}
-              inert={hasSelectedFilePreview}
-              data-testid="agent-studio-chat-pane"
-            >
+            <div className="min-h-0 flex-1 overflow-hidden" data-testid="agent-studio-chat-pane">
               {chatContent}
             </div>
           </div>
@@ -151,10 +143,9 @@ export function AgentsPageWorkspace({
   headerContent,
   workflowContent,
   chatContent,
-  hasSelectedFilePreview,
-  selectedFilePreviewContent,
   rightPanelContent,
   panels,
+  fileTabs,
 }: AgentsPageWorkspaceProps): ReactElement {
   if (unavailableTaskId) {
     return (
@@ -182,8 +173,6 @@ export function AgentsPageWorkspace({
     <AgentsPageWorkspacePanes
       workflowContent={workflowContent}
       chatContent={chatContent}
-      hasSelectedFilePreview={hasSelectedFilePreview}
-      selectedFilePreviewContent={selectedFilePreviewContent}
       rightPanelContent={rightPanelContent}
       rightPanel={panels.right}
     />
@@ -191,16 +180,18 @@ export function AgentsPageWorkspace({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {headerContent}
-      <SessionPanelsRoot panels={panels}>
-        <BottomPanelSplit
-          ids={BOTTOM_PANEL_SPLIT_IDS}
-          model={panels.bottom}
-          className="min-h-0 flex-1 overflow-hidden"
-          mainClassName="h-full min-h-0"
-        >
-          {workspacePanes}
-        </BottomPanelSplit>
-      </SessionPanelsRoot>
+      <SessionFileTabsContext value={fileTabs}>
+        <SessionPanelsRoot panels={panels}>
+          <BottomPanelSplit
+            ids={BOTTOM_PANEL_SPLIT_IDS}
+            model={panels.bottom}
+            className="min-h-0 flex-1 overflow-hidden"
+            mainClassName="h-full min-h-0"
+          >
+            {workspacePanes}
+          </BottomPanelSplit>
+        </SessionPanelsRoot>
+      </SessionFileTabsContext>
     </div>
   );
 }
@@ -215,7 +206,7 @@ const MemoizedAgentChatPane = memo(function AgentChatPane({
   );
 });
 
-export type AgentsPageLayoutModel = {
+type AgentsPageLayoutModel = {
   taskShortcuts?: ReactNode;
   chatFileLinkOwner: ChatFileLinkOwner;
   chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
@@ -232,9 +223,8 @@ export type AgentsPageLayoutModel = {
   unavailableTaskId: string | null;
   chatHeaderModel: ComponentProps<typeof AgentStudioHeader>["model"];
   chatModel: ComponentProps<typeof AgentChatSurface>["model"];
-  taskExecutionSelectedFilePreviewModel: ComponentProps<
-    typeof TaskExecutionSelectedFilePreview
-  >["model"];
+  fileContext: SessionFileContext;
+  fileTabsLeave: FileTabsLeaveController;
   rightPanelBridge: AgentStudioRightPanelBridgeModel | null;
   selectedFileRefresh: AgentStudioSelectedFileRefreshModel | null;
   modalContent: AgentsPageModalContentModel;
@@ -263,38 +253,25 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
     unavailableTaskId,
     chatHeaderModel,
     chatModel,
-    taskExecutionSelectedFilePreviewModel,
+    fileContext,
+    fileTabsLeave,
     rightPanelBridge,
     selectedFileRefresh,
     modalContent,
     panels,
     toolDetails,
   } = model;
-  const linkRef = useRef<HTMLElement | null>(null);
-  const hasSelectedFilePreview = taskExecutionSelectedFilePreviewModel.selectedFile !== null;
-  useLayoutEffect(() => {
-    linkRef.current = null;
-  }, [chatFileLinkOwner.repoPath, chatFileLinkOwner.taskId, chatFileLinkOwner.ownerKey]);
-  useLayoutEffect(() => {
-    if (!hasSelectedFilePreview && linkRef.current?.isConnected) {
-      linkRef.current.focus({ preventScroll: true });
-      linkRef.current = null;
-    }
-  }, [hasSelectedFilePreview]);
-  const fileLinkOwner = useMemo<ChatFileLinkOwner>(
-    () => ({
-      ...chatFileLinkOwner,
-      onSelectFile: (file, trigger) => {
-        linkRef.current = trigger;
-        chatFileLinkOwner.onSelectFile(file, trigger);
-      },
-    }),
-    [chatFileLinkOwner],
-  );
   const refreshWorktreeRef = useRef<GitDiffRefresh | null>(null);
   const refreshWorktreeAfterFileSave = useCallback((): void => {
     void refreshWorktreeRef.current?.("soft");
   }, []);
+  const fileTabs = useMemo<SessionFileTabs>(
+    () => ({
+      context: fileContext,
+      renderView: (props) => <FileTabView {...props} onFileSaved={refreshWorktreeAfterFileSave} />,
+    }),
+    [fileContext, refreshWorktreeAfterFileSave],
+  );
 
   const buildToolsSnapshot = rightPanelBridge?.rightPanel.buildTools.buildToolsSnapshot;
   const openInContextMode = buildToolsSnapshot?.gitPanelContextMode ?? "worktree";
@@ -386,7 +363,7 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
   );
   const chatContent = useMemo(
     () => (
-      <ChatFileLinkProvider owner={fileLinkOwner}>
+      <ChatFileLinkProvider owner={chatFileLinkOwner}>
         <ChatArtifactLinkProvider owner={chatArtifactLinkOwner}>
           <div className="flex h-full min-h-0 flex-col">
             <div className="min-h-0 flex-1">
@@ -396,7 +373,7 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
         </ChatArtifactLinkProvider>
       </ChatFileLinkProvider>
     ),
-    [chatModelWithStartup, chatArtifactLinkOwner, fileLinkOwner],
+    [chatModelWithStartup, chatArtifactLinkOwner, chatFileLinkOwner],
   );
   const rightPanelContent = useMemo(
     () => (
@@ -407,16 +384,6 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
     ),
     [rightPanelBridge],
   );
-  const selectedFilePreviewContent = useMemo(
-    () => (
-      <TaskExecutionSelectedFilePreview
-        key={taskExecutionSelectedFilePreviewModel.previewSessionKey}
-        model={taskExecutionSelectedFilePreviewModel}
-        onFileSaved={refreshWorktreeAfterFileSave}
-      />
-    ),
-    [refreshWorktreeAfterFileSave, taskExecutionSelectedFilePreviewModel],
-  );
   const workspaceContent = useMemo(
     () => (
       <AgentsPageWorkspace
@@ -425,21 +392,19 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
         headerContent={headerContent}
         workflowContent={workflowContent}
         chatContent={chatContent}
-        hasSelectedFilePreview={hasSelectedFilePreview}
-        selectedFilePreviewContent={selectedFilePreviewContent}
         rightPanelContent={rightPanelContent}
         panels={panels}
+        fileTabs={fileTabs}
       />
     ),
     [
       chatContent,
-      hasSelectedFilePreview,
+      fileTabs,
       hasSelectedTask,
       unavailableTaskId,
       headerContent,
       workflowContent,
       rightPanelContent,
-      selectedFilePreviewContent,
       panels,
     ],
   );
@@ -449,7 +414,7 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
   );
 
   return (
-    <ComposerTerminalTargetProvider disabled={hasSelectedFilePreview}>
+    <ComposerTerminalTargetProvider>
       <PageToolDetailsProvider details={toolDetails}>
         <SessionViewShownActivity>{model.taskShortcuts}</SessionViewShownActivity>
         {!panels.right.isVisible && rightPanelBridge ? (
@@ -462,6 +427,12 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
         {selectedFileRefresh ? (
           <AgentsPageSelectedFileRefreshRuntime {...selectedFileRefresh} />
         ) : null}
+        <WhileSessionViewShown>
+          <FileTabsLeaveDialog
+            dialog={fileTabsLeave.dialog}
+            onShowFile={(file) => panels.files.open(file, { focus: true })}
+          />
+        </WhileSessionViewShown>
         <AgentsPageShell
           activeWorkspace={activeWorkspace}
           navigationPersistenceError={navigationPersistenceError}

@@ -1,13 +1,19 @@
 import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { connectionOf } from "@openducktor/frontend-core/connection/client-connection";
-import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
+import type {
+  ArchiveFileDraft,
+  BackgroundOperationStore,
+} from "@openducktor/frontend-core/operations/background-operation-store";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-type DraftState = {
-  session: { id: string; baseline: ArchiveFileDraft["baseline"]; branch: string | null } | null;
-  draftContents: string;
-  isDirty: boolean;
+/** Drops the background copies of discarded chat drafts, so an archive of the chat skips them. */
+export const dropChatArchiveDrafts = (
+  operations: Pick<BackgroundOperationStore, "replaceArchiveDraft">,
+  { workspaceId, sessionId }: WorkspaceSessionRefInput,
+  drafts: readonly ArchiveFileDraft[],
+): void => {
+  for (const draft of drafts) operations.replaceArchiveDraft(workspaceId, sessionId, draft);
 };
 
 /** Keep edits available when archive closes the editor or the chat. */
@@ -19,28 +25,16 @@ export const useRetainedArchiveFileDraft = (
   const drafts = archiveDraftRef ? connectionOf(queryClient).backgroundOperations : undefined;
   const workspaceId = workspaceSession?.workspaceId;
   const sessionId = workspaceSession?.sessionId;
+  /**
+   * Keeps the background copy of the draft in step with the editor. It stores the draft object of
+   * the editor itself, so a draft that an archive or a discard gives back matches the copy.
+   */
   const syncArchiveDraft = useCallback(
-    ({ session, draftContents, isDirty }: DraftState) => {
+    (current: ArchiveFileDraft | null, fileId: string | null): void => {
       if (!archiveDraftRef || !workspaceId || !sessionId || !drafts) return;
       const previous = archiveDraftRef.current;
-      const sameFile = previous?.fileId === session?.id;
-      const current =
-        session && isDirty
-          ? {
-              fileId: session.id,
-              contents: draftContents,
-              baseline: session.baseline,
-              branch: session.branch,
-            }
-          : null;
-      if (
-        sameFile &&
-        previous &&
-        current?.contents === previous.contents &&
-        current.baseline === previous.baseline &&
-        current.branch === previous.branch
-      )
-        return;
+      if (previous === current) return;
+      const sameFile = previous?.fileId === fileId;
       drafts.replaceArchiveDraft(
         workspaceId,
         sessionId,

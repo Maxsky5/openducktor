@@ -232,8 +232,8 @@ function SavedSessionMenuDialogs({
     removeWorktree: boolean,
     worktreeConfirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
   ) => {
-    const apply = (draft?: ArchiveFileDraft) => {
-      archive.submit(
+    const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
+      const archived = archive.submit(
         {
           workspaceId: workspace.workspaceId,
           repoPath: workspace.repoPath,
@@ -243,13 +243,14 @@ function SavedSessionMenuDialogs({
           worktreeConfirmation,
         },
         { workspaceLabel: workspace.workspaceName, targetLabel: workspaceSessionTitle(record) },
-        draft,
+        archiveDrafts,
       );
       onClose();
+      return archived;
     };
     if (isSelected)
       guardTransition(apply, undefined, { waitForSuccess: true, kind: "archive_chat" });
-    else apply();
+    else void apply();
   };
   return (
     <WorkspaceSessionArchiveDialog

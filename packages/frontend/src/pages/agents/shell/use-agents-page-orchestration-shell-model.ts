@@ -112,7 +112,6 @@ export function useAgentsPageOrchestrationShellModel({
     gitProviderReadError,
     workspaceRepoPath,
     selection: orchestrationSelection,
-    taskExecutionFilePreview: routeSession.taskExecutionFilePreview,
     composer,
     actions: {
       scheduleQueryUpdate,

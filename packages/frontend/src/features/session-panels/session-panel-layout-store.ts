@@ -17,6 +17,7 @@ import { fromV1Record, V1_STORAGE_PREFIX } from "./session-panel-layout-v1";
 import {
   browserTabEntry,
   emptySessionPanelLayout,
+  fileTabEntry,
   type PanelTabEntry,
   type SessionPanelLayout,
   type SessionPanelOwner,
@@ -243,6 +244,14 @@ const selectionKeySchema = z.string().min(1);
 const persistedPanelTabSchema = z.discriminatedUnion("kind", [
   z.object({ kind: toolTabKindSchema }),
   z.object({ kind: z.literal("browser"), tabId: browserTabIdSchema }),
+  z.object({
+    kind: z.literal("file"),
+    file: z.object({
+      rootPath: z.string().min(1),
+      relativePath: z.string().min(1),
+      access: z.literal("local").optional(),
+    }),
+  }),
 ]);
 
 type PersistedPanelTab = z.infer<typeof persistedPanelTabSchema>;
@@ -263,9 +272,19 @@ const persistedLayoutSchema = z.object({
 
 type PersistedLayout = z.infer<typeof persistedLayoutSchema>;
 
-/** The saved part of an entry. Terminals end on restart, and the New tab is not kept. */
+/**
+ * The saved part of an entry. Terminals end on restart, and the New tab is not kept. A file tab
+ * keeps only its file, so a preview tab comes back as a normal tab.
+ */
 const toPersistedTab = (entry: PanelTabEntry): PersistedPanelTab | null => {
   if (entry.kind === "browser") return { kind: "browser", tabId: entry.tabId };
+  if (entry.kind === "file") {
+    const { rootPath, relativePath, access } = entry.file;
+    return {
+      kind: "file",
+      file: access ? { rootPath, relativePath, access } : { rootPath, relativePath },
+    };
+  }
   if (isToolTabKind(entry.kind)) return { kind: entry.kind };
   return null;
 };
@@ -311,6 +330,13 @@ const toPersistedLayout = (
 
 const fromPersistedTab = (tab: PersistedPanelTab): PanelTabEntry => {
   if (tab.kind === "browser") return browserTabEntry(tab.tabId);
+  if (tab.kind === "file") {
+    const { rootPath, relativePath, access } = tab.file;
+    return fileTabEntry(
+      access ? { rootPath, relativePath, access } : { rootPath, relativePath },
+      false,
+    );
+  }
   return { id: tab.kind, kind: tab.kind };
 };
 

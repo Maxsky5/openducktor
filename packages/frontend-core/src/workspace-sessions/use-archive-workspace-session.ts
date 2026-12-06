@@ -23,11 +23,12 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
 
   return {
     isPending,
+    /** Resolves true when the host archived the chat, and false when the archive failed. */
     submit(
       { repoPath, ...input }: ArchiveWorkspaceSessionInput,
       labels: { workspaceLabel: string; targetLabel: string },
-      archiveDraft?: ArchiveFileDraft,
-    ): void {
+      archiveDrafts?: readonly ArchiveFileDraft[],
+    ): Promise<boolean> {
       const workspace = { workspaceId: input.workspaceId, repoPath };
       const target = { kind: "chat", sessionId: input.sessionId } as const;
       const clearedDirectories = new Set<string>();
@@ -47,14 +48,14 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
           ]).catch(reportRefreshFailure);
         }
       };
-      void backgroundOperations
+      return backgroundOperations
         .run(
           {
             workspace,
             target,
             action: "Archive session",
             ...labels,
-            ...(archiveDraft && { archiveDraft }),
+            ...(archiveDrafts && { archiveDrafts }),
           },
           (tracking) => host.client.workspaceSessionArchive(input, tracking),
           {
@@ -85,8 +86,9 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
               clearRemovedWorktree(target.workingDirectory);
             }
             updateWorkspaceSessionQueries(queryClient, input.workspaceId, record);
+            return true;
           },
-          () => {},
+          () => false,
         );
     },
   };

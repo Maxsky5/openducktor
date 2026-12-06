@@ -1,6 +1,9 @@
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { type BrowserTabSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
+import { type FileTabLabel, fileTabLabels } from "./file-tab-labels";
 import {
   HOST_TAB_KINDS,
   type HostTabKind,
@@ -37,12 +40,26 @@ export type BrowserTabEntry = { id: string; kind: "browser"; tabId: string };
 type NewTabEntry = { id: string; kind: "new_tab" };
 /** The tab of a view that the page opens for a moment. The layout never saves it. */
 type ViewTabEntry = { id: ViewTabKind; kind: ViewTabKind };
+/** A tab that shows one file. Its ID comes from the file, so an owner has one tab for each file. */
+export type FileTabEntry = {
+  id: string;
+  kind: "file";
+  file: ChatLinkedFile;
+  /** The one tab that the next opened file reuses. It is always in the right panel. */
+  isPreview: boolean;
+  /**
+   * The key of the view of the tab, in memory only. The preview tab keeps one view while it shows
+   * other files and after it is kept. Without it, the view key is the entry ID.
+   */
+  viewKey?: string;
+};
 export type PanelTabEntry =
   | ToolTabEntry
   | TerminalTabEntry
   | BrowserTabEntry
   | NewTabEntry
-  | ViewTabEntry;
+  | ViewTabEntry
+  | FileTabEntry;
 
 export type SessionPanelLayout = {
   panels: PanelEntries;
@@ -81,11 +98,15 @@ type ResolvedHostTabs = {
 /** A shown tab of a host-tab kind. */
 export type ResolvedHostTab<Kind extends HostTabKind = HostTabKind> = ResolvedHostTabs[Kind];
 
+/** A file tab with its label, which depends on the other file tabs of the owner. */
+export type ResolvedFileTab = FileTabEntry & { label: FileTabLabel };
+
 export type ResolvedPanelTab =
   | { id: string; kind: ToolTabKind }
   | ResolvedHostTab
   | { id: string; kind: "new_tab" }
-  | { id: string; kind: ViewTabKind };
+  | { id: string; kind: ViewTabKind }
+  | ResolvedFileTab;
 
 export const isResolvedHostTab = (tab: ResolvedPanelTab): tab is ResolvedHostTab =>
   isHostTabKind(tab.kind);
@@ -157,7 +178,17 @@ const terminalEntryId = (tabId: string): string => `terminal:${tabId}`;
 
 export const browserEntryId = (tabId: string): string => `browser:${tabId}`;
 
-const newTabEntryId = (panel: PanelId): string => `new_tab:${panel}`;
+export const newTabEntryId = (panel: PanelId): string => `new_tab:${panel}`;
+
+export const fileEntryId = (file: ChatLinkedFile): string =>
+  `file:${taskExecutionSelectedFileKey(file)}`;
+
+export const fileTabEntry = (file: ChatLinkedFile, isPreview: boolean): FileTabEntry => ({
+  id: fileEntryId(file),
+  kind: "file",
+  file,
+  isPreview,
+});
 
 const canHoldKind = (kind: PanelTabKind, panel: PanelId, ownerKind: SessionOwnerKind): boolean => {
   const rule = PANEL_TAB_KIND_RULES[kind];
@@ -313,10 +344,16 @@ export const reconcileSessionPanelLayout = (
 ): SessionPanelLayout => {
   const openKinds = new Set<PanelTabKind>();
   const placedTabIds = { terminal: new Set<string>(), browser: new Set<string>() };
+  const placedFileIds = new Set<string>();
   const reconcilePanel = (panel: PanelId): PanelTabEntry[] =>
     layout.panels[panel].flatMap((entry): PanelTabEntry[] => {
       if (entry.kind === "new_tab") return [entry];
       if (!canHoldKind(entry.kind, panel, context.ownerKind)) return [];
+      if (entry.kind === "file") {
+        if (placedFileIds.has(entry.id)) return [];
+        placedFileIds.add(entry.id);
+        return [entry];
+      }
       if (entry.kind === "terminal") {
         return reconcileHostEntry("terminal", entry, context, placedTabIds.terminal);
       }
@@ -378,6 +415,7 @@ export const resolvePanelTabs = (
     if (isClosing) resolution.closing.push(tab);
     else resolution.shown.push(tab);
   };
+  const labels = fileTabLabels(panelLayoutFiles(layout));
   for (const entry of layout.panels[panel]) {
     if (entry.kind === "terminal") {
       const { tabs, closingIds } = context.hostTabs.terminal;
@@ -397,6 +435,11 @@ export const resolvePanelTabs = (
       const { tabs, closingIds } = context.hostTabs.browser;
       const tab = HOST_TAB_RULES.browser.findTab(entry, tabs) ?? null;
       place({ id: entry.id, kind: "browser", entry, tab }, closingIds.has(entry.tabId));
+      continue;
+    }
+    if (entry.kind === "file") {
+      const label = labels.get(entry.id);
+      if (label) place({ ...entry, label }, false);
       continue;
     }
     place(entry, false);
@@ -607,16 +650,25 @@ export const removePanelEntry = (
 ): SessionPanelLayout => {
   const found = findPanelTab(layout, entryId);
   if (!found) return layout;
-  const selectedRight = { ...layout.selectedRight };
-  for (const key of Object.keys(layout.selectedRight)) {
-    if (selectedRight[key] === entryId) selectedRight[key] = null;
-  }
   const entries = layout.panels[found.panel].filter((entry) => entry.id !== entryId);
   return {
     ...withPanelEntries(layout, found.panel, entries),
-    selectedRight,
-    selectedBottom: layout.selectedBottom === entryId ? null : layout.selectedBottom,
+    ...moveSelections(layout, entryId, null),
   };
+};
+
+/** Moves each selection of an entry to another entry, or clears it with null. */
+const moveSelections = (
+  layout: SessionPanelLayout,
+  fromId: string,
+  toId: string | null,
+): Pick<SessionPanelLayout, "selectedRight" | "selectedBottom"> => {
+  const selectedRight = { ...layout.selectedRight };
+  for (const key of Object.keys(selectedRight)) {
+    if (selectedRight[key] === fromId) selectedRight[key] = toId;
+  }
+  const selectedBottom = layout.selectedBottom === fromId ? toId : layout.selectedBottom;
+  return { selectedRight, selectedBottom };
 };
 
 /**
@@ -635,14 +687,7 @@ export const insertPanelEntryAfter = (
   const entries = insertAt(layout.panels[anchor.panel], anchor.index + 1, entry);
   const placed = withPanelEntries(layout, anchor.panel, entries);
   if (!takeSelection) return placed;
-  if (anchor.panel === "bottom") {
-    return layout.selectedBottom === anchorId ? { ...placed, selectedBottom: entry.id } : placed;
-  }
-  const selectedRight = { ...layout.selectedRight };
-  for (const key of Object.keys(layout.selectedRight)) {
-    if (selectedRight[key] === anchorId) selectedRight[key] = entry.id;
-  }
-  return { ...placed, selectedRight };
+  return { ...placed, ...moveSelections(layout, anchorId, entry.id) };
 };
 
 /**
@@ -668,7 +713,97 @@ export const appendRightPanelEntry = (
   return { ...layout, panels: { ...panels, right: [...panels.right, entry] }, selectedRight };
 };
 
-/** Removes a tool tab or the New tab. A host tab leaves the layout when the host closes it. */
+/** Puts `entry` in place of the entry at `at`. Each selection of the old entry moves to the new one. */
+const replacePanelEntry = (
+  layout: SessionPanelLayout,
+  at: { panel: PanelId; index: number; entry: PanelTabEntry },
+  entry: PanelTabEntry,
+): SessionPanelLayout => {
+  const entries = [...layout.panels[at.panel]];
+  entries[at.index] = entry;
+  const placed = withPanelEntries(layout, at.panel, entries);
+  if (entry.id === at.entry.id) return placed;
+  return { ...placed, ...moveSelections(placed, at.entry.id, entry.id) };
+};
+
+const findPreviewFileTab = (layout: SessionPanelLayout) => {
+  const index = layout.panels.right.findIndex((entry) => entry.kind === "file" && entry.isPreview);
+  const entry = layout.panels.right[index];
+  return entry?.kind === "file" ? { panel: "right" as const, index, entry } : null;
+};
+
+/**
+ * Opens a file from the Files tab, a chat link, or a Diffs tab. An open tab of the file takes the
+ * selection in its panel. Else the preview tab of the right panel shows the file, or a new preview
+ * tab opens at the end of the right panel.
+ */
+export const openFilePanelTab = (
+  layout: SessionPanelLayout,
+  context: SessionPanelContext,
+  file: ChatLinkedFile,
+  /** The view key of a new preview tab. A preview tab that shows the file keeps its own key. */
+  newViewKey: string,
+): SessionPanelLayout => {
+  const open = findPanelTab(layout, fileEntryId(file));
+  if (open) return withSelection(layout, open.panel, context.selectionKey, open.entry.id);
+  if (!canHoldKind("file", "right", context.ownerKind)) return layout;
+  const preview = findPreviewFileTab(layout);
+  const viewKey = preview?.entry.viewKey ?? newViewKey;
+  const entry: FileTabEntry = { ...fileTabEntry(file, true), viewKey };
+  const placed = preview
+    ? replacePanelEntry(layout, preview, entry)
+    : withPanelEntries(layout, "right", [...layout.panels.right, entry]);
+  return withSelection(placed, "right", context.selectionKey, entry.id);
+};
+
+/**
+ * Opens a file that the user picked in the New tab of a panel, as a normal tab in place of the New
+ * tab. An open tab of the same file moves to that place and becomes normal. A panel without a New
+ * tab gets the tab at its end.
+ */
+export const pickFilePanelTab = (
+  layout: SessionPanelLayout,
+  context: SessionPanelContext,
+  panel: PanelId,
+  file: ChatLinkedFile,
+): SessionPanelLayout => {
+  if (!canHoldKind("file", panel, context.ownerKind)) return layout;
+  const entry = fileTabEntry(file, false);
+  const open = findPanelTab(layout, entry.id);
+  let next = layout;
+  if (open) {
+    if (open.panel !== panel) next = selectPanelTabNeighbor(next, context, open.panel, entry.id);
+    next = withPanelEntries(
+      next,
+      open.panel,
+      next.panels[open.panel].filter((candidate) => candidate.id !== entry.id),
+    );
+  }
+  const entries = next.panels[panel];
+  const newTabIndex = entries.findIndex((candidate) => candidate.kind === "new_tab");
+  const withoutNewTab = entries.filter((_candidate, index) => index !== newTabIndex);
+  const index = newTabIndex < 0 ? withoutNewTab.length : newTabIndex;
+  next = withPanelEntries(next, panel, insertAt(withoutNewTab, index, entry));
+  return withSelection(next, panel, context.selectionKey, entry.id);
+};
+
+/** Makes the preview tab a normal tab, so the next opened file does not replace it. */
+export const keepFilePanelTab = (
+  layout: SessionPanelLayout,
+  entryId: string,
+): SessionPanelLayout => {
+  const found = findPanelTab(layout, entryId);
+  if (found?.entry.kind !== "file" || !found.entry.isPreview) return layout;
+  return replacePanelEntry(layout, found, { ...found.entry, isPreview: false });
+};
+
+/** The files that the file tabs of a layout show, in panel order. */
+export const panelLayoutFiles = (layout: Pick<SessionPanelLayout, "panels">): FileTabEntry[] =>
+  PANEL_IDS.flatMap((panel) =>
+    layout.panels[panel].filter((entry): entry is FileTabEntry => entry.kind === "file"),
+  );
+
+/** Removes a tool tab, a file tab, or the New tab. A host tab leaves when the host closes it. */
 export const closePanelTab = (
   layout: SessionPanelLayout,
   context: SessionPanelContext,
@@ -721,7 +856,12 @@ export const movePanelTab = (
   if (!found || target?.id === entryId || !canMovePanelTab(layout, context, entryId, to)) {
     return layout;
   }
-  const { panel: from, entry } = found;
+  const { panel: from } = found;
+  // A preview tab stays in the right panel, so a move makes it a normal tab.
+  const entry =
+    from !== to && found.entry.kind === "file" && found.entry.isPreview
+      ? { ...found.entry, isPreview: false }
+      : found.entry;
   const source = from === to ? layout : selectPanelTabNeighbor(layout, context, from, entryId);
   const remaining = withPanelEntries(
     source,

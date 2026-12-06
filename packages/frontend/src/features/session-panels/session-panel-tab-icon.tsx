@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import { cn } from "@/lib/utils";
 import {
   PANEL_TAB_BADGE_LABELS,
@@ -21,7 +22,9 @@ export function PanelTabIcon({
   const Icon = presentation.icon;
   return (
     <span className="relative inline-flex shrink-0">
-      {presentation.iconUrl ? (
+      {presentation.filePath ? (
+        <FileTypeIcon filePath={presentation.filePath} />
+      ) : presentation.iconUrl ? (
         <img
           src={presentation.iconUrl}
           alt=""

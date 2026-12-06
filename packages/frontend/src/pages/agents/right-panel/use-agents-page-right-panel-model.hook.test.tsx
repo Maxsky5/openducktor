@@ -1,3 +1,4 @@
+import { taskSessionFileContext } from "../shell/task-session-file-context";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
@@ -14,6 +15,7 @@ import {
 import type { PullRequest } from "@openducktor/contracts";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
+import * as gitFileRefresh from "@openducktor/frontend-core/git/refresh/git-file-refresh";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   type AgentSessionSummary,
@@ -206,8 +208,8 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   panel: rightPanel("document", false),
   pullRequestReviewUnavailableReason: null,
   documentsModel: null,
-  selectedFile: null,
-  onSelectFile: () => {},
+  fileContext: taskSessionFileContext(buildToolsSnapshotState.current, "/repo"),
+  files: { open: () => {}, openFiles: [], openRootPaths: [] },
   detectingPullRequestTaskIds: new Set<string>(),
   onDetectPullRequest: () => {},
   ...overrides,
@@ -385,7 +387,11 @@ describe("useAgentsPageRightPanelModel", () => {
       useAgentsPageRightPanelModel,
       createHookArgs({
         panel: rightPanel("files", true),
-        selectedFile,
+        files: {
+          open: () => {},
+          openFiles: [selectedFile],
+          openRootPaths: [selectedFile.rootPath],
+        },
       }),
       { queryClient },
     );
@@ -403,6 +409,34 @@ describe("useAgentsPageRightPanelModel", () => {
     queryClient.clear();
   });
 
+  test("runs the Git refresh job in the Files folder when another folder opened first", async () => {
+    const rootPath = "/repo/.worktrees/task-1";
+    const snapshot = createSnapshot();
+    snapshot.gitPanelContextMode = "worktree";
+    snapshot.worktree.path = rootPath;
+    buildToolsSnapshotState.current = snapshot;
+    const withFileQueries = spyOn(gitFileRefresh, "withFileQueries");
+    const localFile = { rootPath: "/outside", relativePath: "notes.md", access: "local" as const };
+    const harness = createHookHarness(
+      useAgentsPageRightPanelModel,
+      createHookArgs({
+        panel: rightPanel("diffs", true),
+        files: {
+          open: () => {},
+          openFiles: [localFile, { rootPath, relativePath: "src/index.ts" }],
+          openRootPaths: ["/outside", rootPath],
+        },
+      }),
+    );
+    try {
+      await harness.mount();
+      expect(withFileQueries.mock.calls.at(-1)?.[1]).toEqual([rootPath, "/outside"]);
+    } finally {
+      withFileQueries.mockRestore();
+      await harness.unmount();
+    }
+  });
+
   test("manual Git refresh clears inactive trees and refreshes selected content", async () => {
     const queryClient = createClientQueryClient();
     const rootPath = "/repo/.worktrees/task-1";
@@ -417,7 +451,14 @@ describe("useAgentsPageRightPanelModel", () => {
     queryClient.setQueryData(textKey, { kind: "text" });
     const harness = createHookHarness(
       useAgentsPageRightPanelModel,
-      createHookArgs({ panel: rightPanel("diffs", true), selectedFile }),
+      createHookArgs({
+        panel: rightPanel("diffs", true),
+        files: {
+          open: () => {},
+          openFiles: [selectedFile],
+          openRootPaths: [selectedFile.rootPath],
+        },
+      }),
       { queryClient },
     );
 
@@ -436,27 +477,30 @@ describe("useAgentsPageRightPanelModel", () => {
     }
   });
 
-  test("the Git panel opens a file preview from the task worktree root", async () => {
+  test("the Git panel opens a file tab from the task worktree root", async () => {
     const rootPath = "/repo/.worktrees/task-1";
     const snapshot = createSnapshot();
     snapshot.gitPanelContextMode = "worktree";
     snapshot.worktree.path = rootPath;
     buildToolsSnapshotState.current = snapshot;
-    const onSelectFile = mock((_file: TaskExecutionSelectedFile) => {});
+    const open = mock((_file: TaskExecutionSelectedFile, _options: { focus: boolean }) => {});
+    const files = { open, openFiles: [], openRootPaths: [] };
     const harness = createHookHarness(
       useAgentsPageRightPanelModel,
-      createHookArgs({ panel: rightPanel("diffs", true), onSelectFile }),
+      createHookArgs({ panel: rightPanel("diffs", true), files }),
     );
     try {
       await harness.mount();
       harness.getLatest().toolsModel.gitModel.onViewFile?.("src/index.ts");
-      expect(onSelectFile.mock.calls).toEqual([[{ rootPath, relativePath: "src/index.ts" }]]);
+      expect(open.mock.calls).toEqual([
+        [{ rootPath, relativePath: "src/index.ts" }, { focus: true }],
+      ]);
 
       buildToolsSnapshotState.current = {
         ...snapshot,
         worktree: { ...snapshot.worktree, path: null, isResolving: true },
       };
-      await harness.update(createHookArgs({ panel: rightPanel("diffs", true), onSelectFile }));
+      await harness.update(createHookArgs({ panel: rightPanel("diffs", true), files }));
       // Without a root, the panel offers no file preview.
       expect(harness.getLatest().toolsModel.gitModel.onViewFile).toBeNull();
     } finally {

@@ -26,7 +26,6 @@ import {
   buildTaskExecutionFileTreeInputPaths,
   resolveTaskExecutionFileTreeSelectionEntry,
   type TaskExecutionFileExplorerPanelModel,
-  type TaskExecutionFileSelectionResult,
   type TaskExecutionSelectedFile,
 } from "./task-execution-file-explorer-model";
 
@@ -93,16 +92,10 @@ const buildEntriesByPath = (
 type SelectionContextRef = {
   entriesByPath: Map<string, WorkspaceFileTreeEntry>;
   rootPath: string | null;
-  selectedFile: TaskExecutionSelectedFile | null;
-  onSelectFile: (file: TaskExecutionSelectedFile) => TaskExecutionFileSelectionResult;
+  onOpenFile: (file: TaskExecutionSelectedFile) => void;
 };
 
 type FileTreeModel = ReturnType<typeof useFileTree>["model"];
-
-const selectedFilesEqual = (
-  first: TaskExecutionSelectedFile | null,
-  second: TaskExecutionSelectedFile | null,
-): boolean => first?.rootPath === second?.rootPath && first?.relativePath === second?.relativePath;
 
 const clearFileTreeSelection = (
   fileTree: FileTreeModel,
@@ -114,37 +107,11 @@ const clearFileTreeSelection = (
   }
 };
 
-const syncFileTreeSelection = (
-  fileTree: FileTreeModel,
-  selectedFile: TaskExecutionSelectedFile | null,
-  rootPath: string | null,
-  entriesByPath: ReadonlyMap<string, WorkspaceFileTreeEntry>,
-): void => {
-  if (!selectedFile || selectedFile.rootPath !== rootPath) {
-    clearFileTreeSelection(fileTree, entriesByPath);
-    return;
-  }
-
-  const selectedEntry = entriesByPath.get(selectedFile.relativePath);
-  if (selectedEntry?.kind !== "file") {
-    clearFileTreeSelection(fileTree, entriesByPath);
-    return;
-  }
-
-  const selectedPaths = fileTree.getSelectedPaths();
-  const currentEntry =
-    selectedPaths.length === 1
-      ? resolveTaskExecutionFileTreeSelectionEntry(selectedPaths[0] ?? "", entriesByPath)
-      : null;
-  if (currentEntry?.path === selectedEntry.path) {
-    return;
-  }
-
-  clearFileTreeSelection(fileTree, entriesByPath);
-  fileTree.getItem(selectedEntry.path)?.select();
-};
-
-const selectTaskExecutionFileTreePath = (
+/**
+ * Opens the file that the user selected in the tree, then clears the selection, so each click
+ * opens a file, also a second click on the same row.
+ */
+const openSelectedTreeFile = (
   fileTree: FileTreeModel,
   selectedPath: string | undefined,
   context: SelectionContextRef,
@@ -156,16 +123,8 @@ const selectTaskExecutionFileTreePath = (
   if (!context.rootPath || entry?.kind !== "file") {
     return;
   }
-  const selectedFile = {
-    rootPath: context.rootPath,
-    relativePath: entry.path,
-  };
-  if (selectedFilesEqual(selectedFile, context.selectedFile)) {
-    return;
-  }
-  if (context.onSelectFile(selectedFile) === false) {
-    syncFileTreeSelection(fileTree, context.selectedFile, context.rootPath, context.entriesByPath);
-  }
+  clearFileTreeSelection(fileTree, context.entriesByPath);
+  context.onOpenFile({ rootPath: context.rootPath, relativePath: entry.path });
 };
 
 function FileExplorerUnavailableState({ message }: { message: string }): ReactElement {
@@ -229,8 +188,7 @@ export function TaskExecutionFileExplorerPanel({
     branchKey,
     unavailableReason,
     isActive,
-    selectedFile,
-    onSelectFile,
+    onOpenFile,
   },
 }: {
   model: TaskExecutionFileExplorerPanelModel;
@@ -268,8 +226,7 @@ export function TaskExecutionFileExplorerPanel({
   const selectionRef = useRef<SelectionContextRef>({
     entriesByPath,
     rootPath,
-    selectedFile,
-    onSelectFile,
+    onOpenFile,
   });
   const previousRootPathRef = useRef(rootPath);
 
@@ -292,19 +249,24 @@ export function TaskExecutionFileExplorerPanel({
     selectionRef.current = {
       entriesByPath,
       rootPath: treeData?.rootPath ?? requestedRootPath,
-      selectedFile,
-      onSelectFile,
+      onOpenFile,
     };
-  }, [entriesByPath, onSelectFile, requestedRootPath, selectedFile, treeData?.rootPath]);
+  }, [entriesByPath, onOpenFile, requestedRootPath, treeData?.rootPath]);
 
-  useEffect(
-    () =>
-      fileTree.subscribe(() => {
+  useEffect(() => {
+    // Each deselect of the selection clear tells the listener at once, such as after Ctrl+A.
+    let isOpening = false;
+    return fileTree.subscribe(() => {
+      if (isOpening) return;
+      isOpening = true;
+      try {
         const selectedPath = fileTree.getSelectedPaths().at(-1);
-        selectTaskExecutionFileTreePath(fileTree, selectedPath, selectionRef.current);
-      }),
-    [fileTree],
-  );
+        openSelectedTreeFile(fileTree, selectedPath, selectionRef.current);
+      } finally {
+        isOpening = false;
+      }
+    });
+  }, [fileTree]);
 
   useEffect(() => {
     if (!preparedInput) {
@@ -347,15 +309,6 @@ export function TaskExecutionFileExplorerPanel({
   useEffect(() => {
     fileTree.setGitStatus(gitStatusEntries);
   }, [fileTree, gitStatusEntries, preparedInput]);
-
-  useEffect(() => {
-    syncFileTreeSelection(
-      fileTree,
-      selectedFile,
-      treeData?.rootPath ?? requestedRootPath,
-      entriesByPath,
-    );
-  }, [entriesByPath, fileTree, requestedRootPath, selectedFile, treeData?.rootPath]);
 
   useEffect(() => {
     const currentRootPath = treeData?.rootPath ?? requestedRootPath;

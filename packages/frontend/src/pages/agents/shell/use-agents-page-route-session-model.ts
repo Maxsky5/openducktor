@@ -6,7 +6,7 @@ import {
   type SessionNavigationRecovery,
   useSessionNavigationRecovery,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
-import { startTransition, useCallback, useEffect, useMemo } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { useAgentSessionReadModelState } from "@/state/app-state-provider";
@@ -18,15 +18,18 @@ import { useAgentStudioSelectionController } from "../use-agent-studio-selection
 import { useAgentStudioWorkspaceStateSave } from "../use-agent-studio-workspace-state-save";
 import { useAgentStudioWorkspaceStateLoad } from "../use-agent-studio-workspace-state-load";
 import {
-  type UseTaskExecutionFilePreviewControllerResult,
-  useTaskExecutionFilePreviewController,
-} from "@/components/features/agents/file-preview/use-task-execution-file-preview-controller";
+  type FileTabsLeaveController,
+  type LeaveApply,
+  type LeaveOptions,
+  useFileTabsLeaveController,
+  useFileTabsLeaveGuard,
+} from "@/features/file-tabs/use-file-tabs-leave-controller";
+import { sessionPanelOwnerKey } from "@/features/session-panels";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { usePublishVisibleSessionTarget } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import type { SelectAgentStudioSelection } from "./agent-studio-selection-state";
 import { useAgentStudioSelectionState } from "./use-agent-studio-selection-state";
-import { useTaskPreviewTransitionGuard } from "./use-task-preview-transition-guard";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 
 type UseAgentsPageRouteSessionModelArgs = {
@@ -44,7 +47,8 @@ export type AgentsPageRouteSessionModel = SessionNavigationRecovery & {
   scheduleQueryUpdate: (updates: AgentStudioQueryUpdate) => void;
   selection: ReturnType<typeof useAgentStudioSelectionController>;
   selectAgentStudioSelection: SelectAgentStudioSelection;
-  taskExecutionFilePreview: UseTaskExecutionFilePreviewControllerResult;
+  /** Asks before a change leaves unsaved edits of the file tabs of the task. */
+  fileTabsLeave: FileTabsLeaveController;
 };
 
 export function useAgentsPageRouteSessionModel({
@@ -124,7 +128,16 @@ export function useAgentsPageRouteSessionModel({
     );
   }, [locationState, workspaceRepoPath, taskIdParam, sessionExternalIdParam, activeWorkspaceId]);
 
-  const taskExecutionFilePreview = useTaskExecutionFilePreviewController();
+  // The selection asks the file tabs of the task that it shows, which the selection gives below.
+  const leaveTransition = useRef<FileTabsLeaveController["requestContextTransition"] | null>(null);
+  const requestContextTransition = useCallback(
+    (apply: LeaveApply, cancel?: () => void, options?: LeaveOptions) => {
+      const request = leaveTransition.current;
+      if (!request) throw new Error("The file tabs are not ready. Try again.");
+      request(apply, cancel, options);
+    },
+    [],
+  );
   const {
     selection: selectionState,
     isRoutePending,
@@ -141,7 +154,7 @@ export function useAgentsPageRouteSessionModel({
     hasExplicitRoleParam,
     roleFromQuery,
     scheduleQueryUpdate,
-    requestContextTransition: taskExecutionFilePreview.requestContextTransition,
+    requestContextTransition,
   });
   const selectAgentStudioSelection: SelectAgentStudioSelection = applyAgentStudioSelection;
   const selection = useAgentStudioSelectionController({
@@ -204,7 +217,22 @@ export function useAgentsPageRouteSessionModel({
     scheduleQueryUpdate(selection.queryUpdate);
   }, [isActive, isRoutePending, scheduleQueryUpdate, selection.queryUpdate]);
 
-  useTaskPreviewTransitionGuard(taskExecutionFilePreview, workspaceRepoPath);
+  const fileTabsOwnerKey =
+    activeWorkspaceId && selection.view.taskId
+      ? sessionPanelOwnerKey({
+          kind: "task",
+          workspaceId: activeWorkspaceId,
+          taskId: selection.view.taskId,
+        })
+      : null;
+  const fileTabsLeave = useFileTabsLeaveController({
+    ownerKey: fileTabsOwnerKey,
+    repoPath: workspaceRepoPath,
+  });
+  useLayoutEffect(() => {
+    leaveTransition.current = fileTabsLeave.requestContextTransition;
+  }, [fileTabsLeave.requestContextTransition]);
+  useFileTabsLeaveGuard(fileTabsLeave);
 
   const visibleIdentity = useStableAgentSessionIdentity(selection.view.selectedSession.identity);
   const visibleTaskId = selection.view.taskId;
@@ -230,6 +258,6 @@ export function useAgentsPageRouteSessionModel({
     scheduleQueryUpdate,
     selection,
     selectAgentStudioSelection,
-    taskExecutionFilePreview,
+    fileTabsLeave,
   };
 }

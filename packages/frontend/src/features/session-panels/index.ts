@@ -28,6 +28,7 @@ export type { BrowserTabView } from "./use-session-panel-browser-tabs";
 export { useSessionPanelLayoutPruning } from "./use-session-panel-layout-pruning";
 export {
   type SessionPanelBrowserModel,
+  type SessionPanelFiles,
   type SessionPanelModel,
   type SessionPanelsModel,
   useSessionPanels,

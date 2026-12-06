@@ -93,14 +93,17 @@ export function AgentsPageBuildWorktreeRefreshRuntime({
   return null;
 }
 
+/** Refreshes the open file tabs after a build session changes files while the Diffs tab is hidden. */
 export function AgentsPageSelectedFileRefreshRuntime({
-  selectedFile,
+  rootPaths,
   selectedView,
 }: AgentStudioSelectedFileRefreshModel): null {
   const queryClient = useQueryClient();
   const refreshSelectedFile = useCallback<GitDiffRefresh>(async () => {
-    await refreshWorkspaceFileQueries(queryClient, selectedFile.rootPath);
-  }, [queryClient, selectedFile.rootPath]);
+    await Promise.all(
+      rootPaths.map((rootPath) => refreshWorkspaceFileQueries(queryClient, rootPath)),
+    );
+  }, [queryClient, rootPaths]);
 
   useAgentStudioBuildWorktreeRefresh({
     selectedView,

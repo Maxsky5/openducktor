@@ -37,6 +37,9 @@ import {
 import { useAgentStudioShellTaskActions } from "./use-agent-studio-shell-task-actions";
 import { useAgentsPageOrchestrationShellModel } from "./use-agents-page-orchestration-shell-model";
 import { useAgentsPageRouteSessionModel } from "./use-agents-page-route-session-model";
+import { taskSessionFileContext } from "./task-session-file-context";
+import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
+import type { FileTabsLeaveController } from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   type PageToolDetails,
@@ -60,9 +63,9 @@ type AgentsPageShellModel = {
   unavailableTaskId: string | null;
   chatHeaderModel: AgentStudioHeaderModel;
   chatModel: ReturnType<typeof useAgentStudioOrchestrationController>["agentChatModel"];
-  taskExecutionSelectedFilePreviewModel: ReturnType<
-    typeof useAgentStudioOrchestrationController
-  >["taskExecutionSelectedFilePreviewModel"];
+  /** The folder of the files of the task, for the Files tab and the file tabs. */
+  fileContext: SessionFileContext;
+  fileTabsLeave: FileTabsLeaveController;
   rightPanelBridge: AgentStudioRightPanelBridgeModel | null;
   selectedFileRefresh: AgentStudioSelectedFileRefreshModel | null;
   modalContent: AgentsPageModalContentModel;
@@ -213,7 +216,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     activeBranch,
     selectedView: orchestrationSelection.view,
     isDiffsActive: isActive && panels.right.activeKind === "diffs",
-    isPanelOpen: isActive && panels.right.isVisible,
+    isPanelOpen: isActive && isAnyPanelVisible(panels),
     repoSettings: orchestration.repoSettings,
     repoSettingsError,
     loadRepoSettings,
@@ -227,6 +230,15 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     isPanelOpen: panels.right.isVisible,
   });
 
+  // The snapshot changes with each diff refresh, so the context keeps its values instead.
+  const { rootPath, targetBranch, branchKey, unavailableReason } = taskSessionFileContext(
+    buildTools.buildToolsSnapshot,
+    workspaceRepoPath,
+  );
+  const fileContext = useMemo<SessionFileContext>(
+    () => ({ rootPath, targetBranch, branchKey, unavailableReason }),
+    [branchKey, rootPath, targetBranch, unavailableReason],
+  );
   const { rightPanelBridge, selectedFileRefresh } = useAgentStudioRightPanelBridge({
     activeWorkspace,
     buildTools,
@@ -234,8 +246,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     panel: panels.right,
     pullRequestReviewUnavailableReason: orchestration.pullRequestReview.unavailableReason,
     documentsModel: orchestration.taskExecutionDocumentPanelModel,
-    selectedFile: orchestration.taskExecutionSelectedFilePreviewModel.selectedFile,
-    onSelectFile: orchestration.onSelectTaskExecutionFile,
+    fileContext,
+    files: panels.files,
     setTaskTargetBranch,
     detectingPullRequestTaskIds,
     onDetectPullRequest: taskActions.onDetectPullRequest,
@@ -256,6 +268,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     ],
   );
 
+  const openFile = panels.files.open;
   const chatFileLinkOwner = useMemo<ChatFileLinkOwner>(
     () => ({
       workspaceId: activeWorkspace?.workspaceId ?? null,
@@ -264,7 +277,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       workingDirectory:
         orchestrationSelection.view.selectedSession.identity?.workingDirectory ?? null,
       ownerKey: orchestration.agentChatModel.thread.transcript.displayedSessionKey ?? "",
-      onSelectFile: orchestration.onSelectTaskExecutionFile,
+      // A chat link keeps focus in the chat, so the user can keep reading.
+      onSelectFile: (file) => openFile(file, { focus: false }),
     }),
     [
       activeWorkspace?.workspaceId,
@@ -272,7 +286,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       selection.view.taskId,
       orchestrationSelection.view.selectedSession.identity?.workingDirectory,
       orchestration.agentChatModel.thread.transcript.displayedSessionKey,
-      orchestration.onSelectTaskExecutionFile,
+      openFile,
     ],
   );
 
@@ -310,7 +324,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     chatModel: orchestration.agentChatModel,
     chatFileLinkOwner,
     chatArtifactLinkOwner,
-    taskExecutionSelectedFilePreviewModel: orchestration.taskExecutionSelectedFilePreviewModel,
+    fileContext,
+    fileTabsLeave: routeSession.fileTabsLeave,
     rightPanelBridge,
     selectedFileRefresh,
     modalContent,
@@ -318,6 +333,10 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     toolDetails,
   };
 }
+
+/** A New tab of either panel can search the files of the worktree, so either panel needs it. */
+const isAnyPanelVisible = (panels: SessionPanelsModel): boolean =>
+  panels.right.isVisible || panels.bottom.isVisible;
 
 const NO_KINDS: ReadonlySet<ToolTabKind> = new Set();
 const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);

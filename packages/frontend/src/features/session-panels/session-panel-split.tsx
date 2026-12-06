@@ -359,7 +359,9 @@ export function BottomPanelSplit({
       model={model}
       direction="vertical"
       sizes={BOTTOM_PANEL_SIZES}
-      fillsGroup={isNarrow}
+      // A narrow window gives the page to the bottom panel, but a file tab keeps the chat beside
+      // it, so the user can read the chat while the file shows.
+      fillsGroup={isNarrow && model.activeKind !== "file"}
       keepPanelMounted
       separatorLabel="Resize bottom panel"
       className={className}

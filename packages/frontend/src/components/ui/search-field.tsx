@@ -44,11 +44,20 @@ export function SearchField({
   );
 }
 
+/** Attributes of an input that controls a list, such as a list of search results. */
+type SearchFieldListAttributes = Pick<
+  ComponentProps<"input">,
+  "role" | "aria-controls" | "aria-activedescendant" | "aria-expanded" | "aria-autocomplete"
+>;
+
 type ToolbarSearchFieldProps = SearchFieldProps & {
   title?: string | undefined;
   /** `sm` fits a panel toolbar. `md` fits a page header toolbar. `lg` fits a settings page. */
   size?: "sm" | "md" | "lg";
   ref?: Ref<HTMLInputElement | null>;
+  listAttributes?: SearchFieldListAttributes;
+  /** Runs before the field handles Escape. A handler that prevents the default stops it. */
+  onKeyDown?: ComponentProps<"input">["onKeyDown"];
 };
 
 /**
@@ -66,6 +75,8 @@ export function ToolbarSearchField({
   disabled = false,
   size = "sm",
   ref,
+  listAttributes,
+  onKeyDown,
   onValueChange,
 }: ToolbarSearchFieldProps): ReactElement {
   return (
@@ -81,10 +92,12 @@ export function ToolbarSearchField({
         placeholder={placeholder}
         disabled={disabled}
         classes={TOOLBAR_CLASSES[size]}
+        {...listAttributes}
         autoComplete="off"
         spellCheck={false}
         onKeyDown={(event) => {
-          if (event.key !== "Escape" || value === "") {
+          onKeyDown?.(event);
+          if (event.defaultPrevented || event.key !== "Escape" || value === "") {
             return;
           }
           event.preventDefault();
@@ -135,6 +148,7 @@ type SearchInputProps = Pick<
   ComponentProps<"input">,
   "autoComplete" | "spellCheck" | "onKeyDown" | "title"
 > &
+  SearchFieldListAttributes &
   Omit<SearchFieldProps, "label"> & {
     classes: SearchInputClasses;
     ref?: Ref<HTMLInputElement | null> | undefined;

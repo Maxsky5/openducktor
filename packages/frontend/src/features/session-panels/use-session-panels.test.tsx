@@ -91,6 +91,7 @@ describe("useSessionPanels", () => {
     act(() => view.result.current.bottom.onAddTab());
     expect(view.result.current.bottom.isVisible).toBe(true);
     expect(view.result.current.bottom.selectedTabId).toBe("new_tab:bottom");
+    expect(view.result.current.bottom.contentFocus.read()?.entryId).toBe("new_tab:bottom");
     act(() => view.result.current.bottom.onAddTab());
     expect(view.result.current.bottom.tabs.filter((tab) => tab.kind === "new_tab")).toHaveLength(1);
     expect(view.starts).toEqual([]);

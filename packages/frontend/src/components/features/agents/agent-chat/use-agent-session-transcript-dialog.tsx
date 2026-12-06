@@ -58,7 +58,7 @@ export function AgentSessionTranscriptDialogHost({ children }: PropsWithChildren
   useEffect(() => {
     if (previousRepoRef.current === workspaceRepoPath) return;
     previousRepoRef.current = workspaceRepoPath;
-    requestContextTransition(reset, undefined, { force: true });
+    requestContextTransition(reset, { force: true });
   }, [reset, requestContextTransition, workspaceRepoPath]);
 
   const contextValue = useMemo(

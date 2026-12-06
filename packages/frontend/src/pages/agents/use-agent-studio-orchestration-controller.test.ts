@@ -324,22 +324,6 @@ const createControllerArgs = (
         throw new Error("Unexpected session start");
       },
     },
-    taskExecutionFilePreview: {
-      hasUnsavedChanges: false,
-      model: {
-        selectedFile: null,
-        previewSessionKey: 0,
-        preservePreviousSnapshot: false,
-        hasPendingDiscard: false,
-        isApplyingTransition: false,
-        onClose: () => {},
-        onLeavePolicyChange: () => {},
-        onKeepEditing: () => {},
-        onDiscard: () => {},
-      },
-      onSelectFile: () => false,
-      requestContextTransition: () => {},
-    },
   };
 };
 

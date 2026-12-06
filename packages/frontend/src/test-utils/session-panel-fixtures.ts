@@ -4,6 +4,18 @@ import type {
   SessionPanelsModel,
 } from "@/features/session-panels";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
+import type { BrowserTabSummary } from "@openducktor/contracts";
+import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import {
+  type FileTabEntry,
+  fileTabEntry,
+  type HostTabSource,
+  type ResolvedFileTab,
+  type SessionPanelContext,
+} from "@/features/session-panels/session-panel-layout";
+import { fileTabLabels } from "@/features/session-panels/file-tab-labels";
+import { createPanelContentFocusStore } from "@/features/session-panels/panel-content-focus";
+import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 
 export const createTerminalSessionsFixture = (
   overrides: Partial<TerminalSessionsModel> = {},
@@ -65,6 +77,7 @@ export const createSessionPanelFixture = (
   const isVisible = overrides.isVisible ?? overrides.presence !== "closed";
   const model: SessionPanelModel = {
     panel: "right",
+    ownerKey: null,
     presence: isVisible ? "open" : "closed",
     onSettled: () => {},
     onCollapsed: () => {},
@@ -77,6 +90,7 @@ export const createSessionPanelFixture = (
     selectedTabId: "diffs",
     launcher: [],
     focusRequest: 0,
+    contentFocus: createPanelContentFocusStore(),
     browserAddressFocus: null,
     browserTabView: null,
     terminals: createTerminalSessionsFixture(),
@@ -86,6 +100,8 @@ export const createSessionPanelFixture = (
     onClose: () => {},
     onAddTab: () => {},
     onPick: () => {},
+    onPickFile: () => {},
+    onKeepFile: () => {},
     onHide: null,
     tabIdBase: `${overrides.panel ?? "right"}-panel`,
     ...overrides,
@@ -115,6 +131,48 @@ export const createSessionPanelsFixture = (
   onMove: () => {},
   onDrop: () => {},
   terminalClose: { candidate: null, isConfirming: false, onConfirm: () => {}, onCancel: () => {} },
+  files: { open: () => {}, openFiles: [], openRootPaths: [] },
+  fileClose: { candidate: null, onKeepEditing: () => {}, onDiscard: () => {} },
   platformError: null,
   ...overrides,
 });
+
+const hostTabSource = <Tab>(overrides: Partial<HostTabSource<Tab>> = {}): HostTabSource<Tab> => ({
+  tabs: [],
+  synced: true,
+  closingIds: new Set(),
+  openingIds: new Set(),
+  ...overrides,
+});
+
+/** A panel context of a build session, with empty host tab lists. */
+export const sessionPanelContext = ({
+  terminal,
+  browser,
+  ...overrides
+}: Partial<Omit<SessionPanelContext, "hostTabs">> & {
+  terminal?: Partial<HostTabSource<TerminalTab>>;
+  browser?: Partial<HostTabSource<BrowserTabSummary>>;
+} = {}): SessionPanelContext => ({
+  ownerKind: "task",
+  selectionKey: "build",
+  unavailableKinds: new Set(["ci_checks"]),
+  hostTabs: { terminal: hostTabSource(terminal), browser: hostTabSource(browser) },
+  ...overrides,
+});
+
+/** File tabs as the panel shows them, each with its label among the given tabs. */
+export const resolvedFileTabs = (entries: readonly FileTabEntry[]): ResolvedFileTab[] => {
+  const labels = fileTabLabels(entries);
+  return entries.map((entry) => ({
+    ...entry,
+    label: labels.get(entry.id) ?? { name: entry.file.relativePath, folder: null },
+  }));
+};
+
+/** One file tab as the panel shows it. */
+export const resolvedFileTab = (file: ChatLinkedFile, isPreview: boolean): ResolvedFileTab => {
+  const [tab] = resolvedFileTabs([fileTabEntry(file, isPreview)]);
+  if (!tab) throw new Error("A file tab has a label.");
+  return tab;
+};

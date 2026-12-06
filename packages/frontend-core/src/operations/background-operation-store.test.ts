@@ -116,7 +116,7 @@ test.each(["no edit", "same file", "another file"] as const)(
     try {
       const reply = Promise.withResolvers<void>();
       const run = backgroundOperations.run(
-        { workspace, target, action: "Archive session", archiveDraft: consented },
+        { workspace, target, action: "Archive session", archiveDrafts: [consented] },
         () => reply.promise,
       );
       expect(

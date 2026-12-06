@@ -23,6 +23,9 @@ import {
   useTabDragSensors,
 } from "@/components/ui/use-horizontal-sortable-tabs";
 import { TerminalCloseDialog } from "@/features/terminals";
+import { FileDiscardDialog } from "@/features/file-tabs/file-discard-dialog";
+import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
+import { cn } from "@/lib/utils";
 import type { PanelId } from "./panel-tab-kinds";
 import {
   type ActiveDrag,
@@ -77,7 +80,9 @@ function PanelTabDragPreview({
       className="inline-flex h-7 max-w-48 items-center gap-1.5 rounded-md border border-border bg-card/80 px-2 text-xs font-medium text-foreground shadow-md backdrop-blur-[1px]"
     >
       <PanelTabIcon presentation={presentation} showsPromptMark={false} />
-      <span className="min-w-0 truncate">{presentation.label}</span>
+      <span className={cn("min-w-0 truncate", presentation.isPreview && "italic")}>
+        {presentation.label}
+      </span>
       {isRejected ? <Ban className="size-3.5 shrink-0 text-destructive" /> : null}
     </div>
   );
@@ -117,7 +122,7 @@ export function SessionPanelsRoot({
               requestAnimationFrame(() =>
                 document
                   .querySelector<HTMLElement>(
-                    `[data-panel-owner="${CSS.escape(bottom.tabIdBase)}"] [aria-label="Open a tab"] button:not([disabled])`,
+                    `[data-panel-owner="${CSS.escape(bottom.tabIdBase)}"] :is([aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled]))`,
                   )
                   ?.focus(),
               );
@@ -133,7 +138,7 @@ export function SessionPanelsRoot({
               requestAnimationFrame(() =>
                 document
                   .querySelector<HTMLElement>(
-                    `[data-panel-owner="${CSS.escape(right.tabIdBase)}"] [aria-label="Open a tab"] button:not([disabled])`,
+                    `[data-panel-owner="${CSS.escape(right.tabIdBase)}"] :is([aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled]))`,
                   )
                   ?.focus(),
               );
@@ -145,6 +150,8 @@ export function SessionPanelsRoot({
   useEffect(() => {
     if (!showsConfirmation) onCancel();
   }, [showsConfirmation, candidate, onCancel]);
+  const fileClose = panels.fileClose;
+  const fileTabs = useSessionFileTabs();
 
   useEffect(() => {
     if (!platformError) return;
@@ -227,6 +234,13 @@ export function SessionPanelsRoot({
         </DragOverlay>
       </DndContext>
       {showsConfirmation && <TerminalCloseDialog model={panels.terminalClose} />}
+      {showsConfirmation && (
+        <FileDiscardDialog
+          open={fileClose.candidate !== null}
+          onKeepEditing={fileClose.onKeepEditing}
+          onDiscard={() => fileClose.onDiscard(fileTabs?.onDiscardDrafts)}
+        />
+      )}
     </SessionPanelMovesContext>
   );
 }

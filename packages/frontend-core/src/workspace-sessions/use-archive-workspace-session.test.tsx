@@ -69,10 +69,11 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
         ),
       },
     );
+    let archived: Promise<boolean> | undefined;
     try {
       await harness.mount();
-      await harness.run((archive) =>
-        archive.submit(
+      await harness.run((archive) => {
+        archived = archive.submit(
           {
             ...workspace,
             sessionId: target.sessionId,
@@ -81,8 +82,8 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
             worktreeConfirmation: { workingDirectory: alias, branchName: "chat-branch" },
           },
           { workspaceLabel: "Workspace", targetLabel: "Chat" },
-        ),
-      );
+        );
+      });
       const operationId = await dispatched.promise;
       const snapshot = {
         operationId,
@@ -130,6 +131,7 @@ test.each(["event first", "reply first", "dismissed before event"] as const)(
       await harness.run(() => emit(5));
       expect(queryClient.getQueryData(pathKey)).toBe("new worktree read");
       expect(queryClient.getQueryData(aliasKey)).toBe("new alias read");
+      expect(await archived).toBe(true);
     } finally {
       await harness.unmount();
       await connection.dispose();
@@ -247,7 +249,7 @@ test.each(["failure reply", "event after a lost reply"] as const)(
             worktreeConfirmation: { workingDirectory: alias, branchName: "chat-branch" },
           },
           { workspaceLabel: "Workspace", targetLabel: "Chat" },
-          draft,
+          [draft],
         );
         operationId = await dispatched.promise;
       });

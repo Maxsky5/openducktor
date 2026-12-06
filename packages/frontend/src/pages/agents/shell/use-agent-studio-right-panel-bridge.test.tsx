@@ -86,8 +86,8 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   panel: createPanelState(),
   pullRequestReviewUnavailableReason: null,
   documentsModel: null,
-  selectedFile: null,
-  onSelectFile: mock(() => {}),
+  fileContext: { rootPath: "/repo", targetBranch: null, unavailableReason: null },
+  files: { open: mock(() => {}), openFiles: [], openRootPaths: [] },
   setTaskTargetBranch: mock(async () => undefined),
   detectingPullRequestTaskIds: new Set<string>(),
   onDetectPullRequest: mock((_taskId: string) => {}),
@@ -169,14 +169,18 @@ describe("useAgentStudioRightPanelBridge", () => {
     }
   });
 
-  test("keeps selected file refresh active when the panel is closed", async () => {
+  test("keeps the refresh of open file tabs active when the panel is closed", async () => {
     const selectedFile = {
       rootPath: "/repo/worktrees/task-1",
       relativePath: "src/index.ts",
     };
     const harness = createHookHarness(
       createArgs({
-        selectedFile,
+        files: {
+          open: mock(() => {}),
+          openFiles: [selectedFile, selectedFile],
+          openRootPaths: [selectedFile.rootPath],
+        },
         panel: createPanelState({
           tabs: [{ id: "files", kind: "files" }],
           selectedTabId: "files",
@@ -191,7 +195,7 @@ describe("useAgentStudioRightPanelBridge", () => {
       const state = harness.getLatest();
       expect(state.rightPanelBridge?.buildWorktreeRefresh.isPanelOpen).toBe(false);
       expect(state.selectedFileRefresh).toEqual({
-        selectedFile,
+        rootPaths: [selectedFile.rootPath],
         selectedView: {
           role: "build",
           loadedSession: expect.objectContaining({ externalSessionId: "session-1" }),

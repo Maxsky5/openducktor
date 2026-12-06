@@ -7,6 +7,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createSessionPanelFixture,
   createSessionPanelsFixture,
+  resolvedFileTab,
 } from "@/test-utils/session-panel-fixtures";
 import { AgentsPageWorkspace, AgentsPageWorkspacePanes } from "./agents-page-layout";
 
@@ -28,21 +29,10 @@ const render = (element: ReactElement) => {
   };
 };
 
-const renderWorkspacePanes = (hasSelectedFilePreview: boolean) =>
-  render(
-    createElement(AgentsPageWorkspacePanes, {
-      workflowContent: null,
-      chatContent: createElement("div", { "data-testid": "mock-chat" }, "Chat"),
-      hasSelectedFilePreview,
-      selectedFilePreviewContent: createElement(
-        "div",
-        { "data-testid": "mock-file-preview" },
-        "Preview",
-      ),
-      rightPanelContent: null,
-      rightPanel: createSessionPanelFixture({ isVisible: false }),
-    }),
-  );
+const FILE_TABS = {
+  context: { rootPath: null, targetBranch: null, unavailableReason: "No repository is selected." },
+  renderView: () => null,
+};
 
 function DraftPreviewHarness(): ReactElement {
   const [contents, setContents] = useState("saved");
@@ -54,30 +44,25 @@ function DraftPreviewHarness(): ReactElement {
 }
 
 describe("AgentsPageWorkspacePanes", () => {
-  test("hides the chat pane while the selected file preview owns the left pane", () => {
-    const view = renderWorkspacePanes(true);
-
-    expect(view.getByTestId("mock-file-preview")).toBeTruthy();
-    expect(view.getByTestId("task-execution-selected-file-preview-pane").className).toContain(
-      "h-full",
+  test("shows the chat pane, which no file view covers", () => {
+    const view = render(
+      createElement(AgentsPageWorkspacePanes, {
+        workflowContent: null,
+        chatContent: createElement("div", { "data-testid": "mock-chat" }, "Chat"),
+        rightPanelContent: null,
+        rightPanel: createSessionPanelFixture({ isVisible: false }),
+      }),
     );
-    expect(view.getByTestId("agent-studio-chat-pane").hasAttribute("hidden")).toBe(false);
-    expect(view.getByTestId("agent-studio-chat-pane").style.visibility).toBe("hidden");
-    expect(view.getByTestId("agent-studio-chat-pane").hasAttribute("inert")).toBe(true);
-  });
 
-  test("shows the chat pane when no file preview is selected", () => {
-    const view = renderWorkspacePanes(false);
-
-    expect(view.queryByTestId("mock-file-preview")).toBeNull();
-    expect(view.getByTestId("agent-studio-chat-pane").style.visibility).toBe("");
-    expect(view.getByTestId("agent-studio-chat-pane").hasAttribute("inert")).toBe(false);
-    expect(view.getByTestId("agent-studio-chat-pane").hasAttribute("hidden")).toBe(false);
+    const chatPane = view.getByTestId("agent-studio-chat-pane");
+    expect(chatPane.style.visibility).toBe("");
+    expect(chatPane.hasAttribute("inert")).toBe(false);
+    expect(view.getByTestId("mock-chat")).toBeTruthy();
   });
 });
 
 describe("AgentsPageWorkspace bottom panel visibility", () => {
-  test("keeps the selected file draft mounted across responsive layout changes", () => {
+  test("keeps the chat draft mounted across responsive layout changes", () => {
     let isNarrow = false;
     const listeners = new Set<EventListener>();
     const mediaQueryList = {
@@ -113,9 +98,8 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         headerContent: null,
         workflowContent: null,
         hasSelectedTask: true,
-        chatContent: createElement("div", null, "Chat"),
-        hasSelectedFilePreview: true,
-        selectedFilePreviewContent: createElement(DraftPreviewHarness),
+        chatContent: createElement(DraftPreviewHarness),
+        fileTabs: FILE_TABS,
         rightPanelContent: null,
         panels: panelsFor(false),
       }),
@@ -166,8 +150,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         workflowContent: null,
         hasSelectedTask: true,
         chatContent: createElement("div", null, "Chat"),
-        hasSelectedFilePreview: false,
-        selectedFilePreviewContent: null,
+        fileTabs: FILE_TABS,
         rightPanelContent: null,
         panels: panelsFor(isVisible),
       });
@@ -208,6 +191,43 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
     }
   });
 
+  test("keeps the chat beside a file tab of the bottom panel at 767px", () => {
+    window.matchMedia = (query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => true,
+    });
+    const fileTab = resolvedFileTab({ rootPath: "/repo", relativePath: "README.md" }, false);
+    const view = render(
+      createElement(AgentsPageWorkspace, {
+        unavailableTaskId: null,
+        headerContent: null,
+        workflowContent: createElement("nav", { "aria-label": "Task workflow" }, "Task workflow"),
+        hasSelectedTask: true,
+        chatContent: createElement("div", null, "Chat"),
+        fileTabs: FILE_TABS,
+        rightPanelContent: null,
+        panels: createSessionPanelsFixture({
+          bottom: createSessionPanelFixture({
+            panel: "bottom",
+            tabs: [fileTab],
+            selectedTabId: fileTab.id,
+            isVisible: true,
+            onHide: () => undefined,
+          }),
+        }),
+      }),
+    );
+
+    expect(view.getByText("Chat").closest("[hidden]")).toBeNull();
+    expect(view.getByText("Task workflow").closest("[hidden]")).toBeNull();
+  });
+
   test("fills the page with the bottom panel at 767px and keeps a path back", () => {
     window.matchMedia = (query: string) => ({
       matches: query === "(max-width: 767px)",
@@ -240,8 +260,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         workflowContent: createElement("nav", { "aria-label": "Task workflow" }, "Task workflow"),
         hasSelectedTask: true,
         chatContent: createElement("div", { "data-testid": "narrow-chat" }, "Chat"),
-        hasSelectedFilePreview: false,
-        selectedFilePreviewContent: null,
+        fileTabs: FILE_TABS,
         rightPanelContent: null,
         panels: panelsFor(true),
       }),

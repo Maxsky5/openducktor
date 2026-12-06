@@ -6,13 +6,11 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { DEFAULT_AGENT_RUNTIMES, type WorkspaceRecord } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
-import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
 import {
   useWorkspacePreviewTransitionGuard,
   WorkspacePreviewTransitionGuardProvider,
 } from "@/components/layout/workspace-preview-transition-guard";
-import { useWorkspaceSessionPreview } from "@/pages/workspace-sessions/use-workspace-session-preview";
+import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -176,26 +174,6 @@ const renderModal = ({
   return { ...view, rerenderOpen: (nextOpen: boolean) => view.rerender(tree(nextOpen)) };
 };
 
-function DirtyPreview() {
-  const [file, setFile] = useState<TaskExecutionSelectedFile | null>({
-    rootPath: "/repo",
-    relativePath: "draft.ts",
-  });
-  const { preview, onDiscard } = useWorkspaceSessionPreview(file, setFile, false);
-  return (
-    <>
-      <output data-testid="draft">{preview.model.selectedFile?.relativePath ?? "none"}</output>
-      <output data-testid="pending-discard">{String(preview.model.hasPendingDiscard)}</output>
-      <button type="button" onClick={() => preview.model.onLeavePolicyChange("confirm")}>
-        Edit draft
-      </button>
-      <button type="button" onClick={onDiscard}>
-        Discard draft
-      </button>
-    </>
-  );
-}
-
 function GuardedModal() {
   const { run } = useWorkspacePreviewTransitionGuard();
   return <OpenRepositoryModal open canClose onOpenChange={() => {}} requestTransition={run} />;
@@ -210,7 +188,7 @@ const renderGuardedModal = (state: WorkspaceStateContextValue) => {
           <WorkspaceStateContext.Provider value={state}>
             <WorkspacePreviewTransitionGuardProvider>
               <GuardedModal />
-              <DirtyPreview />
+              <DirtyFileTabs rootPath="/repo" />
             </WorkspacePreviewTransitionGuardProvider>
           </WorkspaceStateContext.Provider>
         </HostRuntimeStatusContext>
