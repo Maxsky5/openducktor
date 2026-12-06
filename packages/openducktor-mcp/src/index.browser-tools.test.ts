@@ -39,7 +39,7 @@ describe("browser tools", () => {
     // Codex repeats server instructions in front of each tool description.
     expect(scoped.getInstructions()).toBeUndefined();
     expect(unscoped.getInstructions()).toBe(
-      "Pass a workspaceId from odt_get_workspaces when no startup workspace is set, or to use another workspace.",
+      "Pass a workspaceId from odt_list_workspaces when no startup workspace is set, or to use another workspace.",
     );
     await unscoped.close();
   });
@@ -78,7 +78,6 @@ describe("browser tools", () => {
     expect(
       tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name),
     ).toEqual([
-      "odt_get_workspaces",
       "odt_search_tasks",
       "odt_read_task",
       "odt_read_task_assets",
@@ -88,7 +87,16 @@ describe("browser tools", () => {
       "odt_browser_screenshot",
       "odt_browser_console",
       "odt_browser_wait",
+      "odt_list_workspaces",
+      "odt_list_sessions",
+      "odt_read_session",
+      "odt_wait_session_reply",
     ]);
+    // A bound session can still list the sessions of another workspace.
+    const listSessions = tools.find((tool) => tool.name === "odt_list_sessions");
+    expect(listSessions?.inputSchema.properties ?? {}).toHaveProperty("workspaceId");
+    const readSession = tools.find((tool) => tool.name === "odt_read_session");
+    expect(readSession?.inputSchema.properties ?? {}).not.toHaveProperty("workspaceId");
   });
 
   test.each([

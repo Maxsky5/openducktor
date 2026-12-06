@@ -73,6 +73,23 @@
       "openducktor_odt_browser_dialog",
       "functions.openducktor_odt_browser_dialog"
     ],
+    "odt_list_workspaces": [
+      "openducktor_odt_list_workspaces",
+      "functions.openducktor_odt_list_workspaces"
+    ],
+    "odt_list_sessions": [
+      "openducktor_odt_list_sessions",
+      "functions.openducktor_odt_list_sessions"
+    ],
+    "odt_read_session": ["openducktor_odt_read_session", "functions.openducktor_odt_read_session"],
+    "odt_send_session_message": [
+      "openducktor_odt_send_session_message",
+      "functions.openducktor_odt_send_session_message"
+    ],
+    "odt_wait_session_reply": [
+      "openducktor_odt_wait_session_reply",
+      "functions.openducktor_odt_wait_session_reply"
+    ],
     "odt_read_task_artifacts": [
       "openducktor_odt_read_task_artifacts",
       "functions.openducktor_odt_read_task_artifacts"

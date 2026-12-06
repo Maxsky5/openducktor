@@ -1,10 +1,8 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { MessageCirclePlus, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useRef } from "react";
-import {
-  type AgentChatComposerDraft,
-  draftToSerializedText,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { workspaceSessionDraftTitle } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { AgentChatComposer } from "@/components/features/agents/agent-chat/agent-chat-composer";

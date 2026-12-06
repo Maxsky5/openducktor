@@ -13,8 +13,8 @@ import {
   type AgentChatComposerDraft,
   createSlashCommandSegment,
   createTextSegment,
-  draftToUserMessageParts,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftToUserMessageParts } from "../../drafts/agent-chat-composer-message-parts";
 import { MISSING_RUNTIME_REASON } from "../send/agent-message-send-policy";
 
 /**

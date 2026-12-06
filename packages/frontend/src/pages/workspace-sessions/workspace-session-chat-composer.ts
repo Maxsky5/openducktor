@@ -119,6 +119,7 @@ type NewDraftComposerInput = {
     SessionPromptInput,
     "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
   >;
+  sessionMentionScope: AgentChatComposerModel["sessionMentionScope"];
 };
 
 /**
@@ -134,6 +135,7 @@ export function useNewDraftComposerModel({
   onSend,
   picker,
   promptInput,
+  sessionMentionScope,
 }: NewDraftComposerInput): AgentChatComposerModel {
   const composerFormRef = useRef<HTMLFormElement | null>(null);
   const composerEditorRef = useRef<HTMLDivElement | null>(null);
@@ -197,6 +199,7 @@ export function useNewDraftComposerModel({
         },
         { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
       ),
+      sessionMentionScope,
       accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
       contextUsage: null,
       canStopSession: false,
@@ -226,6 +229,7 @@ export function useNewDraftComposerModel({
       searchFiles,
       selectedModelEntry,
       selection,
+      sessionMentionScope,
       showingTranscript,
       skills,
       slashCommands,
@@ -260,6 +264,7 @@ type WorkspaceSessionComposerInput = {
   contextUsage: ReturnType<typeof useSelectedSessionContextUsage>;
   stopSession: AgentOperationsContextValue["stopAgentSession"];
   pullRequestSource: AgentChatComposerConfig["pullRequestSource"];
+  sessionMentionScope: AgentChatComposerConfig["sessionMentionScope"];
 };
 
 export function buildWorkspaceSessionComposer({
@@ -279,6 +284,7 @@ export function buildWorkspaceSessionComposer({
   contextUsage,
   stopSession,
   pullRequestSource,
+  sessionMentionScope,
 }: WorkspaceSessionComposerInput): AgentChatComposerConfig {
   return {
     ...delivery,
@@ -305,6 +311,7 @@ export function buildWorkspaceSessionComposer({
     isStarting: isStartupPending || (identity === null && actions.isStarting),
     contextUsage,
     pullRequestSource,
+    sessionMentionScope,
     ...buildComposerCatalogFields(picker, promptInput),
   };
 }

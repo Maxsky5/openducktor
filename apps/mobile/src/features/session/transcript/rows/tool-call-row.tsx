@@ -11,12 +11,15 @@ import {
   resolveRegularToolSummary,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { ToolErrorPreview, ToolLine } from "./row-parts";
 import { QuestionAnswers, ToolFileEdits } from "./tool-details";
+import { sessionToolSummaryText } from "./session-tool-line";
+import { SessionToolCallLine } from "./session-tool-target";
 import { ToolDenialNotice } from "./tool-denial";
 
 const PATH_TOOL_TYPES: ReadonlySet<ToolMeta["toolType"]> = new Set(["read", "list", "file_edit"]);
@@ -33,7 +36,9 @@ const toolStateLabel = (phase: ToolLifecyclePhase, running: boolean): string => 
  * The desktop `RegularToolMessage`: one compact line with the tool name, its summary, and its
  * timing, and the error preview of a failed call under it. A press opens the input, output, and
  * error of the call in the tool details sheet. Question answers, file edit cards, and why a policy
- * blocked the call show under the line.
+ * blocked the call show under the line. A session tool call shows the chip of its session, what it
+ * looks for and found, and its status. A send, a wait, or a reply that did not fail shows as an
+ * exchange row with the other agent in `SessionExchangeRow` instead.
  */
 export const ToolCallRow = memo(function ToolCallRow({
   meta,
@@ -56,27 +61,34 @@ export const ToolCallRow = memo(function ToolCallRow({
   const phase = getToolLifecyclePhase(meta);
   const expandable = hasExpandableToolDetails(readToolDetailAvailability(meta));
   const summary = resolveRegularToolSummary(meta, messageContent, workingDirectory);
+  const sessionLine = readSessionToolLine(meta);
   const timing = readRegularToolTiming(meta, messageTimestamp);
   const preparing = isRegularToolPreparing(meta);
-  const name = regularToolLineName(meta, displayName);
+  const name = sessionLine?.name ?? regularToolLineName(meta, displayName);
+  const summaryText = sessionLine ? sessionToolSummaryText(sessionLine) : summary.text;
   const stateLabel = toolStateLabel(phase, timing.isActive && !preparing);
   const errorLabel = summary.errorPreview === null ? "" : `: ${summary.errorPreview}`;
+  const lineProps = {
+    meta,
+    phase,
+    name,
+    summary: summary.text,
+    summaryEllipsis: PATH_TOOL_TYPES.has(meta.toolType) ? "middle" : "tail",
+    preparing,
+    durationMs: timing.durationMs,
+    timeLabel,
+    onPress: expandable
+      ? () => openFullView({ kind: "tool", messageId, title: displayName })
+      : null,
+    accessibilityLabel: `${name}${summaryText.length > 0 ? `: ${summaryText}` : ""}${stateLabel}${errorLabel}`,
+  } as const;
   return (
     <View style={styles.row}>
-      <ToolLine
-        meta={meta}
-        phase={phase}
-        name={name}
-        summary={summary.text}
-        summaryEllipsis={PATH_TOOL_TYPES.has(meta.toolType) ? "middle" : "tail"}
-        preparing={preparing}
-        durationMs={timing.durationMs}
-        timeLabel={timeLabel}
-        onPress={
-          expandable ? () => openFullView({ kind: "tool", messageId, title: displayName }) : null
-        }
-        accessibilityLabel={`${name}${summary.text.length > 0 ? `: ${summary.text}` : ""}${stateLabel}${errorLabel}`}
-      />
+      {sessionLine ? (
+        <SessionToolCallLine line={sessionLine} {...lineProps} />
+      ) : (
+        <ToolLine {...lineProps} />
+      )}
       {summary.errorPreview === null ? null : <ToolErrorPreview text={summary.errorPreview} />}
       {meta.denial ? <ToolDenialNotice callId={meta.callId} denial={meta.denial} /> : null}
       <QuestionAnswers meta={meta} />

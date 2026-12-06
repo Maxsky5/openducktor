@@ -39,6 +39,18 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { ReferenceChip, type ReferenceChipProps } from "@/features/session/reference-chip";
+import { SessionMentionChip } from "@/features/session/session-mention-chip";
+import {
+  type QueuedMessageChipPart,
+  type QueuedMessageContent,
+  type UserMessageOrigin,
+  QUEUED_AGENT_MESSAGE_SENDER_PREFIX,
+  userMessageOriginLabel,
+} from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import {
+  formatTerminalExcerptName,
+  formatTerminalExcerptRowRange,
+} from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { type AppTheme, motion, touchSlop } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { CardIconButton } from "./card-icon-button";
@@ -49,7 +61,6 @@ import { ComposerTextButton } from "./composer-controls";
 import { FailureNotice } from "./composer-failure-notice";
 import { type EditingEntry, QueuedMessageEditorSheet } from "./queued-message-editor";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
-import { buildTextContentNodes } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { type QueueItemView, buildQueueItemView, queueCardLabel } from "./queue-item-state";
 import { useQueueActions } from "./use-queue-actions";
 
@@ -391,7 +402,7 @@ const QueueCard = memo(function QueueCard({
           <View style={styles.grow}>
             <Text numberOfLines={spread ? 6 : 1} style={styles.cardText}>
               <QueuedMessageInline
-                parts={view.parts}
+                content={view.content}
                 fallback={citationQuoteLine(view.citations) ?? attachmentNames.join(", ")}
               />
             </Text>
@@ -562,38 +573,71 @@ function QueueCardActions({
   );
 }
 
-/** The text and references of a queued message, as in the transcript, with small chips. */
+/**
+ * The sender, text, and references of a queued message, as in the transcript,
+ * with small chips.
+ */
 function QueuedMessageInline({
-  parts,
+  content,
   fallback,
 }: {
-  parts: readonly AgentSessionUserMessagePart[];
+  content: QueuedMessageContent;
   /** The first quote or the attachment names, for a message without text. */
   fallback: string;
 }): ReactNode {
-  const inline = parts.filter((part) => part.kind !== "attachment");
-  if (inline.length === 0) return fallback;
-  return inline.map((part, index) => (
-    // Message parts have no ID; the order of a message never changes.
-    // react-doctor-disable-next-line react-doctor/no-array-index-as-key
-    <Fragment key={index}>{inlinePart(part)}</Fragment>
-  ));
+  const { items, origin } = content;
+  if (items.length === 0 && origin === null) return fallback;
+  return (
+    <>
+      {origin ? <QueuedMessageOrigin origin={origin} /> : null}
+      {items.map((item) => (
+        <Fragment key={item.key}>{inlineItem(item)}</Fragment>
+      ))}
+    </>
+  );
 }
 
-const inlinePart = (part: AgentSessionUserMessagePart): ReactNode => {
-  switch (part.kind) {
+/** The sender of a queued message that the user did not type, before its text. */
+function QueuedMessageOrigin({ origin }: { origin: UserMessageOrigin }): ReactNode {
+  if (origin.kind === "session" && origin.session) {
+    return (
+      <>
+        {`${QUEUED_AGENT_MESSAGE_SENDER_PREFIX} `}
+        <View style={styles.inlineChip}>
+          <SessionMentionChip session={origin.session} title={origin.displayName} size="compact" />
+        </View>{" "}
+      </>
+    );
+  }
+  return `${origin.kind === "session" ? `${QUEUED_AGENT_MESSAGE_SENDER_PREFIX} ` : ""}${userMessageOriginLabel(origin)}: `;
+}
+
+const inlineItem = (item: QueuedMessageContent["items"][number]): ReactNode => {
+  switch (item.kind) {
     case "text":
-      return buildTextContentNodes(part.text, "text").map((node) =>
-        node.kind === "pull_request" ? (
-          <InlineChip
-            key={node.key}
-            kind="pull_request"
-            label={pullRequestChipLabel(node.pullRequest)}
-          />
-        ) : (
-          <Fragment key={node.key}>{node.text}</Fragment>
-        ),
+      return item.text;
+    case "pull_request":
+      return <InlineChip kind="pull_request" label={pullRequestChipLabel(item.pullRequest)} />;
+    case "session":
+      return (
+        <View style={styles.inlineChip}>
+          <SessionMentionChip session={item.session} title={item.title} size="compact" />
+        </View>
       );
+    case "terminal_excerpt":
+      return (
+        <InlineChip
+          kind="terminal_excerpt"
+          label={`${formatTerminalExcerptName(item.excerpt.terminalName)} ${formatTerminalExcerptRowRange(item.excerpt.firstRow, item.excerpt.lastRow)}`}
+        />
+      );
+    case "part":
+      return inlinePart(item.part);
+  }
+};
+
+const inlinePart = (part: QueuedMessageChipPart): ReactNode => {
+  switch (part.kind) {
     case "slash_command":
       return isGoalSlashCommand(part.command) ? (
         <InlineChip kind="goal" label="Goal" />
@@ -606,8 +650,6 @@ const inlinePart = (part: AgentSessionUserMessagePart): ReactNode => {
       return <InlineChip kind="skill" label={part.skill.name} />;
     case "subagent_reference":
       return <InlineChip kind="subagent" label={part.subagent.name} />;
-    case "attachment":
-      return null;
   }
 };
 

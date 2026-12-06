@@ -32,6 +32,7 @@ import type { createRuntimeDefinitionsCommandHandlers } from "../commands/runtim
 import type { createRuntimeExecutableCommandHandlers } from "../commands/runtime-executable-command-handlers";
 import type { createRuntimeCommandHandlers } from "../commands/runtime-command-handlers";
 import type { createSessionHtmlPreviewCommandHandlers } from "../commands/session-html-preview-command-handlers";
+import type { createSessionDirectoryCommandHandlers } from "../commands/session-directory-command-handlers";
 import type { createSystemDiagnosticsCommandHandlers } from "../commands/system-diagnostics-command-handlers";
 import type { createSystemPlatformCommandHandlers } from "../commands/system-platform-command-handlers";
 import type { createTaskAssetCommandHandlers } from "../commands/task-asset-command-handlers";
@@ -79,6 +80,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createRuntimeExecutableCommandHandlers> &
   ReturnType<typeof createRuntimeCommandHandlers> &
   ReturnType<typeof createSessionHtmlPreviewCommandHandlers> &
+  ReturnType<typeof createSessionDirectoryCommandHandlers> &
   ReturnType<typeof createSystemDiagnosticsCommandHandlers> &
   ReturnType<typeof createSystemPlatformCommandHandlers> &
   ReturnType<typeof createTaskAssetCommandHandlers> &

@@ -6,6 +6,7 @@ import {
   createComposerAttachment,
   createFileReferenceSegment,
   createSlashCommandSegment,
+  createSessionMentionSegment,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
 import { toReusablePromptSlashCommand } from "./agent-chat-reusable-prompts";
@@ -50,9 +51,10 @@ const stageWithoutDeviceFiles = createAgentChatSendAttachmentStager(async (file)
   throw new Error(`The test device cannot stage '${file.name}'.`);
 });
 
+type DefaultedInput = "supportsAttachments" | "stageAttachment";
+
 const resolveParts = async (
-  input: Omit<ResolvePartsInput, "supportsAttachments" | "stageAttachment"> &
-    Partial<Pick<ResolvePartsInput, "supportsAttachments" | "stageAttachment">>,
+  input: Omit<ResolvePartsInput, DefaultedInput> & Partial<Pick<ResolvePartsInput, DefaultedInput>>,
 ) =>
   resolveAgentChatSendDraftParts({
     supportsAttachments: true,
@@ -133,6 +135,26 @@ describe("resolveAgentChatSendDraftParts", () => {
         modelDescriptor,
       }),
     ).resolves.toEqual([{ kind: "text", text: "Review this" }]);
+  });
+
+  test("keeps a session chip in reusable prompt arguments as a session pointer", async () => {
+    const prompt = createPrompt();
+    const session = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const parts = await resolveParts({
+      draft: {
+        segments: [
+          createSlashCommandSegment(toReusablePromptSlashCommand(prompt)),
+          createTextSegment(" "),
+          createSessionMentionSegment(session, "Plan"),
+        ],
+        attachments: [],
+      },
+      reusablePrompts: [prompt],
+      modelDescriptor,
+    });
+    const text = parts?.map((part) => (part.kind === "text" ? part.text : "")).join("") ?? "";
+    expect(text).toContain("[Session: Plan; ref=s1]");
+    expect(text).toContain("<openducktor_context");
   });
 
   test("rejects unsupported attachments before staging", async () => {

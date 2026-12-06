@@ -5,8 +5,8 @@ import {
   type AgentChatComposerDraft,
   createSlashCommandSegment,
   createTextSegment,
-  draftToSerializedText,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import {
   browserAnnotationStoreOf,

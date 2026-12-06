@@ -180,6 +180,7 @@ describe("useAgentChatSurfaceModel", () => {
       onCatalogMenuOpen: () => {},
       searchFiles: async () => [],
       pullRequestSource: null,
+      sessionMentionScope: null,
       agentOptions: [],
       modelPicker: {
         runtimes: [],

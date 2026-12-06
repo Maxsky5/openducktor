@@ -45,6 +45,7 @@ import { createNodeSessionMessageQueues } from "./node-session-message-queues";
 import { createLiveSessionFaultLogger, defaultLifecycleLogger } from "./node-host-lifecycle-logger";
 import { createNodeRuntimeExecutableCommandHandlers } from "./node-runtime-executable-command-handlers";
 import { stagedHandoffOwners } from "./node-runtime-handoff";
+import { createNodeSessionDirectory } from "./node-session-directory";
 import { createNodeHostRouterLifecycle } from "./node-host-router-lifecycle";
 import type { NodeHostSharedPorts } from "./node-shared-storage";
 import { createNodeWorkspaceLifecycle } from "./node-workspace-lifecycle";
@@ -197,10 +198,7 @@ export const assembleNodeEffectHostCommandRouter = (
     workspaceSettingsService,
   });
   const { hostInstanceId, hostRuntimeService, registry: runtimeRegistry } = hostRuntime;
-  const taskWorktreeService = createTaskWorktreeService({
-    settingsConfig,
-    workspaceSettingsService,
-  });
+  const taskWorktreeService = createTaskWorktreeService(workingDirectoryDependencies);
   const { terminalService, browserService, callers, worktreeActions, htmlPreviews } =
     createNodeWorkspaceToolsComposition({
       defaultPorts,
@@ -318,12 +316,18 @@ export const assembleNodeEffectHostCommandRouter = (
     taskSessions,
     settingsConfig,
   });
+  const sessionDirectory = createNodeSessionDirectory(
+    { ...defaultPorts, eventBus, workspaceSettingsService, settingsConfig, messageDelivery },
+    { taskSessions, workspaceSessions, workflowWiring, live: agentSessionLiveStateService },
+    () => workspaceChats.workspaceSessionService.start,
+  );
   resolvedMcpHostBridge ??= createNodeMcpHostBridge({
     workflows: { workflowLibrary: taskSessions.workflowLibrary, ...hostRuntime.workflowsBridge },
     taskWorkflows,
     workspaceWorkflows,
     browserAgentTools: browserService,
     sessionHtmlPreviews: htmlPreviews.service,
+    sessionTools: sessionDirectory.sessionTools,
     ...callers,
     taskAssetReadService,
     taskService,
@@ -458,6 +462,7 @@ export const assembleNodeEffectHostCommandRouter = (
     ...createTerminalCommandHandlers(terminalService),
     ...createBrowserCommandHandlers(browserService),
     ...htmlPreviews.handlers,
+    ...sessionDirectory.handlers,
     ...createNodeWorkspaceSettingsCommandHandlers(workspaceSettingsService, hostRuntimeService, {
       settingsConfig,
       ports: defaultPorts,

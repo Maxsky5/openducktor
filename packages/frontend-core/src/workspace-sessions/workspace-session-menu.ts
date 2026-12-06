@@ -5,5 +5,9 @@ export const SESSION_MENU_LABELS = {
   rename: "Rename session",
   copyWorkingDirectory: "Copy working directory",
   copyExternalSessionId: "Copy external session ID",
+  copySessionLink: "Copy session link",
   archive: "Archive session",
 } as const;
+
+/** The toast after a copy of a session link. */
+export const SESSION_LINK_COPIED_MESSAGE = "Session link copied";

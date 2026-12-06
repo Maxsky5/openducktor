@@ -4,7 +4,7 @@ import { act, createRef } from "react";
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { CLAUDE_SESSION_ACCENT_COLOR, CODEX_SESSION_ACCENT_COLOR } from "../agent-accent-color";
 import { buildModelSelection, createComposerDraft } from "./agent-chat-test-fixtures";
 import {
@@ -65,6 +65,7 @@ const buildComposerConfig = (
   onCatalogMenuOpen: () => {},
   searchFiles: async () => [],
   pullRequestSource: null,
+  sessionMentionScope: null,
   agentOptions: [],
   modelPicker: {
     runtimes: [],

@@ -1,5 +1,8 @@
-import type { ReusablePrompt } from "@openducktor/contracts";
-import { REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER } from "@openducktor/contracts";
+import {
+  type MessageContextBodyPart,
+  REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER,
+  type ReusablePrompt,
+} from "@openducktor/contracts";
 import {
   type AgentSlashCommand,
   type AgentUserMessagePart,
@@ -7,11 +10,14 @@ import {
   reservedSystemSlashCommandMessage,
 } from "@openducktor/core";
 import {
-  type AgentChatComposerDraft,
   type AgentChatComposerSegment,
   normalizeComposerDraft,
-  segmentsToUserMessageParts,
+  type OutgoingComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
+import {
+  encodeDraftEnvelope,
+  segmentsToMessageContextBody,
+} from "../../drafts/agent-chat-composer-message-parts";
 
 const REUSABLE_PROMPT_COMMAND_ID_PREFIX = "reusable-prompt:";
 
@@ -46,18 +52,41 @@ const isMeaningfulSegment = (segment: AgentChatComposerSegment): boolean => {
   return true;
 };
 
-const expandReusablePromptContent = (content: string, argumentText: string): string => {
+/** The arguments in reading order, with the whitespace around them trimmed. */
+const trimArgumentParts = (parts: MessageContextBodyPart[]): MessageContextBodyPart[] => {
+  const trimmed = parts.slice();
+  const first = trimmed[0];
+  if (first?.kind === "text") trimmed[0] = { kind: "text", text: first.text.trimStart() };
+  const last = trimmed.at(-1);
+  if (last?.kind === "text")
+    trimmed[trimmed.length - 1] = { kind: "text", text: last.text.trimEnd() };
+  return trimmed.filter((part) => part.kind !== "text" || part.text.length > 0);
+};
+
+/**
+ * The prompt content with the arguments in place of each placeholder, or after the content. The
+ * arguments keep their chips, so the codec writes their markers and one envelope at the end.
+ */
+const expandReusablePromptContent = (
+  content: string,
+  argumentParts: MessageContextBodyPart[],
+): MessageContextBodyPart[] => {
   if (content.includes(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER)) {
-    return content.replaceAll(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER, () => argumentText);
+    return content
+      .split(REUSABLE_PROMPT_ARGUMENTS_PLACEHOLDER)
+      .flatMap((piece, index): MessageContextBodyPart[] => [
+        ...(index > 0 ? argumentParts : []),
+        { kind: "text", text: piece },
+      ]);
   }
-  if (argumentText.length === 0) {
-    return content;
+  if (argumentParts.length === 0) {
+    return [{ kind: "text", text: content }];
   }
-  return `${content}\n${argumentText}`;
+  return [{ kind: "text", text: `${content}\n` }, ...argumentParts];
 };
 
 export const resolveReusablePromptDraftToUserMessageParts = (
-  draft: AgentChatComposerDraft,
+  draft: OutgoingComposerDraft,
   reusablePrompts: ReusablePrompt[],
 ): AgentUserMessagePart[] | null => {
   const normalizedDraft = normalizeComposerDraft(draft);
@@ -102,6 +131,7 @@ export const resolveReusablePromptDraftToUserMessageParts = (
       case "text":
       case "terminal_excerpt":
       case "pull_request_reference":
+      case "session_mention":
         break;
       case "file_reference":
         throw new Error("Remove file references before sending a reusable prompt slash command.");
@@ -115,12 +145,7 @@ export const resolveReusablePromptDraftToUserMessageParts = (
         throw new Error("Reusable prompt messages must contain exactly one slash command.");
     }
   }
-  // Only text, terminal excerpts, and pull request chips remain. They become one text part.
-  const argumentText = segmentsToUserMessageParts(trailingSegments)
-    .flatMap((part) => (part.kind === "text" ? [part.text] : []))
-    .join("")
-    .trim();
-
+  // Only text, terminal excerpts, session chips, and pull request chips remain.
   const promptId = readReusablePromptId(customSlashSegment.command);
   const prompt = reusablePrompts.find((entry) => entry.id === promptId);
   if (!prompt) {
@@ -129,17 +154,17 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     );
   }
 
-  const text = expandReusablePromptContent(prompt.content, argumentText);
-  if (text.trim().length === 0) {
+  const argumentParts = trimArgumentParts(
+    segmentsToMessageContextBody(trailingSegments).flatMap((part): MessageContextBodyPart[] =>
+      part.kind === "opaque" ? [] : [part],
+    ),
+  );
+  const body = expandReusablePromptContent(prompt.content, argumentParts);
+  const hasContent = body.some((part) => part.kind === "context" || part.text.trim().length > 0);
+  if (!hasContent) {
     throw new Error(
       "Reusable prompt produced an empty message. Add command text or edit the prompt content.",
     );
   }
-
-  return [
-    {
-      kind: "text",
-      text,
-    },
-  ];
+  return encodeDraftEnvelope(normalizedDraft, body);
 };

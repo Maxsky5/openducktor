@@ -7,7 +7,10 @@ import {
 } from "../sessions/agent-orchestrator/support/messages";
 import type { AgentChatMessage, SessionMessagesState } from "../types/agent-orchestrator";
 
-export type SessionMessagesFixtureInput = SessionMessagesState | AgentChatMessage[] | undefined;
+export type SessionMessagesFixtureInput =
+  | SessionMessagesState
+  | readonly AgentChatMessage[]
+  | undefined;
 
 export const createSessionMessagesFixture = (
   externalSessionId: string,
@@ -16,10 +19,10 @@ export const createSessionMessagesFixture = (
   if (!messages) {
     return createSessionMessagesState(externalSessionId);
   }
-  if (Array.isArray(messages)) {
-    return createSessionMessagesState(externalSessionId, messages);
+  if ("items" in messages) {
+    return createSessionMessagesState(externalSessionId, messages.items, messages.version);
   }
-  return createSessionMessagesState(externalSessionId, messages.items, messages.version);
+  return createSessionMessagesState(externalSessionId, messages);
 };
 
 export const sessionMessagesToArray = (owner: SessionMessageOwner): AgentChatMessage[] => {

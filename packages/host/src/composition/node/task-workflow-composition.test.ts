@@ -1,3 +1,4 @@
+import { ODT_EVERY_SESSION_TOOL_NAMES } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
@@ -25,7 +26,12 @@ describe("session role policies", () => {
     const policies = createSessionRolePolicies(() => current);
 
     expect(policies.resolve(session("session-1"))).toEqual({
-      tools: ["odt_read_task", "odt_read_task_artifacts", "odt_set_task_artifact"],
+      tools: [
+        "odt_read_task",
+        "odt_read_task_artifacts",
+        "odt_set_task_artifact",
+        ...ODT_EVERY_SESSION_TOOL_NAMES,
+      ],
       readOnly: true,
     });
     current = changed;

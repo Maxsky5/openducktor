@@ -1,3 +1,4 @@
+import type { SessionMentionScope } from "./session-mentions";
 import type { PullRequestPickerSource } from "./pull-request-picker";
 import type { AgentMessageSubmitMode, AgentSessionGoalStatus } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport, AgentModelCatalog } from "@openducktor/core";
@@ -5,9 +6,9 @@ import { useMemo } from "react";
 import { validateComposerAttachments } from "../../drafts/agent-chat-attachments";
 import {
   type AgentChatComposerDraft,
-  draftHasMeaningfulContent,
   draftHasSlashCommandSegment,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { blockedSpeedReason } from "../model-selection/model-picker-presentation";
 import type { SpeedControlModel } from "../model-selection/use-speed-control";
 import {
@@ -44,6 +45,8 @@ export type ComposerPolicyModel = {
   steerBlockedReason: string | null;
   supportsFileSearch: boolean;
   supportsSubagentReferences: boolean;
+  /** Where `@` finds the sessions of the workspace, or null when the composer has none. */
+  sessionMentionScope: SessionMentionScope | null;
   supportsSlashCommands: boolean;
   supportsSkillReferences: boolean;
   /** Where `#` finds pull requests, with every runtime, or null for a composer without one. */
@@ -294,14 +297,15 @@ const composerPlaceholderFor = (
   if (isReadOnly && readOnlyReason) return { text: readOnlyReason, hints: null };
   if (!settingsReady) return { text: "Load session settings before sending", hints: null };
 
-  let referenceHint: string | null = null;
-  if (supportsFileSearch && supportsSubagentReferences) {
-    referenceHint = "@ for files and subagents";
-  } else if (supportsSubagentReferences) {
-    referenceHint = "@ for subagents";
-  } else if (supportsFileSearch) {
-    referenceHint = "@ for files";
-  }
+  const references = [
+    supportsFileSearch ? "files" : null,
+    supportsSubagentReferences ? "subagents" : null,
+    model.sessionMentionScope !== null ? "sessions" : null,
+  ].filter((reference): reference is string => reference !== null);
+  const referenceHint =
+    references.length === 0
+      ? null
+      : `@ for ${references.length === 1 ? references[0] : `${references.slice(0, -1).join(", ")} and ${references.at(-1)}`}`;
   const hints = [
     referenceHint,
     supportsSlashCommands ? "/ for commands" : null,

@@ -284,6 +284,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     taskArtifactsList: taskClient.taskArtifactsList.bind(taskClient),
     taskArtifactRead: taskClient.taskArtifactRead.bind(taskClient),
     sessionHtmlPreviewRead: taskClient.sessionHtmlPreviewRead.bind(taskClient),
+    sessionDirectoryList: taskClient.sessionDirectoryList.bind(taskClient),
     taskArtifactCreate: taskClient.taskArtifactCreate.bind(taskClient),
     taskArtifactRename: taskClient.taskArtifactRename.bind(taskClient),
     taskArtifactReplace: taskClient.taskArtifactReplace.bind(taskClient),

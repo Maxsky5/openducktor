@@ -146,6 +146,12 @@ describe("NewWorkspaceSessionDraftStore", () => {
             description: "desc",
           },
         },
+        {
+          id: "m1",
+          kind: "session_mention",
+          session: { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "chat-1" },
+          label: "Old chat",
+        },
       ],
       attachments: [{ id: "att-1", path: "/staged/a.png", name: "a.png", kind: "image" }],
     });
@@ -158,7 +164,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
     });
     try {
       const { removedReferenceCount } = store.switchWorkspace(draft.id, "ws-2");
-      expect(removedReferenceCount).toBe(2);
+      expect(removedReferenceCount).toBe(3);
       expect(changeCount).toBe(1);
       const moved = store.getDraft(draft.id)!;
       expect(moved.workspaceId).toBe("ws-2");

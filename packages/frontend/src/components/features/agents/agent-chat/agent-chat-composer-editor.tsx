@@ -1,5 +1,22 @@
-import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { type AgentMessageSubmitMode, isGoalSlashCommand } from "@openducktor/contracts";
+import {
+  type ComposerSessionMentionSource,
+  NO_SESSION_MENTIONS,
+  useComposerSessionMentions,
+} from "./agent-chat-composer-session-mentions";
+import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { sessionChipDisplayOf } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import {
+  buildComposerFileReferenceChipMarkup,
+  buildComposerPullRequestReferenceChipMarkup,
+  buildComposerSessionMentionChipMarkup,
+  buildComposerSkillReferenceChipMarkup,
+  buildComposerSubagentReferenceChipMarkup,
+  buildComposerTerminalExcerptChipMarkup,
+  escapeHtml,
+  readSessionMentionOpenId,
+  sessionChipShownKey,
+} from "./agent-chat-composer-chip-markup";
 import {
   AGENT_CHAT_GOAL_CHIP_CLASS_NAME,
   AGENT_CHAT_GOAL_CHIP_LABEL,
@@ -19,13 +36,12 @@ import {
   useLayoutEffect,
 } from "react";
 import { badgeVariants } from "@/components/ui/badge-variants";
-import { mountFileTypeIconSprite } from "@/components/ui/file-type-icons";
 import { cn } from "@/lib/utils";
 import {
   type AgentChatComposerDraft,
   type AgentChatComposerFocusTarget,
-  draftHasMeaningfulContent,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
   getComposerPopupOptionId,
   resolveAgentChatComposerReferenceMenuVisibility,
@@ -38,120 +54,16 @@ import {
 } from "./agent-chat-composer-selection";
 import { AgentChatComposerSkillMenu } from "./agent-chat-composer-skill-menu";
 import { AgentChatComposerSlashMenu } from "./agent-chat-composer-slash-menu";
-import type { AgentChatFileReferenceChipFile } from "./agent-chat-file-reference-chip";
-import {
-  AGENT_CHAT_FILE_REFERENCE_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_FILE_REFERENCE_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_FILE_REFERENCE_CHIP_LABEL_CLASS_NAME,
-} from "./agent-chat-file-reference-chip-classnames";
-import { getAgentChatFileReferenceIconMarkup } from "./agent-chat-file-reference-icon-markup";
-import {
-  AGENT_CHAT_SKILL_REFERENCE_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_SKILL_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatSkillReferenceIconMarkup,
-} from "./agent-chat-skill-reference-chip-markup";
-import {
-  AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatSubagentReferenceIconMarkup,
-} from "./agent-chat-subagent-reference-chip-markup";
 import { ComposerTerminalExcerptPortalTooltip } from "./agent-chat-terminal-excerpt-chip";
-import {
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME,
-  getAgentChatTerminalExcerptCloseIconMarkup,
-  getAgentChatTerminalExcerptIconMarkup,
-  useComposerTerminalExcerptHover,
-} from "./agent-chat-terminal-excerpt-chip-markup";
-import {
-  formatTerminalExcerptName,
-  formatTerminalExcerptRowRange,
-  formatTerminalExcerptSource,
-  type TerminalExcerpt,
-} from "@openducktor/frontend-core/terminals/terminal-excerpt";
+import { useComposerTerminalExcerptHover } from "./agent-chat-terminal-excerpt-chip-markup";
 import { removeTerminalExcerptFromDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
-import {
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatPullRequestReferenceIconMarkup,
-} from "./agent-chat-pull-request-reference-chip-markup";
 import {
   AgentChatComposerPullRequestMenu,
   usePullRequestMenuFocus,
 } from "./agent-chat-composer-pull-request-menu";
-import type { PullRequestReference } from "@openducktor/contracts";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useAgentChatComposerEditor } from "./use-agent-chat-composer-editor";
-
-const escapeHtml = (value: string): string => {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-};
-
-const buildComposerFileReferenceChipMarkup = (
-  file: AgentChatFileReferenceChipFile,
-  segmentId: string,
-): string => {
-  mountFileTypeIconSprite();
-  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-file-reference-path="${escapeHtml(file.path)}" data-chip-tooltip="${escapeHtml(file.path)}" class="${escapeHtml(
-    cn(AGENT_CHAT_FILE_REFERENCE_CHIP_BASE_CLASS_NAME, "mr-2 max-w-full align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_FILE_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatFileReferenceIconMarkup(
-    file.kind,
-    file.path,
-  )}</span><span class="${escapeHtml(AGENT_CHAT_FILE_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(
-    file.name,
-  )}</span></span>`;
-};
-
-const buildComposerSkillReferenceChipMarkup = (
-  skill: AgentSkillReference,
-  segmentId: string,
-): string => {
-  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-skill-reference-name="${escapeHtml(skill.name)}" class="${escapeHtml(
-    cn(AGENT_CHAT_SKILL_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatSkillReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(skill.name)}</span></span>`;
-};
-
-const buildComposerSubagentReferenceChipMarkup = (
-  subagent: AgentSubagentReference,
-  segmentId: string,
-): string => {
-  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-subagent-reference-name="${escapeHtml(subagent.name)}" class="${escapeHtml(
-    cn(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatSubagentReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(subagent.name)}</span></span>`;
-};
-
-const buildComposerTerminalExcerptChipMarkup = (
-  excerpt: TerminalExcerpt,
-  segmentId: string,
-): string => {
-  const name = formatTerminalExcerptName(excerpt.terminalName);
-  const range = formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow);
-  const source = formatTerminalExcerptSource(excerpt);
-  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-terminal-excerpt-segment-id="${escapeHtml(segmentId)}" data-testid="terminal-excerpt-chip" aria-label="Terminal output: ${escapeHtml(source)}" class="${escapeHtml(
-    cn(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME)}">${getAgentChatTerminalExcerptIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME)}">${escapeHtml(name)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME)}">${escapeHtml(range)}</span><button type="button" data-terminal-excerpt-remove-id="${escapeHtml(segmentId)}" aria-label="Remove terminal excerpt from ${escapeHtml(source)}" class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME)}">${getAgentChatTerminalExcerptCloseIconMarkup()}</button></span>`;
-};
-
-const buildComposerPullRequestReferenceChipMarkup = (
-  pullRequest: PullRequestReference,
-  segmentId: string,
-): string => {
-  return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-pull-request-url="${escapeHtml(pullRequest.url)}" data-chip-tooltip="${escapeHtml(pullRequest.title)}" class="${escapeHtml(
-    cn(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatPullRequestReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(pullRequestChipLabel(pullRequest))}</span></span>`;
-};
 
 const COMPOSER_TEXT_SEGMENT_BASE_CLASS_NAME =
   "whitespace-pre-wrap break-words align-middle leading-6 outline-none";
@@ -201,7 +113,8 @@ const isReferenceChipSegment = (segment: AgentChatComposerSegment | undefined): 
     segment?.kind === "skill_mention" ||
     segment?.kind === "subagent_reference" ||
     segment?.kind === "terminal_excerpt" ||
-    segment?.kind === "pull_request_reference"
+    segment?.kind === "pull_request_reference" ||
+    segment?.kind === "session_mention"
   );
 };
 
@@ -226,7 +139,13 @@ const renderTextSegmentContent = (
     : renderEditableTextContent(segment.text);
 };
 
-const buildComposerContentMarkup = (segments: AgentChatComposerSegments): string => {
+/** What the editor needs to draw a session chip: its title and availability, and its icon. */
+type ComposerSessionChips = Pick<ComposerSessionMentionSource, "chipDisplays" | "iconOf">;
+
+const buildComposerContentMarkup = (
+  segments: AgentChatComposerSegments,
+  { chipDisplays, iconOf }: ComposerSessionChips,
+): string => {
   return segments
     .map((segment, index) => {
       if (segment.kind === "file_reference") {
@@ -247,6 +166,15 @@ const buildComposerContentMarkup = (segments: AgentChatComposerSegments): string
 
       if (segment.kind === "pull_request_reference") {
         return buildComposerPullRequestReferenceChipMarkup(segment.pullRequest, segment.id);
+      }
+
+      if (segment.kind === "session_mention") {
+        return buildComposerSessionMentionChipMarkup(
+          segment.session,
+          iconOf(segment.session),
+          sessionChipDisplayOf(segment, chipDisplays),
+          segment.id,
+        );
       }
 
       if (segment.kind === "slash_command" && isGoalSlashCommand(segment.command)) {
@@ -299,6 +227,7 @@ const readExpectedTextSegmentClassName = (
 const syncComposerDomInPlace = (
   root: HTMLDivElement,
   segments: AgentChatComposerSegments,
+  { chipDisplays, iconOf }: ComposerSessionChips,
 ): boolean => {
   const domNodes = Array.from(root.childNodes).filter(
     (node) => !(node instanceof Text && (node.textContent ?? "").length === 0),
@@ -369,6 +298,18 @@ const syncComposerDomInPlace = (
         return (
           node.dataset.chipSegmentId === segment.id &&
           node.dataset.pullRequestUrl === segment.pullRequest.url
+        );
+      }
+
+      if (segment.kind === "session_mention") {
+        return (
+          node.dataset.chipSegmentId === segment.id &&
+          node.dataset.sessionMentionSegmentId === segment.id &&
+          node.dataset.sessionMentionShown ===
+            sessionChipShownKey(
+              sessionChipDisplayOf(segment, chipDisplays),
+              iconOf(segment.session).key,
+            )
         );
       }
 
@@ -476,7 +417,7 @@ const handleComposerMouseDownCapture = (
   focusLastTextSegment: () => void,
 ): void => {
   if (disabled) return;
-  if (readTerminalExcerptRemoveId(event.target)) {
+  if (readTerminalExcerptRemoveId(event.target) || readSessionMentionOpenId(event.target)) {
     event.preventDefault();
     return;
   }
@@ -517,6 +458,8 @@ export type AgentChatComposerEditorCatalog = {
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   /** Where `#` finds pull requests. Every runtime can take them, because they go as text. */
   pullRequestSource: PullRequestPickerSource | null;
+  /** Null: the composer offers no sessions. */
+  sessionMentionScope: SessionMentionScope | null;
 };
 
 type AgentChatComposerEditorProps = {
@@ -618,7 +561,7 @@ const readTerminalExcerptRemoveId = (target: EventTarget | null): string | null 
 
 /**
  * The hover tooltips of the composer chips: the title or path tooltip of a chip, and the output
- * preview of a terminal excerpt.
+ * preview of a terminal excerpt. `SessionChipCardHost` shows the card of a session chip.
  */
 const useComposerChipHover = (draft: AgentChatComposerDraft) => {
   const chipTooltip = useComposerChipTooltip();
@@ -686,7 +629,26 @@ const removeClickedTerminalExcerpt = (
   return true;
 };
 
-export function AgentChatComposerEditor({
+export function AgentChatComposerEditor(props: AgentChatComposerEditorProps): ReactElement {
+  const scope = props.catalog.sessionMentionScope;
+  return scope ? (
+    <ComposerEditorWithSessionMentions {...props} scope={scope} />
+  ) : (
+    <ComposerEditorBody {...props} sessionSource={NO_SESSION_MENTIONS} />
+  );
+}
+
+/** The editor of a composer that knows its workspace and its session. */
+function ComposerEditorWithSessionMentions({
+  scope,
+  ...props
+}: AgentChatComposerEditorProps & { scope: SessionMentionScope }): ReactElement {
+  const sessionSource = useComposerSessionMentions({ scope, draft: props.draft });
+  return <ComposerEditorBody {...props} sessionSource={sessionSource} />;
+}
+
+function ComposerEditorBody({
+  sessionSource,
   title,
   draft,
   onDraftChange,
@@ -700,7 +662,9 @@ export function AgentChatComposerEditor({
   onSend,
   catalog,
   promptRecall,
-}: AgentChatComposerEditorProps): ReactElement {
+}: AgentChatComposerEditorProps & {
+  sessionSource: ComposerSessionMentionSource;
+}): ReactElement {
   const {
     supportsSlashCommands,
     supportsFileSearch,
@@ -735,11 +699,12 @@ export function AgentChatComposerEditor({
     if (!editor) {
       return;
     }
-    if (!syncComposerDomInPlace(editor, draftSegments)) {
-      editor.innerHTML = buildComposerContentMarkup(draftSegments);
+    const sessionChips = { chipDisplays: sessionSource.chipDisplays, iconOf: sessionSource.iconOf };
+    if (!syncComposerDomInPlace(editor, draftSegments, sessionChips)) {
+      editor.innerHTML = buildComposerContentMarkup(draftSegments, sessionChips);
     }
     onEditorInput();
-  }, [draftSegments, editorRef, onEditorInput]);
+  }, [draftSegments, editorRef, onEditorInput, sessionSource.chipDisplays, sessionSource.iconOf]);
 
   const {
     filteredSlashCommands,
@@ -765,6 +730,8 @@ export function AgentChatComposerEditor({
     selectSkillReference,
     selectSubagentReference,
     selectFileSearchResult,
+    selectSessionMention,
+    sessionSearchError,
     handleEditorInput,
     handleEditorBeforeInput,
     handleEditorPaste,
@@ -791,6 +758,8 @@ export function AgentChatComposerEditor({
     subagents,
     searchFiles,
     pullRequestSource,
+    sessionMentionScope: catalog.sessionMentionScope,
+    resolvePastedText: sessionSource.resolvePastedText,
     promptRecall,
   });
   const pullRequestFocus = usePullRequestMenuFocus(editorRef, {
@@ -850,6 +819,8 @@ export function AgentChatComposerEditor({
           onRetrySubagents={retryWhenErrored(subagentsError, retrySubagents)}
           onSelectFile={selectFileSearchResult}
           onSelectSubagent={selectSubagentReference}
+          onSelectSession={selectSessionMention}
+          sessionSearchError={sessionSearchError}
         />
       ) : null}
       {showSlashMenu ? (
@@ -920,6 +891,13 @@ export function AgentChatComposerEditor({
         onInput={(event) => handleEditorInput(event.currentTarget)}
         onFocus={handleEditorFocus}
         onClick={(event) => {
+          const openSegmentId = readSessionMentionOpenId(event.target);
+          if (openSegmentId) {
+            event.preventDefault();
+            event.stopPropagation();
+            sessionSource.openSegment(openSegmentId);
+            return;
+          }
           const removed = removeClickedTerminalExcerpt(event, {
             disabled,
             draft,

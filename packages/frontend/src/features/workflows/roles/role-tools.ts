@@ -1,7 +1,7 @@
 import {
-  agentToolNameValues,
+  roleToolNameValues,
   isOdtBrowserToolName,
-  type AgentToolName,
+  type RoleToolName,
   type WorkflowRoleInput,
 } from "@openducktor/contracts";
 
@@ -34,28 +34,28 @@ export const TOOL_LABELS = {
   odt_browser_console: "Read the console",
   odt_browser_wait: "Wait for the page",
   odt_browser_dialog: "Answer page dialogs",
-} satisfies Record<AgentToolName, string>;
+} satisfies Record<RoleToolName, string>;
 
-const WORKFLOW_TOOLS: ReadonlySet<AgentToolName> = new Set([
+const WORKFLOW_TOOLS: ReadonlySet<RoleToolName> = new Set([
   "odt_apply_workflow_event",
   "odt_set_pull_request",
 ]);
 
-export type ToolGroup = { readonly title: string; readonly tools: readonly AgentToolName[] };
+export type ToolGroup = { readonly title: string; readonly tools: readonly RoleToolName[] };
 
 /** The tools in three groups: the task, the workflow, and the browser. */
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     title: "Task tools",
-    tools: agentToolNameValues.filter(
+    tools: roleToolNameValues.filter(
       (tool) => !WORKFLOW_TOOLS.has(tool) && !isOdtBrowserToolName(tool),
     ),
   },
   {
     title: "Workflow tools",
-    tools: agentToolNameValues.filter((tool) => WORKFLOW_TOOLS.has(tool)),
+    tools: roleToolNameValues.filter((tool) => WORKFLOW_TOOLS.has(tool)),
   },
-  { title: "Browser tools", tools: agentToolNameValues.filter(isOdtBrowserToolName) },
+  { title: "Browser tools", tools: roleToolNameValues.filter(isOdtBrowserToolName) },
 ];
 
 /**

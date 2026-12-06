@@ -3,6 +3,11 @@ import {
   ODT_BROWSER_READ_TOOL_NAMES,
   ODT_BROWSER_TOOL_NAMES,
 } from "./odt-browser-tool-schemas";
+import {
+  ODT_LIST_SESSIONS_TOOL_NAME,
+  ODT_SESSION_READ_TOOL_NAMES,
+  ODT_SESSION_TOOL_NAMES,
+} from "./odt-session-tool-schemas";
 
 /** The name under which runtimes register the managed OpenDucktor MCP server. */
 export const ODT_MCP_SERVER_NAME = "openducktor";
@@ -16,12 +21,17 @@ export type OdtMcpServerName = typeof ODT_MCP_SERVER_NAME | typeof ODT_WORKFLOWS
 export const isManagedOdtMcpServerName = (name: string): name is OdtMcpServerName =>
   name === ODT_MCP_SERVER_NAME || name === ODT_WORKFLOWS_MCP_SERVER_NAME;
 
-export const ODT_WORKSPACE_DISCOVERY_TOOL_NAME = "odt_get_workspaces" as const;
+/** Lists the workspaces of the host. Every session gets it, to reach the sessions of another one. */
+export const ODT_WORKSPACE_DISCOVERY_TOOL_NAME = "odt_list_workspaces" as const;
 
 /** Publishes an HTML preview in the calling session and stores it on the host. */
 export const ODT_HTML_PREVIEW_TOOL_NAME = "odt_publish_html" as const;
 
-export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
+/**
+ * The tools that a role definition can list. Every session gets the session tools, so no role
+ * stores them.
+ */
+export const ODT_ROLE_TOOL_NAMES = [
   "odt_create_task",
   "odt_search_tasks",
   "odt_read_task",
@@ -36,7 +46,26 @@ export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
   ...ODT_BROWSER_TOOL_NAMES,
 ] as const;
 
-export const ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES = [ODT_WORKSPACE_DISCOVERY_TOOL_NAME] as const;
+/**
+ * The managed tools that a session can call. Runtime aliases, permission rules, and approval
+ * rules cover each of them.
+ */
+/** The tools that every session gets, whatever its role: the workspaces and their sessions. */
+export const ODT_EVERY_SESSION_TOOL_NAMES = [
+  ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
+  ...ODT_SESSION_TOOL_NAMES,
+] as const;
+
+export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
+  ...ODT_ROLE_TOOL_NAMES,
+  ...ODT_EVERY_SESSION_TOOL_NAMES,
+] as const;
+
+/**
+ * Workspace-scoped tools that a session bound to its startup workspace can still point at another
+ * workspace with `workspaceId`. The other session tools reach another workspace through its links.
+ */
+export const ODT_CROSS_WORKSPACE_TOOL_NAMES = [ODT_LIST_SESSIONS_TOOL_NAME] as const;
 
 /** Task tools that read tasks and artifacts and change nothing. */
 export const ODT_TASK_READ_TOOL_NAMES = [
@@ -51,12 +80,10 @@ export const ODT_READ_ONLY_TOOL_NAMES = [
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
   ...ODT_TASK_READ_TOOL_NAMES,
   ...ODT_BROWSER_READ_TOOL_NAMES,
+  ...ODT_SESSION_READ_TOOL_NAMES,
 ] as const;
 
-export const ODT_MCP_TOOL_NAMES = [
-  ...ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES,
-  ...ODT_WORKFLOW_AGENT_TOOL_NAMES,
-] as const;
+export const ODT_MCP_TOOL_NAMES = ODT_WORKFLOW_AGENT_TOOL_NAMES;
 
 export const ODT_TOOL_NAMES = ODT_MCP_TOOL_NAMES;
 

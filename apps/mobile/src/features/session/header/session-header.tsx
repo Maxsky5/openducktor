@@ -1,6 +1,9 @@
 import { useTaskActions } from "@/features/workflow/use-task-actions";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import type { PullRequest } from "@openducktor/contracts";
+import { formatSessionLink, type PullRequest, type SessionMcpNotice } from "@openducktor/contracts";
+import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
+import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 
 import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
@@ -23,9 +26,11 @@ import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
 import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
+import { useSessionSelector } from "../use-session-selector";
 import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
 import { type SubagentRow, subagentsMenuDetail } from "../panels/subagent-rows";
 import { type SessionTarget, useSessionTarget } from "../session-target";
+import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionFacts } from "../use-session-facts";
 import { useSessionRuntimeInfo } from "../use-session-runtime-info";
 import { quickActionItems, sessionHistoryItems } from "./session-header-menus";
@@ -40,22 +45,26 @@ const TASK_DETAILS_ID = "task-details";
 const COPY_TASK_ID = "copy-task-id";
 const RENAME_CHAT_ID = "rename-chat";
 const COPY_DIRECTORY_ID = "copy-working-directory";
+const COPY_SESSION_LINK_ID = "copy-session-link";
 const ARCHIVE_CHAT_ID = "archive-chat";
 const PULL_REQUEST_ID = "pull-request";
 const SUBAGENTS_ID = "subagents";
+const MCP_SERVERS_ID = "mcp-servers";
 const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 
 /**
  * The session menu: the task details and Copy Task ID of a task session, the pull request of the
- * task, Rename, Copy Working Directory, and Archive Chat of a chat, the work views, and the
- * Subagents of the session when it has some.
+ * task, Rename, Copy Working Directory, and Archive Chat of a chat, Copy Session Link, the work
+ * views, the MCP servers of the session when the host serves them, and the Subagents of the
+ * session when it has some.
  */
 const useSessionMenu = (
   target: SessionTarget,
   pullRequest: PullRequest | null,
   subagents: readonly SubagentRow[],
-  openSubagents: () => void,
+  sheets: { openSubagents: () => void; mcp: { notices: number; open: () => void } | null },
 ) => {
+  const { openSubagents, mcp } = sheets;
   const router = useRouter();
   const { copyText } = useClipboardCopy();
   const openLink = useLinkOpener(undefined);
@@ -89,6 +98,18 @@ const useSessionMenu = (
       failed: "The working directory was not copied.",
     });
   }, [copyText, workingDirectory]);
+  // A read-only subagent view has no session link: only root sessions have one.
+  const sessionLink = useMemo(() => {
+    const address = readOnly ? null : sessionAddressOfTarget(target);
+    return address === null ? null : formatSessionLink(address);
+  }, [readOnly, target]);
+  const copySessionLink = useCallback(() => {
+    if (!sessionLink) return;
+    void copyText(sessionLink, {
+      copied: `${SESSION_LINK_COPIED_MESSAGE}.`,
+      failed: "The session link was not copied.",
+    });
+  }, [copyText, sessionLink]);
   const items = useMemo(() => {
     const menu: ActionMenuItem[] = [];
     if (taskId) {
@@ -108,7 +129,18 @@ const useSessionMenu = (
       menu.push({ id: RENAME_CHAT_ID, title: "Rename", icon: "pencil", command: true });
       menu.push({ id: COPY_DIRECTORY_ID, title: "Copy Working Directory", icon: "copy" });
     }
+    if (sessionLink) {
+      menu.push({ id: COPY_SESSION_LINK_ID, title: "Copy Session Link", icon: "link" });
+    }
     for (const link of links) menu.push({ id: link.key, title: link.label, icon: link.icon });
+    if (mcp) {
+      menu.push({
+        id: MCP_SERVERS_ID,
+        title: "MCP Servers",
+        icon: "cable",
+        detail: mcp.notices > 0 ? mcpNoticeDetail(mcp.notices) : undefined,
+      });
+    }
     if (subagents.length > 0) {
       menu.push({
         id: SUBAGENTS_ID,
@@ -121,7 +153,7 @@ const useSessionMenu = (
       menu.push({ id: ARCHIVE_CHAT_ID, title: "Archive Session", icon: "archive", command: true });
     }
     return menu;
-  }, [chatId, links, pullRequest, subagents, taskId]);
+  }, [chatId, links, mcp, pullRequest, sessionLink, subagents, taskId]);
   const select = useCallback(
     (id: string) => {
       if (id === TASK_DETAILS_ID) {
@@ -136,8 +168,16 @@ const useSessionMenu = (
         copyWorkingDirectory();
         return;
       }
+      if (id === COPY_SESSION_LINK_ID) {
+        copySessionLink();
+        return;
+      }
       if (id === SUBAGENTS_ID) {
         openSubagents();
+        return;
+      }
+      if (id === MCP_SERVERS_ID) {
+        mcp?.open();
         return;
       }
       if (id === PULL_REQUEST_ID && pullRequest) {
@@ -157,9 +197,11 @@ const useSessionMenu = (
     },
     [
       chatId,
+      copySessionLink,
       copyTaskId,
       copyWorkingDirectory,
       links,
+      mcp,
       openLink,
       openSubagents,
       openTask,
@@ -291,11 +333,24 @@ export function SessionHeader({
   const [subagentsOpen, setSubagentsOpen] = useState(false);
   const openSubagents = useCallback(() => setSubagentsOpen(true), []);
   const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
+  const mcpSupported = useSessionMcpCapability();
+  const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
+  const router = useRouter();
+  const openMcp = useCallback(
+    () => router.push(routes.mcpServers(workspace.workspaceId, identity)),
+    [identity, router, workspace.workspaceId],
+  );
+  const mcpNoticeCount = mcpNotices?.length ?? 0;
+  const mcp = useMemo(
+    () => (mcpSupported ? { notices: mcpNoticeCount, open: openMcp } : null),
+    [mcpNoticeCount, mcpSupported, openMcp],
+  );
+  const sheets = useMemo(() => ({ openSubagents, mcp }), [mcp, openSubagents]);
   const menu = useSessionMenu(
     target,
     task?.pullRequest ?? null,
     readOnly ? NO_SUBAGENTS : subagentRows,
-    openSubagents,
+    sheets,
   );
   // A Subagent session only shows its own activity, so it has no task menus.
   const workflowTaskId = readOnly ? null : taskId;
@@ -392,6 +447,14 @@ export function SessionHeader({
     </>
   );
 }
+
+/** The MCP notices of a session, for its menu item. */
+const selectMcpNotices = (
+  session: AgentSessionState | null,
+): readonly SessionMcpNotice[] | undefined => session?.mcpNotices;
+
+/** The detail of the MCP Servers item: how many notices the servers have. */
+const mcpNoticeDetail = (count: number): string => (count === 1 ? "1 notice" : `${count} notices`);
 
 /** One header button that opens a menu, such as the task sessions. */
 function HeaderMenu({

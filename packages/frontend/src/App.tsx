@@ -17,6 +17,7 @@ import {
   WorkspacePreviewTransitionGuardProvider,
 } from "@/components/layout/workspace-preview-transition-guard";
 import { AppToaster } from "@/components/layout/app-toaster";
+import { SessionChipCardHost } from "@/components/features/agents/agent-chat/session-chip-card-host";
 import { EditorSkeleton } from "@/features/workflows/editor/editor-skeleton";
 import { WorkflowEditorLayout } from "@/features/workflows/editor/chat/workflow-editor-layout";
 import {
@@ -103,6 +104,7 @@ function AppProviders(): ReactElement {
               <WorkspacePreviewRouteGuard />
               <Outlet />
               <AppToaster />
+              <SessionChipCardHost />
             </TooltipProvider>
           </ApplicationOverlays>
         </WorkspacePreviewTransitionGuardProvider>

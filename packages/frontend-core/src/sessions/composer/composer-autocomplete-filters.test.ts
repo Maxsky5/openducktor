@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sessionEntryFixture } from "../../test-support/session-directory-fixtures";
 import type {
   AgentFileSearchResult,
   AgentSkillReference,
@@ -7,6 +8,8 @@ import type {
 } from "@openducktor/core";
 import {
   buildReferenceMenuItems,
+  isReferenceTriggerAvailable,
+  referenceMenuError,
   filterSkills,
   filterSlashCommands,
   filterSubagents,
@@ -62,11 +65,12 @@ describe("composer autocomplete filters", () => {
 
     expect(subagents.map((entry) => entry.name)).toEqual(["analyst", "worker"]);
     expect(
-      buildReferenceMenuItems(
+      buildReferenceMenuItems({
+        sessions: [],
         subagents,
-        [{ id: "src/a.ts", path: "src/a.ts", name: "a.ts", kind: "code" }],
-        "",
-      ).map((item) => item.id),
+        files: [{ id: "src/a.ts", path: "src/a.ts", name: "a.ts", kind: "code" }],
+        query: "",
+      }).map((item) => item.id),
     ).toEqual(["subagent:analyst", "subagent:worker", "file:src/a.ts"]);
   });
 
@@ -81,7 +85,11 @@ describe("composer autocomplete filters", () => {
     );
     const files = [file("docs/thread.md"), file("README.md"), file("read")];
 
-    expect(buildReferenceMenuItems(subagents, files, "READ").map((item) => item.id)).toEqual([
+    expect(
+      buildReferenceMenuItems({ sessions: [], subagents, files, query: "READ" }).map(
+        (item) => item.id,
+      ),
+    ).toEqual([
       "file:read",
       "subagent:reader",
       "file:README.md",
@@ -89,5 +97,41 @@ describe("composer autocomplete filters", () => {
       "subagent:general",
       "file:docs/thread.md",
     ]);
+  });
+
+  test("lists sessions first, in the order of the directory", () => {
+    const session = sessionEntryFixture(
+      { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+      "Read plan",
+    );
+    expect(
+      buildReferenceMenuItems({
+        sessions: [session],
+        subagents: filterSubagents([subagent("reader", "Reader")], "read"),
+        files: [file("read")],
+        query: "read",
+      }).map((item) => item.id),
+    ).toEqual(["session:chat:c-1", "file:read", "subagent:reader"]);
+  });
+
+  test("opens the @ menu for sessions only with a query", () => {
+    const sessionsOnly = {
+      supportsFileSearch: false,
+      supportsSubagentReferences: false,
+      supportsSessionMentions: true,
+    };
+    expect(isReferenceTriggerAvailable(sessionsOnly, "")).toBe(false);
+    expect(isReferenceTriggerAvailable(sessionsOnly, "fix")).toBe(true);
+    expect(isReferenceTriggerAvailable({ ...sessionsOnly, supportsFileSearch: true }, "")).toBe(
+      true,
+    );
+  });
+
+  test("shows a failed search before failed subagents", () => {
+    expect(referenceMenuError({ files: null, sessions: "No host", subagents: "No list" })).toEqual({
+      source: "sessions",
+      error: "No host",
+    });
+    expect(referenceMenuError({ files: null, sessions: null, subagents: null })).toBeNull();
   });
 });

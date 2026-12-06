@@ -72,7 +72,7 @@ const useTaskChatSend = ({
     isSessionWorking,
     foregroundTurnActive,
     selectedModelDescriptor,
-    draftRules: { reusablePrompts, supportsAttachments: true },
+    draftRules: { reusablePrompts, supportsAttachments: true, sessionMentionScope: null },
     sendAgentMessage,
   });
 

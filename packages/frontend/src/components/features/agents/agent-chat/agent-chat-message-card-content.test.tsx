@@ -1,5 +1,19 @@
 import { describe, expect, mock, test } from "bun:test";
-import { CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  CODEX_RUNTIME_DESCRIPTOR,
+  formatMessageContextText,
+  formatSessionLink,
+  type SessionDirectoryEntry,
+} from "@openducktor/contracts";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { MemoryRouter } from "react-router";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { formatBrowserAnnotationsMessage } from "@/features/browser-annotations/browser-annotation-message";
@@ -13,6 +27,8 @@ import { formatCitationsBlock } from "@openducktor/frontend-core/citations/chat-
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { ChatCitationNavigatorContext } from "@/features/chat-citations/chat-citation-navigator";
 import { createCitationNavigator } from "@/features/chat-citations/citation-navigator";
+
+const WORKSPACE = { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" };
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
@@ -243,6 +259,72 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
     expect(rendered.getByRole("status").textContent).toContain(
       "The original passage is unavailable.",
     );
+  });
+
+  test("shows a session mention with the current title and a sender of another agent", async () => {
+    const address = {
+      workspaceId: "ws-1",
+      kind: "workspace" as const,
+      workspaceSessionId: "chat-7",
+    };
+    const entry: SessionDirectoryEntry = {
+      sessionId: "chat:chat-7",
+      link: formatSessionLink(address),
+      address,
+      displayName: "Release plan (renamed)",
+      kind: "workspace",
+      runtimeKind: "codex",
+      externalSessionId: "native-7",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-12-06T10:00:00.000Z",
+      archived: false,
+    };
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: () => true,
+        client: {
+          workspaceList: async () => [createWorkspaceRecordFixture({ workspaceId: "ws-1" })],
+          sessionDirectoryList: async ({ sessionIds = [] }) => ({
+            entries: [entry],
+            nextCursor: null,
+            total: 1,
+            matches: Object.fromEntries(sessionIds.map((id) => [id, entry.sessionId])),
+          }),
+        },
+      }),
+    });
+    const text = formatMessageContextText({
+      sender: {
+        kind: "session",
+        sessionId: entry.sessionId,
+        link: entry.link,
+        displayName: "Release plan",
+      },
+      body: [
+        { kind: "text", text: "Use " },
+        { kind: "context", context: { kind: "session", session: address, title: "Release plan" } },
+      ],
+    });
+    const rendered = render(
+      <ActiveWorkspaceContext
+        value={{ activeWorkspace: WORKSPACE, setActiveWorkspace: () => undefined }}
+      >
+        <MemoryRouter>
+          <QueryProvider connection={connection}>{createUserMessageBody(text)}</QueryProvider>
+        </MemoryRouter>
+      </ActiveWorkspaceContext>,
+    );
+
+    // The line above the bubble names the sender by the chip of its session.
+    expect(rendered.getByTestId("agent-message-sender").textContent).toContain("Message from");
+    // The sender chip and the mention both show the current title.
+    await waitFor(() =>
+      expect(
+        rendered.getAllByRole("button", { name: "Open session: Release plan (renamed)" }),
+      ).toHaveLength(2),
+    );
+    expect(rendered.container.textContent).not.toContain("[OpenDucktor:");
   });
 
   test("renders the computer use card without a generic tool presentation", () => {

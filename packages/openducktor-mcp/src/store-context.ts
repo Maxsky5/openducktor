@@ -79,7 +79,7 @@ const validateConfiguredWorkspace = async (
   client: OdtHostBridgeClient,
   workspaceId: string,
 ): Promise<void> => {
-  const workspaces = await client.getWorkspaces();
+  const workspaces = await client.listWorkspaces();
   if (workspaces.workspaces.some((workspace) => workspace.workspaceId === workspaceId)) {
     return;
   }

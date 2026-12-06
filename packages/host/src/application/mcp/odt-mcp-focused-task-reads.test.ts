@@ -1,3 +1,4 @@
+import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -368,6 +369,7 @@ describe("focused MCP task reads", () => {
       sessionHtmlPreviews: {
         publish: () => Effect.die(new Error("Task reads never publish HTML previews.")),
       },
+      sessionTools: unexpectedSessionTools,
       taskService: {
         ...createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore: store }),
       },

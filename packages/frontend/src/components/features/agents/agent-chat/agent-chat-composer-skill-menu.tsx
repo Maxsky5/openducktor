@@ -1,5 +1,5 @@
 import type { AgentSkillReference } from "@openducktor/core";
-import { ChevronRight, LoaderCircle, ScrollText } from "lucide-react";
+import { ChevronRight, ScrollText } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,18 +34,9 @@ export function AgentChatComposerSkillMenu({
       label="Skills"
       activeIndex={activeIndex}
       items={skills}
-      isBusy={isSkillsLoading && skills.length === 0}
+      loading={isSkillsLoading ? "Loading skills" : null}
       feedback={
         <>
-          {isSkillsLoading ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground"
-            >
-              <LoaderCircle className="size-4 animate-spin" />
-              <span>Loading skills</span>
-            </div>
-          ) : null}
           {skillsError ? (
             <div
               role="alert"

@@ -52,7 +52,7 @@ const useWorkspaceChat = (
       identity,
       repoPath: workspace.repoPath,
       runtimeDescriptor: RUNTIME_DESCRIPTORS_BY_KIND[record.runtimeKind],
-      draftRules: { reusablePrompts: [], supportsAttachments: false },
+      draftRules: { reusablePrompts: [], supportsAttachments: false, sessionMentionScope: null },
     },
   );
   return { ...actions, send: delivery.onSend };

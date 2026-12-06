@@ -18,12 +18,12 @@ import {
 import {
   type AgentChatComposerDraft,
   appendAttachmentsToDraft,
-  draftHasMeaningfulContent,
   removeAttachmentFromDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { readQueuedMessageEdit } from "@openducktor/frontend-core/citations/queued-message-citations";
 import { withQueuedMessageCitationsBeforeAnnotations } from "@/features/browser-annotations/browser-annotation-message";
 import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
+import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { focusEditorEnd } from "./agent-chat-composer-selection";
 import {
   ACTIVE_COMPOSER_CARD_CLASS_NAME,

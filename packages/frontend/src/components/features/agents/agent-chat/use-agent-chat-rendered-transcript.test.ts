@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { createElement, createRef, type MutableRefObject, type PropsWithChildren } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
@@ -43,9 +44,13 @@ afterEach(() => {
 
 const settingsWrapper = ({ children }: PropsWithChildren) =>
   createElement(
-    AgentChatSettingsProvider,
-    { value: createChatSettingsFixture({ showThinkingMessages: true }) },
-    children,
+    QueryProvider,
+    null,
+    createElement(
+      AgentChatSettingsProvider,
+      { value: createChatSettingsFixture({ showThinkingMessages: true }) },
+      children,
+    ),
   );
 
 describe("getTurnActiveStreamingAssistantMessageId", () => {

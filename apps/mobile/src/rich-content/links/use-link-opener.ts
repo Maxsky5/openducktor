@@ -5,14 +5,15 @@ import { useFeedbackStore } from "@/app-shell/app-services";
 import { DEMO_LINK_NOTICE, useDemoNotice } from "@/features/demo/use-demo-notice";
 import { useOptionalIsDemo } from "@/host-session/active-session-context";
 import { classifyLink } from "./link-policy";
+import { useSessionLinks } from "./session-links";
 
 /** Opens a file link that a Markdown view shows. The path is decoded and can be absolute. */
 export type FileLinkHandler = (path: string) => void;
 
 /**
- * Returns the press handler of Markdown links. Web and email links open in the device browser or
- * mail app, file links go to `onFileLinkPress`, and other links show the reason they stay closed.
- * No link opens inside a WebView. The demo opens no web page: its links name fictional pages, so
+ * Returns the press handler of Markdown links. Session links open the session in the app. Web and
+ * email links open in the device browser or mail app, file links go to `onFileLinkPress`, and
+ * other links show the reason they stay closed. No link opens inside a WebView. The demo opens no web page: its links name fictional pages, so
  * they show `demoNotice` instead.
  */
 export const useLinkOpener = (
@@ -22,10 +23,20 @@ export const useLinkOpener = (
   const { feedback } = useFeedbackStore();
   const demo = useOptionalIsDemo();
   const notice = useDemoNotice();
+  const sessionLinks = useSessionLinks();
   return useCallback(
     (href: string) => {
       const target = classifyLink(href);
       switch (target.kind) {
+        case "session":
+          if (sessionLinks === null) {
+            feedback.show("warning", "This view cannot open session links.", {
+              description: "Open the session from the Sessions list.",
+            });
+            return;
+          }
+          sessionLinks.open(target.session);
+          return;
         case "external":
           if (demo) {
             notice(demoNotice);
@@ -49,6 +60,6 @@ export const useLinkOpener = (
           return;
       }
     },
-    [demo, demoNotice, feedback, notice, onFileLinkPress],
+    [demo, demoNotice, feedback, notice, onFileLinkPress, sessionLinks],
   );
 };

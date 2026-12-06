@@ -1,9 +1,7 @@
 import type { ReactElement } from "react";
 import { describe, expect, spyOn, test } from "bun:test";
-import {
-  type AgentChatComposerDraft,
-  draftToSerializedText,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";

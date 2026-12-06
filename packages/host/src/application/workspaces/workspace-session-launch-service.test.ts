@@ -9,7 +9,10 @@ import {
   type WorkspaceSessionLaunchRequest,
 } from "@openducktor/contracts";
 import { type AgentSessionGoalCommand, GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
-import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
+import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE,
+  workspaceSessionSystemPrompt,
+} from "@openducktor/workflows";
 import { HostOperationError } from "../../effect/host-errors";
 import { AgentSessionMessageRejectedError } from "../../ports/agent-session-send-error";
 import {
@@ -143,7 +146,7 @@ test("launches a Workflow designer session with the built-in role snapshot and s
   });
   const designer = {
     sessionScope: expect.objectContaining({ builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID }),
-    systemPrompt: BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt,
+    systemPrompt: workspaceSessionSystemPrompt(BUILTIN_WORKFLOW_DESIGNER_ROLE.systemPrompt),
   };
   expect(h.starts).toEqual([expect.objectContaining(designer)]);
   expect(h.inputs).toEqual([expect.objectContaining(designer)]);

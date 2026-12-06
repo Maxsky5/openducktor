@@ -1,3 +1,4 @@
+import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import type { AgentSessionGoalRowModel } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import type { SessionBackgroundTasksModel } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
@@ -147,6 +148,11 @@ export type AgentChatComposerModel = {
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   /** Where `#` finds pull requests, or null without a workspace. */
   pullRequestSource: PullRequestPickerSource | null;
+  /**
+   * The workspace and session that `@` session mentions and pasted session links use, or null
+   * when the host has no session mentions.
+   */
+  sessionMentionScope: SessionMentionScope | null;
   agentOptions: ComboboxOption[];
   modelPicker: AgentChatModelPicker;
   variantOptions: ComboboxOption[];

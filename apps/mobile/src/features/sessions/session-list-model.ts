@@ -1,5 +1,8 @@
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { isSessionEntryWaitingOnBackground } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import {
+  isSessionEntryWaitingOnBackground,
+  sessionEntryAddress,
+} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { titleCase } from "@/features/workflow/start-session/start-form-model";
 import {
   SESSION_GROUP_LABELS,
@@ -277,6 +280,7 @@ export type SessionMenuAction =
   | "rename"
   | "copy_working_directory"
   | "copy_external_session_id"
+  | "copy_session_link"
   | "archive"
   | "discard_draft";
 
@@ -324,6 +328,12 @@ export const sessionMenuItems = (
       icon: "copy",
       disabled: location.externalSessionId === null,
     },
+    {
+      id: "copy_session_link",
+      title: titleCase(SESSION_MENU_LABELS.copySessionLink),
+      icon: "link",
+      disabled: sessionEntryAddress(entry) === null,
+    },
   );
   if (chat) {
     items.push({
@@ -340,6 +350,7 @@ const SESSION_MENU_ACTIONS: readonly SessionMenuAction[] = [
   "rename",
   "copy_working_directory",
   "copy_external_session_id",
+  "copy_session_link",
   "archive",
   "discard_draft",
 ];

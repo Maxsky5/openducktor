@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TranscriptSessionsContext } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { pendingInputIdentity } from "@openducktor/frontend-core/lib/pending-input-identity";
 import { approvalRejectScope } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
@@ -119,6 +120,7 @@ export function AgentChatThread({
     turnsClipRef,
     turnsRef,
     renderedTurns,
+    transcriptSessions,
     view: transcriptView,
     isNearBottom,
     isNearTop,
@@ -178,30 +180,32 @@ export function AgentChatThread({
                       {/* Details beside the transcript take the width of its rows, not of its bottom cards. */}
                       <div className="flex min-h-0 flex-1">
                         <div className="@container/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
-                          <AgentChatTranscript
-                            topContent={topContent}
-                            emptyState={transcriptEmptyState}
-                            modelCatalog={modelCatalog}
-                            isStarting={isStarting}
-                            isSending={isSending}
-                            isInteractionEnabled={isInteractionEnabled}
-                            subagentPendingApprovalCountBySessionKey={
-                              subagentPendingApprovalCountBySessionKey
-                            }
-                            subagentPendingQuestionCountBySessionKey={
-                              subagentPendingQuestionCountBySessionKey
-                            }
-                            transcriptTarget={transcriptTarget}
-                            runtimePresentation={runtimePresentation}
-                            messagesContainerRef={messagesContainerRef}
-                            messagesContentRef={messagesContentRef}
-                            turnsClipRef={turnsClipRef}
-                            turnsRef={turnsRef}
-                            renderedTurns={renderedTurns}
-                            view={transcriptView}
-                            userMessageAnchors={userMessageAnchors}
-                            navigation={navigation}
-                          />
+                          <TranscriptSessionsContext value={transcriptSessions}>
+                            <AgentChatTranscript
+                              topContent={topContent}
+                              emptyState={transcriptEmptyState}
+                              modelCatalog={modelCatalog}
+                              isStarting={isStarting}
+                              isSending={isSending}
+                              isInteractionEnabled={isInteractionEnabled}
+                              subagentPendingApprovalCountBySessionKey={
+                                subagentPendingApprovalCountBySessionKey
+                              }
+                              subagentPendingQuestionCountBySessionKey={
+                                subagentPendingQuestionCountBySessionKey
+                              }
+                              transcriptTarget={transcriptTarget}
+                              runtimePresentation={runtimePresentation}
+                              messagesContainerRef={messagesContainerRef}
+                              messagesContentRef={messagesContentRef}
+                              turnsClipRef={turnsClipRef}
+                              turnsRef={turnsRef}
+                              renderedTurns={renderedTurns}
+                              view={transcriptView}
+                              userMessageAnchors={userMessageAnchors}
+                              navigation={navigation}
+                            />
+                          </TranscriptSessionsContext>
                         </div>
                         {ownToolDetails ? (
                           <AgentChatToolDetailsBeside store={ownToolDetails} />

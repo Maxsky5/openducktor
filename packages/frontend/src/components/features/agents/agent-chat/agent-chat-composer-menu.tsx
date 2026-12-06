@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { LoaderCircle, Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
@@ -7,7 +7,11 @@ type AgentChatComposerMenuProps = {
   label: string;
   activeIndex: number;
   items: readonly unknown[];
-  isBusy?: boolean | undefined;
+  /**
+   * What the menu reads now, such as `Searching files`, or null. It shows in the header, so the
+   * rows of the menu never move while a read runs.
+   */
+  loading?: string | null | undefined;
   feedback: ReactNode;
   children: ReactNode;
 };
@@ -17,7 +21,7 @@ export function AgentChatComposerMenu({
   label,
   activeIndex,
   items,
-  isBusy,
+  loading = null,
   feedback,
   children,
 }: AgentChatComposerMenuProps): ReactElement {
@@ -46,7 +50,15 @@ export function AgentChatComposerMenu({
   return (
     <div className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-md overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
       <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-medium">{label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="font-medium">{label}</span>
+          {loading ? (
+            <span role="status" className="inline-flex min-w-0 items-center gap-1.5">
+              <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
+              <span className="truncate">{loading}</span>
+            </span>
+          ) : null}
+        </span>
         {itemCount > 0 ? (
           <span>
             {activeIndex + 1} / {itemCount}
@@ -59,7 +71,7 @@ export function AgentChatComposerMenu({
         id={listboxId}
         role="listbox"
         aria-label={label}
-        aria-busy={isBusy || undefined}
+        aria-busy={loading !== null || undefined}
         className="hide-scrollbar flex max-h-[min(16rem,40vh)] flex-col overflow-y-auto overscroll-contain scroll-auto"
       >
         {children}

@@ -2177,6 +2177,7 @@ describe("Command palette", () => {
         "Rename session",
         "Copy working directory",
         "Copy external session ID",
+        "Copy session link",
         "Archive session",
       ]);
       await search(palette, "external");

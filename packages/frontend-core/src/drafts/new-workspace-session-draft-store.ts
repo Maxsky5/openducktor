@@ -24,10 +24,12 @@ import { compactSessionMcpOverrides } from "../session-mcp/session-mcp-overrides
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
-  draftHasMeaningfulContent,
-  draftToSerializedText,
   normalizeComposerDraft,
 } from "./agent-chat-composer-draft";
+import {
+  draftHasMeaningfulContent,
+  draftToSerializedText,
+} from "./agent-chat-composer-message-parts";
 import { AGENT_CHAT_DRAFT_STORAGE_TTL_MS } from "./agent-chat-draft-storage";
 import type { AgentChatDraftStore } from "./agent-chat-draft-store";
 
@@ -145,6 +147,7 @@ const stripWorkspaceScopedReferences = (composer: AgentChatComposerDraft) => {
       segment.kind === "file_reference" ||
       segment.kind === "skill_mention" ||
       segment.kind === "subagent_reference" ||
+      segment.kind === "session_mention" ||
       // A pull request belongs to the repository of its workspace.
       segment.kind === "pull_request_reference"
     ) {

@@ -5,6 +5,22 @@ import {
   resolveSavedModelAlias,
 } from "@openducktor/core";
 
+const findModel = (
+  catalog: AgentModelCatalog | null | undefined,
+  providerId: string | undefined,
+  modelId: string | undefined,
+) =>
+  catalog && providerId && modelId
+    ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, { providerId, modelId }))
+    : null;
+
+/** The name of a model: its catalog name, or its model ID when the catalog does not list it. */
+export const agentModelName = (
+  model: Pick<AgentModelSelection, "providerId" | "modelId">,
+  catalog: AgentModelCatalog | null | undefined,
+): string =>
+  findModel(catalog, model.providerId, model.modelId)?.modelName?.trim() || model.modelId;
+
 /** Model metadata shared by final chat messages and session previews. */
 export const agentModelInfoParts = (
   model: Partial<Pick<AgentModelSelection, "profileId" | "providerId" | "modelId" | "variant">>,
@@ -15,10 +31,7 @@ export const agentModelInfoParts = (
   if (profile) parts.push(profile);
   const providerId = model.providerId?.trim();
   const modelId = model.modelId?.trim();
-  const catalogModel =
-    catalog && providerId && modelId
-      ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, { providerId, modelId }))
-      : null;
+  const catalogModel = findModel(catalog, providerId, modelId);
   const providerModel = [providerId, catalogModel?.modelName?.trim() ?? modelId]
     .filter(Boolean)
     .join("/");

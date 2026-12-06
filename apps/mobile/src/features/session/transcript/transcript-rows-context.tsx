@@ -34,6 +34,8 @@ export type TranscriptFullView =
 export type TranscriptRowsContextValue = {
   /** The parent session of Subagent rows. */
   parentSession: ParentSessionRuntimeContext;
+  /** The workspace of the session. A session tool that names a bare session ID resolves in it. */
+  workspaceId: string;
   /** The session reference of generated image reads. */
   sessionRef: AgentSessionLiveRef;
   runtimeKind: RuntimeKind;

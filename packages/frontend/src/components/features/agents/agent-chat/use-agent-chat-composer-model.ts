@@ -88,6 +88,7 @@ export type AgentChatComposerConfig = {
   onCatalogMenuOpen: () => void;
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   pullRequestSource: AgentChatComposerModel["pullRequestSource"];
+  sessionMentionScope: AgentChatComposerModel["sessionMentionScope"];
   agentOptions: ComboboxOption[];
   modelPicker: AgentChatComposerModel["modelPicker"];
   variantOptions: ComboboxOption[];
@@ -174,6 +175,7 @@ export function useAgentChatComposerModel({
       onCatalogMenuOpen: composer.onCatalogMenuOpen,
       searchFiles: composer.searchFiles,
       pullRequestSource: composer.pullRequestSource,
+      sessionMentionScope: composer.sessionMentionScope,
       agentOptions: composer.agentOptions,
       modelPicker: composer.modelPicker,
       variantOptions: composer.variantOptions,

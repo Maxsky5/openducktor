@@ -5,10 +5,12 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
+import { SessionRoleGlyph } from "./session-role-glyph";
 import {
   type ReferenceChipKind,
   referenceChipColors,
   referenceChipIcon,
+  unavailableChipColors,
 } from "./reference-chip-paint";
 
 export type ReferenceChipProps = {
@@ -20,6 +22,10 @@ export type ReferenceChipProps = {
   size?: "default" | "compact";
   /** A control at the end of the chip, such as a remove button in the composer. */
   trailing?: ReactNode;
+  /** Shows a chip that opens nothing in muted colors, such as a session that is not available. */
+  unavailable?: boolean;
+  /** The role of a task session chip, which picks its role icon. */
+  sessionRole?: string | null;
 };
 
 /**
@@ -32,9 +38,11 @@ export const ReferenceChip = memo(function ReferenceChip({
   fileKind = "default",
   size = "default",
   trailing,
+  unavailable = false,
+  sessionRole = null,
 }: ReferenceChipProps): ReactElement {
   const theme = useAppTheme();
-  const colors = referenceChipColors(theme, kind);
+  const colors = unavailable ? unavailableChipColors(theme) : referenceChipColors(theme, kind);
   const icon = referenceChipIcon(kind, fileKind);
   const compact = size === "compact";
   return (
@@ -45,7 +53,11 @@ export const ReferenceChip = memo(function ReferenceChip({
         { backgroundColor: colors.backgroundColor, borderColor: colors.borderColor },
       ]}
     >
-      {icon ? <Icon name={icon} size={compact ? 12 : 14} colorValue={colors.color} /> : null}
+      {kind === "session_task" ? (
+        <SessionRoleGlyph role={sessionRole} size={compact ? 12 : 14} color={colors.color} />
+      ) : icon ? (
+        <Icon name={icon} size={compact ? 12 : 14} colorValue={colors.color} />
+      ) : null}
       <Text
         numberOfLines={1}
         ellipsizeMode="middle"

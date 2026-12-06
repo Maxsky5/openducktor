@@ -5,7 +5,6 @@ import {
   pullRequestPickerNoticeText,
 } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { PULL_REQUEST_STATE_LABELS } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
-import { LoaderCircle } from "lucide-react";
 import {
   PULL_REQUEST_STATE_ICON_CLASS_NAMES,
   PULL_REQUEST_STATE_ICONS,
@@ -79,7 +78,7 @@ function PullRequestNotice({
   picker,
   repositoryPath,
 }: {
-  picker: Exclude<PullRequestPickerState, { kind: "pending" | "results" }>;
+  picker: Exclude<PullRequestPickerState, { kind: "pending" | "results" | "loading" }>;
   repositoryPath: string;
 }): ReactElement {
   const text = pullRequestPickerNoticeText(picker);
@@ -93,7 +92,6 @@ function PullRequestNotice({
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
-        {picker.kind === "loading" ? <LoaderCircle className="size-4 animate-spin" /> : null}
         <span className="min-w-0">{text}</span>
       </span>
       {picker.kind === "setup_required" ? (
@@ -147,7 +145,7 @@ export function AgentChatComposerPullRequestMenu({
         label="Pull requests"
         activeIndex={activeIndex}
         items={items}
-        isBusy={picker.kind === "loading"}
+        loading={picker.kind === "loading" ? PULL_REQUEST_PICKER_TEXT.loading : null}
         feedback={
           picker.kind === "results" ? (
             picker.recentOnly ? (
@@ -158,7 +156,7 @@ export function AgentChatComposerPullRequestMenu({
                 {PULL_REQUEST_PICKER_TEXT.recentOnly}
               </div>
             ) : null
-          ) : (
+          ) : picker.kind === "loading" ? null : (
             <PullRequestNotice picker={picker} repositoryPath={repositoryPath} />
           )
         }

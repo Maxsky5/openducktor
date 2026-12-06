@@ -8,7 +8,7 @@ import type {
 import { describeWorktreeOwners } from "@openducktor/core";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
-import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
 import type { TaskOwnershipReader, TaskStoreError } from "../../ports/task-repository-ports";
@@ -136,7 +136,7 @@ type ChatCandidate = {
 const chatOwner = ({ session }: ChatCandidate) => ({
   workspaceId: session.workspaceId,
   sessionId: session.id,
-  title: runtimeTitle(session) ?? "Untitled session",
+  title: displayTitle(session),
 });
 
 /**

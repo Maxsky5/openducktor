@@ -31,10 +31,15 @@ import {
 import {
   buildReferenceMenuItems,
   filterSkills,
+  isReferenceTriggerAvailable,
   filterSlashCommands,
   filterSubagents,
   type ReferenceMenuItem,
 } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import {
+  type SessionMentionScope,
+  useSessionMentionResults,
+} from "@openducktor/frontend-core/sessions/composer/session-mentions";
 
 export type SlashMenuState = {
   textSegmentId: string;
@@ -74,6 +79,7 @@ type AutocompleteAvailabilityContext = {
   supportsSkillReferences: boolean;
   supportsSubagentReferences: boolean;
   supportsPullRequestReferences: boolean;
+  supportsSessionMentions: boolean;
 };
 
 type InternalSlashMenuState = SlashMenuState & {
@@ -158,6 +164,8 @@ type UseAgentChatComposerEditorAutocompleteArgs = {
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   /** Where `#` finds pull requests, or null when this editor has no `#` picker. */
   pullRequestSource: PullRequestPickerSource | null;
+  /** Where `@` finds sessions, or null when the host has no session mentions. */
+  sessionMentionScope: SessionMentionScope | null;
 };
 
 export type UseAgentChatComposerEditorAutocompleteResult = {
@@ -176,6 +184,7 @@ export type UseAgentChatComposerEditorAutocompleteResult = {
   activeReferenceIndex: number;
   showReferenceMenu: boolean;
   fileSearchError: string | null;
+  sessionSearchError: string | null;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
   pullRequestMenuState: PullRequestMenuState | null;
@@ -206,7 +215,10 @@ const isSlashMenuAvailable = (context: AutocompleteAvailabilityContext): boolean
   !context.disabled && context.supportsSlashCommands;
 
 const isReferenceMenuAvailable = (context: AutocompleteAvailabilityContext): boolean =>
-  !context.disabled && (context.supportsFileSearch || context.supportsSubagentReferences);
+  !context.disabled &&
+  (context.supportsFileSearch ||
+    context.supportsSubagentReferences ||
+    context.supportsSessionMentions);
 
 const isSkillMenuAvailable = (context: AutocompleteAvailabilityContext): boolean =>
   !context.disabled && context.supportsSkillReferences;
@@ -232,8 +244,10 @@ export const useAgentChatComposerEditorAutocomplete = ({
   subagents,
   searchFiles,
   pullRequestSource,
+  sessionMentionScope,
 }: UseAgentChatComposerEditorAutocompleteArgs): UseAgentChatComposerEditorAutocompleteResult => {
   const supportsPullRequestReferences = pullRequestSource !== null;
+  const supportsSessionMentions = sessionMentionScope !== null;
   const [slashMenuState, setSlashMenuState] = useState<InternalSlashMenuState | null>(null);
   const [activeSlashIndex, setActiveSlashIndex] = useState(0);
   const [skillMenuState, setSkillMenuState] = useState<InternalSkillMenuState | null>(null);
@@ -261,11 +275,13 @@ export const useAgentChatComposerEditorAutocomplete = ({
       supportsSkillReferences,
       supportsSubagentReferences,
       supportsPullRequestReferences,
+      supportsSessionMentions,
     }),
     [
       disabled,
       supportsFileSearch,
       supportsPullRequestReferences,
+      supportsSessionMentions,
       supportsSkillReferences,
       supportsSlashCommands,
       supportsSubagentReferences,
@@ -321,14 +337,20 @@ export const useAgentChatComposerEditorAutocomplete = ({
     return filterSubagents(subagents, effectiveReferenceMenuState.query);
   }, [effectiveReferenceMenuState, subagents, supportsSubagentReferences]);
 
+  // Session rows load on their own, so they never wait for the file search.
+  const sessionResults = useSessionMentionResults(
+    sessionMentionScope,
+    effectiveReferenceMenuState?.query ?? null,
+  );
   const referenceMenuItems = useMemo(
     () =>
-      buildReferenceMenuItems(
-        filteredSubagents,
-        effectiveReferenceMenuState?.results ?? [],
-        effectiveReferenceMenuState?.query ?? "",
-      ),
-    [effectiveReferenceMenuState, filteredSubagents],
+      buildReferenceMenuItems({
+        sessions: sessionResults.entries,
+        subagents: filteredSubagents,
+        files: effectiveReferenceMenuState?.results ?? [],
+        query: effectiveReferenceMenuState?.query ?? "",
+      }),
+    [effectiveReferenceMenuState, filteredSubagents, sessionResults.entries],
   );
 
   const closeSlashMenu = useCallback(() => {
@@ -468,17 +490,13 @@ export const useAgentChatComposerEditorAutocomplete = ({
       text: string,
       caretOffset: number | null,
     ) => {
-      if (
-        disabled ||
-        (!supportsFileSearch && !supportsSubagentReferences) ||
-        caretOffset === null
-      ) {
+      if (!isReferenceMenuAvailable(availabilityContext) || caretOffset === null) {
         closeReferenceMenu();
         return;
       }
 
       const match = readFileTriggerMatchForDraft(sourceDraft, segmentId, caretOffset, text);
-      if (!match) {
+      if (!match || !isReferenceTriggerAvailable(availabilityContext, match.query)) {
         closeReferenceMenu();
         return;
       }
@@ -592,11 +610,9 @@ export const useAgentChatComposerEditorAutocomplete = ({
       availabilityContext,
       clearFileSearchLoadingTimer,
       closeReferenceMenu,
-      disabled,
       effectiveReferenceMenuState,
       invalidateFileSearchRequest,
       supportsFileSearch,
-      supportsSubagentReferences,
     ],
   );
 
@@ -731,7 +747,9 @@ export const useAgentChatComposerEditorAutocomplete = ({
     activeReferenceIndex: effectiveReferenceMenuState ? activeReferenceIndex : 0,
     showReferenceMenu: effectiveReferenceMenuState !== null,
     fileSearchError: effectiveReferenceMenuState?.error ?? null,
-    isFileSearchPending: effectiveReferenceMenuState?.isLoading ?? false,
+    sessionSearchError: sessionResults.error,
+    isFileSearchPending:
+      (effectiveReferenceMenuState?.isLoading ?? false) || sessionResults.isPending,
     isFileSearchLoading: effectiveReferenceMenuState?.showLoadingIndicator ?? false,
     pullRequestMenuState: effectivePullRequestMenuState,
     pullRequestPicker,

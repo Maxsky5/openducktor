@@ -18,6 +18,7 @@ export {
 } from "./evaluate";
 export { deepFreeze } from "./deep-freeze";
 export { recordBy } from "./record-by";
+export { SESSION_TOOLS_GUIDANCE, workspaceSessionSystemPrompt } from "./session-tools-guidance";
 export {
   createTaskWorkflow,
   type TaskEventDecision,

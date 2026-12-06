@@ -1,0 +1,73 @@
+import { z } from "zod";
+import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
+import { sessionAddressSchema } from "./session-link";
+import { workspaceIdSchema } from "./workspace-id-schemas";
+
+export const SESSION_DIRECTORY_MAX_LIMIT = 100;
+export const SESSION_DIRECTORY_QUERY_MAX_LENGTH = 256;
+
+export const sessionDirectoryStatusSchema = z.enum([
+  "running",
+  "waiting_for_input",
+  "idle",
+  "error",
+  "not_attached",
+]);
+export type SessionDirectoryStatus = z.infer<typeof sessionDirectoryStatusSchema>;
+
+/** The model that a session uses: its provider, its model, and its effort. */
+export const sessionDirectoryModelSchema = z.strictObject({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+  variant: z.string().min(1).optional(),
+});
+export type SessionDirectoryModel = z.infer<typeof sessionDirectoryModelSchema>;
+
+/**
+ * One root session of a workspace: a task session or a chat. A runtime handoff chain is one
+ * entry, for its active session.
+ */
+export const sessionDirectoryEntrySchema = z.strictObject({
+  sessionId: z.string().min(1),
+  link: z.string().min(1),
+  address: sessionAddressSchema,
+  displayName: z.string(),
+  kind: z.enum(["task", "workspace"]),
+  taskId: z.string().min(1).optional(),
+  role: z.string().min(1).optional(),
+  runtimeKind: knownRuntimeKindSchema,
+  /** The model that the session uses, when its record names one. */
+  model: sessionDirectoryModelSchema.optional(),
+  externalSessionId: z.string().min(1),
+  workingDirectory: z.string(),
+  status: sessionDirectoryStatusSchema,
+  lastActivityAt: z.string(),
+  archived: z.boolean(),
+});
+export type SessionDirectoryEntry = z.infer<typeof sessionDirectoryEntrySchema>;
+
+export const sessionDirectoryListInputSchema = z.strictObject({
+  workspaceId: workspaceIdSchema,
+  /** Text of the display name or the task ID. Matching ignores case and accents. */
+  query: z.string().max(SESSION_DIRECTORY_QUERY_MAX_LENGTH).optional(),
+  taskId: z.string().trim().min(1).optional(),
+  /** OpenDucktor session IDs. An ID without an entry in the result is not available. */
+  sessionIds: z.array(z.string().min(1)).max(SESSION_DIRECTORY_MAX_LIMIT).optional(),
+  includeArchived: z.boolean().optional(),
+  order: z.enum(["relevance", "recent"]),
+  limit: z.number().int().min(1).max(SESSION_DIRECTORY_MAX_LIMIT),
+  cursor: z.string().min(1).optional(),
+});
+export type SessionDirectoryListInput = z.infer<typeof sessionDirectoryListInputSchema>;
+
+export const sessionDirectoryListResultSchema = z.strictObject({
+  entries: z.array(sessionDirectoryEntrySchema),
+  nextCursor: z.string().nullable(),
+  total: z.number().int().nonnegative(),
+  /**
+   * For a `sessionIds` request: the entry session ID of each requested ID that has an entry. An
+   * earlier member of a runtime handoff chain maps to the active session of its chain.
+   */
+  matches: z.record(z.string(), z.string()).optional(),
+});
+export type SessionDirectoryListResult = z.infer<typeof sessionDirectoryListResultSchema>;

@@ -2,13 +2,17 @@ import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerSegment,
   createEmptyComposerDraft,
+  createSessionMentionSegment,
   createSlashCommandSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { act, renderHook } from "@testing-library/react";
 import { layoutComposerDraft } from "./composer-text";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
+
+type SessionLinkConverter = (text: string) => Promise<AgentChatComposerSegment[] | null>;
 
 const review = { id: "review", trigger: "review", title: "review", hints: [] };
 
@@ -17,15 +21,30 @@ const draftWith = (text: string, id: string): AgentChatComposerDraft => ({
   attachments: [],
 });
 
-const renderEditor = (initial: AgentChatComposerDraft) => {
+const renderEditor = (
+  initial: AgentChatComposerDraft,
+  convertSessionLinks: SessionLinkConverter | null = null,
+) => {
   const commits: AgentChatComposerDraft[] = [];
   const hook = renderHook(
     ({ draft }: { draft: AgentChatComposerDraft }) =>
-      useComposerDraftEditor({ draft, commitDraft: (next) => commits.push(next) }),
+      useComposerDraftEditor({
+        draft,
+        commitDraft: (next) => commits.push(next),
+        sessionMentions: convertSessionLinks && {
+          resolvePastedText: convertSessionLinks,
+          chipDisplays: {},
+          openSession: () => {},
+          reportLinkCheckFailure: () => {},
+        },
+      }),
     { initialProps: { draft: initial } },
   );
   return { ...hook, commits };
 };
+
+const segmentTexts = (draft: AgentChatComposerDraft | undefined) =>
+  draft?.segments.map((segment) => (segment.kind === "text" ? segment.text : segment.kind));
 
 describe("useComposerDraftEditor", () => {
   test("keeps the caret in the field when a send clears the focused draft", () => {
@@ -106,5 +125,75 @@ describe("useComposerDraftEditor", () => {
     const chip = layoutComposerDraft(inserted).spans.find((span) => span.kind === "chip");
 
     expect(result.current.selectionRequest).toMatchObject({ position: chip?.end });
+  });
+
+  test("turns the pasted copy of a link into a chip, not an earlier copy", async () => {
+    const link = "openducktor://session?workspace=ws-1&kind=workspace&session=chat-7";
+    const chip = createSessionMentionSegment(
+      { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "chat-7" },
+      "Plan",
+      "chip-1",
+    );
+    const { result, commits } = renderEditor(draftWith(`${link} and `, "text-9"), async () => [
+      chip,
+    ]);
+    await act(async () => {
+      result.current.changeText(`${link} and ${link}`);
+      await Promise.resolve();
+    });
+
+    expect(segmentTexts(commits.at(-1))).toEqual([`${link} and `, "session_mention", ""]);
+  });
+
+  test("keeps pasted text when the draft changed before the check ended", async () => {
+    const link = "openducktor://session?workspace=ws-1&kind=workspace&session=chat-7";
+    let finish: (segments: AgentChatComposerSegment[]) => void = () => {};
+    const { result, rerender, commits } = renderEditor(
+      draftWith("", "text-10"),
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    act(() => result.current.changeText(link));
+    // A send clears the draft while the check runs.
+    rerender({ draft: createEmptyComposerDraft() });
+    const count = commits.length;
+    await act(async () => {
+      finish([
+        createSessionMentionSegment(
+          { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "chat-7" },
+          "Plan",
+        ),
+      ]);
+      await Promise.resolve();
+    });
+
+    expect(commits.length).toBe(count);
+  });
+
+  test("converts the whole link when a paste replaces a similar link", async () => {
+    const oldLink = "openducktor://session?workspace=ws-1&kind=workspace&session=old-chat";
+    const newLink = "openducktor://session?workspace=ws-1&kind=workspace&session=new-chat";
+    const chip = createSessionMentionSegment(
+      { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "new-chat" },
+      "New",
+      "chip-2",
+    );
+    const asked: string[] = [];
+    const { result, commits } = renderEditor(
+      draftWith(`See ${oldLink} now`, "text-11"),
+      async (text) => {
+        asked.push(text);
+        return text === newLink ? [chip] : null;
+      },
+    );
+    await act(async () => {
+      result.current.changeText(`See ${newLink} now`);
+      await Promise.resolve();
+    });
+
+    expect(asked).toEqual([newLink]);
+    expect(segmentTexts(commits.at(-1))).toEqual(["See ", "session_mention", " now"]);
   });
 });

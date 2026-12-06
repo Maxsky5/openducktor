@@ -15,6 +15,8 @@ import { normalizeWorkingDirectory } from "../lib/working-directory";
 import { resolveAgentSessionRuntimePolicy } from "../sessions/agent-orchestrator/support/session-runtime-policy";
 import { toRuntimeSessionRefWithPolicy } from "../sessions/agent-orchestrator/support/session-runtime-ref";
 import type { AgentSessionIdentity } from "../types/agent-orchestrator";
+import { historyToChatMessages } from "../sessions/agent-orchestrator/support/session-history-chat-messages";
+import { loadMessageSessions } from "../sessions/transcript/transcript-session-references";
 import { loadTaskWorkflowRole } from "./task-workflow-context";
 import {
   getSessionHistoryFreshnessTracker,
@@ -116,6 +118,17 @@ export const sessionHistoryQueryOptions = (
       );
       const history = await readSessionHistory(session);
       historyVersions.set(history, version);
+      const scope = session.sessionScope;
+      if (scope) {
+        // The store converts the history with the role of the session, so this conversion is the
+        // same one.
+        const role = scope.kind === "workflow" ? scope.role : null;
+        await loadMessageSessions(
+          queryClient,
+          scope.workspaceId,
+          historyToChatMessages(history, { role }),
+        );
+      }
       return history;
     },
     // Keep the response identity with its coverage token, including a cold read raced by events.

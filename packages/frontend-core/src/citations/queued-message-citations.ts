@@ -2,8 +2,8 @@ import type { AgentSessionUserMessagePart } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   appendTextToDraft,
-  userMessagePartsToComposerDraft,
 } from "../drafts/agent-chat-composer-draft";
+import { userMessagePartsToComposerDraft } from "../drafts/agent-chat-composer-message-parts";
 import { withoutTextRange } from "../sessions/messages/message-text-range";
 import { stripWorkflowEditorContextFromParts } from "../sessions/messages/workflow-editor-context-parts";
 import {

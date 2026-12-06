@@ -6,8 +6,8 @@ import { useLayoutEffect, useRef } from "react";
 import {
   type AgentChatComposerDraft,
   createTextSegment,
-  draftToSerializedText,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "../../drafts/agent-chat-composer-message-parts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { remoteError } from "@openducktor/host-client/remote";
 import type { AgentChatSendResult } from "../send/agent-chat-send-result";

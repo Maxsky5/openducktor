@@ -4,6 +4,10 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
+import {
+  TranscriptSessionsContext,
+  useTranscriptSessionGate,
+} from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
 import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
@@ -62,13 +66,26 @@ export const SessionTranscript = memo(function SessionTranscript({
   onOpenSubagent,
   latestSignal,
 }: SessionTranscriptProps): ReactElement {
-  const { sessionKey } = useSessionTarget();
+  const { sessionKey, workspace } = useSessionTarget();
   const showReasoning = useDevicePreferences((state) => state.preferences.showReasoning);
-  const { transcriptState, hasRowsForActiveSession, isTranscriptModelMissing } =
-    useAgentChatTranscriptModel({
-      session: transcriptSession,
-      showThinkingMessages: showReasoning,
-    });
+  const {
+    transcriptState: modelState,
+    hasRowsForActiveSession,
+    isTranscriptModelMissing,
+  } = useAgentChatTranscriptModel({
+    session: transcriptSession,
+    showThinkingMessages: showReasoning,
+  });
+  // Each session chip shows its final title and icon in its first frame.
+  const {
+    model: transcriptState,
+    waiting: sessionsLoading,
+    sessions: transcriptSessions,
+  } = useTranscriptSessionGate({
+    model: modelState,
+    workspaceId: workspace.workspaceId,
+    loadKey: sessionKey,
+  });
   const rows = useMemo(() => mobileTranscriptRows(transcriptState.rows), [transcriptState.rows]);
   // The reader's open and closed parts of this screen, which outlive the reused row views.
   const [disclosures] = useState(createDisclosureStore);
@@ -79,6 +96,7 @@ export const SessionTranscript = memo(function SessionTranscript({
       hasRows: hasRowsForActiveSession,
       rowsBuilding: isTranscriptModelMissing,
       transcriptLoading: isLoading,
+      sessionsLoading,
     }),
   });
   const body = selectTranscriptBody({
@@ -96,34 +114,36 @@ export const SessionTranscript = memo(function SessionTranscript({
   });
   return (
     <DisclosureStoreProvider value={disclosures}>
-      <View style={styles.fill}>
-        {/* Before the rows, so the rows that come in draw above the skeleton that leaves. */}
-        {exitingSkeletonLabel === null ? null : (
-          <TranscriptSkeleton label={exitingSkeletonLabel} exits />
-        )}
-        {body.kind === "list" ? (
-          <TranscriptList
-            // A new session mounts a new list, so it opens at its latest message.
-            key={sessionKey}
-            rows={rows}
-            activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-            messagesVersion={body.session.messages.version}
-            notice={notice}
-            startupAttemptId={startupAttemptId}
-            presentToolCall={runtimePresentation.presentToolCall}
-            subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
-            onOpenSubagent={onOpenSubagent}
-            latestSignal={latestSignal}
-            revealedAt={revealedAt}
-          />
-        ) : body.kind === "emptySession" ? (
-          <EmptyTranscriptScroll notice={notice} startupAttemptId={startupAttemptId} />
-        ) : (
-          <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
-            <TranscriptWithoutRows body={body} />
-          </EmptyOrLoadingWithStartup>
-        )}
-      </View>
+      <TranscriptSessionsContext value={transcriptSessions}>
+        <View style={styles.fill}>
+          {/* Before the rows, so the rows that come in draw above the skeleton that leaves. */}
+          {exitingSkeletonLabel === null ? null : (
+            <TranscriptSkeleton label={exitingSkeletonLabel} exits />
+          )}
+          {body.kind === "list" ? (
+            <TranscriptList
+              // A new session mounts a new list, so it opens at its latest message.
+              key={sessionKey}
+              rows={rows}
+              activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
+              messagesVersion={body.session.messages.version}
+              notice={notice}
+              startupAttemptId={startupAttemptId}
+              presentToolCall={runtimePresentation.presentToolCall}
+              subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
+              onOpenSubagent={onOpenSubagent}
+              latestSignal={latestSignal}
+              revealedAt={revealedAt}
+            />
+          ) : body.kind === "emptySession" ? (
+            <EmptyTranscriptScroll notice={notice} startupAttemptId={startupAttemptId} />
+          ) : (
+            <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
+              <TranscriptWithoutRows body={body} />
+            </EmptyOrLoadingWithStartup>
+          )}
+        </View>
+      </TranscriptSessionsContext>
     </DisclosureStoreProvider>
   );
 });

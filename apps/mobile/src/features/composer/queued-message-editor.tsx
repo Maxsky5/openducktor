@@ -42,7 +42,12 @@ const QUEUED_EDIT_TRIGGERS = {
   supportsSubagentReferences: false,
   supportsSkillReferences: false,
   supportsPullRequestReferences: true,
+  supportsSessionMentions: false,
 } as const;
+import { useSessionMentions } from "./use-session-mentions";
+import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { useSessionScreen } from "@/features/session/session-target";
+import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
 
 export type EditingEntry = Extract<AgentQueuedMessage, { state: "editing" }>;
 
@@ -123,7 +128,17 @@ function QueuedMessageEditor({
     },
     [editDrafts, editId, target],
   );
-  const editor = useComposerDraftEditor({ draft, commitDraft });
+  const { target: sessionTarget } = useSessionScreen();
+  const sessionMentionScope = useSessionMentionScope(
+    sessionTarget.workspace.workspaceId,
+    sessionAddressOfTarget(sessionTarget),
+  );
+  const sessionMentions = useSessionMentions(sessionMentionScope, draft);
+  const editor = useComposerDraftEditor({
+    draft,
+    commitDraft,
+    sessionMentions,
+  });
   const { caret, applyStructuralEdit } = editor;
   const { focused, onFocusChange, trigger, dismiss } = useCaretTrigger({
     draft,

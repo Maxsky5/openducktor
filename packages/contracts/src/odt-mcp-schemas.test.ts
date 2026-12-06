@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { ODT_SESSION_TOOL_NAMES } from "./odt-session-tool-schemas";
 import {
   ApplyWorkflowEventInputSchema,
-  getWorkspacesResultSchema,
+  listWorkspacesResultSchema,
   ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES,
   ODT_TOOL_SCHEMAS,
-  ODT_WORKFLOW_AGENT_BLOCKED_TOOL_SCHEMAS,
   ODT_WORKFLOW_TOOL_SCHEMAS,
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
   odtToolErrorPayloadSchema,
@@ -19,7 +19,6 @@ import { ODT_BROWSER_TOOL_NAMES } from "./odt-browser-tool-schemas";
 import {
   ODT_EXTERNAL_MCP_TOOL_NAMES,
   ODT_MCP_TOOL_NAMES,
-  ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES,
   ODT_WORKFLOW_AGENT_TOOL_NAMES,
 } from "./odt-tool-names";
 
@@ -94,7 +93,7 @@ describe("odt mcp public task schemas", () => {
     ).toBe(false);
   });
 
-  test("workspace-scoped tool names stay explicit and exclude odt_get_workspaces", () => {
+  test("workspace-scoped tool names stay explicit and exclude odt_list_workspaces", () => {
     expect([...ODT_WORKSPACE_SCOPED_TOOL_NAMES].sort()).toEqual(
       [
         "odt_apply_workflow_event",
@@ -109,18 +108,13 @@ describe("odt mcp public task schemas", () => {
         "odt_set_pull_request",
         "odt_update_task",
         ...ODT_BROWSER_TOOL_NAMES,
+        ...ODT_SESSION_TOOL_NAMES,
       ].sort(),
     );
   });
 
-  test("mcp tool policy lists partition global tools for workflow agents", () => {
-    const allTools = new Set(ODT_MCP_TOOL_NAMES);
-    const workflowTools = new Set(ODT_WORKFLOW_AGENT_TOOL_NAMES);
-    const blockedTools = new Set(ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES);
-
-    expect(ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES).toEqual(["odt_get_workspaces"]);
+  test("every session gets the workspace list and the session tools", () => {
     expect(ODT_MCP_TOOL_NAMES).toEqual([
-      "odt_get_workspaces",
       "odt_create_task",
       "odt_search_tasks",
       "odt_read_task",
@@ -133,18 +127,18 @@ describe("odt mcp public task schemas", () => {
       "odt_set_pull_request",
       "odt_publish_html",
       ...ODT_BROWSER_TOOL_NAMES,
+      "odt_list_workspaces",
+      ...ODT_SESSION_TOOL_NAMES,
     ]);
-    expect(ODT_EXTERNAL_MCP_TOOL_NAMES).toEqual(ODT_MCP_TOOL_NAMES.slice(0, 11));
-    expect(ODT_EXTERNAL_MCP_TOOL_NAMES).not.toContain("odt_publish_html");
-    expect(allTools).toEqual(new Set([...workflowTools, ...blockedTools]));
-    expect(allTools).toEqual(new Set(Object.keys(ODT_TOOL_SCHEMAS)));
-    expect(Object.keys(ODT_WORKFLOW_TOOL_SCHEMAS)).toEqual([...ODT_WORKFLOW_AGENT_TOOL_NAMES]);
-    expect(Object.keys(ODT_WORKFLOW_AGENT_BLOCKED_TOOL_SCHEMAS)).toEqual([
-      ...ODT_WORKFLOW_AGENT_BLOCKED_TOOL_NAMES,
+    expect(ODT_EXTERNAL_MCP_TOOL_NAMES).toEqual([
+      ...ODT_MCP_TOOL_NAMES.slice(0, 10),
+      "odt_list_workspaces",
+      ...ODT_SESSION_TOOL_NAMES,
     ]);
-    for (const toolName of workflowTools) {
-      expect(blockedTools.has(toolName)).toBe(false);
-    }
+    expect(new Set(ODT_MCP_TOOL_NAMES)).toEqual(new Set(Object.keys(ODT_TOOL_SCHEMAS)));
+    expect(Object.keys(ODT_WORKFLOW_TOOL_SCHEMAS).sort()).toEqual(
+      [...ODT_WORKFLOW_AGENT_TOOL_NAMES].sort(),
+    );
   });
 
   test("public update accepts a partial patch and clears fields with typed values", () => {
@@ -306,20 +300,13 @@ describe("odt mcp public task schemas", () => {
     }
   });
 
-  test("get workspaces result keeps workspace records in an object payload", () => {
-    const parsed = getWorkspacesResultSchema.parse({
+  test("list workspaces result keeps the ID, name, and repository of each workspace", () => {
+    const parsed = listWorkspacesResultSchema.parse({
       workspaces: [
         {
           workspaceId: "repo",
-          workspaceName: "Repo",
-          abbreviation: null,
-          tileColor: null,
+          name: "Repo",
           repoPath: "/repo",
-          isActive: true,
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: null,
-          effectiveWorktreeBasePath: null,
         },
       ],
     });

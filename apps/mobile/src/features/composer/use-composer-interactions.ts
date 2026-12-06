@@ -8,6 +8,7 @@ import { useAttachmentPickers } from "./use-attachment-pickers";
 import type { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { useComposerSuggestions, usePullRequestSuggestions } from "./use-composer-suggestions";
 import { useCaretTrigger, useSuggestionPicking } from "./use-suggestion-keys";
+import type { SessionMentions } from "./use-session-mentions";
 
 type ComposerPromptInput = ReturnType<typeof useSessionPromptInput>;
 
@@ -29,6 +30,7 @@ export function useComposerInteractions({
   sendDisabled,
   onSend,
   pullRequestSource,
+  sessionMentions,
 }: {
   draft: AgentChatComposerDraft;
   editor: ComposerEditor;
@@ -41,6 +43,7 @@ export function useComposerInteractions({
   onSend: () => void;
   /** Where `#` finds pull requests, or null for a composer without a workspace. */
   pullRequestSource: PullRequestPickerSource | null;
+  sessionMentions: SessionMentions;
 }) {
   const { applyStructuralEdit, addAttachments } = editor;
 
@@ -49,6 +52,8 @@ export function useComposerInteractions({
     promptInput.support;
   const supportsSlashCommands = promptInput.slashCommands.supportsSlashCommands;
   const supportsPullRequestReferences = pullRequestSource !== null;
+  const sessionMentionScope = sessionMentions.scope;
+  const supportsSessionMentions = sessionMentionScope !== null;
   const triggerSupport = useMemo(
     () => ({
       // Reusable prompts of the host settings are slash commands too, as on desktop.
@@ -57,10 +62,12 @@ export function useComposerInteractions({
       supportsSubagentReferences,
       supportsSkillReferences,
       supportsPullRequestReferences,
+      supportsSessionMentions,
     }),
     [
       supportsFileSearch,
       supportsPullRequestReferences,
+      supportsSessionMentions,
       supportsSkillReferences,
       supportsSlashCommands,
       supportsSubagentReferences,
@@ -72,7 +79,7 @@ export function useComposerInteractions({
     disabled: isInputDisabled,
     support: triggerSupport,
   });
-  const catalogSuggestions = useComposerSuggestions(trigger, promptInput);
+  const catalogSuggestions = useComposerSuggestions(trigger, promptInput, sessionMentionScope);
   const suggestions = usePullRequestSuggestions(trigger, pullRequestSource) ?? catalogSuggestions;
   const picking = useSuggestionPicking({ trigger, suggestions, dismiss, applyStructuralEdit });
   const { pickActive } = picking;

@@ -283,7 +283,7 @@ For an agent tool:
 5. The tool result enters the session stream.
 6. The frontend sees the completed mutation tool and refreshes tasks.
 
-Managed and external MCP clients use the same bridge. The host alone owns SQLite. Repository sessions get all `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`, but not `odt_get_workspaces`.
+Managed and external MCP clients use the same bridge. The host alone owns SQLite. Repository sessions get all `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`, but not `odt_list_workspaces`.
 
 ## Generate a pull request
 
@@ -304,7 +304,9 @@ The page does not parse chat text to create a pull request.
 | Formats of status, role, and start mode, and the fixed issue types | `packages/contracts/src/task-schemas.ts`, `packages/contracts/src/issue-type-schemas.ts`, `packages/contracts/src/agent-workflow-schemas.ts` | Contracts |
 | Built-in states, roles, and actions | `packages/workflows/src/builtin/spec-plan-build/ids.ts`, `packages/workflows/src/builtin/roles/ids.ts` | Workflows |
 | ODT tool names and schemas | `packages/contracts/src/odt-tool-names.ts`, `packages/contracts/src/odt-mcp-schemas.ts` | Contracts |
-| Role tool list | The host role catalog | Workflows |
+| Role tool list | The host role catalog. Every bound role also gets the session tools | Workflows |
+| Message Context text, session IDs, and session links | `packages/contracts/src/message-context.ts`, `packages/contracts/src/session-link.ts` | Contracts |
+| Session Directory, session tools, and sent message tracking | `packages/host/src/application/session-directory/*` | Host |
 | Generic workflow definitions, display vocabularies, and decisions | `packages/contracts/src/workflow-*-schemas.ts` | Contracts |
 | Workflow evaluation and built-in rules | `packages/workflows/src/*` | Workflows |
 | Workflow execution and typed failures | `packages/host/src/domain/task/*`, `packages/host/src/application/tasks/*` | Host |
