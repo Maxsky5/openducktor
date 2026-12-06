@@ -89,7 +89,7 @@ test("excluded command validation clears after editing without duplicate error k
   renderPolicy(claudeRuntimeConfigSchema.parse({ enabled: true, executablePath: "" }));
   fireEvent.click(screen.getByRole("button", { name: "Command options" }));
   const excludedCommands = screen.getByRole("region", { name: "Excluded commands" });
-  const consoleError = spyOn(console, "error");
+  const consoleError = spyOn(console, "error").mockImplementation(() => {});
   try {
     choose("Default excluded commands", "Use this list");
     fireEvent.click(within(excludedCommands).getByRole("button", { name: "Add entry" }));

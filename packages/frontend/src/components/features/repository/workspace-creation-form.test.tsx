@@ -815,13 +815,20 @@ describe("workspace creation", () => {
 
     // Naming model is shown on creation and submits alongside the proposed default model.
     const namingSection = screen.getByRole("region", { name: "Naming model" });
-    fireEvent.click(
-      within(namingSection).getByRole("button", { name: "Select model, Select a model" }),
-    );
+    const namingTrigger = within(namingSection).getByRole("button", {
+      name: "Select model, Select a model",
+    });
+    fireEvent.click(namingTrigger);
     fireEvent.click(await screen.findByRole("button", { name: "Select Opus 4.8 model" }));
     expect(
       within(namingSection).getByRole("button", { name: /Select model, Claude, Opus 4.8/ }),
-    ).toBeTruthy();
+    ).toBe(namingTrigger);
+    // The picker stays open for the effort. Close it, and wait until it returns the focus.
+    const refocused = new Promise((resolve) =>
+      namingTrigger.addEventListener("focus", resolve, { once: true }),
+    );
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await act(() => refocused);
 
     // Submitting sends both the proposed default model and the chosen naming model.
     // A browser focuses the action on mouse down, and the focus closes the open picker.
