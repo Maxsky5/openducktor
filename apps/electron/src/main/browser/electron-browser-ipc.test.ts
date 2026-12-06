@@ -287,7 +287,7 @@ describe("registerElectronBrowserIpc", () => {
     expect(picks).toEqual([[7, { multiple: true, accept: [".png"] }]]);
   });
 
-  test("resolves a hide that arrives after the engine forgot its tabs, so the handler logs no error", async () => {
+  test("resolves a hide for a tab that the engine forgot, and still rejects a show of it", async () => {
     // Electron prints each error that an `ipcMain.handle` handler rejects with. On shutdown each
     // page surface hides its tab after the host stopped and the engine forgot the tab.
     const handlers = new Map<string, ElectronBrowserIpcHandler>();
