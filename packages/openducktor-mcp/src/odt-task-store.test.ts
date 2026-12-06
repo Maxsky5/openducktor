@@ -47,9 +47,9 @@ describe("OdtTaskStore", () => {
       { client },
     );
 
-    await expect(
-      store.callWithCaller("odt_read_task", { taskId: "task-1" }, undefined),
-    ).resolves.toEqual(summaryPayload);
+    await expect(store.callWorkspaceTask("odt_read_task", { taskId: "task-1" })).resolves.toEqual(
+      summaryPayload,
+    );
     expect(calls).toEqual([
       { toolName: "odt_read_task", workspaceId: "repo", input: { taskId: "task-1" } },
     ]);
@@ -80,7 +80,7 @@ describe("OdtTaskStore", () => {
     );
 
     await expect(
-      store.callWithCaller("odt_read_task_assets", { taskId: "task-1", assetIds }, undefined),
+      store.callWorkspaceTask("odt_read_task_assets", { taskId: "task-1", assetIds }),
     ).resolves.toEqual(payload);
     expect(calls).toEqual([
       {
@@ -112,11 +112,7 @@ describe("OdtTaskStore", () => {
     );
 
     await expect(
-      store.callWithCaller(
-        "odt_read_task",
-        { workspaceId: "tool-repo", taskId: "task-1" },
-        undefined,
-      ),
+      store.callWorkspaceTask("odt_read_task", { workspaceId: "tool-repo", taskId: "task-1" }),
     ).resolves.toEqual(summaryPayload);
 
     expect(calls).toEqual([
@@ -279,7 +275,7 @@ describe("OdtTaskStore", () => {
     ]);
   });
 
-  test("sends a task read with the native caller of a managed session", async () => {
+  test("sends an artifact delete with the caller binding of a managed session", async () => {
     const calls: unknown[] = [];
     const client: OdtHostBridgeClientPort = {
       ready: async () => ({
@@ -290,7 +286,10 @@ describe("OdtTaskStore", () => {
       getWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input, caller) => {
         calls.push({ toolName, workspaceId, input, caller });
-        return summaryPayload;
+        return {
+          code: "notes",
+          cursor: { epoch: "11111111-1111-4111-8111-111111111111", sequence: 2 },
+        };
       },
     };
     const managed = new OdtTaskStore(
@@ -301,13 +300,13 @@ describe("OdtTaskStore", () => {
       },
       { client },
     );
-    const input = { taskId: "task-1" };
+    const input = { taskId: "task-1", code: "notes" };
 
-    await managed.callWithCaller("odt_read_task", input, undefined);
+    await managed.callWithCaller("odt_delete_task_artifact", input, undefined);
 
     expect(calls).toEqual([
       {
-        toolName: "odt_read_task",
+        toolName: "odt_delete_task_artifact",
         workspaceId: "repo",
         input,
         caller: { runtime: "antigravity", callerBindingId: "binding-1" },

@@ -346,6 +346,53 @@ test.each([
   }
 });
 
+test("MCP sends managed task reads without a native caller", async () => {
+  const bridge = await startMockBridge();
+  const client = await connectClientWithEnv(bridge.url, {
+    ODT_RUNTIME_KIND: "antigravity",
+    ODT_RUNTIME_CALLER_BINDING_ID: "binding-1",
+  });
+  const assetIds = ["28cb7c3d-5ec4-47e8-bffe-090223eae3b7", "96d20c03-a470-47f6-9472-1a1d34cd23df"];
+  try {
+    const readTask = await client.callTool({
+      name: "odt_read_task",
+      arguments: { taskId: "task-other" },
+    });
+    const readArtifacts = await client.callTool({
+      name: "odt_read_task_artifacts",
+      arguments: { taskId: "task-other", codes: ["spec"] },
+    });
+    const readAssets = await client.callTool({
+      name: "odt_read_task_assets",
+      arguments: { taskId: "task-other", assetIds },
+    });
+    expect(readTask.isError).not.toBe(true);
+    expect(readArtifacts.isError).not.toBe(true);
+    expect(readAssets.isError).not.toBe(true);
+    expect(
+      bridge.requests.filter((request) =>
+        [
+          "/invoke/odt_read_task",
+          "/invoke/odt_read_task_artifacts",
+          "/invoke/odt_read_task_assets",
+        ].includes(request.url),
+      ),
+    ).toEqual([
+      { url: "/invoke/odt_read_task", body: { workspaceId: "repo", taskId: "task-other" } },
+      {
+        url: "/invoke/odt_read_task_artifacts",
+        body: { workspaceId: "repo", taskId: "task-other", codes: ["spec"] },
+      },
+      {
+        url: "/invoke/odt_read_task_assets",
+        body: { workspaceId: "repo", taskId: "task-other", assetIds },
+      },
+    ]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("MCP rejects caller and role from artifact tool arguments", async () => {
   const bridge = await startMockBridge();
   const client = await connectClientWithEnv(bridge.url, { ODT_RUNTIME_KIND: "codex" });

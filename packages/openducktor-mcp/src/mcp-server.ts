@@ -345,16 +345,16 @@ const ODT_TOOL_DEFINITIONS = [
     description:
       "Search active tasks. Filters match exactly, title matches a substring, and a task must have all tags. Returns a page of task summaries.",
   }),
-  defineCallerTool("odt_read_task", {
+  defineWorkspaceTool("odt_read_task", {
     description:
       "Read one task's fields, workflow artifact states, and all current workflow and free artifact metadata. Call it first.",
   }),
-  defineCallerTool("odt_read_task_assets", {
+  defineWorkspaceTool("odt_read_task_assets", {
     description:
       "Read description images of a task as image content, in request order. A batch is at most 20 MiB. The call fails when an asset is unavailable.",
     nativeResult: toTaskAssetsToolResult,
   }),
-  defineCallerTool("odt_read_task_artifacts", {
+  defineWorkspaceTool("odt_read_task_artifacts", {
     description:
       "Read artifact content by code. Get the workflow and free artifact codes from odt_read_task.",
     nativeResult: toTaskArtifactsToolResult,

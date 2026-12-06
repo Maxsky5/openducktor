@@ -22,15 +22,10 @@ export type OdtTaskStoreDeps = {
 
 type ToolInput<Name extends OdtToolName> = z.infer<(typeof ODT_TOOL_SCHEMAS)[Name]>;
 /**
- * Task tools that name the calling session of a managed runtime, so the host keeps a task session
- * on its own task. A call from a user client names no caller.
+ * Task write tools that name the calling session of a managed runtime, so the host keeps a task
+ * session on its own task. A call from a user client names no caller.
  */
-export type CallerToolName =
-  | "odt_read_task"
-  | "odt_read_task_artifacts"
-  | "odt_read_task_assets"
-  | "odt_delete_task_artifact"
-  | "odt_apply_workflow_event";
+export type CallerToolName = "odt_delete_task_artifact" | "odt_apply_workflow_event";
 export type PlainWorkspaceToolName = Exclude<
   WorkspaceTaskToolName,
   "odt_set_task_artifact" | "odt_publish_html" | CallerToolName
