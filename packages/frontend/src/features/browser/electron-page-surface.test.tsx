@@ -187,6 +187,39 @@ describe("ElectronPageSurface", () => {
     expect(queryByTestId("browser-page-snapshot")).toBeNull();
   });
 
+  test("hides the overlays from the start of a cover until the host hid the live page", async () => {
+    const { bridge, setSurface } = createBridge();
+    let applyCover = (): void => {};
+    setSurface.mockImplementation(async (input) => {
+      if (input.covered !== true) return;
+      await new Promise<void>((resolve) => {
+        applyCover = resolve;
+      });
+    });
+    imageSizes.set(SNAPSHOT, { width: 640, height: 480 });
+    const root = document.documentElement;
+    const { rerenderSurface, unmount } = renderSurface(bridge, placement(true), false);
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+
+    rerenderSurface(placement(true), true);
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
+    await shownSnapshot(SNAPSHOT);
+    await waitFor(() =>
+      expect(setSurface).toHaveBeenLastCalledWith(expect.objectContaining({ covered: true })),
+    );
+    // The snapshot painted, but the live page still shows until the host applies the cover.
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
+
+    await act(async () => applyCover());
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+
+    rerenderSurface(placement(true), false);
+    rerenderSurface(placement(true), true);
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
+    unmount();
+    expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+  });
+
   test("shows the snapshot of a wide page at 100%, at the pan of the live page", async () => {
     const { bridge, pan } = createBridge();
     renderSurface(bridge, placement(true), true, { width: 1280, height: null });

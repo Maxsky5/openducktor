@@ -83,6 +83,18 @@ type SessionPanelProps = {
   isShown?: boolean;
 };
 
+/**
+ * The tooltips of a panel tab row never open below it. Below, they would cover the toolbar and the
+ * native page of a browser tab, which then hides behind a fresh snapshot on each hover. A one-line
+ * tooltip fits above the row. A tab tooltip of the right panel can have several lines, and the row
+ * sits close to the window top, so it opens beside the tab.
+ */
+const PANEL_TOOLTIP_SIDE = "top";
+const TAB_TOOLTIP_SIDES = { right: "left", bottom: "top" } satisfies Record<
+  PanelId,
+  "left" | "top"
+>;
+
 const OTHER_PANEL = { right: "bottom", bottom: "right" } satisfies Record<PanelId, PanelId>;
 
 /** One panel of a session page: a tab strip and the selected tab content. */
@@ -398,7 +410,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
             <Plus className="size-4" aria-hidden="true" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">
+        <TooltipContent side={PANEL_TOOLTIP_SIDE}>
           New tab
           {shortcutActive && shortcut ? (
             <>
@@ -567,7 +579,7 @@ function SessionPanelTab({
             presentation={presentation}
             view={view}
             isSelected={isSelected}
-            tooltipSide={panel === "bottom" ? "top" : "bottom"}
+            tooltipSide={TAB_TOOLTIP_SIDES[panel]}
           />
           <SessionPanelTabCloseButton
             label={presentation.label}
@@ -616,8 +628,8 @@ function SessionPanelTabTrigger({
   presentation: PanelTabPresentation;
   view: ToolTabView | undefined;
   isSelected: boolean;
-  /** The tooltip opens away from the page edge of the panel. */
-  tooltipSide: "top" | "bottom";
+  /** The tooltip never opens below the tab row, over the page of the panel. */
+  tooltipSide: "left" | "top";
 }): ReactElement {
   const labelRef = useRef<HTMLSpanElement | null>(null);
   // The tooltip shows the full label when the tab cuts it off, and it always shows a tooltip text

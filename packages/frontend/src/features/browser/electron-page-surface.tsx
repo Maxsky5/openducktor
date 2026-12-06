@@ -7,6 +7,7 @@ import { reportBrowserFailure } from "./browser-page-replacement";
 import type { WindowSize } from "./browser-page-geometry";
 import { useCoveredPageSnapshot } from "./use-covered-page-snapshot";
 import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
+import { holdPageOccluders } from "./use-page-occluders";
 
 type ElectronPageSurfaceProps = {
   bridge: ElectronBrowserBridge;
@@ -26,7 +27,8 @@ type ElectronPageSurfaceProps = {
  * surface shows a snapshot of the page in its place, and the host keeps the live page drawing
  * where the user cannot see it. The page is covered only after the snapshot painted, and the
  * snapshot leaves only after the live page is back, so the user never sees a gap. The snapshot
- * shows at the size and the pan of the live page, at 100%.
+ * shows at the size and the pan of the live page, at 100%. Until the host applied the cover, the
+ * overlays stay hidden, so an overlay never shows behind the live page.
  */
 export function ElectronPageSurface({
   bridge,
@@ -39,9 +41,14 @@ export function ElectronPageSurface({
 }: ElectronPageSurfaceProps): ReactElement | null {
   /** The last page area that the host applied, so each capture shows the size it draws. */
   const [placed, setPlaced] = useState<WindowSize | null>(null);
+  /** The last placement that the host applied hides the live page under its snapshot. */
+  const [coverApplied, setCoverApplied] = useState(false);
   const covering = placement.visible && occluded;
   const snapshot = useCoveredPageSnapshot({ bridge, pans, tabId, covering, placed, viewport });
   const { clear: clearSnapshot, ready: snapshotReady } = snapshot;
+  const coverPending = covering && !coverApplied;
+
+  useEffect(() => (coverPending ? holdPageOccluders() : undefined), [coverPending]);
 
   useEffect(
     () =>
@@ -66,6 +73,7 @@ export function ElectronPageSurface({
     if (!placement.visible) {
       clearSnapshot();
       setPlaced(null);
+      setCoverApplied(false);
       void bridge
         .setSurface({ tabId, visible: false })
         .catch(reportBrowserFailure("Could not place the browser page"));
@@ -74,6 +82,8 @@ export function ElectronPageSurface({
     // The live page keeps showing until its first snapshot painted, so the overlay never shows a
     // gap. A newer snapshot keeps the page covered while it loads.
     const cover = covering && snapshotReady;
+    // A page that comes back counts as shown at once, so a new overlay waits for a new cover.
+    if (!cover) setCoverApplied(false);
     const size = { width: placement.width, height: placement.height };
     let cancelled = false;
     bridge
@@ -85,6 +95,7 @@ export function ElectronPageSurface({
       })
       .then(() => {
         if (cancelled) return;
+        if (cover) setCoverApplied(true);
         setPlaced((current) =>
           current !== null && sameBrowserPageSize(current, size) ? current : size,
         );

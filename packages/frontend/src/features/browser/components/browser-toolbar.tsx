@@ -374,6 +374,12 @@ function PageTools({
   );
 }
 
+/**
+ * The toolbar tooltips open above the toolbar, over the panel tabs. Below, they would cover the
+ * native page, which then hides behind a fresh snapshot on each hover.
+ */
+const TOOLBAR_TOOLTIP_SIDE = "top";
+
 /** A toolbar button that opens a menu or a popover, with room for a short text after its icon. */
 const MENU_TRIGGER_CLASS =
   "h-7 min-w-7 shrink-0 gap-1 px-1.5 text-muted-foreground hover:text-foreground";
@@ -472,7 +478,7 @@ function ToolbarButton({
           <Icon className="size-4" aria-hidden="true" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
+      <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
         <ShortcutText id={shortcutId} available={!disabled}>
           {tooltip ?? label}
         </ShortcutText>
@@ -546,7 +552,7 @@ function ToolbarPopoverButton({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">
+        <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
           <ShortcutText id={shortcutId}>{label}</ShortcutText>
         </TooltipContent>
       </Tooltip>
@@ -573,7 +579,9 @@ function AgentBadge(): ReactElement {
           Agent
         </span>
       </TooltipTrigger>
-      <TooltipContent side="bottom">An agent opened this tab. Agents can use it.</TooltipContent>
+      <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
+        An agent opened this tab. Agents can use it.
+      </TooltipContent>
     </Tooltip>
   );
 }

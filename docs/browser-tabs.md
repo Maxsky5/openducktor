@@ -100,6 +100,8 @@ A close failure stops the deletion or the archive, like a terminal stop failure.
 - A host overlay, such as a dialog, a menu, or the selection comment box, marks its content with `data-page-occluder`. The lint rule `architecture/require-page-occluder` requires this mark in each portal of `packages/frontend`. While an overlay box covers a page, the browser layer shows a lossless snapshot of the page in its place, so the overlay stays visible. An overlay elsewhere on the window leaves the page as it is.
 - A covered page keeps its window and its size. Only its container view shrinks to the last pixel of the window, which the window corner hides. The page therefore keeps drawing and fires no visibility change, and it shows again at once when the overlay closes.
 - The page makes way only after its snapshot painted, and the snapshot leaves only after the page is back, so the user sees no gap.
+- Until the host hid the live page, every overlay stays transparent and its opening animation waits (`holdPageOccluders` in `use-page-occluders.ts`), so an overlay never shows behind the page.
+- The tooltips of the browser toolbar open above the toolbar, and the tab tooltips of a panel open above the tab row or, in the right panel, beside the tab. A hover therefore never covers the page.
 
 The tab coordinator applies each host tab change to the layout of its owner, also when no page shows that owner:
 

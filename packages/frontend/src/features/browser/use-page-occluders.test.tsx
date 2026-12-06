@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
-import { pageIsOccluded, refreshPageOccluders, usePageOccluders } from "./use-page-occluders";
+import {
+  holdPageOccluders,
+  pageIsOccluded,
+  refreshPageOccluders,
+  usePageOccluders,
+} from "./use-page-occluders";
 
 describe("usePageOccluders", () => {
   test("follows a host overlay as it opens, moves, and closes", () =>
@@ -68,6 +73,30 @@ describe("usePageOccluders", () => {
     act(() => {
       change.remove();
     });
+  });
+
+  test("holds the overlays until each hold ends, and a held overlay still covers its page", async () => {
+    const root = document.documentElement;
+    const { result, unmount } = renderHook(() => usePageOccluders());
+    const overlay = document.createElement("div");
+    overlay.setAttribute("data-page-occluder", "");
+    overlay.getBoundingClientRect = () => new DOMRect(10, 20, 100, 100);
+    try {
+      const release = holdPageOccluders();
+      const releaseOther = holdPageOccluders();
+      await act(async () => document.body.append(overlay));
+      expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
+      expect(result.current).toHaveLength(1);
+
+      release();
+      release();
+      expect(root.hasAttribute("data-page-occluders-held")).toBe(true);
+      releaseOther();
+      expect(root.hasAttribute("data-page-occluders-held")).toBe(false);
+    } finally {
+      unmount();
+      overlay.remove();
+    }
   });
 
   test("tells whether an overlay covers a part of the page box", () => {
