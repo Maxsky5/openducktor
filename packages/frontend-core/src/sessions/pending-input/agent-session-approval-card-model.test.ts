@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentApprovalRequest } from "../../types/agent-orchestrator";
 import {
   approvalCapabilityWarning,
+  approvalCardContent,
   approvalOutcomeEmphasis,
   approvalOutcomeLabel,
   approvalRejectScope,
@@ -9,7 +10,6 @@ import {
   approvalToolInputText,
   hasApprovalRequestContent,
   resolveApprovalReplyOutcomes,
-  workflowDesignerApproval,
 } from "./agent-session-approval-card-model";
 
 const approval = (overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalRequest => ({
@@ -79,9 +79,18 @@ describe("approval request content", () => {
       title: "Approve openducktor_workflows_odt_publish_workflow",
       action: { name: "openducktor_workflows_odt_publish_workflow" },
     });
-    expect(workflowDesignerApproval(request)?.title).toBe("Publish workflow");
+    expect(approvalCardContent(request)).toEqual({
+      title: "Publish workflow",
+      summary: "The draft becomes the live version. The open tasks in the input move to it.",
+      affectedPaths: [],
+    });
     expect(approvalRequestDescription(request)).toBe("Publish workflow");
-    expect(workflowDesignerApproval(approval({ tool: { name: "edit" } }))).toBeNull();
+    const edit = approval({ title: "Edit", tool: { name: "edit" }, affectedPaths: ["a.ts"] });
+    expect(approvalCardContent(edit)).toMatchObject({
+      title: "Edit",
+      tool: { name: "edit" },
+      affectedPaths: ["a.ts"],
+    });
   });
 
   test("shows no card for a request without content", () => {

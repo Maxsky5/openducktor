@@ -36,7 +36,7 @@ import {
   PANEL_TAB_TRIGGER_CLASS_NAME,
   PANEL_TABS_LIST_CLASS_NAME,
   panelTabClassName,
-} from "@/components/ui/panel-tabs";
+} from "@/components/ui/panel-tabs-classnames";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { horizontalTabSortTransition } from "@/components/ui/use-horizontal-sortable-tabs";

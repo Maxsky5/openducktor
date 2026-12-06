@@ -88,8 +88,27 @@ export const hasApprovalRequestContent = (request: AgentApprovalRequest): boolea
  * The title and the effect of an approval of a Workflow designer tool, or null for another
  * request. A card shows them in place of the native names, paths, and runtime summary.
  */
-export const workflowDesignerApproval = (request: Pick<AgentApprovalRequest, "tool" | "action">) =>
+const workflowDesignerApproval = (request: Pick<AgentApprovalRequest, "tool" | "action">) =>
   odtWorkflowDesignerApprovalText(request.tool?.name ?? request.action?.name ?? "");
+
+/** The parts of a request that an approval card shows in its details. */
+export type ApprovalCardContent = Pick<
+  AgentApprovalRequest,
+  "title" | "summary" | "action" | "tool"
+> & {
+  affectedPaths: readonly string[];
+};
+
+/**
+ * The parts of a request that an approval card shows. A Workflow designer approval shows its
+ * title and effect in place of the native names, paths, and runtime summary.
+ */
+export const approvalCardContent = (request: AgentApprovalRequest): ApprovalCardContent => {
+  const designer = workflowDesignerApproval(request);
+  if (designer) return { title: designer.title, summary: designer.summary, affectedPaths: [] };
+  const { title, summary, action, tool, affectedPaths = [] } = request;
+  return { title, summary, action, tool, affectedPaths };
+};
 
 /** The one-line description of a collapsed request. */
 export const approvalRequestDescription = (request: AgentApprovalRequest): string | undefined =>

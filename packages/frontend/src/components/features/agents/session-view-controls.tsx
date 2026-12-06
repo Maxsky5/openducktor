@@ -1,5 +1,6 @@
 import { type ReactElement, useMemo } from "react";
-import { PanelToggleButton, panelToggleView } from "@/components/ui/panel-toggle-button";
+import { PanelToggleButton } from "@/components/ui/panel-toggle-button";
+import { panelToggleView } from "@/components/ui/panel-toggle-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";

@@ -1,5 +1,6 @@
 import { type ReactElement, useMemo } from "react";
-import { PanelToggleButton, panelToggleView } from "@/components/ui/panel-toggle-button";
+import { PanelToggleButton } from "@/components/ui/panel-toggle-button";
+import { panelToggleView } from "@/components/ui/panel-toggle-view";
 import { useCommandPalettePageCommands } from "@/features/command-palette/command-palette-context";
 import { useShortcutLabel } from "@/features/shortcuts/use-shortcut-label";
 import { useEditorChat } from "./editor-chat-store";
