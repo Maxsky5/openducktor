@@ -57,17 +57,17 @@ import {
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME,
   getAgentChatSubagentReferenceIconMarkup,
 } from "./agent-chat-subagent-reference-chip-markup";
+import { ComposerTerminalExcerptPortalTooltip } from "./agent-chat-terminal-excerpt-chip";
 import {
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME,
-  ComposerTerminalExcerptPortalTooltip,
   getAgentChatTerminalExcerptCloseIconMarkup,
   getAgentChatTerminalExcerptIconMarkup,
   useComposerTerminalExcerptHover,
-} from "./agent-chat-terminal-excerpt-chip";
+} from "./agent-chat-terminal-excerpt-chip-markup";
 import {
   formatTerminalExcerptName,
   formatTerminalExcerptRowRange,

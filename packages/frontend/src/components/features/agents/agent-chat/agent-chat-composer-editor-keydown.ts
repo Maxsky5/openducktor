@@ -43,6 +43,7 @@ type ComposerKeyboardEvent = {
   metaKey: boolean;
   repeat: boolean;
   shiftKey: boolean;
+  target?: EventTarget | null;
   nativeEvent: { isComposing: boolean };
   preventDefault(): void;
 };
@@ -570,6 +571,14 @@ export const handleComposerEditorKeyDown = ({
 }: HandleComposerEditorKeyDownArgs): boolean => {
   // An input method editor owns keys while it composes text, including Enter.
   if (event.nativeEvent.isComposing) {
+    return false;
+  }
+
+  // Interactive controls inside non-editable chips (such as a remove button) own their own keys.
+  if (
+    event.target instanceof Element &&
+    event.target.closest('button,a,[role="button"]') !== null
+  ) {
     return false;
   }
 

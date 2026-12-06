@@ -12,6 +12,7 @@ import type { DeviceFileReference } from "../platform/device-file";
 import {
   formatTerminalExcerptMessage,
   isValidTerminalExcerpt,
+  splitTextWithTerminalExcerpts,
   type TerminalExcerpt,
 } from "../terminals/terminal-excerpt";
 
@@ -766,7 +767,11 @@ export const userMessagePartsToComposerDraft = (
   const segments = parts.flatMap((part): AgentChatComposerSegment[] => {
     switch (part.kind) {
       case "text":
-        return [createTextSegment(part.text)];
+        return splitTextWithTerminalExcerpts(part.text).map((piece): AgentChatComposerSegment =>
+          piece.kind === "terminal_excerpt"
+            ? createTerminalExcerptSegment(piece.excerpt)
+            : createTextSegment(piece.text),
+        );
       case "slash_command":
         return [{ id: createSegmentId(), kind: "slash_command", command: part.command }];
       case "file_reference":

@@ -11,6 +11,7 @@ import {
   draftToUserMessageParts,
   insertTerminalExcerptInDraft,
   removeTerminalExcerptFromDraft,
+  userMessagePartsToComposerDraft,
 } from "../drafts/agent-chat-composer-draft";
 import {
   readAgentChatDraftFromStorage,
@@ -278,6 +279,16 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
       appendTerminalExcerptToDraft({ segments: [createTextSegment("Why?")] }, excerpt, "e1"),
     );
     expect(plainParts).toEqual([{ kind: "text", text: `Why? ${expectedBlock}` }]);
+
+    const rebuilt = userMessagePartsToComposerDraft([
+      { kind: "text", text: `Why? ${expectedBlock} please` },
+    ]);
+    expect(
+      rebuilt.segments.map((segment) => {
+        if (segment.kind === "terminal_excerpt") return segment.excerpt;
+        return segment.kind === "text" ? segment.text : segment.kind;
+      }),
+    ).toEqual(["Why? ", excerpt, " please"]);
 
     const spacedParts = draftToUserMessageParts(
       appendTerminalExcerptToDraft({ segments: [createTextSegment("Why?\n")] }, excerpt, "e1"),

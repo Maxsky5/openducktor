@@ -49,9 +49,11 @@ const EMPTY_CATALOG: AgentChatComposerEditorCatalog = {
 function InlineComposerHarness({
   initialDraft,
   disabled = false,
+  onSend = () => {},
 }: {
   initialDraft: AgentChatComposerDraft;
   disabled?: boolean;
+  onSend?: () => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -65,7 +67,7 @@ function InlineComposerHarness({
         disabled={disabled}
         editorRef={editorRef}
         onEditorInput={() => {}}
-        onSend={() => {}}
+        onSend={onSend}
         catalog={EMPTY_CATALOG}
       />
       <output data-testid="excerpt-count">
@@ -134,6 +136,32 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
     });
     fireEvent.click(removeButton);
     expect(screen.getByTestId("excerpt-count").textContent).toBe("1");
+  });
+
+  test("lets Enter on the remove button activate removal instead of sending the composer message", () => {
+    let sendCount = 0;
+    const initialDraft = appendTerminalExcerptToDraft(
+      { segments: [createTextSegment("Unfinished")], attachments: [] },
+      { terminalName: "Shell", firstRow: 1, lastRow: 1, text: "err" },
+      "ex-kb",
+    );
+
+    render(
+      <InlineComposerHarness
+        initialDraft={initialDraft}
+        onSend={() => {
+          sendCount += 1;
+        }}
+      />,
+    );
+
+    const removeButton = screen.getByRole("button", {
+      name: "Remove terminal excerpt from Shell (line 1)",
+    });
+    removeButton.focus();
+    const notCancelled = fireEvent.keyDown(removeButton, { key: "Enter" });
+    expect(notCancelled).toBe(true);
+    expect(sendCount).toBe(0);
   });
 
   test("focuses the trailing text segment after a chip when clicking past the end of the composer", () => {
