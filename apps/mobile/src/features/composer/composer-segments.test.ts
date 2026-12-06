@@ -9,6 +9,9 @@ import {
   createSubagentReferenceSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { referenceChipColors } from "@/features/session/reference-chip-paint";
+import { withAlpha } from "@/theme/color-alpha";
+import { desktopChipRecipes, desktopColors, paletteColors } from "@/theme/desktop-colors";
 import {
   buildComposerTokens,
   composerDraftPreview,
@@ -93,6 +96,34 @@ describe("buildComposerTokens", () => {
       expect.objectContaining({ kind: "text", text: "" }),
     ]);
     expect(composerDraftPreview(draft)).toBe("Explain Build (lines 12-14)");
+    expect(
+      referenceChipColors(
+        {
+          palette: paletteColors,
+          desktop: desktopColors.dark,
+          chip: desktopChipRecipes.dark,
+        },
+        "terminal_excerpt",
+      ),
+    ).toEqual({
+      backgroundColor: withAlpha(paletteColors.emerald500, desktopChipRecipes.dark.fill),
+      borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.dark.edge),
+      color: paletteColors.emerald200,
+    });
+    expect(
+      referenceChipColors(
+        {
+          palette: paletteColors,
+          desktop: desktopColors.midnight,
+          chip: desktopChipRecipes.midnight,
+        },
+        "terminal_excerpt",
+      ),
+    ).toEqual({
+      backgroundColor: withAlpha(paletteColors.emerald500, desktopChipRecipes.midnight.fill),
+      borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.midnight.edge),
+      color: paletteColors.emerald200,
+    });
   });
 });
 

@@ -6,10 +6,11 @@ import { cn } from "@/lib/utils";
 
 export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME = cn(
   badgeVariants({ variant: "secondary" }),
-  "inline-flex h-6 max-w-72 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-100 px-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200",
+  "inline-flex h-6 max-w-72 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-100 px-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800/(--chip-edge) dark:bg-emerald-500/(--chip-fill) dark:text-emerald-200",
 );
 
-export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME = "inline-flex shrink-0";
+export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME =
+  "inline-flex shrink-0 dark:text-emerald-300";
 export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME = "min-w-0 truncate";
 export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME =
   "shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums opacity-75";

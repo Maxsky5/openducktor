@@ -53,7 +53,10 @@ export const referenceChipIcon = (
  * without an edge. The mobile palette has no purple, teal, or yellow family, so the chips use violet,
  * cyan, and amber.
  */
-export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) => {
+export const referenceChipColors = (
+  theme: Pick<AppTheme, "palette" | "desktop" | "chip">,
+  kind: ReferenceChipKind,
+) => {
   const { palette, desktop, chip } = theme;
   const dark = chip !== null;
   const fill = (color: string) => withAlpha(color, chip?.fill ?? 1);
@@ -91,8 +94,8 @@ export const referenceChipColors = (theme: AppTheme, kind: ReferenceChipKind) =>
       };
     case "terminal_excerpt":
       return {
-        backgroundColor: dark ? withAlpha(palette.emerald950, 0.5) : palette.emerald100,
-        borderColor: dark ? palette.emerald800 : palette.emerald200,
+        backgroundColor: dark ? fill(palette.emerald500) : palette.emerald100,
+        borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
         color: dark ? palette.emerald200 : palette.emerald800,
       };
   }
