@@ -1611,7 +1611,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     },
   );
 
-  previewTest("blocks workspace Save and Review latest while the branch is unknown", async () => {
+  previewTest("blocks workspace Save and Review latest while a branch check runs", async () => {
     const model = { selectedFile: firstFile, onClose: mock(() => {}) };
     const view = render(renderPreview(model, "light", undefined, "branch:main", true));
     await screen.findByText("const first = true;");
@@ -1625,7 +1625,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
       true,
     );
-    expect(screen.getByRole("alert").textContent).toContain("Retry the branch read");
+    // The check gives back the branch in most cases, so the draft shows no error while it runs.
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Review latest version" })).toBeNull();
     expect((await dispatchPreviewSaveShortcut("metaKey")).defaultPrevented).toBe(true);
     expect(writeTextFileMock).toHaveBeenCalledTimes(0);
@@ -1667,6 +1668,46 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     expect(firstCodeViewItem().file.contents).toBe("draft");
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
+  });
+
+  previewTest("keeps the checked branch of a draft that starts during a branch check", async () => {
+    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const view = render(renderPreview(model, "light", undefined, "branch:main", true));
+    await screen.findByText("const first = true;");
+
+    view.rerender(renderPreview(model, "light", undefined, null, true));
+    const item = firstCodeViewItem();
+    act(() => {
+      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
+    });
+    await waitForDirtyFile();
+    view.rerender(renderPreview(model, "light", undefined, "branch:main", true));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    await runAsyncUiAction(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
+    );
+    await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
+    expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({
+      contents: "draft",
+      expectedBranch: "branch:main",
+    });
+  });
+
+  previewTest("asks for a branch read when a draft starts before the branch is known", async () => {
+    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    render(renderPreview(model, "light", undefined, null, true));
+    await screen.findByText("const first = true;");
+    const item = firstCodeViewItem();
+    act(() => {
+      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
+    });
+    await waitForDirtyFile();
+
+    expect(screen.getByRole("alert").textContent).toContain("Retry the branch read");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
+      true,
+    );
   });
 
   previewTest("lets a clean preview start a draft after a branch change", async () => {

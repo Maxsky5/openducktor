@@ -46,11 +46,15 @@ const editorSaveStatus = (
   requireBranch: boolean,
 ) => {
   const branchUnavailable = requireBranch && branch === null;
+  // The branch is null while a branch check runs. A save waits for the check, but a draft of a
+  // checked file shows no error, because the check gives back the same branch in most cases.
+  const isCheckingBranch = branchUnavailable && state.session?.branch != null;
   const hasBranchConflict =
     state.isDirty && (state.session?.branch !== branch || branchUnavailable);
   const hasStaleConflict = state.saveFailure?.code === "stale_revision" || hasBranchConflict;
   const canReviewConflict = hasStaleConflict && !branchUnavailable;
   let saveError = state.saveFailure?.message ?? null;
+  if (isCheckingBranch) return { hasStaleConflict, canReviewConflict, saveError };
   if (branchUnavailable && state.isDirty) {
     saveError = "Could not verify the current branch. Retry the branch read before saving.";
   } else if (!saveError && hasBranchConflict) {
@@ -148,17 +152,21 @@ export const useTaskExecutionFileEditor = ({
     if (state.isDirty || state.isSaving) {
       return;
     }
+    // A null branch of a file that requires one means that a branch check runs. The file keeps the
+    // branch that it was checked on, so an edit during the check stays on that branch.
+    const checkedBranch = requireBranch && branch === null ? state.session.branch : branch;
     if (
       state.session.baseline.revision === readyResult.revision &&
-      state.session.branch === branch
+      state.session.branch === checkedBranch
     ) {
       return;
     }
-    dispatch({ type: "adopt_clean_result", branch, result: readyResult });
+    dispatch({ type: "adopt_clean_result", branch: checkedBranch, result: readyResult });
   }, [
     branch,
     dispatch,
     readyResult,
+    requireBranch,
     selectedFile,
     readRetainedDraft,
     state.isDirty,
@@ -167,10 +175,12 @@ export const useTaskExecutionFileEditor = ({
   ]);
 
   useLayoutEffect(() => {
+    // A branch check keeps the review open. A new branch closes it.
+    if (requireBranch && branch === null) return;
     if (state.conflictReview && state.conflictReview.branch !== branch) {
       dispatch({ type: "conflict_review_closed" });
     }
-  }, [branch, dispatch, state.conflictReview]);
+  }, [branch, dispatch, requireBranch, state.conflictReview]);
 
   const onContentsChange = useCallback(
     (contents: string) => {
