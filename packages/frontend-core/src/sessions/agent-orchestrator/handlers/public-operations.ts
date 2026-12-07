@@ -1,53 +1,31 @@
-import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
 import type {
   AgentEnginePort,
-  AgentModelSelection,
   AgentSessionHistoryMessage,
   AgentSessionTodoItem,
-  AgentUserMessagePart,
   LoadAgentSessionHistoryInput,
   PolicyBoundSessionRef,
 } from "@openducktor/core";
 import type { ClientFeedback } from "../../../platform/client-feedback";
 import { errorMessage } from "../../../lib/errors";
 import type {
-  AgentApprovalRequest,
-  AgentQuestionRequest,
-  AgentMessageSendOptions,
-  AgentMessageSendReceipt,
   AgentSessionContextLoadTarget,
   AgentSessionIdentity,
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "../../../types/session-slices";
 
-type SessionActions = {
-  sendAgentMessage: (
-    session: AgentSessionIdentity,
-    parts: AgentUserMessagePart[],
-    options?: AgentMessageSendOptions,
-  ) => Promise<AgentMessageSendReceipt | null>;
-  manageAgentMessageQueue: AgentOperationsContextValue["manageAgentMessageQueue"];
-  stopAgentSession: (session: AgentSessionIdentity) => Promise<void>;
-  continueInterruptedTurn: (session: AgentSessionIdentity) => Promise<void>;
-  cancelUsageLimitAutoResume: AgentOperationsContextValue["cancelUsageLimitAutoResume"];
-  updateAgentSessionModel: (
-    session: AgentSessionIdentity,
-    selection: AgentModelSelection | null,
-  ) => Promise<void>;
-  replyAgentApproval: (
-    session: AgentSessionIdentity,
-    request: AgentApprovalRequest,
-    outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
-  ) => Promise<void>;
-  answerAgentQuestion: (
-    session: AgentSessionIdentity,
-    request: AgentQuestionRequest,
-    answers: string[][],
-  ) => Promise<void>;
-  allowDeniedAction: AgentOperationsContextValue["allowDeniedAction"];
-};
+type SessionActions = Pick<
+  AgentOperationsContextValue,
+  | "sendAgentMessage"
+  | "manageAgentMessageQueue"
+  | "stopAgentSession"
+  | "continueInterruptedTurn"
+  | "cancelUsageLimitAutoResume"
+  | "updateAgentSessionModel"
+  | "replyAgentApproval"
+  | "answerAgentQuestion"
+  | "allowDeniedAction"
+>;
 
 type CreatePublicOperationsArgs = {
   agentEngine: Pick<
@@ -100,13 +78,7 @@ export const createOrchestratorPublicOperations = ({
   readSessionToolPart: (input) => agentEngine.loadSessionToolPart(input),
   loadAgentSessionHistory,
   loadAgentSessionContext,
-  sendAgentMessage: (
-    session,
-    parts: AgentUserMessagePart[],
-    options?: AgentMessageSendOptions,
-  ): Promise<AgentMessageSendReceipt | null> => {
-    return sessionActions.sendAgentMessage(session, parts, options);
-  },
+  sendAgentMessage: sessionActions.sendAgentMessage,
   manageAgentMessageQueue: sessionActions.manageAgentMessageQueue,
   stopAgentSession: (session): Promise<void> =>
     withErrorFeedback(feedback, "Failed to stop agent session", () =>

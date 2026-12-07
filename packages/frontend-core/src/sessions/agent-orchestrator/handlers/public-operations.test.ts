@@ -24,6 +24,7 @@ const codexRuntimePolicy = {
 };
 
 type SessionActions = Parameters<typeof createOrchestratorPublicOperations>[0]["sessionActions"];
+type QuestionSessionScope = Parameters<SessionActions["answerAgentQuestion"]>[3];
 type PublicAgentEngine = Parameters<typeof createOrchestratorPublicOperations>[0]["agentEngine"];
 
 const createSessionActions = (overrides: Partial<SessionActions> = {}): SessionActions => {
@@ -75,7 +76,7 @@ const createPublicOperations = (
   });
 
 describe("agent-orchestrator-public-operations", () => {
-  test("shows toast and rethrows send errors", async () => {
+  test("rethrows send errors without feedback", async () => {
     const feedback = createFeedbackFake();
 
     const operations = createPublicOperations({
@@ -116,6 +117,30 @@ describe("agent-orchestrator-public-operations", () => {
       { errorAttentionId: "launch-post-error" },
     );
     expect(feedback.shownOf("error")).toEqual([]);
+  });
+
+  test("forwards the question session scope to the session action", async () => {
+    const answerAgentQuestion = mock(async () => {});
+    const operations = createPublicOperations({
+      sessionActions: createSessionActions({ answerAgentQuestion }),
+    });
+    const request = {
+      requestId: "question-1",
+      questions: [{ header: "", question: "Continue?", options: [] }],
+    };
+    const sessionScope: QuestionSessionScope = {
+      kind: "repository",
+      workspaceId: "workspace-1",
+    };
+
+    await operations.answerAgentQuestion(SESSION_IDENTITY, request, [["yes"]], sessionScope);
+
+    expect(answerAgentQuestion).toHaveBeenCalledWith(
+      SESSION_IDENTITY,
+      request,
+      [["yes"]],
+      sessionScope,
+    );
   });
 
   test("shows toast and rethrows stop errors", async () => {
