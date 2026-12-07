@@ -16,6 +16,7 @@ import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { readCitationText, readRangeOffsets, toDomRange } from "./citation-dom";
 import { findCitedRange } from "./citation-highlights";
+import { createMarkdownHooks } from "@/components/ui/markdown-html";
 
 await loadMarkdownModules();
 
@@ -112,6 +113,31 @@ describe("a selection of a whole paragraph", () => {
       expect(citeMarkdownPassage(markdown, selector!)).not.toBeNull();
     });
   }
+});
+
+describe("a selection across the note of a code highlighter that did not load", () => {
+  test("cites the code and the next paragraph", () => {
+    const markdown = "```ts\nconst a = 1;\n```\n\nAfter.";
+    const hooks = createMarkdownHooks({
+      links: null,
+      images: null,
+      taskItems: false,
+      codeFailure: "missing theme",
+    });
+    const pre = hooks.pre;
+    if (!pre) throw new Error("A code failure adds a hook to code blocks.");
+    const body = document.createElement("div");
+    body.innerHTML = `${pre("<pre><code>const a = 1;</code></pre>")}<p>After.</p>`;
+    document.body.append(body);
+    const citation = readCitationText(body);
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    const { start, end } = readRangeOffsets(citation, range);
+
+    const selector = createCitationSelector(citation.text, start, end);
+    expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+    body.remove();
+  });
 });
 
 describe("a selection across a Mermaid diagram", () => {

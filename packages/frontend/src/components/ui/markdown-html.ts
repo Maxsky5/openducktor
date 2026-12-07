@@ -194,9 +194,10 @@ const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {
   return renderMarkdownLocalLink(destination, innerHtml(html), local.chip, "citation", tag?.[2]);
 };
 
-/** The note under each code block when the highlighter did not load, with the reason. */
+/** The note under each code block when the highlighter did not load, with the reason. It adds no
+ * citation text, because the Markdown does not have it. */
 const codeFailureHtml = (message: string): string =>
-  `<p class="${CODE_HIGHLIGHT_FAILURE_CLASS_NAME}">${escapeHtml(codeHighlightFailureText(message))}</p>`;
+  `<p class="${CODE_HIGHLIGHT_FAILURE_CLASS_NAME}" data-citation-skip>${escapeHtml(codeHighlightFailureText(message))}</p>`;
 
 /** The element hooks of a view. A view passes only the hooks that its text can use. */
 export const createMarkdownHooks = ({
