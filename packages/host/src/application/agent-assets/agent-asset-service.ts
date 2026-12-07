@@ -15,11 +15,13 @@ import type {
   RuntimeAgentAssets,
   RuntimeKind,
   RuntimeMcpConnections,
+  RuntimeProfileId,
   WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   AGENT_ASSET_PATH_NAME_TOKEN,
   agentAssetKindValues,
+  defaultRuntimeProfileId,
   RESERVED_AGENT_ASSET_MCP_NAME,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
@@ -37,11 +39,11 @@ import { redact, secretValues } from "./agent-asset-secrets";
 
 type Dependencies = {
   runtimeRegistry: {
-    requireReady(kind: RuntimeKind): Effect.Effect<object, HostError>;
+    requireReady(profileId: RuntimeProfileId): Effect.Effect<object, HostError>;
   };
   adapterRegistry: {
     resolveForScope(
-      scope: Pick<AgentSessionLiveAdapterScope, "repoPath" | "runtimeKind">,
+      scope: Pick<AgentSessionLiveAdapterScope, "repoPath" | "runtimeKind" | "runtimeProfileId">,
     ): Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
   };
   settings: {
@@ -91,10 +93,13 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
     roots: AgentAssetRoots,
   ): Effect.Effect<RuntimeAgentAssetPort, HostError> =>
     Effect.gen(function* () {
-      yield* dependencies.runtimeRegistry.requireReady(runtimeKind);
+      // Agent assets live in the runtime's own config, so the default profile of the kind reads them.
+      const runtimeProfileId = defaultRuntimeProfileId(runtimeKind);
+      yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
       const adapter = yield* dependencies.adapterRegistry.resolveForScope({
         repoPath: roots.repoRoot ?? roots.homeDir,
         runtimeKind,
+        runtimeProfileId,
       });
       return adapter.agentAssets;
     });

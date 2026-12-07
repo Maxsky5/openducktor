@@ -151,7 +151,16 @@ const setup = async (
             ),
     },
     adapterRegistry: {
-      resolveForScope: ({ runtimeKind }) => Effect.succeed({ agentAssets: adapter(runtimeKind) }),
+      // As the live adapter registry does, it finds a runtime only by its profile.
+      resolveForScope: ({ runtimeKind, runtimeProfileId }) =>
+        runtimeProfileId === runtimeKind
+          ? Effect.succeed({ agentAssets: adapter(runtimeKind) })
+          : Effect.fail(
+              new HostResourceError({
+                resource: "agent_session_live_adapter",
+                message: `The ${runtimeKind} runtime profile '${runtimeProfileId}' is not running.`,
+              }),
+            ),
     },
     settings: {
       getLocalRepoConfig: ({ workspaceId }) => Effect.succeed({ workspaceId, repoPath: repo }),
