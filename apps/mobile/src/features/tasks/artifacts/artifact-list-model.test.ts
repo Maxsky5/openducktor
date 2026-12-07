@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { FreeTaskArtifact, WorkflowTaskArtifact } from "@openducktor/contracts";
-import { artifactDetail, artifactIcon, workflowDocumentKey } from "./artifact-list-model";
+import { readCitationRouteParams, toCitationRouteParams } from "@/navigation/citation-params";
+import {
+  artifactDetail,
+  artifactIcon,
+  linkedArtifact,
+  workflowDocumentKey,
+} from "./artifact-list-model";
 
 const now = Date.parse("2026-10-24T12:00:00.000Z");
 
@@ -45,5 +51,31 @@ describe("artifact list model", () => {
       workflowDocumentKey("plan"),
       workflowDocumentKey("qaReport"),
     ]).toEqual(["spec", "plan", "qaReport"]);
+  });
+
+  test("opens a cited artifact only while its code names the same artifact", () => {
+    const file = (artifactId: string): FreeTaskArtifact => ({
+      artifactId,
+      taskId: "task-1",
+      name: "Notes",
+      revision: 1,
+      updatedAt: null,
+      classification: "free",
+      code: "notes",
+      fileName: "notes.md",
+      mediaType: "text/markdown",
+      byteSize: 12,
+    });
+    const cited = file("free-1");
+    const { artifactId } = readCitationRouteParams(
+      toCitationRouteParams({ artifactId: cited.artifactId }),
+    );
+
+    expect(linkedArtifact([cited], { code: "notes", artifactId })).toBe(cited);
+    // The user deleted the cited artifact and saved a new one with the same code.
+    expect(linkedArtifact([file("free-2")], { code: "notes", artifactId })).toBeUndefined();
+    // A link that is not a citation opens the artifact that has the code now.
+    const replacement = file("free-2");
+    expect(linkedArtifact([replacement], { code: "notes", artifactId: null })).toBe(replacement);
   });
 });

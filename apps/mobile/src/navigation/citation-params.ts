@@ -14,10 +14,19 @@ export type CitationRouteParams = {
   readonly citeTo: string | null;
   /** A cited passage that the screen marks, or null. */
   readonly mark: ChatCitationSelector | null;
+  /**
+   * The artifact ID of a cited free artifact, or null. The host can give a deleted code to a new
+   * artifact, so the artifact screen opens only the artifact that has this ID.
+   */
+  readonly artifactId: string | null;
 };
 
 /** The raw citation params of a route. */
-export type RawCitationRouteParams = { citeTo?: string | undefined; mark?: string | undefined };
+export type RawCitationRouteParams = {
+  citeTo?: string | undefined;
+  mark?: string | undefined;
+  artifactId?: string | undefined;
+};
 
 const selectorSchema = z.strictObject({
   quote: z.string().min(1),
@@ -61,10 +70,15 @@ export type CitationLink = {
 };
 
 /** The route params of the citation values that are set. */
-export const toCitationRouteParams = ({ citeTo, mark }: CitationLink): RawCitationRouteParams => {
+export const toCitationRouteParams = ({
+  citeTo,
+  mark,
+  artifactId,
+}: CitationLink): RawCitationRouteParams => {
   const params: RawCitationRouteParams = {};
   if (citeTo) params.citeTo = encodeParam(citeTo);
   if (mark) params.mark = encodeParam(JSON.stringify(mark));
+  if (artifactId) params.artifactId = encodeParam(artifactId);
   return params;
 };
 
@@ -72,4 +86,5 @@ export const toCitationRouteParams = ({ citeTo, mark }: CitationLink): RawCitati
 export const readCitationRouteParams = (params: RawCitationRouteParams): CitationRouteParams => ({
   citeTo: decodeParam(params.citeTo),
   mark: decodeMark(params.mark),
+  artifactId: decodeParam(params.artifactId),
 });

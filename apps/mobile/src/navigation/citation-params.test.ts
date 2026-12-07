@@ -7,12 +7,18 @@ describe("citation route params", () => {
       {
         citeTo: "openducktor:chat-citations:v1:ws:id|opencode|%2FUsers%2Fsam%2Frepo",
         mark: { quote: "50% faster + safer / smaller", occurrence: 1 },
+        artifactId: "artifact/1%2F+",
       },
-      { citeTo: "Café — naïve 🦆", mark: { quote: "Café — naïve 🦆", occurrence: 0 } },
+      {
+        citeTo: "Café — naïve 🦆",
+        mark: { quote: "Café — naïve 🦆", occurrence: 0 },
+        artifactId: "free-1",
+      },
     ]) {
       const params = toCitationRouteParams(citation);
       expect(params.citeTo).toMatch(/^[\w-]*$/);
       expect(params.mark).toMatch(/^[\w-]*$/);
+      expect(params.artifactId).toMatch(/^[\w-]*$/);
       expect(readCitationRouteParams(params)).toEqual(citation);
     }
   });
@@ -26,15 +32,16 @@ describe("citation route params", () => {
 
   test("leave out the values that are not set", () => {
     expect(toCitationRouteParams({})).toEqual({});
-    expect(toCitationRouteParams({ citeTo: null, mark: null })).toEqual({});
+    expect(toCitationRouteParams({ citeTo: null, mark: null, artifactId: null })).toEqual({});
   });
 
   test("read no value from a missing or broken param", () => {
     const encode = (text: string) => Buffer.from(text).toString("base64url");
-    expect(readCitationRouteParams({})).toEqual({ citeTo: null, mark: null });
-    expect(readCitationRouteParams({ citeTo: "", mark: "%%%" })).toEqual({
+    expect(readCitationRouteParams({})).toEqual({ citeTo: null, mark: null, artifactId: null });
+    expect(readCitationRouteParams({ citeTo: "", mark: "%%%", artifactId: "%%%" })).toEqual({
       citeTo: null,
       mark: null,
+      artifactId: null,
     });
     for (const mark of [
       "{not json",

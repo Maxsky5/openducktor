@@ -136,10 +136,14 @@ function useTranscriptCitationActions({
   useLayoutEffect(() => {
     showArtifact.current = (source, selector) => {
       const citation = { citeTo: ownerKey, mark: selector };
+      // A workflow document has one artifact ID for each code, so only a free artifact needs it.
       router.push(
         isWorkflowArtifactSource(source)
           ? routes.documents(workspaceId, source.taskId, source.code, citation)
-          : routes.artifact(workspaceId, source.taskId, source.code, citation),
+          : routes.artifact(workspaceId, source.taskId, source.code, {
+              ...citation,
+              artifactId: source.artifactId,
+            }),
       );
     };
   });

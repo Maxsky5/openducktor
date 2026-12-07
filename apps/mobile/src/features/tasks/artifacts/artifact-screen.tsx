@@ -26,7 +26,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { type ArtifactFile, artifactFileQueryOptions } from "./artifact-file-query";
-import { artifactDetail, artifactIcon } from "./artifact-list-model";
+import { artifactDetail, artifactIcon, linkedArtifact } from "./artifact-list-model";
 import { useCitationRouteParams } from "@/navigation/use-citation-route-params";
 
 /** One saved file of a task, opened from the Artifacts view or from the chat that saved it. */
@@ -40,6 +40,7 @@ export function ArtifactScreen(): ReactElement {
 
 function ArtifactContent({ owner }: { owner: WorkOwner }): ReactElement {
   const { code } = useLocalSearchParams<{ code?: string }>();
+  const { artifactId } = useCitationRouteParams();
   if (!owner.task || !code) {
     return (
       <>
@@ -57,6 +58,7 @@ function ArtifactContent({ owner }: { owner: WorkOwner }): ReactElement {
       scope={{ workspaceId: owner.workspace.workspaceId, repoPath: owner.repoPath }}
       taskId={owner.task.id}
       code={code}
+      artifactId={artifactId}
     />
   );
 }
@@ -66,17 +68,19 @@ function ArtifactFromLink({
   scope,
   taskId,
   code,
+  artifactId,
 }: {
   scope: WorkspaceRef;
   taskId: string;
   code: string;
+  /** The artifact ID of a sent citation, or null for a link that is not a citation. */
+  artifactId: string | null;
 }): ReactElement {
   const queryClient = useQueryClient();
   const gate = useCommandGate();
   const collection = useQuery(taskArtifactsQueryOptions(queryClient, scope, taskId));
-  const artifact = collection.data?.artifacts.find(
-    (item): item is FreeTaskArtifact => item.classification === "free" && item.code === code,
-  );
+  const artifact =
+    collection.data && linkedArtifact(collection.data.artifacts, { code, artifactId });
   if (artifact) return <ArtifactView scope={scope} artifact={artifact} />;
   let body: ReactElement;
   if (collection.data) {
