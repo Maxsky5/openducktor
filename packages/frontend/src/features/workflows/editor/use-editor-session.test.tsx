@@ -25,7 +25,7 @@ function SessionProbe(): ReactElement {
   const params = useParams();
   goTo = useNavigate();
   const routeVersion = params.version === undefined ? null : Number(params.version);
-  const { session } = useEditorSession(params.workflowId ?? "", routeVersion);
+  const { session, error } = useEditorSession(params.workflowId ?? "", routeVersion);
   openSession = session;
   return (
     <>
@@ -33,6 +33,7 @@ function SessionProbe(): ReactElement {
         {session ? `${session.routeId} ${session.routeVersion ?? "draft"}` : "loading"}
       </output>
       <output aria-label="Workflow name">{session?.seed.document.definition.label}</output>
+      <output aria-label="Read error">{error ? "failed" : ""}</output>
     </>
   );
 }
@@ -60,6 +61,67 @@ describe("useEditorSession", () => {
     act(() => goTo("/workflows/bug_fix"));
 
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
+  });
+
+  test("keeps the open session and its view while another version loads", async () => {
+    const held = Promise.withResolvers<void>();
+    const connection = createTestClientConnection({
+      client: {
+        workflowDocumentGet: async (input: { workflowId: string; version?: number }) => {
+          if (input.version === 10) await held.promise;
+          return view(input.version ?? null);
+        },
+      },
+    });
+    render(
+      <QueryProvider connection={connection}>
+        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
+            <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
+    const draft = openSession!;
+
+    act(() => goTo("/workflows/bug_fix/versions/10"));
+    // The page shows no skeleton while the version reads.
+    expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft");
+
+    await act(async () => held.resolve());
+    await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix 10"));
+    // A new store, in the same view, so the editor stays mounted.
+    expect(openSession!.id).not.toBe(draft.id);
+    expect(openSession!.viewKey).toBe(draft.viewKey);
+  });
+
+  test("shows the read error of a new route instead of the open session", async () => {
+    const connection = createTestClientConnection({
+      client: {
+        workflowDocumentGet: async (input: { workflowId: string; version?: number }) => {
+          if (input.version === 99) throw new Error("Workflow has no version 99.");
+          return view(input.version ?? null);
+        },
+      },
+    });
+    render(
+      <QueryProvider connection={connection}>
+        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
+            <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
+
+    act(() => goTo("/workflows/bug_fix/versions/99"));
+
+    await waitFor(() => expect(screen.getByLabelText("Read error").textContent).toBe("failed"));
+    expect(screen.getByLabelText("Session").textContent).toBe("loading");
   });
 
   test("seeds from the host, not from a hover read that a library change made stale", async () => {

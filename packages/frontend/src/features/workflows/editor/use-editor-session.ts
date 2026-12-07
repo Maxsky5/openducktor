@@ -17,7 +17,8 @@ export const reportHostSyncError = (cause: unknown): void => {
 
 /**
  * The editor session of a route. It seeds once from a document read, which a hover on the
- * workflow list can start before the open. A renamed draft-only workflow moves its route, and the
+ * workflow list or the version menu can start before the open. Until the read of a new route
+ * ends, the open session stays. A renamed draft-only workflow moves its route, and the
  * open session stays. `reload` loads the host document into the same session after a publication
  * or a discard.
  */
@@ -34,8 +35,8 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
   });
 
   const createSession = useCallback(
-    (seed: WorkflowDocumentView, sessionVersion: number | null): EditorSession =>
-      createEditorSession(seed, sessionVersion, {
+    (seed: WorkflowDocumentView, sessionVersion: number | null, viewKey: number | null) =>
+      createEditorSession(seed, sessionVersion, viewKey, {
         saveDraft: (id, document, baseline) =>
           recordOwnWorkflowDraftSave(
             queryClient,
@@ -54,7 +55,13 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
 
   const freshSeed = documentQuery.isStale ? undefined : documentQuery.data;
   if (!matches && freshSeed?.workflowId === workflowId)
-    setSession(createSession(freshSeed, routeVersion));
+    setSession(
+      createSession(
+        freshSeed,
+        routeVersion,
+        session?.routeId === workflowId ? session.viewKey : null,
+      ),
+    );
 
   // A seed is used once. A later open of the workflow reads its document again, since the editor
   // saves changes that the cached read does not have. The key comes from the seeded session, not
@@ -74,9 +81,12 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
     await session?.sync.reloadLatest();
   }, [session]);
 
+  const error = documentQuery.isError ? documentQuery.error : null;
   return {
-    session: matches ? session : null,
-    error: documentQuery.isError ? documentQuery.error : null,
+    // While the document of a new route loads, the open session stays on screen, so the page keeps
+    // its layout instead of a skeleton. A failed read shows its error instead.
+    session: matches || error === null ? session : null,
+    error,
     reload,
   };
 };

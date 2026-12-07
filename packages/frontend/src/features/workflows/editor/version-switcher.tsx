@@ -1,6 +1,9 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { plural } from "@openducktor/frontend-core/lib/plural";
-import { workflowVersionsQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
+import {
+  workflowDocumentQueryOptions,
+  workflowVersionsQueryOptions,
+} from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -33,6 +36,7 @@ function VersionItem({
   current,
   mark,
   onSelect,
+  onPrefetch,
 }: {
   title: string;
   badge?: string;
@@ -40,7 +44,11 @@ function VersionItem({
   current: boolean;
   mark: ReactNode;
   onSelect: () => void;
+  /** Reads the document of the entry before the click, so the switch shows it at once. */
+  onPrefetch: () => void;
 }): ReactElement {
+  // The entry that the editor shows reads nothing: its cached read would miss the unsaved edits.
+  const prefetch = current ? undefined : onPrefetch;
   return (
     <DropdownMenuItem
       // A long list opens at the entry that the editor shows.
@@ -48,6 +56,8 @@ function VersionItem({
       className="items-start gap-2.5 rounded-md px-2.5 py-2 focus:bg-accent/60"
       aria-current={current ? "page" : undefined}
       onSelect={onSelect}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
     >
       <span className="mt-1.5 flex size-3 shrink-0 items-center justify-center text-muted-foreground">
         {mark}
@@ -95,6 +105,8 @@ export function VersionSwitcher({
   const versionsOptions = workflowVersionsQueryOptions(workflowId);
   const versions = useQuery({ ...versionsOptions, enabled: open });
   const sorted = (versions.data ?? []).toSorted((left, right) => right.version - left.version);
+  const prefetch = (version: number | null) => () =>
+    void queryClient.prefetchQuery(workflowDocumentQueryOptions(workflowId, version));
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -131,6 +143,7 @@ export function VersionSwitcher({
           current={routeVersion === null}
           mark={<StatusMark tone={hasDraft ? "draft" : "published"} />}
           onSelect={() => navigate(workflowPath(workflowId))}
+          onPrefetch={prefetch(null)}
         />
         <DropdownMenuSeparator />
         <MenuHeading>Published versions</MenuHeading>
@@ -151,6 +164,7 @@ export function VersionSwitcher({
             current={routeVersion === version.version}
             mark={<StatusMark tone="locked" />}
             onSelect={() => navigate(workflowVersionPath(workflowId, version.version))}
+            onPrefetch={prefetch(version.version)}
           />
         ))}
       </DropdownMenuContent>

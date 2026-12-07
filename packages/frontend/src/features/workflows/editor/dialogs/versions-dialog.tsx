@@ -1,7 +1,10 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { plural } from "@openducktor/frontend-core/lib/plural";
-import { workflowVersionsQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
-import { useQuery } from "@tanstack/react-query";
+import {
+  workflowDocumentQueryOptions,
+  workflowVersionsQueryOptions,
+} from "@openducktor/frontend-core/queries/workflow-library";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpToLine, Eye } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { Link } from "react-router";
@@ -39,6 +42,9 @@ export function VersionsDialog({
   latestVersion: number | null;
 }): ReactElement {
   const query = useQuery({ ...workflowVersionsQueryOptions(workflowId), enabled: open });
+  const queryClient = useQueryClient();
+  const prefetchVersion = (version: number): void =>
+    void queryClient.prefetchQuery(workflowDocumentQueryOptions(workflowId, version));
   const states = useEditorState((state) => state.document.definition.states);
   const moveTasks = useMoveTasks();
   const [moving, setMoving] = useState(false);
@@ -91,6 +97,9 @@ export function VersionsDialog({
                     <Link
                       to={workflowVersionPath(workflowId, version.version)}
                       onClick={() => onOpenChange(false)}
+                      // A read before the click lets the editor show the version at once.
+                      onPointerEnter={() => prefetchVersion(version.version)}
+                      onFocus={() => prefetchVersion(version.version)}
                     >
                       <Eye className="size-3.5" />
                       Open

@@ -57,8 +57,9 @@ function OpenWorkflowEditor({
     );
   if (!session || !catalogQuery.data || !libraryQuery.data) return <EditorSkeleton />;
   return (
+    // A version switch keeps the view of the workflow, so the editor stays mounted.
     <WorkflowEditor
-      key={session.id}
+      key={session.viewKey}
       session={session}
       catalog={catalogQuery.data}
       library={libraryQuery.data}

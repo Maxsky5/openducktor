@@ -222,7 +222,14 @@ export function WorkflowEditor({
   const latestVersion = readOnly ? (libraryEntry?.latestVersion ?? null) : editedLatestVersion;
   const published = latestVersion !== null;
   useWorkflowLibraryChanges((change) => sync.handleChange(change).catch(reportHostSyncError));
-  const [dialog, setDialog] = useState<EditorDialogName | null>(null);
+  // A version switch keeps the editor mounted, and a dialog belongs to the session it opened in.
+  const [openDialog, setOpenDialog] = useState<{
+    sessionId: number;
+    name: EditorDialogName;
+  } | null>(null);
+  const dialog = openDialog?.sessionId === session.id ? openDialog.name : null;
+  const setDialog = (name: EditorDialogName | null): void =>
+    setOpenDialog(name === null ? null : { sessionId: session.id, name });
   const publishOpener = useDialogOpener();
   const { duplicate, duplicatingId } = useDuplicateWorkflow();
   const duplicating = duplicatingId !== null;
