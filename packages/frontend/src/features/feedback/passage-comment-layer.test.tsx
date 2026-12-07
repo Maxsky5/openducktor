@@ -144,6 +144,15 @@ describe("PassageCommentLayer", () => {
     );
     const code = view.container.querySelector("code");
     if (!code) throw new Error("The root has no code.");
+    // The user opens a sent citation in the code before the highlighter loads.
+    const sent = {
+      source: SOURCE,
+      selector: { quote: "first step", occurrence: 0 },
+      markdown: "first step",
+      comment: "Why a first step?",
+    };
+    act(() => navigator.open(sent, () => {}));
+    expect(screen.getAllByTestId("passage-comment-pin")).toHaveLength(2);
 
     // The code highlighter loads after the first render. Words then writes the same text again in
     // new nodes, without a new Markdown text.
@@ -154,7 +163,10 @@ describe("PassageCommentLayer", () => {
     const range = highlights.get("chat-citation-pending")?.ranges[0];
     expect(range && code.contains(range.startContainer)).toBe(true);
     expect(String(range)).toBe("second step");
-    expect(screen.getAllByTestId("passage-comment-pin")).toHaveLength(1);
+    const opened = highlights.get("chat-citation")?.ranges[0];
+    expect(opened?.startContainer.isConnected && code.contains(opened.startContainer)).toBe(true);
+    expect(String(opened)).toBe("first step");
+    expect(screen.getAllByTestId("passage-comment-pin")).toHaveLength(2);
 
     // A click on the marked text opens its comment.
     const marked = code.lastElementChild?.firstChild;
@@ -170,5 +182,6 @@ describe("PassageCommentLayer", () => {
     expect(screen.getByTestId("comment-card").textContent).toContain("Why a second step?");
     // The popover places itself after the update.
     await act(async () => {});
+    act(() => navigator.reset());
   });
 });

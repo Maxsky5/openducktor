@@ -24,6 +24,7 @@ import {
   findCitedRangeInText,
   type OpenedCitation,
   openedCitationStore,
+  showOpenedCitation,
   showPendingPassages,
 } from "@/features/chat-citations/citation-highlights";
 import type { CitationSourceRegistry } from "@/features/chat-citations/citation-source-registry";
@@ -238,6 +239,10 @@ function PassageCommentPins({
       layer,
       scan.targets.flatMap((target) => (target.kind === "pending" ? [target.range] : [])),
     );
+    // A scan can find the opened passage in new nodes, so its mark moves to the new range.
+    const openedTarget = scan.targets.find((target) => target.kind === "opened");
+    if (openedTarget?.kind === "opened")
+      showOpenedCitation(openedTarget.range, openedTarget.opened);
     setScan(scan);
   }, [citations, layer, opened, registry, roots, sourceOf, textVersion]);
 
