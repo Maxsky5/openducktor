@@ -9,6 +9,18 @@ import { messageParts } from "./model/problem-message";
  */
 export function ProblemText({ message }: { message: string }): ReactElement {
   const names = useEditorView((view) => view.elementNames);
+  return <ProblemMessage message={message} names={names} />;
+}
+
+/** A problem message as `ProblemText` shows it, with the element names of a checked draft. */
+export function ProblemMessage({
+  message,
+  names,
+}: {
+  message: string;
+  /** The name of each element by ID. */
+  names: ReadonlyMap<string, string>;
+}): ReactElement {
   let at = 0;
   return (
     <>

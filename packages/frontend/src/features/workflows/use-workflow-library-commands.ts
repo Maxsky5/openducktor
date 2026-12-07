@@ -51,6 +51,13 @@ export const useSetAvailability = libraryCommand(
 export const useSetDefaultWorkflow = libraryCommand(
   (client, input: Inputs["workflow_default_set"]) => client.workflowDefaultSet(input),
 );
+/** The default must be available to all repositories, so this makes it so first. */
+export const useMakeDefaultForAll = libraryCommand(
+  async (client, input: Inputs["workflow_default_set"]) => {
+    await client.workflowAvailabilitySet({ ...input, availability: { mode: "all" } });
+    await client.workflowDefaultSet(input);
+  },
+);
 
 /** Reads the import plan of a workflow file. It changes nothing. */
 export const usePreviewImport = () => {

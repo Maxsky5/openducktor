@@ -40,6 +40,7 @@ export function ExportWorkflowDialog({
   workflowName,
   latestVersion,
   hasDraft,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -47,6 +48,8 @@ export function ExportWorkflowDialog({
   workflowName: string;
   latestVersion: number | null;
   hasDraft: boolean;
+  /** Where the focus goes when the dialog closes. Radix returns it only to a dialog trigger. */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }): ReactElement {
   const query = useQuery({ ...workflowExportQueryOptions(workflowId), enabled: open });
   const file = query.data;
@@ -69,6 +72,7 @@ export function ExportWorkflowDialog({
         className={WORKFLOW_DIALOG.lg}
         loading={query.isPending}
         loadingLabel="Reading the workflow file"
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className={WORKFLOW_DIALOG.header}>
           <DialogTitle>Export {workflowName}</DialogTitle>

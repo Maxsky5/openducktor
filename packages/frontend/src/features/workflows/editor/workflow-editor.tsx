@@ -29,6 +29,7 @@ import { ProblemsPanel } from "./panels/problems-panel";
 import type { EditorLibrary } from "./model/editor-derivation";
 import { ReadOnlyNote } from "./read-only-note";
 import { UnsavedDraftGuard } from "./unsaved-draft-guard";
+import { useDialogOpener } from "../use-dialog-opener";
 import { useDuplicateWorkflow } from "../use-duplicate-workflow";
 import { useEditorRoleCommands } from "./use-editor-role-commands";
 import { useEditorDerivation } from "./use-editor-derivation";
@@ -222,6 +223,7 @@ export function WorkflowEditor({
   const published = latestVersion !== null;
   useWorkflowLibraryChanges((change) => sync.handleChange(change).catch(reportHostSyncError));
   const [dialog, setDialog] = useState<EditorDialogName | null>(null);
+  const publishOpener = useDialogOpener();
   const { duplicate, duplicatingId } = useDuplicateWorkflow();
   const duplicating = duplicatingId !== null;
   const { roles, roleDialog } = useEditorRoleCommands(store, library.roles);
@@ -281,7 +283,10 @@ export function WorkflowEditor({
                   openVersions: versioned ? () => setDialog("versions") : null,
                   openExport: versioned ? () => setDialog("export") : null,
                   discardDraft: () => setDialog("discard"),
-                  publish: () => setDialog("publish"),
+                  publish: (opener) => {
+                    publishOpener.remember(opener);
+                    setDialog("publish");
+                  },
                 }}
               />
               <EditorSyncNotice
@@ -297,6 +302,7 @@ export function WorkflowEditor({
           onDialogChange={setDialog}
           latestVersion={latestVersion}
           onReload={onReload}
+          onPublishCloseAutoFocus={publishOpener.onCloseAutoFocus}
         />
         {roleDialog}
       </TooltipProvider>

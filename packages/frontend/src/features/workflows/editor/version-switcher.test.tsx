@@ -28,7 +28,7 @@ const renderSwitcher = (routeVersion: number | null, hasDraft: boolean) => {
       <MemoryRouter initialEntries={["/workflows/bug_fix/versions/2"]}>
         <VersionSwitcher
           workflowId="bug_fix"
-          status={{ label: "Version 2 · Read-only", tone: "locked" }}
+          status={{ label: "Version 2 · Read-only", short: "v2", tone: "locked" }}
           routeVersion={routeVersion}
           latestVersion={3}
           hasDraft={hasDraft}

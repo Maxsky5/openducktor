@@ -278,6 +278,9 @@ describe("TaskCreateModal", () => {
       // A pointer click on a workflow picks it and goes on to the details, as a click on a type does.
       fireEvent.click(screen.getByRole("radio", { checked: false }), { detail: 1 });
       expect(nextSteps).toEqual(["details"]);
+      // A click on the picked default workflow goes on too.
+      fireEvent.click(picked, { detail: 1 });
+      expect(nextSteps).toEqual(["details", "details"]);
     } finally {
       await act(async () => rendered.unmount());
     }

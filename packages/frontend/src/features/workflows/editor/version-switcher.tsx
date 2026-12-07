@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { workflowPath, workflowVersionPath } from "../workflow-routes";
-import { STATUS_PILL_CLASS, StatusMark } from "../workflow-status";
+import { STATUS_PILL_CLASS, StatusLabel, StatusMark } from "../workflow-status";
 import type { StatusText } from "../workflow-status-text";
 import { publishedAtText } from "./published-at";
 
@@ -110,12 +110,13 @@ export function VersionSwitcher({
           onPointerEnter={() => void queryClient.prefetchQuery(versionsOptions)}
         >
           <StatusMark tone={status.tone} />
-          <span className="truncate">{status.label}</span>
+          <StatusLabel status={status} />
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
+        collisionPadding={8}
         // A height from the window, not from the menu position, so the list scrolls from its first render.
         className="max-h-[min(28rem,calc(100dvh-6rem))] w-80 overflow-y-auto p-1"
       >

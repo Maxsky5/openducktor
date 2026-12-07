@@ -4,7 +4,7 @@ import { useEditorSidePanel } from "./chat/editor-side-panel-context";
 
 /** The header row of an editor outside the editor layout. */
 const STANDALONE_HEADER_CLASS_NAME =
-  "electron-titlebar-safe-area flex h-14 shrink-0 items-center gap-3 border-b border-border px-4";
+  "electron-titlebar-safe-area @container/editor-header flex h-14 shrink-0 items-center gap-3 border-b border-border px-4";
 
 /**
  * Shows the header of the open editor in the full-width header of the editor layout, so the

@@ -2,14 +2,14 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { useNavigate } from "react-router";
-import { toast } from "sonner";
 import { useDialogPresence } from "@/components/ui/dialog";
 import { ConfirmDialog, ConfirmSubject } from "@/components/features/confirm/confirm-dialog";
 import { ExportWorkflowDialog } from "../library/export-workflow-dialog";
-import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { toastPublishProblems, usePublishedToast } from "../use-published-toast";
 import { useDiscardDraft, usePublishWorkflow } from "../use-workflow-library-commands";
 import { WORKFLOWS_ROUTE } from "../workflow-routes";
-import { type PublishRequest, PublishDialog } from "./dialogs/publish-dialog";
+import { EditorPublishDialog } from "./dialogs/editor-publish-dialog";
+import type { PublishRequest } from "./dialogs/publish-dialog";
 import { VersionsDialog } from "./dialogs/versions-dialog";
 import { useEditor, useEditorState } from "./editor-context";
 
@@ -21,6 +21,8 @@ type EditorDialogsProps = {
   latestVersion: number | null;
   /** Reads the document again after a publication or a discard, and seeds a new editor. */
   onReload: () => Promise<void>;
+  /** Where the focus goes when the publish dialog closes. */
+  onPublishCloseAutoFocus: (event: Event) => void;
 };
 
 /** Publish, Versions, Export, and Discard draft of the open workflow. */
@@ -29,6 +31,7 @@ export function EditorDialogs({
   onDialogChange,
   latestVersion,
   onReload,
+  onPublishCloseAutoFocus,
 }: EditorDialogsProps): ReactElement {
   const { store } = useEditor();
   const workflowId = useEditorState((state) => state.workflowId);
@@ -37,7 +40,7 @@ export function EditorDialogs({
   const navigate = useNavigate();
   const discardDraft = useDiscardDraft();
   const publishWorkflow = usePublishWorkflow();
-  const workflowActions = useTaskWorkflowActions();
+  const toastPublished = usePublishedToast();
   const publishMounted = useDialogPresence(dialog === "publish");
   const versionsMounted = useDialogPresence(dialog === "versions");
   const exportMounted = useDialogPresence(dialog === "export");
@@ -57,33 +60,17 @@ export function EditorDialogs({
       },
     );
 
-  /** A success toast that offers a new task with the workflow when the repository can use it. */
-  const published = (message: string, usable: boolean) => {
-    if (!usable || !workflowActions) {
-      toast.success(message);
-      return;
-    }
-    toast.success(message, {
-      description: "New tasks can use it now.",
-      duration: 10_000,
-      action: {
-        label: "Create a task",
-        onClick: () => workflowActions.onCreateTask({ workflowId }),
-      },
-    });
-  };
-
   const publish = async ({ moveTasks, usableHere }: PublishRequest) => {
     // The host publishes its draft, so the last edit saves first.
     await store.getState().saveNow();
     const result = await publishWorkflow.mutateAsync({ workflowId, moveTasks });
     onDialogChange(null);
     if (result.outcome === "problems") {
+      toastPublishProblems();
       store.getState().setHostProblems(result.problems);
-      toast.error("The workflow has problems to fix. Nothing was published.");
       return;
     }
-    published(`Published version ${result.version}.`, usableHere);
+    toastPublished(workflowId, result.version, usableHere);
     await onReload();
   };
 
@@ -91,12 +78,13 @@ export function EditorDialogs({
   return (
     <>
       {publishMounted ? (
-        <PublishDialog
+        <EditorPublishDialog
           open={dialog === "publish"}
           onOpenChange={openChange("publish")}
           workflowId={workflowId}
           latestVersion={latestVersion}
           onPublish={publish}
+          onCloseAutoFocus={onPublishCloseAutoFocus}
         />
       ) : null}
       {versionsMounted ? (

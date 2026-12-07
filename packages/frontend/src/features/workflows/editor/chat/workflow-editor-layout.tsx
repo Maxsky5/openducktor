@@ -26,7 +26,10 @@ function LayoutHeader({
   return (
     <header className="electron-titlebar-safe-area flex h-14 shrink-0 items-center gap-3 border-b border-border bg-sidebar px-3">
       {/* The editor class gives the header the colors of the editor. */}
-      <div ref={onHeaderSlot} className="workflow-editor flex min-w-0 flex-1 items-center gap-3" />
+      <div
+        ref={onHeaderSlot}
+        className="workflow-editor @container/editor-header flex min-w-0 flex-1 items-center gap-3"
+      />
       <TooltipProvider>
         <EditorPanelToggle panel="right" />
       </TooltipProvider>

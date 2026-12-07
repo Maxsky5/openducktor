@@ -19,19 +19,19 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { toneBadgeClassName } from "@/lib/task-status-presentation";
 import { useWorkspaceState } from "@/state";
+import { dismissPublishedToast } from "../use-published-toast";
 import { useDeleteWorkflow } from "../use-workflow-library-commands";
+import type { RowDialogProps } from "./use-row-dialog";
 
 const countText = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${count} ${many}`;
 
 /** What stops the delete: the default role and open tasks. Closed tasks keep the versions. */
-const useDeleteCheck = (entry: WorkflowLibraryEntry | null, isDefault: boolean) => {
-  const versioned = entry !== null && entry.latestVersion !== null;
-  const use = useQuery({ ...workflowTaskUseQueryOptions(entry?.id ?? ""), enabled: versioned });
-  const versions = useQuery({
-    ...workflowVersionsQueryOptions(entry?.id ?? ""),
-    enabled: versioned,
-  });
+const useDeleteCheck = (entry: WorkflowLibraryEntry, isDefault: boolean, open: boolean) => {
+  // A closed dialog reads nothing, so a deleted workflow is not read again while the dialog closes.
+  const versioned = open && entry.latestVersion !== null;
+  const use = useQuery({ ...workflowTaskUseQueryOptions(entry.id), enabled: versioned });
+  const versions = useQuery({ ...workflowVersionsQueryOptions(entry.id), enabled: versioned });
   const groups = use.data?.openTasks ?? [];
   const openTaskCount = groups.reduce((sum, group) => sum + group.tasks.length, 0);
   const checking = versioned && (use.isPending || versions.isPending);
@@ -49,11 +49,10 @@ type DeleteCheck = ReturnType<typeof useDeleteCheck>;
 
 /** One line that says what the delete does, or what stops it. */
 const deleteDescription = (
-  entry: WorkflowLibraryEntry | null,
   isDefault: boolean,
   { blocked, openTaskCount, closedTaskCount }: DeleteCheck,
 ): string => {
-  if (!entry || !blocked)
+  if (!blocked)
     return closedTaskCount > 0
       ? "Delete this workflow. Its closed tasks keep the versions that they use."
       : "Delete this workflow and everything it saved.";
@@ -71,10 +70,10 @@ const deleteDescription = (
 
 /** What the delete removes and keeps. Closed tasks keep the published versions. */
 const deleteImpact = (
-  entry: WorkflowLibraryEntry | null,
+  entry: WorkflowLibraryEntry,
   { checking, blocked, versionCount, closedTaskCount }: DeleteCheck,
 ): ConfirmImpactCopy | null => {
-  if (!entry || blocked || checking) return null;
+  if (blocked || checking) return null;
   const keepsVersions = closedTaskCount > 0 && versionCount > 0;
   const versions = countText(versionCount, "published version", "published versions");
   return {
@@ -232,30 +231,30 @@ const useOpenTask = (close: () => void) => {
 export function DeleteWorkflowDialog({
   entry,
   isDefault,
-  onClose,
-}: {
-  /** The workflow to delete, as the library reads it now. Null closes the dialog. */
-  entry: WorkflowLibraryEntry | null;
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: RowDialogProps & {
   /** Whether new tasks use the workflow by default. */
   isDefault: boolean;
-  onClose: () => void;
 }): ReactElement {
-  const check = useDeleteCheck(entry, isDefault);
   const deleteWorkflow = useDeleteWorkflow();
+  // The delete reads the library again, so the check reads nothing of the workflow while it runs.
+  const check = useDeleteCheck(entry, isDefault, open && !deleteWorkflow.isPending);
   const close = () => {
     deleteWorkflow.reset();
-    onClose();
+    onOpenChange(false);
   };
   const openTask = useOpenTask(close);
   const failure = deleteWorkflow.error ?? check.readError;
   return (
     <ConfirmDialog
-      open={entry !== null}
-      onOpenChange={(open) => !open && close()}
+      open={open}
+      onOpenChange={(next) => !next && close()}
       title="Delete workflow"
-      description={deleteDescription(entry, isDefault, check)}
+      description={deleteDescription(isDefault, check)}
       icon={Trash2}
-      subject={entry ? <ConfirmSubject name={entry.name} id={entry.id} /> : null}
+      subject={<ConfirmSubject name={entry.name} id={entry.id} />}
       impact={deleteImpact(entry, check)}
       confirmLabel={check.blocked ? null : "Delete workflow"}
       variant="destructive"
@@ -264,11 +263,20 @@ export function DeleteWorkflowDialog({
       confirmDisabled={check.checking || check.readError !== null}
       loading={check.checking}
       loadingLabel="Checking what uses the workflow…"
+      onCloseAutoFocus={onCloseAutoFocus}
       onConfirm={() =>
-        entry && deleteWorkflow.mutate({ workflowId: entry.id }, { onSuccess: close })
+        deleteWorkflow.mutate(
+          { workflowId: entry.id },
+          {
+            onSuccess: () => {
+              dismissPublishedToast(entry.id);
+              close();
+            },
+          },
+        )
       }
     >
-      {check.blocked && entry ? <TaskUses groups={check.groups} onOpen={openTask} /> : null}
+      {check.blocked ? <TaskUses groups={check.groups} onOpen={openTask} /> : null}
     </ConfirmDialog>
   );
 }

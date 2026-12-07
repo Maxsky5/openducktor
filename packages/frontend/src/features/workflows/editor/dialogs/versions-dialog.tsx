@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useMoveTasks } from "../../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../../workflow-dialog";
 import { workflowVersionPath } from "../../workflow-routes";
+import { useEditorState } from "../editor-context";
 import { publishedAtText } from "../published-at";
 import { TaskMovesDialog } from "./task-moves-dialog";
 
@@ -38,6 +39,7 @@ export function VersionsDialog({
   latestVersion: number | null;
 }): ReactElement {
   const query = useQuery({ ...workflowVersionsQueryOptions(workflowId), enabled: open });
+  const states = useEditorState((state) => state.document.definition.states);
   const moveTasks = useMoveTasks();
   const [moving, setMoving] = useState(false);
   const movesMounted = useDialogPresence(moving);
@@ -125,6 +127,7 @@ export function VersionsDialog({
           open={moving}
           onOpenChange={setMoving}
           workflowId={workflowId}
+          states={states}
           target="latest"
           title="Move tasks to the latest version"
           description="A moved task keeps its state, artifacts, sessions, worktree, and pull request link. Later events and session starts follow the latest version."

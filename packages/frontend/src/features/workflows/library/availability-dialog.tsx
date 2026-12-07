@@ -23,6 +23,7 @@ import { useWorkspaceState } from "@/state";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useSetAvailability } from "../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../workflow-dialog";
+import type { RowDialogProps } from "./use-row-dialog";
 import { availableNowhere } from "./workflow-availability";
 
 type Mode = WorkflowAvailability["mode"];
@@ -267,19 +268,19 @@ function AvailabilityForm({
 export function AvailabilityDialog({
   entry,
   isDefault,
-  onClose,
-}: {
-  /** The workflow to change. Null closes the dialog. */
-  entry: WorkflowLibraryEntry | null;
-  isDefault: boolean;
-  onClose: () => void;
-}): ReactElement {
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: RowDialogProps & { isDefault: boolean }): ReactElement {
   return (
-    <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={WORKFLOW_DIALOG.lg}>
-        {entry ? (
-          <AvailabilityForm key={entry.id} entry={entry} isDefault={isDefault} onClose={onClose} />
-        ) : null}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={WORKFLOW_DIALOG.lg} onCloseAutoFocus={onCloseAutoFocus}>
+        <AvailabilityForm
+          key={entry.id}
+          entry={entry}
+          isDefault={isDefault}
+          onClose={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   );

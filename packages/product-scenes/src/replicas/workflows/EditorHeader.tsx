@@ -1,13 +1,13 @@
 // The header of the workflow editor, from editor-header.tsx and version-switcher.tsx in
-// packages/frontend/src/features/workflows/editor: the way back, the workflow name, the version
-// menu button with the status of workflow-status-text.ts, the save status, Undo, Redo, the menu of
-// more commands, and Publish while the workflow has a draft. A scene sets `data-tone` on the
-// version button, `data-saving` on the save status, `data-disabled` on Undo, and `hidden` on
-// Publish.
+// packages/frontend/src/features/workflows/editor: the back button, the workflow name, the
+// version menu button with the status of workflow-status-text.ts, the save
+// status, Undo, Redo, the menu of more commands, and Publish while the workflow has a draft. A
+// scene sets `data-tone` on the version button, `data-saving` on the save status, `data-disabled`
+// on Undo, and `hidden` on Publish.
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
-  ChevronRight,
   Ellipsis,
   Loader2,
   Redo2,
@@ -37,11 +37,10 @@ export function EditorHeader({
 }: EditorHeaderProps): ReactElement {
   return (
     <div className="wfe-header">
-      <div className="wfe-crumbs">
-        <span className="wfe-crumb">{HEADER_TEXT.crumb}</span>
-        <ChevronRight className="i14" />
-        <span className="wfe-name">{workflow}</span>
-      </div>
+      <span className="wfe-icon-button">
+        <ArrowLeft />
+      </span>
+      <span className="wfe-name">{workflow}</span>
       <span className="wfe-version" data-version="" data-tone={draft ? "draft" : "published"}>
         <span className="wfe-version-dot" />
         <span className="wfe-version-label" data-version-label="">
