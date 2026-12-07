@@ -231,6 +231,34 @@ describe("GitInfoHeader", () => {
     expect(screen.queryByText(/Publish/u)).toBeNull();
   });
 
+  test("keeps an action count as a corner badge that does not widen its icon button", () => {
+    rendered = renderGitInfoHeader(
+      createGitInfoHeaderProps({
+        commitsAheadBehind: { ahead: 2, behind: 14 },
+        upstreamAheadBehind: { ahead: 3, behind: 0 },
+      }),
+    );
+
+    for (const [buttonTestId, countTestId] of [
+      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count"],
+      ["agent-studio-git-push-button", "agent-studio-git-ahead-count"],
+    ] as const) {
+      const button = screen.getByTestId(buttonTestId);
+      const count = screen.getByTestId(countTestId);
+      expect(button.className).toContain("relative");
+      expect(button.className).toContain("size-9");
+      expect(button.className).not.toContain("w-auto");
+      expect(button.className).not.toContain("px-2");
+      expect(count.className).toContain("pointer-events-none");
+      expect(count.className).toContain("absolute");
+      expect(count.className).toContain("top-1");
+      expect(count.className).toContain("right-1");
+      expect(count.className).toContain("text-[11px]");
+      expect(count.className).toContain("font-bold");
+      expect(count.className).toContain("tabular-nums");
+    }
+  });
+
   test("labels the commit counts against the comparison target", async () => {
     const props = createGitInfoHeaderProps({ commitsAheadBehind: { ahead: 2, behind: 1 } });
     rendered = renderGitInfoHeader(props);
