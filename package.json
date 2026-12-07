@@ -52,14 +52,14 @@
     "react-doctor:staged": "npx -y react-doctor@0.9.14 --staged --blocking warning --no-score --yes"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@types/node": "^26.6.11",
     "eslint-plugin-react-hooks": "7.1.1",
     "husky": "^9.1.7",
-    "knip": "^6.49.0",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "knip": "^6.51.1",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
     "typescript": "7.0.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
