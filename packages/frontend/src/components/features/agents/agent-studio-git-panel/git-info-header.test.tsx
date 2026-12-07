@@ -66,6 +66,13 @@ const header = (props: GitInfoHeaderTestProps): ReactElement => (
 const renderGitInfoHeader = (props: GitInfoHeaderTestProps): ReturnType<typeof render> =>
   render(header(props));
 
+/** The utilities that decide the box of an icon button, whatever their spelling. */
+const boxUtilities = (element: Element): string[] =>
+  element.className
+    .split(/\s+/)
+    .filter((token) => /^(size|w|h|min-w|max-w|gap|p|px|py)-/.test(token))
+    .sort();
+
 /** The editable target chip. Its name holds the current target. */
 const targetTrigger = (): HTMLElement =>
   screen.getByRole("button", { name: /^Target branch: .+\. Choose another target branch\.$/ });
@@ -235,16 +242,26 @@ describe("GitInfoHeader", () => {
     rendered = renderGitInfoHeader(
       createGitInfoHeaderProps({
         commitsAheadBehind: { ahead: 2, behind: 14 },
-        upstreamAheadBehind: { ahead: 3, behind: 0 },
+        upstreamAheadBehind: { ahead: 3, behind: 4 },
       }),
     );
 
-    for (const [buttonTestId, countTestId] of [
-      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count"],
-      ["agent-studio-git-push-button", "agent-studio-git-ahead-count"],
+    const refresh = screen.getByTestId("agent-studio-git-refresh-button");
+
+    for (const [buttonTestId, countTestId, toneClassName] of [
+      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count", "text-destructive-muted"],
+      [
+        "agent-studio-git-pull-button",
+        "agent-studio-git-upstream-behind-count",
+        "text-destructive-muted",
+      ],
+      ["agent-studio-git-push-button", "agent-studio-git-ahead-count", "text-success-muted"],
     ] as const) {
       const button = screen.getByTestId(buttonTestId);
       const count = screen.getByTestId(countTestId);
+      expect(button.contains(count)).toBe(true);
+      // A count must not change the box of the button. Compare with a button that has no count.
+      expect(boxUtilities(button)).toEqual(boxUtilities(refresh));
       expect(button.className).toContain("relative");
       expect(button.className).toContain("size-9");
       expect(button.className).not.toContain("w-auto");
@@ -256,6 +273,7 @@ describe("GitInfoHeader", () => {
       expect(count.className).toContain("text-[11px]");
       expect(count.className).toContain("font-bold");
       expect(count.className).toContain("tabular-nums");
+      expect(count.className).toContain(toneClassName);
     }
   });
 
