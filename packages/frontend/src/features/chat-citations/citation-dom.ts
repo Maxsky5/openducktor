@@ -9,11 +9,13 @@ export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
 /**
  * Elements whose text is UI chrome, not source text. The renderer makes the number of a footnote
- * reference and the back link of a footnote, so the Markdown citation text does not have them.
+ * reference and the back link of a footnote, so the Markdown citation text does not have them. A
+ * Mermaid diagram adds no text, also when it shows an error.
  */
 const CHROME_SELECTOR = [
   "button",
   "svg",
+  "[data-diagram-error]",
   "[aria-hidden='true']",
   "[data-citation-skip]",
   "[data-words-island-fallback]",

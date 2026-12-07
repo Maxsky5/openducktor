@@ -2,7 +2,7 @@
  * Markdown that both clients must turn into the same citation text, so a citation from one client
  * opens on the other. Matching ignores whitespace, so `text` gives the characters in order and its
  * whitespace does not count. Math counts as its TeX source, and code language labels, images,
- * HTML tags, HTML blocks, and footnote numbers do not count.
+ * Mermaid diagrams, HTML tags, HTML blocks, and footnote numbers do not count.
  */
 export const CITATION_TEXT_CASES: readonly { name: string; markdown: string; text: string }[] = [
   {
@@ -49,5 +49,10 @@ export const CITATION_TEXT_CASES: readonly { name: string; markdown: string; tex
     name: "a footnote",
     markdown: "Read this[^1] now.\n\n[^1]: The note.",
     text: "Read this now. The note.",
+  },
+  {
+    name: "a Mermaid diagram",
+    markdown: "Before.\n\n```mermaid\ngraph TD\nA-->B\n```\n\nAfter.",
+    text: "Before. After.",
   },
 ];

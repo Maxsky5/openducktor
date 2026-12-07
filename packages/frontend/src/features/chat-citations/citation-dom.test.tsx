@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { compactText } from "@openducktor/frontend-core/citations/compact-text";
 import {
   createCitationSelector,
@@ -8,6 +8,7 @@ import {
 import { citeMarkdownPassage } from "@openducktor/frontend-core/citations/markdown-citations";
 import { CITATION_TEXT_CASES } from "@openducktor/frontend-core/test-support/citation-text-cases";
 import { AgentChatMarkdownRenderer } from "@/components/features/agents/agent-chat/agent-chat-markdown-renderer";
+import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { readCitationText, readRangeOffsets, toDomRange } from "./citation-dom";
@@ -109,4 +110,42 @@ describe("a selection of a whole paragraph", () => {
       expect(citeMarkdownPassage(markdown, selector!)).not.toBeNull();
     });
   }
+});
+
+describe("a selection across a Mermaid diagram", () => {
+  for (const [name, diagram, drawn] of [
+    ["a drawn diagram", "graph TD\nA-->B", "svg.pele"],
+    ["a diagram with an error", "graph TD\nA-->", "[data-diagram-error]"],
+  ] as const) {
+    test(`cites the text around ${name}`, async () => {
+      const markdown = `Before.\n\n\`\`\`mermaid\n${diagram}\n\`\`\`\n\nAfter.`;
+      const body = renderMarkdown(markdown);
+      await waitFor(() => expect(body.querySelector(drawn)).not.toBeNull());
+      const citation = readCitationText(body);
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      const { start, end } = readRangeOffsets(citation, range);
+
+      const selector = createCitationSelector(citation.text, start, end);
+      expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+    });
+  }
+});
+
+describe("a selection in a footnote", () => {
+  test("gives an excerpt that the comment card quote shows", () => {
+    const markdown = "Read this[^1] now.\n\n[^1]: The note.";
+    const body = renderMarkdown(markdown);
+    const note = [...body.querySelectorAll("p")].find((p) => p.textContent?.includes("The note"))!;
+    const citation = readCitationText(body);
+    const range = document.createRange();
+    range.selectNodeContents(note);
+    const { start, end } = readRangeOffsets(citation, range);
+    const cited = citeMarkdownPassage(markdown, createCitationSelector(citation.text, start, end)!);
+
+    const quote = render(<MarkdownRenderer markdown={cited!.markdown} variant="compact" />, {
+      wrapper: QueryProvider,
+    });
+    expect(compactText(quote.container.textContent ?? "").text).toBe(compactText("The note.").text);
+  });
 });

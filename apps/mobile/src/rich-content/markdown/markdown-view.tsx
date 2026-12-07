@@ -169,8 +169,8 @@ export const MarkdownBlockView = memo(
     if (block.route === "native") {
       content = <NativeBlock node={block.node} streaming={block.streaming} />;
     } else {
-      // A diagram, or a passage of math alone, shows the mark on the whole block. The page marks
-      // a passage in the text of its math.
+      // A passage of math alone shows the mark on the whole block. The page marks a passage in
+      // the text of its math. A diagram has no citation text, so it gets no mark.
       content = (
         <MarkedBlock marked={pageMark === null && (marks?.highlights.size ?? 0) > 0}>
           <IsolatedBlockView

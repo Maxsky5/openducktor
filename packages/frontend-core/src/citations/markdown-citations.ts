@@ -1,10 +1,10 @@
 /**
  * The citation text of Markdown, read from its mdast tree, and the Markdown of a cited passage.
  * The citation text is the text that a reader sees: code language labels and list markers are
- * out, math counts as its TeX source, and an image adds no text. Raw HTML adds no text, because
- * desktop does not show it: an HTML tag gives only the text around it, and an HTML block shows
- * nothing. The mobile renderer reads the same tree, and desktop reads the same text from its
- * rendered DOM.
+ * out, math counts as its TeX source, and an image or a Mermaid diagram adds no text. Raw HTML
+ * adds no text, because desktop does not show it: an HTML tag gives only the text around it, and
+ * an HTML block shows nothing. The mobile renderer reads the same tree, and desktop reads the same
+ * text from its rendered DOM.
  */
 import type { Definition, Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown, type Options } from "mdast-util-from-markdown";
@@ -56,6 +56,8 @@ export const readBlockCitationText = (block: RootContent): BlockCitationText => 
     }
   };
   const visit = (node: Nodes): void => {
+    // The renderers draw a Mermaid fence as a picture, as an image.
+    if (node.type === "code" && node.lang === "mermaid") return;
     if (VALUE_TYPES.has(node.type) && "value" in node) {
       leaves.push({ node, start: text.length, end: text.length + node.value.length });
       text += node.value;
@@ -131,10 +133,13 @@ const asCutNode = <Copy extends { readonly type: Nodes["type"] }>(node: Copy): N
   // SAFETY: See the note on this function.
   node as Nodes;
 
-/** A cut top-level block. SAFETY: a cut keeps the type of the block that it copies. */
-const asCutBlock = (node: Nodes | null): RootContent | null =>
+/**
+ * A cut top-level block. SAFETY: a cut keeps the type of the block that it copies, and the content
+ * of a top-level footnote is flow content.
+ */
+const asCutBlock = (node: Nodes): RootContent =>
   // SAFETY: See the note on this function.
-  node as RootContent | null;
+  node as RootContent;
 
 /**
  * Keeps the text nodes inside the range, and the structure around them. A code or math block
@@ -171,6 +176,9 @@ const cutTree = (
 
   const cutChildren = (children: readonly Nodes[]): Nodes[] =>
     children.flatMap((child) => {
+      // The excerpt drops footnote references, and a renderer does not show a footnote without a
+      // reference. Thus a footnote gives its content.
+      if (child.type === "footnoteDefinition") return cutChildren(child.children);
       const kept = cutNode(child);
       return kept === null ? [] : [kept];
     });
@@ -213,15 +221,15 @@ const cutTree = (
     }
   };
 
-  const kept = read.root.children.map((block) => asCutBlock(cutNode(block)));
-  const first = kept.findIndex((block) => block !== null);
+  const kept = read.root.children.map((block) => cutChildren([block]).map(asCutBlock));
+  const first = kept.findIndex((blocks) => blocks.length > 0);
   if (first < 0) return null;
-  const last = kept.findLastIndex((block) => block !== null);
+  const last = kept.findLastIndex((blocks) => blocks.length > 0);
   // A block without text between two kept blocks, such as a rule, stays. An HTML block shows
   // nothing on desktop, so the excerpt does not keep it.
   const blocks = read.root.children.slice(first, last + 1).flatMap((block, index) => {
-    const keptBlock = kept[first + index];
-    if (keptBlock) return [keptBlock];
+    const keptBlocks = kept[first + index]!;
+    if (keptBlocks.length > 0) return keptBlocks;
     return readBlockCitationText(block).text.length === 0 &&
       block.type !== "definition" &&
       block.type !== "html"
