@@ -164,7 +164,6 @@ export const ICONS = {
   "play-circle": "play-circle",
   plus: "plus",
   "qr-code": "qr-code",
-  quote: "text-quote",
   radio: "radio",
   "radio-checked": "circle-dot",
   refresh: "refresh-cw",

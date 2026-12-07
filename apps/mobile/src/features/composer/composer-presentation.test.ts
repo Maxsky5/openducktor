@@ -396,7 +396,7 @@ describe("composerModelText", () => {
 });
 
 describe("pendingSendWarnings", () => {
-  test("shows the save warning of each pending group, also of the cited passages", () => {
+  test("shows the save warning of each pending group that did not save", () => {
     expect(
       pendingSendWarnings([
         {
@@ -405,23 +405,13 @@ describe("pendingSendWarnings", () => {
           accessibleLabel: "2 pending review comments",
           warning: "These comments are not saved for this session.",
         },
-        {
-          key: "citations",
-          count: 1,
-          accessibleLabel: "1 pending cited passage",
-          warning: "These cited passages are too large to save for later.",
-        },
       ]),
     ).toEqual([
       { key: "review_comments", warning: "These comments are not saved for this session." },
-      { key: "citations", warning: "These cited passages are too large to save for later." },
     ]);
-  });
-
-  test("shows nothing for the groups that saved", () => {
     expect(
       pendingSendWarnings([
-        { key: "citations", count: 1, accessibleLabel: "1 pending cited passage" },
+        { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
       ]),
     ).toEqual([]);
   });

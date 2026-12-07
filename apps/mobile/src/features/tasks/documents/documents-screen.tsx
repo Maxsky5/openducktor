@@ -1,16 +1,6 @@
 import { type NativeStackNavigationOptions, Stack, useLocalSearchParams } from "expo-router";
-import type { FlashListRef, ListRenderItem } from "@shopify/flash-list";
-import {
-  type ComponentRef,
-  memo,
-  type ReactElement,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ListRenderItem } from "@shopify/flash-list";
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
@@ -18,9 +8,7 @@ import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
 import type { MarkdownChunkRow } from "@/rich-content/markdown/markdown-chunks";
-import { type BlockCitationMarks, blockCitationMarks } from "@/rich-content/markdown/citation-text";
-import { MarkdownMarkRevealContext } from "@/rich-content/markdown/markdown-context";
-import { MarkdownBlockView, useBlockMarkReveal } from "@/rich-content/markdown/markdown-view";
+import { MarkdownBlockView } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { ActionMenu, type ActionMenuItem } from "@/ui/action-menu";
@@ -46,9 +34,6 @@ import {
   type WorkflowDocumentSource,
 } from "./documents-panel-model";
 import { useTaskDocumentSources } from "./use-task-document-sources";
-import type { DocumentPassageMarks } from "@/rich-content/markdown/passage-marks";
-import { useListMarkReveal } from "@/features/session/citations/use-list-mark-reveal";
-import { useDocumentCitation } from "./use-document-citation";
 
 /** The blocks that render with the page, so the first screen shows at once. */
 const FIRST_BLOCKS = 24;
@@ -125,8 +110,6 @@ function TaskDocuments({
   // Selectable text tracks its place on each frame, so a document turns it on only on request.
   const [selecting, setSelecting] = useState(false);
   const toggleSelecting = useCallback(() => setSelecting((current) => !current), []);
-  const citation = useDocumentCitation({ task, selected, requested, source, readable });
-  const cite = citation.cite;
   const options = useMemo(() => {
     const surface = { backgroundColor: theme.desktop.raised };
     const next: NativeStackNavigationOptions = {
@@ -137,13 +120,6 @@ function TaskDocuments({
     if (readable !== null) {
       next.headerRight = () => (
         <View style={styles.headerActions}>
-          {cite ? (
-            <IconButton
-              icon="message-square-plus"
-              accessibilityLabel="Comment on a passage"
-              onPress={cite}
-            />
-          ) : null}
           <IconButton
             icon="text-select"
             accessibilityLabel={selecting ? "Stop selecting text" : "Select text"}
@@ -155,7 +131,7 @@ function TaskDocuments({
       );
     }
     return next;
-  }, [cite, readable, selected, selecting, theme.desktop.raised, title, toggleSelecting]);
+  }, [readable, selected, selecting, theme.desktop.raised, title, toggleSelecting]);
 
   if (!selected || !source || !state)
     return (
@@ -187,11 +163,9 @@ function TaskDocuments({
           title={source.title}
           emptyMessage={source.empty}
           selectable={selecting}
-          marks={citation.marks}
           onRetry={reload}
         />
       </View>
-      {citation.sheet}
     </View>
   );
 }
@@ -305,7 +279,6 @@ function DocumentBody({
   title,
   emptyMessage,
   selectable,
-  marks,
   onRetry,
 }: {
   state: DocumentPanelState;
@@ -313,8 +286,6 @@ function DocumentBody({
   title: string;
   emptyMessage: string;
   selectable: boolean;
-  /** The marks of a cited passage that a sent citation opened, or null. */
-  marks: DocumentPassageMarks | null;
   onRetry: (document: HostDocumentKey) => void;
 }): ReactElement {
   useAnnounce(state.kind === "error" ? state.message : null);
@@ -354,7 +325,7 @@ function DocumentBody({
     case "ready":
     case "chunked":
       // Another document mounts a new page, which renders from its first block again.
-      return <DocumentPage key={document} document={state} selectable={selectable} marks={marks} />;
+      return <DocumentPage key={document} document={state} selectable={selectable} />;
   }
 }
 
@@ -385,16 +356,11 @@ const useProgressiveCount = (total: number): number => {
 function DocumentPage({
   document,
   selectable,
-  marks,
 }: {
   document: ReadableDocument;
   selectable: boolean;
-  marks: DocumentPassageMarks | null;
 }): ReactElement {
   const theme = useAppTheme();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const scrollOffset = useRef(0);
-  const listRef = useRef<FlashListRef<MarkdownChunkRow>>(null);
   const endSpace = useScreenEndSpace(theme.space.huge);
   // Document images and isolated pages load near this viewport.
   const {
@@ -403,88 +369,49 @@ function DocumentPage({
     onFrameLayout,
     onScroll: onViewportScroll,
   } = useListViewport();
-  // A long block, such as a numbered plan, can hold a cited passage far below its start. The text
-  // view of the passage reports the line where it starts, and the page scrolls that line into the
-  // upper part of the screen. A layout effect starts the reveal before a block can report.
-  const { start: startReveal, report: reportMark } = useListMarkReveal(frameRef);
-  const startRow = marks?.startRow ?? null;
-  const chunked = marks?.kind === "chunked";
-  useLayoutEffect(() => {
-    if (startRow === null) return;
-    if (!chunked) {
-      // Every block of a document that does not split renders with the mark.
-      startReveal(Promise.resolve(), {
-        offset: () => scrollOffset.current,
-        scrollToOffset: (y) => scrollRef.current?.scrollTo({ y, animated: false }),
-      });
-      return;
-    }
-    const list = listRef.current;
-    if (list === null) return;
-    startReveal(list.scrollToIndex({ index: startRow, viewPosition: 0.25, animated: false }), {
-      offset: () => list.getAbsoluteLastScrollOffset(),
-      scrollToOffset: (offset) => list.scrollToOffset({ offset, animated: false }),
-    });
-  }, [chunked, startReveal, startRow]);
-  const progressive = useProgressiveCount(document.kind === "ready" ? document.rows.length : 0);
-  // A marked passage needs every block in place, so its row has its final place.
-  const shown = marks?.kind === "ready" ? document.rows.length : progressive;
-  const chunkRanges = marks?.kind === "chunked" ? marks.ranges : null;
+  const shown = useProgressiveCount(document.kind === "ready" ? document.rows.length : 0);
   const revision = document.kind === "chunked" ? document.revision : "";
   const renderChunk = useCallback<ListRenderItem<MarkdownChunkRow>>(
-    ({ item, index }) => (
+    ({ item }) => (
       <MarkdownChunkView
         row={item}
         revision={revision}
         selectable={selectable}
         styleForGap={styles.block}
-        highlight={chunkRanges?.get(index) ?? null}
       />
     ),
-    [chunkRanges, revision, selectable],
+    [revision, selectable],
   );
   const contentStyle = [styles.content, { paddingBottom: endSpace }];
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <MarkdownMarkRevealContext value={reportMark}>
-          {document.kind === "chunked" ? (
-            <FlashList
-              ref={listRef}
-              data={document.rows}
-              renderItem={renderChunk}
-              keyExtractor={documentChunkKey}
-              extraData={renderChunk}
-              onScroll={onViewportScroll}
-              scrollEventThrottle={32}
-              contentInsetAdjustmentBehavior="automatic"
-              contentContainerStyle={contentStyle}
-            />
-          ) : (
-            <ScrollView
-              ref={scrollRef}
-              removeClippedSubviews={selectable}
-              onScroll={(event) => {
-                scrollOffset.current = event.nativeEvent.contentOffset.y;
-                onViewportScroll();
-              }}
-              scrollEventThrottle={32}
-              contentInsetAdjustmentBehavior="automatic"
-              contentContainerStyle={contentStyle}
-            >
-              {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
-              {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-              {document.rows.slice(0, shown).map((row, index) => (
-                <DocumentBlock
-                  key={row.key}
-                  row={row}
-                  selectable={selectable}
-                  marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
-                />
-              ))}
-            </ScrollView>
-          )}
-        </MarkdownMarkRevealContext>
+        {document.kind === "chunked" ? (
+          <FlashList
+            data={document.rows}
+            renderItem={renderChunk}
+            keyExtractor={documentChunkKey}
+            extraData={renderChunk}
+            onScroll={onViewportScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={contentStyle}
+          />
+        ) : (
+          <ScrollView
+            removeClippedSubviews={selectable}
+            onScroll={onViewportScroll}
+            scrollEventThrottle={32}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={contentStyle}
+          >
+            {/* Every block stays mounted, so a scroll runs on the UI thread alone. */}
+            {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
+            {document.rows.slice(0, shown).map((row) => (
+              <DocumentBlock key={row.key} row={row} selectable={selectable} />
+            ))}
+          </ScrollView>
+        )}
       </View>
     </ViewportProvider>
   );
@@ -495,22 +422,13 @@ const documentChunkKey = (row: MarkdownChunkRow): string => String(row.chunk.sta
 const DocumentBlock = memo(function DocumentBlock({
   row,
   selectable,
-  marks,
 }: {
   row: DocumentBlockRow;
   selectable: boolean;
-  /** The marks of a cited passage in this block, or null. */
-  marks: BlockCitationMarks | null;
 }) {
-  const ref = useBlockMarkReveal(marks);
   return (
-    <View ref={ref} style={styles.block(row.gap)}>
-      <MarkdownBlockView
-        block={row.block}
-        definitions={row.definitions}
-        selectable={selectable}
-        marks={marks}
-      />
+    <View style={styles.block(row.gap)}>
+      <MarkdownBlockView block={row.block} definitions={row.definitions} selectable={selectable} />
     </View>
   );
 });

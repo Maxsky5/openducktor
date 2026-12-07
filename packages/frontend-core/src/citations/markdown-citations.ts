@@ -3,8 +3,7 @@
  * The citation text is the text that a reader sees: code language labels and list markers are
  * out, math counts as its TeX source, and an image or a Mermaid diagram adds no text. Raw HTML
  * adds no text, because desktop does not show it: an HTML tag gives only the text around it, and
- * an HTML block shows nothing. The mobile renderer reads the same tree, and desktop reads the same
- * text from its rendered DOM.
+ * an HTML block shows nothing. Desktop reads the same text from its rendered DOM.
  */
 import type { Definition, Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown, type Options } from "mdast-util-from-markdown";

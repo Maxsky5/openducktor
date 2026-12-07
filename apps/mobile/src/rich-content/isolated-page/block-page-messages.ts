@@ -45,20 +45,7 @@ const blockPageColorsSchema = z.strictObject({
   codeBackground: colorSchema,
   /** The errors in a diagram. */
   error: colorSchema,
-  /** The wash of a cited passage that the reader opened. */
-  mark: colorSchema,
 });
-
-/** A cited passage as a range of the citation text of the block, which the page lines up. */
-const blockMarkSchema = z
-  .strictObject({
-    text: z.string().max(MAX_BLOCK_MARKDOWN_LENGTH),
-    start: z.number().int().nonnegative(),
-    end: z.number().int().nonnegative(),
-  })
-  .refine((mark) => mark.start < mark.end && mark.end <= mark.text.length, {
-    message: "The passage must be a part of the text.",
-  });
 
 const blockRenderMessageSchema = z.strictObject({
   type: z.literal("block_render"),
@@ -76,12 +63,6 @@ const blockRenderMessageSchema = z.strictObject({
   italic: z.boolean(),
   /** The system font scale, so page text follows the system text size. */
   fontScale: z.number().min(0.5).max(4),
-  /**
-   * The part of a cited passage in this block, as a range of the citation text of the block
-   * without math, or null. The page lines that text up with the text that it draws, marks the
-   * passage, and reports where it is.
-   */
-  mark: blockMarkSchema.nullable(),
 });
 export type BlockRenderMessage = z.infer<typeof blockRenderMessageSchema>;
 
@@ -109,15 +90,6 @@ const blockPageOutboundSchema = z.discriminatedUnion("type", [
     height: pointSchema,
   }),
   z.strictObject({ type: z.literal("link"), url: z.string().max(8_192) }),
-  /**
-   * The place of the marked passage of a render, in points from the top of the block, or null when
-   * the page text does not have the quote.
-   */
-  z.strictObject({
-    type: z.literal("block_mark"),
-    id: renderIdSchema,
-    place: z.strictObject({ top: pointSchema, height: pointSchema }).nullable(),
-  }),
 ]);
 export type BlockPageOutboundMessage = z.infer<typeof blockPageOutboundSchema>;
 

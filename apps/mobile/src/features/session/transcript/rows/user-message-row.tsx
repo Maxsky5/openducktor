@@ -16,9 +16,8 @@ import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { Text as NativeText, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
-import { SentFeedbackChips } from "@/features/session/citations/sent-citations";
+import { TranscriptSentFeedback } from "@/features/feedback/sent-feedback";
 import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
-import { useTranscriptCitations } from "@/features/session/citations/transcript-citations-context";
 import { ReferenceChip } from "@/features/session/reference-chip";
 import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
@@ -88,14 +87,12 @@ const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
   const content = buildUserMessageContent(message);
   const hasText =
     content.nodes?.some((node) => node.kind === "text" && node.text.trim().length > 0) ?? false;
+  const hasFeedback = content.citations.length + content.reviewComments.length > 0;
   return {
     ...content,
     hasText,
-    hasFeedback: content.citations.length + content.reviewComments.length > 0,
-    hasBubble:
-      content.nodes !== null ||
-      content.attachments.length > 0 ||
-      content.citations.length + content.reviewComments.length > 0,
+    hasFeedback,
+    hasBubble: content.nodes !== null || content.attachments.length > 0 || hasFeedback,
   };
 };
 
@@ -226,8 +223,8 @@ function InlinePullRequest({
 /**
  * The desktop user message: a bubble at the trailing edge on the chat surface with a soft
  * shadow and a small corner at the tail. References and terminal excerpts show as inline chips in
- * the text and attachments as chips under it. Cited passages show first, and a press on one shows
- * its passage. A message that the agent has not read yet has a dashed violet outline and the
+ * the text and attachments as chips under it. Its cited passages and diff comments show first as
+ * read-only chips. A message that the agent has not read yet has a dashed violet outline and the
  * Unread pill. The time shows under the bubble.
  */
 export const UserMessageRow = memo(function UserMessageRow({
@@ -263,7 +260,7 @@ export const UserMessageRow = memo(function UserMessageRow({
   );
 });
 
-/** The feedback chips in the bubble. A chip opens its comment, and Show source its passage. */
+/** The read-only feedback chips in the bubble. A chip opens its comment. */
 function BubbleFeedback({
   citations,
   reviewComments,
@@ -274,12 +271,10 @@ function BubbleFeedback({
   /** The bubble has text or attachments under the chips. */
   beforeContent: boolean;
 }): ReactElement {
-  const { showSentFeedback } = useTranscriptCitations();
   return (
-    <SentFeedbackChips
+    <TranscriptSentFeedback
       citations={citations}
       reviewComments={reviewComments}
-      onOpen={showSentFeedback}
       style={beforeContent ? styles.feedbackBeforeContent : styles.feedbackAlone}
     />
   );

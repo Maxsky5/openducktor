@@ -1,16 +1,9 @@
 import type { PhrasingContent } from "mdast";
-import { type ReactElement, type ReactNode, use, useCallback } from "react";
+import { type ReactElement, type ReactNode, useCallback } from "react";
 import { Text, type TextStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
-import { type CitationRange, splitHighlightedText } from "./citation-text";
-import { INLINE_CODE_PAD, inlineImageText } from "./inline-render-text";
-import {
-  MarkdownHighlightContext,
-  type MarkdownVariant,
-  useMarkdownContext,
-} from "./markdown-context";
-import { citationMark } from "@/theme/citation-colors";
+import { type MarkdownVariant, useMarkdownContext } from "./markdown-context";
 
 /**
  * Inline Markdown as nested `Text`, styled as the desktop `prose` inline text. Render it inside a
@@ -33,7 +26,6 @@ type InlineParent = Extract<PhrasingContent, { children: unknown }>;
 
 function InlineNode({ node }: { node: PhrasingContent }): ReactNode {
   const { definitions, appearance } = useMarkdownContext();
-  const highlights = use(MarkdownHighlightContext);
   switch (node.type) {
     case "strong":
       return (
@@ -69,57 +61,38 @@ function InlineNode({ node }: { node: PhrasingContent }): ReactNode {
       );
     }
     default:
-      return inlineLeaf(node, appearance.variant, highlights?.get(node) ?? null);
+      return inlineLeaf(node, appearance.variant);
   }
 }
-
-/** A text with the part of a cited passage marked, or the text alone. */
-const markedText = (value: string, mark: CitationRange | null): ReactNode => {
-  if (mark === null) return value;
-  const [before, marked, after] = splitHighlightedText(value, mark);
-  return (
-    <>
-      {before}
-      <Text style={styles.mark}>{marked}</Text>
-      {after}
-    </>
-  );
-};
 
 /** An inline node without inline children: text, code, math, a break, an image, or a footnote. */
 const inlineLeaf = (
   node: Exclude<PhrasingContent, InlineParent>,
   variant: MarkdownVariant,
-  mark: CitationRange | null,
 ): ReactNode => {
   switch (node.type) {
     case "text":
-      return markedText(node.value, mark);
+      return node.value;
     case "inlineCode":
-    // Math shows in the isolated page. Only a block that is still streaming shows math here.
-    case "inlineMath":
-      return (
-        <Text style={[styles.code, CODE_SIZE[variant]]}>
-          {INLINE_CODE_PAD}
-          {markedText(node.value, mark)}
-          {INLINE_CODE_PAD}
-        </Text>
-      );
+      // `prose-code:px-1`: nested text has no padding, so thin spaces keep the room around it.
+      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
     case "break":
       return "\n";
     case "image":
     case "imageReference":
       // A paragraph shows its own images as blocks. An image inside a link or emphasis shows its alt text.
-      return <Text>{inlineImageText(node.alt)}</Text>;
+      return <Text>{`[${node.alt || "Image"}]`}</Text>;
     case "footnoteReference":
       // The desktop shows a superscript footnote link.
       return (
         <Text style={[styles.link, FOOTNOTE_SIZE[variant]]}>{node.label ?? node.identifier}</Text>
       );
     case "html":
-      // Raw HTML shows as its text. It never renders as HTML. Desktop does not show the tag, so it
-      // has no citation text and no mark.
+      // Raw HTML shows as its text. It never renders as HTML.
       return node.value;
+    case "inlineMath":
+      // Math shows in the isolated page. Only a block that is still streaming shows math here.
+      return <Text style={[styles.code, CODE_SIZE[variant]]}>{`\u2009${node.value}\u2009`}</Text>;
   }
 };
 
@@ -147,8 +120,6 @@ const FOOTNOTE_SIZE = {
 } as const satisfies Record<MarkdownVariant, TextStyle>;
 
 const styles = StyleSheet.create((theme) => ({
-  // The cited passage that the reader opened, in the wash of the quote accent.
-  mark: { backgroundColor: citationMark(theme) },
   // `prose strong`: weight 600 in the color of the text around it.
   strong: sansWeight("semibold"),
   emphasis: { fontStyle: "italic" },

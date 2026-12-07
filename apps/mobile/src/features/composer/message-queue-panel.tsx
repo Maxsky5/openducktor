@@ -1,6 +1,5 @@
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
-import { SentFeedback } from "@/features/session/citations/sent-citations";
-import { usePublishedTranscriptCitations } from "@/features/session/citations/session-citation-slots";
+import { SentFeedback } from "@/features/feedback/sent-feedback";
 import {
   type AgentMessageQueueAction,
   type AgentQueuedMessage,
@@ -389,15 +388,14 @@ const QueueCard = memo(function QueueCard({
   );
 });
 
-/** The cited passages of an open card. A press on one shows its passage in the transcript. */
+/** The read-only cited passages of an open card. A press on one shows its quote and comment. */
 function QueuedCitations({
   citations,
 }: {
   citations: QueueItemView["citations"];
 }): ReactElement | null {
-  const citationActions = usePublishedTranscriptCitations();
   if (citations.length === 0) return null;
-  return <SentFeedback citations={citations} actions={citationActions} style={styles.citations} />;
+  return <SentFeedback citations={citations} style={styles.citations} />;
 }
 
 /** The rest of an open card: its attachments, its note, and its error. */

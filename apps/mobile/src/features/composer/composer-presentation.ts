@@ -184,8 +184,8 @@ export const sendDeliveryMenu = ({
 
 /**
  * The save warnings of the pending items that the next message carries, as the desktop composer
- * shows them: one for each group, such as the review comments or the cited passages, that the
- * device could not save. The user can then send the items before the app closes.
+ * shows them: one for each group, such as the review comments, that the device could not save.
+ * The user can then send the items before the app closes.
  */
 export const pendingSendWarnings = (
   groups: readonly AgentChatPendingSendGroup[],

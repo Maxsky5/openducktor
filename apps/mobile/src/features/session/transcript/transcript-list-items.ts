@@ -276,22 +276,3 @@ export const topRowIndex = (
   }
   return top;
 };
-
-/**
- * The index of the item that shows a transcript row, or null when the list does not have the
- * row. A long message shows as parts, so `partKey` picks the part to show; without it, the item
- * is the top of the row.
- */
-export const rowItemIndex = (
-  list: TranscriptListItems,
-  rowIndex: number,
-  partKey: string | null,
-): number | null => {
-  const top = list.topItemOfRow[rowIndex];
-  if (top === undefined) return null;
-  if (partKey === null) return top;
-  const index = list.items.findIndex(
-    (item, itemIndex) => list.rowOfItem[itemIndex] === rowIndex && item.key === partKey,
-  );
-  return index === -1 ? null : index;
-};

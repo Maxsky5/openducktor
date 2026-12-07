@@ -1,24 +1,16 @@
 import type { ChatFileScope } from "@openducktor/contracts";
-import type { ChatCitationSelector } from "@openducktor/frontend-core/citations/chat-citations";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 import { workspaceFilePreviewQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
-import type { FlashListRef, ListRenderItem } from "@shopify/flash-list";
+import { type ListRenderItem } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { type ReactElement, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  useDocumentPassageMarks,
-  useMissingPassageNotice,
-} from "@/features/session/citations/use-passage-marks";
-import { useListMarkReveal } from "@/features/session/citations/use-list-mark-reveal";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { highlightLines, languageForFilePath } from "@/rich-content/code/highlight";
-import { type BlockCitationMarks, blockCitationMarks } from "@/rich-content/markdown/citation-text";
-import { MarkdownMarkRevealContext } from "@/rich-content/markdown/markdown-context";
 import { MarkdownChunkView } from "@/rich-content/markdown/markdown-chunk-view";
 import { type MarkdownChunkRow, markdownChunkRows } from "@/rich-content/markdown/markdown-chunks";
 import {
@@ -26,12 +18,10 @@ import {
   splitCompleteMarkdown,
 } from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
-import type { PassageDocument } from "@/rich-content/markdown/passage-marks";
 import {
   type MarkdownBlock,
   type MarkdownDefinitions,
   MarkdownBlockView,
-  useBlockMarkReveal,
 } from "@/rich-content/markdown/markdown-view";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { PIERRE_COLORS } from "@/rich-content/diff/pierre-colors";
@@ -48,7 +38,6 @@ import {
   fileContentView,
   HIGHLIGHT_LINE_LIMIT,
   lineNumberColumnChars,
-  markedLines,
   textLineCount,
 } from "./file-content-model";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
@@ -192,16 +181,7 @@ const MARKDOWN_MODES = [
  * A Markdown file as the desktop shows it: a formatted document. Source shows the raw text with
  * line numbers, since the phone has no editor.
  */
-export function MarkdownFile({
-  path,
-  contents,
-  mark = null,
-}: {
-  path: string;
-  contents: string;
-  /** A cited passage that the preview marks and scrolls to, or null. */
-  mark?: ChatCitationSelector | null;
-}): ReactElement {
+export function MarkdownFile({ path, contents }: { path: string; contents: string }): ReactElement {
   const [mode, setMode] = useState<(typeof MARKDOWN_MODES)[number]["value"]>("preview");
   return (
     <View style={styles.fill}>
@@ -214,7 +194,7 @@ export function MarkdownFile({
         />
       </View>
       {mode === "preview" ? (
-        <MarkdownPreview path={path} contents={contents} mark={mark} />
+        <MarkdownPreview path={path} contents={contents} />
       ) : (
         <CodeLines path={path} contents={contents} />
       )}
@@ -249,52 +229,18 @@ function markdownRows(contents: string, path: string): MarkdownRow[] {
  * Parse chunks as the list renders them. A document that cannot split keeps one full parse
  * and renders its blocks as rows. Images and diagrams still load near the viewport.
  */
-function MarkdownPreview({
-  path,
-  contents,
-  mark,
-}: {
-  path: string;
-  contents: string;
-  mark: ChatCitationSelector | null;
-}): ReactElement {
+function MarkdownPreview({ path, contents }: { path: string; contents: string }): ReactElement {
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   const rows = useMemo(() => markdownRows(contents, path), [contents, path]);
-  const document = useMemo<PassageDocument>(() => {
-    const chunkRows = rows.flatMap((row) => (row.kind === "chunk" ? [row] : []));
-    return chunkRows.length > 0
-      ? { kind: "chunked", rows: chunkRows, revision: `file:${path}` }
-      : { kind: "ready" };
-  }, [path, rows]);
-  const marks = useDocumentPassageMarks({
-    document,
-    markdown: contents,
-    revision: path,
-    selector: mark,
-  });
   const {
     store: viewportStore,
     frameRef,
     onFrameLayout,
     onScroll: onViewportScroll,
   } = useListViewport();
-  // The list opens at the row of a cited passage. A long block, such as a numbered plan, can hold
-  // the passage far below its start, so the text view of the passage reports the line where it
-  // starts, and the list scrolls that line into the upper part of the screen.
-  const listRef = useRef<FlashListRef<MarkdownRow>>(null);
-  const { start: startReveal, report: reportMark } = useListMarkReveal(frameRef);
-  const startRow = marks?.startRow ?? null;
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (startRow === null || list === null) return;
-    startReveal(Promise.resolve(), {
-      offset: () => list.getAbsoluteLastScrollOffset(),
-      scrollToOffset: (offset) => list.scrollToOffset({ offset, animated: false }),
-    });
-  }, [startReveal, startRow]);
   const renderItem = useCallback<ListRenderItem<MarkdownRow>>(
-    ({ item, index }) => {
+    ({ item }) => {
       if (item.kind === "chunk") {
         return (
           <MarkdownChunkView
@@ -302,70 +248,37 @@ function MarkdownPreview({
             revision={`file:${path}`}
             selectable
             styleForGap={styles.markdownBlock}
-            highlight={marks?.kind === "chunked" ? (marks.ranges.get(index) ?? null) : null}
           />
         );
       }
       return (
-        <MarkdownBlockRow
-          row={item}
-          marks={blockCitationMarks(marks?.kind === "ready" ? marks.marks : null, index)}
-        />
+        <View style={styles.markdownBlock(item.gap)}>
+          <MarkdownBlockView block={item.block} definitions={item.definitions} selectable />
+        </View>
       );
     },
-    [marks, path],
+    [path],
   );
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <MarkdownMarkRevealContext value={reportMark}>
-          <FlashList
-            ref={listRef}
-            data={rows}
-            renderItem={renderItem}
-            keyExtractor={markdownRowKey}
-            getItemType={markdownRowType}
-            extraData={renderItem}
-            initialScrollIndex={marks?.startRow ?? null}
-            initialScrollIndexParams={MARK_SCROLL}
-            onScroll={onViewportScroll}
-            scrollEventThrottle={32}
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={[styles.document, { paddingBottom: endSpace }]}
-          />
-        </MarkdownMarkRevealContext>
+        <FlashList
+          data={rows}
+          renderItem={renderItem}
+          keyExtractor={markdownRowKey}
+          getItemType={markdownRowType}
+          extraData={renderItem}
+          onScroll={onViewportScroll}
+          scrollEventThrottle={32}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={[styles.document, { paddingBottom: endSpace }]}
+        />
       </View>
     </ViewportProvider>
   );
 }
 
-/** One block of a Markdown file that does not split. */
-function MarkdownBlockRow({
-  row,
-  marks,
-}: {
-  row: Extract<MarkdownRow, { kind: "block" }>;
-  /** The marks of a cited passage in this block, or null. */
-  marks: BlockCitationMarks | null;
-}): ReactElement {
-  const ref = useBlockMarkReveal(marks);
-  return (
-    <View ref={ref} style={styles.markdownBlock(row.gap)}>
-      <MarkdownBlockView block={row.block} definitions={row.definitions} selectable marks={marks} />
-    </View>
-  );
-}
-
-export function CodeLines({
-  path,
-  contents,
-  mark = null,
-}: {
-  path: string;
-  contents: string;
-  /** A cited passage whose lines the view marks and scrolls to, or null. */
-  mark?: ChatCitationSelector | null;
-}): ReactElement {
+export function CodeLines({ path, contents }: { path: string; contents: string }): ReactElement {
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   // Highlighting runs per chunk, only for the rows that the list renders. A file over the desktop
@@ -380,21 +293,15 @@ export function CodeLines({
     [highlighted.lineCount],
   );
   const numberChars = lineNumberColumnChars(highlighted.lineCount);
-  const marked = useMemo(
-    () => (mark === null ? null : markedLines(contents, mark)),
-    [contents, mark],
-  );
-  useMissingPassageNotice(mark !== null && marked === null);
   const renderItem = useCallback<ListRenderItem<number>>(
     ({ item }) => (
       <CodeLineRow
         tokens={highlighted.line(item)}
         lineNumber={item + 1}
         numberChars={numberChars}
-        marked={marked !== null && item >= marked.first && item <= marked.last}
       />
     ),
-    [highlighted, marked, numberChars],
+    [highlighted, numberChars],
   );
   return (
     <View style={styles.code}>
@@ -403,8 +310,6 @@ export function CodeLines({
         renderItem={renderItem}
         keyExtractor={lineKey}
         extraData={renderItem}
-        initialScrollIndex={marked?.first ?? null}
-        initialScrollIndexParams={MARK_SCROLL}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.codeContent, { paddingBottom: endSpace }]}
       />
@@ -413,9 +318,6 @@ export function CodeLines({
 }
 
 const lineKey = (line: number): string => String(line);
-
-/** A marked passage starts below the top edge, so the text above it gives it context. */
-const MARK_SCROLL = { viewOffset: -96 };
 
 const styles = StyleSheet.create((theme) => ({
   fill: { flex: 1 },

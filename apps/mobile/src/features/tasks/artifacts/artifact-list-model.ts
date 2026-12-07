@@ -1,4 +1,4 @@
-import type { FreeTaskArtifact, TaskArtifact } from "@openducktor/contracts";
+import type { TaskArtifact } from "@openducktor/contracts";
 import { formatElapsedAgo } from "@openducktor/frontend-core/lib/relative-time";
 import {
   artifactFormatLabel,
@@ -26,19 +26,3 @@ export const artifactDetail = (artifact: TaskArtifact, now: number): string =>
     .join(" · ");
 
 export const workflowDocumentKey = (code: string): HostDocumentKey => code;
-
-/**
- * The free artifact that a link opens: the artifact with the code of the link. A sent citation
- * also gives the ID of the cited artifact. The host can give a deleted code to a new artifact, so
- * a citation link opens no artifact when the artifact with the code has a different ID.
- */
-export const linkedArtifact = (
-  artifacts: readonly TaskArtifact[],
-  link: { code: string; artifactId: string | null },
-): FreeTaskArtifact | undefined =>
-  artifacts.find(
-    (item): item is FreeTaskArtifact =>
-      item.classification === "free" &&
-      item.code === link.code &&
-      (link.artifactId === null || item.artifactId === link.artifactId),
-  );

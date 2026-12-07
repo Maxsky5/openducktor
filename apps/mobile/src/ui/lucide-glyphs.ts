@@ -195,7 +195,6 @@ export const LUCIDE_GLYPHS = {
   target: "\u{e180}",
   terminal: "\u{e181}",
   "text-align-start": "\u{e185}",
-  "text-quote": "\u{e49e}",
   "text-select": "\u{e6ea}",
   trash: "\u{e18d}",
   "trash-2": "\u{e18e}",

@@ -39,8 +39,6 @@ import { type SessionTarget, useSessionScreen } from "@/features/session/session
 import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
 import { useSessionSelector } from "@/features/session/use-session-selector";
-import { chatCitationOwnerOf } from "@/features/session/citations/citation-owner";
-import { usePublishCitationOwnerKey } from "@/features/session/citations/session-citation-slots";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { composerFieldText } from "./composer-presentation";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
@@ -237,21 +235,14 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     runtimeDescriptor: descriptor,
   });
   const backgroundTasks = useSessionBackgroundTasks({ repoPath: target.repoPath, identity });
-  // The citations use the chat of the draft.
-  const taskChatAnchor = taskHandoff?.chat.first;
-  const citationOwner = useMemo(
-    () => chatCitationOwnerOf(target, taskChatAnchor),
-    [target, taskChatAnchor],
-  );
   const inlineCommentOwner = useMemo(() => inlineCommentOwnerOf(target), [target]);
   const chatItems = useChatPendingItems({
     commentOwner: inlineCommentOwner,
-    citationOwner,
+    // The phone cannot cite passages, so no citations go with its messages.
+    citationOwner: null,
     onSend: delivery.onSend,
     visibility: draftFlushVisibility,
   });
-  // The transcript adds citations only while this chat can send a message.
-  usePublishCitationOwnerKey(readOnly ? null : chatItems.citationOwnerKey);
   const chatItemsOnSend = chatItems.onSend;
   const sendDraft = useCallback(
     (draft: AgentChatComposerDraft, mode: AgentMessageSubmitMode) => {
@@ -364,10 +355,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     goalRow,
     backgroundTasks,
     promptInput,
-    /** The pending groups that go with the next message: review comments, then citations. */
+    /** The pending review comments that go with the next message. */
     pendingSendItems: chatItems.pendingSendItems,
-    /** The key of the chat whose next message carries the pending citations, or null. */
-    citationOwnerKey: chatItems.citationOwnerKey,
     /** The task or chat whose Changes hold the review comments of this composer. */
     commentOwner: inlineCommentOwner,
     selectedModelDescriptor,

@@ -1,6 +1,6 @@
 /**
- * Markdown that both clients must turn into the same citation text, so a citation from one client
- * opens on the other. Matching ignores whitespace, so `text` gives the characters in order and its
+ * Markdown and the citation text that a reader sees in it, which the rendered desktop Markdown must
+ * give. Matching ignores whitespace, so `text` gives the characters in order and its
  * whitespace does not count. Math counts as its TeX source, and code language labels, images,
  * Mermaid diagrams, HTML tags, HTML blocks, and footnote numbers do not count.
  */

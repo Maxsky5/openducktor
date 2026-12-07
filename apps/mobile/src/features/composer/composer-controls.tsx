@@ -311,7 +311,6 @@ export const ComposerTextButton = memo(function ComposerTextButton({
   );
 });
 
-/** The badge color of a pending group. It reads the style on each render, so it follows the theme. */
 const styles = StyleSheet.create((theme) => ({
   quietIcon: {
     width: 28,

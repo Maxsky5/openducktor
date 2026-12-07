@@ -7,36 +7,33 @@ import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
 
 /**
- * One comment in a sheet, as every feedback kind shows it on the phone: a comment on a passage or
- * a diff comment. It opens read-only, with Edit and Remove. Edit shows the text field with Cancel
- * on the left and Save on the right, as the comment cards of the desktop.
+ * One pending comment in a sheet, such as a diff comment. It opens read-only, with Edit and
+ * Remove. Edit shows the text field with Cancel on the left and Save on the right, as the comment
+ * cards of the desktop.
  */
 export function CommentSheet({
   visible,
   title,
-  details = null,
+  details,
   comment,
   editable,
-  requiresText = false,
   onSave,
   onRemove,
   onClose,
 }: {
   visible: boolean;
   title: string;
-  /** What the comment points at, such as the quote or the lines, or null at its source. */
-  details?: ReactNode;
+  /** What the comment points at, such as the lines of a diff. */
+  details: ReactNode;
   comment: string;
-  /** False while the comment sends with a message, and for a sent comment. */
+  /** False while the comment sends with a message. */
   editable: boolean;
-  /** True when the comment cannot be empty, as a diff comment. */
-  requiresText?: boolean;
   onSave: (comment: string) => void;
   onRemove: () => void;
   onClose: () => void;
 }): ReactElement {
   const [text, setText] = useState<string | null>(null);
-  const canSave = text !== null && (!requiresText || text.trim().length > 0);
+  const canSave = text !== null && text.trim().length > 0;
   const close = (): void => {
     setText(null);
     onClose();

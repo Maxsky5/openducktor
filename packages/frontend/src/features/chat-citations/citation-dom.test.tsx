@@ -39,7 +39,6 @@ describe("readCitationText", () => {
     root.remove();
   });
 
-  // Mobile checks the same cases, so a citation from one client opens on the other.
   for (const { name, markdown, text } of CITATION_TEXT_CASES) {
     test(`gives the shared citation text of ${name}`, () => {
       const cited = readCitationText(renderMarkdown(markdown)).text;

@@ -2,6 +2,8 @@
 
 A user can comment on a passage of an agent message or a task artifact, such as the plan. The next regular message carries the quote and the comment. The sent message shows each comment and can open its passage in its source.
 
+Desktop and web create citations. Mobile cannot select text in place, so it cannot create citations. It shows the citations of sent and queued messages read-only.
+
 Passage comments, Git diff comments, and browser annotations share one feedback UX. Each one is a comment on a target, and shows as a chip in the composer and in the sent message.
 
 ## Sources
@@ -17,10 +19,9 @@ The chat does not show the text of a spec, plan, or QA report. A Set Spec, Set P
 
 A workflow document has the artifact ID `workflow:<taskId>:<code>`. HTML and image artifacts are not citable.
 
-- Desktop and web cite an artifact from the Artifacts tab next to the task chat.
-- Mobile cites a task document or artifact only from a screen that a session opened. The route param `citeTo` holds the owner key of that chat, and Cite adds the passage to its next message.
+Desktop and web cite an artifact from the Artifacts tab next to the task chat.
 
-The citation text of a source is the visible text of its rendered Markdown, without UI chrome such as copy buttons, icons, and code language labels. Math counts as its TeX source, and an image adds no text. A Mermaid diagram adds no text, also when it shows an error, so a selection can pass across a diagram but cannot cite text in it. An HTML tag adds no text, but the text around it counts. An HTML block adds no text, because desktop does not show it. A footnote reference number adds no text. A file link counts as its Markdown label, also when desktop shows a shorter file name. A selection takes or leaves a formula whole. Desktop and mobile must give the same text, apart from whitespace, so a citation from one client opens on the other. The cases in `packages/frontend-core/src/test-support/citation-text-cases.ts` check this rule on both clients. A selector holds the quote and its occurrence number: the count of earlier matches of the quote in the citation text. Matching ignores whitespace. `packages/frontend-core/src/citations/chat-citations.ts` holds these rules, and `compact-text.ts` next to it holds the whitespace rule.
+The citation text of a source is the visible text of its rendered Markdown, without UI chrome such as copy buttons, icons, and code language labels. Math counts as its TeX source, and an image adds no text. A Mermaid diagram adds no text, also when it shows an error, so a selection can pass across a diagram but cannot cite text in it. An HTML tag adds no text, but the text around it counts. An HTML block adds no text, because desktop does not show it. A footnote reference number adds no text. A file link counts as its Markdown label, also when desktop shows a shorter file name. A selection takes or leaves a formula whole. The cases in `packages/frontend-core/src/test-support/citation-text-cases.ts` check these rules. A selector holds the quote and its occurrence number: the count of earlier matches of the quote in the citation text. Matching ignores whitespace. `packages/frontend-core/src/citations/chat-citations.ts` holds these rules, and `compact-text.ts` next to it holds the whitespace rule.
 
 ### Markdown excerpt
 
@@ -48,9 +49,9 @@ A record has `version`, `workspaceId`, `updatedAt`, `citations`, and one of `ses
 
 ## Feedback UX
 
-The user selects a passage and chooses **Comment**. On desktop and web, a comment box opens at the selection. On mobile, the Cite sheet has a comment field under the passage. The comment can be empty.
+The user selects a passage and chooses **Comment**. A comment box opens at the selection. The comment can be empty.
 
-The composer card starts with one row of chips for the feedback that the next message carries: passage comments, diff comments, and browser annotations. Each chip has a dot for its kind, its target, and the start of its comment. A click opens the details of the item in one comment card: the quote, the code lines, or the element, then the comment, read-only, with Edit and Remove. Edit shows the text field with Cancel on the left and Save on the right. Desktop shows the card in a popover, and mobile in a sheet. The diff panel shows its pending comments in the same card. Desktop folds the chips after 4 into `+N`. The mobile row scrolls sideways.
+The composer card starts with one row of chips for the feedback that the next message carries: passage comments, diff comments, and browser annotations. Each chip has a dot for its kind, its target, and the start of its comment. A click opens the details of the item in one comment card: the quote, the code lines, or the element, then the comment, read-only, with Edit and Remove. Edit shows the text field with Cancel on the left and Save on the right. Desktop shows the card in a popover, and mobile in a sheet. The diff panel shows its pending comments in the same card. Desktop folds the chips after 4 into `+N`. On mobile, the row shows only diff comments and scrolls sideways.
 
 | Kind | Target label | Dot |
 |---|---|---|
@@ -59,9 +60,9 @@ The composer card starts with one row of chips for the feedback that the next me
 | Diff comment | `file:lines` | Amber |
 | Browser annotation | `page #n` | Sky |
 
-A passage with a pending comment keeps a soft mark in its source. Desktop and web also show a pin in the gutter before the first line of the passage. A click on the pin or on the marked text opens the comment. On mobile, the agent message shows a "Your comment" chip under the text.
+A passage with a pending comment keeps a soft mark in its source. Desktop and web also show a pin in the gutter before the first line of the passage. A click on the pin or on the marked text opens the comment.
 
-The sent message starts with the same chips, read-only. frontend-core reads the review comments back from the `## Git Diff Comments` text that `formatReviewCommentsBlock` writes, so diff comments no longer show as raw Markdown.
+The sent message starts with the same chips, read-only. On mobile, a sent or queued message shows these chips too. A chip opens the quote and the comment, without Show in source. A queued message keeps its citations block when the user edits its text on mobile. frontend-core reads the review comments back from the `## Git Diff Comments` text that `formatReviewCommentsBlock` writes, so diff comments no longer show as raw Markdown.
 
 ## Message block
 
@@ -93,14 +94,9 @@ ref: {"taskId":"task-1","artifactId":"workflow:task-1:spec","code":"spec","name"
 
 ## Open a citation
 
-Show in source finds the source row by its ID and jumps to the row. When the source root is ready, the client resolves the selector and marks the occurrence. Desktop and web mark it with the CSS Custom Highlight API and open the comment at the pin of the passage. Mobile shows the comment as a chip under the agent message.
+Show in source finds the source row by its ID and jumps to the row. When the source root is ready, the client resolves the selector and marks the occurrence. Desktop and web mark it with the CSS Custom Highlight API and open the comment at the pin of the passage. Mobile does not open citations.
 
-Mobile marks native text with a wash and scrolls the line where the passage starts into view, clear of the floating jump buttons. Each open reports the line again, also for a passage that the user opened before. A block that the isolated page draws, such as prose with math, gets its part of the passage as a range of the block citation text without math. The page lines that text up with the text that it draws, so text that only one renderer has, such as an image label or a footnote number, cannot move the passage. The page marks the passage and reports the place of its first line. When the page cannot line up the passage, the transcript shows that the original passage is unavailable.
-
-An artifact citation opens its artifact instead.
-
-- Desktop and web show the artifact in the Artifacts tab and mark the passage when its preview is ready.
-- Mobile opens the Documents screen for a workflow document, or the artifact screen for a free artifact. The route param `mark` holds the selector. The screen marks the passage and scrolls to it.
+An artifact citation opens its artifact instead. Desktop and web show the artifact in the Artifacts tab and mark the passage when its preview is ready.
 
 The client shows a notice that the original passage is unavailable in these cases. The sent citation stays readable in each case.
 

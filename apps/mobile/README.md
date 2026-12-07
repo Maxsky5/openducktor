@@ -139,16 +139,8 @@ Follow these rules, or sheets and screens open and close late. React Native show
 
 ### Cited passages
 
-- React Native cannot read a selection in native Markdown text, and on Android a text field with `editable={false}` is off. So each finished reply has a Cite action. It opens the Cite sheet: the isolated page `page-src/cite-text.ts` shows the text as plain text, and the user selects a passage with the native touch handles of the WebView. The page sends the selection offsets through `CITE_PAGE_CHANNEL`.
-- `src/rich-content/markdown/citation-text.ts` makes the citation text from the mdast nodes, without view marks such as list bullets, quote marks, or copy buttons. The Cite page, the citation selector, and the mark of a cited passage all use this text. A long reply that shows as parts joins the texts of its parts.
-- A call that saves a task document, such as Set Plan, shows Open, which opens the document. The user cites the document there.
-- The composer owns the chat of the citations, because it owns the draft. It publishes the owner key of that chat through `src/features/session/citations/session-citation-slots.tsx`, and the transcript adds citations to it. A read-only session has no Cite action.
-- The pending citations show on the top edge of the composer. A tap on one opens a sheet with the full quote, the comment, and Remove. A citation that sends with a message is read-only until the send settles.
-- The transcript list reuses its rows, so the rows hold no sheets. `TranscriptCitationsScope` shows one sheet of each kind, and a row opens it through `TranscriptCitations`. The composer is outside the transcript list, so its `SentFeedback` has its own sheet.
-- A sent message shows its citations. A tap on one scrolls to the source row, or to the part of a long reply where the passage starts, and marks the passage. When the transcript does not have the passage, a notice says so, and the message keeps the quote.
-- A citation of a task document or artifact opens its screen with the `citeTo` and `mark` route params. `src/navigation/citation-params.ts` writes and reads them as base64url text, because the router decodes `%` escapes in param values.
-- A citation of a free artifact also gives the `artifactId` route param. The host can give a deleted code to a new artifact, so the artifact screen shows Artifact Unavailable when the artifact with the code has a different ID.
-- The task document and the Markdown artifact mark the passage and scroll to the line where it starts, as the transcript does. `src/features/session/citations/use-list-mark-reveal.ts` connects their lists to `MarkdownMarkRevealContext`.
+- The phone shows the cited passages of sent and queued messages as read-only chips. It cannot create citations. See [Chat citations](../../docs/chat-citations.md).
+- The transcript list reuses its rows, so the rows hold no sheets. `SentFeedbackScope` in `src/features/feedback/sent-feedback.tsx` shows the one sheet of the sent chips of the list.
 
 ### Transport rules
 

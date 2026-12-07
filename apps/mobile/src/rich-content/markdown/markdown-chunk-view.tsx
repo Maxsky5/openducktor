@@ -1,6 +1,5 @@
 import { memo, type ReactElement } from "react";
 import { View, type ViewStyle } from "react-native";
-import type { CitationRange } from "./citation-text";
 import type { MarkdownChunkRow } from "./markdown-chunks";
 import { readMarkdownChunk } from "./markdown-document";
 import { markdownBlockGap } from "./markdown-spacing";
@@ -12,14 +11,11 @@ export const MarkdownChunkView = memo(function MarkdownChunkView({
   revision,
   selectable,
   styleForGap,
-  highlight = null,
 }: {
   row: MarkdownChunkRow;
   revision: string;
   selectable: boolean;
   styleForGap: (gap: number) => ViewStyle;
-  /** The range of a cited passage in the citation text of this chunk, or null. */
-  highlight?: CitationRange | null;
 }): ReactElement {
   const document = readMarkdownChunk(row.chunk, revision, row.hasFollowingBlocks);
   const before = row.previous && readMarkdownChunk(row.previous, revision, true).blocks.at(-1);
@@ -27,7 +23,7 @@ export const MarkdownChunkView = memo(function MarkdownChunkView({
   const gap = first ? markdownBlockGap(before, first, "document") : 0;
   return (
     <View style={styleForGap(gap)}>
-      <MarkdownBlocks document={document} selectable={selectable} highlight={highlight} />
+      <MarkdownBlocks document={document} selectable={selectable} />
     </View>
   );
 });

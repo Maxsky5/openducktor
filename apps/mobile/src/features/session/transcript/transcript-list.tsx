@@ -14,7 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { TranscriptCitationsScope } from "@/features/session/citations/transcript-citations-scope";
+import { SentFeedbackScope } from "@/features/feedback/sent-feedback";
 import { useSessionTarget } from "@/features/session/session-target";
 import { routes, SINGLE_SHEET } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
@@ -344,12 +344,7 @@ export function TranscriptList({
   return (
     <ViewportProvider value={viewportStore}>
       <View ref={frameRef} style={styles.fill} onLayout={onFrameLayout}>
-        <TranscriptCitationsScope
-          frameRef={frameRef}
-          shown={shown}
-          presentToolCall={presentToolCall}
-          jumpToRow={jumps.jumpToRow}
-        >
+        <SentFeedbackScope>
           <NativeParagraphKeyContext value={paragraphKey}>
             <TranscriptStartupContext value={startupAttemptId}>
               <TranscriptNoticeContext value={notice}>
@@ -393,7 +388,7 @@ export function TranscriptList({
           <TranscriptRowsProvider value={sheetContext}>
             <TranscriptFullViewSheet view={fullView} onClose={closeFullView} />
           </TranscriptRowsProvider>
-        </TranscriptCitationsScope>
+        </SentFeedbackScope>
       </View>
     </ViewportProvider>
   );

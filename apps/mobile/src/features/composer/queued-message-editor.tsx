@@ -24,7 +24,7 @@ import { ComposerTextButton, GhostIconButton } from "./composer-controls";
 import { ComposerTextField } from "./composer-text-field";
 import { FailureNotice } from "./composer-failure-notice";
 import { resolveQueuedMessageEditState } from "./queue-item-state";
-import { SentFeedback } from "@/features/session/citations/sent-citations";
+import { SentFeedback } from "@/features/feedback/sent-feedback";
 import { useAttachmentPickers } from "./use-attachment-pickers";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { ComposerSuggestionList } from "./composer-suggestion-list";
@@ -217,7 +217,7 @@ function QueuedMessageEditor({
         </HardwareKeyboardView>
         {/* The cited passages stay as they are. The edit changes only the text. */}
         {edit.citations.length > 0 ? (
-          <SentFeedback citations={edit.citations} actions={null} style={styles.citations} />
+          <SentFeedback citations={edit.citations} style={styles.citations} />
         ) : null}
         <View style={styles.bar}>
           <View style={styles.barStart}>

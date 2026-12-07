@@ -10,7 +10,6 @@ import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agen
 import type { ChangedFileGroup } from "@/features/review/changes-model";
 import type { ChangesFocus } from "@/features/review/changes-view-state";
 import type { TerminalRouteParams } from "./terminal-route-params";
-import { type CitationLink, toCitationRouteParams } from "./citation-params";
 
 type NewChatParams = {
   workspaceId: string;
@@ -100,12 +99,6 @@ export const switchedSessionParams = (workspaceId: string, identity: AgentSessio
  */
 export const SINGLE_SHEET = { dangerouslySingular: true } as const;
 
-/** The route params of a task document or artifact screen, with the citation params it has. */
-const withCitationParams = <Params extends Record<string, string>>(
-  params: Params,
-  citation: CitationLink,
-) => ({ ...params, ...toCitationRouteParams(citation) });
-
 export const routes = {
   sessions: () => ({ pathname: "/" }) as const,
   archivedChats: () => ({ pathname: "/archived-chats" }) as const,
@@ -157,31 +150,17 @@ export const routes = {
   file: (owner: WorkOwnerParams, path: string) =>
     ({ pathname: "/work/file", params: { ...owner, path } }) as const,
   /** The task documents, opened on `document` when given. */
-  documents: (
-    workspaceId: string,
-    taskId: string,
-    document?: string,
-    citation: CitationLink = {},
-  ) =>
+  documents: (workspaceId: string, taskId: string, document?: string) =>
     ({
       pathname: "/work/documents",
-      params: withCitationParams(
-        document ? { workspaceId, taskId, document } : { workspaceId, taskId },
-        citation,
-      ),
+      params: document ? { workspaceId, taskId, document } : { workspaceId, taskId },
     }) as const,
   /** The artifacts of a task: its workflow documents and its saved files. */
-  artifacts: (workspaceId: string, taskId: string, citation: CitationLink = {}) =>
-    ({
-      pathname: "/work/artifacts",
-      params: withCitationParams({ workspaceId, taskId }, citation),
-    }) as const,
+  artifacts: (workspaceId: string, taskId: string) =>
+    ({ pathname: "/work/artifacts", params: { workspaceId, taskId } }) as const,
   /** One saved file of a task, by its stable code. */
-  artifact: (workspaceId: string, taskId: string, code: string, citation: CitationLink = {}) =>
-    ({
-      pathname: "/work/artifact",
-      params: withCitationParams({ workspaceId, taskId, code }, citation),
-    }) as const,
+  artifact: (workspaceId: string, taskId: string, code: string) =>
+    ({ pathname: "/work/artifact", params: { workspaceId, taskId, code } }) as const,
   checks: (workspaceId: string, taskId: string) =>
     ({ pathname: "/work/checks", params: { workspaceId, taskId } }) as const,
   terminals: (owner: WorkOwnerParams | TerminalRouteParams) =>

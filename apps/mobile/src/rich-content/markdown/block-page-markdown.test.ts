@@ -34,14 +34,6 @@ describe("blockPageMarkdown", () => {
     expect(html).toContain('src="/c.png" alt="chart"');
   });
 
-  test("gives each footnote reference a definition, so it renders as a reference", () => {
-    const markdown = pageMarkdown("Compute $x$.[^note] Then $y$.[^note]\n\n[^note]: The note.");
-    expect(markdown).toBe("Compute $x$.[^note] Then $y$.[^note]\n\n[^note]: note");
-    const html = createHtmlRenderer({ math: true }).render(markdown ?? "", false).html;
-    expect(html).toContain("data-footnote-ref");
-    expect(html).not.toContain("[^note]");
-  });
-
   test("returns null for a text longer than a page renders", () => {
     const atLimit = `$x$ ${"a".repeat(MAX_BLOCK_MARKDOWN_LENGTH - 4)}`;
     const definitions = new Map();

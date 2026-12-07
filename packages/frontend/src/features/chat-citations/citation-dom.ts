@@ -26,7 +26,7 @@ const CHROME_SELECTOR = [
 
 /**
  * Math that the renderer draws as a picture. Its label holds its TeX source, which is its citation
- * text, as on mobile. A selection takes or leaves a formula whole.
+ * text. A selection takes or leaves a formula whole.
  */
 const MATH_SELECTOR = "svg[data-markdown='math'], svg[data-markdown='math-display']";
 

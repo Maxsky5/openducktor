@@ -1,8 +1,5 @@
-import type { Nodes } from "mdast";
-import { type ComponentRef, createContext, use, useSyncExternalStore } from "react";
-import type { Text, View } from "react-native";
+import { createContext, use, useSyncExternalStore } from "react";
 import type { TaskImageContext } from "../images/image-source";
-import type { CitationMarkStart, CitationRange } from "./citation-text";
 import type { MarkdownDefinitions } from "./markdown-document";
 
 /**
@@ -83,36 +80,3 @@ export const useMarkdownVisible = (): boolean => {
   const read = visibility?.isVisible ?? alwaysVisible;
   return useSyncExternalStore(visibility?.subscribe ?? subscribeToNothing, read, read);
 };
-
-/**
- * The marked part of the value of each node of a cited passage, in the block that holds the
- * passage. It is null in every other block, so a mark renders only the blocks that it changes.
- */
-export const MarkdownHighlightContext = createContext<ReadonlyMap<Nodes, CitationRange> | null>(
-  null,
-);
-
-/**
- * Where a cited passage starts on screen: a view, and the top and height of the line in it. A null
- * height means the whole view, such as a code block.
- */
-export type MarkdownMarkLayout = {
-  view: ComponentRef<typeof View> | ComponentRef<typeof Text>;
-  top: number;
-  height: number | null;
-};
-
-/**
- * Takes the place of a cited passage after its mark renders, so the list can bring the passage
- * into view. A null place means that the view could not find the passage in what it draws. The
- * context is null where nothing scrolls to a mark, such as a list that is not on screen.
- */
-export const MarkdownMarkRevealContext = createContext<
-  ((mark: MarkdownMarkLayout | null) => void) | null
->(null);
-
-/**
- * The start of the cited passage, in the block that holds it, when a paragraph or a heading shows
- * it. That text view reports the line of the start. Null in every other block.
- */
-export const MarkdownMarkStartContext = createContext<CitationMarkStart | null>(null);

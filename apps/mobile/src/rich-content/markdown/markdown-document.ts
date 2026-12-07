@@ -11,8 +11,11 @@
  * always parses in full.
  */
 import type { Code, Nodes, Paragraph, RootContent } from "mdast";
-import { CITATION_MARKDOWN_PARSE_OPTIONS } from "@openducktor/frontend-core/citations/markdown-citations";
 import { fromMarkdown, type Options } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { mathFromMarkdown } from "mdast-util-math";
+import { gfm } from "micromark-extension-gfm";
+import { math } from "micromark-extension-math";
 import { contentHash, createHostContentCache } from "../lru-cache";
 import {
   type MarkdownChunk,
@@ -55,8 +58,10 @@ export type MarkdownDocument = {
   readonly definitions: MarkdownDefinitions;
 };
 
-// The citation text and the excerpts of citations read Markdown with the same syntax.
-const PARSE_OPTIONS: Options = CITATION_MARKDOWN_PARSE_OPTIONS;
+const PARSE_OPTIONS: Options = {
+  extensions: [gfm(), math()],
+  mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
+};
 
 const NO_DEFINITIONS: MarkdownDefinitions = new Map();
 const BLANK_LINE = /(?:\r\n|\n|\r(?!\n))[ \t]*[\r\n]/;

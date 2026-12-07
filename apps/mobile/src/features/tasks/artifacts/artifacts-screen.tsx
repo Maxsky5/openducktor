@@ -20,7 +20,6 @@ import { useScreenEndSpace } from "@/ui/screen";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { ListRow, ListRowPlaceholder, ListSection } from "@/ui/surfaces";
 import { artifactDetail, artifactIcon, workflowDocumentKey } from "./artifact-list-model";
-import { useCitationRouteParams } from "@/navigation/use-citation-route-params";
 
 /** The Artifacts view of a task: its workflow documents and the files that people and agents saved. */
 export function ArtifactsScreen(): ReactElement {
@@ -65,8 +64,6 @@ function ArtifactsContent({ owner }: { owner: WorkOwner }): ReactElement {
 function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string }): ReactElement {
   const queryClient = useQueryClient();
   const gate = useCommandGate();
-  // A session that opened the artifacts passes its chat, which takes the passages cited here.
-  const { citeTo } = useCitationRouteParams();
   const theme = useAppTheme();
   const endSpace = useScreenEndSpace(theme.space.xxxl);
   const collection = useQuery(
@@ -104,7 +101,6 @@ function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string 
     );
   }
   const workspaceId = owner.workspace.workspaceId;
-  const citation = { citeTo };
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -119,12 +115,7 @@ function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string 
               key={artifact.artifactId}
               artifact={artifact}
               task={owner.task!}
-              href={routes.documents(
-                workspaceId,
-                taskId,
-                workflowDocumentKey(artifact.code),
-                citation,
-              )}
+              href={routes.documents(workspaceId, taskId, workflowDocumentKey(artifact.code))}
             />
           ))}
         </ListSection>
@@ -135,7 +126,7 @@ function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string 
             <ArtifactRow
               key={artifact.artifactId}
               artifact={artifact}
-              href={routes.artifact(workspaceId, taskId, artifact.code, citation)}
+              href={routes.artifact(workspaceId, taskId, artifact.code)}
             />
           ))}
         </ListSection>

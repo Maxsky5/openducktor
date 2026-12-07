@@ -12,8 +12,6 @@ import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
 import type { NewChatDraftController } from "./use-new-chat-draft-controller";
 
-/** A new chat has no transcript, so no review comments or citations go with its message. */
-
 export function NewChatHeroView({
   workspaceName,
   preSaveError,

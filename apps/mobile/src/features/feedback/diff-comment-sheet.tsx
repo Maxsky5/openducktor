@@ -110,7 +110,6 @@ export function PendingDiffCommentSheet({
       }
       comment={draft?.text ?? ""}
       editable={draft?.status === "pending"}
-      requiresText
       onSave={(text) => {
         if (draft) store.getState().updateDraft(ownerKey, draft.id, text);
       }}

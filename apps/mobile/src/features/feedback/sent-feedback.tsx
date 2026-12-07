@@ -7,18 +7,20 @@ import {
   reviewCommentTarget,
   type SentReviewComment,
 } from "@openducktor/frontend-core/drafts/review-comment-message";
-import { type ReactElement, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, use, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { SentDiffCommentSheet } from "@/features/feedback/diff-comment-sheet";
-import { FeedbackChip } from "@/features/feedback/feedback-chip";
-import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
-import { Button } from "@/ui/button";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
 import { CitationQuote } from "./citation-quote";
-import type { SentFeedbackItem, TranscriptCitations } from "./transcript-citations-context";
+import { SentDiffCommentSheet } from "./diff-comment-sheet";
+import { FeedbackChip } from "./feedback-chip";
+
+/** A sent feedback item that a sheet shows: a comment on a passage or a diff comment. */
+type SentFeedbackItem =
+  | { kind: "passage"; citation: SentChatCitation }
+  | { kind: "diff"; comment: SentReviewComment };
 
 type SentFeedbackChipsProps = {
   citations: readonly SentChatCitation[];
@@ -29,13 +31,10 @@ type SentFeedbackChipsProps = {
 /**
  * The feedback of a sent or queued message as read-only chips, as on the desktop: comments on
  * passages and diff comments. A tap opens the quote or the lines with the comment, so the message
- * stays readable when the source is gone. Show source opens the passage in its source.
- *
- * In a transcript row, `onOpen` gives the item to the one sheet of the transcript, through
- * `TranscriptCitations.showSentFeedback`. The composer is outside the transcript list, so it uses
- * `SentFeedback`, which has its own sheet.
+ * stays readable when the source is gone. The phone shows the comments on passages that the
+ * desktop or the web app sent, but it cannot make them.
  */
-export function SentFeedbackChips({
+function SentFeedbackChips({
   citations,
   reviewComments = [],
   onOpen,
@@ -69,40 +68,51 @@ export function SentFeedbackChips({
 }
 
 /** The feedback chips of a message in the composer, such as a queued message, with their sheet. */
-export function SentFeedback({
-  actions,
-  ...props
-}: SentFeedbackChipsProps & {
-  /** The citation actions of the transcript for Show source, or null where none shows. */
-  actions: TranscriptCitations | null;
-}): ReactElement {
+export function SentFeedback(props: SentFeedbackChipsProps): ReactElement {
   const [open, setOpen] = useState<SentFeedbackItem | null>(null);
   return (
     <>
       <SentFeedbackChips {...props} onOpen={setOpen} />
-      <SentFeedbackSheets item={open} actions={actions} onClose={() => setOpen(null)} />
+      <SentFeedbackSheets item={open} onClose={() => setOpen(null)} />
     </>
   );
 }
 
+const SentFeedbackContext = createContext<((item: SentFeedbackItem) => void) | null>(null);
+
 /**
- * The sheets of a sent comment on a passage and of a sent diff comment. Each sheet shows while it
- * has the open item. The transcript shows a sent `comment` item in `SentCommentSheet`.
+ * The one sheet of the sent feedback of a transcript list. The list reuses its rows, so the rows
+ * hold no sheets: a row opens this sheet through `TranscriptSentFeedback`.
  */
-export function SentFeedbackSheets({
+export function SentFeedbackScope({ children }: { children: ReactNode }): ReactElement {
+  const [open, setOpen] = useState<SentFeedbackItem | null>(null);
+  return (
+    <SentFeedbackContext value={setOpen}>
+      {children}
+      <SentFeedbackSheets item={open} onClose={() => setOpen(null)} />
+    </SentFeedbackContext>
+  );
+}
+
+/** The feedback chips of a message in a transcript row. A chip opens the sheet of the list. */
+export function TranscriptSentFeedback(props: SentFeedbackChipsProps): ReactElement {
+  const show = use(SentFeedbackContext);
+  if (show === null) throw new Error("Message feedback renders only inside a transcript list.");
+  return <SentFeedbackChips {...props} onOpen={show} />;
+}
+
+/** The sheets of a sent comment on a passage and of a sent diff comment. */
+function SentFeedbackSheets({
   item,
-  actions,
   onClose,
 }: {
   item: SentFeedbackItem | null;
-  actions: TranscriptCitations | null;
   onClose: () => void;
 }): ReactElement {
   return (
     <>
       <SentPassageSheet
         citation={item?.kind === "passage" ? item.citation : null}
-        actions={actions}
         onClose={onClose}
       />
       <SentDiffCommentSheet
@@ -113,59 +123,20 @@ export function SentFeedbackSheets({
   );
 }
 
-/** The sent comment of the passage that the user opened from a message, or null while closed. */
-export function SentCommentSheet({
-  comment,
-  onClose,
-}: {
-  comment: string | null;
-  onClose: () => void;
-}): ReactElement {
-  return (
-    <InPlaceSheet visible={comment !== null} title="Comment" onClose={onClose}>
-      {comment === null ? null : <Text style={styles.comment}>{comment}</Text>}
-    </InPlaceSheet>
-  );
-}
-
-/** A sent comment on a passage: its quote and its comment, with Show source. */
+/** A sent comment on a passage: its quote and its comment, read-only. */
 function SentPassageSheet({
   citation,
-  actions,
   onClose,
 }: {
   citation: SentChatCitation | null;
-  actions: TranscriptCitations | null;
   onClose: () => void;
 }): ReactElement {
-  const theme = useAppTheme();
   const comment = citation?.comment.trim() ?? "";
   return (
-    <InPlaceSheet
-      visible={citation !== null}
-      title="Comment"
-      onClose={onClose}
-      footer={
-        citation && actions ? (
-          <Button
-            label="Show source"
-            icon="locate-fixed"
-            fill
-            onPress={() => {
-              onClose();
-              actions.openCitation(citation);
-            }}
-          />
-        ) : undefined
-      }
-    >
+    <InPlaceSheet visible={citation !== null} title="Comment" onClose={onClose}>
       {citation ? (
         <>
-          <CitationQuote
-            markdown={citation.markdown}
-            background={theme.desktop.background}
-            foldedLines={null}
-          />
+          <CitationQuote markdown={citation.markdown} />
           {comment.length > 0 ? (
             <Text style={styles.comment}>{comment}</Text>
           ) : (

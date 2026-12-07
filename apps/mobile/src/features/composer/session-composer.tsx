@@ -64,11 +64,11 @@ const sendLabelFor = (mode: AgentMessageSubmitMode, isWorking: boolean): string 
 
 /**
  * The chat composer of a session, as the desktop composer: the Message Queue stacked on its top
- * edge, the background tasks, the goal, and the cited passages of the session, then a card with
- * the queue pause, the pending review comments, the attachments, the field with its chips, and a
- * bar with attach, model, effort, context use, Stop, and Send. A light runs around the card while
- * the agent works. The draft stays editable while the host is not connected. Send, steer, queue
- * actions, and pickers wait for the connection.
+ * edge, the background tasks and the goal of the session, then a card with the pending review
+ * comments, the queue pause, the attachments, the field with its chips, and a bar with attach,
+ * model, effort, context use, Stop, and Send. A light runs
+ * around the card while the agent works. The draft stays editable while the host is not
+ * connected. Send, steer, queue actions, and pickers wait for the connection.
  *
  * The session view lifts the composer with the keyboard. The composer keeps the bottom safe area
  * while the keyboard is closed and gives it up as the keyboard opens, frame by frame.
@@ -111,7 +111,6 @@ function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): R
         />
       ) : null}
       <PendingFeedbackChips
-        citationOwnerKey={composer.citationOwnerKey}
         commentOwnerKey={toInlineCommentDraftOwnerKey(composer.commentOwner)}
         workOwner={target.workOwner}
       />

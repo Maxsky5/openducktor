@@ -27,24 +27,15 @@ const render: BlockRenderMessage = {
     fill: "#7676803d",
     codeBackground: "#2c2c2e",
     error: "#ff6961",
-    mark: "#4e2400b8",
   },
   variant: "compact",
   fontSize: 14,
   lineHeight: 22,
   italic: true,
   fontScale: 1.2,
-  mark: { text: "Compute . Check the result.", start: 10, end: 27 },
 };
 
 describe("page channel", () => {
-  test("refuses a mark that is not a part of its text", () => {
-    const outside = { ...render, mark: { text: "Short.", start: 2, end: 40 } };
-    expect(() => encodePageMessage(BLOCK_PAGE_CHANNEL.inbound, outside)).toThrow(
-      "The passage must be a part of the text.",
-    );
-  });
-
   test("encodes and decodes a valid render message", () => {
     const encoded = encodePageMessage(BLOCK_PAGE_CHANNEL.inbound, render);
     expect(decodePageMessage(BLOCK_PAGE_CHANNEL.inbound, encoded)).toEqual({
