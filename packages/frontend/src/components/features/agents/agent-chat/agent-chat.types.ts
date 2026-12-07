@@ -86,6 +86,16 @@ export type AgentChatComposerModel = {
   readOnlyReason: string | null;
   externalSendBlockedReason?: string | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[];
+  /**
+   * The key of the pending citations that the next message carries. Null without a chat, and
+   * while the chat is read-only, because only a chat that can send takes new citations.
+   */
+  citationOwnerKey: string | null;
+  /**
+   * The key of the pending review comments and browser annotations that the next message carries,
+   * or null while the chat cannot send.
+   */
+  commentOwnerKey: string | null;
   draftScope: AgentChatDraftScope;
   onSend: (
     draft: AgentChatComposerDraft,

@@ -138,16 +138,13 @@ export const QuietSelector = memo(function QuietSelector({
 
 /**
  * The desktop Send button: a violet 32-point square, dimmed while it is closed, with a turning
- * loader while a send prepares. A count of the review comments that go with the message
- * sits on its corner.
+ * loader while a send prepares. The feedback chips of the composer show what the message carries.
  */
 export const SendButton = memo(function SendButton({
   enabled,
   busy,
   label,
   hint,
-  pendingCount,
-  pendingLabel,
   accessibilityActions,
   onAccessibilityAction,
   onPress,
@@ -156,9 +153,6 @@ export const SendButton = memo(function SendButton({
   busy: boolean;
   label: string;
   hint: string | null;
-  /** The review comments that go with the next message. */
-  pendingCount: number;
-  pendingLabel: string | null;
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
   onPress: () => void;
@@ -187,18 +181,6 @@ export const SendButton = memo(function SendButton({
           <Icon name="send-horizontal" size={14} colorValue={theme.desktop.primaryForeground} />
         )}
       </Touchable>
-      {pendingCount > 0 ? (
-        <View
-          style={styles.badge}
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={pendingLabel ?? undefined}
-        >
-          <Text variant="caption2" tabular style={styles.badgeText}>
-            {pendingCount}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 });
@@ -371,22 +353,6 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: 2,
     backgroundColor: theme.desktop.destructiveForeground,
   },
-  // The desktop count: `bg-amber-300 text-neutral-950 ring-2 ring-card`.
-  badge: {
-    position: "absolute",
-    top: -8,
-    right: -8,
-    minWidth: 20,
-    minHeight: 20,
-    paddingHorizontal: 4,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.pill,
-    borderWidth: 2,
-    borderColor: theme.desktop.raised,
-    backgroundColor: theme.palette.amber300,
-  },
-  badgeText: { fontSize: 10, lineHeight: 12, color: theme.palette.slate950 },
   textButton: {
     flexDirection: "row",
     alignItems: "center",

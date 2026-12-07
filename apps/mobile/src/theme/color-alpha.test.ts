@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hexColorToArgbInt, withAlpha } from "./color-alpha";
+import { hexColorToArgbInt, mixColors, withAlpha } from "./color-alpha";
 
 describe("withAlpha", () => {
   test("gives an opaque color the opacity", () => {
@@ -35,5 +35,22 @@ describe("hexColorToArgbInt", () => {
 
   test("refuses non-hex colors", () => {
     expect(() => hexColorToArgbInt("rgb(0, 0, 0)")).toThrow("needs a #rrggbb or #rrggbbaa");
+  });
+});
+
+describe("mixColors", () => {
+  test("paints the top color at its opacity over the base color", () => {
+    expect(mixColors("#000000", "#ffffff", 0.5)).toBe("#808080");
+    expect(mixColors("#101010", "#fafafa", 0)).toBe("#101010");
+    expect(mixColors("#101010", "#fafafa", 1)).toBe("#fafafa");
+  });
+
+  test("adds the alpha of the top color to its opacity", () => {
+    expect(mixColors("#000000", "#ffffff80", 1)).toBe("#808080");
+    expect(mixColors("#08090a", "#00000000", 1)).toBe("#08090a");
+  });
+
+  test("throws for a base color with transparency", () => {
+    expect(() => mixColors("#00000080", "#ffffff", 0.5)).toThrow();
   });
 });

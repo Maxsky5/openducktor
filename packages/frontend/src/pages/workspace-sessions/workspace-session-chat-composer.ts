@@ -64,6 +64,7 @@ export function useWorkspaceSessionChatDelivery({
   const messageDelivery = useAgentChatSend({ ...send, handoff });
   const pendingSendContext = usePendingSendContext({
     owner,
+    citationOwner: { workspaceId: workspace.workspaceId, workspaceSessionId: record.id },
     workingDirectory: record.executionTarget.workingDirectory,
     onSend: messageDelivery.onSend,
     visibility: documentVisibility,
@@ -162,6 +163,9 @@ export function useNewDraftComposerModel({
       displayedSessionKey,
       isInteractionEnabled: !isStarting,
       isReadOnly: showingTranscript,
+      // A new-session draft has no transcript, so it takes no citations.
+      citationOwnerKey: null,
+      commentOwnerKey: null,
       canSend: !showingTranscript && canSubmit,
       readOnlyReason,
       externalSendBlockedReason: showingTranscript ? null : composerError,
@@ -293,6 +297,8 @@ export function buildWorkspaceSessionComposer({
     draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
     onSend: pendingSend.onSend,
     pendingSendItems: pendingSend.pendingSendItems,
+    citationOwnerKey: pendingSend.citationOwnerKey,
+    commentOwnerKey: pendingSend.commentOwnerKey,
     isStarting: isStartupPending || (identity === null && actions.isStarting),
     contextUsage,
     pullRequestSource,

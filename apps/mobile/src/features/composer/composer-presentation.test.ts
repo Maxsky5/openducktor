@@ -9,6 +9,7 @@ import {
   composerCardState,
   composerFieldText,
   composerModelText,
+  pendingSendWarnings,
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
@@ -391,5 +392,27 @@ describe("composerModelText", () => {
         catalog,
       }),
     ).toMatchObject({ label: "gpt-5", effort: null, profile: null, speedTone: "standard" });
+  });
+});
+
+describe("pendingSendWarnings", () => {
+  test("shows the save warning of each pending group that did not save", () => {
+    expect(
+      pendingSendWarnings([
+        {
+          key: "review_comments",
+          count: 2,
+          accessibleLabel: "2 pending review comments",
+          warning: "These comments are not saved for this session.",
+        },
+      ]),
+    ).toEqual([
+      { key: "review_comments", warning: "These comments are not saved for this session." },
+    ]);
+    expect(
+      pendingSendWarnings([
+        { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+      ]),
+    ).toEqual([]);
   });
 });

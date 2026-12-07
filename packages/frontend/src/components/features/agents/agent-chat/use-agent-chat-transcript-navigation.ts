@@ -15,8 +15,16 @@ export type AgentChatTranscriptViewportRows = {
   lastVisibleRow: number;
 };
 
+/** Runs when a jump puts its row on screen, with the row element. */
+type AgentChatJumpLanding = (row: HTMLElement) => void;
+
 export type AgentChatTranscriptNavigation = {
   jumpToRow: (rowKey: string) => void;
+  /**
+   * Jumps to the row of a transcript message. Returns false when no row shows the message.
+   * `onLand` runs once the row is on screen. A later jump or a session change drops it.
+   */
+  jumpToMessage: (messageId: string, onLand: AgentChatJumpLanding) => boolean;
   readViewportRows: () => AgentChatTranscriptViewportRows | null;
   subscribeViewportRows: (listener: () => void) => () => void;
   /** Scrolls the transcript for wheel input over a control outside it, with the pin rules. */
@@ -71,6 +79,7 @@ export function useAgentChatTranscriptNavigation({
     expandRowWindowEnd,
   });
   const pendingJumpRef = useRef<string | null>(null);
+  const pendingLandingRef = useRef<AgentChatJumpLanding | null>(null);
   const landedJumpRef = useRef<LandedJump | null>(null);
   const highlightRef = useRef<JumpHighlight | null>(null);
   const viewportListenersRef = useRef(new Set<() => void>());
@@ -101,6 +110,7 @@ export function useAgentChatTranscriptNavigation({
   useLayoutEffect(() => {
     void displayedSessionKey;
     pendingJumpRef.current = null;
+    pendingLandingRef.current = null;
     landedJumpRef.current = null;
   }, [displayedSessionKey]);
 
@@ -179,6 +189,9 @@ export function useAgentChatTranscriptNavigation({
     rereadRowAnchor();
     landedJumpRef.current = { rowKey, scrollTop: container.scrollTop };
     highlightRow(element);
+    const onLand = pendingLandingRef.current;
+    pendingLandingRef.current = null;
+    onLand?.(element);
     notifyViewportRows();
   }, [rereadRowAnchor, highlightRow, messagesContainerRef, notifyViewportRows, pin]);
 
@@ -186,25 +199,49 @@ export function useAgentChatTranscriptNavigation({
     landJump();
   });
 
-  const jumpToRow = useCallback(
-    (rowKey: string) => {
+  const jumpToIndex = useCallback(
+    (rowIndex: number, onLand: AgentChatJumpLanding | null): boolean => {
       pendingJumpRef.current = null;
+      pendingLandingRef.current = null;
       landedJumpRef.current = null;
       const committed = committedRef.current;
-      const rowIndex = committed.rows.findIndex((row) => row.key === rowKey);
-      if (rowIndex < 0) {
-        return;
+      const row = committed.rows[rowIndex];
+      if (!row) {
+        return false;
       }
 
       unpin();
-      pendingJumpRef.current = rowKey;
+      pendingJumpRef.current = row.key;
+      pendingLandingRef.current = onLand;
       if (!isRowMounted(committed, rowIndex)) {
         committed.selectRowWindowAround(rowIndex);
-        return;
+        return true;
       }
       landJump();
+      return true;
     },
     [landJump, unpin],
+  );
+
+  const jumpToRow = useCallback(
+    (rowKey: string) => {
+      jumpToIndex(
+        committedRef.current.rows.findIndex((row) => row.key === rowKey),
+        null,
+      );
+    },
+    [jumpToIndex],
+  );
+
+  const jumpToMessage = useCallback(
+    (messageId: string, onLand: AgentChatJumpLanding) =>
+      jumpToIndex(
+        committedRef.current.rows.findIndex(
+          (row) => row.kind === "message" && row.message.id === messageId,
+        ),
+        onLand,
+      ),
+    [jumpToIndex],
   );
 
   // A landed target stays active until the scroll position changes, also when it lands at the
@@ -286,8 +323,8 @@ export function useAgentChatTranscriptNavigation({
   }, [messagesContainerRef, messagesContentRef, notifyViewportRows]);
 
   return useMemo(
-    () => ({ jumpToRow, readViewportRows, subscribeViewportRows }),
-    [jumpToRow, readViewportRows, subscribeViewportRows],
+    () => ({ jumpToRow, jumpToMessage, readViewportRows, subscribeViewportRows }),
+    [jumpToMessage, jumpToRow, readViewportRows, subscribeViewportRows],
   );
 }
 

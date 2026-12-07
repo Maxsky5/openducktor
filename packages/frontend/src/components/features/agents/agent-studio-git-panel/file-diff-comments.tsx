@@ -1,21 +1,11 @@
-import { Check, Pencil, Trash2 } from "lucide-react";
 import { type ReactElement } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import { NewCommentCard, PendingCommentCard } from "@/features/feedback/comment-card";
 
-const COMMENT_BODY_CLASS_NAME = "text-xs leading-5 text-foreground";
-
-const CommentMeta = ({ status }: { status: InlineCommentDraft["status"] }): ReactElement => {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <Badge variant="warning">Pending</Badge>
-      {status === "submitting" ? <Badge variant="outline">Sending</Badge> : null}
-    </div>
-  );
-};
-
+/**
+ * The form of a new comment on the selected diff lines, as every comment form of the chat: the
+ * text field, Cancel on the left, and Comment on the right.
+ */
 export const NewCommentForm = ({
   value,
   onChange,
@@ -30,32 +20,16 @@ export const NewCommentForm = ({
   onSave: (value: string) => void;
 }): ReactElement => {
   return (
-    <section
-      className="rounded-lg border border-border bg-card p-3"
-      data-testid="agent-studio-git-new-comment-form"
-    >
-      <CommentMeta status="pending" />
-      <Textarea
-        value={value}
+    <div data-testid="agent-studio-git-new-comment-form">
+      <NewCommentCard
+        kind="diff"
+        target="New comment"
         placeholder={placeholder}
-        className="mt-3 min-h-24"
-        onChange={(event) => onChange(event.currentTarget.value)}
+        requiresText
+        editing={{ text: value, onChange, onCancel, onSave }}
+        surface="card"
       />
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={value.trim().length === 0}
-          onClick={() => onSave(value)}
-        >
-          <Check className="size-4" />
-          Comment
-        </Button>
-      </div>
-    </section>
+    </div>
   );
 };
 
@@ -63,53 +37,10 @@ export const DiffAnnotationShell = ({ children }: { children: ReactElement }): R
   return <div className="py-2 px-4">{children}</div>;
 };
 
-const EditingDraftCommentCard = ({
-  comment,
-  editingText,
-  onEditingTextChange,
-  onCancelEditing,
-  onSaveEditing,
-}: {
-  comment: InlineCommentDraft;
-  editingText: string;
-  onEditingTextChange: (value: string) => void;
-  onCancelEditing: () => void;
-  onSaveEditing: (commentId: string, text: string) => void;
-}): ReactElement => {
-  const isSubmitting = comment.status === "submitting";
-
-  return (
-    <>
-      <Textarea
-        value={editingText}
-        className="mt-3 min-h-24"
-        disabled={isSubmitting}
-        onChange={(event) => onEditingTextChange(event.currentTarget.value)}
-      />
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isSubmitting}
-          onClick={onCancelEditing}
-        >
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={isSubmitting || editingText.trim().length === 0}
-          onClick={() => onSaveEditing(comment.id, editingText)}
-        >
-          <Check className="size-4" />
-          Save
-        </Button>
-      </div>
-    </>
-  );
-};
-
+/**
+ * A pending comment under its diff lines, as the comment cards of the chat: read-only first, with
+ * Edit and Remove. The lines show just above, so the card shows only the comment.
+ */
 export const DraftCommentCard = ({
   comment,
   isEditing,
@@ -130,51 +61,28 @@ export const DraftCommentCard = ({
   onRemove: (commentId: string) => void;
 }): ReactElement => {
   const isSubmitting = comment.status === "submitting";
-
   return (
-    <div
-      className="rounded-lg border border-border bg-card p-3"
-      data-testid="agent-studio-git-pending-comment"
-    >
-      <CommentMeta status={comment.status} />
-      {isEditing ? (
-        <EditingDraftCommentCard
-          key={comment.id}
-          comment={comment}
-          editingText={editingText}
-          onEditingTextChange={onEditingTextChange}
-          onCancelEditing={onCancelEditing}
-          onSaveEditing={onSaveEditing}
-        />
-      ) : (
-        <>
-          <p className={`mt-3 whitespace-pre-wrap ${COMMENT_BODY_CLASS_NAME}`}>{comment.text}</p>
-          <div className="mt-3 flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Edit"
-              title="Edit"
-              disabled={isSubmitting}
-              onClick={() => onStartEditing(comment)}
-            >
-              <Pencil className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="icon"
-              aria-label="Remove"
-              title="Remove"
-              disabled={isSubmitting}
-              onClick={() => onRemove(comment.id)}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </div>
-        </>
-      )}
+    <div data-testid="agent-studio-git-pending-comment">
+      <PendingCommentCard
+        kind="diff"
+        target="Your comment"
+        sending={isSubmitting}
+        comment={comment.text}
+        requiresText
+        editing={
+          isEditing
+            ? {
+                text: editingText,
+                onChange: onEditingTextChange,
+                onCancel: onCancelEditing,
+                onSave: (text) => onSaveEditing(comment.id, text),
+              }
+            : null
+        }
+        onEdit={() => onStartEditing(comment)}
+        onRemove={() => onRemove(comment.id)}
+        surface="card"
+      />
     </div>
   );
 };

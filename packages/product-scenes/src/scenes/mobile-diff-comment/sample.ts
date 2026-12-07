@@ -2,7 +2,7 @@
 // shortcut task committed the hook and ended its turn. The menu title joins the role, the runtime,
 // and the model, as sessionHeaderText of session-header-text.ts does. The actions come from
 // session-header.tsx, work-view-links.ts, and changes-rows.tsx. The message that Send builds
-// follows formatBatchMessage of inline-comment-draft-store.ts in packages/frontend-core. The
+// follows formatReviewCommentsBlock of review-comment-message.ts in packages/frontend-core. The
 // times are fictional.
 import {
   CircleCheck,

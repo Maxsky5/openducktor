@@ -15,6 +15,12 @@ import { AgentChatComposer, type AgentChatComposerHandle } from "./agent-chat-co
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { AgentChatThreads } from "./agent-chat-threads";
 import { ChatWorkflowContext } from "./agent-chat-workflow-context";
+import { ChatCitationOwnerContext } from "@/features/chat-citations/chat-citation-owner";
+import {
+  ChatCitationNavigatorContext,
+  ChatCitationNavigatorSlotContext,
+  useChatCitationNavigatorSlot,
+} from "@/features/chat-citations/chat-citation-navigator";
 
 const MemoizedAgentChatThreads = memo(AgentChatThreads);
 const MemoizedAgentChatComposer = memo(AgentChatComposer);
@@ -54,6 +60,8 @@ export function AgentChatSurface({
   );
   const supportsComposer = model.composer !== undefined;
   const composerModel = model.composer;
+  const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
+  const citationNavigators = useChatCitationNavigatorSlot();
   const shortcutActive = useSessionViewActive();
   useCommandPalettePageCommand(
     composerModel && shortcutActive
@@ -223,10 +231,17 @@ export function AgentChatSurface({
           ) : null}
           <AgentChatSettingsProvider value={model.chatSettings}>
             <ChatWorkflowContext.Provider value={model.thread.workflowTask ?? null}>
-              <MemoizedAgentChatThreads model={model.thread} visitKey={visitKey} />
+              <ChatCitationOwnerContext value={citationOwnerKey}>
+                <ChatCitationNavigatorSlotContext value={citationNavigators.slot}>
+                  <MemoizedAgentChatThreads model={model.thread} visitKey={visitKey} />
+                </ChatCitationNavigatorSlotContext>
+              </ChatCitationOwnerContext>
             </ChatWorkflowContext.Provider>
             {supportsComposer && composerModel ? (
-              <MemoizedAgentChatComposer ref={composerRef} model={composerModel} />
+              // Queued messages open their citations in the visible transcript.
+              <ChatCitationNavigatorContext value={citationNavigators.navigator}>
+                <MemoizedAgentChatComposer ref={composerRef} model={composerModel} />
+              </ChatCitationNavigatorContext>
             ) : null}
           </AgentChatSettingsProvider>
         </div>

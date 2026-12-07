@@ -129,6 +129,7 @@ export const LUCIDE_GLYPHS = {
   "list-tree": "\u{e408}",
   loader: "\u{e109}",
   "loader-circle": "\u{e10a}",
+  "locate-fixed": "\u{e1db}",
   lock: "\u{e10b}",
   mail: "\u{e10f}",
   "mail-open": "\u{e363}",

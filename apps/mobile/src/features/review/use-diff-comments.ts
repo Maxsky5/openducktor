@@ -9,7 +9,6 @@ import { useInlineCommentDraftStore } from "@openducktor/frontend-core/drafts/us
 import type { DiffDataState } from "@openducktor/frontend-core/git/contracts";
 import { useCallback, useMemo } from "react";
 import { changedFileComments } from "./changed-file-comments";
-import type { ChangesFocus } from "./changes-view-state";
 
 const NO_DRAFTS: InlineCommentDraft[] = [];
 
@@ -77,15 +76,6 @@ export function useOwnerDiffComments(
 }
 
 /** The pending comment count of an owner, for Send feedback. */
-/** The scope and file of the first pending comment of an owner, or null when it has none. */
-export const usePendingCommentFocus = (owner: InlineCommentOwner | null): ChangesFocus | null => {
-  const ownerKey = toInlineCommentDraftOwnerKey(owner);
-  const first = useInlineCommentDraftStore((store) =>
-    ownerKey === null ? null : (store.getPendingDrafts(ownerKey)[0] ?? null),
-  );
-  return useMemo(() => (first ? { scope: first.diffScope, path: first.filePath } : null), [first]);
-};
-
 export const usePendingCommentCount = (owner: InlineCommentOwner): number => {
   const ownerKey = toInlineCommentDraftOwnerKey(owner);
   return useInlineCommentDraftStore((store) =>

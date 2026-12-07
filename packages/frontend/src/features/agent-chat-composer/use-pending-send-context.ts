@@ -1,50 +1,53 @@
 import { useMemo } from "react";
 import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { useBrowserAnnotationComposer } from "@/features/browser-annotations";
+import type { ChatCitationOwner } from "@openducktor/frontend-core/citations/chat-citation-storage";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import type { AppVisibility } from "@openducktor/frontend-core/platform/app-visibility";
-import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/composer/use-review-comment-composer";
+import { useChatPendingItems } from "@openducktor/frontend-core/sessions/composer/use-chat-pending-items";
 import type { AgentChatPendingSendGroup } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 /**
- * Adds the pending review comments and browser annotations of a task or Workspace Session to
- * the next regular message from any of its sessions. Comments follow the user text, and
- * annotations follow the comments.
+ * Adds the pending review comments and browser annotations of a task or Workspace Session, and the
+ * pending citations of the chat, to the next regular message from any of its sessions. The
+ * annotations come after the review comments and the citations.
  */
 export function usePendingSendContext({
   owner,
+  citationOwner,
   workingDirectory,
   onSend,
   visibility,
 }: {
   owner: InlineCommentOwner | null;
+  /** The chat whose next message carries the citations, or null for a chat without a session. */
+  citationOwner: ChatCitationOwner | null;
   /** Source paths inside this directory show relative to it. */
   workingDirectory: string | null;
   onSend: AgentChatComposerModel["onSend"];
-  /** The review comment drafts are written when the app hides. */
+  /** The review comments and citations are written when the app hides. */
   visibility: AppVisibility;
 }): {
   pendingSendItems: readonly AgentChatPendingSendGroup[];
+  citationOwnerKey: string | null;
+  commentOwnerKey: string | null;
   onSend: AgentChatComposerModel["onSend"];
 } {
   const annotations = useBrowserAnnotationComposer({ owner, workingDirectory, onSend });
-  const reviewComments = useReviewCommentComposer({
-    owner,
+  const chatItems = useChatPendingItems({
+    commentOwner: owner,
+    citationOwner,
     onSend: annotations.onSend,
     visibility,
   });
-  const reviewGroup = reviewComments.pendingSendItems;
   const annotationGroup = annotations.pendingSendItems;
   const pendingSendItems = useMemo(
     () =>
-      [reviewGroup, annotationGroup].filter(
-        (group): group is AgentChatPendingSendGroup => group !== null,
-      ),
-    [annotationGroup, reviewGroup],
+      annotationGroup === null
+        ? chatItems.pendingSendItems
+        : [...chatItems.pendingSendItems, annotationGroup],
+    [annotationGroup, chatItems.pendingSendItems],
   );
 
-  return useMemo(
-    () => ({ pendingSendItems, onSend: reviewComments.onSend }),
-    [pendingSendItems, reviewComments.onSend],
-  );
+  return useMemo(() => ({ ...chatItems, pendingSendItems }), [chatItems, pendingSendItems]);
 }

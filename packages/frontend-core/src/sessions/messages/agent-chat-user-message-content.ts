@@ -8,11 +8,15 @@ import {
 } from "@openducktor/contracts";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { SentChatCitation } from "../../citations/chat-citation-block";
+import type { SentReviewComment } from "../../drafts/review-comment-message";
 import {
   formatTerminalExcerptSource,
   splitTextWithTerminalExcerpts,
   type TerminalExcerpt,
 } from "../../terminals/terminal-excerpt";
+import { withoutTextRange } from "./message-text-range";
+import { readSentMessageBlocks } from "./sent-message-blocks";
 import { awaitsRuntime } from "./user-message-state";
 
 const USER_MESSAGE_REFERENCE_KINDS = [
@@ -79,6 +83,10 @@ export type UserMessageContent = {
   isUnread: boolean;
   /** Who sent a message that the user did not type, or null for a message of the user. */
   originLabel: string | null;
+  /** The cited passages that the message carries after its text. */
+  citations: SentChatCitation[];
+  /** The Git diff comments that the message carries after its text. */
+  reviewComments: SentReviewComment[];
 };
 
 type InlineReferenceRange = { part: DisplayReferencePart; start: number; end: number };
@@ -277,61 +285,102 @@ const isAttachmentPart = (part: AgentUserMessageDisplayPart): part is UserAttach
 const readUserMessageParts = (message: AgentChatMessage): AgentUserMessageDisplayPart[] =>
   message.meta?.kind === "user" ? (message.meta.parts ?? []) : [];
 
-/** The text of a user message as the chat shows it, without the reference chips. */
+/** The text of a user message without the reference chips. It keeps a trailing citations block. */
 export const readUserMessageText = (message: AgentChatMessage): string =>
   readRenderableText(readUserMessageParts(message), message.content);
 
-/** The parts with their visible text cut at `end`. Text that starts at `end` or later goes. */
-const withVisibleTextEndingAt = (
-  parts: AgentUserMessageDisplayPart[],
-  end: number,
-): AgentUserMessageDisplayPart[] => {
-  let offset = 0;
-  return parts.flatMap((part) => {
-    if (part.kind !== "text" || part.synthetic) return [part];
-    const start = offset;
-    offset += part.text.length;
-    if (start >= end) return [];
-    return [{ ...part, text: part.text.slice(0, end - start).trimEnd() }];
-  });
+/** The readers of a message share its body, so they must not change it. */
+type UserMessageBody = {
+  text: string;
+  parts: AgentUserMessageDisplayPart[];
+  citations: SentChatCitation[];
+  reviewComments: SentReviewComment[];
 };
 
 /**
- * The text, reference chips, attachments, and queue state of a user message. A `textEnd` from
- * `readUserMessageText` cuts the text there, so the client can show the rest in another way.
+ * The text and parts of a user message without the blocks that it carries after the user text,
+ * and the citations and review comments of these blocks. A `textEnd` cuts the text first.
+ */
+const parseUserMessageBody = (
+  message: AgentChatMessage,
+  textEnd: number | null,
+): UserMessageBody => {
+  const allParts = readUserMessageParts(message);
+  const fullText = readRenderableText(allParts, message.content);
+  const text = textEnd === null ? fullText : fullText.slice(0, textEnd).trimEnd();
+  const parts =
+    textEnd === null ? allParts : withoutTextRange(allParts, text.length, fullText.length);
+  const blocks = readSentMessageBlocks(text);
+  if (blocks === null) return { text, parts, citations: [], reviewComments: [] };
+  return {
+    text: (text.slice(0, blocks.start) + text.slice(blocks.end)).trimEnd(),
+    parts: withoutTextRange(parts, blocks.start, blocks.end),
+    citations: blocks.citations,
+    reviewComments: blocks.reviewComments,
+  };
+};
+
+/**
+ * The parsed bodies of each message, by `textEnd`. The session projection replaces a message
+ * object when the message changes, so the body of a message object stays correct. A parse reads
+ * the Markdown of each cited passage, which is too slow to do again on each render.
+ */
+const userMessageBodies = new WeakMap<AgentChatMessage, Map<number | null, UserMessageBody>>();
+
+const readUserMessageBody = (
+  message: AgentChatMessage,
+  textEnd: number | null,
+): UserMessageBody => {
+  let bodies = userMessageBodies.get(message);
+  const cached = bodies?.get(textEnd);
+  if (cached) return cached;
+  const body = parseUserMessageBody(message, textEnd);
+  if (!bodies) {
+    bodies = new Map();
+    userMessageBodies.set(message, bodies);
+  }
+  bodies.set(textEnd, body);
+  return body;
+};
+
+/**
+ * The text, reference chips, attachments, citations, and queue state of a user message. A
+ * `textEnd` from `readUserMessageText` cuts the text there, so the client can show the rest in
+ * another way.
  */
 export const buildUserMessageContent = (
   message: AgentChatMessage,
   textEnd: number | null = null,
 ): UserMessageContent => {
   const meta = message.meta?.kind === "user" ? message.meta : null;
-  const allParts = readUserMessageParts(message);
-  const text = readRenderableText(allParts, message.content);
-  const parts = textEnd === null ? allParts : withVisibleTextEndingAt(allParts, textEnd);
+  const { text, parts, citations, reviewComments } = readUserMessageBody(message, textEnd);
   return {
-    nodes: withGoalCommandNode(
-      buildUserMessageContentNodes(
-        textEnd === null ? text : text.slice(0, textEnd).trimEnd(),
-        parts,
-      ),
-    ),
-    attachments: allParts.filter(isAttachmentPart),
+    nodes: withGoalCommandNode(buildUserMessageContentNodes(text, parts)),
+    attachments: readUserMessageParts(message).filter(isAttachmentPart),
     isUnread: meta ? awaitsRuntime(meta.state) : false,
     originLabel: meta?.origin ? `Automation · ${meta.origin.name}` : null,
+    citations,
+    reviewComments,
   };
 };
 
 const USER_MESSAGE_SUMMARY_MAX_LENGTH = 120;
+
+/** The line that stands for a message without text that cites passages, or null without one. */
+export const citationQuoteLine = (citations: readonly SentChatCitation[]): string | null => {
+  const quote = citations[0]?.selector.quote.replace(/\s+/g, " ").trim();
+  return quote ? `Quote: ${quote}` : null;
+};
 
 /**
  * The start of the first line of a user message as plain text, for an accessible name. A message
  * without text names its attachments, and an empty message gives an empty string.
  */
 export const readUserMessageSummary = (message: AgentChatMessage): string => {
-  const parts = readUserMessageParts(message);
+  const { text, citations, reviewComments } = readUserMessageBody(message, null);
   // A terminal excerpt reads as its source text, and a pull request as its chip text, such as
   // `#42`, not as its link.
-  const readable = splitTextWithTerminalExcerpts(readRenderableText(parts, message.content))
+  const readable = splitTextWithTerminalExcerpts(text)
     .map((part) => (part.kind === "text" ? part.text : formatTerminalExcerptSource(part.excerpt)))
     .join("");
   const firstLine = shortenPullRequestReferences(readable)
@@ -339,13 +388,22 @@ export const readUserMessageSummary = (message: AgentChatMessage): string => {
     .map((line) => line.trim())
     .find((line) => line.length > 0);
   if (!firstLine) {
-    const names = parts.filter(isAttachmentPart).map((part) => part.attachment.name);
+    const quote = citationQuoteLine(citations);
+    if (quote !== null) return truncateSummary(quote);
+    const review = reviewComments[0];
+    if (review) return truncateSummary(`Comment: ${review.comment.replace(/\s+/g, " ").trim()}`);
+    const names = readUserMessageParts(message)
+      .filter(isAttachmentPart)
+      .map((part) => part.attachment.name);
     return names.length > 0 ? `Attachments: ${names.join(", ")}` : "";
   }
-  return firstLine.length > USER_MESSAGE_SUMMARY_MAX_LENGTH
-    ? `${firstLine.slice(0, USER_MESSAGE_SUMMARY_MAX_LENGTH)}…`
-    : firstLine;
+  return truncateSummary(firstLine);
 };
+
+const truncateSummary = (line: string): string =>
+  line.length > USER_MESSAGE_SUMMARY_MAX_LENGTH
+    ? `${line.slice(0, USER_MESSAGE_SUMMARY_MAX_LENGTH)}…`
+    : line;
 
 /** The plain text of a reference chip, for screen readers and compact rows. */
 export const userMessageReferenceLabel = (part: UserMessageReferencePart): string => {

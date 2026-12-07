@@ -5,6 +5,7 @@ import {
   useSessionGoalRowScope,
 } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import { findRuntimeDefinition } from "@openducktor/frontend-core/lib/agent-runtime";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { sessionForkDisabledReason } from "@openducktor/frontend-core/sessions/session-fork-availability";
 import { useTaskSessionFork } from "./use-task-session-fork";
 import { taskWaitsForMergePublication } from "@openducktor/workflows";
@@ -52,6 +53,8 @@ import {
 } from "./agent-studio-transcript";
 import type { AgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
 import { usePendingSendContext } from "@/features/agent-chat-composer/use-pending-send-context";
+import type { ChatCitationOwner } from "@openducktor/frontend-core/citations/chat-citation-storage";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 
 export type AgentStudioChatSessionActionsContext = {
@@ -194,6 +197,13 @@ function useAgentStudioHandoffTranscript({
     draftIdentity: handoff?.chat.first ?? selectedSessionIdentity,
   };
 }
+
+/** The citations belong to the chat of the draft, which a runtime handoff keeps. */
+const toCitationOwner = (
+  workspaceId: string | null,
+  session: AgentSessionIdentity | null,
+): ChatCitationOwner | null =>
+  workspaceId && session ? { workspaceId, ...toAgentSessionIdentity(session) } : null;
 
 export function useAgentStudioChatModel({
   selectedSession,
@@ -400,6 +410,7 @@ export function useAgentStudioChatModel({
     owner: composer.workspaceId
       ? { kind: "task", workspaceId: composer.workspaceId, taskId: selectedSession.taskId }
       : null,
+    citationOwner: toCitationOwner(composer.workspaceId, draftSession),
     workingDirectory: selectedSessionIdentity?.workingDirectory ?? null,
     onSend: sessionActions.messageDelivery.onSend,
     visibility: documentVisibility,
@@ -464,6 +475,8 @@ export function useAgentStudioChatModel({
         selectedSessionState.preparation.error,
       draftScope: composerDraftScope,
       pendingSendItems,
+      citationOwnerKey: pendingSendContext.citationOwnerKey,
+      commentOwnerKey: pendingSendContext.commentOwnerKey,
       onSend: pendingSendContext.onSend,
       isStarting: sessionActions.isStarting,
       contextUsage: chatContextUsage,
@@ -543,6 +556,8 @@ export function useAgentStudioChatModel({
     modelSelection.supportsSubagentReferences,
     modelSelection.variantOptions,
     pendingSendContext.onSend,
+    pendingSendContext.citationOwnerKey,
+    pendingSendContext.commentOwnerKey,
     messageDelivery,
     pendingSendItems,
     selectedSession.pendingInput.waitingInputPlaceholder,

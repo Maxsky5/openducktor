@@ -47,7 +47,7 @@ export const ArtifactToolMessage = ({
         displayName={title}
         icon={HEADING_ICONS[heading]}
         action={
-          saved?.classification === "free" ? (
+          saved ? (
             <ArtifactOpenButton key={`${saved.taskId}:${saved.code}`} artifact={saved} />
           ) : null
         }
@@ -71,7 +71,11 @@ const ArtifactOpenButton = ({ artifact }: { artifact: McpTaskArtifact }): ReactE
     setPending(true);
     setError(null);
     try {
-      await openArtifact({ taskId: artifact.taskId, code: artifact.code });
+      await openArtifact({
+        taskId: artifact.taskId,
+        code: artifact.code,
+        classification: artifact.classification,
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open the artifact.");
     } finally {

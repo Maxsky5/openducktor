@@ -417,9 +417,13 @@ const createHookHarness = (initialProps: HookArgs) => {
 
 const createAgentChatThreadElement = (model: AgentChatSurfaceModel) =>
   createElement(
-    AgentChatSettingsProvider,
-    { value: model.chatSettings },
-    createElement(AgentChatThread, { model: model.thread }),
+    QueryProvider,
+    null,
+    createElement(
+      AgentChatSettingsProvider,
+      { value: model.chatSettings },
+      createElement(AgentChatThread, { model: model.thread }),
+    ),
   );
 
 describe("useAgentStudioPageModels", () => {
@@ -774,9 +778,13 @@ describe("useAgentStudioPageModels", () => {
 
     const html = renderToStaticMarkup(
       createElement(
-        AgentChatSettingsProvider,
-        { value: harness.getLatest().agentChatModel.chatSettings },
-        createElement(AgentChatComposer, { model: { ...composer!, isSessionWorking: true } }),
+        QueryProvider,
+        null,
+        createElement(
+          AgentChatSettingsProvider,
+          { value: harness.getLatest().agentChatModel.chatSettings },
+          createElement(AgentChatComposer, { model: { ...composer!, isSessionWorking: true } }),
+        ),
       ),
     );
     expect(html).toContain("--odt-border-ray-color:var(--odt-runtime-accent-codex)");

@@ -2507,9 +2507,20 @@ describe("AgentChatThread", () => {
       }
     });
 
-    test("hides the minimap with fewer than two user messages", () => {
+    test("shows the minimap from the first user message", () => {
       const { view, cleanup } = renderWithMinimapFrame([
         buildMessage("user", "Only question", { id: "user-1" }),
+      ]);
+      try {
+        expect(view.getByRole("listbox", { name: "User messages" })).toBeDefined();
+      } finally {
+        cleanup();
+      }
+    });
+
+    test("hides the minimap without a user message", () => {
+      const { view, cleanup } = renderWithMinimapFrame([
+        buildMessage("assistant", "Hello", { id: "assistant-1" }),
       ]);
       try {
         expect(view.queryByRole("listbox", { name: "User messages" })).toBeNull();

@@ -15,6 +15,7 @@
 @import "./components/features/agents/agent-chat/agent-chat-goal-row.css";
 @import "./components/features/agents/agent-chat/conversation-minimap/conversation-minimap.css";
 @import "./components/features/agents/agent-chat/agent-chat-jump-highlight.css";
+@import "./features/chat-citations/chat-citations.css";
 @import "@openducktor/theme/tokens.css";
 @source "./";
 /* The dark styles skip a light scope in the dark theme, such as the app update prompt. Midnight keeps

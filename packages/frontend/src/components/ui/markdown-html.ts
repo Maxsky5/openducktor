@@ -177,7 +177,13 @@ export function renderMarkdownLocalLink(
   const chip = renderChip?.(destination, labelHtml, source);
   const openTag = `${WORDS_LINK} href="#" ${LOCAL_LINK_ATTRIBUTE}="${escaped}" title="${escaped}"${attributes}`;
   if (!chip) return `${openTag}>${labelHtml}</a>`;
-  return `${openTag} data-file-link-chip="">${chip.iconHtml}<span>${chip.labelHtml}</span></a>`;
+  // A chip can show a short label, such as the file name of a path. Its citation text stays the
+  // label of the Markdown, so a passage with the chip matches its source.
+  const citationText =
+    chip.labelHtml === labelHtml
+      ? ""
+      : ` data-citation-text="${labelHtml.replace(/<[^>]*>/g, "").replaceAll('"', "&quot;")}"`;
+  return `${openTag} data-file-link-chip="">${chip.iconHtml}<span${citationText}>${chip.labelHtml}</span></a>`;
 }
 
 const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {
@@ -188,9 +194,10 @@ const localLinkHtml = (html: string, local: MarkdownLocalLinks): string => {
   return renderMarkdownLocalLink(destination, innerHtml(html), local.chip, "citation", tag?.[2]);
 };
 
-/** The note under each code block when the highlighter did not load, with the reason. */
+/** The note under each code block when the highlighter did not load, with the reason. It adds no
+ * citation text, because the Markdown does not have it. */
 const codeFailureHtml = (message: string): string =>
-  `<p class="${CODE_HIGHLIGHT_FAILURE_CLASS_NAME}">${escapeHtml(codeHighlightFailureText(message))}</p>`;
+  `<p class="${CODE_HIGHLIGHT_FAILURE_CLASS_NAME}" data-citation-skip>${escapeHtml(codeHighlightFailureText(message))}</p>`;
 
 /** The element hooks of a view. A view passes only the hooks that its text can use. */
 export const createMarkdownHooks = ({

@@ -10,6 +10,8 @@ export const buildModel = () => ({
   isInteractionEnabled: true,
   isReadOnly: false,
   readOnlyReason: null,
+  citationOwnerKey: null,
+  commentOwnerKey: null,
   steerBlockedReason: null,
   runningTurnModel: null,
   messageQueue: null,

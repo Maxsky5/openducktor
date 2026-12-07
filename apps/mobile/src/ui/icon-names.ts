@@ -135,6 +135,7 @@ export const ICONS = {
   "list-tree": "list-tree",
   loader: "loader",
   "loader-circle": "loader-circle",
+  "locate-fixed": "locate-fixed",
   lock: "lock",
   "mark-read": "mail-open",
   "mark-unread": "mail",

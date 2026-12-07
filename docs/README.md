@@ -34,6 +34,9 @@ Use this index to find the document for your task.
 - [Remote protocol versioning](remote-protocol-versioning.md) defines which host changes need a new remote protocol version, and how clients read newer host data.
 - [Mobile app](../apps/mobile/README.md) defines the iOS and Android client architecture, setup, commands, native dependencies, tests, and release.
 - [Browser tabs](browser-tabs.md) defines browser tab ownership, engines, the CDP proxy, agent tools, annotations, and security.
+- [Inline Git diff comments](inline-git-diff-comments.md) defines comment owners, send rules, and diff validation.
+- [Chat citations](chat-citations.md) defines cited passages, their storage, and the message block.
+- [Pending item storage](pending-item-storage.md) defines the saving rules of pending send items.
 - [HTML previews](html-previews.md) defines publication, transcript rows, isolation, failure behavior, and client delivery.
 - [Web runner](web-runner.md) defines the local browser runner and its release package.
 - [Architecture decision records](adr/) record accepted and superseded technical decisions.

@@ -69,7 +69,7 @@ describe("artifact tool cards", () => {
     ["plan", undefined, "Set Plan", "claude"],
     ["qaReport", "approved", "Approve QA", "opencode"],
     ["qaReport", "rejected", "Reject QA", "codex"],
-  ] as const)("shows %s with verdict %s as %s in %s", (code, verdict, title, runtimeKind) => {
+  ] as const)("shows %s with verdict %s as %s in %s", async (code, verdict, title, runtimeKind) => {
     const artifact: McpTaskArtifact = {
       taskId: "task-1",
       code,
@@ -80,10 +80,18 @@ describe("artifact tool cards", () => {
       updatedAt: "2026-10-23T12:00:00.000Z",
       verdict,
     };
-    const view = render(card({ taskId: "task-1", code }, artifact, {}, runtimeKind));
+    const open = mock(async () => {});
+    const view = render(
+      <ChatArtifactLinkContext value={open}>
+        {card({ taskId: "task-1", code }, artifact, {}, runtimeKind)}
+      </ChatArtifactLinkContext>,
+    );
     expect(view.getByText(title)).toBeTruthy();
     expect(view.container.textContent).not.toContain("set_task_artifact");
-    expect(view.queryByRole("button", { name: /^Open / })).toBeNull();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Open Workflow artifact" }));
+    });
+    expect(open).toHaveBeenCalledWith({ taskId: "task-1", code, classification: "workflow" });
   });
 
   test("shows the saved free name and opens that code once while a read is pending", async () => {
@@ -104,7 +112,11 @@ describe("artifact tool cards", () => {
     fireEvent.click(button);
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith({ taskId: "task-1", code: "login-preview" });
+    expect(open).toHaveBeenCalledWith({
+      taskId: "task-1",
+      code: "login-preview",
+      classification: "free",
+    });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(view.getByText("Opening…")).toBeTruthy();
     await act(async () => {

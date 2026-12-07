@@ -87,7 +87,7 @@ export type AgentChatPendingSendAttachment = Pick<
   "kind" | "mime" | "name"
 >;
 
-export type AgentChatPendingSendGroupKey = "review_comments" | "browser_annotations";
+export type AgentChatPendingSendGroupKey = "review_comments" | "browser_annotations" | "citations";
 
 /** Items, such as review comments, that the next regular message carries after the user text. */
 export type AgentChatPendingSendGroup = {

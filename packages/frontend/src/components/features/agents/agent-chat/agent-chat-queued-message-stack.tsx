@@ -39,7 +39,10 @@ import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/ses
 import type { QueuedMessageActionRun } from "@openducktor/frontend-core/sessions/send/use-queued-message-action-runs";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
-import { stripWorkflowEditorContextFromParts } from "@openducktor/frontend-core/sessions/messages/workflow-editor-context-parts";
+import {
+  type QueuedMessage,
+  readQueuedMessage,
+} from "@openducktor/frontend-core/citations/queued-message-citations";
 import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
@@ -50,8 +53,10 @@ import {
 } from "./agent-chat-user-message-reference-chip";
 import {
   buildTextContentNodes,
+  citationQuoteLine,
   isUserMessageReferencePart,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 
 export type QueuedMessageEntryAction = Exclude<AgentChatMessageQueueAction, { kind: "resume" }>;
 
@@ -206,7 +211,7 @@ function QueuedMessageCard({
 }): ReactElement {
   const { presenceProps } = useCssPresence();
   const attachmentCount = entry.parts.filter((part) => part.kind === "attachment").length;
-  const parts = useMemo(() => stripWorkflowEditorContextFromParts(entry.parts), [entry.parts]);
+  const message = useMemo(() => readQueuedMessage(entry.parts), [entry.parts]);
   return (
     <li
       {...presenceProps}
@@ -222,7 +227,7 @@ function QueuedMessageCard({
           <span className="flex h-5 shrink-0 items-center">
             <QueuedMessageGlyph entry={entry} isPaused={isPaused} />
           </span>
-          <QueuedMessageBody parts={parts} showsFull={showsFull} />
+          <QueuedMessageBody message={message} showsFull={showsFull} />
           {attachmentCount > 0 && !showsFull ? (
             <span
               className="inline-flex h-5 shrink-0 items-center gap-0.5 text-[11px]"
@@ -337,17 +342,18 @@ const renderInlinePart = (
 
 /** The start of the message on one line, or the whole message with its attachments. */
 function QueuedMessageBody({
-  parts,
+  message,
   showsFull,
 }: {
-  parts: readonly AgentSessionUserMessagePart[];
+  message: QueuedMessage;
   showsFull: boolean;
 }): ReactElement {
   const inline: ReactNode[] = [];
   const attachments: ReactElement[] = [];
   const attachmentNames: string[] = [];
+  const { parts: messageParts, citations } = message;
   let previousInline: AgentSessionUserMessagePart | null = null;
-  for (const { key, part } of keyedParts(parts)) {
+  for (const { key, part } of keyedParts(messageParts)) {
     if (part.kind !== "attachment") {
       // A command and its argument read as "/review main", as the runtime reads them. Chips have
       // their own space around them.
@@ -381,8 +387,9 @@ function QueuedMessageBody({
             : "truncate"
         }
       >
-        {inline.length > 0 ? inline : attachmentNames.join(", ")}
+        {inline.length > 0 ? inline : (citationQuoteLine(citations) ?? attachmentNames.join(", "))}
       </p>
+      {showsFull ? <SentFeedbackRow citations={citations} className="mt-1.5" /> : null}
       {showsFull && attachments.length > 0 ? (
         <div className="mt-1.5 flex flex-wrap gap-1.5">{attachments}</div>
       ) : null}

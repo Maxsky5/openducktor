@@ -196,6 +196,7 @@ function TourComposer({ role, pendingComments, draft }: TourComposerProps): Reac
   return (
     <div className="shrink-0 px-4 pb-4 pt-3">
       <div className={ACTIVE_COMPOSER_CARD_CLASS_NAME}>
+        {pendingComments > 0 ? <TourFeedbackChips count={pendingComments} /> : null}
         <p
           className={cn(
             "px-3 pb-1 pt-3 text-[15px] leading-6",
@@ -217,21 +218,7 @@ function TourComposer({ role, pendingComments, draft }: TourComposerProps): Reac
             />
             <TourComposerSelector icon={<BrainCog className="size-3.5" />} label="high" />
           </div>
-          <AgentChatComposerSendControl
-            sendDisabled={false}
-            showSubmittingState={false}
-            pendingSendItems={
-              pendingComments > 0
-                ? [
-                    {
-                      key: "review_comments",
-                      count: pendingComments,
-                      accessibleLabel: `${pendingComments} review comment to send`,
-                    },
-                  ]
-                : []
-            }
-          />
+          <AgentChatComposerSendControl sendDisabled={false} showSubmittingState={false} />
         </div>
       </div>
     </div>
@@ -284,3 +271,27 @@ export function TourPanelTabs({
     </div>
   );
 }
+
+/** The diff comment chips of the tour composer, as the feedback row of the real composer. */
+function TourFeedbackChips({ count }: { count: number }): ReactElement {
+  return (
+    <div className="flex gap-1.5 px-2.5 pt-2.5">
+      {TOUR_DIFF_COMMENTS.slice(0, count).map((comment) => (
+        <span
+          key={comment.target}
+          className="inline-flex h-7 min-w-0 max-w-64 items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 text-xs"
+        >
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber-400" />
+          <span className="shrink-0 text-muted-foreground">{comment.target}</span>
+          <span className="truncate">{comment.text}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const TOUR_DIFF_COMMENTS = [
+  { target: "auth.ts:42–48", text: "Handle the missing email" },
+  { target: "session.ts:12", text: "Keep the old token here" },
+  { target: "login.tsx:30", text: "Use the shared button" },
+];

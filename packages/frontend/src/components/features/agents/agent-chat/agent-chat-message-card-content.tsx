@@ -9,11 +9,14 @@ import {
   subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { AgentChatAssistantMessage } from "./agent-chat-assistant-message";
+import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
+import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { AgentChatImageGeneration } from "./agent-chat-image-generation";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { Brain, Cpu, FileX, Hammer, LoaderCircle } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
-import { BrowserAnnotationMessageChips } from "@/features/browser-annotations/browser-annotation-message-chips";
+import type { SentBrowserAnnotation } from "@/features/browser-annotations/browser-annotation-message";
+import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { AgentChatTerminalExcerptChip } from "./agent-chat-terminal-excerpt-chip";
 import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -41,9 +44,10 @@ import {
   renderUserMessageReferenceChip,
 } from "./agent-chat-user-message-reference-chip";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
-import type {
-  UserAttachmentPart,
-  UserMessageContentNode,
+import {
+  citationQuoteLine,
+  type UserAttachmentPart,
+  type UserMessageContentNode,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
@@ -285,66 +289,81 @@ const SessionNoticeMessage = ({ message, timeLabel }: SessionNoticeMessageProps)
   );
 };
 
-// What a user message bubble shows: its text with inline chips, its sent browser annotations, and
-// its attachments.
+// What a user message bubble shows: its feedback chips, its text with inline chips, and its
+// attachments.
 type UserMessageDisplay = {
   inline: ReactElement | null;
-  annotations: ReactElement | null;
+  citations: SentChatCitation[];
+  reviewComments: SentReviewComment[];
+  annotations: SentBrowserAnnotation[];
   attachments: UserAttachmentPart[];
   isUnread: boolean;
   originLabel: string | null;
 };
 
 const readUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
-  const { nodes, annotations, attachments, isUnread, originLabel } =
+  const { nodes, citations, reviewComments, annotations, attachments, isUnread, originLabel } =
     readUserMessageDisplayContent(message);
   return {
     inline: renderUserMessageInlineContent(nodes),
-    annotations: annotations ? <BrowserAnnotationMessageChips annotations={annotations} /> : null,
+    citations,
+    reviewComments,
+    annotations: annotations ?? [],
     attachments,
     isUnread,
     originLabel,
   };
 };
 
-const hasUserMessageDisplay = ({ inline, annotations, attachments }: UserMessageDisplay): boolean =>
-  inline !== null || annotations !== null || attachments.length > 0;
+const hasFeedback = ({ citations, reviewComments, annotations }: UserMessageDisplay): boolean =>
+  citations.length + reviewComments.length + annotations.length > 0;
 
-const UserMessageDisplayContent = ({
-  display: { inline, annotations, attachments },
-}: {
-  display: UserMessageDisplay;
-}): ReactElement => (
-  <>
-    {inline}
-    {annotations ? <div className={cn(inline && "mt-2")}>{annotations}</div> : null}
-    {attachments.length > 0 ? (
-      <div
-        className={cn("flex flex-wrap items-center gap-2", (inline || annotations) && "mt-2 mb-1")}
-      >
-        {attachments.map((part) => (
-          <AgentChatAttachmentChip
-            key={part.attachment.id}
-            variant="transcript"
-            attachment={toTranscriptAttachment(part.attachment)}
-            className="w-32"
-          />
-        ))}
-      </div>
-    ) : null}
-  </>
-);
+const hasUserMessageDisplay = (display: UserMessageDisplay): boolean =>
+  display.inline !== null || hasFeedback(display) || display.attachments.length > 0;
+
+const UserMessageDisplayContent = ({ display }: { display: UserMessageDisplay }): ReactElement => {
+  const { inline, citations, reviewComments, annotations, attachments } = display;
+  const feedback = hasFeedback(display);
+  return (
+    <>
+      {/* The feedback comes first, so the message reads as a reply to it. */}
+      <SentFeedbackRow
+        citations={citations}
+        reviewComments={reviewComments}
+        annotations={annotations}
+        className={cn(inline && "mb-2")}
+      />
+      {inline}
+      {attachments.length > 0 ? (
+        <div
+          className={cn("flex flex-wrap items-center gap-2", (inline || feedback) && "mt-2 mb-1")}
+        >
+          {attachments.map((part) => (
+            <AgentChatAttachmentChip
+              key={part.attachment.id}
+              variant="transcript"
+              attachment={toTranscriptAttachment(part.attachment)}
+              className="w-32"
+            />
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+};
 
 /** The text, reference chips, and attachment chips of a user message, as its bubble shows them. */
 export function UserMessageContent({ message }: { message: AgentChatMessage }): ReactElement {
   return <UserMessageDisplayContent display={readUserMessageDisplay(message)} />;
 }
 
-/** The first rendered line of a user message, or its attachment names when it has no text. */
+/** The first rendered line of a user message, or its first quote or attachment names without text. */
 export function UserMessageFirstLine({ message }: { message: AgentChatMessage }): ReactElement {
-  const { inline, attachments } = readUserMessageDisplay(message);
+  const { inline, citations, attachments } = readUserMessageDisplay(message);
   const attachmentNames = attachments.map((part) => part.attachment.name).join(", ");
-  return <div className="line-clamp-1">{inline ?? attachmentNames}</div>;
+  return (
+    <div className="line-clamp-1">{inline ?? citationQuoteLine(citations) ?? attachmentNames}</div>
+  );
 }
 
 const UserMessageBubble = ({

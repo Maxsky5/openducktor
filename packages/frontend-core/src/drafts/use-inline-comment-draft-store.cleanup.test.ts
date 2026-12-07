@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   INLINE_COMMENT_DRAFT_STORAGE_MAX_BYTES,
-  INLINE_COMMENT_DRAFT_STORAGE_TTL_MS,
   type InlineCommentDraftStorageIdentity,
+  inlineCommentDraftCodec,
   toInlineCommentDraftStorageKey,
-  writeInlineCommentDraftsToStorage,
 } from "./inline-comment-draft-storage";
+import { OWNER_RECORD_TTL_MS } from "./owner-record-storage";
 import {
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
@@ -65,11 +65,11 @@ function setup() {
     updatedAt = new Date().toISOString(),
   ) => {
     const key = toInlineCommentDraftStorageKey(identity);
-    writeInlineCommentDraftsToStorage({
+    inlineCommentDraftCodec.write({
       storage,
       ownerKey: key,
       updatedAt,
-      comments: [
+      items: [
         {
           id: "saved",
           filePath: "a.ts",
@@ -106,10 +106,7 @@ test.each(["task", "workspace_session"] as const)(
           ? { workspaceId: "inactive", taskId: id }
           : { workspaceId: "inactive", workspaceSessionId: id };
       staleKeys.push(
-        seed(
-          identity("expired"),
-          new Date(Date.now() - INLINE_COMMENT_DRAFT_STORAGE_TTL_MS).toISOString(),
-        ),
+        seed(identity("expired"), new Date(Date.now() - OWNER_RECORD_TTL_MS).toISOString()),
       );
       const invalid = seed(identity("invalid"));
       storage.setItem(invalid, "{invalid");
@@ -150,7 +147,7 @@ test("limits background record reads and completes the pass after records shift 
   for (let index = 0; index < 70; index++) {
     seed(
       { workspaceId: "w", workspaceSessionId: `stale-${index}` },
-      new Date(Date.now() - INLINE_COMMENT_DRAFT_STORAGE_TTL_MS).toISOString(),
+      new Date(Date.now() - OWNER_RECORD_TTL_MS).toISOString(),
     );
   }
   let work = 0;
@@ -215,7 +212,7 @@ test("keeps the snapshot complete when a key is removed between cleanup steps", 
   for (let index = 0; index < 70; index++) {
     seed(
       { workspaceId: "w", workspaceSessionId: `stale-${index}` },
-      new Date(Date.now() - INLINE_COMMENT_DRAFT_STORAGE_TTL_MS).toISOString(),
+      new Date(Date.now() - OWNER_RECORD_TTL_MS).toISOString(),
     );
   }
   const active = seed({ workspaceId: "w", taskId: "active" });

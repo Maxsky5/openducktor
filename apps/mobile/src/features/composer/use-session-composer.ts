@@ -19,7 +19,7 @@ import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/compo
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
 import { useAgentStudioChatSettings } from "@openducktor/frontend-core/sessions/composer/use-agent-studio-chat-settings";
-import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/composer/use-review-comment-composer";
+import { useChatPendingItems } from "@openducktor/frontend-core/sessions/composer/use-chat-pending-items";
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { findRunningTurnMessage } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -236,18 +236,20 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   });
   const backgroundTasks = useSessionBackgroundTasks({ repoPath: target.repoPath, identity });
   const inlineCommentOwner = useMemo(() => inlineCommentOwnerOf(target), [target]);
-  const reviewComments = useReviewCommentComposer({
-    owner: inlineCommentOwner,
+  const chatItems = useChatPendingItems({
+    commentOwner: inlineCommentOwner,
+    // The phone cannot cite passages, so no citations go with its messages.
+    citationOwner: null,
     onSend: delivery.onSend,
     visibility: draftFlushVisibility,
   });
-  const reviewOnSend = reviewComments.onSend;
+  const chatItemsOnSend = chatItems.onSend;
   const sendDraft = useCallback(
     (draft: AgentChatComposerDraft, mode: AgentMessageSubmitMode) => {
       setFailure(null);
-      return reviewOnSend(draft, mode);
+      return chatItemsOnSend(draft, mode);
     },
-    [reviewOnSend],
+    [chatItemsOnSend],
   );
 
   const settingsReady = settings.chatSettings !== null;
@@ -273,9 +275,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     isWaitingInput: facts.isWaitingInput,
     isResumingSession: false,
     speed: null,
-    pendingSendItems: reviewComments.pendingSendItems
-      ? [reviewComments.pendingSendItems]
-      : undefined,
+    pendingSendItems:
+      chatItems.pendingSendItems.length > 0 ? chatItems.pendingSendItems : undefined,
     supportsAttachments: promptInput.support.supportsAttachments,
     steerBlockedReason: delivery.steerBlockedReason,
     supportsFileSearch: promptInput.support.supportsFileSearch,
@@ -354,7 +355,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     goalRow,
     backgroundTasks,
     promptInput,
-    reviewComments,
+    /** The pending review comments that go with the next message. */
+    pendingSendItems: chatItems.pendingSendItems,
     /** The task or chat whose Changes hold the review comments of this composer. */
     commentOwner: inlineCommentOwner,
     selectedModelDescriptor,

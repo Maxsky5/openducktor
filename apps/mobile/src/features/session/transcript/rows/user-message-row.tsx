@@ -1,4 +1,5 @@
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
+import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import {
   buildUserMessageContent,
   type UserMessageContentNode,
@@ -15,6 +16,8 @@ import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { Text as NativeText, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
+import { TranscriptSentFeedback } from "@/features/feedback/sent-feedback";
+import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { ReferenceChip } from "@/features/session/reference-chip";
 import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
@@ -84,10 +87,12 @@ const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
   const content = buildUserMessageContent(message);
   const hasText =
     content.nodes?.some((node) => node.kind === "text" && node.text.trim().length > 0) ?? false;
+  const hasFeedback = content.citations.length + content.reviewComments.length > 0;
   return {
     ...content,
     hasText,
-    hasBubble: content.nodes !== null || content.attachments.length > 0,
+    hasFeedback,
+    hasBubble: content.nodes !== null || content.attachments.length > 0 || hasFeedback,
   };
 };
 
@@ -166,10 +171,18 @@ function UserMessageBubble({
   rowKey: string;
   onInspectExcerpt: (excerpt: TerminalExcerpt) => void;
 }): ReactElement {
-  const { nodes, attachments, isUnread, hasText } = display;
+  const { nodes, attachments, citations, reviewComments, isUnread, hasText, hasFeedback } = display;
 
   return (
     <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
+      {/* The feedback comes first, so the message reads as a reply to it. */}
+      {hasFeedback ? (
+        <BubbleFeedback
+          citations={citations}
+          reviewComments={reviewComments}
+          beforeContent={nodes !== null || attachments.length > 0}
+        />
+      ) : null}
       {nodes ? (
         <UserMessageNodes nodes={nodes} hasText={hasText} onInspectExcerpt={onInspectExcerpt} />
       ) : null}
@@ -210,8 +223,9 @@ function InlinePullRequest({
 /**
  * The desktop user message: a bubble at the trailing edge on the chat surface with a soft
  * shadow and a small corner at the tail. References and terminal excerpts show as inline chips in
- * the text and attachments as chips under it. A message that the agent has not read yet has a
- * dashed violet outline and the Unread pill. The time shows under the bubble.
+ * the text and attachments as chips under it. Its cited passages and diff comments show first as
+ * read-only chips. A message that the agent has not read yet has a dashed violet outline and the
+ * Unread pill. The time shows under the bubble.
  */
 export const UserMessageRow = memo(function UserMessageRow({
   message,
@@ -245,6 +259,26 @@ export const UserMessageRow = memo(function UserMessageRow({
     </View>
   );
 });
+
+/** The read-only feedback chips in the bubble. A chip opens its comment. */
+function BubbleFeedback({
+  citations,
+  reviewComments,
+  beforeContent,
+}: {
+  citations: readonly SentChatCitation[];
+  reviewComments: readonly SentReviewComment[];
+  /** The bubble has text or attachments under the chips. */
+  beforeContent: boolean;
+}): ReactElement {
+  return (
+    <TranscriptSentFeedback
+      citations={citations}
+      reviewComments={reviewComments}
+      style={beforeContent ? styles.feedbackBeforeContent : styles.feedbackAlone}
+    />
+  );
+}
 
 /** The sender, the Unread pill, and the time under the bubble, or nothing when the row has none. */
 function MessageMeta({
@@ -324,6 +358,8 @@ const styles = StyleSheet.create((theme, rt) => ({
     gap: theme.space.sm,
   },
   attachmentsAfterText: { marginTop: theme.space.sm, marginBottom: theme.space.xs },
+  feedbackBeforeContent: { marginTop: theme.space.xs, marginBottom: theme.space.sm },
+  feedbackAlone: { marginVertical: theme.space.xs },
   // The desktop `UserMessageMeta`: `mt-1 flex justify-end gap-2 px-1`.
   meta: {
     flexDirection: "row",

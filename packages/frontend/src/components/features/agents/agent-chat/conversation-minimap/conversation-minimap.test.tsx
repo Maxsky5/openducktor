@@ -46,6 +46,7 @@ const createNavigation = (initialRows: AgentChatTranscriptViewportRows | null) =
   const listeners = new Set<() => void>();
   const navigation = {
     jumpToRow: mock((_rowKey: string) => {}),
+    jumpToMessage: mock(() => false),
     readViewportRows: () => viewportRows,
     subscribeViewportRows: (listener: () => void) => {
       listeners.add(listener);

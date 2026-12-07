@@ -44,6 +44,23 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..9bdab1e3be0889641503619bc61b0600
          const width = Math.max(Math.min(layout.width, (_a = layout.maxWidth) !== null && _a !== void 0 ? _a : Infinity), (_b = layout.minWidth) !== null && _b !== void 0 ? _b : 0);
          const height = Math.max(Math.min(layout.height, (_c = layout.maxHeight) !== null && _c !== void 0 ? _c : Infinity), (_d = layout.minHeight) !== null && _d !== void 0 ? _d : 0);
          if (areDimensionsNotEqual(width, size.width) ||
+diff --git a/dist/recyclerview/ViewHolderCollection.js b/dist/recyclerview/ViewHolderCollection.js
+index 8e3db51b445ff1826368354c355e2c46142b5f3c..1c332e42e313a912c15d1b432252206068608ca3 100644
+--- a/dist/recyclerview/ViewHolderCollection.js
++++ b/dist/recyclerview/ViewHolderCollection.js
+@@ -74,7 +74,11 @@ export const ViewHolderCollection = (props) => {
+     // );
+     return (React.createElement(CompatView, { style: hasData && containerStyle }, containerLayout &&
+         hasData &&
+-        Array.from(renderStack.entries(), ([reactKey, { index }]) => {
++        Array.from(renderStack.entries())
++            // The render stack can keep an index past the end of the data for one render after the
++            // data shrank, until the next layout syncs it: the cell has no item to render.
++            .filter(([, { index }]) => index < data.length)
++            .map(([reactKey, { index }]) => {
+             const item = data[index];
+             // Suppress separators for items in the last row to prevent
+             // height mismatch. The last data item has no separator (no
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b0aa755c2 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js

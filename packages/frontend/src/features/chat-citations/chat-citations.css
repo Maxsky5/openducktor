@@ -1,0 +1,58 @@
+/* The accent of quotes: the primary color, lighter on dark surfaces so it stays visible. */
+:root {
+  --citation-accent: var(--primary);
+  --citation-mark: color-mix(in oklab, var(--primary) 16%, transparent);
+}
+
+.dark {
+  --citation-accent: color-mix(in oklab, var(--primary) 55%, white);
+  --citation-mark: color-mix(in oklab, var(--citation-accent) 24%, transparent);
+}
+
+/*
+ * A passage with a pending comment, or with an open comment box, keeps a soft mark and an
+ * underline in the quote color.
+ */
+::highlight(chat-citation-pending),
+::highlight(chat-citation-draft) {
+  background-color: color-mix(in oklab, var(--citation-accent) 12%, transparent);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in oklab, var(--citation-accent) 70%, transparent);
+  text-decoration-thickness: 1.5px;
+}
+
+/* An opened citation marks its passage in the source with the color of the quote bar. */
+::highlight(chat-citation) {
+  background-color: var(--citation-mark);
+  color: inherit;
+}
+
+/* Quoted text reads as context: muted, so the comment and the message stand out. */
+.citation-quote {
+  color: var(--muted-foreground);
+}
+
+.citation-quote .katex {
+  font-size: 1.05em;
+}
+
+.citation-quote :is(p, li, strong, em, h1, h2, h3, h4, h5, h6, td, th, blockquote) {
+  color: inherit;
+}
+
+.citation-quote :is(ul, ol) {
+  padding-left: 1.125rem;
+}
+
+/* A code block in a quote is a tint of the card, not a second frame. */
+.citation-quote [data-markdown="code-block"] {
+  margin-block: 0.25rem;
+  border: none;
+  border-radius: 0.375rem;
+  background: color-mix(in oklab, var(--foreground) 3.5%, transparent);
+}
+
+.citation-quote [data-markdown="code-block"] pre {
+  padding: 0.375rem 0.625rem;
+  line-height: 20px;
+}

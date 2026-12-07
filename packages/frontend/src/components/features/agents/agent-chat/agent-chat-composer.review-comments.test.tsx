@@ -4,7 +4,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
-import { useReviewCommentComposer } from "@openducktor/frontend-core/sessions/composer/use-review-comment-composer";
+import { useChatPendingItems } from "@openducktor/frontend-core/sessions/composer/use-chat-pending-items";
 import { createAgentStudioChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
@@ -102,8 +102,9 @@ describe("AgentChatComposer review comments", () => {
       const acceptance = Promise.withResolvers<boolean>();
       const send = mock((_draft: AgentChatComposerDraft) => acceptance.promise);
       function CommentComposer({ selectedOwner }: { selectedOwner: InlineCommentOwner }) {
-        const review = useReviewCommentComposer({
-          owner: selectedOwner,
+        const review = useChatPendingItems({
+          commentOwner: selectedOwner,
+          citationOwner: null,
           onSend: send,
           // The test page never hides.
           visibility: VISIBLE_APP,
@@ -133,7 +134,7 @@ describe("AgentChatComposer review comments", () => {
           onSend: review.onSend,
           draftScope: { key: selectedPersistence.targetKey, persistence: selectedPersistence },
         };
-        if (review.pendingSendItems) model.pendingSendItems = [review.pendingSendItems];
+        if (review.pendingSendItems.length > 0) model.pendingSendItems = review.pendingSendItems;
         return <AgentChatComposer model={model} />;
       }
       const view = render(<CommentComposer selectedOwner={owner} />, connection);

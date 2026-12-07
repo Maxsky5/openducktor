@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
+import { formatCitationsBlock } from "../../citations/chat-citation-block";
+import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
 import {
   buildUserMessageContent,
@@ -196,5 +198,61 @@ describe("pull request references in user messages", () => {
       },
     ]);
     expect(nodes?.map((node) => node.kind)).toEqual(["text", "pull_request"]);
+  });
+});
+
+describe("user message citations", () => {
+  const citation = {
+    source: { kind: "reply" as const, messageId: "msg-1", textIndex: 0 },
+    selector: { quote: "Use @src/app.ts here.", occurrence: 0 },
+    markdown: "Use @src/app.ts here.",
+    comment: "Why this file?",
+  };
+  const block = formatCitationsBlock([citation]);
+  const userMessage = (content: string, parts: AgentUserMessageDisplayPart[] = []) =>
+    buildMessage("user", content, { meta: { kind: "user", state: "read", parts } });
+
+  test("splits the block off the text and keeps text after it", () => {
+    const content = buildUserMessageContent(userMessage(`Look.\n\n${block}\nAfter.`));
+    expect(content.citations).toEqual([citation]);
+    expect(content.nodes).toEqual([{ kind: "text", key: "text", text: "Look.\nAfter." }]);
+  });
+
+  test("drops references that the runtime read inside the quote", () => {
+    const text = `Check it.\n\n${block}`;
+    const start = text.indexOf("@src/app.ts");
+    const content = buildUserMessageContent(
+      userMessage(text, [
+        { kind: "text", text },
+        { ...file, sourceText: { value: "@src/app.ts", start, end: start + 11 } },
+      ]),
+    );
+    expect(content.nodes).toEqual([{ kind: "text", key: "text", text: "Check it." }]);
+    expect(content.citations).toHaveLength(1);
+  });
+
+  test("splits the review comments and the citations off the text", () => {
+    const comments = formatReviewCommentsBlock([
+      {
+        filePath: "src/a.ts",
+        diffScope: "uncommitted",
+        side: "new",
+        startLine: 2,
+        endLine: 2,
+        codeContext: [{ lineNumber: 2, text: "const a = 1;", isSelected: true }],
+        language: "ts",
+        text: "Rename a.",
+      },
+    ]);
+    const content = buildUserMessageContent(userMessage(`Look.\n\n${comments}\n\n${block}`));
+    expect(content.nodes).toEqual([{ kind: "text", key: "text", text: "Look." }]);
+    expect(content.reviewComments.map((comment) => comment.comment)).toEqual(["Rename a."]);
+    expect(content.citations).toEqual([citation]);
+  });
+
+  test("summarizes a message with only citations by its first quote", () => {
+    const message = userMessage(block, [{ kind: "text", text: block }]);
+    expect(buildUserMessageContent(message).nodes).toBeNull();
+    expect(readUserMessageSummary(message)).toBe("Quote: Use @src/app.ts here.");
   });
 });

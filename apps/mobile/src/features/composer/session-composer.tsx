@@ -37,13 +37,16 @@ import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
   composerCardState,
   composerModelText,
+  pendingSendWarnings,
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
 import { ContextUsageIndicator, useContextUsage } from "./context-usage-indicator";
 import { GoalRow } from "./goal-row";
 import { MessageQueuePanel, QueuePauseNotice } from "./message-queue-panel";
-import { PendingCommentsNotice } from "./pending-comments-notice";
+import { PendingCommentsWarning } from "./pending-comments-notice";
+import { PendingFeedbackChips } from "@/features/feedback/pending-feedback-chips";
+import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { useComposerInteractions } from "./use-composer-interactions";
 import { type SessionComposerModel, useSessionComposer } from "./use-session-composer";
 import { type SessionStop, useSessionStop } from "./use-session-stop";
@@ -61,8 +64,8 @@ const sendLabelFor = (mode: AgentMessageSubmitMode, isWorking: boolean): string 
 
 /**
  * The chat composer of a session, as the desktop composer: the Message Queue stacked on its top
- * edge, the background tasks and the goal of the session, then a card with the queue pause, the
- * pending review comments, the attachments, the field with its chips, and a bar with attach,
+ * edge, the background tasks and the goal of the session, then a card with the pending review
+ * comments, the queue pause, the attachments, the field with its chips, and a bar with attach,
  * model, effort, context use, Stop, and Send. A light runs
  * around the card while the agent works. The draft stays editable while the host is not
  * connected. Send, steer, queue actions, and pickers wait for the connection.
@@ -99,7 +102,6 @@ function resolveAttachmentCapabilities(composer: SessionComposerModel) {
 function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): ReactElement {
   const theme = useAppTheme();
   const { target, delivery } = composer;
-  const pendingComments = composer.reviewComments.pendingSendItems;
   return (
     <>
       {composer.isWorking && !composer.isWaitingInput ? (
@@ -108,14 +110,14 @@ function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): R
           radius={COMPOSER_CARD_RADIUS}
         />
       ) : null}
+      <PendingFeedbackChips
+        commentOwnerKey={toInlineCommentDraftOwnerKey(composer.commentOwner)}
+        workOwner={target.workOwner}
+      />
       {delivery.messageQueue ? <QueuePauseNotice model={delivery.messageQueue} /> : null}
-      {pendingComments ? (
-        <PendingCommentsNotice
-          comments={pendingComments}
-          workOwner={target.workOwner}
-          commentOwner={composer.commentOwner}
-        />
-      ) : null}
+      {pendingSendWarnings(composer.pendingSendItems).map(({ key, warning }) => (
+        <PendingCommentsWarning key={key} warning={warning} />
+      ))}
     </>
   );
 }
@@ -464,8 +466,8 @@ function ComposerSendButton({
 }): ReactElement {
   const menuRef = useRef<ActionMenuHandle>(null);
   const { draft, policy, primaryMode, turnActive, delivery } = composer;
-  const pendingComments = composer.reviewComments.pendingSendItems;
-  const pendingCount = pendingComments?.count ?? 0;
+  const pendingGroups = composer.pendingSendItems;
+  const pendingCount = pendingGroups.reduce((total, group) => total + group.count, 0);
   const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
   const hasContent = draftHasContent || pendingCount > 0;
   const sendState = sendButtonState({
@@ -512,8 +514,6 @@ function ComposerSendButton({
         busy={sendState === "busy"}
         label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
         hint={deliveryMenu.hint}
-        pendingCount={pendingCount}
-        pendingLabel={pendingComments?.accessibleLabel ?? null}
         accessibilityActions={accessibilityActions}
         onAccessibilityAction={handleAccessibilityAction}
         onPress={deliveryMenu.openOnTap ? openMenu : sendPrimary}

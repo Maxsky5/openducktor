@@ -5,16 +5,19 @@ import type { DiffScope } from "../types/diff-scope";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import { lockPendingItems, restorePendingItem, settlePendingItems } from "./pending-send-batch";
 import {
+  inlineCommentDraftCodec,
   type PersistedInlineCommentDraft,
-  pruneInlineCommentDraftsFromStorage,
-  readInlineCommentDraftsFromStorage,
   toInlineCommentDraftStorageKey,
-  writeInlineCommentDraftsToStorage,
 } from "./inline-comment-draft-storage";
+import {
+  createOwnerRecordPersistence,
+  type OwnerRecordWarning,
+  setOwnerWarning,
+} from "./owner-record-persistence";
 
 export type InlineCommentSide = "old" | "new";
 type InlineCommentStatus = "pending" | "submitting";
-type InlineCommentPersistenceWarning = "oversized" | "storage_unavailable";
+type InlineCommentPersistenceWarning = OwnerRecordWarning;
 
 export type InlineCommentContextLine = {
   lineNumber: number;
@@ -78,8 +81,6 @@ export type InlineCommentDraftStore = {
     diffScope?: DiffScope,
   ) => InlineCommentDraft[];
   getPersistenceWarning: (ownerKey: string) => InlineCommentPersistenceWarning | null;
-  formatBatchMessage: (drafts: InlineCommentDraft[]) => string;
-  formatPendingBatchMessage: (ownerKey: string) => string;
   hydrate: (ownerKey: string) => void;
   flush: () => void;
 };
@@ -100,16 +101,6 @@ export type InlineCommentDraftStoreApi = StoreApi<InlineCommentDraftStore> & {
   /** Cancels pending writes and the storage cleanup. Unsaved drafts stay in memory. */
   dispose(): void;
 };
-
-type OwnerPersistenceEntry = {
-  version: number;
-  persistedVersion: number;
-  cancelMaxFlush: (() => void) | null;
-  cancelTrailingFlush: (() => void) | null;
-};
-
-const MAX_WAIT_MS = 2_000;
-const TRAILING_WAIT_MS = 1_000;
 
 const orderLines = (startLine: number, endLine: number): InlineCommentLineRange => {
   return startLine <= endLine ? { startLine, endLine } : { startLine: endLine, endLine: startLine };
@@ -132,38 +123,6 @@ const compareDrafts = (left: InlineCommentDraft, right: InlineCommentDraft): num
   );
 };
 
-const formatSelectedCodeLines = (codeContext: InlineCommentContextLine[]): string[] => {
-  const selectedLines = codeContext.filter((line) => line.isSelected);
-  const lines = (selectedLines.length > 0 ? selectedLines : codeContext).map(
-    ({ lineNumber, text }) => {
-      return `${lineNumber} | ${text}`;
-    },
-  );
-
-  return lines;
-};
-
-const formatLineRange = (startLine: number, endLine: number): string => {
-  return startLine === endLine ? `${startLine}` : `${startLine}-${endLine}`;
-};
-
-const formatSelectedContextBlock = (
-  codeContext: InlineCommentContextLine[],
-  language: string | null,
-): string => {
-  const fence = language && language.length > 0 ? language : "text";
-  return ["Context:", `\`\`\`${fence}`, ...formatSelectedCodeLines(codeContext), "```"].join("\n");
-};
-
-const mapCommentSideToChange = (side: InlineCommentSide): "added" | "removed" => {
-  return side === "old" ? "removed" : "added";
-};
-
-const DIFF_SCOPE_LABELS = {
-  uncommitted: "uncommitted changes",
-  target: "branch changes",
-} satisfies Record<DiffScope, string>;
-
 const toPersistedDraft = (draft: InlineCommentDraft): PersistedInlineCommentDraft => ({
   id: draft.id,
   filePath: draft.filePath,
@@ -179,19 +138,16 @@ const toPersistedDraft = (draft: InlineCommentDraft): PersistedInlineCommentDraf
 
 export const createInlineCommentDraftStore = ({
   storage,
-  reportPersistenceError: persistenceErrorReporter = (error) => {
+  reportPersistenceError = (error) => {
     console.error(error);
   },
   scheduleTask: schedule = scheduleTask,
 }: InlineCommentDraftStoreOptions): InlineCommentDraftStoreApi => {
-  const ownerEntries = new Map<string, OwnerPersistenceEntry>();
   const validatedOwnerScopes = new Set<string>();
   const missingDraftsBySubmission = new Map<
     string,
     Array<InlineCommentDraftSnapshot & { ownerKey: string }>
   >();
-  let cleanupStarted = false;
-  let cancelCleanup: (() => void) | null = null;
   let nextId = 0;
   let nextRevision = 0;
   let nextSubmissionId = 0;
@@ -199,29 +155,6 @@ export const createInlineCommentDraftStore = ({
   const generateId = (): string => `draft-${Date.now()}-${++nextId}`;
   const generateRevision = (): number => ++nextRevision;
   const generateSubmissionId = (): string => `submission-${Date.now()}-${++nextSubmissionId}`;
-
-  const reportPersistenceError = (cause: unknown): void => {
-    persistenceErrorReporter(cause instanceof Error ? cause : new Error(String(cause)));
-  };
-
-  const startCleanup = (): void => {
-    if (cleanupStarted) return;
-    cleanupStarted = true;
-    const cleanup = pruneInlineCommentDraftsFromStorage({ storage });
-    const run = (): void => {
-      cancelCleanup = null;
-      try {
-        if (!cleanup.next().done) cancelCleanup = schedule(run, 0);
-      } catch (error) {
-        reportPersistenceError(
-          new Error("Failed to clean up saved Git diff comments. Check access to local storage.", {
-            cause: error,
-          }),
-        );
-      }
-    };
-    cancelCleanup = schedule(run, 0);
-  };
 
   const toRestoredDraft = (
     comment: PersistedInlineCommentDraft,
@@ -234,128 +167,24 @@ export const createInlineCommentDraftStore = ({
     status: "pending",
   });
 
-  const readOwnerEntry = (ownerKey: string): OwnerPersistenceEntry | null =>
-    ownerEntries.get(ownerKey) ?? null;
-
-  const getOrCreateOwnerEntry = (ownerKey: string): OwnerPersistenceEntry => {
-    const existing = ownerEntries.get(ownerKey);
-    if (existing) {
-      return existing;
-    }
-
-    const entry: OwnerPersistenceEntry = {
-      version: 0,
-      persistedVersion: 0,
-      cancelMaxFlush: null,
-      cancelTrailingFlush: null,
-    };
-    ownerEntries.set(ownerKey, entry);
-    return entry;
-  };
-
-  const clearOwnerTimers = (entry: OwnerPersistenceEntry): void => {
-    entry.cancelMaxFlush?.();
-    entry.cancelMaxFlush = null;
-    entry.cancelTrailingFlush?.();
-    entry.cancelTrailingFlush = null;
-  };
-
-  const setPersistenceWarning = (
-    ownerKey: string,
-    warning: InlineCommentPersistenceWarning | null,
-  ): void => {
-    store.setState((state) => {
-      const currentWarning = state.persistenceWarningsByOwner[ownerKey] ?? null;
-      if (currentWarning === warning) {
-        return state;
-      }
-
-      const persistenceWarningsByOwner = { ...state.persistenceWarningsByOwner };
-      if (warning === null) {
-        delete persistenceWarningsByOwner[ownerKey];
-      } else {
-        persistenceWarningsByOwner[ownerKey] = warning;
-      }
-      return { persistenceWarningsByOwner };
-    });
-  };
-
   const readOwnerDrafts = (ownerKey: string): InlineCommentDraft[] =>
     store.getState().draftsByOwner[ownerKey] ?? [];
 
-  const persistOwner = (ownerKey: string): InlineCommentPersistenceWarning | null => {
-    const result = writeInlineCommentDraftsToStorage({
-      storage,
-      ownerKey,
-      comments: readOwnerDrafts(ownerKey).map(toPersistedDraft),
-      updatedAt: new Date().toISOString(),
-    });
-    return result.status === "oversized" ? "oversized" : null;
-  };
-
-  /**
-   * Writes the drafts of the owner now and sets its warning. Returns why it could not save them, or
-   * `null`.
-   */
-  const flushOwner = (ownerKey: string): Error | null => {
-    const entry = readOwnerEntry(ownerKey);
-    if (!entry) {
-      return null;
-    }
-
-    clearOwnerTimers(entry);
-    const version = entry.version;
-    try {
-      const warning = persistOwner(ownerKey);
-      setPersistenceWarning(ownerKey, warning);
-      // Oversized drafts stay unsaved. Thus each `saveAll` reports them until the user
-      // shortens them.
-      if (warning === "oversized") return new Error("The inline comments are too large to save.");
-      entry.persistedVersion = version;
-      return null;
-    } catch (error) {
-      setPersistenceWarning(ownerKey, "storage_unavailable");
-      reportPersistenceError(error);
-      return error instanceof Error ? error : new Error(String(error));
-    }
-  };
-
-  /** Flushes every owner that has unsaved changes. Returns why it could not save some owners. */
-  const flushUnsavedOwners = (): Error[] => {
-    const failures: Error[] = [];
-    for (const [ownerKey, entry] of ownerEntries) {
-      if (entry.version === entry.persistedVersion) continue;
-      const failure = flushOwner(ownerKey);
-      if (failure) failures.push(failure);
-    }
-    return failures;
-  };
-
-  const scheduleOwnerFlush = (ownerKey: string): void => {
-    const entry = getOrCreateOwnerEntry(ownerKey);
-    if (entry.cancelMaxFlush === null) {
-      entry.cancelMaxFlush = schedule(() => {
-        flushOwner(ownerKey);
-      }, MAX_WAIT_MS);
-    }
-
-    entry.cancelTrailingFlush?.();
-    entry.cancelTrailingFlush = schedule(() => {
-      flushOwner(ownerKey);
-    }, TRAILING_WAIT_MS);
-  };
-
-  const markOwnerChanged = (ownerKey: string): void => {
-    const entry = getOrCreateOwnerEntry(ownerKey);
-    entry.version += 1;
-    scheduleOwnerFlush(ownerKey);
-  };
-
-  const markOwnerChangedNow = (ownerKey: string): void => {
-    const entry = getOrCreateOwnerEntry(ownerKey);
-    entry.version += 1;
-    flushOwner(ownerKey);
-  };
+  const persistence = createOwnerRecordPersistence<PersistedInlineCommentDraft>({
+    storage,
+    codec: inlineCommentDraftCodec,
+    schedule,
+    readItems: (ownerKey) => readOwnerDrafts(ownerKey).map(toPersistedDraft),
+    setWarning: (ownerKey, warning) => setOwnerWarning(store, ownerKey, warning),
+    reportError: reportPersistenceError,
+    messages: {
+      tooLarge: "The inline comments are too large to save.",
+      saveFailed: "Could not save inline comments.",
+      cleanupFailed: "Failed to clean up saved Git diff comments. Check access to local storage.",
+    },
+  });
+  const markOwnerChanged = persistence.markChanged;
+  const markOwnerChangedNow = persistence.markChangedNow;
 
   const store = createStore<InlineCommentDraftStore>((set, get) => ({
     draftsByOwner: {},
@@ -550,75 +379,29 @@ export const createInlineCommentDraftStore = ({
 
     getPersistenceWarning: (ownerKey) => get().persistenceWarningsByOwner[ownerKey] ?? null,
 
-    formatBatchMessage: (drafts) => {
-      if (drafts.length === 0) {
-        return "";
-      }
-
-      const sections = drafts.map((draft, index) => {
-        const { startLine, endLine } = orderLines(draft.startLine, draft.endLine);
-        return [
-          `### Comment ${index + 1}`,
-          `File: \`${draft.filePath}\``,
-          `Diff: ${DIFF_SCOPE_LABELS[draft.diffScope]}`,
-          `Change: ${mapCommentSideToChange(draft.side)}`,
-          `Lines: ${formatLineRange(startLine, endLine)}`,
-          formatSelectedContextBlock(draft.codeContext, draft.language),
-          `Instruction: ${draft.text}`,
-        ].join("\n");
-      });
-
-      return ["## Git Diff Comments", ...sections].join("\n\n");
-    },
-
-    formatPendingBatchMessage: (ownerKey) => {
-      return get().formatBatchMessage(get().getPendingDrafts(ownerKey));
-    },
-
     hydrate: (ownerKey) => {
       if (get().hydratedOwners[ownerKey]) return;
-      try {
-        const result = readInlineCommentDraftsFromStorage({
-          storage,
-          ownerKey,
-          now: new Date(),
-        });
-        if (result.status === "restored" && !get().draftsByOwner[ownerKey]) {
-          const updatedAt = Date.parse(result.updatedAt);
-          set((state) => ({
-            draftsByOwner: {
-              ...state.draftsByOwner,
-              [ownerKey]: result.comments.map((comment) => toRestoredDraft(comment, updatedAt)),
-            },
-          }));
-          getOrCreateOwnerEntry(ownerKey);
-        }
-        startCleanup();
-      } catch (error) {
-        setPersistenceWarning(ownerKey, "storage_unavailable");
-        reportPersistenceError(error);
+      const restored = persistence.read(ownerKey);
+      if (restored && !get().draftsByOwner[ownerKey]) {
+        set((state) => ({
+          draftsByOwner: {
+            ...state.draftsByOwner,
+            [ownerKey]: restored.items.map((comment) =>
+              toRestoredDraft(comment, restored.updatedAt),
+            ),
+          },
+        }));
       }
       set((state) => ({ hydratedOwners: { ...state.hydratedOwners, [ownerKey]: true } }));
     },
 
-    flush: () => {
-      flushUnsavedOwners();
-    },
+    flush: persistence.flush,
   }));
 
   return Object.assign(store, {
-    saveAll: () => {
-      const [failure] = flushUnsavedOwners();
-      if (failure) {
-        throw new Error(`Could not save inline comments. ${failure.message}`, { cause: failure });
-      }
-    },
+    saveAll: persistence.saveAll,
     dispose: () => {
-      cancelCleanup?.();
-      cancelCleanup = null;
-      for (const entry of ownerEntries.values()) {
-        clearOwnerTimers(entry);
-      }
+      persistence.dispose();
       missingDraftsBySubmission.clear();
     },
   });

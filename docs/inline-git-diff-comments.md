@@ -4,7 +4,7 @@
 
 Task comments belong to the workspace and task, across roles and runtime sessions. Workspace comments belong to the workspace and saved workspace session record, including before runtime startup. Sessions that use the same directory have separate comments.
 
-The Git panel shares annotation actions for both owner kinds. Shared restored-file validation runs outside active tab content. The workspace tools owner also checks full reads that finish after the tools view closes. The composer uses `useReviewCommentComposer` to capture pending comment revisions and the Send callback before asynchronous preparation. New comments stay pending for the next Send. Submitted comments cannot be edited or removed until the send settles.
+The Git panel shares annotation actions for both owner kinds. Shared restored-file validation runs outside active tab content. The workspace tools owner also checks full reads that finish after the tools view closes. The composer uses `useChatPendingItems` to capture pending comment revisions and the Send callback before asynchronous preparation. New comments stay pending for the next Send. Submitted comments cannot be edited or removed until the send settles.
 
 Known message acceptance clears the captured batch once. A rejected send restores valid comments in that batch. The normal composer draft store recovers the original text and attachments without the comment appendix, and keeps newer edits. A session that disappears during preparation rejects the send with an error. A later update or save failure cannot change known acceptance.
 
@@ -21,9 +21,7 @@ The approved plan for `openduckto-c046l` permits the workspace-session namespace
 
 Task v1 records keep `version`, `workspaceId`, `taskId`, `updatedAt`, and `comments`. Workspace-session v1 records use `workspaceSessionId` in place of `taskId`. The shared codec selects the record schema from its key namespace and checks its identity. Matching task and session IDs cannot share a record. Older readers can still read task v1 records and ignore workspace-session records.
 
-Each owner hydrates its exact key. Hydration keeps newer in-memory drafts. Both formats expire seven days after `updatedAt` and have a 131,072-byte payload limit. Invalid, future-dated, expired, mismatched, and oversized records cannot become sendable comments. Storage failures and size warnings belong to the affected owner.
-
-After the first successful owner read, background cleanup checks both comment namespaces once. Its first scheduled step captures the key names without yielding, so a deletion between steps cannot shift the scan past a record. Later steps check at most 32 records each and use the same codec to drop invalid, expired, and oversized payloads. Cleanup checks the current time for each record so a save during the pass remains valid. It keeps valid records and in-memory drafts. Cleanup failures stop the pass and report the error without changing owner warnings or retrying.
+These records follow the [pending item storage rules](pending-item-storage.md): hydration, expiry, the size limit, owner warnings, and background cleanup.
 
 The first successful available diff validates each restored scope against its full file list. Loading, failed reads, and unavailable comparisons do not remove comments. Neutral `HEAD` reads do not validate an unavailable target comparison.
 

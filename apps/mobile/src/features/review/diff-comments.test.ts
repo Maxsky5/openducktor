@@ -6,6 +6,7 @@ import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
+import { formatReviewCommentsBlock } from "@openducktor/frontend-core/drafts/review-comment-message";
 import type { DiffDataState } from "@openducktor/frontend-core/git/contracts";
 import { createEmptyScopeState } from "@openducktor/frontend-core/git/model/scope-state";
 import {
@@ -376,7 +377,9 @@ describe("comment draft actions", () => {
     expect(fileComments()[0]?.text).toBe("Use a named constant.");
     const ownerKey = toInlineCommentDraftOwnerKey(owner) ?? "";
     expect(
-      connection.drafts.inlineComments.getState().formatPendingBatchMessage(ownerKey),
+      formatReviewCommentsBlock(
+        connection.drafts.inlineComments.getState().getPendingDrafts(ownerKey),
+      ),
     ).toContain("Use a named constant.");
 
     act(() => view.result.current.comments.removeComment(added.id));

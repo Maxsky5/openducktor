@@ -53,7 +53,7 @@ for (const cached of [true, false]) {
         createCollection(),
       );
     }
-    const onOpenArtifact = mock<ChatArtifactLinkOwner["onOpenArtifact"]>(() => {});
+    const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
     const view = renderHook(useChatArtifactLinkAction, {
       wrapper: ({ children }: PropsWithChildren) => (
         <QueryProvider connection={connection}>
@@ -63,7 +63,7 @@ for (const cached of [true, false]) {
               repoPath: "/repo",
               taskId: "task-1",
               ownerKey: "session-1",
-              onOpenArtifact,
+              showArtifact,
             }}
           >
             {children}
@@ -73,8 +73,12 @@ for (const cached of [true, false]) {
     });
     try {
       expect(list).not.toHaveBeenCalled();
-      await act(async () => view.result.current?.({ taskId: "task-1", code: "notes" }));
-      expect(onOpenArtifact.mock.calls).toEqual([["internal-artifact-id"]]);
+      await act(async () =>
+        view.result.current?.({ taskId: "task-1", code: "notes", classification: "free" }),
+      );
+      expect(showArtifact.mock.calls).toEqual([
+        [{ kind: "artifact", artifactId: "internal-artifact-id" }],
+      ]);
       expect(list).toHaveBeenCalledTimes(cached ? 0 : 1);
     } finally {
       view.unmount();
@@ -98,7 +102,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
         collection,
       );
     }
-    const onOpenArtifact = mock<ChatArtifactLinkOwner["onOpenArtifact"]>(() => {});
+    const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
     const view = renderHook(useChatArtifactLinkAction, {
       wrapper: ({ children }: PropsWithChildren) => (
         <QueryProvider connection={connection}>
@@ -108,7 +112,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
               repoPath: "/repo",
               taskId: "task-1",
               ownerKey: "session-1",
-              onOpenArtifact,
+              showArtifact,
             }}
           >
             {children}
@@ -123,6 +127,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
           await view.result.current?.({
             taskId: failure === "task-mismatch" ? "task-2" : "task-1",
             code: "notes",
+            classification: "free",
           });
         } catch (cause) {
           error = cause;
@@ -134,7 +139,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
         "read-failed": "Artifact metadata is unavailable.",
       };
       expect(error).toEqual(new Error(messages[failure]));
-      expect(onOpenArtifact).not.toHaveBeenCalled();
+      expect(showArtifact).not.toHaveBeenCalled();
       expect(list).toHaveBeenCalledTimes(failure === "read-failed" ? 1 : 0);
     } finally {
       view.unmount();
@@ -151,13 +156,13 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
         client: { taskArtifactsList: () => deferred.promise },
       });
       const client = connection.queryClient;
-      const onOpenArtifact = mock<ChatArtifactLinkOwner["onOpenArtifact"]>(() => {});
+      const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
       let owner: ChatArtifactLinkOwner = {
         workspaceId: "workspace-1",
         repoPath: "/repo",
         taskId: "task-1",
         ownerKey: "session-1",
-        onOpenArtifact,
+        showArtifact,
       };
       const view = renderHook(useChatArtifactLinkAction, {
         wrapper: ({ children }: PropsWithChildren) => (
@@ -167,7 +172,11 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
         ),
       });
       try {
-        const open = view.result.current?.({ taskId: "task-1", code: "notes" });
+        const open = view.result.current?.({
+          taskId: "task-1",
+          code: "notes",
+          classification: "free",
+        });
         if (departure === "close") view.unmount();
         else {
           owner = { ...owner };
@@ -181,7 +190,7 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
           else deferred.resolve(createCollection());
           await open;
         });
-        expect(onOpenArtifact).not.toHaveBeenCalled();
+        expect(showArtifact).not.toHaveBeenCalled();
       } finally {
         view.unmount();
         client.clear();
@@ -189,6 +198,38 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
     });
   }
 }
+
+test("a workflow artifact link opens its code without a read", async () => {
+  const list = mock(async () => createCollection());
+  const connection = createTestClientConnection({ client: { taskArtifactsList: list } });
+  const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
+  const view = renderHook(useChatArtifactLinkAction, {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryProvider connection={connection}>
+        <ChatArtifactLinkProvider
+          owner={{
+            workspaceId: "workspace-1",
+            repoPath: "/repo",
+            taskId: "task-1",
+            ownerKey: "session-1",
+            showArtifact,
+          }}
+        >
+          {children}
+        </ChatArtifactLinkProvider>
+      </QueryProvider>
+    ),
+  });
+  try {
+    await act(async () =>
+      view.result.current?.({ taskId: "task-1", code: "plan", classification: "workflow" }),
+    );
+    expect(showArtifact.mock.calls).toEqual([[{ kind: "workflow", code: "plan" }]]);
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+  }
+});
 
 test("artifact navigation stays absent outside its task provider", () => {
   const view = renderHook(useChatArtifactLinkAction);
@@ -204,9 +245,9 @@ test("a pending artifact read uses the current panel action for the same owner",
   const connection = createTestClientConnection({
     client: { taskArtifactsList: () => deferred.promise },
   });
-  const previousAction = mock<ChatArtifactLinkOwner["onOpenArtifact"]>(() => {});
-  const currentAction = mock<ChatArtifactLinkOwner["onOpenArtifact"]>(() => {});
-  let onOpenArtifact = previousAction;
+  const previousAction = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
+  const currentAction = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
+  let showArtifact = previousAction;
   const view = renderHook(useChatArtifactLinkAction, {
     wrapper: ({ children }: PropsWithChildren) => (
       <QueryProvider connection={connection}>
@@ -216,7 +257,7 @@ test("a pending artifact read uses the current panel action for the same owner",
             repoPath: "/repo",
             taskId: "task-1",
             ownerKey: "session-1",
-            onOpenArtifact,
+            showArtifact,
           }}
         >
           {children}
@@ -225,15 +266,17 @@ test("a pending artifact read uses the current panel action for the same owner",
     ),
   });
   try {
-    const open = view.result.current?.({ taskId: "task-1", code: "notes" });
-    onOpenArtifact = currentAction;
+    const open = view.result.current?.({ taskId: "task-1", code: "notes", classification: "free" });
+    showArtifact = currentAction;
     view.rerender();
     await act(async () => {
       deferred.resolve(createCollection());
       await open;
     });
     expect(previousAction).not.toHaveBeenCalled();
-    expect(currentAction.mock.calls).toEqual([["internal-artifact-id"]]);
+    expect(currentAction.mock.calls).toEqual([
+      [{ kind: "artifact", artifactId: "internal-artifact-id" }],
+    ]);
   } finally {
     view.unmount();
     connection.queryClient.clear();

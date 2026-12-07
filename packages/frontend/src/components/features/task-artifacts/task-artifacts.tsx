@@ -630,6 +630,7 @@ function WorkflowArtifactContent({
     () => ({
       taskId,
       artifactId: workflowArtifactId(taskId, workflowCode),
+      code: workflowCode,
       name,
       mediaType: "text/markdown",
     }),

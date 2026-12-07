@@ -120,8 +120,6 @@ export function NewChatComposerDock({
                 busy={composer.sendState === "busy"}
                 label="Send message"
                 hint={composer.policy.sendBlockedReason}
-                pendingCount={0}
-                pendingLabel={null}
                 onPress={onSend}
               />
             }

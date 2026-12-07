@@ -28,7 +28,6 @@ import {
   memo,
   type ReactElement,
   type ReactNode,
-  type RefCallback,
   type RefObject,
   useCallback,
   useLayoutEffect,
@@ -38,6 +37,7 @@ import {
 } from "react";
 import { plural } from "@openducktor/frontend-core/lib/plural";
 import { Button } from "@/components/ui/button";
+import { useIsClamped } from "@/lib/use-is-clamped";
 import { cn } from "@/lib/utils";
 import {
   DetailsCopyButton,
@@ -534,27 +534,6 @@ const CommandText = ({ command }: { command: string }): ReactElement => {
       ) : null}
     </div>
   );
-};
-
-/** The element to measure, and whether it shows less than all of its text. */
-type ClampMeasure = { ref: RefCallback<HTMLElement>; isClamped: boolean };
-
-/**
- * Whether the clamped element shows less than all of its text. It measures again when the text or
- * the width of the element changes.
- */
-const useIsClamped = (text: string): ClampMeasure => {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const [isClamped, setClamped] = useState(false);
-  useLayoutEffect(() => {
-    if (!element) return;
-    const measure = (): void => setClamped(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, text]);
-  return { ref: setElement, isClamped };
 };
 
 /** The space under the end of the output that still counts as reading the end. */

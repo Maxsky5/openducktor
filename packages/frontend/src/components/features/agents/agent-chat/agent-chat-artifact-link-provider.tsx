@@ -19,11 +19,11 @@ export function ChatArtifactLinkProvider({
   const workspaceId = owner?.workspaceId ?? null;
   const taskId = owner?.taskId ?? null;
   const ownerKey = owner?.ownerKey ?? null;
-  const onOpenArtifact = owner?.onOpenArtifact;
-  const openAction = useRef(onOpenArtifact);
+  const showArtifact = owner?.showArtifact;
+  const showAction = useRef(showArtifact);
   useLayoutEffect(() => {
-    openAction.current = onOpenArtifact;
-  }, [onOpenArtifact]);
+    showAction.current = showArtifact;
+  }, [showArtifact]);
   const identity = useMemo(
     () => ({ workspaceId, repoPath, taskId, ownerKey }),
     [workspaceId, repoPath, taskId, ownerKey],
@@ -41,8 +41,13 @@ export function ChatArtifactLinkProvider({
   const openArtifact = useCallback(
     async (target: ChatArtifactLinkTarget): Promise<void> => {
       if (activeIdentity.current !== identity) return;
-      if (!workspaceId || !repoPath || !taskId || !openAction.current || target.taskId !== taskId) {
+      if (!workspaceId || !repoPath || !taskId || !showAction.current || target.taskId !== taskId) {
         throw new Error("This artifact belongs to another task. Open that task to view it.");
+      }
+      // The Artifacts tab lists each workflow artifact by its code, so it needs no lookup.
+      if (target.classification === "workflow") {
+        showAction.current({ kind: "workflow", code: target.code });
+        return;
       }
       const request = ++generation.current;
       try {
@@ -59,7 +64,7 @@ export function ChatArtifactLinkProvider({
             "This artifact is no longer available. Open the Artifacts panel to review it.",
           );
         }
-        openAction.current?.(artifact.artifactId);
+        showAction.current?.({ kind: "artifact", artifactId: artifact.artifactId });
       } catch (error) {
         if (request === generation.current) throw error;
       }

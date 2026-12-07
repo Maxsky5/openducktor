@@ -19,6 +19,7 @@ import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import { VISIBLE_APP } from "@openducktor/frontend-core/test-support/app-visibility-fake";
+import type { ChatCitationOwner } from "@openducktor/frontend-core/citations/chat-citation-storage";
 import { usePendingSendContext } from "./use-pending-send-context";
 
 const OWNERS: InlineCommentOwner[] = [
@@ -76,11 +77,15 @@ describe.each(OWNERS)("usePendingSendContext for $kind owners", (owner) => {
     await connection.dispose();
   });
 
-  const renderContext = (onSend: (draft: AgentChatComposerDraft) => Promise<AgentChatSendResult>) =>
+  const renderContext = (
+    onSend: (draft: AgentChatComposerDraft) => Promise<AgentChatSendResult>,
+    citationOwner: ChatCitationOwner | null = null,
+  ) =>
     renderHook(
       () =>
         usePendingSendContext({
           owner,
+          citationOwner,
           workingDirectory: "/repo",
           onSend,
           visibility: VISIBLE_APP,
@@ -191,6 +196,40 @@ describe.each(OWNERS)("usePendingSendContext for $kind owners", (owner) => {
 
     expect(sent).toEqual([draft]);
     expect(pendingCounts(owner)).toEqual([1, 1]);
+    view.unmount();
+  });
+
+  test("puts citations between the review comments and the annotations", async () => {
+    const citationOwner = { workspaceId: "workspace-1", workspaceSessionId: "chat-1" };
+    const sent: AgentChatComposerDraft[] = [];
+    const view = renderContext(async (draft) => {
+      sent.push(draft);
+      return true;
+    }, citationOwner);
+    addPendingItems(owner);
+    act(() => {
+      connection.drafts.citations.getState().addCitation(view.result.current.citationOwnerKey!, {
+        source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
+        selector: { quote: "Cited line.", occurrence: 0 },
+        markdown: "Cited line.",
+      });
+    });
+    expect(view.result.current.pendingSendItems.map((group) => group.key)).toEqual([
+      "review_comments",
+      "citations",
+      "browser_annotations",
+    ]);
+
+    await act(async () => {
+      await view.result.current.onSend({ segments: [createTextSegment("User text")] }, "default");
+    });
+
+    const text = draftToSerializedText(sent[0] ?? { segments: [] });
+    const commentsAt = text.indexOf("## Git Diff Comments");
+    const citationsAt = text.indexOf("<cited_passages");
+    expect(citationsAt).toBeGreaterThan(commentsAt);
+    expect(text.indexOf("<browser_annotations>")).toBeGreaterThan(citationsAt);
+    expect(view.result.current.pendingSendItems).toEqual([]);
     view.unmount();
   });
 });

@@ -23,6 +23,7 @@ import {
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toast } from "sonner";
+import { formatCitationsBlock } from "@openducktor/frontend-core/citations/chat-citation-block";
 import type {
   AgentChatMessageQueueAction,
   AgentChatMessageQueueModel,
@@ -388,6 +389,29 @@ describe("AgentChatMessageQueue", () => {
       rects.mockRestore();
       failure.mockRestore();
     }
+  });
+
+  test("keeps the cited passages of a queued message out of its edit text", async () => {
+    const block = formatCitationsBlock([
+      {
+        source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
+        selector: { quote: "Run the build.", occurrence: 0 },
+        markdown: "Run the build.",
+        comment: "Which build?",
+      },
+    ]);
+    const { onSaveEdit } = renderQueue(
+      queueOf([editingEntry("s-1", `Original\n\n${block}`, "edit-1")]),
+    );
+
+    const editor = screen.getByRole("combobox", { name: "Message composer" });
+    expect(editor.textContent).toContain("Original");
+    expect(editor.textContent).not.toContain("cited_passages");
+    expect(screen.getByRole("group", { name: "Feedback" }).textContent).toContain("Which build?");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaveEdit).toHaveBeenCalledTimes(1));
+    const [, draft] = onSaveEdit.mock.calls[0] ?? [];
+    expect(draft ? draftToSerializedText(draft) : null).toBe(`Original\n\n${block}`);
   });
 
   test("edits a queued message in its card and saves the new draft", async () => {
