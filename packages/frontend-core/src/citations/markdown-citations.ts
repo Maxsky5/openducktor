@@ -19,18 +19,18 @@ import {
 } from "./chat-citations";
 
 /** The Markdown syntax of the app renderers: GitHub Flavored Markdown and math. */
-export const CITATION_MARKDOWN_PARSE_OPTIONS: Options = {
+const CITATION_MARKDOWN_PARSE_OPTIONS: Options = {
   extensions: [gfm(), math()],
   mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
 };
 
 /** A node that shows its `value` as text, and the place of that value in the citation text. */
-export type CitationLeaf = { readonly node: Nodes; readonly start: number; readonly end: number };
+type CitationLeaf = { readonly node: Nodes; readonly start: number; readonly end: number };
 
-export type BlockCitationText = { readonly text: string; readonly leaves: readonly CitationLeaf[] };
+type BlockCitationText = { readonly text: string; readonly leaves: readonly CitationLeaf[] };
 
-/** The break between two top-level blocks, or two parts of a long text. */
-export const CITATION_BLOCK_BREAK = "\n\n";
+/** The break between two top-level blocks. */
+const CITATION_BLOCK_BREAK = "\n\n";
 const FLOW_BREAK = "\n";
 const ROW_BREAK = "\n";
 const CELL_BREAK = "\t";
@@ -45,7 +45,7 @@ const VALUE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The citation text of one top-level block, and the place of each text node in it. */
-export const readBlockCitationText = (block: RootContent): BlockCitationText => {
+const readBlockCitationText = (block: RootContent): BlockCitationText => {
   let text = "";
   const leaves: CitationLeaf[] = [];
   const visitAll = (nodes: readonly Nodes[], separator: string): void => {
