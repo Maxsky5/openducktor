@@ -296,17 +296,17 @@ export const createRuntimeOrchestrator = <E>({
       }),
   });
 
-  const requireSavedProfile = (profileId: RuntimeProfileId) =>
+  const resolveRestartTarget = (profileId: RuntimeProfileId) =>
     Effect.gen(function* () {
       const profiles = yield* settings.readRuntimeProfiles();
       const found = profiles.find((profile) => profile.id === profileId);
-      if (!found) {
-        return yield* new RuntimeSettingsError({
-          field: "runtimeProfileId",
-          message: `Runtime profile "${profileId}" was not found or has been removed.`,
-        });
-      }
-      return found;
+      if (found) return { profile: found, removed: false as const };
+      const pendingRemoval = yield* registry.pendingRemovalProfile(profileId);
+      if (pendingRemoval) return { profile: pendingRemoval, removed: true as const };
+      return yield* new RuntimeSettingsError({
+        field: "runtimeProfileId",
+        message: `Runtime profile "${profileId}" was not found or has been removed.`,
+      });
     });
 
   return {
@@ -335,16 +335,18 @@ export const createRuntimeOrchestrator = <E>({
     admit: (profileId, effect) => admission.admit(profileId, effect),
     restartImpact: (profileId) =>
       Effect.gen(function* () {
-        const saved = yield* requireSavedProfile(profileId);
-        const { impact } = yield* readImpact(`restart:${profileId}`, [planRestart(saved)]);
+        const target = yield* resolveRestartTarget(profileId);
+        const { impact } = yield* readImpact(`restart:${profileId}`, [
+          planRestart(target.profile, { removed: target.removed }),
+        ]);
         return impact;
       }),
     restart: (profileId, confirmation) =>
       withReservation([profileId], (reservation) =>
         Effect.gen(function* () {
           // Read the saved choice under the reservation, so a concurrent save cannot interleave.
-          const saved = yield* requireSavedProfile(profileId);
-          const plan = planRestart(saved);
+          const target = yield* resolveRestartTarget(profileId);
+          const plan = planRestart(target.profile, { removed: target.removed });
           const current = yield* readImpact(`restart:${profileId}`, [plan]);
           if (!confirmations.accept(confirmation, current.review)) {
             return { type: "impact_changed" as const, impact: current.impact };
@@ -352,6 +354,7 @@ export const createRuntimeOrchestrator = <E>({
           const outcome = yield* reservation.apply(profileId, {
             trigger: "restart",
             profile: plan.profile,
+            removed: target.removed,
           });
           return { type: outcome.type, status: outcome.status };
         }),

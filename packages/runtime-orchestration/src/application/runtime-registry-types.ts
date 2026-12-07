@@ -36,6 +36,8 @@ export type RuntimeRegistry<E> = {
   status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
   profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
+  /** Returns the disabled settings of a removed profile whose process cleanup failed. */
+  pendingRemovalProfile(profileId: RuntimeProfileId): Effect.Effect<RuntimeProfileSettings | null>;
   /** Records saved settings without a lifecycle effect (and creates/removes disabled slots). */
   configure(profile: RuntimeProfileSettings, options?: { removed?: boolean }): Effect.Effect<void>;
   recordConfigurationFailure(kind: RuntimeKind, message: string): Effect.Effect<void>;

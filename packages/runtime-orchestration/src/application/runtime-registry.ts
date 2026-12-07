@@ -226,6 +226,11 @@ export const createRuntimeRegistry = <E>({
           status: null,
         })),
       ]),
+    pendingRemovalProfile: (profileId) =>
+      Effect.sync(() => {
+        const slot = slots.get(profileId);
+        return slot?.pendingRemoval ? slot.profile : null;
+      }),
     configure: (profile, options) =>
       Effect.sync(() => {
         if (options?.removed) {
@@ -326,8 +331,12 @@ export const createRuntimeRegistry = <E>({
               return applyRequest(slot, request).pipe(
                 Effect.tap((outcome) =>
                   Effect.sync(() => {
-                    if (request.removed && outcome.type === "completed") {
-                      removeSlot(slot);
+                    if (request.removed || slot.pendingRemoval) {
+                      if (outcome.type === "completed") {
+                        removeSlot(slot);
+                      } else {
+                        slot.pendingRemoval = true;
+                      }
                     }
                   }),
                 ),

@@ -63,6 +63,7 @@ const createHarness = (
   const changes: RuntimeStatusChange[] = [];
   const sessions: AgentSessionLiveSnapshot[] = [];
   const invalidExecutables = new Set<string>();
+  const stopFailures = new Map<RuntimeProfileId, string>();
   const ready = new Map<RuntimeProfileId, PromiseWithResolvers<void>>();
   const ensureReadyPromise = (profileId: RuntimeProfileId) => {
     let entry = ready.get(profileId);
@@ -90,7 +91,15 @@ const createHarness = (
           },
           configuredExecutablePath: context.configuredExecutablePath,
           effectiveExecutablePath: `/bin/${kind}`,
-          stop: () => Effect.sync(() => void events.push(`stop:${runtimeId}`)),
+          stop: () =>
+            Effect.suspend(() => {
+              const failure = stopFailures.get(context.profile.id);
+              if (failure) {
+                return Effect.fail(new TestError({ message: failure }));
+              }
+              events.push(`stop:${runtimeId}`);
+              return Effect.void;
+            }),
         };
       }),
     probeVersion: () => Effect.succeed("1.0.0"),
@@ -137,6 +146,7 @@ const createHarness = (
     changes,
     sessions,
     invalidExecutables,
+    stopFailures,
     waitForReady: (profileId: RuntimeProfileId) => ensureReadyPromise(profileId).promise,
     setProfiles: (next: RuntimeProfileSettings[]) => {
       profiles = next;
@@ -554,5 +564,93 @@ describe("runtime orchestrator", () => {
       nextAction: expectedNextAction,
       message: expectedRemovedMessage,
     });
+  });
+
+  test("allows retrying stop cleanup via restartImpact and restart after a removed profile fails to stop", async () => {
+    const workProfile: RuntimeProfileSettings = {
+      id: "codex-work",
+      runtimeKind: "codex",
+      name: "Work",
+      enabled: true,
+      executablePath: "/bin/codex",
+      loginFolder: "/Users/me/.codex-work",
+      arguments: [],
+      environment: [],
+    };
+    const initial = profilesWith({ codex: "/bin/codex" }, [workProfile]);
+    const harness = createHarness(initial);
+    await Effect.runPromise(harness.orchestrator.initialize());
+    await Promise.all([harness.waitForReady("codex"), harness.waitForReady("codex-work")]);
+
+    harness.stopFailures.set("codex-work", "permission denied");
+
+    const withoutWork = profilesWith({ codex: "/bin/codex" });
+    const removeWork = planSettingsChange(initial, withoutWork);
+    const failedRemove = await Effect.runPromise(
+      harness.orchestrator.withSettingsChange(removeWork.lifecycleProfileIds, (session) =>
+        Effect.gen(function* () {
+          const checked = yield* session.check(removeWork, undefined);
+          if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
+          harness.setProfiles(withoutWork);
+          return yield* checked.apply;
+        }),
+      ),
+    );
+    expect(failedRemove).toEqual([
+      {
+        kind: "codex",
+        runtimeProfileId: "codex-work",
+        effect: "stop",
+        outcome: "failed",
+        message: "Cannot stop the Codex (Work) runtime: permission denied",
+      },
+    ]);
+
+    const retainedStatus = await Effect.runPromise(harness.orchestrator.status("codex-work"));
+    expect(retainedStatus).toMatchObject({
+      enabled: false,
+      state: "error",
+      failure: { phase: "stop" },
+    });
+
+    // Clear the stop failure and retry cleanup through restartImpact + restart.
+    harness.stopFailures.delete("codex-work");
+    const retryImpact = await Effect.runPromise(harness.orchestrator.restartImpact("codex-work"));
+    expect(retryImpact.kinds).toEqual([
+      {
+        kind: "codex",
+        runtimeProfileId: "codex-work",
+        runtimeId: "codex-work-2",
+        effect: "stop",
+        oldExecutablePath: null,
+        newExecutablePath: null,
+      },
+    ]);
+
+    const retried = await Effect.runPromise(
+      harness.orchestrator.restart("codex-work", retryImpact.confirmation),
+    );
+    expect(retried).toMatchObject({
+      type: "completed",
+      status: { state: "disabled", enabled: false, runtimeId: null, failure: null },
+    });
+    expect(harness.events).toContain("stop:codex-work-2");
+
+    const entries = await Effect.runPromise(harness.orchestrator.profileEntries());
+    const removedEntry = entries.find((entry) => entry.id === "codex-work");
+    expect(removedEntry).toMatchObject({
+      id: "codex-work",
+      runtimeKind: "codex",
+      name: "Work",
+      removed: true,
+      status: null,
+    });
+    expect(removedEntry?.revision).toBeGreaterThan(retainedStatus?.revision ?? 0);
+
+    // Once cleaned up, restartImpact rejects the removed profile as missing.
+    const afterCleanup = await Effect.runPromise(
+      Effect.flip(harness.orchestrator.restartImpact("codex-work")),
+    );
+    expect(afterCleanup).toBeInstanceOf(RuntimeSettingsError);
   });
 });

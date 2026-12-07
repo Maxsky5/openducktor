@@ -43,6 +43,8 @@ type SlotResources = {
   startFiber: Fiber.Fiber<RuntimeHandle, unknown> | null;
   /** Resolves when the running lifecycle action ends. Shutdown waits for it. */
   applying: Deferred.Deferred<void> | null;
+  /** True after a profile removal saved in storage but stopping its process failed. */
+  pendingRemoval: boolean;
 };
 
 /** The mutable owner of the one shared runtime of a profile. */
@@ -69,6 +71,7 @@ export const createRuntimeSlot = (profile: RuntimeProfileSettings, updatedAt: st
   generation: null,
   startFiber: null,
   applying: null,
+  pendingRemoval: false,
   updatedAt,
   revision: 0,
 });

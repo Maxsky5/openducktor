@@ -106,10 +106,13 @@ export const planSettingsChange = (
   };
 };
 
-/** Restarts an enabled profile. A disabled profile can only finish a saved stop. */
-export const planRestart = (saved: RuntimeProfileSettings): RuntimeLifecyclePlan => ({
+/** Restarts an enabled profile. A disabled or removed profile can only finish a saved stop. */
+export const planRestart = (
+  saved: RuntimeProfileSettings,
+  options?: { removed?: boolean },
+): RuntimeLifecyclePlan => ({
   profile: saved,
-  removed: false,
+  removed: options?.removed ?? false,
   effect: saved.enabled ? "restart" : "stop",
   oldExecutablePath: null,
 });
