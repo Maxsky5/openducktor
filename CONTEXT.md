@@ -219,8 +219,12 @@ The selected AI model used by a **Runtime** for an **Agent Session**. A **Model*
 _Avoid_: runtime, provider
 
 **Runtime Profile**:
-A runtime-owned persona or preset selected as part of **Model Selection**. A **Runtime** may combine its **Runtime Profile** system prompt with the OpenDucktor-owned **Agent Role** system prompt when it creates an **Agent Session**.
-_Avoid_: Agent Role, Workflow Role, OpenDucktor role
+A named host-level launch configuration for a **Runtime**, selecting an executable, optional login folder, ordinary and secret environment variables, and supported launch arguments. Every **Runtime** has a default profile whose ID equals its runtime kind, and users can create extra profiles to run separate accounts or settings concurrently.
+_Avoid_: Agent Role, Agent Preset, OpenCode agent
+
+**Agent Preset**:
+A runtime-owned persona or preset selected as part of **Model Selection** (shown as **Agent** in the UI for OpenCode; wire field `profileId`). A **Runtime** may combine its **Agent Preset** system prompt with the OpenDucktor-owned **Agent Role** system prompt when it creates an **Agent Session**.
+_Avoid_: Agent Role, Workflow Role, Runtime Profile
 
 **Start Mode**:
 The way an **Agent Session** begins: fresh, reused, or forked. A **Start Mode** describes session continuity, not **Workflow Role**.

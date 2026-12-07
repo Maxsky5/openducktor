@@ -1,4 +1,6 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
+import { formatRuntimeHandoffLabels } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { RuntimeHandoffDirection } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -6,17 +8,38 @@ import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
-const runtimeLabel = (kind: RuntimeKind, model?: string | undefined) => {
-  const label = RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
+const runtimeLabel = (
+  kind: RuntimeKind,
+  labelOverride?: string | undefined,
+  model?: string | undefined,
+) => {
+  const label = labelOverride ?? RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
   return model ? `${label}, ${model}` : label;
 };
 
-function RuntimeLabel({ kind, model }: { kind: RuntimeKind; model?: string | undefined }) {
+function RuntimeLabel({
+  kind,
+  labelOverride,
+  model,
+  showRuntimeWithModel = false,
+}: {
+  kind: RuntimeKind;
+  labelOverride?: string | undefined;
+  model?: string | undefined;
+  showRuntimeWithModel?: boolean;
+}) {
+  const baseLabel = RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
+  const runtimeText = labelOverride ?? baseLabel;
+  const displayText = model
+    ? showRuntimeWithModel || (labelOverride && labelOverride !== baseLabel)
+      ? `${runtimeText} · ${model}`
+      : model
+    : runtimeText;
   return (
     <View style={styles.endpoint}>
       <RuntimeIcon runtimeKind={kind} size={14} />
       <Text variant="caption1" weight="medium" style={styles.name}>
-        {model ?? RUNTIME_DESCRIPTORS_BY_KIND[kind].label}
+        {displayText}
       </Text>
     </View>
   );
@@ -37,6 +60,14 @@ export function RuntimeHandoffIndicator({
   destinationModel?: string | undefined;
   live?: boolean;
 }) {
+  const profiles = useHostRuntimeProfiles();
+  const { sameHarness, compactSourceLabel, compactDestinationLabel } = formatRuntimeHandoffLabels({
+    fromKind: direction.from,
+    fromProfileId: direction.fromProfileId,
+    toKind: direction.to,
+    toProfileId: direction.toProfileId,
+    profiles,
+  });
   return (
     <View style={styles.indicator} accessibilityLiveRegion={live ? "polite" : "none"}>
       <View style={styles.heading}>
@@ -46,12 +77,22 @@ export function RuntimeHandoffIndicator({
         <View
           accessible
           accessibilityRole="text"
-          accessibilityLabel={`${runtimeLabel(direction.from, sourceModel)} to ${runtimeLabel(direction.to, destinationModel)}`}
+          accessibilityLabel={`${runtimeLabel(direction.from, compactSourceLabel, sourceModel)} to ${runtimeLabel(direction.to, compactDestinationLabel, destinationModel)}`}
           style={styles.route}
         >
-          <RuntimeLabel kind={direction.from} model={sourceModel} />
+          <RuntimeLabel
+            kind={direction.from}
+            labelOverride={compactSourceLabel}
+            model={sourceModel}
+            showRuntimeWithModel={sameHarness}
+          />
           <Icon name="arrow-right" color="secondaryLabel" size={14} />
-          <RuntimeLabel kind={direction.to} model={destinationModel} />
+          <RuntimeLabel
+            kind={direction.to}
+            labelOverride={compactDestinationLabel}
+            model={destinationModel}
+            showRuntimeWithModel={sameHarness}
+          />
         </View>
       </View>
       {detail ? (

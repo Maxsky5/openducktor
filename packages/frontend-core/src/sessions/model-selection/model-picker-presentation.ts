@@ -1,4 +1,9 @@
-import type { AgentModelFavorite, RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type {
+  AgentModelFavorite,
+  RuntimeDescriptor,
+  RuntimeKind,
+  RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelAttachmentSupport,
   type AgentModelCatalog,
@@ -8,13 +13,16 @@ import {
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { formatTokenCompact } from "../../lib/format-token-count";
+import { formatHarnessAndProfileName } from "../../lib/runtime-profile-labels";
 import type { SelectOption } from "../../lib/select-option";
-import type {
-  ModelPickerFavoriteState,
-  ModelPickerItem,
-  ModelPickerRuntime,
-  ModelPickerSelectionPolicy,
-  ModelPickerView,
+import {
+  matchesRuntimeProfileLock,
+  modelPickerRuntimeProfileId,
+  type ModelPickerFavoriteState,
+  type ModelPickerItem,
+  type ModelPickerRuntime,
+  type ModelPickerSelectionPolicy,
+  type ModelPickerView,
 } from "./model-picker-model";
 import type { SpeedControlModel } from "./use-speed-control";
 
@@ -42,6 +50,7 @@ export const blockedSpeedReason = (
 
 export type ModelTriggerSummary = {
   runtime: RuntimeDescriptor | null;
+  runtimeProfileLabel: string | null;
   profileLabel: string | null;
   modelLabel: string;
   effortLabel: string | null;
@@ -71,6 +80,7 @@ const catalogProfileLabelFor = (
  */
 export const resolveModelTriggerSummary = ({
   runtime,
+  runtimeProfileLabel = null,
   catalog,
   selection,
   speed,
@@ -83,6 +93,7 @@ export const resolveModelTriggerSummary = ({
   supportsSpeed,
 }: {
   runtime: RuntimeDescriptor | null;
+  runtimeProfileLabel?: string | null | undefined;
   catalog: AgentModelCatalog | null;
   selection: AgentModelSelection | null;
   speed?: Pick<SpeedControlModel, "choice" | "levels"> | null | undefined;
@@ -134,7 +145,7 @@ export const resolveModelTriggerSummary = ({
 
   const detailParts: string[] = [];
   if (runtime) {
-    detailParts.push(runtime.label);
+    detailParts.push(formatHarnessAndProfileName(runtime.label, runtimeProfileLabel));
   }
   if (profileLabel) {
     detailParts.push(profileLabel);
@@ -151,6 +162,7 @@ export const resolveModelTriggerSummary = ({
 
   return {
     runtime,
+    runtimeProfileLabel,
     profileLabel,
     modelLabel,
     effortLabel,
@@ -163,16 +175,17 @@ export const resolveModelTriggerSummary = ({
 
 /**
  * The view that a picker opens on: favorites when the runtimes have any, else the selected
- * model's runtime when editable, else the first usable runtime.
+ * model's runtime profile when editable, else the first usable runtime profile.
  */
 export const resolveModelPickerActiveView = (
   runtimes: readonly ModelPickerRuntime[],
   favorites: readonly AgentModelFavorite[] | null,
   selectionPolicy: ModelPickerSelectionPolicy,
   selectedRuntimeKind?: RuntimeKind | null,
+  selectedRuntimeProfileId?: RuntimeProfileId | null,
 ): ModelPickerView => {
   if (selectionPolicy.kind === "speed_only") {
-    return selectionPolicy.runtimeKind;
+    return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
   const availableFavorites = favorites?.filter((favorite) =>
     runtimes.some(
@@ -186,22 +199,20 @@ export const resolveModelPickerActiveView = (
     ) {
       return "favorites";
     }
-    return selectionPolicy.runtimeKind;
+    return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
   if (availableFavorites?.length) {
     return "favorites";
   }
+  const targetProfileId = selectedRuntimeProfileId ?? selectedRuntimeKind ?? null;
   if (
-    selectedRuntimeKind &&
-    runtimes.some((runtime) => runtime.descriptor.kind === selectedRuntimeKind)
+    targetProfileId &&
+    runtimes.some((runtime) => modelPickerRuntimeProfileId(runtime) === targetProfileId)
   ) {
-    return selectedRuntimeKind;
+    return targetProfileId;
   }
-  return (
-    runtimes.find((runtime) => runtime.isEnabledForFavorites)?.descriptor.kind ??
-    runtimes[0]?.descriptor.kind ??
-    "favorites"
-  );
+  const firstEnabled = runtimes.find((runtime) => runtime.isEnabledForFavorites) ?? runtimes[0];
+  return firstEnabled ? modelPickerRuntimeProfileId(firstEnabled) : "favorites";
 };
 
 /** The attachment kinds that a model row names, in display order. */
@@ -273,23 +284,26 @@ export function resolveModelPickerPresentation({
   searchQuery,
   favoriteState,
   lockedRuntimeKind,
+  lockedRuntimeProfileId = null,
 }: {
   runtimes: readonly ModelPickerRuntime[];
   activeView: ModelPickerView;
   searchQuery: string;
   favoriteState: Pick<ModelPickerFavoriteState, "isLoading" | "readError">;
   lockedRuntimeKind: RuntimeKind | null;
+  lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }) {
   const visibleResources = runtimes.filter((runtime) => {
-    if (lockedRuntimeKind && runtime.descriptor.kind !== lockedRuntimeKind) {
+    if (!matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId)) {
       return false;
     }
     if (searchQuery.trim() || activeView === "favorites") {
       return true;
     }
-    return runtime.descriptor.kind === activeView;
+    return modelPickerRuntimeProfileId(runtime) === activeView;
   });
-  const activeRuntime = runtimes.find((runtime) => runtime.descriptor.kind === activeView) ?? null;
+  const activeRuntime =
+    runtimes.find((runtime) => modelPickerRuntimeProfileId(runtime) === activeView) ?? null;
 
   const emptyMessage = (() => {
     if (runtimes.length === 0) {
@@ -310,7 +324,10 @@ export function resolveModelPickerPresentation({
     if (activeRuntime && activeRuntime.resource.status !== "ready") {
       return null;
     }
-    return `No ${activeRuntime?.descriptor.label ?? "runtime"} models are available.`;
+    const label = activeRuntime
+      ? formatHarnessAndProfileName(activeRuntime.descriptor.label, activeRuntime.profileLabel)
+      : "runtime";
+    return `No ${label} models are available.`;
   })();
 
   return { visibleResources, emptyMessage };

@@ -307,7 +307,7 @@ export const insertRawTask = ({
     for (const [position, session] of sessions.entries()) {
       const model = session.selectedModel;
       database.run(
-        "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values ('fairnest',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,runtime_profile_id,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values ('fairnest',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
           taskId,
           position,
@@ -316,6 +316,7 @@ export const insertRawTask = ({
           Date.parse(session.startedAt),
           session.lastActivityAt ?? null,
           session.runtimeKind,
+          session.runtimeProfileId ?? session.runtimeKind,
           session.workingDirectory,
           model?.runtimeKind ?? null,
           model?.providerId ?? null,

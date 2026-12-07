@@ -1,5 +1,5 @@
 import { loadTaskSessions } from "./support/task-sessions";
-import type { AgentSessionStopTarget } from "@openducktor/contracts";
+import { resolveRuntimeProfileId, type AgentSessionStopTarget } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
@@ -67,6 +67,7 @@ export const createTaskSessionStopService = ({
       const session = yield* loadTargetSession(taskReader, repoPath, input.taskId, input);
       yield* runtimeRegistry.stopSession({
         runtimeKind: input.runtimeKind,
+        runtimeProfileId: resolveRuntimeProfileId(session.runtimeKind, session.runtimeProfileId),
         externalSessionId: session.externalSessionId,
         workingDirectory: session.workingDirectory,
       });

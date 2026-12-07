@@ -1,9 +1,11 @@
-import type {
-  RuntimeKind,
-  UsageFigure,
-  UsageGranularity,
-  UsagePeriod,
-  UsageReport,
+import {
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type RuntimeKind,
+  type UsageFigure,
+  type UsageGranularity,
+  type UsagePeriod,
+  type UsageReport,
+  type UsageSource,
 } from "@openducktor/contracts";
 
 export type UsageMetric = "tokens" | "cost";
@@ -260,11 +262,118 @@ export const shareOf = (
   return value === null || total === null || total === 0 ? null : value / total;
 };
 
-/** One runtime of a period: its figure, or null without usage, and the value to show. */
-export type PeriodPart = { runtime: RuntimeKind; figure: UsageFigure | null; value: number | null };
+/** One series shown in overview, chart, and period breakdown: a runtime or a usage source. */
+export type UsageSeriesItem = {
+  id: string;
+  runtime: RuntimeKind;
+  label: string;
+  color: string;
+  isSource: boolean;
+};
+
+/** Formats a usage source label: bare harness label when 1 source of that harness exists, else harness + profile names. */
+export const formatUsageSourceLabel = (
+  source: UsageSource,
+  allSources: readonly UsageSource[],
+): string => {
+  const baseLabel = USAGE_RUNTIME_LABELS[source.runtimeKind];
+  const countForKind = allSources.filter(
+    (candidate) => candidate.runtimeKind === source.runtimeKind,
+  ).length;
+  if (countForKind <= 1 || source.runtimeProfileNames.length === 0) {
+    return baseLabel;
+  }
+  const defaultHarnessLabel = RUNTIME_DESCRIPTORS_BY_KIND[source.runtimeKind].label;
+  const firstProfileName = source.runtimeProfileNames[0]?.trim().toLowerCase();
+  if (
+    source.runtimeProfileNames.length === 1 &&
+    (firstProfileName === baseLabel.trim().toLowerCase() ||
+      firstProfileName === defaultHarnessLabel.trim().toLowerCase())
+  ) {
+    return baseLabel;
+  }
+  return `${baseLabel} · ${source.runtimeProfileNames.join(", ")}`;
+};
+
+const USAGE_RUNTIME_ORDER = new Map(USAGE_RUNTIMES.map((runtime, index) => [runtime, index]));
+
+/** Orders usage sources by fixed runtime order, then alphabetically by profile names. */
+export const orderUsageSources = (sources: readonly UsageSource[]): UsageSource[] =>
+  sources
+    .filter((source) => USAGE_RUNTIME_ORDER.has(source.runtimeKind))
+    .toSorted((left, right) => {
+      const diff =
+        (USAGE_RUNTIME_ORDER.get(left.runtimeKind) ?? Number.MAX_SAFE_INTEGER) -
+        (USAGE_RUNTIME_ORDER.get(right.runtimeKind) ?? Number.MAX_SAFE_INTEGER);
+      if (diff !== 0) return diff;
+      return left.runtimeProfileNames
+        .join(", ")
+        .localeCompare(right.runtimeProfileNames.join(", "));
+    });
+
+export const usageSeriesColor = (runtime: RuntimeKind, indexWithinKind: number): string => {
+  const base = USAGE_RUNTIME_COLORS[runtime];
+  if (indexWithinKind === 0) return base;
+  const mixPercent = Math.max(40, 74 - (indexWithinKind - 1) * 14);
+  return `color-mix(in srgb, ${base} ${mixPercent}%, var(--foreground))`;
+};
+
+export const hasMultipleUsageSourcesForAnyRuntime = (
+  sources: readonly UsageSource[] | undefined,
+): boolean => {
+  if (!sources || sources.length <= 1) return false;
+  const counts = new Map<RuntimeKind, number>();
+  for (const source of sources) {
+    const next = (counts.get(source.runtimeKind) ?? 0) + 1;
+    if (next >= 2) return true;
+    counts.set(source.runtimeKind, next);
+  }
+  return false;
+};
+
+/** Ordered series of a report: usage sources when multiple sources exist for any runtime, else runtimes. */
+export const reportSeries = (report: UsageReport): UsageSeriesItem[] => {
+  const sources = report.sources;
+  const bySource = report.bySource;
+  if (sources && bySource && bySource.length > 0 && hasMultipleUsageSourcesForAnyRuntime(sources)) {
+    const presentIds = new Set(bySource.map((entry) => entry.source));
+    const indexByKind = new Map<RuntimeKind, number>();
+    const items = orderUsageSources(sources.filter((source) => presentIds.has(source.id))).map(
+      (source): UsageSeriesItem => {
+        const idx = indexByKind.get(source.runtimeKind) ?? 0;
+        indexByKind.set(source.runtimeKind, idx + 1);
+        return {
+          id: source.id,
+          runtime: source.runtimeKind,
+          label: formatUsageSourceLabel(source, sources),
+          color: usageSeriesColor(source.runtimeKind, idx),
+          isSource: true,
+        };
+      },
+    );
+    if (items.length > 0) return items;
+  }
+  return reportRuntimes(report.byRuntime).map((runtime) => ({
+    id: runtime,
+    runtime,
+    label: USAGE_RUNTIME_LABELS[runtime],
+    color: USAGE_RUNTIME_COLORS[runtime],
+    isSource: false,
+  }));
+};
+
+/** One series part of a period: its figure, or null without usage, and the value to show. */
+export type PeriodPart = {
+  id: string;
+  runtime: RuntimeKind;
+  label: string;
+  color: string;
+  figure: UsageFigure | null;
+  value: number | null;
+};
 
 /**
- * The total of a period over the runtimes: the sum of the shown values. The total is partial
+ * The total of a period over the series: the sum of the shown values. The total is partial
  * when a value is missing or a figure has unread history, because the true total can then be
  * higher. `gaps` names what the values leave out.
  */
@@ -275,28 +384,62 @@ export type PeriodTotal = {
   parts: PeriodPart[];
 };
 
+const runtimeToSeriesItem = (runtime: RuntimeKind): UsageSeriesItem => ({
+  id: runtime,
+  runtime,
+  label: USAGE_RUNTIME_LABELS[runtime],
+  color: USAGE_RUNTIME_COLORS[runtime],
+  isSource: false,
+});
+
+/** The total of a period over the given series in a metric. */
+export const periodSeriesTotal = (
+  period: UsagePeriod,
+  series: readonly UsageSeriesItem[],
+  metric: UsageMetric,
+): PeriodTotal => {
+  const runtimeFigures = new Map(period.runtimes.map((entry) => [entry.runtime, entry.figure]));
+  const sourceFigures = new Map(
+    (period.sources ?? []).map((entry) => [entry.source, entry.figure]),
+  );
+  const gaps = new Set<FigureGap>();
+  let value = 0;
+  let partial = false;
+  const parts = series.map((item): PeriodPart => {
+    const figure = item.isSource ? sourceFigures.get(item.id) : runtimeFigures.get(item.runtime);
+    // A series without usage in the period has a confirmed zero.
+    if (!figure) {
+      return {
+        id: item.id,
+        runtime: item.runtime,
+        label: item.label,
+        color: item.color,
+        figure: null,
+        value: 0,
+      };
+    }
+    const shown = shownValue(figure, metric);
+    if (shown === null || !figure.complete) partial = true;
+    value += shown ?? 0;
+    for (const gap of figureGaps(figure, metric)) gaps.add(gap);
+    return {
+      id: item.id,
+      runtime: item.runtime,
+      label: item.label,
+      color: item.color,
+      figure,
+      value: shown,
+    };
+  });
+  return { value, partial, gaps: GAP_ORDER.filter((gap) => gaps.has(gap)), parts };
+};
+
 /** The total of a period over the runtimes in a metric. */
 export const periodTotal = (
   period: UsagePeriod,
   runtimes: readonly RuntimeKind[],
   metric: UsageMetric,
-): PeriodTotal => {
-  const figures = new Map(period.runtimes.map((entry) => [entry.runtime, entry.figure]));
-  const gaps = new Set<FigureGap>();
-  let value = 0;
-  let partial = false;
-  const parts = runtimes.map((runtime): PeriodPart => {
-    const figure = figures.get(runtime);
-    // A runtime without usage in the period has a confirmed zero.
-    if (!figure) return { runtime, figure: null, value: 0 };
-    const shown = shownValue(figure, metric);
-    if (shown === null || !figure.complete) partial = true;
-    value += shown ?? 0;
-    for (const gap of figureGaps(figure, metric)) gaps.add(gap);
-    return { runtime, figure, value: shown };
-  });
-  return { value, partial, gaps: GAP_ORDER.filter((gap) => gaps.has(gap)), parts };
-};
+): PeriodTotal => periodSeriesTotal(period, runtimes.map(runtimeToSeriesItem), metric);
 
 /** A date at midnight UTC, so formats with the UTC zone show the calendar date itself. */
 export const dateOf = (isoDate: string): Date => {

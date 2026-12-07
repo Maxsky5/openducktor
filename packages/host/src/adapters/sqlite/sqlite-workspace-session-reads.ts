@@ -1,5 +1,9 @@
 import { selectedModelColumns } from "./sqlite-session-model-columns";
-import { workspaceSessionSchema, type WorkspaceSession } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  workspaceSessionSchema,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
@@ -20,6 +24,10 @@ export const encodeWorkspaceSessionRecord = (
   workspaceId,
   id: record.id,
   runtimeKind: record.runtimeKind,
+  runtimeProfileId: resolveRuntimeProfileId(
+    record.runtimeKind,
+    record.runtimeProfileId ?? record.selectedModel?.runtimeProfileId,
+  ),
   externalSessionId: record.externalSessionId,
   executionKind: record.executionTarget.kind,
   workingDirectory: record.executionTarget.workingDirectory,
@@ -47,6 +55,7 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
       workspaceSessionSchema.parse({
         id: row.id,
         runtimeKind: row.runtimeKind,
+        runtimeProfileId: row.runtimeProfileId,
         externalSessionId: row.externalSessionId,
         executionTarget:
           row.executionKind === "local_repo_root"
@@ -70,6 +79,7 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
             ? null
             : {
                 runtimeKind: row.modelRuntimeKind,
+                runtimeProfileId: row.runtimeProfileId,
                 providerId: row.modelProviderId,
                 modelId: row.modelId,
                 variant: row.modelVariant ?? undefined,

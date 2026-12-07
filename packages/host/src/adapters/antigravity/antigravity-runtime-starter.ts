@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Effect, Fiber } from "effect";
+import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   HostValidationError,
   type HostOperationErrorAggregate,
@@ -7,6 +9,7 @@ import {
 } from "../../effect/host-errors";
 import { RuntimeExecutableIncompatibleError } from "../../ports/runtime-executable-probe-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
 import type { AntigravityLiveSessionAdapterPreparer } from "../agent-sessions/antigravity-live-session-adapter";
@@ -29,6 +32,7 @@ export type CreateAntigravityRuntimeStarterInput = {
   toolDiscovery: ToolDiscoveryPort;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   prepareLiveSessionAdapter: AntigravityLiveSessionAdapterPreparer;
+  runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;
   /** The shared process belongs to no repository, so it starts in the user home directory. */
   launchDirectory: string;
   readEnv: () => NodeJS.ProcessEnv;
@@ -38,13 +42,14 @@ export type CreateAntigravityRuntimeStarterInput = {
 };
 
 /**
- * Starts the one shared `agy acp` process of this host. It owns the process, the ACP connection,
+ * Starts one shared `agy acp` process for a profile. It owns the process, the ACP connection,
  * and the live adapter through one cleanup path.
  */
 export const createAntigravityRuntimeStarter = ({
   toolDiscovery,
   liveSessionLifecycle,
   prepareLiveSessionAdapter,
+  runtimeProfileService,
   launchDirectory,
   readEnv,
   clientVersion = readEnv().npm_package_version ?? "0.0.0",
@@ -53,24 +58,37 @@ export const createAntigravityRuntimeStarter = ({
 }: CreateAntigravityRuntimeStarterInput): RuntimeStarterPort => ({
   startRuntime(input) {
     return Effect.gen(function* () {
+      const profileLabel = formatRuntimeProfileLabel(input.profile);
       const { path: executablePath } = yield* validateExactToolPath(
         toolDiscovery,
         "antigravity",
         input.configuredExecutablePath,
       );
+      const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
+        includeSecrets: true,
+      });
+      const processEnv = withoutOpenDucktorMcpEnvironment(launch.env);
       const nextRuntimeId = runtimeId();
       const runtime = yield* createRuntimeSummary({
         kind: "antigravity",
+        runtimeProfileId: input.profile.id,
         runtimeId: nextRuntimeId,
         runtimeRoute: { type: "stdio", identity: nextRuntimeId },
         descriptor: input.descriptor,
         startedAt: now(),
       });
-      const prepared = yield* prepareLiveSessionAdapter(runtime, executablePath).pipe(
+      const prepared = yield* prepareLiveSessionAdapter(runtime, executablePath, {
+        env: processEnv,
+        redact: launch.redact,
+      }).pipe(
         Effect.mapError((cause) =>
-          toHostOperationError(cause, "antigravityRuntime.prepareLiveSessionAdapter", {
-            runtimeId: nextRuntimeId,
-          }),
+          toHostOperationError(
+            redactError(cause, launch.redact),
+            "antigravityRuntime.prepareLiveSessionAdapter",
+            {
+              runtimeId: nextRuntimeId,
+            },
+          ),
         ),
       );
       let acp: AntigravityAcpProcess | null = null;
@@ -80,7 +98,7 @@ export const createAntigravityRuntimeStarter = ({
       let reporting: Fiber.Fiber<void, never> | null = null;
       const liveSession = createLiveSessionAttachment({
         runtimeId: nextRuntimeId,
-        runtimeLabel: "Antigravity",
+        runtimeLabel: profileLabel,
         operationPrefix: "antigravityRuntime",
         lifecycle: liveSessionLifecycle,
         isClosed: () => stopping || connectionClosed || acp?.isClosed() === true,
@@ -93,7 +111,7 @@ export const createAntigravityRuntimeStarter = ({
         operation: "antigravityRuntime.close",
         releaseLiveState: liveSession.release,
         stopProcess: Effect.suspend(() =>
-          acp ? stopAntigravityAcp(acp, `Antigravity runtime ${nextRuntimeId}`) : Effect.void,
+          acp ? stopAntigravityAcp(acp, `${profileLabel} runtime ${nextRuntimeId}`) : Effect.void,
         ),
         onStart: () => {
           stopping = true;
@@ -106,12 +124,13 @@ export const createAntigravityRuntimeStarter = ({
           spawnAntigravityAcp({
             executablePath,
             // Each session gets its workspace MCP binding in its own request.
-            env: withoutOpenDucktorMcpEnvironment(readEnv()),
+            env: processEnv,
             cwd: launchDirectory,
             handlers: prepared.acp.handlers,
+            redact: launch.redact,
           }),
         catch: (cause) =>
-          toHostOperationError(cause, "antigravityRuntime.spawn", {
+          toHostOperationError(redactError(cause, launch.redact), "antigravityRuntime.spawn", {
             executablePath,
             launchDirectory,
           }),
@@ -124,13 +143,17 @@ export const createAntigravityRuntimeStarter = ({
         stopping = true;
         const stderr = started.stderrTail();
         input.onRuntimeExit(
-          `Antigravity ${description}.${stderr ? ` Output: ${stderr}` : ""} Restart the runtime to continue.`,
+          launch.redact(
+            `${profileLabel} ${description}.${stderr ? ` Output: ${stderr}` : ""} Restart the runtime to continue.`,
+          ),
         );
         reporting = Effect.runFork(
           Effect.gen(function* () {
             const result = yield* Effect.result(cleanup);
             if (result._tag === "Failure") {
-              yield* Effect.sync(() => input.onRuntimeCleanupFailed(result.failure.message));
+              yield* Effect.sync(() =>
+                input.onRuntimeCleanupFailed(launch.redact(result.failure.message)),
+              );
             }
           }),
         );
@@ -147,10 +170,16 @@ export const createAntigravityRuntimeStarter = ({
           cause instanceof RuntimeExecutableIncompatibleError
             ? new HostValidationError({
                 field: "agentRuntimes.antigravity.executablePath",
-                message: cause.message,
-                cause,
+                message: launch.redact(cause.message),
+                cause: redactError(cause, launch.redact),
               })
-            : cause,
+            : toHostOperationError(
+                redactError(cause, launch.redact),
+                "antigravityRuntime.verifyAcp",
+                {
+                  executablePath,
+                },
+              ),
         ),
       );
       prepared.acp.attachConnection(started.connection);
@@ -165,7 +194,9 @@ export const createAntigravityRuntimeStarter = ({
             Effect.ensuring(
               Effect.suspend(() => (reporting ? Fiber.join(reporting) : Effect.void)),
             ),
-            Effect.mapError((cause) => toHostOperationError(cause, "antigravityRuntime.stop")),
+            Effect.mapError((cause) =>
+              toHostOperationError(redactError(cause, launch.redact), "antigravityRuntime.stop"),
+            ),
           ),
       };
     });

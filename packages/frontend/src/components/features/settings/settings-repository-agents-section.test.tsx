@@ -64,6 +64,7 @@ describe("RepositoryAgentsSection", () => {
         catalogResources: [
           {
             runtimeKind: "codex",
+            runtimeProfileId: "codex",
             catalog: codexCatalog,
             isLoading: false,
             unavailableReason: null,
@@ -144,6 +145,7 @@ describe("RepositoryAgentsSection", () => {
         catalogResources: [
           {
             runtimeKind: "codex",
+            runtimeProfileId: "codex",
             catalog: codexCatalog,
             isLoading: false,
             unavailableReason: null,

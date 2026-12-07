@@ -1,5 +1,7 @@
 import type {
   AgentModelDefault,
+  AgentRuntimes,
+  RuntimeProfileSettings,
   SettingsRepoConfig,
   SettingsSnapshot,
 } from "@openducktor/contracts";
@@ -14,6 +16,11 @@ import type { RepoAgentDefaultInput } from "@/types/state-slices";
 import { applyRepoAgentDefaultField } from "@/components/features/repository/model-defaults/model-defaults-model";
 import { ensureDraftAgentDefault, updateRepoDefaultModel } from "./settings-modal-model";
 import type { PromptSettingsLayersUpdater } from "./settings-prompt-layers";
+import {
+  ensureRuntimeProfiles,
+  syncAgentRuntimesWithProfiles,
+  syncProfilesWithAgentRuntimes,
+} from "./settings-runtime-profiles-model";
 import type { SettingsSnapshotDraftUpdater } from "./use-settings-modal-snapshot-state";
 
 type UseSettingsModalDraftActionsArgs = {
@@ -78,7 +85,37 @@ const createDraftActions = ({
     updateNotificationSettings: createSectionUpdater("notifications"),
     updateGlobalGeneralSettings: createSectionUpdater("general"),
     updateGlobalAppearanceSettings: createSectionUpdater("appearance"),
-    updateAgentRuntimes: createSectionUpdater("agentRuntimes"),
+    updateAgentRuntimes: (updater: (current: AgentRuntimes) => AgentRuntimes): void => {
+      setSnapshotDraft((current) => {
+        if (!current) return current;
+        const nextAgentRuntimes = updater(current.agentRuntimes);
+        const next: SettingsSnapshot = {
+          ...current,
+          agentRuntimes: nextAgentRuntimes,
+        };
+        if (current.runtimeProfiles) {
+          next.runtimeProfiles = syncProfilesWithAgentRuntimes(
+            current.runtimeProfiles,
+            nextAgentRuntimes,
+          );
+        }
+        return next;
+      });
+    },
+    updateRuntimeProfiles: (
+      updater: (current: RuntimeProfileSettings[]) => RuntimeProfileSettings[],
+    ): void => {
+      setSnapshotDraft((current) => {
+        if (!current) return current;
+        const baseProfiles = ensureRuntimeProfiles(current);
+        const nextProfiles = updater(baseProfiles);
+        return {
+          ...current,
+          runtimeProfiles: nextProfiles,
+          agentRuntimes: syncAgentRuntimesWithProfiles(current.agentRuntimes, nextProfiles),
+        };
+      });
+    },
     updateReusablePrompts: createSectionUpdater("reusablePrompts"),
     updateCustomAgentRoles: createSectionUpdater("customAgentRoles"),
     updateGlobalKanbanSettings: createSectionUpdater("kanban"),

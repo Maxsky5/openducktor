@@ -8,9 +8,15 @@ import {
 } from "@openducktor/contracts";
 import { agentSessionRefKey, agentSessionScopesEqual, isSameSelection } from "@openducktor/core";
 import { Cause, Context, Effect } from "effect";
+import { z } from "zod";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
 import { createSerialGate } from "../../effect/serial-gate";
-import { type HostError, HostValidationError, errorMessage } from "../../effect/host-errors";
+import {
+  type HostError,
+  HostResourceError,
+  HostValidationError,
+  errorMessage,
+} from "../../effect/host-errors";
 import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionCommandAcceptedError,
@@ -21,6 +27,10 @@ import type { AgentSessionOperationPolicy } from "./agent-session-operation-poli
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
+
+const unavailableRuntimeStateSchema = z.object({
+  state: z.enum(["stopping", "disabled", "removed"]),
+});
 
 type Operation = {
   key: string;
@@ -222,12 +232,20 @@ export const createSessionOperationOwner = (deps: {
                     "Inspect the original native operation. Do not repeat it while acceptance is uncertain.";
                 else if (failure instanceof AgentSessionResumeError)
                   nextAction = failure.nextAction;
-                operation.observation.failure = {
-                  stage,
-                  code,
-                  message: errorMessage(failure),
-                  nextAction,
-                };
+                const skipUnavailableReattach =
+                  kind === "reattach" &&
+                  operation.observation.nativeOutcome === "not_issued" &&
+                  failure instanceof HostResourceError &&
+                  failure.resource === "agent_runtime" &&
+                  unavailableRuntimeStateSchema.safeParse(failure.details).success;
+                if (!skipUnavailableReattach) {
+                  operation.observation.failure = {
+                    stage,
+                    code,
+                    message: errorMessage(failure),
+                    nextAction,
+                  };
+                }
               }
               if (
                 operation.preparation.model === "not_issued" &&

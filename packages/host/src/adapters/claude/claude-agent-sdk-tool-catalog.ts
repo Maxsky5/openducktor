@@ -14,12 +14,14 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   toHostOperationError,
   type HostOperationError,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
+import { formatClaudeAuthErrorMessage } from "./claude-auth-error";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
 import { disableLimit } from "./claude-tool-availability";
@@ -27,7 +29,14 @@ import { disableLimit } from "./claude-tool-availability";
 /** Global Settings needs its own query so catalog reads do not alter a live session. */
 export const readClaudeToolCatalog = (
   input: ClaudeToolCatalogInput,
-  runtime: { claudeExecutablePath: string; processEnv?: NodeJS.ProcessEnv | undefined },
+  runtime: {
+    claudeExecutablePath: string;
+    processEnv?: NodeJS.ProcessEnv | undefined;
+    profileArguments?: readonly string[] | undefined;
+    redact?: ((text: string) => string) | undefined;
+    profileLabel?: string | undefined;
+    loginFolder?: string | null | undefined;
+  },
 ): Effect.Effect<ClaudeToolCatalog, HostOperationError | HostOperationErrorAggregate> =>
   Effect.tryPromise({
     try: (signal) =>
@@ -35,10 +44,18 @@ export const readClaudeToolCatalog = (
         ...input,
         claudeExecutablePath: runtime.claudeExecutablePath,
         processEnv: runtime.processEnv,
+        profileArguments: runtime.profileArguments,
+        redact: runtime.redact,
+        profileLabel: runtime.profileLabel,
+        loginFolder: runtime.loginFolder,
         createQuery,
         signal,
       }),
-    catch: (cause) => toHostOperationError(cause, "claudeRuntime.loadToolCatalog"),
+    catch: (cause) =>
+      toHostOperationError(
+        runtime.redact ? redactError(cause, runtime.redact) : cause,
+        "claudeRuntime.loadToolCatalog",
+      ),
   });
 
 export type ClaudeToolCatalogQueryFactory = (input: {
@@ -50,6 +67,10 @@ export const loadClaudeToolCatalog = async (input: {
   runtimeId: string;
   claudeExecutablePath: string;
   processEnv?: NodeJS.ProcessEnv | undefined;
+  profileArguments?: readonly string[] | undefined;
+  redact?: ((text: string) => string) | undefined;
+  profileLabel?: string | undefined;
+  loginFolder?: string | null | undefined;
   createQuery: ClaudeToolCatalogQueryFactory;
   signal: AbortSignal;
 }): Promise<ClaudeToolCatalog> => {
@@ -74,6 +95,8 @@ export const loadClaudeToolCatalog = async (input: {
           claudeExecutablePath: input.claudeExecutablePath,
           cwd: homedir(),
           processEnv: input.processEnv,
+          profileArguments: input.profileArguments,
+          redact: input.redact,
         }),
         persistSession: false,
         abortController,
@@ -105,9 +128,9 @@ export const loadClaudeToolCatalog = async (input: {
       session_id: "",
     });
     const nativeNames = await withTimeout(
-      readToolNames(query),
+      readToolNames(query, input.profileLabel ?? "Claude", input.loginFolder ?? null),
       INIT_TIMEOUT_MS,
-      "Claude tool catalog read timed out. Check Claude connectivity and retry.",
+      `${input.profileLabel ?? "Claude"} tool catalog read timed out. Check Claude connectivity and retry.`,
     );
     input.signal.throwIfAborted();
     const names = new Set<string>();
@@ -134,10 +157,17 @@ export const loadClaudeToolCatalog = async (input: {
   }
 };
 
-const readToolNames = async (query: AsyncIterable<SDKMessage>): Promise<string[]> => {
+const readToolNames = async (
+  query: AsyncIterable<SDKMessage>,
+  profileLabel: string,
+  loginFolder: string | null,
+): Promise<string[]> => {
   const stream = query[Symbol.asyncIterator]();
   for (let next = await stream.next(); !next.done; next = await stream.next()) {
     const message = next.value;
+    if (message.type === "assistant" && message.error === "authentication_failed") {
+      throw new Error(formatClaudeAuthErrorMessage(profileLabel, loginFolder));
+    }
     if (message.type === "system" && message.subtype === "init") {
       const names = z.array(z.string()).safeParse(message.tools);
       if (!names.success) {
@@ -147,9 +177,9 @@ const readToolNames = async (query: AsyncIterable<SDKMessage>): Promise<string[]
     }
     if (message.type === "result" && message.subtype !== "success") {
       throw new Error(
-        `Claude tool catalog failed: ${message.errors.join(" ")} Check Claude authentication and retry.`,
+        `${profileLabel} tool catalog failed: ${message.errors.join(" ")} Check Claude authentication and retry.`,
       );
     }
   }
-  throw new Error("Claude did not return tool metadata. Update Claude Code and retry.");
+  throw new Error(`${profileLabel} did not return tool metadata. Update Claude Code and retry.`);
 };

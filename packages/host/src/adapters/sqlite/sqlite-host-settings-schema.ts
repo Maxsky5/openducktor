@@ -17,12 +17,14 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { runtimeSettingsSchema } from "./sqlite-runtime-settings-schema";
+import { runtimeProfiles, runtimeSettingsSchema } from "./sqlite-runtime-settings-schema";
 import { globalPromptSchema } from "./sqlite-global-prompt-schema";
+import { hostAutopilotAndRolesSchema } from "./sqlite-host-autopilot-schema";
 import { booleanCheck, column, enumCheck } from "./sqlite-schema-sql";
 
 export * from "./sqlite-runtime-settings-schema";
 export * from "./sqlite-global-prompt-schema";
+export * from "./sqlite-host-autopilot-schema";
 
 export const workspaces = sqliteTable(
   "workspaces",
@@ -50,30 +52,50 @@ export const workspaces = sqliteTable(
   ],
 );
 
-export const workspaceDefaultModels = sqliteTable("workspace_default_models", {
-  workspaceId: text("workspace_id")
-    .primaryKey()
-    .notNull()
-    .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
-  runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
-  providerId: text("provider_id").notNull(),
-  modelId: text("model_id").notNull(),
-  variant: text("variant"),
-  profileId: text("profile_id"),
-  speed: text("speed"),
-});
+export const workspaceDefaultModels = sqliteTable(
+  "workspace_default_models",
+  {
+    workspaceId: text("workspace_id")
+      .primaryKey()
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+    runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
+    runtimeProfileId: text("runtime_profile_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    modelId: text("model_id").notNull(),
+    variant: text("variant"),
+    profileId: text("profile_id"),
+    speed: text("speed"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.runtimeKind, table.runtimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
+  ],
+);
 
 /** The naming model of a workspace, which writes session titles and branch names. */
-export const workspaceNamingModels = sqliteTable("workspace_naming_models", {
-  workspaceId: text("workspace_id")
-    .primaryKey()
-    .notNull()
-    .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
-  runtimeKind: text("runtime_kind").$type<NamingModel["runtimeKind"]>().notNull(),
-  providerId: text("provider_id").notNull(),
-  modelId: text("model_id").notNull(),
-  variant: text("variant"),
-});
+export const workspaceNamingModels = sqliteTable(
+  "workspace_naming_models",
+  {
+    workspaceId: text("workspace_id")
+      .primaryKey()
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+    runtimeKind: text("runtime_kind").$type<NamingModel["runtimeKind"]>().notNull(),
+    runtimeProfileId: text("runtime_profile_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    modelId: text("model_id").notNull(),
+    variant: text("variant"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.runtimeKind, table.runtimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
+  ],
+);
 
 export const workspaceRoleDefaults = sqliteTable(
   "workspace_role_defaults",
@@ -83,13 +105,20 @@ export const workspaceRoleDefaults = sqliteTable(
       .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     roleId: text("role_id").notNull(),
     runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
+    runtimeProfileId: text("runtime_profile_id").notNull(),
     providerId: text("provider_id").notNull(),
     modelId: text("model_id").notNull(),
     variant: text("variant"),
     profileId: text("profile_id"),
     speed: text("speed"),
   },
-  (table) => [primaryKey({ columns: [table.workspaceId, table.roleId] })],
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.roleId] }),
+    foreignKey({
+      columns: [table.runtimeKind, table.runtimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
+  ],
 );
 
 export const workspaceBeforeWorktreeRemovalCommands = sqliteTable(
@@ -388,22 +417,6 @@ export const hostSettings = sqliteTable(
   ],
 );
 
-export const customAgentRoles = sqliteTable(
-  "custom_agent_roles",
-  {
-    roleId: text("role_id").primaryKey().notNull(),
-    position: integer("position").notNull(),
-    name: text("name").notNull(),
-    nameKey: text("name_key").notNull(),
-    systemPrompt: text("system_prompt").notNull(),
-  },
-  (table) => [
-    uniqueIndex("idx_custom_agent_roles_position").on(table.position),
-    uniqueIndex("idx_custom_agent_roles_name_key").on(table.nameKey),
-    check("chk_custom_agent_roles_position_nonnegative", sql`${column(table.position)} >= 0`),
-  ],
-);
-
 export const remoteAccessListener = sqliteTable(
   "remote_access_listener",
   {
@@ -440,38 +453,10 @@ export const remoteAccessWebOrigins = sqliteTable(
   ],
 );
 
-export const autopilotRules = sqliteTable(
-  "autopilot_rules",
-  { workflowId: text("workflow_id").notNull(), eventId: text("event_id").notNull() },
-  (table) => [primaryKey({ columns: [table.workflowId, table.eventId] })],
-);
-
-export const autopilotRuleActions = sqliteTable(
-  "autopilot_rule_actions",
-  {
-    workflowId: text("workflow_id").notNull(),
-    eventId: text("event_id").notNull(),
-    position: integer("position").notNull(),
-    actionId: text("action_id").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workflowId, table.eventId, table.position] }),
-    uniqueIndex("idx_autopilot_rule_actions_identity").on(
-      table.workflowId,
-      table.eventId,
-      table.actionId,
-    ),
-    check("chk_autopilot_rule_actions_position", sql`${column(table.position)} >= 0`),
-    foreignKey({
-      columns: [table.workflowId, table.eventId],
-      foreignColumns: [autopilotRules.workflowId, autopilotRules.eventId],
-    }).onDelete("cascade"),
-  ],
-);
-
 export const hostSettingsSchema = {
   ...runtimeSettingsSchema,
   ...globalPromptSchema,
+  ...hostAutopilotAndRolesSchema,
   workspaces,
   workspaceDefaultModels,
   workspaceRoleDefaults,
@@ -487,9 +472,6 @@ export const hostSettingsSchema = {
   gitlabAccounts,
   workspaceGitlabConfig,
   hostSettings,
-  customAgentRoles,
   remoteAccessListener,
   remoteAccessWebOrigins,
-  autopilotRules,
-  autopilotRuleActions,
 };

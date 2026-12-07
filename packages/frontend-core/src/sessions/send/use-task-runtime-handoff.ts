@@ -84,10 +84,13 @@ function taskHandoffForSession(
   };
   const savedLinks = record?.handoff?.links;
   const links = handoffLinksWithAcceptance(savedLinks, link) ?? [];
+  const active = links.at(-1)?.to ?? first;
+  const activeRuntimeProfileId = links.at(-1)?.to.runtimeProfileId ?? record?.runtimeProfileId;
   return {
     chat,
     links,
-    active: links.at(-1)?.to ?? first,
+    active,
+    activeRuntimeProfileId,
     savedActive: savedLinks?.at(-1)?.to ?? link?.from ?? first,
   };
 }

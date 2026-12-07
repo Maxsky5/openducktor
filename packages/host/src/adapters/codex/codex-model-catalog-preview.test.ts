@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { ProcessTreeTerminator } from "../../infrastructure/process/process-tree";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
-import { createFixedRuntimeSettingsConfig } from "../../test-support/runtime-settings-config";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import type { CodexChildProcess } from "./codex-runtime-cleanup";
 import { createCodexModelCatalogPreview } from "./codex-model-catalog-preview";
 
@@ -28,9 +28,21 @@ const createPreview = (
   overrides: Partial<Parameters<typeof createCodexModelCatalogPreview>[0]> = {},
 ) =>
   createCodexModelCatalogPreview({
-    settingsConfig: createFixedRuntimeSettingsConfig("codex", executablePath),
     toolDiscovery: createToolDiscovery(),
-    readEnv: () => process.env,
+    runtimeProfileService: createTestRuntimeProfileService({
+      profiles: [
+        {
+          id: "codex",
+          runtimeKind: "codex",
+          name: "Codex",
+          enabled: true,
+          executablePath,
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+        },
+      ],
+    }),
     clientVersion: "test",
     ...overrides,
   });

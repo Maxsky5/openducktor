@@ -65,11 +65,12 @@ describe("runtime catalog queries", () => {
     expect(options.staleTime).toBe(RUNTIME_CATALOG_STALE_TIME_MS);
   });
 
-  test("keys the combined catalog read by repo path, runtime kind, and working directory", () => {
+  test("keys the combined catalog read by repo path, runtime kind, runtime profile, and working directory", () => {
     expect(runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture)).toEqual([
       "runtime-catalog",
       "catalog",
       "/repo",
+      "opencode",
       "opencode",
       "/repo/worktree",
     ]);
@@ -82,7 +83,7 @@ describe("runtime catalog queries", () => {
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktree",
       }),
-    ).toEqual(["runtime-catalog", "catalog", "/repo", "opencode", "/repo/worktree"]);
+    ).toEqual(["runtime-catalog", "catalog", "/repo", "opencode", "opencode", "/repo/worktree"]);
     expect(
       runtimeCatalogQueryKeys.runtimeCatalogScope({
         repoPath: "/repo",

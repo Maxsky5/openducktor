@@ -11,6 +11,7 @@ import {
   type AgentSessionLiveSnapshot,
   type AgentSessionHistoryMessage,
   type RuntimeInstanceSummary,
+  type RuntimeProfileId,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type AgentModelCatalog,
@@ -57,86 +58,117 @@ const harness = async (
       typeof createAgentRuntimeQueryService
     >[0]["isStagedHandoffMember"];
     loadSessionHistory?: AgentRuntimeQueryAdapterPort["loadSessionHistory"];
+    readyProfiles?: RuntimeProfileId[];
+    savedSessionProfiles?: Record<string, RuntimeProfileId>;
+    taskSessionProfileId?: RuntimeProfileId;
   } = {},
 ) => {
-  let runtime: RuntimeInstanceSummary | null = {
-    runtimeId: "runtime-1",
+  const readyProfiles = options.readyProfiles ?? [runtimeKind];
+  const readyByProfile = new Map<RuntimeProfileId, RuntimeInstanceSummary>();
+  const callsByProfile = new Map<RuntimeProfileId, unknown[]>();
+  const makeRuntime = (profileId: RuntimeProfileId): RuntimeInstanceSummary => ({
+    runtimeId:
+      readyProfiles.length === 1 && profileId === runtimeKind
+        ? "runtime-1"
+        : `runtime-${profileId}`,
     kind: runtimeKind,
+    runtimeProfileId: profileId,
     runtimeRoute:
       runtimeKind === "opencode"
         ? { type: "local_http", endpoint: "http://127.0.0.1:7777" }
-        : { type: "host_service", identity: "runtime-1" },
+        : { type: "host_service", identity: `runtime-${profileId}` },
     startedAt: "2026-09-10T10:00:00.000Z",
     descriptor: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
-  };
+  });
+  let runtime: RuntimeInstanceSummary | null = makeRuntime(readyProfiles[0] ?? runtimeKind);
   const calls: unknown[] = [];
   let beforeModels = async () => {};
   let snapshots: AgentSessionLiveSnapshot[] = [];
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const worktreeReads = createTaskSessionLifecycleCoordinator();
   const deniedToolParts = createDeniedToolPartRecords();
-  const adapter = createAgentSessionRuntimeAdapterTestDouble(
-    { runtimeKind, runtimeId: "runtime-1" },
-    {
-      queries: {
-        ...unexpectedRuntimeQueries,
-        resolveSessionParent: (ref) =>
-          Effect.succeed(ref.externalSessionId === "cold-child" ? "root" : null),
-        loadRuntimeCatalog: (input) =>
-          Effect.promise(async () => {
-            await beforeModels();
-            calls.push(input);
-            return {
-              models: {
-                status: "available" as const,
-                catalog: options.catalog ?? { models: [], defaultModelsByProvider: {} },
-              },
-            };
-          }),
-        loadSessionHistory:
-          options.loadSessionHistory ??
-          ((input) =>
+  let primaryAdapter: ReturnType<typeof createAgentSessionRuntimeAdapterTestDouble> | undefined;
+  for (const profileId of readyProfiles) {
+    const summary =
+      readyProfiles.length === 1 && profileId === runtimeKind ? runtime! : makeRuntime(profileId);
+    readyByProfile.set(profileId, summary);
+    const profileCalls: unknown[] = [];
+    callsByProfile.set(profileId, profileCalls);
+    const adapter = createAgentSessionRuntimeAdapterTestDouble(
+      { runtimeKind, runtimeId: summary.runtimeId, runtimeProfileId: profileId },
+      {
+        queries: {
+          ...unexpectedRuntimeQueries,
+          resolveSessionParent: (ref) =>
+            Effect.succeed(ref.externalSessionId === "cold-child" ? "root" : null),
+          loadRuntimeCatalog: (input) =>
+            Effect.promise(async () => {
+              await beforeModels();
+              calls.push(input);
+              profileCalls.push(input);
+              return {
+                models: {
+                  status: "available" as const,
+                  catalog: options.catalog ?? { models: [], defaultModelsByProvider: {} },
+                },
+              };
+            }),
+          loadSessionHistory:
+            options.loadSessionHistory ??
+            ((input) =>
+              Effect.sync(() => {
+                calls.push(input);
+                profileCalls.push(input.externalSessionId);
+                return [];
+              })),
+          searchFiles: (input) =>
             Effect.sync(() => {
               calls.push(input);
+              profileCalls.push(input);
               return [];
-            })),
-        searchFiles: (input) =>
-          Effect.sync(() => {
-            calls.push(input);
-            return [];
-          }),
+            }),
+        },
+        readSnapshot: (ref) =>
+          Effect.succeed(
+            snapshots.find((s) => s.ref.externalSessionId === ref.externalSessionId)
+              ? {
+                  type: "live" as const,
+                  session: snapshots.find(
+                    (s) => s.ref.externalSessionId === ref.externalSessionId,
+                  )!,
+                }
+              : { type: "missing" as const, ref },
+          ),
       },
-      readSnapshot: (ref) =>
-        Effect.succeed(
-          snapshots.find((s) => s.ref.externalSessionId === ref.externalSessionId)
-            ? {
-                type: "live" as const,
-                session: snapshots.find((s) => s.ref.externalSessionId === ref.externalSessionId)!,
-              }
-            : { type: "missing" as const, ref },
-        ),
-    },
-  );
-  await Effect.runPromise(adapterRegistry.register(adapter));
+    );
+    primaryAdapter ??= adapter;
+    await Effect.runPromise(adapterRegistry.register(adapter));
+  }
+  const adapter = primaryAdapter!;
   const service = createAgentRuntimeQueryService({
     adapterRegistry,
     deniedToolParts,
     sessionTurns: createMemoryAgentSessionTurnStore().store,
     isAcceptedHandoffMember: options.isAcceptedHandoffMember,
     isStagedHandoffMember: options.isStagedHandoffMember,
+    resolveSessionProfileId: options.savedSessionProfiles
+      ? ({ externalSessionId }) =>
+          Effect.succeed(options.savedSessionProfiles![externalSessionId] ?? null)
+      : undefined,
     runtimeRegistry: {
-      requireReady: (kind) =>
-        Effect.suspend(() =>
-          runtime
-            ? Effect.succeed(runtime)
+      requireReady: (profileId) =>
+        Effect.suspend(() => {
+          const matched = options.readyProfiles ? (readyByProfile.get(profileId) ?? null) : runtime;
+          return matched
+            ? Effect.succeed(matched)
             : Effect.fail(
                 new HostResourceError({
                   resource: "agent_runtime",
                   operation: "runtime.requireReady",
-                  message: `The ${kind} runtime is not ready yet. Wait for the runtime to start, or check Diagnostics.`,
+                  message: `The ${profileId} runtime is not ready yet. Wait for the runtime to start, or check Diagnostics.`,
                 }),
-              ),
-        ),
+              );
+        }),
     },
     gitPort: {
       canonicalizePath: (path) => Effect.succeed(path === "/alias" ? repoPath : path),
@@ -184,6 +216,7 @@ const harness = async (
             {
               externalSessionId: "root",
               runtimeKind,
+              runtimeProfileId: options.taskSessionProfileId,
               workingDirectory: options.sessionWorkingDirectory ?? workingDirectory,
               role: "build",
               startedAt: "2026-09-10T10:00:00.000Z",
@@ -204,6 +237,7 @@ const harness = async (
     deniedToolParts,
     worktreeReads,
     calls,
+    callsByProfile,
     setBeforeModels: (read: () => Promise<void>) => {
       beforeModels = read;
     },
@@ -902,4 +936,79 @@ test("reads cold child history through native lineage and an existing ODT owners
     }),
   );
   expect(h.calls).toHaveLength(1);
+});
+
+test("routes persisted root and child queries to the owning named profile and rejects conflicts", async () => {
+  const workflowScope = {
+    kind: "workflow",
+    workspaceId: "workspace",
+    taskId: "task",
+    role: "build",
+  } as const;
+  const bothReady = await harness("opencode", {
+    readyProfiles: ["opencode", "opencode-work"],
+    savedSessionProfiles: { root: "opencode-work" },
+    taskSessionProfileId: "opencode-work",
+    isStagedHandoffMember: () => true,
+  });
+
+  await Effect.runPromise(bothReady.service.loadSessionHistory(historyRef));
+  await Effect.runPromise(
+    bothReady.service.loadSessionHistory({
+      ...historyRef,
+      externalSessionId: "cold-child",
+      sessionScope: workflowScope,
+    }),
+  );
+  expect(bothReady.callsByProfile.get("opencode-work")).toEqual(["root", "cold-child"]);
+  expect(bothReady.callsByProfile.get("opencode")).toEqual([]);
+
+  for (const externalSessionId of ["root", "cold-child"] as const) {
+    const conflict = await Effect.runPromise(
+      Effect.flip(
+        bothReady.service.loadStagedHandoffHistory({
+          ...historyRef,
+          runtimeProfileId: "opencode",
+          externalSessionId,
+          sessionScope: workflowScope,
+        }),
+      ),
+    );
+    expect(conflict.failure.code).toBe("scope_mismatch");
+    expect(conflict.message).toContain("different runtime profile");
+  }
+
+  // Named profile works for a child even when the default profile is unavailable.
+  const onlyNamed = await harness("opencode", {
+    readyProfiles: ["opencode-work"],
+    savedSessionProfiles: { root: "opencode-work" },
+    taskSessionProfileId: "opencode-work",
+  });
+  await Effect.runPromise(
+    onlyNamed.service.loadSessionHistory({
+      ...historyRef,
+      externalSessionId: "cold-child",
+      sessionScope: workflowScope,
+    }),
+  );
+  expect(onlyNamed.callsByProfile.get("opencode-work")).toEqual(["cold-child"]);
+
+  // When only the default adapter is ready, a child owned by a named profile names that profile.
+  const onlyDefault = await harness("opencode", {
+    readyProfiles: ["opencode"],
+    savedSessionProfiles: { root: "opencode-work" },
+    taskSessionProfileId: "opencode-work",
+  });
+  const unavailable = await Effect.runPromise(
+    Effect.flip(
+      onlyDefault.service.loadSessionHistory({
+        ...historyRef,
+        externalSessionId: "cold-child",
+        sessionScope: workflowScope,
+      }),
+    ),
+  );
+  expect(unavailable.failure.code).toBe("runtime_unavailable");
+  expect(unavailable.message).toContain("opencode-work");
+  expect(onlyDefault.callsByProfile.get("opencode")).toEqual([]);
 });

@@ -1,0 +1,157 @@
+import type { AgentSessionLiveRef, RuntimeProfileId } from "@openducktor/contracts";
+import { Effect } from "effect";
+import type { HostError } from "../../effect/host-errors";
+import type {
+  AgentSessionLiveAdapterRegistryPort,
+  AgentSessionRuntimeAdapterPort,
+} from "../../ports/agent-session-live-adapter-port";
+import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
+import type { createAgentSessionLiveRuntimeLifecycle } from "./agent-session-live-runtime-lifecycle";
+import type { createRuntimeSessionEngagement } from "./agent-session-runtime-engagement";
+import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
+import { allowRuntimeDeniedAction } from "./live-denied-action";
+import { createLiveContinuation } from "./live-session-continuation";
+import type { createLiveSessionStartAdmission } from "./live-session-start-admission";
+import type { createLiveWorkflowObservations } from "./live-workflow-observations";
+import type { createStartedSessionRoots } from "./started-session-roots";
+
+import type { LiveSessionProfileResolutionInput } from "./live-session-profile-resolver";
+
+export type LiveSessionControlRunner = <A>(
+  scope: LiveSessionProfileResolutionInput,
+  control: (adapter: AgentSessionRuntimeAdapterPort) => Effect.Effect<A, HostError>,
+  isCommitted?: (result: A) => boolean,
+) => Effect.Effect<A, HostError>;
+
+export type ResolvedLiveSessionControlRunner = <A>(
+  scope: Pick<AgentSessionLiveRef, "repoPath" | "runtimeKind">,
+  runtimeProfileId: RuntimeProfileId,
+  control: (adapter: AgentSessionRuntimeAdapterPort) => Effect.Effect<A, HostError>,
+  isCommitted?: (result: A) => boolean,
+) => Effect.Effect<A, HostError>;
+
+export type LiveSessionControlOperations = Pick<
+  AgentSessionLiveStateService,
+  | "replyApproval"
+  | "allowDeniedAction"
+  | "replyQuestion"
+  | "startSession"
+  | "resumeSession"
+  | "continueInterruptedTurn"
+  | "forkSession"
+  | "sendUserMessage"
+  | "controlGoal"
+  | "updateSessionModel"
+  | "updateSessionTitle"
+  | "stopSession"
+  | "stopBackgroundTask"
+  | "releaseSession"
+>;
+
+export const createLiveSessionControlOperations = ({
+  adapterRegistry,
+  engagement,
+  lifecycle,
+  observations,
+  startedRoots,
+  withStartAdmission,
+  runControl,
+  runResolvedControl,
+  runAdmittedControl,
+  releaseWorkflowLaunchHold,
+}: {
+  adapterRegistry: AgentSessionLiveAdapterRegistryPort;
+  engagement: ReturnType<typeof createRuntimeSessionEngagement>;
+  lifecycle: ReturnType<typeof createAgentSessionLiveRuntimeLifecycle>;
+  observations: ReturnType<typeof createLiveWorkflowObservations>;
+  startedRoots: ReturnType<typeof createStartedSessionRoots>;
+  withStartAdmission: ReturnType<typeof createLiveSessionStartAdmission>;
+  runControl: LiveSessionControlRunner;
+  runResolvedControl: ResolvedLiveSessionControlRunner;
+  runAdmittedControl: LiveSessionControlRunner;
+  releaseWorkflowLaunchHold: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
+}): LiveSessionControlOperations => ({
+  replyApproval: (input, options) =>
+    withStartAdmission(
+      (
+        input: Parameters<AgentSessionLiveStateService["replyApproval"]>[0],
+        runtimeProfileId: RuntimeProfileId,
+      ) =>
+        adapterRegistry
+          .resolveForScope({ ...input, runtimeProfileId })
+          .pipe(
+            Effect.flatMap((adapter) =>
+              engagement.trackReplies(adapter).replyApproval(input, options),
+            ),
+          ),
+    )(input),
+  // Allow can start a turn, so it uses the start admission of a message send.
+  allowDeniedAction: withStartAdmission((input, runtimeProfileId) =>
+    runResolvedControl(input, runtimeProfileId, (adapter) =>
+      allowRuntimeDeniedAction(adapter, input),
+    ),
+  ),
+  replyQuestion: withStartAdmission((input, runtimeProfileId) =>
+    adapterRegistry
+      .resolveForScope({ ...input, runtimeProfileId })
+      .pipe(Effect.flatMap((adapter) => engagement.trackReplies(adapter).replyQuestion(input))),
+  ),
+  startSession: withStartAdmission((input, runtimeProfileId) =>
+    runResolvedControl(input, runtimeProfileId, (adapter) => adapter.startSession(input)),
+  ),
+  resumeSession: withStartAdmission((input, runtimeProfileId) =>
+    runResolvedControl(input, runtimeProfileId, (adapter) => adapter.resumeSession(input)),
+  ),
+  continueInterruptedTurn: withStartAdmission(
+    createLiveContinuation(adapterRegistry, engagement, lifecycle.requireAttached),
+  ),
+  forkSession: withStartAdmission((input, runtimeProfileId) =>
+    runResolvedControl(input, runtimeProfileId, (adapter) => adapter.forkSession(input)),
+  ),
+  sendUserMessage: (input, options) =>
+    withStartAdmission(
+      (
+        input: Parameters<AgentSessionLiveStateService["sendUserMessage"]>[0],
+        runtimeProfileId: RuntimeProfileId,
+      ) =>
+        Effect.gen(function* () {
+          const adapter = engagement.trackControls(
+            yield* adapterRegistry.resolveControlForScope({ ...input, runtimeProfileId }),
+          );
+          const acceptedMessage = yield* adapter.sendUserMessage(input, options);
+          observations.clearLaunchFailure(input);
+          yield* lifecycle
+            .requireAttached(adapter.binding)
+            .pipe(Effect.mapError(messageAcceptedFailure(input, acceptedMessage, "live_update")));
+          return acceptedMessage;
+        }),
+    )(input),
+  controlGoal: (input, options) =>
+    withStartAdmission(
+      (
+        input: Parameters<AgentSessionLiveStateService["controlGoal"]>[0],
+        runtimeProfileId: RuntimeProfileId,
+      ) =>
+        runResolvedControl(input, runtimeProfileId, (adapter) =>
+          adapter.controlGoal(input, options),
+        ),
+    )(input),
+  updateSessionModel: (input) =>
+    runAdmittedControl(input, (adapter) => adapter.updateSessionModel(input)),
+  updateSessionTitle: (input) =>
+    runAdmittedControl(
+      input,
+      (adapter) => adapter.updateSessionTitle(input),
+      (outcome) => outcome.status === "renamed",
+    ),
+  stopSession: (input) =>
+    runControl(input, (adapter) => adapter.stopSession(input)).pipe(
+      Effect.andThen(releaseWorkflowLaunchHold(input)),
+    ),
+  stopBackgroundTask: (input) => runControl(input, (adapter) => adapter.stopBackgroundTask(input)),
+  releaseSession: (input) =>
+    runControl(input, (adapter) => adapter.releaseSession(input)).pipe(
+      Effect.andThen(releaseWorkflowLaunchHold(input)),
+      Effect.tap(() => Effect.sync(() => startedRoots.releaseSession(input))),
+    ),
+});

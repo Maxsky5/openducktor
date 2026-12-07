@@ -80,6 +80,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
     expect(calls).toEqual([
       {
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
         externalSessionId: "external-session-1",
         workingDirectory: "/canonical/repo/worktree",
       },
@@ -127,6 +128,7 @@ describe("createTaskSessionStopService agentSessionStop", () => {
     expect(calls).toEqual([
       {
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
         externalSessionId: "shared-session",
         workingDirectory: "/canonical/repo/target-worktree",
       },

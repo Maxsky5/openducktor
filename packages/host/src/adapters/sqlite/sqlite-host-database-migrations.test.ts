@@ -327,8 +327,8 @@ test("0004 keeps the prompt layers, accepts a new owner kind, and stores naming 
            VALUES ('feature', 'naming', 'branch-name', 'Use Jira keys.', 1)`,
         );
         yield* run(
-          `INSERT INTO workspace_naming_models (workspace_id, runtime_kind, provider_id, model_id, variant)
-           VALUES ('ws', 'claude', 'anthropic', 'haiku', NULL)`,
+          `INSERT INTO workspace_naming_models (workspace_id, runtime_kind, runtime_profile_id, provider_id, model_id, variant)
+           VALUES ('ws', 'claude', 'claude', 'anthropic', 'haiku', NULL)`,
         );
         return {
           globalOverrides: yield* read(
@@ -504,4 +504,141 @@ test("0009 removes the display rules of stored workflow steps and keeps the rest
   ]);
   expect(result.drafts[1]?.[1]).toBe(withoutRules);
   expect(result.versions.map(([json]) => JSON.parse(String(json)))).toEqual([migrated]);
+});
+
+test("0010 creates runtime_profiles, backfills sessions and defaults, and enforces constraints", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "odt-host-migration-"));
+  cleanups.add(() => rm(directory, { recursive: true, force: true }));
+  const databasePath = path.join(directory, "database.sqlite");
+  const initialFolder = await copyMigrationsUpTo(directory, 9);
+
+  const result = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { session } = yield* openSqliteDrizzleConnection({
+          databasePath,
+          configureWal: false,
+          configureHostDatabase: true,
+          config: { schema: hostDatabaseSchema },
+        });
+        const run = (query: string) => session.execute((db) => db.run(sql.raw(query)), "test.run");
+        const read = (query: string) =>
+          session.execute((db) => db.values(sql.raw(query)), "test.read");
+        yield* applyMigrations(session, initialFolder, databasePath, "exact");
+        yield* run(
+          `INSERT INTO agent_runtime_settings (runtime_kind, enabled, executable_path, policy_json)
+           VALUES ('codex', 1, '/usr/bin/codex', NULL)`,
+        );
+        yield* run(
+          `INSERT INTO workspaces (workspace_id, workspace_name, repo_path, branch_prefix, default_target_branch, closed)
+           VALUES ('ws', 'Workspace', '/repo', 'odt', 'main', 0)`,
+        );
+        yield* run(
+          `INSERT INTO workspace_default_models (workspace_id, runtime_kind, provider_id, model_id)
+           VALUES ('ws', 'codex', 'openai', 'gpt-5')`,
+        );
+        yield* run(
+          `INSERT INTO workspace_naming_models (workspace_id, runtime_kind, provider_id, model_id)
+           VALUES ('ws', 'claude', 'anthropic', 'haiku')`,
+        );
+        yield* run(
+          `INSERT INTO workspace_role_defaults (workspace_id, role_id, runtime_kind, provider_id, model_id)
+           VALUES ('ws', 'build', 'codex', 'openai', 'gpt-5')`,
+        );
+        yield* run(
+          `INSERT INTO tasks (workspace_id, id, title, status, issue_type, priority, created_at_ms, updated_at_ms)
+           VALUES ('ws', 'ws-1', 'Task', 'open', 'task', 2, 1, 1)`,
+        );
+        yield* run(
+          `INSERT INTO task_sessions (workspace_id, task_id, position, external_session_id, role, started_at_ms, runtime_kind, working_directory)
+           VALUES ('ws', 'ws-1', 0, 'ext-1', 'build', 1000, 'codex', '/repo')`,
+        );
+        yield* run(
+          `INSERT INTO workspace_sessions (workspace_id, id, runtime_kind, external_session_id, execution_kind, working_directory, created_at_ms, updated_at_ms)
+           VALUES ('ws', 'chat-1', 'claude', 'ext-chat', 'local_repo_root', '/repo', 1000, 1000)`,
+        );
+        yield* run(
+          `INSERT INTO runtime_handoffs
+           (workspace_id, workspace_session_id, working_directory, ordinal, source_runtime, source_session_id, target_runtime, target_session_id, first_message_id, partial_history)
+           VALUES ('ws', 'chat-1', '/repo', 0, 'codex', 'ext-src', 'claude', 'ext-chat', 'msg-1', 0)`,
+        );
+        yield* ensureSchema(session, databasePath);
+
+        const defaultRemoval = yield* Effect.result(
+          run("UPDATE runtime_profiles SET removed_at_ms = 123, enabled = 0 WHERE id = 'codex'"),
+        );
+        // Add a second codex profile, verify same-kind handoff works, then soft-delete and reuse name.
+        yield* run(
+          `INSERT INTO runtime_profiles (id, runtime_kind, name, enabled, executable_path, created_at_ms)
+           VALUES ('codex-work', 'codex', 'Work', 1, '/usr/bin/codex', 2000)`,
+        );
+        const dupName = yield* Effect.result(
+          run(
+            `INSERT INTO runtime_profiles (id, runtime_kind, name, enabled, executable_path, created_at_ms)
+             VALUES ('codex-work-2', 'codex', 'work', 1, '/usr/bin/codex', 2001)`,
+          ),
+        );
+        yield* run(
+          "UPDATE runtime_profiles SET removed_at_ms = 3000, enabled = 0 WHERE id = 'codex-work'",
+        );
+        yield* run(
+          `INSERT INTO runtime_profiles (id, runtime_kind, name, enabled, executable_path, created_at_ms)
+           VALUES ('codex-work-2', 'codex', 'Work', 1, '/usr/bin/codex', 3001)`,
+        );
+        yield* run(
+          `INSERT INTO runtime_handoffs
+           (workspace_id, workspace_session_id, working_directory, ordinal, source_runtime, source_runtime_profile_id, source_session_id, target_runtime, target_runtime_profile_id, target_session_id, first_message_id, partial_history)
+           VALUES ('ws', 'chat-1', '/repo', 1, 'codex', 'codex', 'ext-2', 'codex', 'codex-work-2', 'ext-3', 'msg-2', 0)`,
+        );
+
+        return {
+          profiles: yield* read(
+            "SELECT id, runtime_kind, name, enabled, executable_path, removed_at_ms FROM runtime_profiles ORDER BY id",
+          ),
+          defaultModels: yield* read(
+            "SELECT runtime_kind, runtime_profile_id FROM workspace_default_models",
+          ),
+          namingModels: yield* read(
+            "SELECT runtime_kind, runtime_profile_id FROM workspace_naming_models",
+          ),
+          roleDefaults: yield* read(
+            "SELECT role_id, runtime_kind, runtime_profile_id FROM workspace_role_defaults",
+          ),
+          taskSessions: yield* read(
+            "SELECT external_session_id, runtime_kind, runtime_profile_id FROM task_sessions",
+          ),
+          workspaceSessions: yield* read(
+            "SELECT id, runtime_kind, runtime_profile_id FROM workspace_sessions",
+          ),
+          handoffs: yield* read(
+            "SELECT ordinal, source_runtime_profile_id, target_runtime_profile_id FROM runtime_handoffs ORDER BY ordinal",
+          ),
+          defaultRemoval: defaultRemoval._tag,
+          dupName: dupName._tag,
+          foreignKeys: yield* read("PRAGMA foreign_key_check"),
+        };
+      }),
+    ),
+  );
+
+  expect(result.defaultRemoval).toBe("Failure");
+  expect(result.dupName).toBe("Failure");
+  expect(result.foreignKeys).toEqual([]);
+  expect(result.profiles).toEqual([
+    ["antigravity", "antigravity", "Antigravity", 0, "", null],
+    ["claude", "claude", "Claude", 0, "", null],
+    ["codex", "codex", "Codex", 1, "/usr/bin/codex", null],
+    ["codex-work", "codex", "Work", 0, "/usr/bin/codex", 3000],
+    ["codex-work-2", "codex", "Work", 1, "/usr/bin/codex", null],
+    ["opencode", "opencode", "OpenCode", 0, "", null],
+  ]);
+  expect(result.defaultModels).toEqual([["codex", "codex"]]);
+  expect(result.namingModels).toEqual([["claude", "claude"]]);
+  expect(result.roleDefaults).toEqual([["build", "codex", "codex"]]);
+  expect(result.taskSessions).toEqual([["ext-1", "codex", "codex"]]);
+  expect(result.workspaceSessions).toEqual([["chat-1", "claude", "claude"]]);
+  expect(result.handoffs).toEqual([
+    [0, "codex", "claude"],
+    [1, "codex", "codex-work-2"],
+  ]);
 });

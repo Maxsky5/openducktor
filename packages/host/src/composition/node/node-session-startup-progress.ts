@@ -4,6 +4,7 @@ import {
   startupOperationContextSchema,
   agentSessionControlSummarySchema,
   agentRoleSchema,
+  resolveRuntimeProfileId,
   workflowLaunchRequestSchema,
   type StartupScope,
 } from "@openducktor/contracts";
@@ -23,6 +24,7 @@ import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { z } from "zod";
 import type { HostCommandArgs } from "../../interface/commands/command-inputs";
 import type { AgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
+import type { SessionProfileIdLookup } from "../../application/agent-sessions/session-profile-resolver";
 import { requireLaunchAction } from "../../application/agent-sessions/workflow-launch-preparation";
 
 export const createNodeSessionStartupTracker =
@@ -34,6 +36,7 @@ export const createNodeSessionStartupTracker =
     taskReader: Pick<TaskStorePort, "getTask">;
     finalize: AgentSessionLiveStateService["finalizeStartupPreparation"];
     runtime: Pick<RuntimeRegistryPort, "probeSessionStatus">;
+    resolveSessionProfileId?: SessionProfileIdLookup | undefined;
   }) =>
   <A, E>(command: string, args: HostCommandArgs, work: Effect.Effect<A, E>) =>
     Effect.gen(function* () {
@@ -93,19 +96,24 @@ export const createNodeSessionStartupTracker =
           }),
         dependencies.finalize,
         (ref) =>
-          dependencies.runtime.probeSessionStatus(ref).pipe(
-            Effect.flatMap((status) =>
-              status.supported && !status.hasLiveSession
-                ? Effect.void
-                : Effect.fail(
-                    new HostOperationError({
-                      operation: "session-startup.confirm-stop",
-                      message: `The runtime did not confirm that session ${ref.externalSessionId} stopped. OpenDucktor kept its checkout at ${ref.workingDirectory}. Stop this native session before removing the checkout.`,
-                      details: { ref },
-                    }),
-                  ),
-            ),
-          ),
+          Effect.gen(function* () {
+            const resolvedProfileId = dependencies.resolveSessionProfileId
+              ? ((yield* dependencies.resolveSessionProfileId(ref)) ?? undefined)
+              : undefined;
+            const status = yield* dependencies.runtime.probeSessionStatus({
+              ...ref,
+              runtimeProfileId: resolveRuntimeProfileId(ref.runtimeKind, resolvedProfileId),
+            });
+            if (!status.supported || status.hasLiveSession) {
+              return yield* Effect.fail(
+                new HostOperationError({
+                  operation: "session-startup.confirm-stop",
+                  message: `The runtime did not confirm that session ${ref.externalSessionId} stopped. OpenDucktor kept its checkout at ${ref.workingDirectory}. Stop this native session before removing the checkout.`,
+                  details: { ref },
+                }),
+              );
+            }
+          }),
       );
       progress.step({ id: "request", label: "Check startup request", state: "running" });
       return yield* work.pipe(

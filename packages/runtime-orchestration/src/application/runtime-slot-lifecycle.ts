@@ -2,7 +2,7 @@ import {
   type HostRuntimeFailure,
   type HostRuntimeLifecycleTrigger,
   type HostRuntimeStatus,
-  type RuntimeKind,
+  type RuntimeProfileSettings,
   runtimeInstanceSummarySchema,
 } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Fiber } from "effect";
@@ -10,11 +10,11 @@ import { causeMessage } from "../domain/failure-message";
 import { type Generation, type Slot, type SlotStatus, toStatus } from "../domain/runtime-slot";
 import type { RuntimeDrivers } from "../ports/runtime-driver";
 
-/** Starts or restarts an enabled kind with the path. Stops a disabled kind. */
+/** Starts or restarts an enabled profile. Stops a disabled or removed profile. */
 export type RuntimeLifecycleRequest = {
   trigger: HostRuntimeLifecycleTrigger;
-  enabled: boolean;
-  configuredExecutablePath: string;
+  profile: RuntimeProfileSettings;
+  removed?: boolean;
 };
 
 export type RuntimeLifecycleOutcome = {
@@ -26,7 +26,7 @@ const withCleanupFailure = (message: string, cleanupFailure: string | null): str
   cleanupFailure === null ? message : `${message}\nCleanup failed: ${cleanupFailure}`;
 
 const startNextAction = (label: string) =>
-  `Check the ${label} executable in Settings > Runtimes, then restart the runtime from Diagnostics.`;
+  `Check ${label} in Settings > Agent runtimes, then restart the runtime from Diagnostics.`;
 
 /**
  * Starts, stops, and replaces the resource of one runtime slot, and records its crashes. The
@@ -40,7 +40,7 @@ export const createRuntimeSlotLifecycle = <E>({
   isShuttingDown,
 }: {
   drivers: RuntimeDrivers<E>;
-  label: (kind: RuntimeKind) => string;
+  label: (slot: Slot) => string;
   update: (slot: Slot, changes: Partial<SlotStatus>) => void;
   newFailure: (
     trigger: HostRuntimeLifecycleTrigger,
@@ -60,7 +60,7 @@ export const createRuntimeSlotLifecycle = <E>({
         "crash",
         "run",
         withCleanupFailure(
-          `The ${label(slot.kind)} runtime stopped unexpectedly: ${message}`,
+          `The ${label(slot)} runtime stopped unexpectedly: ${message}`,
           generation.cleanupFailure,
         ),
         "Restart the runtime from Diagnostics.",
@@ -110,7 +110,7 @@ export const createRuntimeSlotLifecycle = <E>({
             failure: newFailure(
               request.trigger,
               "stop",
-              `Cannot clean up the partly started ${label(slot.kind)} runtime: ${cleanupFailure}`,
+              `Cannot clean up the partly started ${label(slot)} runtime: ${cleanupFailure}`,
               "Fix the cause, then restart the runtime from Diagnostics.",
             ),
           });
@@ -127,8 +127,8 @@ export const createRuntimeSlotLifecycle = <E>({
           failure: newFailure(
             request.trigger,
             "stop",
-            `Cannot stop the ${label(slot.kind)} runtime: ${causeMessage(exit.cause)}`,
-            request.enabled
+            `Cannot stop the ${label(slot)} runtime: ${causeMessage(exit.cause)}`,
+            request.profile.enabled
               ? "Fix the cause, then restart the runtime from Diagnostics."
               : "Fix the cause, then retry applying the saved settings from Diagnostics.",
           ),
@@ -170,7 +170,8 @@ export const createRuntimeSlotLifecycle = <E>({
         const start = Effect.uninterruptibleMask((restore) =>
           restore(
             drivers[slot.kind].start({
-              configuredExecutablePath: request.configuredExecutablePath,
+              profile: request.profile,
+              configuredExecutablePath: request.profile.executablePath,
               ownCleanup: (cleanup) => {
                 if (slot.generation === generation) slot.orphanCleanup = cleanup;
               },
@@ -180,6 +181,10 @@ export const createRuntimeSlotLifecycle = <E>({
           ).pipe(
             Effect.tap((handle) =>
               Effect.sync(() => {
+                // Ensure the summary always carries the owning profile ID.
+                if (handle.runtime.runtimeProfileId === undefined) {
+                  handle.runtime = { ...handle.runtime, runtimeProfileId: slot.profileId };
+                }
                 // From here the handle owns the resources.
                 slot.orphanCleanup = null;
                 slot.handle = handle;
@@ -216,10 +221,10 @@ export const createRuntimeSlotLifecycle = <E>({
             request.trigger,
             "start",
             cleanupFailure === null
-              ? `Cannot start the ${label(slot.kind)} runtime: ${startFailure}`
-              : `Cannot start the ${label(slot.kind)} runtime: ${startFailure}\nCleanup of the partly started runtime failed: ${cleanupFailure}`,
+              ? `Cannot start the ${label(slot)} runtime: ${startFailure}`
+              : `Cannot start the ${label(slot)} runtime: ${startFailure}\nCleanup of the partly started runtime failed: ${cleanupFailure}`,
             cleanupFailure === null
-              ? startNextAction(label(slot.kind))
+              ? startNextAction(label(slot))
               : "Fix the cause, then restart the runtime from Diagnostics. The restart cleans up the partly started runtime first.",
           ),
         });
@@ -234,13 +239,22 @@ export const createRuntimeSlotLifecycle = <E>({
           failure: newFailure(
             request.trigger,
             "start",
-            `The ${label(slot.kind)} runtime returned an invalid summary: ${parsed.error.message}`,
-            startNextAction(label(slot.kind)),
+            `The ${label(slot)} runtime returned an invalid summary: ${parsed.error.message}`,
+            startNextAction(label(slot)),
           ),
         });
         return false;
       }
-      const version = yield* drivers[slot.kind].probeVersion(handle.effectiveExecutablePath);
+      const reuseExistingVersion =
+        request.trigger === "settings" &&
+        slot.effectiveExecutablePath === handle.effectiveExecutablePath &&
+        slot.version !== null;
+      const version = reuseExistingVersion
+        ? slot.version
+        : yield* drivers[slot.kind].probeVersion({
+            ...request.profile,
+            executablePath: handle.effectiveExecutablePath,
+          });
       // Once shutdown began, the runtime cannot become ready. Shutdown stops the handle.
       if (slot.handle !== handle || isShuttingDown()) return false;
       update(slot, {
@@ -261,18 +275,20 @@ export const createRuntimeSlotLifecycle = <E>({
     Effect.gen(function* () {
       // The saved settings travel with the first status change of the action.
       const settings = {
-        enabled: request.enabled,
-        configuredExecutablePath: request.configuredExecutablePath,
+        name: request.profile.name,
+        profile: request.profile,
+        enabled: request.profile.enabled,
+        configuredExecutablePath: request.profile.executablePath,
       };
       const hadHandle = slot.handle !== null;
       const stopped = yield* stopHandle(
         slot,
         request,
-        request.enabled ? "restarting" : "stopping",
+        request.profile.enabled ? "restarting" : "stopping",
         settings,
       );
       if (!stopped) return { type: "failed" as const, status: toStatus(slot) };
-      if (!request.enabled) {
+      if (!request.profile.enabled) {
         update(slot, {
           ...settings,
           state: "disabled",

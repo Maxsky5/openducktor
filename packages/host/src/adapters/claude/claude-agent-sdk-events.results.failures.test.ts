@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
+import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
+import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
 import {
   claudeAcceptedUserMessageFixture,
   createEventTestSession as createSession,
@@ -242,5 +244,179 @@ describe("handleClaudeSdkMessage failed results", () => {
       "session_turn_finished",
       "session_idle",
     ]);
+  });
+
+  test("redacts profile secrets from failed Claude results and assistant errors", () => {
+    const events: AgentEvent[] = [];
+    const secret = "sk-ant-work-secret-token-999";
+    const session = createSession("running");
+    session.redact = (text) => text.replaceAll(secret, "[REDACTED]");
+    session.pendingUserTurnCount = 1;
+    session.acceptedUserMessages.push(
+      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+    );
+    const commonInput = {
+      session,
+      timestamp: "2026-06-25T20:00:00.000Z",
+      modelSelection: (model: string) => ({
+        providerId: "claude",
+        modelId: model,
+        runtimeKind: "claude" as const,
+      }),
+      emit: (event: AgentEvent) => events.push(event),
+    };
+
+    handleClaudeSdkMessage({
+      ...commonInput,
+      message: claudeSdkMessageFixture({
+        type: "assistant",
+        uuid: "e41f8f0c-4db8-4b7f-a8c7-81e3f5b1a201",
+        session_id: "session-1",
+        parent_tool_use_id: null,
+        error: "authentication_failed",
+        message: {
+          id: "msg-auth-1",
+          role: "assistant",
+          model: "claude-sonnet-4-6",
+          content: [{ type: "text", text: `Invalid bearer token ${secret}` }],
+        },
+      }),
+    });
+
+    handleClaudeSdkMessage({
+      ...commonInput,
+      message: claudeSdkMessageFixture({
+        type: "result",
+        user_message_uuid: "user-message-1",
+        subtype: "error_during_execution",
+        uuid: "e41f8f0c-4db8-4b7f-a8c7-81e3f5b1a202",
+        session_id: "session-1",
+        is_error: true,
+        errors: [`Upstream router rejected key ${secret}`],
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
+    });
+
+    const turnErrors = events.filter((event) => event.type === "turn_error");
+    expect(turnErrors).toHaveLength(2);
+    for (const errorEvent of turnErrors) {
+      expect(errorEvent.message).not.toContain(secret);
+      expect(errorEvent.message).toContain("[REDACTED]");
+    }
+    expect(session.lastError?.message).not.toContain(secret);
+  });
+
+  test("preserves the formatted Claude profile sign-in instruction across the trailing error result", () => {
+    const events: AgentEvent[] = [];
+    const session = createSession("running");
+    session.profileLabel = "Claude (Work)";
+    session.loginFolder = "/tmp/claude-work";
+    session.pendingUserTurnCount = 1;
+    session.acceptedUserMessages.push(
+      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+    );
+    const commonInput = {
+      session,
+      timestamp: "2026-06-25T20:00:00.000Z",
+      modelSelection: (model: string) => ({
+        providerId: "claude",
+        modelId: model,
+        runtimeKind: "claude" as const,
+      }),
+      emit: (event: AgentEvent) => events.push(event),
+    };
+
+    handleClaudeSdkMessage({
+      ...commonInput,
+      message: claudeSdkMessageFixture({
+        type: "assistant",
+        uuid: "e41f8f0c-4db8-4b7f-a8c7-81e3f5b1a211",
+        session_id: "session-1",
+        parent_tool_use_id: null,
+        error: "authentication_failed",
+        message: {
+          id: "msg-auth-2",
+          role: "assistant",
+          model: "claude-sonnet-4-6",
+          content: [{ type: "text", text: "Not logged in · Please run /login" }],
+        },
+      }),
+    });
+
+    handleClaudeSdkMessage({
+      ...commonInput,
+      message: claudeSdkMessageFixture({
+        type: "result",
+        user_message_uuid: "user-message-1",
+        subtype: "success",
+        uuid: "e41f8f0c-4db8-4b7f-a8c7-81e3f5b1a212",
+        session_id: "session-1",
+        is_error: true,
+        result: "Not logged in · Please run /login",
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
+    });
+
+    const turnErrors = events.filter((event) => event.type === "turn_error");
+    expect(turnErrors).toHaveLength(2);
+    expect(turnErrors[1]?.messageId).toBe("msg-auth-2");
+    expect(turnErrors[1]?.message).toContain(
+      'CLAUDE_CONFIG_DIR="/tmp/claude-work" claude auth login',
+    );
+  });
+
+  test("redacts profile secrets from Claude history session_error notices while keeping normal assistant text", () => {
+    const secret = "sk-ant-history-secret-777";
+    const redact = (text: string) => text.replaceAll(secret, "[REDACTED]");
+    const assistantNormal: ClaudeHistoryMessage = {
+      type: "assistant",
+      uuid: "assistant-normal-1",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+      message: {
+        id: "msg-normal-1",
+        role: "assistant",
+        model: "claude-sonnet-4-6",
+        content: [{ type: "text", text: `Normal reply mentioning ${secret}` }],
+      },
+    };
+    const assistantError: ClaudeHistoryMessage & { error: string } = {
+      type: "assistant",
+      uuid: "assistant-error-1",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+      error: "authentication_failed",
+      message: {
+        id: "msg-error-1",
+        role: "assistant",
+        model: "claude-sonnet-4-6",
+        content: [{ type: "text", text: `Invalid token ${secret}` }],
+      },
+    };
+    const resultError: ClaudeHistoryMessage = {
+      type: "result",
+      uuid: "result-error-1",
+      session_id: "session-1",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: [`Upstream error with ${secret}`],
+    };
+    const history = toClaudeHistoryMessages(
+      [assistantNormal, assistantError, resultError],
+      () => "2026-06-25T20:00:00.000Z",
+      [],
+      { redact },
+    );
+
+    const normalReply = history.find((entry) => entry.role === "assistant");
+    expect(normalReply?.text).toContain(secret);
+    const errorNotices = history.filter(
+      (entry) => entry.role === "system" && entry.notice?.reason === "session_error",
+    );
+    expect(errorNotices).toHaveLength(1);
+    expect(errorNotices[0]?.text).not.toContain(secret);
+    expect(errorNotices[0]?.text).toContain("[REDACTED]");
   });
 });

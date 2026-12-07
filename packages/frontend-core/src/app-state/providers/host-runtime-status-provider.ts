@@ -14,6 +14,7 @@ import {
   type RuntimeGenerationChangeHandler,
 } from "../../runtime/host-runtime-status-owner";
 import { hostRuntimeStatusQueryOptions } from "../../queries/host-runtime-status";
+import { toProfileById, toStatusByProfileId } from "../../lib/runtime-profile-labels";
 import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagnostics";
 import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
@@ -69,6 +70,8 @@ export function HostRuntimeStatusProvider({
     (): HostRuntimeStatusContextValue => ({
       snapshot: snapshot ?? null,
       statusByKind: toStatusByKind(snapshot),
+      statusByProfileId: toStatusByProfileId(snapshot),
+      profilesById: toProfileById(snapshot),
       isCurrent: connection.streamError === null && connection.hasBaseline && readError === null,
       isLoading:
         readError === null &&

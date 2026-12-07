@@ -690,6 +690,7 @@ describe("createElectronHostCommandRouter", () => {
       expect(snapshot.runtimes.find(({ kind }) => kind === "opencode")).toEqual(ready);
       expect(await router.invoke("runtime_require", { runtimeKind: "opencode" })).toEqual({
         kind: "opencode",
+        runtimeProfileId: "opencode",
         runtimeId: "opencode-1",
         runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:4096" },
         startedAt: "2026-05-10T10:00:00.000Z",

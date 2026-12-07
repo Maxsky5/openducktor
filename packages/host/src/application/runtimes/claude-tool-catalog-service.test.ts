@@ -18,7 +18,7 @@ test("reads only the selected ready service and rejects replacement during the r
     Effect.succeed({ runtimeKind: "claude" as const, runtimeId: "r", tools: [] }),
   );
   const adapter = createAgentSessionRuntimeAdapterTestDouble(
-    { runtimeId: "r", runtimeKind: "claude" },
+    { runtimeId: "r", runtimeKind: "claude", runtimeProfileId: "claude" },
     { claudeToolCatalog: { load } },
   );
   const service = createClaudeToolCatalogService({

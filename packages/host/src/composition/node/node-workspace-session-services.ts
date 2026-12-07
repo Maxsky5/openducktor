@@ -61,6 +61,16 @@ export const createNodeWorkspaceSessionServices = ({
     "openducktor://runtime-changed",
     (envelope) => {
       if (envelope.channel !== "openducktor://runtime-changed") return;
+      if (envelope.payload.type === "runtime_profile_changed") {
+        const { profile } = envelope.payload;
+        Effect.runFork(
+          workspaceSessionImports.releaseRuntime(
+            profile.id,
+            profile.status?.state === "ready" ? profile.status.runtimeId : null,
+          ),
+        );
+        return;
+      }
       if (envelope.payload.type !== "runtime_changed") return;
       const { status } = envelope.payload;
       Effect.runFork(

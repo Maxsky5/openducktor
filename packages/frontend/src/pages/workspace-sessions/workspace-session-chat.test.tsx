@@ -820,9 +820,9 @@ test.each(["model", "effort", "profile"] as const)(
         const slider = await view.findByRole("slider", { name: "Effort" });
         await act(async () => fireEvent.keyDown(slider, { key: "ArrowRight" }));
       } else {
-        const profileSection = await view.findByRole("region", { name: "Agent profile" });
+        const profileSection = await view.findByRole("region", { name: "Agent" });
         await act(async () =>
-          fireEvent.click(within(profileSection).getByRole("button", { name: "Profile" })),
+          fireEvent.click(within(profileSection).getByRole("button", { name: "Agent" })),
         );
         const reviewOption = await view.findByRole("option", { name: "review" });
         await act(async () => fireEvent.click(reviewOption));

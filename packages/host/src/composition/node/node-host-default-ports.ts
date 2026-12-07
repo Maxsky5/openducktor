@@ -2,7 +2,7 @@ import type { HostEventBusPort } from "../../events/host-event-bus";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createUsageIndexAdapter } from "../../adapters/usage/usage-index-adapter";
-import { resolveUsageLocations } from "../../adapters/usage/usage-locations";
+import { resolveUsageSourcesAsync } from "../../adapters/usage/usage-locations";
 import type { UsageIndexPort } from "../../ports/usage-index-port";
 import { createGeneratedImageFileAdapter } from "../../adapters/attachments/generated-image-file-adapter";
 import type { GeneratedImageWorkers } from "../../adapters/attachments/generated-image-worker-client";
@@ -217,7 +217,8 @@ export const createNodeHostDefaultPorts = (
           usageIndex: createUsageIndexAdapter({
             indexPath: path.join(configDir.root, "usage-index.sqlite"),
             // The history folders come from the environment of the login shell at each read.
-            locations: () => resolveUsageLocations(readEnv(), homedir()),
+            resolveSources: (profiles) =>
+              Effect.promise(() => resolveUsageSourcesAsync(readEnv(), homedir(), profiles)),
             onProgress: (payload) =>
               input.eventBus?.publish({ channel: "openducktor://usage-index-progress", payload }),
           }),

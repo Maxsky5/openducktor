@@ -19,7 +19,7 @@ import { isWorkflowAgentSession } from "./agent-orchestrator/support/workflow-se
 export type AgentSessionSummary = AgentSessionIdentity &
   Pick<
     WorkflowAgentSessionState,
-    "title" | "startedAt" | "statusUnavailableReason" | "livePresence"
+    "title" | "startedAt" | "statusUnavailableReason" | "livePresence" | "runtimeProfileId"
   > & {
     workspaceId: string;
     taskId: WorkflowAgentSessionState["sessionAssociation"]["taskId"];
@@ -154,6 +154,9 @@ const toSummary = (session: AgentSessionState): RepositoryAgentSessionSummary =>
     pendingApprovalCount: session.pendingApprovals.length,
     pendingQuestionCount: session.pendingQuestions.length,
   };
+  if (session.runtimeProfileId !== undefined) {
+    summary.runtimeProfileId = session.runtimeProfileId;
+  }
   if (session.title) summary.title = session.title;
   return summary;
 };
@@ -170,6 +173,7 @@ const sameSummary = (
   left.livePresence === right.livePresence &&
   Date.parse(left.startedAt) === Date.parse(right.startedAt) &&
   left.workingDirectory === right.workingDirectory &&
+  left.runtimeProfileId === right.runtimeProfileId &&
   left.selectedModel === right.selectedModel &&
   left.pendingApprovalCount === right.pendingApprovalCount &&
   left.pendingQuestionCount === right.pendingQuestionCount;

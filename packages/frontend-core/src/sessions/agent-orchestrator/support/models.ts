@@ -12,6 +12,9 @@ export const normalizePersistedSelection = (
     providerId: selection.providerId,
     modelId: selection.modelId,
   };
+  if (selection.runtimeProfileId) {
+    normalizedSelection.runtimeProfileId = selection.runtimeProfileId;
+  }
   if (selection.variant) {
     normalizedSelection.variant = selection.variant;
   }
@@ -36,6 +39,7 @@ export const mergeModelSelection = (
   }
 
   const runtimeKind = override.runtimeKind ?? base.runtimeKind;
+  const runtimeProfileId = override.runtimeProfileId ?? base.runtimeProfileId;
   const variant = override.variant ?? base.variant;
   const profileId = override.profileId ?? base.profileId;
   const selection: AgentModelSelection = {
@@ -44,6 +48,9 @@ export const mergeModelSelection = (
   };
   if (runtimeKind) {
     selection.runtimeKind = runtimeKind;
+  }
+  if (runtimeProfileId) {
+    selection.runtimeProfileId = runtimeProfileId;
   }
   if (variant) {
     selection.variant = variant;

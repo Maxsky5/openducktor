@@ -28,15 +28,27 @@ describe("discoverUsageSources", () => {
       await writeFile(rollout, "{}\n");
       await chmod(archived, 0o000);
 
-      const discovery = discoverUsageSources(
+      const discovery = discoverUsageSources([
         {
-          claude: path.join(directory, "missing-claude"),
-          codex: [path.join(directory, "sessions"), archived],
-          opencode: { directory: path.join(directory, "missing-opencode"), databaseFile: null },
-          antigravity: path.join(directory, "missing-antigravity"),
+          id: "claude",
+          runtimeKind: "claude",
+          runtimeProfileNames: ["Claude"],
+          projectsDirectory: path.join(directory, "missing-claude"),
         },
-        ["claude", "codex", "opencode"],
-      );
+        {
+          id: "codex",
+          runtimeKind: "codex",
+          runtimeProfileNames: ["Codex"],
+          sessionDirectories: [path.join(directory, "sessions"), archived],
+        },
+        {
+          id: "opencode",
+          runtimeKind: "opencode",
+          runtimeProfileNames: ["OpenCode"],
+          directory: path.join(directory, "missing-opencode"),
+          databaseFile: null,
+        },
+      ]);
 
       expect(discovery.sources.map((source) => [source.runtime, source.path])).toEqual([
         ["codex", rollout],
@@ -52,20 +64,30 @@ describe("discoverUsageSources fingerprints", () => {
   test("adds the write-ahead log of a database and reads only the selected runtimes", async () => {
     const database = path.join(directory, "opencode.db");
     await writeFile(database, "db");
-    const locations = {
-      claude: path.join(directory, "missing-claude"),
-      codex: [path.join(directory, "missing-codex")],
-      opencode: { directory, databaseFile: null },
-      antigravity: path.join(directory, "missing-antigravity"),
-    };
-    const before = discoverUsageSources(locations, ["opencode"]).sources[0];
+    const openCodeSource = [
+      {
+        id: "opencode",
+        runtimeKind: "opencode" as const,
+        runtimeProfileNames: ["OpenCode"],
+        directory,
+        databaseFile: null,
+      },
+    ];
+    const before = discoverUsageSources(openCodeSource).sources[0];
     await writeFile(`${database}-wal`, "a log write");
-    const after = discoverUsageSources(locations, ["opencode"]).sources[0];
+    const after = discoverUsageSources(openCodeSource).sources[0];
 
     expect(before?.fingerprint.size).toBe(2);
     expect(after?.fingerprint.size).toBe(2 + "a log write".length);
     expect(after?.fingerprint.fileId).toBe(before?.fingerprint.fileId);
-    const other = discoverUsageSources(locations, ["claude"]);
+    const other = discoverUsageSources([
+      {
+        id: "claude",
+        runtimeKind: "claude",
+        runtimeProfileNames: ["Claude"],
+        projectsDirectory: path.join(directory, "missing-claude"),
+      },
+    ]);
     expect(other.sources).toEqual([]);
     expect(other.withoutHistory).toEqual(["claude"]);
   });

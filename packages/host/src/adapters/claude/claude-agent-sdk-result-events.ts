@@ -69,6 +69,7 @@ type ClaudeResultEventSession = ClaudeBackgroundWorkSession &
     | "toolStartedAtMsByCallId"
     | "unreadSteeredUserMessages"
     | "userRejectStopsTurn"
+    | "redact"
   >;
 
 type ClaudeResultEventInput = {
@@ -165,15 +166,17 @@ export const handleClaudeResultMessage = ({
     const terminalReason = message.subtype === "success" ? undefined : message.terminal_reason;
     const lastError =
       session.lastError?.turnIndex === completedUserTurnIndex ? session.lastError : undefined;
+    const redact = session.redact ?? ((text: string) => text);
+    const rawTurnErrorMessage =
+      errors.length > 0
+        ? errors.join("\n")
+        : resultText || `Claude Agent SDK result failed: ${terminalReason ?? message.subtype}`;
     const turnError: Extract<AgentEvent, { type: "turn_error" }> = {
       type: "turn_error",
       externalSessionId: session.externalSessionId,
       timestamp,
       messageId: lastError?.messageId ?? message.uuid,
-      message:
-        errors.length > 0
-          ? errors.join("\n")
-          : resultText || `Claude Agent SDK result failed: ${terminalReason ?? message.subtype}`,
+      message: lastError?.authError ? lastError.message : redact(rawTurnErrorMessage),
     };
     if (lastError?.usageLimit) turnError.usageLimit = lastError.usageLimit;
     if (lastError) lastError.message = turnError.message;

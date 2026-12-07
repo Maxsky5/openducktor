@@ -1,5 +1,9 @@
 import { homedir } from "node:os";
-import { resolveCodexEffectivePolicy, type RuntimeKind } from "@openducktor/contracts";
+import {
+  defaultRuntimeProfileId,
+  resolveCodexEffectivePolicy,
+  type RuntimeKind,
+} from "@openducktor/contracts";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import {
   createRuntimeOrchestrator,
@@ -24,10 +28,14 @@ import {
 } from "../../application/runtimes/host-runtime-ports";
 import { createHostRuntimeService } from "../../application/runtimes/host-runtime-service";
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
+import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
+import type { RuntimeProfileService } from "../../application/runtimes/runtime-profile-service";
 import type { TaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { type WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-model";
 import { toHostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { HostEventBusPort } from "../../events/host-event-bus";
+import { createUsageReportService } from "../../application/usage/usage-report-service";
+import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import { type HostLifecycleLogger, writeHostLifecycleLog } from "../host-lifecycle";
@@ -55,7 +63,9 @@ export const createNodeHostRuntimeComposition = ({
   resolveWorkflowRolePolicy,
   runtimeAdmissionGate,
   runtimeDefinitionsService,
+  runtimeProfileService,
   settingsConfig,
+  taskOwnership,
   taskSessionLifecycleCoordinator,
   workingDirectoryDependencies,
   workspaceSettingsService,
@@ -72,7 +82,9 @@ export const createNodeHostRuntimeComposition = ({
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeAdmissionGate: RuntimeAdmissionGate;
   runtimeDefinitionsService: RuntimeDefinitionsService;
+  runtimeProfileService: RuntimeProfileService;
   settingsConfig: SettingsConfigPort;
+  taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   workingDirectoryDependencies: Parameters<
     typeof createClaudeRuntimeComposition
@@ -106,6 +118,7 @@ export const createNodeHostRuntimeComposition = ({
     readEnv,
     runtimeExecutableProbe: runtimeExecutableProbes.claude,
     runtimeDistribution,
+    runtimeProfileService,
     toolDiscovery,
     workingDirectoryDependencies,
     resolveMcpBridgeConnection: (repoPath, workspaceId) =>
@@ -120,7 +133,9 @@ export const createNodeHostRuntimeComposition = ({
     prepareLiveSessionAdapter: createCodexLiveSessionAdapterPreparer({
       directoriesMatch,
       // The preparer runs only after the orchestrator exists, at runtime start.
-      readRuntimeVersion: () => Effect.runSync(orchestrator.status("codex")).version,
+      readRuntimeVersion: (profileId) =>
+        Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("codex")))
+          ?.version ?? null,
       readEnv,
       prepareImageGenerations: defaultPorts.imageWorkers.prepareHistory,
       liveSessionLifecycle: liveState,
@@ -146,6 +161,7 @@ export const createNodeHostRuntimeComposition = ({
       resolveWorkflowRolePolicy,
     }),
     readEnv,
+    runtimeProfileService,
   };
   if (clientVersion) codexStarterInput.clientVersion = clientVersion;
   // OpenCode approval replies record into it. The MCP bridge consumes it.
@@ -159,6 +175,7 @@ export const createNodeHostRuntimeComposition = ({
     readEnv,
     resolveMcpServerConfig: mcpServerConfigFor("opencode"),
     resolveWorkflowRolePolicy,
+    runtimeProfileService,
     settingsConfig,
     taskSessionLifecycleCoordinator,
     toolDiscovery,
@@ -177,6 +194,7 @@ export const createNodeHostRuntimeComposition = ({
         .pipe(Effect.map(({ agentRuntimes }) => agentRuntimes.antigravity)),
     resolveMcpServerConfig: mcpServerConfigFor("antigravity"),
     resolveWorkflowRolePolicy,
+    runtimeProfileService,
     toolDiscovery,
   });
   const runtimeStarters = {
@@ -203,13 +221,24 @@ export const createNodeHostRuntimeComposition = ({
     );
   // Every runtime state change reaches the host log, even when no frontend is connected.
   const observer: RuntimeObserver = {
-    statusChanged: ({ status, previousState }) => {
-      publishRuntimeStatus(status);
-      const log = describeRuntimeStatusChange(
-        previousState,
-        status,
-        descriptorFor(status.kind).label,
+    statusChanged: (change) => {
+      publishRuntimeStatus(
+        {
+          id: change.runtimeProfileId,
+          runtimeKind: change.runtimeKind,
+          name: change.profileName,
+          removed: change.removed,
+          revision: change.revision,
+          status: change.status,
+        },
+        change.status,
       );
+      if (!change.status) return;
+      const profileLabel = formatRuntimeProfileLabel({
+        runtimeKind: change.runtimeKind,
+        name: change.profileName,
+      });
+      const log = describeRuntimeStatusChange(change.previousState, change.status, profileLabel);
       if (log) writeLog(log.level, log.message);
     },
     backgroundFailure: (message) => writeLog("error", message),
@@ -239,21 +268,34 @@ export const createNodeHostRuntimeComposition = ({
       }),
       runtimeHealth,
       toolDiscovery,
+      readEnv,
     }),
-    settings: createRuntimeSettingsSource(settingsConfig),
+    settings: createRuntimeSettingsSource(settingsConfig, runtimeProfileService),
     liveSessions: createLiveSessionInventory(liveState),
     observer,
     admission: runtimeAdmissionGate,
+  });
+  const usageReportService = createUsageReportService({
+    index: defaultPorts.usageIndex,
+    settingsConfig,
+    runtimeProfileService,
+    taskOwnership,
+    // The host time zone dates the activity.
+    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    now: Date.now,
   });
   const hostRuntimeService = createHostRuntimeService({
     hostInstanceId,
     orchestrator,
     settingsService: workspaceSettingsService,
+    runtimeProfileService,
+    onProfilesCommitted: usageReportService.syncCommittedProfiles,
   });
   return {
     workflowsBridge: { designerApprovals, workflowsReadiness },
     hostInstanceId,
     hostRuntimeService,
     registry: createRuntimeRegistryPort(orchestrator),
+    usageReportService,
   };
 };

@@ -73,6 +73,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { service, store, configDir, repoDir } = await createHarness({
       kind: "task",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "sess-1",
       taskId: "task-1",
       role: "build",
@@ -117,6 +118,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { service, repoDir, worktreeBase, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -172,6 +174,7 @@ describe("createSessionHtmlPreviewService", () => {
       const { service, repoDir, tempRoot } = await createHarness({
         kind: "workspace",
         runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
         externalSessionId: "chat-1",
         sessionId: "chat-1",
         archived: false,
@@ -215,6 +218,7 @@ describe("createSessionHtmlPreviewService", () => {
       const { service, repoDir, outsideDir } = await createHarness({
         kind: "task",
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         externalSessionId: "sess-1",
         taskId: "task-1",
         role: "build",
@@ -252,6 +256,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { service, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -279,6 +284,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { service, repoDir } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -308,6 +314,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { service, configDir, repoDir } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -448,6 +455,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { dir, configDir, tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -480,6 +488,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,
@@ -523,6 +532,7 @@ describe("createSessionHtmlPreviewService", () => {
     const { tempRoot } = await createHarness({
       kind: "workspace",
       runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
       externalSessionId: "chat-1",
       sessionId: "chat-1",
       archived: false,

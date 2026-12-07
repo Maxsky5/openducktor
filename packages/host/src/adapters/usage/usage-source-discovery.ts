@@ -3,11 +3,12 @@ import path from "node:path";
 import type { RuntimeKind } from "@openducktor/contracts";
 import { pathStartsWith } from "@openducktor/path-support";
 import { isPathNotFoundError } from "../../effect/host-errors";
-import type { UsageLocations } from "./usage-locations";
+import type { UsageLocations, UsageSourceLocation } from "./usage-locations";
 import type { UsageSourceFingerprint, UsageSourceFormat } from "./usage-worker-protocol";
 
 export type DiskSource = {
   runtime: RuntimeKind;
+  usageSourceId: string;
   path: string;
   format: UsageSourceFormat;
   fingerprint: UsageSourceFingerprint;
@@ -16,8 +17,11 @@ export type DiskSource = {
 export type Discovery = {
   sources: DiskSource[];
   withoutHistory: RuntimeKind[];
+  withoutHistorySources: string[];
   /** Runtimes with a folder or file that the host could not read. */
   unreadableRuntimes: RuntimeKind[];
+  /** Sources with a folder or file that the host could not read. */
+  unreadableSources: { id: string; runtime: RuntimeKind }[];
   /** Folders and files that the host could not read. Their stored sources stay. */
   unreadablePaths: string[];
 };
@@ -54,6 +58,7 @@ const statOf = (file: string) => {
 
 const statSource = (
   runtime: RuntimeKind,
+  usageSourceId: string,
   file: string,
   format: UsageSourceFormat,
 ): DiskSource | null => {
@@ -64,6 +69,7 @@ const statSource = (
   const log = format === "opencode" || format === "antigravity" ? statOf(`${file}-wal`) : null;
   return {
     runtime,
+    usageSourceId,
     path: file,
     format,
     fingerprint: {
@@ -126,25 +132,28 @@ const antigravityFiles = (directory: string, entriesOf: ListFolder): string[] =>
     .map((entry) => path.join(directory, entry.name));
 
 /**
- * Lists the native history sources of each runtime. A folder or file that cannot be read gives
- * an `unreadable` issue for its runtime, and the readable sources stay.
+ * Lists the native history sources of each selected usage source. A folder or file that cannot be
+ * read gives an `unreadable` issue for its source and runtime, and readable sources stay.
  */
-export const discoverUsageSources = (
-  locations: UsageLocations,
-  runtimes: readonly RuntimeKind[],
-): Discovery => {
+export const discoverUsageSources = (usageSources: readonly UsageSourceLocation[]): Discovery => {
   const discovery: Discovery = {
     sources: [],
     withoutHistory: [],
+    withoutHistorySources: [],
     unreadableRuntimes: [],
+    unreadableSources: [],
     unreadablePaths: [],
   };
-  /** Keeps the readable sources of a runtime when some of its folders or files cannot be read. */
-  const collect = (
-    runtime: RuntimeKind,
+  const runtimeFound = new Map<RuntimeKind, number>();
+  const runtimeUnreadable = new Set<RuntimeKind>();
+  const runtimeChecked = new Set<RuntimeKind>();
+
+  const collectSource = (
+    location: UsageSourceLocation,
     list: (entriesOf: ListFolder) => { file: string; format: UsageSourceFormat }[],
   ) => {
-    if (!runtimes.includes(runtime)) return;
+    const runtime = location.runtimeKind;
+    runtimeChecked.add(runtime);
     const unreadable: string[] = [];
     const entries: ListFolder = (directory) => {
       try {
@@ -158,7 +167,7 @@ export const discoverUsageSources = (
     for (const { file, format } of list(entries)) {
       let source: DiskSource | null;
       try {
-        source = statSource(runtime, file, format);
+        source = statSource(runtime, location.id, file, format);
       } catch {
         unreadable.push(file);
         continue;
@@ -167,34 +176,62 @@ export const discoverUsageSources = (
       discovery.sources.push(source);
       found++;
     }
+    runtimeFound.set(runtime, (runtimeFound.get(runtime) ?? 0) + found);
     if (unreadable.length > 0) {
-      discovery.unreadableRuntimes.push(runtime);
+      runtimeUnreadable.add(runtime);
+      discovery.unreadableSources.push({ id: location.id, runtime });
       discovery.unreadablePaths.push(...unreadable);
-    } else if (found === 0) discovery.withoutHistory.push(runtime);
+    } else if (found === 0) {
+      discovery.withoutHistorySources.push(location.id);
+    }
   };
-  collect("claude", (entries) =>
-    claudeFiles(locations.claude, entries).map((file) => ({ file, format: "jsonl" as const })),
-  );
-  collect("codex", (entries) =>
-    locations.codex
-      .flatMap((directory) => codexFiles(directory, entries))
-      .map((file) => ({
-        file,
-        format: file.endsWith(".zst") ? ("jsonl_zst" as const) : ("jsonl" as const),
-      })),
-  );
-  collect("opencode", (entries) =>
-    openCodeFiles(locations.opencode, entries).map((file) => ({
-      file,
-      format: "opencode" as const,
-    })),
-  );
-  collect("antigravity", (entries) =>
-    antigravityFiles(locations.antigravity, entries).map((file) => ({
-      file,
-      format: "antigravity" as const,
-    })),
-  );
+
+  for (const location of usageSources) {
+    switch (location.runtimeKind) {
+      case "claude":
+        collectSource(location, (entries) =>
+          claudeFiles(location.projectsDirectory, entries).map((file) => ({
+            file,
+            format: "jsonl" as const,
+          })),
+        );
+        break;
+      case "codex":
+        collectSource(location, (entries) =>
+          location.sessionDirectories
+            .flatMap((directory) => codexFiles(directory, entries))
+            .map((file) => ({
+              file,
+              format: file.endsWith(".zst") ? ("jsonl_zst" as const) : ("jsonl" as const),
+            })),
+        );
+        break;
+      case "opencode":
+        collectSource(location, (entries) =>
+          openCodeFiles(location, entries).map((file) => ({
+            file,
+            format: "opencode" as const,
+          })),
+        );
+        break;
+      case "antigravity":
+        collectSource(location, (entries) =>
+          antigravityFiles(location.conversationsDirectory, entries).map((file) => ({
+            file,
+            format: "antigravity" as const,
+          })),
+        );
+        break;
+    }
+  }
+
+  for (const runtime of runtimeChecked) {
+    if (runtimeUnreadable.has(runtime)) {
+      discovery.unreadableRuntimes.push(runtime);
+    } else if ((runtimeFound.get(runtime) ?? 0) === 0) {
+      discovery.withoutHistory.push(runtime);
+    }
+  }
   return discovery;
 };
 

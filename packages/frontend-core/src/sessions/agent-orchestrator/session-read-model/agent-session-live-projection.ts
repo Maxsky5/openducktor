@@ -467,7 +467,7 @@ const applyDirectSnapshot = (
     ...childQuestions,
   ]);
 
-  return {
+  const nextSession: AgentSessionState = {
     ...current,
     sessionAssociation,
     title: snapshot.title,
@@ -484,6 +484,10 @@ const applyDirectSnapshot = (
         ? replaceEqualDeep(current.deniedActions, snapshot.deniedActions)
         : undefined,
   };
+  if (snapshot.model?.runtimeProfileId !== undefined) {
+    nextSession.runtimeProfileId = snapshot.model.runtimeProfileId;
+  }
+  return nextSession;
 };
 
 export const createSessionFromLiveIdentity = (

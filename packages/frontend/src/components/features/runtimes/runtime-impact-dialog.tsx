@@ -3,6 +3,7 @@ import type {
   RuntimeKind,
   RuntimeLifecycleImpact,
   RuntimeLifecycleSessionImpact,
+  RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   AlertTriangle,
@@ -31,9 +32,10 @@ import {
 } from "@/lib/agent-session-background-styles";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 
-/** An executable path change that a settings save applies to one runtime kind. */
+/** An executable path change that a settings save applies to one runtime profile or kind. */
 export type RuntimeImpactPathChange = {
   kind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId;
   label: string;
   oldExecutablePath: string | null;
   newExecutablePath: string | null;
@@ -273,7 +275,7 @@ function PathChanges({ pathChanges }: { pathChanges: RuntimeImpactPathChange[] }
     <ul className="space-y-2">
       {pathChanges.map((change) => (
         <li
-          key={change.kind}
+          key={change.runtimeProfileId ?? change.kind}
           className="space-y-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs"
         >
           <p className="text-sm font-medium text-foreground">{change.label}</p>

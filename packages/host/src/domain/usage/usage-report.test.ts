@@ -33,7 +33,19 @@ const figures = (
 });
 
 const report = (changes: Partial<UsageIndexFigures>, runtimes = ALL) =>
-  usageReport({ timeZone: "UTC", runtimes, figures: figures(changes) });
+  usageReport({
+    timeZone: "UTC",
+    runtimes,
+    sources: runtimes.map((runtimeKind) => ({
+      id: runtimeKind,
+      runtimeKind,
+      runtimeProfileNames: [runtimeKind],
+    })),
+    figures: figures({
+      withoutHistorySources: changes.withoutHistory ?? [],
+      ...changes,
+    }),
+  });
 
 describe("usageReport", () => {
   test("marks only the figures whose dates an issue covers as incomplete", () => {

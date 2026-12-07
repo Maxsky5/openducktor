@@ -2,9 +2,17 @@ import { accessSync, constants } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, delimiter, isAbsolute } from "node:path";
 import { Effect } from "effect";
+import {
+  isPathKey,
+  normalizeProcessEnvironment,
+  pathEnvironmentKey,
+  sanitizeChildProcessEnvironment,
+} from "../../domain/runtimes/child-process-environment";
 import type { UserEnvironmentResolution } from "../../ports/user-environment-port";
 import { probeLoginShellPath } from "./login-shell-path-probe";
 import { ProcessEnvironmentError, processEnvironmentError } from "./process-environment-error";
+
+export { normalizeProcessEnvironment, sanitizeChildProcessEnvironment };
 
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;
 
@@ -15,21 +23,6 @@ export const MACHINE_OUTPUT_ENV = {
   FORCE_COLOR: "0",
   NO_COLOR: "1",
 } as const;
-
-const HOST_CONTROL_ENV_NAMES = [
-  "ODT_WORKSPACE_ID",
-  "ODT_HOST_URL",
-  "ODT_HOST_TOKEN",
-  "ODT_HOST_TOKEN_FILE",
-  "ODT_FORBID_WORKSPACE_ID_INPUT",
-  "ODT_ALLOWED_TOOLS",
-  "ODT_RUNTIME_KIND",
-  "ODT_RUNTIME_SESSION_ID",
-  "VITE_ODT_BROWSER_BACKEND_URL",
-  "VITE_ODT_BROWSER_AUTH_TOKEN",
-  "OPENDUCKTOR_CONTROL_TOKEN",
-  "OPENDUCKTOR_APP_TOKEN",
-] as const;
 
 export type ReadUserShell = () => string | null;
 
@@ -47,8 +40,6 @@ export type CreateProcessEnvironmentInput = {
   readLoginShellPath?: ReadLoginShellPath;
   readUserShell?: ReadUserShell;
 };
-
-const isPathKey = (key: string): boolean => key.toLowerCase() === "path";
 
 const pathDelimiterForPlatform = (platform: NodeJS.Platform): ":" | ";" =>
   platform === "win32" ? ";" : ":";
@@ -77,63 +68,11 @@ const mergePathValues = (
     ...primaryPath.split(pathDelimiter),
     ...(secondaryPath ?? "").split(pathDelimiter),
   ]).join(pathDelimiter);
-const pathEnvironmentKey = (
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): string => {
-  if (platform !== "win32") {
-    return "PATH";
-  }
-
-  return (
-    Object.keys(env).find((key) => key === "PATH") ??
-    Object.keys(env).find((key) => key === "Path") ??
-    Object.keys(env).find(isPathKey) ??
-    "Path"
-  );
-};
 
 export const pathEnvironmentValue = (
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string => env[pathEnvironmentKey(env, platform)] ?? "";
-
-export const normalizeProcessEnvironment = (
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv => {
-  const next = { ...env };
-  if (platform !== "win32") {
-    return next;
-  }
-
-  const pathKey = pathEnvironmentKey(env, platform);
-  const pathValue = env[pathKey];
-  for (const key of Object.keys(next)) {
-    if (isPathKey(key)) {
-      delete next[key];
-    }
-  }
-  if (pathValue !== undefined) {
-    next.Path = pathValue;
-  }
-  return next;
-};
-
-export const sanitizeChildProcessEnvironment = (
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv => {
-  const next = normalizeProcessEnvironment(env, platform);
-  const controlNames = new Set<string>(HOST_CONTROL_ENV_NAMES);
-  for (const name of Object.keys(next)) {
-    const comparableName = platform === "win32" ? name.toUpperCase() : name;
-    if (controlNames.has(comparableName)) {
-      delete next[name];
-    }
-  }
-  return next;
-};
 
 const setPathEnvironmentValue = (
   env: NodeJS.ProcessEnv,

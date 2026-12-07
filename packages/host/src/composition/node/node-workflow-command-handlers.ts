@@ -26,6 +26,7 @@ export const createNodeWorkflowCommandHandlers = ({
   defaultPorts,
   git,
   runtimeDefinitionsService,
+  runtimeProfileService,
   clientVersion,
   runtimeRegistry,
   adapterRegistry,
@@ -44,6 +45,7 @@ export const createNodeWorkflowCommandHandlers = ({
   defaultPorts: NodeHostDefaultPorts;
   git: Parameters<typeof previewModels>[1] & Parameters<typeof createAgentAssetService>[0]["git"];
   runtimeDefinitionsService: Parameters<typeof previewModels>[2];
+  runtimeProfileService: Parameters<typeof previewModels>[4];
   clientVersion: Parameters<typeof previewModels>[3];
   runtimeRegistry: Parameters<typeof createClaudeToolCatalogService>[0]["runtimeRegistry"];
   adapterRegistry: Parameters<typeof createClaudeToolCatalogService>[0]["adapterRegistry"] &
@@ -69,7 +71,13 @@ export const createNodeWorkflowCommandHandlers = ({
   ...createWorkflowLaunchCommandHandlers(taskSessions.workflowLaunchService),
   ...createAgentRuntimeQueryCommandHandlers(
     taskSessions.agentRuntimeQueries,
-    previewModels(defaultPorts, git, runtimeDefinitionsService, clientVersion),
+    previewModels(
+      defaultPorts,
+      git,
+      runtimeDefinitionsService,
+      clientVersion,
+      runtimeProfileService,
+    ),
     createClaudeToolCatalogService({ runtimeRegistry, adapterRegistry }),
     textGeneration,
   ),

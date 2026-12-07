@@ -8,6 +8,7 @@ import {
   DEFAULT_APPEARANCE_SETTINGS,
   type AgentSessionRecord,
   type RuntimeKind,
+  type RuntimeProfileId,
   type SidebarSessionGrouping,
   type WorkspaceRecord,
   type WorkspaceSession,
@@ -117,6 +118,8 @@ export type SessionNavigationEntry = {
   title: string;
   /** Saved runtime identity, or null for a task without a saved session. */
   runtimeKind: RuntimeKind | null;
+  /** Saved runtime profile identity when known. */
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
   /** Workflow state for a task session. Other entries have no workflow role. */
   workflowTone: WorkflowStepTone | null;
   attention: SessionNavigationAttentionReason[];
@@ -439,6 +442,7 @@ const taskEntries = (
           workspace,
           title: task.title,
           runtimeKind: record.runtimeKind,
+          runtimeProfileId: record.runtimeProfileId,
           workflowTone: buildRoleWorkflowState({
             task,
             role: record.role,
@@ -506,6 +510,7 @@ const workspaceEntries = (sources: SessionNavigationWorkspaceSources): SessionNa
         workspace,
         title,
         runtimeKind: record.runtimeKind,
+        runtimeProfileId: record.runtimeProfileId,
         workflowTone: null,
         attention: liveAttention(facts),
         status,
@@ -546,6 +551,7 @@ const workspaceDraftEntries = (
         workspace,
         title: workspaceSessionDraftTitle(draft, startup?.submittedComposer),
         runtimeKind: draft.options.selectedModel?.runtimeKind ?? null,
+        runtimeProfileId: draft.options.selectedModel?.runtimeProfileId ?? null,
         workflowTone: null,
         attention: [],
         status: isStarting

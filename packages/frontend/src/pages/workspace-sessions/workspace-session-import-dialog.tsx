@@ -1,13 +1,14 @@
 import {
-  runtimeKindSchema,
   type WorkspaceSessionExternalListInput,
+  type WorkspaceSessionImportInput,
   type RuntimeKind,
+  type RuntimeProfileId,
   WorkspaceSession,
   WorkspaceSessionExternal,
 } from "@openducktor/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare, RefreshCw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -22,7 +23,12 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import {
+  formatRuntimeProfileLabel,
+  resolveKnownRuntimeProfiles,
+} from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { updateWorkspaceSessionQueries } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionExternalQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-import";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
@@ -36,10 +42,56 @@ type Props = {
   onImported: (session: WorkspaceSession) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
+
+type ImportRuntimeOption = {
+  value: RuntimeProfileId;
+  runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
+  label: string;
+  description: string;
+};
+
 export function WorkspaceSessionImportDialog(props: Props) {
   const runtime = useRuntimeAvailabilityContext();
-  const [selectedRuntime, setSelectedRuntime] = useState<RuntimeKind | null>(null);
+  const hostProfiles = useHostRuntimeProfiles();
+  const [selectedProfileId, setSelectedProfileId] = useState<RuntimeProfileId | null>(null);
   const [pending, setPending] = useState(false);
+
+  const importOptions = useMemo<ImportRuntimeOption[]>(() => {
+    const knownProfiles = resolveKnownRuntimeProfiles(hostProfiles, runtime.allRuntimeDefinitions);
+    const availableKinds = new Set(runtime.availableRuntimeDefinitions.map((entry) => entry.kind));
+    const definitionsByKind = new Map(
+      runtime.allRuntimeDefinitions.map((definition) => [definition.kind, definition]),
+    );
+    return knownProfiles.map((entry) => {
+      const definition = definitionsByKind.get(entry.runtimeKind)!;
+      const formatted = formatRuntimeProfileLabel({
+        runtimeKind: entry.runtimeKind,
+        runtimeProfileId: entry.id,
+        profiles: knownProfiles,
+        descriptorLabel: definition.label,
+      });
+      const enabled = entry.status
+        ? entry.status.state !== "disabled"
+        : availableKinds.has(entry.runtimeKind);
+      return {
+        value: entry.id,
+        runtimeKind: entry.runtimeKind,
+        runtimeProfileId: entry.id,
+        label: formatted.label,
+        description: enabled
+          ? ""
+          : entry.status
+            ? "Enable this runtime profile in Settings, then Agent runtimes, if unavailable."
+            : "Install and enable this runtime in Settings if unavailable.",
+      };
+    });
+  }, [hostProfiles, runtime.allRuntimeDefinitions, runtime.availableRuntimeDefinitions]);
+
+  const selectedOption = selectedProfileId
+    ? (importOptions.find((option) => option.value === selectedProfileId) ?? null)
+    : null;
+
   return (
     <Dialog
       open
@@ -49,7 +101,7 @@ export function WorkspaceSessionImportDialog(props: Props) {
     >
       <DialogContent
         onCloseAutoFocus={props.onCloseAutoFocus}
-        className={`my-0 gap-0 p-0 sm:max-w-3xl ${selectedRuntime ? "h-[min(48rem,calc(100dvh-2rem))]" : ""}`}
+        className={`my-0 gap-0 p-0 sm:max-w-3xl ${selectedOption ? "h-[min(48rem,calc(100dvh-2rem))]" : ""}`}
         closeButton={
           <Button
             variant="ghost"
@@ -79,21 +131,17 @@ export function WorkspaceSessionImportDialog(props: Props) {
           <div className="grid shrink-0 gap-2.5">
             <Label id="session-import-runtime">Runtime</Label>
             <Combobox
-              value={selectedRuntime ?? ""}
-              onValueChange={(value) => setSelectedRuntime(runtimeKindSchema.parse(value))}
+              value={selectedOption?.value ?? ""}
+              onValueChange={(value) => setSelectedProfileId(value || null)}
               disabled={pending || runtime.isLoadingRuntimeDefinitions}
               triggerAriaLabelledBy="session-import-runtime"
               placeholder="Choose a runtime"
               searchable={false}
-              options={runtime.allRuntimeDefinitions.map((definition) => ({
-                value: definition.kind,
-                label: definition.label,
-                icon: <AgentRuntimeIcon runtimeKind={definition.kind} />,
-                description: runtime.availableRuntimeDefinitions.some(
-                  (available) => available.kind === definition.kind,
-                )
-                  ? ""
-                  : "Install and enable this runtime in Settings if unavailable.",
+              options={importOptions.map((option) => ({
+                value: option.value,
+                label: option.label,
+                icon: <AgentRuntimeIcon runtimeKind={option.runtimeKind} />,
+                description: option.description,
               }))}
             />
           </div>
@@ -102,11 +150,12 @@ export function WorkspaceSessionImportDialog(props: Props) {
               {errorMessage(runtime.runtimeDefinitionsError)}
             </p>
           )}
-          {selectedRuntime && (
+          {selectedOption && (
             <RuntimeSessionResults
-              key={selectedRuntime}
+              key={selectedOption.runtimeProfileId}
               {...props}
-              runtimeKind={selectedRuntime}
+              runtimeKind={selectedOption.runtimeKind}
+              runtimeProfileId={selectedOption.runtimeProfileId}
               setPending={setPending}
             />
           )}
@@ -124,10 +173,15 @@ export function WorkspaceSessionImportDialog(props: Props) {
 function RuntimeSessionResults({
   workspaceId,
   runtimeKind,
+  runtimeProfileId,
   onClose,
   onImported,
   setPending,
-}: Props & { runtimeKind: RuntimeKind; setPending: (pending: boolean) => void }) {
+}: Props & {
+  runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
+  setPending: (pending: boolean) => void;
+}) {
   const host = useHostClient();
   const [catalogRequestId, setCatalogRequestId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -156,16 +210,22 @@ function RuntimeSessionResults({
     };
   }, [host, workspaceId, attempt]);
   const cursor = cursors[page];
-  const queryInput: WorkspaceSessionExternalListInput | null = catalogRequestId
-    ? {
-        workspaceId,
-        runtimeKind,
-        catalogRequestId,
-        search: debouncedSearch,
-        pageSize: 50,
-      }
-    : null;
-  if (queryInput && cursor) queryInput.cursor = cursor;
+  let queryInput: WorkspaceSessionExternalListInput | null = null;
+  if (catalogRequestId) {
+    queryInput = {
+      workspaceId,
+      runtimeKind,
+      catalogRequestId,
+      search: debouncedSearch,
+      pageSize: 50,
+    };
+    if (runtimeProfileId !== runtimeKind) {
+      queryInput.runtimeProfileId = runtimeProfileId;
+    }
+    if (cursor) {
+      queryInput.cursor = cursor;
+    }
+  }
   const result = useQuery({
     ...workspaceSessionExternalQueryOptions(queryInput),
     enabled: search === debouncedSearch,
@@ -176,13 +236,17 @@ function RuntimeSessionResults({
         throw new Error("The session list is not loaded. Reload the list, then import again.");
       }
       // The host rejects a catalog that a runtime restart made stale.
-      return host.workspaceSessionImport({
+      const importInput: WorkspaceSessionImportInput = {
         workspaceId,
         catalogRequestId,
         runtimeKind,
         externalSessionId: session.externalSessionId,
         workingDirectory: session.workingDirectory,
-      });
+      };
+      if (runtimeProfileId !== runtimeKind) {
+        importInput.runtimeProfileId = runtimeProfileId;
+      }
+      return host.workspaceSessionImport(importInput);
     },
     onSuccess: (saved) => {
       updateWorkspaceSessionQueries(queryClient, workspaceId, saved.session);

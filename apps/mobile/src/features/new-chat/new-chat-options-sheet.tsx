@@ -318,13 +318,13 @@ export function DraftModelOptionsSheet({
           disabled={disabled}
         />
         {model.supportsProfiles ? (
-          <FormField label="Runtime profile">
+          <FormField label="Agent">
             <MenuSelect
-              title="Runtime profile"
+              title="Agent"
               icon="bot"
               choices={model.agentProfileOptions}
               selected={model.selection?.profileId}
-              placeholder="Runtime default"
+              placeholder="Default agent"
               disabled={disabled}
               onSelect={model.handleSelectAgentProfile}
             />

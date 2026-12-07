@@ -166,6 +166,7 @@ export {
   applyCustomAgentRoleEdits,
   applyAutopilotSettingsPatch,
   applyWorkspaceSettingsPatch,
+  type RuntimeProfileSecretDrafts,
 } from "./settings-snapshot-edits";
 export * from "./host-runtime-schemas";
 export * from "./host-command-contracts";
@@ -186,6 +187,7 @@ export * from "./run-schemas";
 export * from "./runtime-catalog-schemas";
 export * from "./runtime-descriptors";
 export * from "./runtime-host-traits";
+export * from "./runtime-profile-schemas";
 export * from "./session-history-failure-schemas";
 export * from "./session-schemas";
 export * from "./session-todo-parsing";

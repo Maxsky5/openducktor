@@ -93,6 +93,7 @@ const renderBlock = ({
       catalogResources={[
         {
           runtimeKind: descriptor.kind,
+          runtimeProfileId: descriptor.kind,
           catalog,
           isLoading: false,
           unavailableReason: null,
@@ -164,7 +165,7 @@ describe("RepositoryDefaultModelBlock", () => {
     await act(async () => {
       fireEvent.click(trigger);
     });
-    expect(screen.queryByRole("region", { name: "Agent profile" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Agent" })).toBeNull();
     const speedSlider = screen.getByRole("slider", { name: "Speed" });
     await act(async () => {
       fireEvent.keyDown(speedSlider, { key: "ArrowLeft" });
@@ -193,9 +194,9 @@ describe("RepositoryDefaultModelBlock", () => {
       );
     });
     expect(screen.queryByRole("slider", { name: "Speed" })).toBeNull();
-    const profileSection = screen.getByRole("region", { name: "Agent profile" });
+    const profileSection = screen.getByRole("region", { name: "Agent" });
     await act(async () => {
-      fireEvent.click(within(profileSection).getByRole("button", { name: "Profile" }));
+      fireEvent.click(within(profileSection).getByRole("button", { name: "Agent" }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: "Builder" }));
@@ -274,6 +275,7 @@ describe("RepositoryDefaultModelBlock", () => {
           catalogResources={[
             {
               runtimeKind: "codex",
+              runtimeProfileId: "codex",
               catalog: speedCodexCatalog,
               isLoading: false,
               unavailableReason: null,

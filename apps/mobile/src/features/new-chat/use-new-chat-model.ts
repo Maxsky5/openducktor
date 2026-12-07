@@ -126,13 +126,20 @@ function resolveNewChatModelState(
 ): NewChatModelState {
   // Until the Default Model is checked against its catalog, the state reads that catalog.
   const runtimeKind = model.runtimeKind ?? defaultSelection?.runtimeKind ?? null;
+  const runtimeProfileId =
+    model.runtimeProfileId ?? defaultSelection?.runtimeProfileId ?? runtimeKind;
   return newChatModelState({
     selection: model.selection,
     defaultSelection,
     repoSettings,
     runtimeKind,
     runtimeKinds: model.runtimeKinds,
-    resource: model.resources.find((entry) => entry.runtimeKind === runtimeKind) ?? null,
+    resource:
+      (runtimeProfileId
+        ? model.resources.find((entry) => entry.runtimeProfileId === runtimeProfileId)
+        : undefined) ??
+      model.resources.find((entry) => entry.runtimeKind === runtimeKind) ??
+      null,
     selectedModelFound: model.selectedModelEntry !== null,
   });
 }

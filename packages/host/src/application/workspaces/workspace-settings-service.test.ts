@@ -25,6 +25,10 @@ import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
+import {
+  createTestRuntimeProfileService,
+  defaultRuntimeProfilesFromAgentRuntimes,
+} from "../../test-support/runtime-profile-test-support";
 import { HostOperationError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import { createWorkspaceSettingsService as createEffectWorkspaceSettingsService } from "./workspace-settings-service";
@@ -39,7 +43,12 @@ import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/
 const createWorkspaceSettingsService = (
   settingsConfig: SettingsConfigPort,
   workflowSettings: ReadWorkflowSettingsSource = testWorkflowSettings(builtinTaskWorkflows),
-) => createEffectWorkspaceSettingsService(settingsConfig, workflowSettings);
+) =>
+  createEffectWorkspaceSettingsService(
+    settingsConfig,
+    workflowSettings,
+    createTestRuntimeProfileService({ settingsConfig }),
+  );
 const saveWith = <A, E>(
   service: WorkspaceSettingsService,
   edits: SettingsSnapshotSaveInput,
@@ -2274,5 +2283,58 @@ describe("createWorkspaceSettingsService", () => {
     expect((await Effect.runPromise(service.getSettingsSnapshot())).chat.showThinkingMessages).toBe(
       true,
     );
+  });
+  test("rejects a stale save when a non-default runtime profile changes between prepare and commit", async () => {
+    const config = createFakeSettingsConfig({ config: globalConfig() });
+    const runtimeProfileService = createTestRuntimeProfileService({
+      profiles: [
+        ...defaultRuntimeProfilesFromAgentRuntimes(globalConfig().agentRuntimes),
+        {
+          id: "codex-work",
+          runtimeKind: "codex",
+          name: "Codex Work",
+          enabled: true,
+          executablePath: "/bin/codex-v1",
+          loginFolder: "/tmp/codex-work",
+          arguments: [],
+          environment: [],
+        },
+      ],
+    });
+    const service = createEffectWorkspaceSettingsService(
+      config,
+      testWorkflowSettings(builtinTaskWorkflows),
+      runtimeProfileService,
+    );
+
+    const firstDraft = await Effect.runPromise(
+      service.prepareSettingsSnapshot({
+        global: {
+          runtimeProfiles: {
+            update: [{ id: "codex-work", executablePath: "/bin/codex-v2" }],
+          },
+        },
+      }),
+    );
+    const secondDraft = await Effect.runPromise(
+      service.prepareSettingsSnapshot({
+        global: {
+          runtimeProfiles: {
+            update: [{ id: "codex-work", executablePath: "/bin/codex-v3" }],
+          },
+        },
+      }),
+    );
+
+    await Effect.runPromise(service.saveSettingsSnapshotWith(firstDraft, (write) => write));
+
+    const conflict = await Effect.runPromise(
+      Effect.flip(service.saveSettingsSnapshotWith(secondDraft, (write) => write)),
+    );
+    expect(conflict._tag).toBe("HostValidationError");
+    expect(conflict.message).toContain("Runtime profiles changed during review");
+
+    const persisted = await Effect.runPromise(runtimeProfileService.getProfile("codex-work"));
+    expect(persisted?.executablePath).toBe("/bin/codex-v2");
   });
 });

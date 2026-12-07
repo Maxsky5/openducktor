@@ -1,11 +1,12 @@
 import { describe, expect, jest, test } from "bun:test";
 import path from "node:path";
-import type { UsageIndexProgress } from "@openducktor/contracts";
-import { createUsageProgressTracker } from "./usage-index-progress";
+import type { UsageIndexProgress, UsageSource } from "@openducktor/contracts";
+import { createUsageProgressTracker, usagePreparingProgress } from "./usage-index-progress";
 
 const job = (runtime: "claude" | "codex" | "opencode", file: string, size = 100) =>
   ({
     runtime,
+    usageSourceId: `${runtime}-default`,
     path: file,
     format: runtime === "opencode" ? "opencode" : "jsonl",
     fingerprint: { size, modifiedAtMs: 1, fileId: "1:1" },
@@ -93,5 +94,41 @@ describe("createUsageProgressTracker", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("includes availableSources on preparing and reading progress events", () => {
+    const sources: UsageSource[] = [
+      { id: "codex-default", runtimeKind: "codex", runtimeProfileNames: ["Codex"] },
+      { id: "codex-work", runtimeKind: "codex", runtimeProfileNames: ["Work"] },
+    ];
+    const preparing = usagePreparingProgress(() => 1_000, sources);
+    expect(preparing.phase).toBe("preparing");
+    expect(preparing.availableSources).toEqual(sources);
+
+    const events: UsageIndexProgress[] = [];
+    const tracker = createUsageProgressTracker(
+      [
+        {
+          ...job("codex", path.join("codex-work", "rollout-1.jsonl")),
+          usageSourceId: "codex-work",
+        },
+      ],
+      true,
+      (event) => events.push(event),
+      () => 2_000,
+      sources,
+    );
+    tracker.stop();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.availableSources).toEqual(sources);
+    expect(events[0]?.sources).toEqual([
+      {
+        source: "codex-work",
+        progress: 0,
+        done: false,
+        sessions: { done: 0, total: null },
+      },
+    ]);
   });
 });

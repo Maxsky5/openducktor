@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
@@ -18,6 +18,7 @@ type UseSessionStartModalSelectionStateArgs = {
   isSelectionActive: boolean;
   selection: AgentModelSelection | null;
   selectedRuntimeKind: RuntimeKind | null;
+  selectedRuntimeProfileId?: RuntimeProfileId | null | undefined;
   selectedStartMode: "fresh" | "reuse" | "fork";
   setSelection: Dispatch<SetStateAction<AgentModelSelection | null>>;
 };
@@ -29,6 +30,7 @@ type UseSessionStartModalSelectionStateResult = {
     defaultSelection: AgentModelSelection | null,
     runtimeKind: RuntimeKind | null,
     selectedModel: AgentModelSelection | null,
+    runtimeProfileId?: RuntimeProfileId | null,
   ) => void;
   handleSelectRuntimeProfile: (profileId: string) => void;
   handleSelectPair: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
@@ -42,6 +44,7 @@ const resolveVisibleSelection = ({
   isSelectionActive,
   selection,
   selectedRuntimeKind,
+  selectedRuntimeProfileId,
   selectedStartMode,
 }: Omit<UseSessionStartModalSelectionStateArgs, "setSelection">): AgentModelSelection | null => {
   if (!isSelectionActive || selectedStartMode === "reuse" || !selectedRuntimeKind) {
@@ -53,10 +56,15 @@ const resolveVisibleSelection = ({
   }
 
   const normalizedCurrent = coerceVisibleSelectionToCatalog(catalog, selection);
+  const nonDefaultProfileId =
+    selectedRuntimeProfileId && selectedRuntimeProfileId !== selectedRuntimeKind
+      ? selectedRuntimeProfileId
+      : null;
   const fallback = resolveInitialModelSelection({
     catalog,
     defaultSelection,
     runtimeKind: selectedRuntimeKind,
+    runtimeProfileId: nonDefaultProfileId,
     selectedModel: intentSelectedModel,
   });
   return normalizedCurrent ?? fallback;
@@ -69,6 +77,7 @@ export function useSessionStartModalSelectionState({
   isSelectionActive,
   selection,
   selectedRuntimeKind,
+  selectedRuntimeProfileId,
   selectedStartMode,
   setSelection,
 }: UseSessionStartModalSelectionStateArgs): UseSessionStartModalSelectionStateResult {
@@ -81,6 +90,7 @@ export function useSessionStartModalSelectionState({
         isSelectionActive,
         selection,
         selectedRuntimeKind,
+        selectedRuntimeProfileId,
         selectedStartMode,
       }),
     [
@@ -90,6 +100,7 @@ export function useSessionStartModalSelectionState({
       isSelectionActive,
       selection,
       selectedRuntimeKind,
+      selectedRuntimeProfileId,
       selectedStartMode,
     ],
   );
@@ -103,12 +114,16 @@ export function useSessionStartModalSelectionState({
       nextDefaultSelection: AgentModelSelection | null,
       runtimeKind: RuntimeKind | null,
       selectedModel: AgentModelSelection | null,
+      runtimeProfileId?: RuntimeProfileId | null,
     ): void => {
+      const nonDefaultProfileId =
+        runtimeProfileId && runtimeProfileId !== runtimeKind ? runtimeProfileId : null;
       setSelection(
         resolveInitialModelSelection({
           catalog,
           defaultSelection: nextDefaultSelection,
           runtimeKind,
+          runtimeProfileId: nonDefaultProfileId,
           selectedModel,
         }),
       );

@@ -2,6 +2,7 @@ import type {
   AgentRuntimes,
   RuntimeExecutableCheckResult,
   RuntimeKind,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { knownRuntimeKindValues } from "@openducktor/contracts";
 import { notifyManager, useQueries, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +21,36 @@ export type RuntimeExecutableValidationState = {
   refetch: () => Promise<void>;
 };
 
-type ExecutableInput = { kind: RuntimeKind; path: string };
+type ExecutableInput = { kind: RuntimeKind; path: string; enabled: boolean };
+
+const buildExecutableInputs = (
+  runtimes: AgentRuntimes | null,
+  profiles?: readonly RuntimeProfileSettings[] | undefined,
+): ExecutableInput[] => {
+  const byKey = new Map<string, ExecutableInput>();
+  const add = (kind: RuntimeKind, path: string, enabled: boolean) => {
+    const key = `${kind}\0${path}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      if (enabled) existing.enabled = true;
+      return;
+    }
+    byKey.set(key, { kind, path, enabled });
+  };
+
+  if (profiles && profiles.length > 0) {
+    for (const profile of profiles) {
+      add(profile.runtimeKind, profile.executablePath, profile.enabled);
+    }
+  }
+  for (const kind of knownRuntimeKindValues) {
+    const hasProfile = profiles?.some((profile) => profile.runtimeKind === kind) ?? false;
+    if (!hasProfile) {
+      add(kind, runtimes?.[kind].executablePath ?? "", runtimes?.[kind].enabled === true);
+    }
+  }
+  return [...byKey.values()];
+};
 
 /**
  * The runtime kinds that validate another executable path now. A kind waits for that check to end
@@ -33,16 +63,30 @@ const useKindsValidatingOtherPaths = (inputs: ExecutableInput[]): ReadonlySet<Ru
       queryClient.getQueryCache().subscribe(notifyManager.batchCalls(onChange)),
     [queryClient],
   );
+  const pathsByKind = useMemo(() => {
+    const map = new Map<RuntimeKind, Set<unknown>>();
+    for (const { kind, path } of inputs) {
+      let set = map.get(kind);
+      if (!set) {
+        set = new Set();
+        map.set(kind, set);
+      }
+      set.add(path);
+    }
+    return map;
+  }, [inputs]);
   const readBusyKinds = () =>
-    inputs
-      .filter(
-        ({ kind, path }) =>
+    knownRuntimeKindValues
+      .filter((kind) => {
+        const currentPaths = pathsByKind.get(kind);
+        if (!currentPaths) return false;
+        return (
           queryClient.isFetching({
             queryKey: runtimeQueryKeys.executableKind(kind),
-            predicate: (query) => query.queryKey.at(-1) !== path,
-          }) > 0,
-      )
-      .map(({ kind }) => kind)
+            predicate: (query) => !currentPaths.has(query.queryKey.at(-1)),
+          }) > 0
+        );
+      })
       .join(" ");
   const busyKinds = useSyncExternalStore(subscribe, readBusyKinds, readBusyKinds);
   return useMemo(() => {
@@ -54,12 +98,10 @@ const useKindsValidatingOtherPaths = (inputs: ExecutableInput[]): ReadonlySet<Ru
 export const useRuntimeExecutableValidation = (
   runtimes: AgentRuntimes | null,
   enabled: boolean,
+  profiles?: readonly RuntimeProfileSettings[] | undefined,
 ): RuntimeExecutableValidationState => {
   const queryClient = useQueryClient();
-  const inputs = knownRuntimeKindValues.map((kind) => ({
-    kind,
-    path: runtimes?.[kind].executablePath ?? "",
-  }));
+  const inputs = useMemo(() => buildExecutableInputs(runtimes, profiles), [profiles, runtimes]);
   const kindsValidatingOtherPaths = useKindsValidatingOtherPaths(inputs);
   const queries = useQueries({
     queries: inputs.map(({ kind, path }) => ({
@@ -67,10 +109,10 @@ export const useRuntimeExecutableValidation = (
       enabled: enabled && runtimes !== null && !kindsValidatingOtherPaths.has(kind),
     })),
   });
-  const results = inputs.flatMap(({ kind, path }, index) => {
+  const results = inputs.flatMap(({ kind, path, enabled: isEnabled }, index) => {
     const query = queries[index];
     if (query?.data) return [{ ...query.data, requestedPath: path }];
-    if (!query?.error || runtimes?.[kind].enabled === false) return [];
+    if (!query?.error || !isEnabled) return [];
     return [
       {
         kind,
@@ -82,15 +124,19 @@ export const useRuntimeExecutableValidation = (
       },
     ];
   });
-  const checkingRuntimeKinds = knownRuntimeKindValues.filter((kind, index) => {
-    if (!runtimes?.[kind].enabled) return false;
+  const checkingKindSet = new Set<RuntimeKind>();
+  for (const [index, input] of inputs.entries()) {
+    if (!input.enabled) continue;
     const query = queries[index];
-    return query?.isPending || query?.isFetching;
-  });
+    if (query?.isPending || query?.isFetching) {
+      checkingKindSet.add(input.kind);
+    }
+  }
+  const checkingRuntimeKinds = knownRuntimeKindValues.filter((kind) => checkingKindSet.has(kind));
   let error: Error | null = null;
   if (runtimes) {
-    for (const [index, kind] of knownRuntimeKindValues.entries()) {
-      if (!runtimes[kind].enabled) continue;
+    for (const [index, input] of inputs.entries()) {
+      if (!input.enabled) continue;
       const queryError = queries[index]?.error;
       if (!queryError) continue;
       error = queryError;

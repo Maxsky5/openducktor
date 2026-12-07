@@ -22,6 +22,8 @@ import {
   agentSessionLiveLoadContextResultSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { setEnvironmentVariable } from "../../domain/runtimes/child-process-environment";
+import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
   errorMessage,
   HostOperationError,
@@ -38,17 +40,18 @@ import type {
   CreateCodexLiveSessionAdapterPreparerInput,
   PreparedCodexLiveSessionAdapter,
 } from "./codex-live-session-adapter-contract";
+import { rewriteCodexAuthRuntimeEvent, wrapCodexAuthTransport } from "./codex-live-session-auth";
 import { createCodexLiveSessionEventHub } from "./codex-live-session-event-hub";
 import { createCodexControlRunner } from "./codex-live-session-control-runner";
 import { createCodexGoalControls } from "./codex-live-session-goals";
 import {
   publishAcceptedCodexMessage,
-  refreshAfterAcceptedCodexMessage,
   toCodexMessageSendError,
 } from "./codex-live-session-acceptance";
 import { toCodexForkRequest, toCodexSendRequest } from "./codex-live-session-inputs";
 import { createCodexLiveSessionProjection } from "./codex-live-session-projection";
 import { createCodexApprovalControls } from "./codex-live-session-approvals";
+import { createCodexQuestionControls } from "./codex-live-session-questions";
 import { requireCodexStdioRuntime } from "./codex-live-session-runtime-guards";
 import { toLiveSessionRef } from "./live-session-ref";
 export type {
@@ -73,11 +76,26 @@ export const createCodexLiveSessionAdapterPreparer = ({
   createController = defaultCreateController,
   readEnv,
 }: CreateCodexLiveSessionAdapterPreparerInput): CodexLiveSessionAdapterPreparer => {
-  const questionHistory = new CodexQuestionHistory();
-
-  return (runtimeInput) =>
+  const questionHistoriesByProfile = new Map<string, CodexQuestionHistory>();
+  return (runtimeInput, options) =>
     Effect.gen(function* () {
       const runtime = yield* requireCodexStdioRuntime(runtimeInput);
+      const runtimeProfileId = runtime.runtimeProfileId;
+      const profileLabel = options?.profile ? formatRuntimeProfileLabel(options.profile) : "Codex";
+      const loginFolder = options?.loginFolder ?? null;
+      const readAgentAssetsEnv = (): NodeJS.ProcessEnv => {
+        if (options?.profileEnv) return options.profileEnv;
+        const baseEnv = readEnv();
+        if (!loginFolder) return baseEnv;
+        const env = { ...baseEnv };
+        setEnvironmentVariable(env, "CODEX_HOME", loginFolder);
+        return env;
+      };
+      let questionHistory = questionHistoriesByProfile.get(runtimeProfileId);
+      if (!questionHistory) {
+        questionHistory = new CodexQuestionHistory();
+        questionHistoriesByProfile.set(runtimeProfileId, questionHistory);
+      }
       const eventHub = createCodexLiveSessionEventHub(runtime.runtimeId);
       const projection = createCodexLiveSessionProjection({
         runtime,
@@ -90,13 +108,18 @@ export const createCodexLiveSessionAdapterPreparer = ({
             directoriesMatch: (left, right) => Effect.runPromise(directoriesMatch(left, right)),
             questionHistory,
             prepareImageGenerations,
-            readRuntimeVersion,
+            readRuntimeVersion: () => readRuntimeVersion(runtimeProfileId),
             resolveWorkflowRolePolicy,
             runtime,
             // Effect.runPromise rejects with the typed failure.
             resolveManagedMcpServer: (repoPath, workspaceId) =>
               Effect.runPromise(resolveMcpServerConfig(repoPath, workspaceId)),
-            transportFactory: (runtimeId) => createCodexRuntimeTransport(codexAppServer, runtimeId),
+            transportFactory: (runtimeId) =>
+              wrapCodexAuthTransport(
+                createCodexRuntimeTransport(codexAppServer, runtimeId),
+                profileLabel,
+                loginFolder,
+              ),
             subscribeEvents: (runtimeId, listener) => eventHub.subscribe(runtimeId, listener),
             respondServerRequest: (runtimeId, requestId, result, error, onIssued) => {
               const response: CodexAppServerRespondInput = { runtimeId, requestId };
@@ -218,7 +241,11 @@ export const createCodexLiveSessionAdapterPreparer = ({
         ),
         queries: { ...queries, loadRuntimeCatalog },
         textGeneration: createCodexTextGeneration(controller, runtime.runtimeId),
-        agentAssets: createCodexAgentAssets({ controller, runtimeId: runtime.runtimeId, readEnv }),
+        agentAssets: createCodexAgentAssets({
+          controller,
+          runtimeId: runtime.runtimeId,
+          readEnv: readAgentAssetsEnv,
+        }),
         ...createCodexImageOperations(controller, sessionError),
         supportsSessionControl: true,
         binding: projection.binding,
@@ -319,56 +346,14 @@ export const createCodexLiveSessionAdapterPreparer = ({
           refreshProjection,
           sessionError,
         }),
-        replyQuestion: (input) =>
-          input.blocking === false
-            ? (input.sessionScope === undefined
-                ? Effect.fail(
-                    new HostValidationError({
-                      field: "sessionScope",
-                      message: "A background Codex question reply requires session scope.",
-                    }),
-                  )
-                : bindControlPolicy(
-                    { ...input, sessionScope: input.sessionScope, runtimeKind: "codex" as const },
-                    "reply-background-question",
-                    input.externalSessionId,
-                  )
-              ).pipe(
-                Effect.flatMap((boundInput) =>
-                  Effect.tryPromise({
-                    try: () => controller.replyQuestion(boundInput),
-                    catch: messageError("codex-live-session.reply-background-question", input),
-                  }),
-                ),
-                Effect.flatMap((event) =>
-                  parseCodexLiveSessionOutput(
-                    acceptedAgentUserMessageSchema,
-                    event,
-                    "codex-live-session.normalize-background-question-reply",
-                  ),
-                ),
-                Effect.flatMap((event) =>
-                  refreshAfterAcceptedCodexMessage(
-                    event,
-                    toLiveSessionRef(input),
-                    refreshProjection,
-                  ).pipe(Effect.asVoid),
-                ),
-              )
-            : Effect.tryPromise({
-                try: () =>
-                  controller.replyLiveQuestion({
-                    runtimeId: runtime.runtimeId,
-                    externalSessionId: input.externalSessionId,
-                    requestId: input.requestId,
-                    answers: input.answers,
-                  }),
-                catch: sessionError("codex-live-session.reply-question", input.externalSessionId),
-              }).pipe(
-                Effect.flatMap((event) =>
-                  refreshProjection([{ ...event, sessionRef: toLiveSessionRef(input) }]),
-                ),
-              ),
+        ...createCodexQuestionControls({
+          runtimeId: runtime.runtimeId,
+          controller,
+          bindControlPolicy,
+          refreshProjection,
+          sessionError,
+          messageError,
+        }),
         settleRuntimeTranscript: images.settleRuntimeTranscript,
         releaseRuntime,
         startSession: (input) =>
@@ -484,7 +469,9 @@ export const createCodexLiveSessionAdapterPreparer = ({
 
       return {
         adapter,
-        emitRuntimeEvent: eventHub.emit,
+        emitRuntimeEvent: (event) => {
+          eventHub.emit(rewriteCodexAuthRuntimeEvent(event, profileLabel, loginFolder));
+        },
         startForwarding: projection.startForwarding,
         discard: () => releaseRuntime().pipe(Effect.asVoid),
       } satisfies PreparedCodexLiveSessionAdapter;

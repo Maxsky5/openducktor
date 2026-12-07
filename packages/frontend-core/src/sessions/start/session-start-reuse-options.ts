@@ -1,3 +1,4 @@
+import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import {
   taskPullRequestSessions,
   workflowRoleLabel,
@@ -28,10 +29,15 @@ export const buildReusableSessionOptions = ({
 
   return roleSessions.sort(compareAgentSessionRecency).map((session, index) => {
     const runtimeKind = session.selectedModel?.runtimeKind ?? session.runtimeKind;
+    const runtimeProfileId = resolveRuntimeProfileId(
+      runtimeKind,
+      session.runtimeProfileId ?? session.selectedModel?.runtimeProfileId,
+    );
     const option: SessionStartExistingSessionOption = {
       value: agentSessionIdentityKey(session),
       sourceSession: toAgentSessionIdentity(session),
       runtimeKind: session.runtimeKind,
+      runtimeProfileId,
       label: formatAgentSessionOptionLabel({
         session,
         sessionNumber:
@@ -43,6 +49,7 @@ export const buildReusableSessionOptions = ({
         ? {
             ...session.selectedModel,
             runtimeKind,
+            runtimeProfileId: session.selectedModel.runtimeProfileId ?? runtimeProfileId,
           }
         : null,
     };

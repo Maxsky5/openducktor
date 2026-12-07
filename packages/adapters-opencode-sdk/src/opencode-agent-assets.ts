@@ -1,5 +1,5 @@
 import type { McpServer, OpenCodeClient } from "@opencode/client";
-import { nativeRequest } from "./opencode-client";
+import type { OpenCodeRequester } from "./opencode-client";
 
 export type OpenCodeAssetAgent = {
   readonly id: string;
@@ -129,9 +129,10 @@ const linkedAbort = (runtimeSignal: AbortSignal) => {
 };
 
 export const createOpenCodeAgentAssets = (
-  client: OpenCodeClient,
+  requester: OpenCodeRequester,
   runtimeSignal: AbortSignal,
 ): OpenCodeAgentAssets => {
+  const { client } = requester;
   const identity = (directory: string) => ({ repoPath: directory, workingDirectory: directory });
   const readiness = new Map<string, Promise<unknown>>();
   const ready = (directory: string) => {
@@ -152,7 +153,7 @@ export const createOpenCodeAgentAssets = (
 
   return {
     listAgents: (directory) =>
-      nativeRequest(identity(directory), "list agents", async () => {
+      requester.request(identity(directory), "list agents", async () => {
         await ready(directory);
         return (await client.agent.list(location(directory))).data.map((agent) => ({
           id: agent.id,
@@ -162,7 +163,7 @@ export const createOpenCodeAgentAssets = (
         }));
       }),
     listSkills: (directory) =>
-      nativeRequest(identity(directory), "list skills", async () => {
+      requester.request(identity(directory), "list skills", async () => {
         await ready(directory);
         return (await client.skill.list(location(directory))).data.map((skill) => ({
           id: skill.id,
@@ -172,7 +173,7 @@ export const createOpenCodeAgentAssets = (
         }));
       }),
     listConfigSources: (directory) =>
-      nativeRequest(identity(directory), "read config", async () =>
+      requester.request(identity(directory), "read config", async () =>
         (await client.config.get(location(directory))).map((entry): OpenCodeConfigSource =>
           entry.type === "document"
             ? {
@@ -191,7 +192,7 @@ export const createOpenCodeAgentAssets = (
         ),
       ),
     readMcpServers: (directory, deadline) =>
-      nativeRequest(identity(directory), "read MCP servers", async () => {
+      requester.request(identity(directory), "read MCP servers", async () => {
         const abort = linkedAbort(runtimeSignal);
         try {
           const events = await subscribeMcpStatus(client, abort.signal);
@@ -207,7 +208,7 @@ export const createOpenCodeAgentAssets = (
         }
       }),
     startMcpSignIn: (directory, serverName) =>
-      nativeRequest(identity(directory), "start the MCP sign-in", async () => {
+      requester.request(identity(directory), "start the MCP sign-in", async () => {
         try {
           const server = (await readMcp(directory)).find((item) => item.name === serverName);
           if (!server) throw new SignInRefusal(`OpenCode has no MCP server named ${serverName}.`);

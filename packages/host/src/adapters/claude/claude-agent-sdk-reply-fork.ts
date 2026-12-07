@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { deleteSession, forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentSessionForkPoint } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, SessionRef } from "@openducktor/core";
 import { HostOperationError, HostValidationError, errorMessage } from "../../effect/host-errors";
@@ -8,6 +7,12 @@ import { parseClaudeHistoryAssistantEntry } from "./claude-agent-sdk-ingress-sch
 import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
 import { isClaudeHumanUserMessage } from "./claude-agent-sdk-user-messages";
 import { historyMessageText, readStringProp } from "./claude-agent-sdk-utils";
+import { defaultDirectClaudeSdkHelpers, type ClaudeSdkHelpers } from "./claude-sdk-helper-client";
+
+type ClaudeReplyForkHelpers = Pick<
+  ClaudeSdkHelpers,
+  "deleteSession" | "forkSession" | "getSessionMessages"
+>;
 
 type ClaudeReplyForkInput = {
   source: SessionRef;
@@ -15,12 +20,14 @@ type ClaudeReplyForkInput = {
   history: readonly AgentSessionHistoryMessage[];
   messages: readonly ClaudeHistoryMessage[];
   completedReplyChainIds?: ReadonlyMap<string, string> | undefined;
+  sdkHelpers?: ClaudeReplyForkHelpers | undefined;
 };
 
 export const forkClaudeReplySession = async (input: ClaudeReplyForkInput): Promise<string> => {
   const { source, forkPoint } = input;
+  const sdkHelpers = input.sdkHelpers ?? defaultDirectClaudeSdkHelpers;
   const chainUuid = findReplyUuid(input);
-  const messages = await getSessionMessages(source.externalSessionId, {
+  const messages = await sdkHelpers.getSessionMessages(source.externalSessionId, {
     dir: source.workingDirectory,
   });
   const boundaryIndex = messages.findIndex((message) => message.uuid === chainUuid);
@@ -30,7 +37,7 @@ export const forkClaudeReplySession = async (input: ClaudeReplyForkInput): Promi
       message: `Claude cannot resolve reply '${forkPoint.messageId}' in its saved conversation chain. Reload the conversation and select another completed reply.`,
     });
   }
-  const result = await forkSession(source.externalSessionId, {
+  const result = await sdkHelpers.forkSession(source.externalSessionId, {
     dir: source.workingDirectory,
     upToMessageId: chainUuid,
   });
@@ -42,7 +49,9 @@ export const forkClaudeReplySession = async (input: ClaudeReplyForkInput): Promi
     });
   }
   try {
-    const child = await getSessionMessages(result.sessionId, { dir: source.workingDirectory });
+    const child = await sdkHelpers.getSessionMessages(result.sessionId, {
+      dir: source.workingDirectory,
+    });
     const prefix = messages.slice(0, boundaryIndex + 1);
     if (
       child.length !== prefix.length ||
@@ -59,7 +68,7 @@ export const forkClaudeReplySession = async (input: ClaudeReplyForkInput): Promi
       });
     }
   } catch (cause) {
-    await discardClaudeReplyFork(result.sessionId, source.workingDirectory, cause);
+    await discardClaudeReplyFork(result.sessionId, source.workingDirectory, cause, sdkHelpers);
     throw cause;
   }
   return result.sessionId;
@@ -69,9 +78,10 @@ export const discardClaudeReplyFork = async (
   externalSessionId: string,
   workingDirectory: string,
   cause: unknown,
+  sdkHelpers: Pick<ClaudeSdkHelpers, "deleteSession"> = defaultDirectClaudeSdkHelpers,
 ): Promise<void> => {
   try {
-    await deleteSession(externalSessionId, { dir: workingDirectory });
+    await sdkHelpers.deleteSession(externalSessionId, { dir: workingDirectory });
   } catch (cleanup) {
     throw new HostOperationError({
       operation: "claudeRuntime.forkSession",

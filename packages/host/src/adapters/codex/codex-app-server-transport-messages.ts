@@ -2,17 +2,21 @@ import {
   CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
   type CodexAppServerCurrentTimeReadResponse,
   type CodexAppServerJsonObject,
+  type CodexAppServerJsonValue,
   type CodexAppServerRequestId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { HostValidationError } from "../../effect/host-errors";
-import type {
-  CodexAppServerProtocolMessage,
-  CodexAppServerRequestResult,
+import {
+  CodexAppServerRpcError,
+  type CodexAppServerProtocolMessage,
+  type CodexAppServerRequestResult,
 } from "../../ports/codex-app-server-port";
 import {
   CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
+  type CodexAppServerRequestMethod,
   type CodexAppServerServerNotification,
   type CodexAppServerServerRequest,
   type CodexAppServerServerRequestMethod,
@@ -156,3 +160,121 @@ export function parseStreamMessage(
   }
   return parsed.data;
 }
+
+const isJsonObject = (
+  value: CodexAppServerJsonValue | undefined,
+): value is CodexAppServerJsonObject =>
+  value !== undefined && value !== null && !Array.isArray(value) && value instanceof Object;
+
+const readJsonString = (value: CodexAppServerJsonValue | undefined): string | undefined => {
+  const parsed = methodSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+};
+
+/** Rewrites `turn.error` on a `turn/completed` notification when `mapError` returns a replacement. */
+export const mapCodexTurnCompletedError = (
+  notification: CodexAppServerServerNotification,
+  mapError: (
+    error: CodexAppServerJsonObject,
+    status: string | undefined,
+    message: string | undefined,
+  ) => CodexAppServerJsonObject | null,
+): CodexAppServerServerNotification => {
+  if (notification.method !== "turn/completed") return notification;
+  if (!isJsonObject(notification.params)) return notification;
+  const turn = notification.params.turn;
+  if (!isJsonObject(turn) || !isJsonObject(turn.error)) return notification;
+  const nextError = mapError(
+    turn.error,
+    readJsonString(turn.status),
+    readJsonString(turn.error.message),
+  );
+  if (nextError === null || nextError === turn.error) return notification;
+  return {
+    ...notification,
+    params: {
+      ...notification.params,
+      turn: {
+        ...turn,
+        error: nextError,
+      },
+    },
+  };
+};
+
+const redactJsonValue = (
+  value: CodexAppServerJsonValue,
+  redact: (text: string) => string,
+): CodexAppServerJsonValue => {
+  if (
+    value === null ||
+    value === true ||
+    value === false ||
+    Number(value) === value ||
+    Number.isNaN(value)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((entry) => {
+      const updated = redactJsonValue(entry, redact);
+      if (updated !== entry) changed = true;
+      return updated;
+    });
+    return changed ? next : value;
+  }
+  if (isJsonObject(value)) return redactJsonObject(value, redact);
+  return redact(String(value));
+};
+
+export const redactJsonObject = (
+  value: CodexAppServerJsonObject,
+  redact: (text: string) => string,
+): CodexAppServerJsonObject => {
+  let changed = false;
+  const next: CodexAppServerJsonObject = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const updated = redactJsonValue(entry, redact);
+    if (updated !== entry) changed = true;
+    next[key] = updated;
+  }
+  return changed ? next : value;
+};
+
+const codexRpcErrorSchema = z
+  .object({ code: z.number().int(), message: z.string() })
+  .catchall(z.json());
+
+export const parseCodexRpcError = (
+  runtimeId: string,
+  id: number,
+  method: CodexAppServerRequestMethod,
+  rawError: CodexAppServerJsonObject[string],
+  redact: (text: string) => string,
+):
+  | HostValidationError<{
+      runtimeId: string;
+      id: number;
+      method: CodexAppServerRequestMethod;
+    }>
+  | CodexAppServerRpcError => {
+  const scrubbedRaw = rawError === undefined ? rawError : redactJsonValue(rawError, redact);
+  const error = codexRpcErrorSchema.safeParse(scrubbedRaw);
+  if (!error.success) {
+    return new HostValidationError({
+      message: `Codex app-server response ${id} for runtime ${runtimeId} has an invalid RPC error`,
+      field: "error",
+      cause: redactError(error.error, redact),
+      details: { runtimeId, id, method },
+    });
+  }
+  const scrubbedData = redactJsonObject(error.data, redact);
+  const message = redact(error.data.message);
+  return new CodexAppServerRpcError({
+    operation: `codexAppServerTransport.request.${method}`,
+    message: `Codex app-server request ${method} failed for runtime ${runtimeId}: ${message}`,
+    cause: { ...scrubbedData, message },
+    details: { runtimeId, method },
+  });
+};

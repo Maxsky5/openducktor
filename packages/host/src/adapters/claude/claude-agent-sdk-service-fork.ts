@@ -14,6 +14,7 @@ import {
 } from "./claude-agent-sdk-history-loader";
 import { resolveClaudeQuerySession } from "./claude-agent-sdk-query-session";
 import type { ClaudeTranscriptReadOwner } from "./claude-transcript-read-owner";
+import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { discardClaudeReplyFork, forkClaudeReplySession } from "./claude-agent-sdk-reply-fork";
 import {
   forkedClaudeReplySessionLaunch,
@@ -28,6 +29,7 @@ export const forkClaudeReply = (options: {
   scope: RuntimeSessionScope;
   sessionStore: ClaudeSessionStore;
   historyReader: ClaudeTranscriptReadOwner;
+  sdkHelpers?: Pick<ClaudeSdkHelpers, "deleteSession" | "forkSession" | "getSessionMessages">;
   now: () => string;
   attach: (
     launch: ClaudeSessionLaunchInput,
@@ -75,6 +77,7 @@ export const forkClaudeReply = (options: {
         history,
         messages,
         completedReplyChainIds: existing?.completedReplyChainIds,
+        sdkHelpers: options.sdkHelpers,
       }),
     );
     return yield* options
@@ -93,7 +96,7 @@ export const forkClaudeReply = (options: {
             const stopped = child ? yield* Effect.result(options.sessionStore.settle(child)) : null;
             const deleted = yield* Effect.result(
               fromPromise("claudeRuntime.forkSession.cleanup", () =>
-                discardClaudeReplyFork(childId, source.workingDirectory, cause),
+                discardClaudeReplyFork(childId, source.workingDirectory, cause, options.sdkHelpers),
               ),
             );
             const cleanupErrors = [

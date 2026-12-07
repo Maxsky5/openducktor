@@ -1,4 +1,9 @@
-import type { NamingModel, RuntimeKind, SettingsRepoConfig } from "@openducktor/contracts";
+import type {
+  NamingModel,
+  RuntimeKind,
+  RuntimeProfileId,
+  SettingsRepoConfig,
+} from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
 import type { RepoSettingsInput } from "../types/session-slices";
 
@@ -6,6 +11,7 @@ export type RepoAgentDefaultRole = string;
 
 export type RepoAgentDefaultDraft = {
   runtimeKind?: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   providerId: string;
   modelId: string;
   variant?: string | undefined;
@@ -64,6 +70,7 @@ export const normalizeNamingModelForSave = (
   return prepareModelDefault(
     {
       runtimeKind: entry.runtimeKind,
+      runtimeProfileId: entry.runtimeProfileId,
       providerId: entry.providerId,
       modelId: entry.modelId,
       variant: entry.variant,
@@ -102,6 +109,7 @@ const prepareModelDefault = (
     throw new Error(runtimeKindError);
   }
 
+  const runtimeProfileId = trimOrNull(entry.runtimeProfileId);
   const variant = trimOrNull(entry.variant);
   const profileId = trimOrNull(entry.profileId);
   const speed = trimOrNull(entry.speed);
@@ -111,6 +119,9 @@ const prepareModelDefault = (
     providerId,
     modelId,
   };
+  if (runtimeProfileId) {
+    selection.runtimeProfileId = runtimeProfileId;
+  }
   if (variant) {
     selection.variant = variant;
   }

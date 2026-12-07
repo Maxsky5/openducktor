@@ -73,11 +73,17 @@ export function MetricValue({
   return <>{exact ? formatTableMetric(value, metric) : formatMetric(value, metric)}</>;
 }
 
-export function RuntimeDot({ runtime }: { runtime: RuntimeKind }): ReactElement {
+export function RuntimeDot({
+  runtime,
+  color,
+}: {
+  runtime: RuntimeKind;
+  color?: string;
+}): ReactElement {
   return (
     <span
       className="size-2 shrink-0 rounded-full"
-      style={{ background: USAGE_RUNTIME_COLORS[runtime] }}
+      style={{ background: color ?? USAGE_RUNTIME_COLORS[runtime] }}
       aria-hidden="true"
     />
   );

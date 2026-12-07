@@ -1,9 +1,16 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import {
+  formatRuntimeHandoffLabels,
+  formatRuntimeProfileLabel,
+  type RuntimeProfileDescriptorLike,
+} from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { useRefreshStaleRuntimeCatalog } from "@openducktor/frontend-core/queries/use-runtime-catalog-query";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import {
+  buildModelPickerRuntimeEntry,
   type ModelPickerRuntime,
   type ModelPickerValue,
   selectableModelPickerCatalog,
@@ -12,17 +19,17 @@ import {
 import { resolveModelSelectionOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import { useModelSelectionActions } from "@openducktor/frontend-core/sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
-import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import {
+  useAgentOperationsContext,
+  useHostRuntimeProfiles,
+} from "@openducktor/frontend-core/sessions/session-contexts";
 import type {
   AgentSessionIdentity,
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useLocalSearchParams } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
-import {
-  useHandoffModelRuntimes,
-  useHandoffSelection,
-} from "@openducktor/frontend-core/sessions/send/runtime-handoff";
+import { useHandoffModelSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -81,18 +88,31 @@ export function ComposerOptionsSheet(): ReactElement {
 type OptionsFacts = {
   present: boolean;
   selectedModel: AgentSessionState["selectedModel"];
+  runtimeProfileId: RuntimeProfileId | undefined;
 };
 
-const ABSENT: OptionsFacts = Object.freeze({ present: false, selectedModel: null });
+const ABSENT: OptionsFacts = Object.freeze({
+  present: false,
+  selectedModel: null,
+  runtimeProfileId: undefined,
+});
 
 const selectOptionsFacts = (session: AgentSessionState | null): OptionsFacts =>
-  session ? { present: true, selectedModel: session.selectedModel } : ABSENT;
+  session
+    ? {
+        present: true,
+        selectedModel: session.selectedModel,
+        runtimeProfileId: session.runtimeProfileId,
+      }
+    : ABSENT;
 
 const noDraftSelection = (): void => {};
 
 function useSessionModelField({
   repoPath,
   identity,
+  runtimeProfileId,
+  profiles,
   readOnly,
   runtime,
   selection,
@@ -101,6 +121,8 @@ function useSessionModelField({
 }: {
   repoPath: string;
   identity: AgentSessionIdentity;
+  runtimeProfileId: RuntimeProfileId | undefined;
+  profiles: readonly RuntimeProfileDescriptorLike[];
   readOnly: boolean;
   runtime: ModelPickerRuntime | null;
   selection: OptionsFacts["selectedModel"];
@@ -108,41 +130,55 @@ function useSessionModelField({
   handleSelectModelPair: ReturnType<typeof useModelSelectionActions>["handleSelectModelPair"];
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const handoff = useHandoffSelection(repoPath, readOnly ? null : identity);
-  const destinations = useHandoffModelRuntimes({
-    repoPath,
-    identity: readOnly ? null : identity,
-    open: pickerOpen,
-  });
   const runtimeKind = identity.runtimeKind;
-  const chooseModel = useCallback(
+  const sourceRuntimes = useMemo(() => (runtime ? [runtime] : NO_RUNTIMES), [runtime]);
+  const selectCurrentRuntime = useCallback(
     (value: ModelPickerValue) => {
-      if (value.runtimeKind !== runtimeKind) {
-        const target = destinations.find(value);
-        if (target) handoff.choose(value, target);
-        return;
-      }
-      if (!handoff.clear()) return;
       const target = selectableModelPickerCatalog(runtime?.resource);
       if (target) handleSelectModelPair(value, target);
     },
-    [destinations, handleSelectModelPair, handoff, runtime, runtimeKind],
+    [handleSelectModelPair, runtime],
   );
+  const modelSelection = useHandoffModelSelection({
+    repoPath,
+    identity: readOnly ? null : identity,
+    runtimeProfileId: runtimeProfileId ?? selection?.runtimeProfileId,
+    open: pickerOpen,
+    sourceRuntimes,
+    onSelectCurrentRuntime: selectCurrentRuntime,
+  });
 
-  const runtimeLabel = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
+  const handoffLabels = modelSelection.handoffSelection
+    ? formatRuntimeHandoffLabels({
+        fromKind: runtimeKind,
+        fromProfileId: modelSelection.sourceProfileId,
+        toKind: modelSelection.handoffSelection.model.runtimeKind,
+        toProfileId: modelSelection.handoffSelection.model.runtimeProfileId,
+        profiles,
+      })
+    : null;
+  const runtimeLabel = handoffLabels
+    ? handoffLabels.compactSourceLabel
+    : formatRuntimeProfileLabel({
+        runtimeKind,
+        runtimeProfileId: runtimeProfileId ?? selection?.runtimeProfileId,
+        profiles,
+      }).label;
+  const targetLabel = handoffLabels?.compactDestinationLabel ?? null;
   return {
-    runtimes: [...(runtime ? [runtime] : NO_RUNTIMES), ...destinations.runtimes],
+    runtimes: modelSelection.runtimes,
     fallbackRuntimeKind: runtimeKind,
-    handoffPending: handoff.selection !== undefined,
-    selection: handoff.selection?.model ?? selection,
-    hint: handoff.selection
-      ? `${runtimeLabel} to ${RUNTIME_DESCRIPTORS_BY_KIND[handoff.selection.model.runtimeKind].label}. Sending can share earlier messages and some chat activity.`
-      : `Runtime: ${runtimeLabel}. Model changes apply to the next turn.`,
+    handoffPending: modelSelection.handoffPending,
+    selection: modelSelection.handoffSelection?.model ?? selection,
+    hint:
+      modelSelection.handoffPending && targetLabel
+        ? `${runtimeLabel} to ${targetLabel}. Sending can share earlier messages and some chat activity.`
+        : `Runtime: ${runtimeLabel}. Model changes apply to the next turn.`,
     onOpen: () => {
       setPickerOpen(true);
       refreshCatalog();
     },
-    onChoose: chooseModel,
+    onChoose: modelSelection.selectValue,
   };
 }
 
@@ -157,15 +193,24 @@ function SessionOptions({
 }): ReactElement {
   const identity = useStableAgentSessionIdentity(routeIdentity);
   const gate = useCommandGate();
+  const hostProfiles = useHostRuntimeProfiles();
   const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
   const { updateAgentSessionModel } = useAgentOperationsContext();
   const facts = useSessionSelector(identity, selectOptionsFacts);
   const { favorites } = useModelFavorites();
   const runtimeKind = routeIdentity.runtimeKind;
-  const runtimeRef = useMemo(
-    () => ({ repoPath, runtimeKind, workingDirectory: routeIdentity.workingDirectory }),
-    [repoPath, routeIdentity.workingDirectory, runtimeKind],
-  );
+  const sessionProfileId = facts.runtimeProfileId ?? facts.selectedModel?.runtimeProfileId;
+  const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
+    const ref: RuntimeCatalogRef = {
+      repoPath,
+      runtimeKind,
+      workingDirectory: routeIdentity.workingDirectory,
+    };
+    if (sessionProfileId) {
+      ref.runtimeProfileId = sessionProfileId;
+    }
+    return ref;
+  }, [repoPath, routeIdentity.workingDirectory, runtimeKind, sessionProfileId]);
   const catalogQuery = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
@@ -180,6 +225,7 @@ function SessionOptions({
   );
   const actions = useModelSelectionActions({
     loadedSessionIdentity: identity,
+    loadedSessionProfileId: sessionProfileId,
     updateAgentSessionModel,
     applyDraftSelection: noDraftSelection,
     selectedModelSelection: facts.selectedModel,
@@ -206,8 +252,10 @@ function SessionOptions({
   const { retry } = catalogQuery;
   const runtime = useMemo((): ModelPickerRuntime | null => {
     if (!descriptor) return null;
-    return {
+    return buildModelPickerRuntimeEntry({
       descriptor,
+      runtimeProfileId: sessionProfileId,
+      profiles: hostProfiles,
       isEnabledForFavorites: true,
       resource: toModelPickerCatalogResource({
         catalog,
@@ -217,11 +265,21 @@ function SessionOptions({
         unavailableReason: "The model catalog of this session is not available.",
         retry,
       }),
-    };
-  }, [catalog, catalogQuery.error, catalogQuery.isLoading, descriptor, retry]);
+    });
+  }, [
+    catalog,
+    catalogQuery.error,
+    catalogQuery.isLoading,
+    descriptor,
+    hostProfiles,
+    retry,
+    sessionProfileId,
+  ]);
   const { handoffPending, ...modelField } = useSessionModelField({
     repoPath,
     identity: routeIdentity,
+    runtimeProfileId: sessionProfileId,
+    profiles: hostProfiles,
     readOnly,
     runtime,
     selection,

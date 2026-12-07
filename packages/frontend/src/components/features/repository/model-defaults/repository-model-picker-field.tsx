@@ -1,4 +1,4 @@
-import type { RuntimeDescriptor } from "@openducktor/contracts";
+import { defaultRuntimeProfileId, type RuntimeDescriptor } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { type ReactElement, useMemo } from "react";
 import {
@@ -6,13 +6,16 @@ import {
   type ModelPickerOptionsPane,
 } from "@/components/features/agents/model-picker";
 import {
+  buildModelPickerRuntimesFromCatalogs,
+  findSelectableCatalogForPickerValue,
   type ModelPickerFavoriteState,
-  modelPickerResourceFromCatalogQuery,
-  type ModelPickerRuntime,
   type ModelPickerValue,
-  selectableModelPickerCatalog,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import type {
+  RuntimeCatalogProfileTarget,
+  RuntimeModelCatalogQueryResource,
+} from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 
 type RepositoryModelPickerFieldProps = {
   runtimeDefinitions: RuntimeDescriptor[];
@@ -37,10 +40,35 @@ export function RepositoryModelPickerField({
   placeholder = "Select a model",
   onSelect,
 }: RepositoryModelPickerFieldProps): ReactElement {
-  const runtimes = useMemo(
-    () => toModelPickerRuntimes({ runtimeDefinitions, catalogResources }),
-    [catalogResources, runtimeDefinitions],
-  );
+  const profiles = useHostRuntimeProfiles();
+  const runtimes = useMemo(() => {
+    const profileTargets = runtimeDefinitions.flatMap(
+      (descriptor): RuntimeCatalogProfileTarget[] => {
+        const matchingResources = catalogResources.filter(
+          (candidate) => candidate.runtimeKind === descriptor.kind,
+        );
+        if (matchingResources.length === 0) {
+          return [
+            {
+              runtimeKind: descriptor.kind,
+              runtimeProfileId: defaultRuntimeProfileId(descriptor.kind),
+            },
+          ];
+        }
+        return matchingResources.map((resource) => ({
+          runtimeKind: descriptor.kind,
+          runtimeProfileId: resource.runtimeProfileId,
+        }));
+      },
+    );
+    return buildModelPickerRuntimesFromCatalogs({
+      runtimeDefinitions,
+      profileTargets,
+      profiles,
+      resources: catalogResources,
+      omitDefaultProfileId: true,
+    });
+  }, [catalogResources, profiles, runtimeDefinitions]);
 
   return (
     <ModelPicker
@@ -56,10 +84,7 @@ export function RepositoryModelPickerField({
       }
       placeholder={isLoadingCatalog ? "Loading models…" : placeholder}
       onValueChange={(selectedValue) => {
-        const targetRuntime = runtimes.find(
-          (candidate) => candidate.descriptor.kind === selectedValue.runtimeKind,
-        );
-        const catalog = selectableModelPickerCatalog(targetRuntime?.resource);
+        const catalog = findSelectableCatalogForPickerValue(runtimes, selectedValue);
         if (!catalog) {
           return;
         }
@@ -68,21 +93,3 @@ export function RepositoryModelPickerField({
     />
   );
 }
-
-const toModelPickerRuntimes = ({
-  runtimeDefinitions,
-  catalogResources,
-}: {
-  runtimeDefinitions: RuntimeDescriptor[];
-  catalogResources: RuntimeModelCatalogQueryResource[];
-}): ModelPickerRuntime[] =>
-  runtimeDefinitions.map((descriptor) => {
-    const resource = catalogResources.find(
-      (candidate) => candidate.runtimeKind === descriptor.kind,
-    );
-    return {
-      descriptor,
-      isEnabledForFavorites: true,
-      resource: modelPickerResourceFromCatalogQuery(resource),
-    };
-  });

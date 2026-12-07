@@ -25,6 +25,7 @@ const createRuntimeRegistry = (
 ): RuntimeRegistryPort => ({
   status: () => Effect.die("unused"),
   statuses: () => Effect.die("unused"),
+  profileEntries: () => Effect.die("unused"),
   requireReady: () => Effect.die("unused"),
   stopAllRuntimes,
   stopSession: () => Effect.die("unused"),

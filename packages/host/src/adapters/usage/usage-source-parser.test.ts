@@ -39,6 +39,7 @@ const jobOf = async (
   const { size, mtimeMs } = await stat(file);
   return {
     runtime: "claude",
+    usageSourceId: "claude-default",
     path: file,
     format: "jsonl",
     fingerprint: { size, modifiedAtMs: mtimeMs, fileId: "file" },

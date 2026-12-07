@@ -133,6 +133,7 @@ export const createRuntimeRegistryPort = <Overrides extends Partial<RuntimeRegis
 ): RuntimeRegistryPort => ({
   status: () => Effect.die(new Error("Unexpected runtime registry call: status")),
   statuses: () => Effect.succeed([]),
+  profileEntries: () => Effect.succeed([]),
   configure: () => Effect.die(new Error("Unexpected runtime registry call: configure")),
   recordConfigurationFailure: () =>
     Effect.die(new Error("Unexpected runtime registry call: recordConfigurationFailure")),

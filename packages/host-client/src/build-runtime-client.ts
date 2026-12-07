@@ -18,6 +18,7 @@ import {
   type RuntimeExecutableCheck,
   type RuntimeExecutableCheckInput,
   type RuntimeKind,
+  type RuntimeProfileId,
   runtimeExecutableCheckInputSchema,
   type TaskApprovalContextLoadResult,
   type TaskDirectMergeInput,
@@ -78,16 +79,25 @@ const runtimeStatus = async (invokeFn: HostCommandInvoke): Promise<HostRuntimeSn
 const runtimeRestartImpact = async (
   invokeFn: HostCommandInvoke,
   runtimeKind: RuntimeKind,
+  runtimeProfileId?: RuntimeProfileId,
 ): Promise<RuntimeLifecycleImpact> => {
-  return invokeFn("runtime_restart_impact", { runtimeKind });
+  return invokeFn("runtime_restart_impact", {
+    runtimeKind,
+    ...(runtimeProfileId && { runtimeProfileId }),
+  });
 };
 
 const runtimeRestart = async (
   invokeFn: HostCommandInvoke,
   runtimeKind: RuntimeKind,
   confirmation: string,
+  runtimeProfileId?: RuntimeProfileId,
 ): Promise<RuntimeRestartResult> => {
-  return invokeFn("runtime_restart", { runtimeKind, confirmation });
+  return invokeFn("runtime_restart", {
+    runtimeKind,
+    confirmation,
+    ...(runtimeProfileId && { runtimeProfileId }),
+  });
 };
 
 const taskApprovalContextGet = async (
@@ -253,15 +263,19 @@ export class HostAgentClient {
     return runtimeStatus(this.invokeFn);
   }
 
-  async runtimeRestartImpact(runtimeKind: RuntimeKind): Promise<RuntimeLifecycleImpact> {
-    return runtimeRestartImpact(this.invokeFn, runtimeKind);
+  async runtimeRestartImpact(
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ): Promise<RuntimeLifecycleImpact> {
+    return runtimeRestartImpact(this.invokeFn, runtimeKind, runtimeProfileId);
   }
 
   async runtimeRestart(
     runtimeKind: RuntimeKind,
     confirmation: string,
+    runtimeProfileId?: RuntimeProfileId,
   ): Promise<RuntimeRestartResult> {
-    return runtimeRestart(this.invokeFn, runtimeKind, confirmation);
+    return runtimeRestart(this.invokeFn, runtimeKind, confirmation, runtimeProfileId);
   }
 
   async taskApprovalContextGet(

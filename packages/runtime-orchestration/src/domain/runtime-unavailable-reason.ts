@@ -5,7 +5,7 @@ export type RuntimeUnavailableReason = {
   readonly nextAction: string;
 };
 
-/** Explains why a shared runtime cannot accept work, and what the user does next. */
+/** Explains why a runtime profile cannot accept work, and what the user does next. */
 export const describeUnavailableRuntime = (
   label: string,
   state: HostRuntimeLifecycleState,
@@ -23,7 +23,7 @@ export const describeUnavailableRuntime = (
     case "disabled":
       return {
         message: `The ${label} runtime is disabled.`,
-        nextAction: "Enable it in Settings > Runtimes.",
+        nextAction: "Turn it on in Settings > Agent runtimes.",
       };
     case "error":
       return {
@@ -34,6 +34,11 @@ export const describeUnavailableRuntime = (
       return {
         message: `The ${label} runtime is applying a lifecycle action.`,
         nextAction: "Wait for the action to finish.",
+      };
+    case "stopping":
+      return {
+        message: `The ${label} runtime is stopping.`,
+        nextAction: "Wait for it to finish stopping.",
       };
     default:
       return {

@@ -41,6 +41,7 @@ export const listRuntimeSessionOwners = (
             .select({
               workspaceId: workspaceSessions.workspaceId,
               runtimeKind: workspaceSessions.runtimeKind,
+              runtimeProfileId: workspaceSessions.runtimeProfileId,
               externalSessionId: workspaceSessions.externalSessionId,
               ownerId: workspaceSessions.id,
               archived: sql<boolean>`${workspaceSessions.archivedAt} is not null`.mapWith(Boolean),
@@ -64,6 +65,7 @@ export const listRuntimeSessionOwners = (
             .select({
               workspaceId: taskSessions.workspaceId,
               runtimeKind: taskSessions.runtimeKind,
+              runtimeProfileId: taskSessions.runtimeProfileId,
               externalSessionId: taskSessions.externalSessionId,
               ownerId: taskSessions.taskId,
               archived: sql<boolean>`0`.mapWith(Boolean),
@@ -83,6 +85,7 @@ export const listRuntimeSessionOwners = (
             .select({
               workspaceId: runtimeHandoffs.workspaceId,
               runtimeKind: runtimeHandoffs.sourceRuntime,
+              runtimeProfileId: runtimeHandoffs.sourceRuntimeProfileId,
               externalSessionId: runtimeHandoffs.sourceSessionId,
               ownerId: workspaceSessions.id,
               archived: sql<boolean>`${workspaceSessions.archivedAt} is not null`.mapWith(Boolean),
@@ -115,6 +118,7 @@ export const listRuntimeSessionOwners = (
       owners.push({
         workspaceId: row.workspaceId,
         runtimeKind,
+        runtimeProfileId: row.runtimeProfileId,
         externalSessionId: row.externalSessionId,
         ...(row.role === null
           ? {

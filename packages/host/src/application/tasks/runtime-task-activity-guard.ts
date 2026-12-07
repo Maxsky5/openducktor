@@ -1,7 +1,9 @@
 import {
+  resolveRuntimeProfileId,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   type AgentSessionRecord,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { resolveOwnedSessionRoot } from "../agent-sessions/session-owner-resolution";
@@ -33,6 +35,7 @@ type LiveSession = {
   externalSessionId: string;
   role: string;
   runtimeKind: AgentSessionRecord["runtimeKind"];
+  runtimeProfileId: RuntimeProfileId;
   workingDirectory: string;
 };
 
@@ -47,8 +50,13 @@ const collectLiveSessions = (
       if (!externalSessionId) {
         continue;
       }
+      const runtimeProfileId = resolveRuntimeProfileId(
+        session.runtimeKind,
+        session.runtimeProfileId,
+      );
       const probe = yield* runtimeRegistry.probeSessionStatus({
         runtimeKind: session.runtimeKind,
+        runtimeProfileId,
         externalSessionId,
         workingDirectory: session.workingDirectory,
       });
@@ -61,6 +69,7 @@ const collectLiveSessions = (
               externalSessionId,
               role: session.role,
               runtimeKind: session.runtimeKind,
+              runtimeProfileId,
             },
           }),
         );
@@ -70,6 +79,7 @@ const collectLiveSessions = (
           externalSessionId,
           role: session.role.trim(),
           runtimeKind: session.runtimeKind,
+          runtimeProfileId,
           workingDirectory: session.workingDirectory,
         });
       }
@@ -114,6 +124,7 @@ const stopLiveSessionRecords = (
       yield* runtimeRegistry
         .stopSession({
           runtimeKind: session.runtimeKind,
+          runtimeProfileId: session.runtimeProfileId,
           externalSessionId: session.externalSessionId,
           workingDirectory: session.workingDirectory,
         })
@@ -257,8 +268,13 @@ export const createRuntimeTaskActivityGuard = ({
         const key = agentSessionRefKey(session.ref);
         if (probed.has(key)) continue;
         probed.add(key);
+        const childProfileId = resolveRuntimeProfileId(
+          session.ref.runtimeKind,
+          session.runtimeProfileId ?? root.runtimeProfileId,
+        );
         const probe = yield* runtimeRegistry.probeSessionStatus({
           runtimeKind: session.ref.runtimeKind,
+          runtimeProfileId: childProfileId,
           externalSessionId: session.ref.externalSessionId,
           workingDirectory: session.ref.workingDirectory,
         });
@@ -270,6 +286,7 @@ export const createRuntimeTaskActivityGuard = ({
         if (probe.hasLiveSession) {
           liveSessions.push({
             ...session.ref,
+            runtimeProfileId: childProfileId,
             role: root.sessionScope.kind === "workflow" ? root.sessionScope.role : "repository",
           });
         }

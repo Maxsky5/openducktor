@@ -1,42 +1,43 @@
 import type {
+  AgentGeneratedImageSource,
   AgentSessionGoalCommand,
   AgentWorkStartOptions,
   WithRuntimeSessionScope,
 } from "@openducktor/core";
-import type { AgentGeneratedImageReadInput } from "@openducktor/contracts";
-import type { AgentGeneratedImageSource } from "@openducktor/core";
-import type {
-  AgentGeneratedImageBatch,
-  AgentGeneratedImageBatchResult,
-  AgentGeneratedImageBatchInput,
-  AgentGeneratedImageDescribeInput,
-  AgentGeneratedImageDescribeResult,
-  RuntimeOperationFailure,
-  AcceptedAgentInput,
-  AgentSessionBackgroundTaskStopInput,
-  AgentSessionContextUsage,
-  AgentSessionControlForkInput,
-  AgentSessionControlReleaseInput,
-  AgentSessionControlResumeInput,
-  AgentSessionControlSendInput,
-  AgentSessionControlStartInput,
-  AgentSessionControlStopInput,
-  AgentSessionControlSummary,
-  AgentSessionControlUpdateModelInput,
-  AgentSessionControlUpdateTitleInput,
-  AgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadDiffInput,
-  AgentSessionLiveReadResult,
-  AgentSessionLiveRef,
-  AgentSessionAuthorizedRoot,
-  AgentSessionLiveAllowDeniedActionInput,
-  AgentSessionLiveReplyApprovalInput,
-  AgentSessionLiveReplyQuestionInput,
-  AgentSessionLiveSnapshot,
-  AgentSessionTranscriptEvent,
-  FileDiff,
-  RuntimeKind,
-  SlashCommandCatalog,
+import {
+  type AgentGeneratedImageReadInput,
+  type AgentGeneratedImageBatch,
+  type AgentGeneratedImageBatchResult,
+  type AgentGeneratedImageBatchInput,
+  type AgentGeneratedImageDescribeInput,
+  type AgentGeneratedImageDescribeResult,
+  type RuntimeOperationFailure,
+  type AcceptedAgentInput,
+  type AgentSessionBackgroundTaskStopInput,
+  type AgentSessionContextUsage,
+  type AgentSessionControlForkInput,
+  type AgentSessionControlReleaseInput,
+  type AgentSessionControlResumeInput,
+  type AgentSessionControlSendInput,
+  type AgentSessionControlStartInput,
+  type AgentSessionControlStopInput,
+  type AgentSessionControlSummary,
+  type AgentSessionControlUpdateModelInput,
+  type AgentSessionControlUpdateTitleInput,
+  type AgentSessionLiveLoadContextInput,
+  type AgentSessionLiveLoadDiffInput,
+  type AgentSessionLiveReadResult,
+  type AgentSessionLiveRef,
+  type AgentSessionAuthorizedRoot,
+  type AgentSessionLiveAllowDeniedActionInput,
+  type AgentSessionLiveReplyApprovalInput,
+  type AgentSessionLiveReplyQuestionInput,
+  type AgentSessionLiveSnapshot,
+  type AgentSessionTranscriptEvent,
+  type FileDiff,
+  type RuntimeKind,
+  type RuntimeProfileId,
+  type SlashCommandCatalog,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
@@ -117,10 +118,11 @@ export type AgentSessionLiveAdapterMutation<Success> = {
   readonly admittedRoot?: AgentSessionAuthorizedRoot | undefined;
 };
 
-/** Routing metadata of one shared runtime. It never crosses the host boundary. */
+/** Routing metadata of one shared runtime profile instance. It never crosses the host boundary. */
 export type AgentSessionLiveAdapterBinding = {
   readonly runtimeId: string;
   readonly runtimeKind: RuntimeKind;
+  readonly runtimeProfileId: RuntimeProfileId;
 };
 
 type RunLiveMutation = <A>(
@@ -131,19 +133,23 @@ type RunLiveMutation = <A>(
 export class AgentSessionLiveRegistration implements AgentSessionLiveAdapterBinding {
   readonly runtimeId: string;
   readonly runtimeKind: RuntimeKind;
+  readonly runtimeProfileId: RuntimeProfileId;
   readonly #run: RunLiveMutation;
 
   constructor(binding: AgentSessionLiveAdapterBinding, run: RunLiveMutation) {
     this.runtimeId = binding.runtimeId;
     this.runtimeKind = binding.runtimeKind;
+    this.runtimeProfileId = binding.runtimeProfileId;
     this.#run = run;
   }
 
   readonly runMutation: RunLiveMutation = (mutation) => this.#run(mutation);
 }
 
-/** The repository identifies the caller. The kind alone selects the shared runtime. */
-export type AgentSessionLiveAdapterScope = Pick<AgentSessionLiveRef, "repoPath" | "runtimeKind">;
+/** The repository identifies the caller. The resolved profile selects the runtime. */
+export type AgentSessionLiveAdapterScope = Pick<AgentSessionLiveRef, "repoPath" | "runtimeKind"> & {
+  readonly runtimeProfileId: RuntimeProfileId;
+};
 
 type AgentSessionLiveAdapterBase = {
   readonly resolvePendingApproval: (

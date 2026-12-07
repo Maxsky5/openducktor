@@ -34,7 +34,10 @@ export function useAgentMessageSendPolicy(): NonNullable<
         isLoadingRuntimeDefinitions: runtime.isLoadingRuntimeDefinitions,
         runtimeDefinitionsError: runtime.runtimeDefinitionsError,
         runtimeStatus,
-        runtimeTarget: runtimeReadinessTargetForRuntime(session.runtimeKind),
+        runtimeTarget: runtimeReadinessTargetForRuntime(
+          session.runtimeKind,
+          session.runtimeProfileId,
+        ),
       }),
       readModel: readModel.sessionReadModelLoadState,
       readOnlyReason: fault?.source === "workspace-target" ? fault.message : null,

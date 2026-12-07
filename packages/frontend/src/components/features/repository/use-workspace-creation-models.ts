@@ -1,4 +1,9 @@
-import type { AgentModelFavorite, RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type {
+  AgentModelFavorite,
+  RuntimeDescriptor,
+  RuntimeKind,
+  RuntimeProfileId,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useMemo, useState } from "react";
 import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/frontend-core/lib/agent-runtime";
@@ -6,8 +11,12 @@ import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { resolveRecommendedDefaultModel } from "@openducktor/frontend-core/sessions/model-selection/recommended-default-model";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
+  deriveActiveRuntimeProfileTargets,
+  findRuntimeCatalogResource,
+  type RuntimeCatalogProfileTarget,
   type RuntimeModelCatalogQueryResource,
   useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
@@ -22,12 +31,18 @@ export type WorkspaceCreationModelSurface = {
   isLoadingRuntimeDefinitions: boolean;
   isLoadingCatalog: boolean;
   errors: string[];
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
   retry: () => Promise<void>;
 };
 
-const NO_RUNTIME_KINDS: readonly RuntimeKind[] = [];
+const NO_PROFILE_IDS: readonly RuntimeProfileId[] = [];
 
 export function useWorkspaceCreationModels({
   repoPath,
@@ -39,17 +54,27 @@ export function useWorkspaceCreationModels({
   saveAgentModelFavorites: (favorites: AgentModelFavorite[]) => Promise<AgentModelFavorite[]>;
 }): WorkspaceCreationModelSurface {
   const runtime = useRuntimeAvailabilityContext();
+  const hostProfiles = useHostRuntimeProfiles();
   const host = useHostClient();
   const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
-  const runtimeKinds = useMemo(
-    () => runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
-    [runtime.availableRuntimeDefinitions],
+  const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
+    () =>
+      deriveActiveRuntimeProfileTargets(
+        hostProfiles,
+        runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
+        { includeExecutablePath: true },
+      ),
+    [hostProfiles, runtime.availableRuntimeDefinitions],
+  );
+  const enabledProfileIds = useMemo(
+    () => (active ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : NO_PROFILE_IDS),
+    [active, runtimeProfiles],
   );
   const [retryError, setRetryError] = useState<string | null>(null);
   const { resources } = useRuntimeModelCatalogs({
     repoPath,
-    runtimeKinds,
-    enabledRuntimeKinds: active ? runtimeKinds : NO_RUNTIME_KINDS,
+    runtimeProfiles,
+    enabledProfileIds,
     agentRuntimes: runtime.agentRuntimes,
     loadPreviewModels: host.agentRuntimePreviewModels,
   });
@@ -72,12 +97,12 @@ export function useWorkspaceCreationModels({
       runtime.isLoadingRuntimeDefinitions || runtime.isLoadingRuntimeSettings,
     isLoadingCatalog: resources.some((resource) => resource.isLoading),
     errors,
-    getCatalogForRuntime: (runtimeKind) => {
-      const resource = resources.find((candidate) => candidate.runtimeKind === runtimeKind);
+    getCatalogForRuntime: (runtimeKind, runtimeProfileId) => {
+      const resource = findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId);
       return resource?.isEnabled ? resource.catalog : null;
     },
-    isCatalogLoadingForRuntime: (runtimeKind) =>
-      resources.find((resource) => resource.runtimeKind === runtimeKind)?.isLoading ?? false,
+    isCatalogLoadingForRuntime: (runtimeKind, runtimeProfileId) =>
+      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.isLoading ?? false,
     retry: async () => {
       setRetryError(null);
       try {

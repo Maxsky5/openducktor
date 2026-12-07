@@ -13,6 +13,7 @@ const read = async (name: string) => {
   const { size, mtimeMs } = await stat(file);
   const { units, issue } = await parseUsageSource({
     runtime: "codex",
+    usageSourceId: "codex-fixture",
     path: file,
     format: "jsonl",
     fingerprint: { size, modifiedAtMs: mtimeMs, fileId: "fixture" },

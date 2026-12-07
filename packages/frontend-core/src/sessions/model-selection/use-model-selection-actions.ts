@@ -1,4 +1,8 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
@@ -37,6 +41,14 @@ const isSameSelectionModelPair = (
   if (!currentSelection || currentSelection.runtimeKind !== value.runtimeKind) {
     return false;
   }
+  const currentProfileId = resolveRuntimeProfileId(
+    currentSelection.runtimeKind,
+    currentSelection.runtimeProfileId,
+  );
+  const valueProfileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+  if (currentProfileId !== valueProfileId) {
+    return false;
+  }
   if (
     currentSelection.providerId === value.providerId &&
     currentSelection.modelId === value.modelId
@@ -53,6 +65,7 @@ const isSameSelectionModelPair = (
 
 export const useModelSelectionActions = ({
   loadedSessionIdentity,
+  loadedSessionProfileId,
   updateAgentSessionModel,
   applyDraftSelection,
   selectedModelSelection,
@@ -60,6 +73,7 @@ export const useModelSelectionActions = ({
   selectedRuntimeKind,
 }: {
   loadedSessionIdentity: AgentSessionIdentity | null;
+  loadedSessionProfileId?: RuntimeProfileId | null | undefined;
   updateAgentSessionModel: (
     session: AgentSessionIdentity,
     selection: AgentModelSelection | null,
@@ -131,9 +145,7 @@ export const useModelSelectionActions = ({
           return null;
         }
         if (currentCatalog && !isSelectableCatalogProfileId(currentCatalog, normalizedProfileId)) {
-          throw new Error(
-            "The selected agent profile is no longer available. Choose an available agent profile.",
-          );
+          throw new Error("The selected agent is no longer available. Choose an available agent.");
         }
         const nextSelection = resolveModelSelectionForProfileChange({
           catalog: currentCatalog,
@@ -149,8 +161,18 @@ export const useModelSelectionActions = ({
 
   const handleSelectModelPair = useCallback(
     (value: ModelPickerValue, targetCatalog: AgentModelCatalog): void => {
-      if (loadedSessionIdentity && loadedSessionIdentity.runtimeKind !== value.runtimeKind) {
-        return;
+      if (loadedSessionIdentity) {
+        if (loadedSessionIdentity.runtimeKind !== value.runtimeKind) {
+          return;
+        }
+        const sessionProfileId = resolveRuntimeProfileId(
+          loadedSessionIdentity.runtimeKind,
+          loadedSessionProfileId ?? selectedModelSelection?.runtimeProfileId,
+        );
+        const targetProfileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+        if (sessionProfileId !== targetProfileId) {
+          return;
+        }
       }
       void applySelection((currentSelection, currentCatalog) => {
         if (isSameSelectionModelPair(currentSelection, value, targetCatalog)) {
@@ -180,7 +202,14 @@ export const useModelSelectionActions = ({
         };
       }).catch(reportError);
     },
-    [applySelection, feedback, loadedSessionIdentity, reportError],
+    [
+      applySelection,
+      feedback,
+      loadedSessionIdentity,
+      loadedSessionProfileId,
+      reportError,
+      selectedModelSelection?.runtimeProfileId,
+    ],
   );
 
   // The speed control reports its own failure, so this handler returns the update.

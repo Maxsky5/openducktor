@@ -3,6 +3,9 @@ import type {
   RuntimeDescriptor,
   RuntimeInstanceSummary,
   RuntimeKind,
+  RuntimeProfileEntry,
+  RuntimeProfileId,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { RuntimeSessionProbe, RuntimeSessionTarget } from "@openducktor/runtime-orchestration";
 import type { Effect } from "effect";
@@ -26,6 +29,7 @@ export type RuntimeRegistryError =
 
 export type RuntimeStartInput = {
   runtimeKind: RuntimeKind;
+  profile: RuntimeProfileSettings;
   descriptor: RuntimeDescriptor;
   /** The saved executable path from the committed settings that this start applies. */
   configuredExecutablePath: string;
@@ -49,18 +53,19 @@ export type RuntimeHandle = {
   stop(): Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
-/** Starts the managed resource of one runtime kind on this host platform. */
+/** Starts the managed resource of one runtime profile on this host platform. */
 export type RuntimeStarterPort = {
   startRuntime(input: RuntimeStartInput): Effect.Effect<RuntimeHandle, RuntimeRegistryError>;
 };
 
 /** The shared runtimes as host services see them. */
 export type RuntimeRegistryPort = {
-  status(kind: RuntimeKind): Effect.Effect<HostRuntimeStatus>;
+  status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
-  /** Returns the ready runtime of the kind, or why it is unavailable. It does not admit work. */
+  profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
+  /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
-    kind: RuntimeKind,
+    profileId: RuntimeProfileId,
   ): Effect.Effect<RuntimeInstanceSummary, HostResourceErrorAggregate>;
   stopAllRuntimes(): Effect.Effect<RuntimeInstanceSummary[], HostOperationErrorAggregate>;
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, HostError>;

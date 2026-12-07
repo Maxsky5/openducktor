@@ -1,8 +1,4 @@
-import type {
-  OpenCodeClient,
-  SessionInboxInfo,
-  SessionMessageAssistantTool,
-} from "@opencode/client";
+import type { SessionInboxInfo, SessionMessageAssistantTool } from "@opencode/client";
 import {
   type AgentEvent,
   type AgentSessionBackgroundWork,
@@ -16,7 +12,7 @@ import {
   type OpenCodeExecutionEnd,
   type OpenCodeExecutionEndWatch,
 } from "./opencode-background-tasks";
-import { nativeRequest, operationError } from "./opencode-client";
+import type { OpenCodeRequester } from "./opencode-client";
 import { keptResultMetadata } from "./opencode-kept-result";
 import { createOpenCodeMessageId } from "./opencode-message-id";
 import type { OpencodeSessionRuntimeSignal } from "./opencode-session-runtime-signals";
@@ -29,17 +25,18 @@ type ReplyEnd = Extract<AgentEvent, { type: "session_idle" | "session_status" }>
  * report it, the reply ends that it keeps running, and the stops of tasks and session trees.
  */
 export const createOpenCodeBackgroundSession = ({
-  client,
+  requester,
   parentOf,
   emit,
   isReplying,
 }: {
-  readonly client: OpenCodeClient;
+  readonly requester: OpenCodeRequester;
   readonly parentOf: (sessionID: string) => string | undefined;
   readonly emit: (signal: OpencodeSessionRuntimeSignal) => void;
   /** Tells if the session runs a reply or waits for one, so its work end makes it not idle. */
   readonly isReplying: (sessionID: string) => boolean;
 }) => {
+  const { client } = requester;
   const tasks = new OpenCodeBackgroundTasks(parentOf);
   /** The interruption notice of a reply that ended while background work remained. */
   const interruptions = new Map<string, NonNullable<SessionIdle["interruption"]>>();
@@ -84,7 +81,7 @@ export const createOpenCodeBackgroundSession = ({
   };
 
   const stopNativeTask = (ref: SessionRef, entry: OpenCodeBackgroundEntry) =>
-    nativeRequest(ref, "stop a background task", async () => {
+    requester.request(ref, "stop a background task", async () => {
       if (entry.target.kind === "shell")
         await client.shell.remove({
           id: entry.target.shellID,
@@ -102,7 +99,7 @@ export const createOpenCodeBackgroundSession = ({
     wait.then(
       () => undefined,
       (cause: unknown) => {
-        throw operationError(
+        throw requester.operationError(
           ref,
           "stop the background tasks",
           "runtime_unavailable",
@@ -227,11 +224,10 @@ export const createOpenCodeBackgroundSession = ({
         // The reply that took the result ends with an end event after all of its events, also
         // when it ends by itself before the interrupt.
         const end = tasks.watchExecutionEnd(sessionID);
-        const interrupt = nativeRequest(
-          ref,
-          "interrupt a conversation woken by a task result",
-          () => client.session.interrupt({ sessionID }),
-        )
+        const interrupt = requester
+          .request(ref, "interrupt a conversation woken by a task result", () =>
+            client.session.interrupt({ sessionID }),
+          )
           .then(() => observeCleanup(ref, end.ended))
           .finally(end.stop);
         // The stop awaits each interrupt. This handler only keeps a rejection handled until then.
@@ -258,7 +254,7 @@ export const createOpenCodeBackgroundSession = ({
               notices.map(async ({ key: inboxID, sessionID }) => {
                 const notice = tasks.resultNotice(inboxID);
                 if (!notice)
-                  throw operationError(
+                  throw requester.operationError(
                     ref,
                     "stop the background tasks",
                     "runtime_unavailable",
@@ -267,7 +263,7 @@ export const createOpenCodeBackgroundSession = ({
                 tasks.recordSettle(inboxID);
                 let delivered: boolean | undefined;
                 try {
-                  await nativeRequest(ref, "cancel a task result", () =>
+                  await requester.request(ref, "cancel a task result", () =>
                     client.session.inbox.cancel({ sessionID, inboxID }),
                   );
                   await observeCleanup(ref, tasks.waitForSettle(inboxID));
@@ -279,7 +275,7 @@ export const createOpenCodeBackgroundSession = ({
                 // `resume: false` admits the result without a wake (`Session.synthetic`).
                 const id = createOpenCodeMessageId();
                 tasks.parkResult(sessionID, id);
-                await nativeRequest(ref, "keep a task result", () =>
+                await requester.request(ref, "keep a task result", () =>
                   client.session.synthetic({
                     sessionID,
                     id,
@@ -293,7 +289,7 @@ export const createOpenCodeBackgroundSession = ({
             );
           },
           tooMany: (entries) =>
-            operationError(
+            requester.operationError(
               ref,
               "stop the background tasks",
               "request_failed",
@@ -301,7 +297,12 @@ export const createOpenCodeBackgroundSession = ({
               "Stop the listed tasks one by one, then stop the session again.",
             ),
           lost: (lost) =>
-            operationError(ref, "stop the background tasks", "runtime_unavailable", lost.message),
+            requester.operationError(
+              ref,
+              "stop the background tasks",
+              "runtime_unavailable",
+              lost.message,
+            ),
         });
       } finally {
         unwatch();
@@ -312,7 +313,12 @@ export const createOpenCodeBackgroundSession = ({
       // After a tracking loss the adapter cannot tell whether the task still runs.
       const lost = tasks.lostIn(ref.externalSessionId);
       if (lost)
-        throw operationError(ref, "stop a background task", "runtime_unavailable", lost.message);
+        throw requester.operationError(
+          ref,
+          "stop a background task",
+          "runtime_unavailable",
+          lost.message,
+        );
       const entry = tasks.find(ref.externalSessionId, taskId);
       if (!entry) return;
       // A task whose notice confirmed its end during the request needs no stop.

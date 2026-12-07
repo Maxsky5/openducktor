@@ -31,13 +31,18 @@ export type {
   OpencodeStreamEventLog,
 } from "./types";
 export { assertOpenCodeV2Connection, OpenCodeOperationError } from "./opencode-client";
-import { createOpenCodeClient } from "./opencode-client";
+import { createOpenCodeClient, createOpenCodeRequester } from "./opencode-client";
 import { readModelCatalog } from "./opencode-catalog";
 import type { OpenCodeRuntimeConnection } from "./types";
 export const loadOpencodeModelCatalogFromConnection = (
   directory: string,
   connection: OpenCodeRuntimeConnection,
-) => readModelCatalog(createOpenCodeClient(connection), directory);
+) => {
+  const requester = createOpenCodeRequester(createOpenCodeClient(connection), connection.redact);
+  return readModelCatalog(requester.client, directory).catch((cause: unknown) => {
+    throw requester.redactError(cause);
+  });
+};
 
 export { createOpenCodeRuntimeProbes } from "./opencode-runtime-probes";
 export { createOpenCodeMessageId, matchesOpenCodeMessageId } from "./opencode-message-id";

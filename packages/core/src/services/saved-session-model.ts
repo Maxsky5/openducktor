@@ -1,4 +1,9 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
+import {
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 
 import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
 import {
@@ -33,11 +38,13 @@ export const resolveLoadedSessionSelection = ({
   selectedSessionModel,
   defaultSelection,
   sessionRuntimeKind,
+  sessionRuntimeProfileId,
 }: {
   selectionCatalog: AgentModelCatalog | null;
   selectedSessionModel: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   sessionRuntimeKind: RuntimeKind;
+  sessionRuntimeProfileId?: RuntimeProfileId | undefined;
 }): LoadedSessionSelection => {
   if (!selectedSessionModel) {
     return {
@@ -69,18 +76,36 @@ export const resolveLoadedSessionSelection = ({
     };
   }
 
+  const preservedRuntimeProfileId =
+    sessionRuntimeProfileId ?? selectedSessionModel.runtimeProfileId;
+  const targetRuntimeProfileId = resolveRuntimeProfileId(
+    sessionRuntimeKind,
+    preservedRuntimeProfileId,
+  );
   const savedModel = resolveSavedModelAlias(selectionCatalog, selectedSessionModel);
+  const savedCandidate =
+    savedModel.runtimeProfileId === undefined && preservedRuntimeProfileId !== undefined
+      ? { ...savedModel, runtimeProfileId: preservedRuntimeProfileId }
+      : savedModel;
   const savedChoice = coerceSessionSelectionToCatalog({
     selectionCatalog,
-    selection: savedModel,
+    selection: savedCandidate,
     sessionRuntimeKind,
+    targetRuntimeProfileId,
+    preservedRuntimeProfileId,
   });
   const defaultChoice = coerceSessionSelectionToCatalog({
     selectionCatalog,
     selection: defaultSelection,
     sessionRuntimeKind,
+    targetRuntimeProfileId,
+    preservedRuntimeProfileId,
   });
-  const catalogChoice = pickSessionCatalogDefaultSelection(selectionCatalog, sessionRuntimeKind);
+  const catalogChoice = pickSessionCatalogDefaultSelection(
+    selectionCatalog,
+    sessionRuntimeKind,
+    preservedRuntimeProfileId,
+  );
   if (savedChoice && isSameSelection(savedModel, savedChoice)) {
     return {
       selectedModelSelection: savedChoice,
@@ -116,10 +141,14 @@ const coerceSessionSelectionToCatalog = ({
   selectionCatalog,
   selection,
   sessionRuntimeKind,
+  targetRuntimeProfileId,
+  preservedRuntimeProfileId,
 }: {
   selectionCatalog: AgentModelCatalog;
   selection: AgentModelSelection | null;
   sessionRuntimeKind: RuntimeKind;
+  targetRuntimeProfileId: RuntimeProfileId;
+  preservedRuntimeProfileId: RuntimeProfileId | undefined;
 }): AgentModelSelection | null => {
   if (!selection) {
     return null;
@@ -127,18 +156,32 @@ const coerceSessionSelectionToCatalog = ({
   if (selection.runtimeKind && selection.runtimeKind !== sessionRuntimeKind) {
     return null;
   }
+  if (
+    resolveRuntimeProfileId(sessionRuntimeKind, selection.runtimeProfileId) !==
+    targetRuntimeProfileId
+  ) {
+    return null;
+  }
 
-  return coerceVisibleSelectionToCatalog(selectionCatalog, {
+  const nextSelection: AgentModelSelection = {
     ...selection,
     runtimeKind: sessionRuntimeKind,
-  });
+  };
+  if (preservedRuntimeProfileId !== undefined) {
+    nextSelection.runtimeProfileId = preservedRuntimeProfileId;
+  }
+  return coerceVisibleSelectionToCatalog(selectionCatalog, nextSelection);
 };
 
 const pickSessionCatalogDefaultSelection = (
   selectionCatalog: AgentModelCatalog,
   sessionRuntimeKind: RuntimeKind,
+  preservedRuntimeProfileId: RuntimeProfileId | undefined,
 ): AgentModelSelection | null => {
-  const fallbackSelection = pickDefaultVisibleSelectionForCatalog(selectionCatalog);
+  const fallbackSelection = pickDefaultVisibleSelectionForCatalog(
+    selectionCatalog,
+    preservedRuntimeProfileId,
+  );
   if (!fallbackSelection || fallbackSelection.runtimeKind !== sessionRuntimeKind) {
     return null;
   }
@@ -189,6 +232,7 @@ export type SavedSessionModelDecision =
 
 export const resolveSavedSessionModel = (input: {
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   savedSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   catalog: AgentModelCatalog;
@@ -200,14 +244,14 @@ export const resolveSavedSessionModel = (input: {
     return {
       kind: "blocked",
       reason: "profile",
-      message:
-        "The Runtime Profile catalog is empty. Refresh it and select a Runtime Profile before sending.",
+      message: "The Agent catalog is empty. Refresh it and select an Agent before sending.",
     };
   const resolved = resolveLoadedSessionSelection({
     selectionCatalog: input.catalog,
     selectedSessionModel: input.savedSelection,
     defaultSelection: input.defaultSelection,
     sessionRuntimeKind: input.runtimeKind,
+    sessionRuntimeProfileId: input.runtimeProfileId,
   });
   if (resolved.blockedReason)
     return {
@@ -215,7 +259,7 @@ export const resolveSavedSessionModel = (input: {
       reason: resolved.blockedReason,
       message:
         resolved.blockedReason === "profile"
-          ? "The saved Runtime Profile is unavailable or cannot change in this session. Refresh the catalog and select a Runtime Profile, or start a new session."
+          ? "The saved Agent is unavailable or cannot change in this session. Refresh the catalog and select an Agent, or start a new session."
           : "No valid model is available for this session. Refresh the catalog and select a model before sending.",
     };
   if (resolved.repairSelection) return { kind: "repair", selection: resolved.repairSelection };

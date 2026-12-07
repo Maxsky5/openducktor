@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { type CodexAppServerJsonObject } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { z } from "zod";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   HostOperationError,
   HostResourceError,
@@ -10,7 +11,6 @@ import {
 } from "../../effect/host-errors";
 import {
   CodexAppServerClosedError,
-  CodexAppServerRpcError,
   type CodexAppServerRespondInput,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
@@ -25,8 +25,10 @@ import {
 } from "./codex-app-server-request-writer";
 import {
   appendCapturedStderr,
+  parseCodexRpcError,
   parseStreamMessage,
   readCodexMessageRouting,
+  redactJsonObject,
   respondToAutomaticServerRequest,
 } from "./codex-app-server-transport-messages";
 import type {
@@ -42,7 +44,6 @@ import {
 } from "./codex-json-line-writer";
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const codexAppServerJsonObjectSchema = z.record(z.string(), z.json());
-const codexRpcErrorSchema = z.object({ code: z.number().int(), message: z.string() });
 const exitDetail = (exitCode: number | null, signal: NodeJS.Signals | null): string =>
   signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;
 
@@ -52,6 +53,7 @@ export const createCodexAppServerTransport = (
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   eventEmitter: CodexAppServerEventEmitter,
   onFatalError?: (error: Error) => void,
+  redact: (text: string) => string = (text) => text,
 ): CodexAppServerChildTransport => {
   let nextRequestId = 1;
   let closed = false;
@@ -178,26 +180,7 @@ export const createCodexAppServerTransport = (
     }
 
     if ("error" in message) {
-      const error = codexRpcErrorSchema.safeParse(message.error);
-      if (!error.success) {
-        request.reject(
-          new HostValidationError({
-            message: `Codex app-server response ${id} for runtime ${runtimeId} has an invalid RPC error`,
-            field: "error",
-            cause: error.error,
-            details: { runtimeId, id, method: request.method },
-          }),
-        );
-        return;
-      }
-      request.reject(
-        new CodexAppServerRpcError({
-          operation: `codexAppServerTransport.request.${request.method}`,
-          message: `Codex app-server request ${request.method} failed for runtime ${runtimeId}: ${error.data.message}`,
-          cause: message.error,
-          details: { runtimeId, method: request.method },
-        }),
-      );
+      request.reject(parseCodexRpcError(runtimeId, id, request.method, message.error, redact));
       return;
     }
     const result = message.result;
@@ -213,13 +196,15 @@ export const createCodexAppServerTransport = (
     }
     const parsedResultEffect = Effect.try({
       try: () => parseCodexAppServerRequestResult(request.method, result),
-      catch: (cause) =>
-        new HostValidationError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
+      catch: (cause) => {
+        const redactedCause = redactError(cause, redact);
+        return new HostValidationError({
+          message: redactedCause.message,
+          cause: redactedCause,
           field: "result",
           details: { runtimeId, id, method: request.method },
-        }),
+        });
+      },
     });
     const parsedResult = Effect.runSync(Effect.result(parsedResultEffect));
     if (parsedResult._tag === "Failure") {
@@ -243,7 +228,7 @@ export const createCodexAppServerTransport = (
         new HostOperationError({
           operation: "codexAppServerTransport.emitEvent",
           message: `Failed emitting Codex app-server ${event.kind} event for runtime ${runtimeId}`,
-          cause: error,
+          cause: redactError(error, redact),
           details: { runtimeId, eventKind: event.kind },
         }),
       );
@@ -265,7 +250,8 @@ export const createCodexAppServerTransport = (
     pending.clear();
   };
 
-  const handleMessage = (messageRecord: CodexAppServerJsonObject): void => {
+  const handleMessage = (rawMessageRecord: CodexAppServerJsonObject): void => {
+    const messageRecord = redactJsonObject(rawMessageRecord, redact);
     const { responseId, serverRequestId, hasMethod, hasResponse } =
       readCodexMessageRouting(messageRecord);
 
@@ -294,9 +280,13 @@ export const createCodexAppServerTransport = (
         });
       } catch (error) {
         failFast(
-          toHostOperationError(error, "codexAppServerTransport.parseNotification", {
-            runtimeId,
-          }),
+          toHostOperationError(
+            redactError(error, redact),
+            "codexAppServerTransport.parseNotification",
+            {
+              runtimeId,
+            },
+          ),
         );
       }
       return;
@@ -315,9 +305,13 @@ export const createCodexAppServerTransport = (
         });
       } catch (error) {
         failFast(
-          toHostOperationError(error, "codexAppServerTransport.parseServerRequest", {
-            runtimeId,
-          }),
+          toHostOperationError(
+            redactError(error, redact),
+            "codexAppServerTransport.parseServerRequest",
+            {
+              runtimeId,
+            },
+          ),
         );
       }
       return;
@@ -332,7 +326,7 @@ export const createCodexAppServerTransport = (
   };
 
   const processClosedError = (detail: string): CodexAppServerClosedError => {
-    const stderr = stderrOutput.trim();
+    const stderr = redact(stderrOutput.trim());
     return new CodexAppServerClosedError({
       operation: "codexAppServerTransport.childProcess",
       message:
@@ -361,8 +355,8 @@ export const createCodexAppServerTransport = (
     } catch (error) {
       failFast(
         new HostValidationError({
-          message: `Invalid Codex app-server JSON on stdout for runtime ${runtimeId}: ${trimmed}`,
-          cause: error,
+          message: `Invalid Codex app-server JSON on stdout for runtime ${runtimeId}: ${redact(trimmed)}`,
+          cause: redactError(error, redact),
           details: { runtimeId },
         }),
       );
@@ -383,15 +377,15 @@ export const createCodexAppServerTransport = (
   const stderrLines = createInterface({ input: child.stderr });
   stderrLines.on("line", (line) => {
     if (line.trim().length > 0) {
-      stderrOutput = appendCapturedStderr(stderrOutput, line);
+      stderrOutput = appendCapturedStderr(stderrOutput, redact(line));
     }
   });
   stderrLines.on("close", () => {
     stderrClosed = true;
   });
-  child.stderr.on("error", (error) => failFast(error));
-  child.stdin.on("error", (error) => failFast(error));
-  child.once("error", (error) => failFast(error));
+  child.stderr.on("error", (error) => failFast(redactError(error, redact)));
+  child.stdin.on("error", (error) => failFast(redactError(error, redact)));
+  child.once("error", (error) => failFast(redactError(error, redact)));
   child.once("close", (exitCode, signal) => {
     clearUnexpectedStdoutCloseTimer();
     if (!closed) {

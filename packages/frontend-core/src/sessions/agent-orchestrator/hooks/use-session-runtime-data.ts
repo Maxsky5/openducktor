@@ -57,16 +57,21 @@ export const useSessionRuntimeData = ({
     selectedSession ? resolveSessionRuntimeScope(selectedSession.sessionAssociation) : null,
   );
   const selectedModel = selectedSession?.selectedModel ?? null;
+  const selectedRuntimeProfileId = selectedSession?.runtimeProfileId;
   const stableSelectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {
     if (!stableSelectedSessionIdentity) {
       return null;
     }
-    return {
+    const target: SessionRuntimeDataTarget = {
       identity: stableSelectedSessionIdentity,
       sessionAssociation: stableSelectedScope ?? UNBOUND_ASSOCIATION,
       selectedModel,
     };
-  }, [stableSelectedScope, stableSelectedSessionIdentity, selectedModel]);
+    if (selectedRuntimeProfileId !== undefined) {
+      target.runtimeProfileId = selectedRuntimeProfileId;
+    }
+    return target;
+  }, [stableSelectedScope, stableSelectedSessionIdentity, selectedModel, selectedRuntimeProfileId]);
   const runtimePolicyTarget = useMemo(() => {
     if (stableSelectedSession === null) {
       return null;

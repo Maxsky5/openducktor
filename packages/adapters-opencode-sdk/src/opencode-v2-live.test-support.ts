@@ -92,11 +92,11 @@ export const prepareFixture = (
   return {
     requests,
     channel,
-    prepare: () =>
+    prepare: (options?: { redact?: (text: string) => string }) =>
       prepare({
         runtimeId: connection.runtimeId,
         runtimeEndpoint: connection.endpoint,
-        connection,
+        connection: options?.redact ? { ...connection, redact: options.redact } : connection,
       }),
   };
 };
@@ -149,5 +149,7 @@ export const backgroundLaunch = (): SessionMessageInfo => ({
 type Fixture = {
   requests: NativeRequest[];
   channel: ReturnType<typeof eventChannel>;
-  prepare: () => Promise<PreparedOpencodeSessionRuntime>;
+  prepare: (options?: {
+    redact?: (text: string) => string;
+  }) => Promise<PreparedOpencodeSessionRuntime>;
 };

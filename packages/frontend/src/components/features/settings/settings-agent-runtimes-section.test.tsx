@@ -7,10 +7,17 @@ import {
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
+  type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { fireEvent, screen, render as testingRender, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { type ComponentProps, createElement, type ReactNode, useState } from "react";
 import { AgentRuntimesSection } from "./settings-agent-runtimes-section";
+import {
+  type ActiveRuntimeProfileEnvironmentRow,
+  type PendingRuntimeProfileSecrets,
+  validateRuntimeProfilesDraft,
+} from "./settings-runtime-profiles-model";
+import type { RuntimeProfilesControllerSlice } from "./use-settings-modal-controller-helpers";
 
 const withQueryProvider = (ui: ReactNode): ReactNode => (
   <WorkflowTestProvider>{ui}</WorkflowTestProvider>
@@ -41,7 +48,7 @@ const runtimeDefinitionRequestProps = {
 
 const createSection = (
   agentRuntimes: AgentRuntimes = DEFAULT_AGENT_RUNTIMES,
-  { requiresCodexDangerAcknowledgement = false } = {},
+  overrides: Partial<ComponentProps<typeof AgentRuntimesSection>> = {},
 ) =>
   createElement(AgentRuntimesSection, {
     ...runtimeDefinitionRequestProps,
@@ -55,10 +62,11 @@ const createSection = (
     requiresClaudeDangerAcknowledgement: false,
     isClaudeDangerAcknowledged: false,
     onClaudeDangerAcknowledgedChange: () => {},
-    requiresCodexDangerAcknowledgement,
+    requiresCodexDangerAcknowledgement: false,
     isCodexDangerAcknowledged: false,
     onCodexDangerAcknowledgedChange: () => {},
     onUpdateAgentRuntimes: () => {},
+    ...overrides,
   });
 
 const renderCodexSectionHtml = (
@@ -760,6 +768,191 @@ describe("AgentRuntimesSection", () => {
       expect(renderer.container.innerHTML).not.toContain(
         "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
       );
+    } finally {
+      renderer.unmount();
+    }
+  });
+
+  test("lists multiple profiles in the runtime sidebar tree and switches between them", async () => {
+    const initialProfiles: RuntimeProfileSettings[] = [
+      {
+        id: "opencode",
+        runtimeKind: "opencode" as const,
+        name: "OpenCode",
+        enabled: true,
+        executablePath: "/usr/local/bin/opencode",
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
+      {
+        id: "claude",
+        runtimeKind: "claude" as const,
+        name: "Claude",
+        enabled: true,
+        executablePath: "/usr/local/bin/claude",
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
+      {
+        id: "claude-work",
+        runtimeKind: "claude" as const,
+        name: "Work",
+        enabled: true,
+        executablePath: "/usr/local/bin/claude",
+        loginFolder: "/tmp/claude-work",
+        arguments: [],
+        environment: [],
+      },
+    ];
+    let profiles = initialProfiles;
+    const buildSlice = (): RuntimeProfilesControllerSlice => ({
+      draft: profiles,
+      baseline: undefined,
+      supportsRuntimeProfiles: true,
+      pendingSecrets: {},
+      validation: validateRuntimeProfilesDraft(profiles, undefined, {}),
+      confirmEntries: null,
+      confirm: () => {},
+      cancelConfirm: () => {},
+      updateProfiles: (updater) => {
+        profiles = updater(profiles);
+        renderer.rerender(renderWithProfiles());
+      },
+      setSecretValue: () => {},
+      clearSecretDraft: () => {},
+      setActiveIncompleteEnvironmentRow: () => {},
+    });
+    const renderWithProfiles = () =>
+      createSection(DEFAULT_AGENT_RUNTIMES, {
+        runtimeProfiles: buildSlice(),
+        runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
+      });
+    const renderer = render(renderWithProfiles());
+
+    try {
+      const claudeProfilesGroup = screen.getByRole("group", { name: "Claude profiles" });
+      const workButton = screen.getByRole("button", { name: "Work" });
+      expect(claudeProfilesGroup.contains(workButton)).toBe(true);
+      expect(screen.getByRole("tab", { name: /Claude/i }).textContent).toContain("2 enabled");
+
+      fireEvent.click(workButton);
+      expect(workButton.getAttribute("aria-current")).toBe("true");
+      expect(screen.getByLabelText<HTMLInputElement>("Profile name").value).toBe("Work");
+
+      fireEvent.click(screen.getByRole("button", { name: "Add Claude profile" }));
+      await waitFor(() => {
+        const nameInput = screen.getByLabelText<HTMLInputElement>("Profile name");
+        expect(document.activeElement === nameInput).toBe(true);
+      });
+      expect(profiles.filter((profile) => profile.runtimeKind === "claude")).toHaveLength(3);
+    } finally {
+      renderer.unmount();
+    }
+  });
+
+  test("manages plain environment variables and keychain secrets in separate sections", async () => {
+    let latestProfiles: RuntimeProfileSettings[] = [];
+    let latestPendingSecrets: PendingRuntimeProfileSecrets = {};
+    function Harness() {
+      const [profiles, setProfiles] = useState<RuntimeProfileSettings[]>([
+        {
+          id: "claude",
+          runtimeKind: "claude" as const,
+          name: "Claude",
+          enabled: true,
+          executablePath: "/usr/local/bin/claude",
+          loginFolder: null,
+          arguments: [],
+          environment: [],
+        },
+      ]);
+      const [pendingSecrets, setPendingSecrets] = useState<PendingRuntimeProfileSecrets>({});
+      const [activeIncompleteRow, setActiveIncompleteRow] =
+        useState<ActiveRuntimeProfileEnvironmentRow | null>(null);
+      latestProfiles = profiles;
+      latestPendingSecrets = pendingSecrets;
+      const runtimeProfiles: RuntimeProfilesControllerSlice = {
+        draft: profiles,
+        baseline: undefined,
+        supportsRuntimeProfiles: true,
+        pendingSecrets,
+        validation: validateRuntimeProfilesDraft(profiles, undefined, pendingSecrets, {
+          deferIncompleteRow: activeIncompleteRow,
+        }),
+        confirmEntries: null,
+        confirm: () => {},
+        cancelConfirm: () => {},
+        updateProfiles: setProfiles,
+        setSecretValue: (profileId, name, value) => {
+          setPendingSecrets((current) => ({
+            ...current,
+            [profileId]: { ...current[profileId], [name]: value },
+          }));
+        },
+        clearSecretDraft: (profileId, name) => {
+          setPendingSecrets((current) => {
+            const nextProfileSecrets = { ...current[profileId] };
+            delete nextProfileSecrets[name];
+            return { ...current, [profileId]: nextProfileSecrets };
+          });
+        },
+        setActiveIncompleteEnvironmentRow: setActiveIncompleteRow,
+      };
+      return createSection(DEFAULT_AGENT_RUNTIMES, {
+        runtimeProfiles,
+        runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
+      });
+    }
+    const renderer = render(createElement(Harness));
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+      await waitFor(() => {
+        const secretNameInput = screen.getByLabelText<HTMLInputElement>("Secret name");
+        expect(document.activeElement === secretNameInput).toBe(true);
+      });
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      expect(screen.getByLabelText<HTMLInputElement>("Secret value for variable").disabled).toBe(
+        true,
+      );
+
+      fireEvent.change(screen.getByLabelText("Secret name"), {
+        target: { value: "API_TOKEN" },
+      });
+      const secretInput = screen.getByLabelText<HTMLInputElement>("Secret value for API_TOKEN");
+      expect(secretInput.disabled).toBe(false);
+      fireEvent.change(secretInput, { target: { value: "top-secret" } });
+      expect(latestPendingSecrets.claude?.API_TOKEN).toBe("top-secret");
+
+      fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+      await waitFor(() => {
+        const variableNameInput = screen.getByLabelText<HTMLInputElement>("Variable name");
+        expect(document.activeElement === variableNameInput).toBe(true);
+      });
+      fireEvent.change(screen.getByLabelText("Variable name"), {
+        target: { value: "API_TOKEN" },
+      });
+      expect(screen.getAllByRole("alert")).toHaveLength(2);
+
+      fireEvent.change(screen.getByLabelText("Variable name"), {
+        target: { value: "MY_ENV" },
+      });
+      fireEvent.change(screen.getByLabelText("Value for MY_ENV"), {
+        target: { value: "work-mode" },
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(latestProfiles[0]?.environment).toEqual([
+        { name: "API_TOKEN", secret: true },
+        { name: "MY_ENV", secret: false, value: "work-mode" },
+      ]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove secret API_TOKEN" }));
+      expect(latestProfiles[0]?.environment).toEqual([
+        { name: "MY_ENV", secret: false, value: "work-mode" },
+      ]);
+      expect(latestPendingSecrets.claude?.API_TOKEN).toBeUndefined();
     } finally {
       renderer.unmount();
     }

@@ -1,6 +1,7 @@
 import {
   handoffContextPrefixSchema,
   handoffLinkSchema,
+  resolveRuntimeProfileId,
   type AgentChatRef,
   type AgentSessionModelSelection,
   type HandoffContextPrefix,
@@ -60,11 +61,13 @@ const readLink = (row: Row) =>
       handoffLinkSchema.parse({
         from: {
           runtimeKind: row.sourceRuntime,
+          runtimeProfileId: row.sourceRuntimeProfileId,
           externalSessionId: row.sourceSessionId,
           workingDirectory: row.workingDirectory,
         },
         to: {
           runtimeKind: row.targetRuntime,
+          runtimeProfileId: row.targetRuntimeProfileId,
           externalSessionId: row.targetSessionId,
           workingDirectory: row.workingDirectory,
         },
@@ -78,13 +81,13 @@ const readLink = (row: Row) =>
 /** Reads the ordered links in the same statement as the task record. */
 export const taskHandoffLinksSql = sql<string>`(
   select json_group_array(json_object(
-    'from', json_object('runtimeKind', source_runtime, 'externalSessionId', source_session_id, 'workingDirectory', working_directory),
-    'to', json_object('runtimeKind', target_runtime, 'externalSessionId', target_session_id, 'workingDirectory', working_directory),
+    'from', json_object('runtimeKind', source_runtime, 'runtimeProfileId', source_runtime_profile_id, 'externalSessionId', source_session_id, 'workingDirectory', working_directory),
+    'to', json_object('runtimeKind', target_runtime, 'runtimeProfileId', target_runtime_profile_id, 'externalSessionId', target_session_id, 'workingDirectory', working_directory),
     'firstMessageId', first_message_id,
     'partialHistory', json(case when partial_history then 'true' else 'false' end)
   ))
   from (
-    select working_directory, source_runtime, source_session_id, target_runtime, target_session_id, first_message_id, partial_history
+    select working_directory, source_runtime, source_runtime_profile_id, source_session_id, target_runtime, target_runtime_profile_id, target_session_id, first_message_id, partial_history
     from ${runtimeHandoffs}
     where ${and(
       eq(runtimeHandoffs.workspaceId, taskSessions.workspaceId),
@@ -145,10 +148,19 @@ const saveWorkspaceBinding = (
       "runtimeHandoffs.workspaceSource",
     );
     const [row] = source;
+    const sourceProfileId = resolveRuntimeProfileId(
+      link.from.runtimeKind,
+      link.from.runtimeProfileId,
+    );
+    const targetProfileId = resolveRuntimeProfileId(
+      link.to.runtimeKind,
+      link.to.runtimeProfileId ?? model.runtimeProfileId,
+    );
     if (
       !row ||
       row.archivedAt !== null ||
       row.runtimeKind !== link.from.runtimeKind ||
+      row.runtimeProfileId !== sourceProfileId ||
       row.externalSessionId !== link.from.externalSessionId ||
       row.workingDirectory !== link.from.workingDirectory
     )
@@ -159,6 +171,7 @@ const saveWorkspaceBinding = (
           .update(workspaceSessions)
           .set({
             runtimeKind: link.to.runtimeKind,
+            runtimeProfileId: targetProfileId,
             externalSessionId: link.to.externalSessionId,
             ...selectedModelColumns(model),
             lastActivityAt: Math.max(row.lastActivityAt ?? row.createdAt, acceptedAt),
@@ -181,6 +194,10 @@ const saveTaskBinding = (
       eq(taskSessions.workspaceId, chat.workspaceId),
       eq(taskSessions.taskId, chat.taskId),
     );
+    const sourceProfileId = resolveRuntimeProfileId(
+      link.from.runtimeKind,
+      link.from.runtimeProfileId,
+    );
     const [source] = yield* tx.execute(
       (db) =>
         db
@@ -195,6 +212,7 @@ const saveTaskBinding = (
               match,
               eq(taskSessions.role, chat.role),
               eq(taskSessions.runtimeKind, link.from.runtimeKind),
+              eq(taskSessions.runtimeProfileId, sourceProfileId),
               eq(taskSessions.externalSessionId, link.from.externalSessionId),
               eq(taskSessions.workingDirectory, link.from.workingDirectory),
             ),
@@ -210,6 +228,10 @@ const saveTaskBinding = (
           .where(match),
       "runtimeHandoffs.taskPosition",
     );
+    const targetProfileId = resolveRuntimeProfileId(
+      link.to.runtimeKind,
+      link.to.runtimeProfileId ?? model.runtimeProfileId,
+    );
     yield* tx.execute(
       (db) =>
         db.insert(taskSessions).values({
@@ -218,6 +240,7 @@ const saveTaskBinding = (
           position: (last?.position ?? -1) + 1,
           role: chat.role,
           ...link.to,
+          runtimeProfileId: targetProfileId,
           startedAt: acceptedAt,
           lastActivityAt: acceptedAt,
           ...selectedModelColumns(model),
@@ -255,6 +278,14 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             link.from.workingDirectory !== link.to.workingDirectory
           )
             return yield* staleSource();
+          const sourceProfileId = resolveRuntimeProfileId(
+            link.from.runtimeKind,
+            link.from.runtimeProfileId,
+          );
+          const targetProfileId = resolveRuntimeProfileId(
+            link.to.runtimeKind,
+            link.to.runtimeProfileId ?? model.runtimeProfileId,
+          );
           yield* tx.execute(
             (db) =>
               db.insert(runtimeHandoffs).values({
@@ -263,8 +294,10 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
                 workingDirectory: link.to.workingDirectory,
                 ordinal: (last?.ordinal ?? -1) + 1,
                 sourceRuntime: link.from.runtimeKind,
+                sourceRuntimeProfileId: sourceProfileId,
                 sourceSessionId: link.from.externalSessionId,
                 targetRuntime: link.to.runtimeKind,
+                targetRuntimeProfileId: targetProfileId,
                 targetSessionId: link.to.externalSessionId,
                 firstMessageId: link.firstMessageId,
                 partialHistory: link.partialHistory,

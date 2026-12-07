@@ -16,31 +16,34 @@ Each adapter keeps its native protocol inside the adapter and exposes OpenDuckto
 | Concept | Meaning | Lifetime |
 |---|---|---|
 | `RuntimeDescriptor` | Static identity, policy, and capabilities for one runtime kind | App |
-| `RuntimeInstanceSummary` | One running shared runtime of a kind | Runtime process |
+| `RuntimeProfile` | Named host launch configuration for one runtime kind (executable, login folder, environment variables, launch arguments) | Durable |
+| `RuntimeInstanceSummary` | One running shared runtime of a runtime profile | Runtime process |
 | `RuntimeRoute` | Address of a running runtime | Runtime process |
 | Runtime connection | Native client input built from a resolved route | One operation |
-| `AgentSessionRecord` | Durable data used to reopen a session | Durable |
+| `AgentSessionRecord` | Durable data used to reopen a session, including its runtime profile ID | Durable |
 | Live-session adapter | Normalized state for running sessions | Runtime process |
 
 `RuntimeDescriptor` contains `kind`, `label`, `description`, `readOnlyRoleBlockedTools`, `workflowToolAliasesByCanonical`, `capabilities`, `capabilityLimits`, and `updateAction`. `updateAction` is one sentence that tells the user how to update the runtime, for example "Run `opencode upgrade`.". Shared code reads the descriptor instead of testing the runtime kind.
 
-`RuntimeInstanceSummary` contains the runtime kind and ID, route, start time, and descriptor. It contains no repository or working directory, because one instance serves every workspace. Keep it at registry and adapter boundaries. A replacement instance receives a new runtime ID.
+`RuntimeInstanceSummary` contains the runtime kind, runtime profile ID, runtime ID, route, start time, and descriptor. It contains no repository or working directory, because one instance serves every workspace. Keep it at registry and adapter boundaries. A replacement instance receives a new runtime ID.
 
 `RuntimeRoute` can be `local_http`, `stdio`, or `host_service`. A `local_http` route must use the loopback host `localhost`, `127.0.0.1`, or `::1`. Never persist a route. `RuntimeTransport` carries request-scoped `local_http` and `stdio` connections. A host service can resolve inside its host adapter without a new public transport type.
 
 The host keeps OpenCode V2 authentication in its private runtime connection. A public `local_http` route supplies the endpoint only. An adapter must resolve the owned connection before it calls OpenCode.
 
-`AgentSessionRecord` stores the external session ID, role, start time, optional `lastActivityAt`, runtime kind, working directory, and selected model. It does not store an endpoint, route, transport, pending request, event buffer, or native reply ID.
+`AgentSessionRecord` stores the external session ID, role, start time, optional `lastActivityAt`, runtime kind, runtime profile ID, working directory, and selected model. It does not store an endpoint, route, transport, pending request, event buffer, or native reply ID.
 
 The live-session adapter owns the normalized snapshot, transcript, current context use, pending approvals and questions, child links, and native reply IDs. Keep this state out of SQLite and renderer caches.
 
-Every session operation uses the stored runtime kind, workspace repository, and working directory. If the shared runtime of that kind is not ready, fail the operation with its state and next action. Do not use another runtime kind or the repository default runtime as a fallback.
+Every session operation uses the stored runtime kind, runtime profile ID, workspace repository, and working directory. If the shared runtime of that profile is not ready, or if the profile was removed, fail the operation with the profile name, state, and next action. Do not use another runtime profile, another runtime kind, or the repository default runtime as a fallback.
 
 ## Shared runtime
 
-One host runs at most one runtime of each enabled kind. All workspaces and task worktrees share it. The host starts it at host startup, and restarts, replaces, or stops it. An adapter or the frontend never starts or stops a runtime.
+One host runs at most one runtime of each enabled runtime profile. Every runtime kind has one built-in default profile whose ID equals the runtime kind, and users can add named profiles on the host. All workspaces and task worktrees share each profile's running instance. The host starts enabled profiles at host startup, and restarts, replaces, or stops each profile independently. An adapter or the frontend never starts or stops a runtime.
 
-A new runtime kind plugs in through one `RuntimeDriver` from `@openducktor/runtime-orchestration` ([ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md)). Add the driver in `packages/host/src/adapters/runtimes/runtime-drivers.ts`. The orchestrator does not change.
+Each runtime profile selects an executable path, an optional login folder (Claude `CLAUDE_CONFIG_DIR` or Codex `CODEX_HOME`), ordinary and secret environment variables, and ordered launch arguments (OpenCode, Codex, and Claude). Antigravity accepts no custom launch arguments. Secret environment values stay write-only in the OS secure store with no plain-file fallback, never return in host data, events, or errors, and are scrubbed from runtime output and logs. Validation blocks host-managed environment variables (such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_SERVER_PASSWORD`, and `ODT_*`), protocol flags, and permission-bypass flags so host-owned MCP wiring and role permissions stay intact.
+
+A new runtime kind plugs in through one `RuntimeDriver` from `@openducktor/runtime-orchestration` ([ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md)). Add the driver in `packages/host/src/adapters/runtimes/runtime-drivers.ts`. The orchestrator keys slots by runtime profile ID and does not change.
 
 | Driver part | Rule |
 |---|---|
@@ -296,7 +299,7 @@ A prompt cannot mix a slash command and attachments because a slash command uses
 
 | Field | Meaning |
 |---|---|
-| `optionalSurfaces.supportsProfiles` | Runtime lists model or agent profiles |
+| `optionalSurfaces.supportsProfiles` | Runtime lists agent presets (shown as Agent in the UI; wire field `profileId` stays unchanged) |
 | `optionalSurfaces.supportsVariants` | Runtime lists model variants such as reasoning effort |
 | `optionalSurfaces.supportsTodos` | Native tasks map to OpenDucktor todos |
 | `optionalSurfaces.supportsDiff` | Runtime provides session or workspace diff |
@@ -371,7 +374,7 @@ Native OpenCode subagents, nested subagents, and custom command children use the
 
 Route native OpenCode session events by their admitted session ID. The event envelope's `location` comes from the publisher's context. A background completion can carry another directory. Verify session identity from native session reads and the `location` payload of `session.created` and `session.moved`. A changed session directory fails observation; a different publisher directory does not change the session association.
 
-OpenCode supports custom slash commands in every session, typed `$` skill references, subagent references, and current context usage from the last measured assistant message. Native todos remain unavailable. Profile names remain visible. OpenDucktor uses theme colors instead of native profile colors.
+OpenCode supports custom slash commands in every session, typed `$` skill references, subagent references, and current context usage from the last measured assistant message. Native todos remain unavailable. Agent preset names remain visible. OpenDucktor uses theme colors instead of native agent colors.
 
 The workflow tool list covers only `odt_*` operations. Native tools keep their configured permissions. In OpenCode V2, call advertised native tools such as `shell` and `subagent` directly. Call only tools from the Code Mode catalog through `execute`.
 

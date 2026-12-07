@@ -1,5 +1,5 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { LoaderCircle } from "lucide-react";
 import { type ReactElement, useId } from "react";
@@ -41,8 +41,14 @@ export type RepositoryModelDefaultsFieldsProps = {
   };
   runtimeDefinitionsError: string | null;
   modelWarnings: string[];
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
   onUpdateSelectedRepoConfig: (
     updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
   ) => void;
@@ -245,8 +251,14 @@ type RepositoryRoleDefaultRowProps = {
   hasDefaultModel: boolean;
   isLoadingSettings: boolean;
   isSaving: boolean;
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
   onUpdateSelectedRepoConfig: (
     updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
   ) => void;
@@ -369,8 +381,14 @@ const buildRepositoryAgentRoleViewModel = ({
   selectedRepoConfig: WorkspaceModelDefaultsDraft;
   runtimeDefinitions: RuntimeDescriptor[];
   role: string;
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
 }): RepositoryAgentRoleViewModel => {
   const value = ensureDraftAgentDefault(selectedRepoConfig.agentDefaults[role] ?? null);
   const runtimeKind = resolveRepoAgentDefaultRuntimeKind({
@@ -381,13 +399,15 @@ const buildRepositoryAgentRoleViewModel = ({
   const runtimeDescriptor = runtimeKind
     ? findRuntimeDefinition(runtimeDefinitions, runtimeKind)
     : null;
-  const catalog = runtimeKind ? getCatalogForRuntime(runtimeKind) : null;
+  const catalog = runtimeKind ? getCatalogForRuntime(runtimeKind, value.runtimeProfileId) : null;
 
   return {
     runtimeKind,
     value,
     runtimeDescriptor,
     catalog,
-    isCatalogLoading: runtimeKind ? isCatalogLoadingForRuntime(runtimeKind) : false,
+    isCatalogLoading: runtimeKind
+      ? isCatalogLoadingForRuntime(runtimeKind, value.runtimeProfileId)
+      : false,
   };
 };

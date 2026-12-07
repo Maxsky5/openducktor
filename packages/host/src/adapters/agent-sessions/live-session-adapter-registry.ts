@@ -1,3 +1,4 @@
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostInvariantError, HostResourceError } from "../../effect/host-errors";
 import type {
@@ -6,7 +7,7 @@ import type {
   AgentSessionRuntimeAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
 
-/** Holds at most one shared live adapter for each runtime kind. */
+/** Holds at most one shared live adapter for each runtime profile. */
 export const createLiveSessionAdapterRegistry = (): AgentSessionLiveAdapterRegistryPort => {
   const adaptersByRuntimeId = new Map<string, AgentSessionLiveAdapterPort>();
   const requireControlAdapter = (
@@ -27,21 +28,22 @@ export const createLiveSessionAdapterRegistry = (): AgentSessionLiveAdapterRegis
       }),
     );
   };
-  const findForKind = (runtimeKind: string) =>
+  const findForProfile = (runtimeProfileId: RuntimeProfileId) =>
     [...adaptersByRuntimeId.values()].find(
-      (adapter) => adapter.binding.runtimeKind === runtimeKind,
+      (adapter) => adapter.binding.runtimeProfileId === runtimeProfileId,
     );
 
   const resolveForScope: AgentSessionLiveAdapterRegistryPort["resolveForScope"] = (scope) =>
     Effect.gen(function* () {
-      const adapter = findForKind(scope.runtimeKind);
-      if (!adapter) {
+      const profileId = scope.runtimeProfileId;
+      const adapter = findForProfile(profileId);
+      if (!adapter || adapter.binding.runtimeKind !== scope.runtimeKind) {
         return yield* Effect.fail(
           new HostResourceError({
             resource: "agent_session_live_adapter",
             operation: "resolveForScope",
-            message: `The ${scope.runtimeKind} runtime is not running. Check Diagnostics, then restart the runtime.`,
-            details: { scope },
+            message: `The ${scope.runtimeKind} runtime profile '${profileId}' is not running. Check Diagnostics, then restart the runtime profile.`,
+            details: { scope, runtimeProfileId: profileId },
           }),
         );
       }
@@ -61,14 +63,15 @@ export const createLiveSessionAdapterRegistry = (): AgentSessionLiveAdapterRegis
             }),
           );
         }
-        const existing = findForKind(adapter.binding.runtimeKind);
+        const existing = findForProfile(adapter.binding.runtimeProfileId);
         if (existing) {
           return yield* Effect.fail(
             new HostInvariantError({
-              invariant: "agent_session_live_kind_registered_once",
-              message: `A ${adapter.binding.runtimeKind} live runtime is already registered.`,
+              invariant: "agent_session_live_profile_registered_once",
+              message: `A ${adapter.binding.runtimeKind} live runtime is already registered for profile '${adapter.binding.runtimeProfileId}'.`,
               details: {
                 runtimeKind: adapter.binding.runtimeKind,
+                runtimeProfileId: adapter.binding.runtimeProfileId,
                 currentRuntimeId: existing.binding.runtimeId,
                 rejectedRuntimeId: runtimeId,
               },

@@ -1,8 +1,10 @@
 import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
-import type {
-  AgentMessageTarget,
-  AgentSessionModelSelection,
-  WorkspaceRef,
+import {
+  resolveRuntimeProfileId,
+  type AgentMessageTarget,
+  type AgentSessionModelSelection,
+  type RuntimeProfileId,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { promptSettingsOf, type PromptSettings, type TaskWorkflow } from "@openducktor/workflows";
 import {
@@ -24,7 +26,9 @@ import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
 
-type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId">;
+type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId"> & {
+  runtimeProfileId?: RuntimeProfileId | undefined;
+};
 
 export const createSessionTurnPreparation = (deps: {
   settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
@@ -109,11 +113,26 @@ export const createSessionTurnPreparation = (deps: {
             message:
               "The selected model belongs to another runtime. Select a model for this session's runtime.",
           });
+        const targetProfileId = target.runtimeProfileId ?? previous?.runtimeProfileId;
+        if (
+          saved?.runtimeProfileId &&
+          targetProfileId &&
+          resolveRuntimeProfileId(target.runtimeKind, saved.runtimeProfileId) !==
+            resolveRuntimeProfileId(target.runtimeKind, targetProfileId)
+        )
+          return yield* new HostValidationError({
+            field: "model",
+            message:
+              "The selected model belongs to another runtime profile. Select a model for this session's runtime profile.",
+          });
         const config = yield* getScopedRepoConfig(deps.settings, {
           workspaceId: target.sessionScope.workspaceId,
           repoPath: target.repoPath,
         });
-        const catalog = yield* catalogFor(target);
+        const catalogProfileId = saved?.runtimeProfileId ?? targetProfileId;
+        const catalog = yield* catalogFor(
+          catalogProfileId ? { ...target, runtimeProfileId: catalogProfileId } : target,
+        );
         const current = saved ? resolveSavedModelAlias(catalog, saved) : null;
         const decision = resolveSavedSessionModel({
           runtimeKind: target.runtimeKind,
@@ -141,7 +160,7 @@ export const createSessionTurnPreparation = (deps: {
             return yield* new HostValidationError({
               field: "profile",
               message:
-                "This runtime cannot change the profile of a live session. Start a new session with the required profile.",
+                "This runtime cannot change the agent of a live session. Start a new session with the required agent.",
             });
           if (
             current.variant !== previous?.variant &&

@@ -6,6 +6,7 @@ import {
   type RuntimeCapabilityKey,
   type RuntimeDescriptor,
   type RuntimeKind,
+  type RuntimeProfileSettings,
   runtimeDescriptorSchema,
 } from "@openducktor/contracts";
 
@@ -21,10 +22,18 @@ const filterEnabledRuntimeDefinitions = (
 export const getAvailableRuntimeDefinitions = ({
   runtimeDefinitions,
   agentRuntimes,
+  runtimeProfiles,
 }: {
   runtimeDefinitions: RuntimeDescriptor[];
   agentRuntimes: AgentRuntimes;
+  runtimeProfiles?: readonly Pick<RuntimeProfileSettings, "runtimeKind" | "enabled">[] | undefined;
 }): RuntimeDescriptor[] => {
+  if (runtimeProfiles && runtimeProfiles.length > 0) {
+    const enabledKinds = new Set(
+      runtimeProfiles.filter((profile) => profile.enabled).map((profile) => profile.runtimeKind),
+    );
+    return runtimeDefinitions.filter((definition) => enabledKinds.has(definition.kind));
+  }
   return filterEnabledRuntimeDefinitions(runtimeDefinitions, agentRuntimes);
 };
 

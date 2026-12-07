@@ -9,6 +9,7 @@ import {
   type RepoConfig,
   type RemoteAccessSettings,
   type RepoHooks,
+  type RuntimeProfileSettings,
   repoConfigSchema,
   repoHooksSchema,
   type SettingsSnapshot,
@@ -16,6 +17,7 @@ import {
   type SidebarSessionGrouping,
   settingsSnapshotSchema,
   type ThemePreference,
+  type UsageSource,
   type WorkspaceCatalog,
   type WorkspacePathResolution,
   type WorkspaceRecord,
@@ -25,9 +27,11 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { LoadedGlobalConfig } from "../../config/global-config";
+import type { PreparedRuntimeProfilePlan } from "../runtimes/runtime-profile-patch-planner";
 import { workspaceRecordForId } from "./workspace-catalog-model";
 import {
   type HostInvariantErrorAggregate,
+  type HostOperationErrorAggregate,
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
@@ -48,6 +52,7 @@ export type RepoConfigDraft = Pick<RepoConfig, RequiredRepoConfigDraftKey> &
   Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey>>;
 
 export type WorkspaceSettingsError =
+  | HostOperationErrorAggregate
   | HostInvariantErrorAggregate
   | HostValidationErrorAggregate
   | SettingsConfigError;
@@ -140,11 +145,15 @@ export type WorkspaceSettingsService = {
   ): Effect.Effect<SidebarSessionGrouping, WorkspaceSettingsError>;
   setTheme(theme: ThemePreference): Effect.Effect<void, WorkspaceSettingsError>;
 };
-export type SettingsWriteResult = SettingsConfigPersistence & { workspaces: WorkspaceRecord[] };
+export type SettingsWriteResult = SettingsConfigPersistence & {
+  workspaces: WorkspaceRecord[];
+  agentRuntimes?: GlobalConfig["agentRuntimes"];
+};
 export type PreparedSettingsSnapshot = {
   readonly edits: SettingsSnapshotSaveInput;
   readonly current: GlobalConfig;
   readonly next: GlobalConfig;
+  readonly profilePlan: PreparedRuntimeProfilePlan;
 };
 type WorkspaceAddInput = {
   repoPath: string;
@@ -199,8 +208,12 @@ export const touchRecentWorkspace = (
     ...config.recentWorkspaces.filter((entry) => entry !== workspaceId),
   ].slice(0, 20);
 };
-export const toSettingsSnapshot = (config: LoadedGlobalConfig): SettingsSnapshot =>
-  settingsSnapshotSchema.parse({
+export const toSettingsSnapshot = (
+  config: LoadedGlobalConfig,
+  runtimeProfiles?: readonly RuntimeProfileSettings[],
+  usageSources?: readonly UsageSource[],
+): SettingsSnapshot => {
+  const snapshotInput: SettingsSnapshot = {
     customAgentRoles: config.customAgentRoles,
     theme: config.theme,
     system: config.system,
@@ -221,7 +234,15 @@ export const toSettingsSnapshot = (config: LoadedGlobalConfig): SettingsSnapshot
     ),
     globalPromptOverrides: config.globalPromptOverrides,
     globalPromptAppends: config.globalPromptAppends,
-  });
+  };
+  if (runtimeProfiles !== undefined) {
+    snapshotInput.runtimeProfiles = [...runtimeProfiles];
+  }
+  if (usageSources !== undefined) {
+    snapshotInput.usageSources = [...usageSources];
+  }
+  return settingsSnapshotSchema.parse(snapshotInput);
+};
 export const validateGitRepoPath = (settingsConfig: SettingsConfigPort, repoPath: string) =>
   Effect.gen(function* () {
     if (!(yield* settingsConfig.pathExists(repoPath))) {

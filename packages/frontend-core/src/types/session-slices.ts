@@ -4,6 +4,7 @@ import type {
   RepoActions,
   RuntimeApprovalReplyOutcome,
   RuntimeKind,
+  RuntimeProfileId,
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import type {
@@ -26,12 +27,18 @@ import type {
 } from "./agent-orchestrator";
 import type { AgentSessionReadModelLoadState } from "./agent-session-read-model";
 import type { AgentSessionTransientFault } from "./agent-session-transient-fault";
-import type { HostRuntimeStatusMap, HostStatusSnapshot } from "./diagnostics";
+import type {
+  HostRuntimeProfileEntryMap,
+  HostRuntimeProfileStatusMap,
+  HostRuntimeStatusMap,
+  HostStatusSnapshot,
+} from "./diagnostics";
 
 export type ActiveWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "repoPath">;
 
 export type RepoAgentDefaultInput = {
   runtimeKind?: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   providerId: string;
   modelId: string;
   variant: string;
@@ -75,6 +82,8 @@ export type HostRuntimeEvents = {
 export type HostRuntimeStatusContextValue = {
   snapshot: HostStatusSnapshot | null;
   statusByKind: HostRuntimeStatusMap;
+  statusByProfileId?: HostRuntimeProfileStatusMap | undefined;
+  profilesById?: HostRuntimeProfileEntryMap | undefined;
   /** True only with live updates and a successful baseline read. */
   isCurrent: boolean;
   isLoading: boolean;

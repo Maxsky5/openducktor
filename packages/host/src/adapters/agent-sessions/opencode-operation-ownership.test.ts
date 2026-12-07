@@ -139,6 +139,7 @@ const createHarness = async (loseModelResponse = false) => {
   const runtime = {
     ...runtimeFixture,
     kind: "opencode" as const,
+    runtimeProfileId: "opencode",
     runtimeRoute: { type: "local_http" as const, endpoint: nativeConnection.endpoint },
   };
   const prepared = await createRuntimeHarness().prepareRuntime({

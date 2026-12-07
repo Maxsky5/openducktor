@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
 import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
 import { applyHostSharedConfigEdits, readHostSharedConfig } from "./sqlite-host-settings-store";
+import { applyRuntimeProfileWritePlanInSession } from "./sqlite-runtime-profiles-store";
 import { workspaces, workspaceRemovals } from "./sqlite-host-settings-schema";
 import {
   missingHostSettings,
@@ -99,7 +100,7 @@ export const createSqliteSharedSettingsDatabase = (
         .pipe(Effect.mapError(settingsError)),
     readConfig: (workspaceIds) =>
       readSnapshot((session) => readHostSharedConfig(session, workspaceIds)),
-    updateConfig: (change, workspaceIds) =>
+    updateConfig: (change, workspaceIds, options) =>
       manager
         .withHostDatabase(operation, (session) =>
           session.transaction(operation, (transaction) =>
@@ -115,7 +116,23 @@ export const createSqliteSharedSettingsDatabase = (
                 try: () => change(structuredClone(current), catalog),
                 catch: settingsError,
               });
-              const edits = yield* applyHostSharedConfigEdits(transaction, current, next);
+              let profilesChanged = false;
+              if (options?.runtimeProfilePlan) {
+                yield* applyRuntimeProfileWritePlanInSession(
+                  transaction,
+                  options.runtimeProfilePlan,
+                );
+                profilesChanged =
+                  options.runtimeProfilePlan.create.length > 0 ||
+                  options.runtimeProfilePlan.update.length > 0 ||
+                  options.runtimeProfilePlan.remove.length > 0;
+              }
+              const edits = yield* applyHostSharedConfigEdits(
+                transaction,
+                current,
+                next,
+                options?.runtimeProfilePlan ? { skipDefaultProfileMirror: true } : undefined,
+              );
               if (edits.membershipChanged)
                 yield* transaction.execute(
                   (db) =>
@@ -125,7 +142,7 @@ export const createSqliteSharedSettingsDatabase = (
                       .where(eq(hostMetadata.singletonId, 1)),
                   operation,
                 );
-              return { current, next, changed: edits.changed };
+              return { current, next, changed: profilesChanged || edits.changed };
             }),
           ),
         )

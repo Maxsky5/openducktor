@@ -1,6 +1,15 @@
-import type { AgentModelFavorite, RuntimeKind } from "@openducktor/contracts";
 import {
+  resolveRuntimeProfileId,
+  type AgentModelFavorite,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
+import {
+  buildModelPickerSelectionPolicy,
+  formatModelPickerRuntimeLabel,
   isSameModelPickerValue,
+  matchesRuntimeProfileLock,
+  modelPickerRuntimeProfileId,
   type ModelPickerItem,
   type ModelPickerRuntime,
   type ModelPickerValue,
@@ -9,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { resolveModelPickerActiveView } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 
-/** One button of the runtime switch: Favorites, or one runtime. */
+/** One button of the runtime switch: Favorites, or one runtime profile. */
 export type ModelPickerTab = {
   view: ModelPickerView;
   label: string;
@@ -40,12 +49,16 @@ export type ModelPickerModelRow = {
 
 export type ModelPickerListRow = ModelPickerHeaderRow | ModelPickerModelRow;
 
-/** The runtime that a picker locks the choice to, with the reason for the lock. */
-export type ModelPickerLock = { runtimeKind: RuntimeKind; reason: string };
+/** The runtime or profile that a picker locks the choice to, with the reason for the lock. */
+export type ModelPickerLock = {
+  runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
+  reason: string;
+};
 
 /**
  * The runtime switch, as the desktop rail: Favorites when a runtime has a favorite model, then
- * each runtime. The tab hides while no runtime has a favorite; the star of a model row adds one.
+ * each runtime profile. The tab hides while no runtime has a favorite; the star of a model row adds one.
  */
 export const modelPickerTabs = (
   runtimes: readonly ModelPickerRuntime[],
@@ -57,17 +70,22 @@ export const modelPickerTabs = (
       (runtime) =>
         runtime.isEnabledForFavorites &&
         runtime.descriptor.kind === favorite.runtimeKind &&
-        (lock === null || lock.runtimeKind === favorite.runtimeKind),
+        matchesRuntimeProfileLock(runtime, lock?.runtimeKind, lock?.runtimeProfileId),
     ),
   );
-  const runtimeTabs = runtimes.map((runtime) => ({
-    view: runtime.descriptor.kind,
-    label: runtime.descriptor.label,
-    runtimeKind: runtime.descriptor.kind,
-    disabledReason:
-      runtime.disabledReason ??
-      (lock && lock.runtimeKind !== runtime.descriptor.kind ? lock.reason : null),
-  }));
+  const runtimeTabs = runtimes.map((runtime) => {
+    const profileId = modelPickerRuntimeProfileId(runtime);
+    return {
+      view: profileId,
+      label: runtime.profileLabel ?? runtime.descriptor.label,
+      runtimeKind: runtime.descriptor.kind,
+      disabledReason:
+        runtime.disabledReason ??
+        (lock && !matchesRuntimeProfileLock(runtime, lock.runtimeKind, lock.runtimeProfileId)
+          ? lock.reason
+          : null),
+    };
+  });
   return hasFavorites
     ? [
         { view: "favorites", label: "Favorites", runtimeKind: null, disabledReason: null },
@@ -82,23 +100,28 @@ type ModelPickerViewInput = {
   lock: ModelPickerLock | null;
   /** The runtime of the selected model, or null. */
   selectionRuntimeKind: RuntimeKind | null;
+  /** The runtime profile of the selected model, or null. */
+  selectionProfileId?: RuntimeProfileId | null | undefined;
 };
 
 /**
  * The view that the picker opens on, with the desktop rules: Favorites when a runtime has a
- * favorite model, else the runtime of the selection, else the first runtime.
+ * favorite model, else the runtime profile of the selection, else the first runtime profile.
  */
 export const openingModelPickerView = ({
   runtimes,
   favorites,
   lock,
   selectionRuntimeKind,
-}: ModelPickerViewInput): ModelPickerView => {
-  const policy = lock
-    ? { kind: "runtime_locked" as const, ...lock }
-    : { kind: "editable" as const };
-  return resolveModelPickerActiveView(runtimes, favorites, policy, selectionRuntimeKind);
-};
+  selectionProfileId,
+}: ModelPickerViewInput): ModelPickerView =>
+  resolveModelPickerActiveView(
+    runtimes,
+    favorites,
+    buildModelPickerSelectionPolicy(lock?.runtimeKind, lock?.runtimeProfileId, lock?.reason),
+    selectionRuntimeKind,
+    selectionProfileId,
+  );
 
 /**
  * The view to show now. The Favorites tab hides with the last favorite model, so the picker then
@@ -158,7 +181,7 @@ const groupBy = (
 
 /**
  * The rows of the model list. A search lists the best matches of all runtimes without groups.
- * Favorites groups the models by runtime. A runtime lists its favorite models first, then its
+ * Favorites groups the models by runtime profile. A runtime lists its favorite models first, then its
  * other models by provider. Each model shows once.
  */
 export const buildModelPickerRows = ({
@@ -175,11 +198,15 @@ export const buildModelPickerRows = ({
 }): ModelPickerListRow[] => {
   if (searching) return items.map((item) => modelRow(item, selectedValue, true));
   if (view === "favorites") {
-    return groupBy(items, (item) => item.runtime.kind).flatMap((group) => {
-      const runtime = group[0]?.runtime;
-      if (!runtime) return [];
+    return groupBy(items, (item) =>
+      resolveRuntimeProfileId(item.runtime.kind, item.runtimeProfileId),
+    ).flatMap((group) => {
+      const first = group[0];
+      if (!first) return [];
+      const profileId = resolveRuntimeProfileId(first.runtime.kind, first.runtimeProfileId);
+      const title = formatModelPickerRuntimeLabel(first.runtime.label, first.profileLabel);
       return [
-        header(`runtime:${runtime.kind}`, runtime.label, runtime.kind, false),
+        header(`runtime:${profileId}`, title, first.runtime.kind, false),
         ...group.map((item) => modelRow(item, selectedValue, true)),
       ];
     });

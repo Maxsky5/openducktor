@@ -3,7 +3,14 @@ import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { cn } from "@/lib/utils";
-import { formatDateTime, USAGE_RUNTIME_LABELS, USAGE_RUNTIMES } from "./usage-format";
+import {
+  formatDateTime,
+  formatUsageSourceLabel,
+  hasMultipleUsageSourcesForAnyRuntime,
+  orderUsageSources,
+  USAGE_RUNTIME_LABELS,
+  USAGE_RUNTIMES,
+} from "./usage-format";
 import { SectionHeading } from "./usage-parts";
 
 const COVERAGE_STATE = {
@@ -15,24 +22,68 @@ const COVERAGE_STATE = {
   { label: string; icon: typeof CircleCheck; className: string }
 >;
 
-/** What each runtime's history covers, and what the estimated cost means. */
-export function UsageCoverage({ report }: { report: UsageReport }): ReactElement {
-  const coverage = USAGE_RUNTIMES.flatMap((runtime) =>
-    report.coverage.filter((entry) => entry.runtime === runtime),
+type CoverageRow = {
+  key: string;
+  runtime: UsageRuntimeCoverage["runtime"];
+  label: string;
+  state: UsageRuntimeCoverage["state"];
+  issues: UsageRuntimeCoverage["issues"];
+};
+
+const coverageRowsOf = (report: UsageReport): CoverageRow[] => {
+  const sources = report.sources;
+  const sourceCoverage = report.sourceCoverage;
+  if (
+    sources &&
+    sourceCoverage &&
+    sourceCoverage.length > 0 &&
+    hasMultipleUsageSourcesForAnyRuntime(sources)
+  ) {
+    const coverageBySource = new Map(sourceCoverage.map((entry) => [entry.source, entry]));
+    const rows = orderUsageSources(sources).flatMap((source): CoverageRow[] => {
+      const entry = coverageBySource.get(source.id);
+      if (!entry) return [];
+      return [
+        {
+          key: source.id,
+          runtime: source.runtimeKind,
+          label: formatUsageSourceLabel(source, sources),
+          state: entry.state,
+          issues: entry.issues,
+        },
+      ];
+    });
+    if (rows.length > 0) return rows;
+  }
+
+  return USAGE_RUNTIMES.flatMap((runtime) =>
+    report.coverage
+      .filter((entry) => entry.runtime === runtime)
+      .map((entry) => ({
+        key: entry.runtime,
+        runtime: entry.runtime,
+        label: USAGE_RUNTIME_LABELS[entry.runtime],
+        state: entry.state,
+        issues: entry.issues,
+      })),
   );
+};
+
+/** What each runtime or usage source's history covers, and what the estimated cost means. */
+export function UsageCoverage({ report }: { report: UsageReport }): ReactElement {
+  const coverage = coverageRowsOf(report);
   const issues = coverage.flatMap((entry) =>
-    entry.issues.map((issue) => ({ runtime: entry.runtime, ...issue })),
+    entry.issues.map((issue) => ({ key: entry.key, ...issue })),
   );
   const allRead = coverage.length > 0 && coverage.every((entry) => entry.state === "complete");
   return (
     <section aria-labelledby="usage-sources" className="flex flex-col gap-2">
       <SectionHeading id="usage-sources" title="Sources" />
       {allRead ? (
-        // One quiet line when every runtime's history was read.
+        // One quiet line when every source's history was read.
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <CircleCheck className="mt-0.5 size-4 shrink-0 text-success-muted" aria-hidden="true" />
-          All history read:{" "}
-          {coverage.map((entry) => USAGE_RUNTIME_LABELS[entry.runtime]).join(", ")}
+          All history read: {coverage.map((entry) => entry.label).join(", ")}
         </p>
       ) : (
         <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
@@ -40,9 +91,9 @@ export function UsageCoverage({ report }: { report: UsageReport }): ReactElement
             const state = COVERAGE_STATE[entry.state];
             const Icon = state.icon;
             return (
-              <li key={entry.runtime} className="flex items-center gap-2">
+              <li key={entry.key} className="flex items-center gap-2">
                 <AgentRuntimeIcon runtimeKind={entry.runtime} className="size-4" />
-                <span className="font-medium">{USAGE_RUNTIME_LABELS[entry.runtime]}</span>
+                <span className="font-medium">{entry.label}</span>
                 <span className={cn("inline-flex items-center gap-1 text-xs", state.className)}>
                   <Icon className="size-3.5" aria-hidden="true" />
                   {state.label}
@@ -56,7 +107,7 @@ export function UsageCoverage({ report }: { report: UsageReport }): ReactElement
         <ul className="flex flex-col gap-1">
           {issues.map((issue) => (
             <li
-              key={`${issue.runtime}-${issue.code}-${issue.message}`}
+              key={`${issue.key}-${issue.code}-${issue.message}`}
               className="text-xs text-muted-foreground"
             >
               {issue.message}

@@ -1,0 +1,230 @@
+import {
+  isDefaultRuntimeProfileId,
+  type RuntimeDescriptor,
+  type RuntimeProfileSettings,
+  type RuntimeProfileVariable,
+} from "@openducktor/contracts";
+import { RUNTIME_PROFILE_RULES } from "@openducktor/core";
+import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { runtimeExecutableResultForPath } from "@/state/operations/runtime-executables/runtime-executable-validation";
+import { RuntimeProfileArgumentsEditor } from "./settings-runtime-profile-arguments-editor";
+import {
+  RuntimeProfileEnvironmentEditor,
+  type RuntimeProfileEnvironmentSlice,
+} from "./settings-runtime-profile-environment-editor";
+import {
+  RuntimeProfileExecutableField,
+  RuntimeProfileHeader,
+  RuntimeProfileLoginFolderField,
+} from "./settings-runtime-profile-fields";
+import type { RuntimeProfileValidation } from "./settings-runtime-profiles-model";
+
+type RuntimeProfileEditorSlice = RuntimeProfileEnvironmentSlice & {
+  readonly supportsRuntimeProfiles: boolean;
+};
+
+type ProfileEditorProps = {
+  profile: RuntimeProfileSettings;
+  profileValidation: RuntimeProfileValidation;
+  definition: RuntimeDescriptor;
+  runtimeProfiles: RuntimeProfileEditorSlice;
+  executableResults: RuntimeExecutableValidationResult[];
+  isCheckingExecutable: boolean;
+  disabled: boolean;
+  focusExecutable?: boolean;
+  shouldAutofocusName?: boolean;
+  onNameAutofocused?: (() => void) | undefined;
+  onFocusExecutableHandled?: () => void;
+  onUpdateProfile: (updater: (current: RuntimeProfileSettings) => RuntimeProfileSettings) => void;
+  onRemoveProfile?: (() => void) | undefined;
+  onCheckAgain: () => void;
+  errorBanner?: ReactNode;
+  policySection?: ReactNode;
+};
+
+export function RuntimeProfileEditor({
+  profile,
+  profileValidation,
+  definition,
+  runtimeProfiles,
+  executableResults,
+  isCheckingExecutable,
+  disabled,
+  focusExecutable = false,
+  shouldAutofocusName = false,
+  onNameAutofocused,
+  onFocusExecutableHandled,
+  onUpdateProfile,
+  onRemoveProfile,
+  onCheckAgain,
+  errorBanner,
+  policySection,
+}: ProfileEditorProps): ReactElement {
+  const { supportsRuntimeProfiles } = runtimeProfiles;
+  const isDefault = isDefaultRuntimeProfileId(profile.runtimeKind, profile.id);
+  const rules = RUNTIME_PROFILE_RULES[profile.runtimeKind];
+  const executableInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusExecutable) return;
+    const input = executableInputRef.current;
+    if (!input) return;
+    input.focus();
+    onFocusExecutableHandled?.();
+  }, [focusExecutable, onFocusExecutableHandled]);
+
+  useEffect(() => {
+    if (!shouldAutofocusName) return;
+    const input = nameInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+    onNameAutofocused?.();
+  }, [shouldAutofocusName, onNameAutofocused]);
+
+  const result = runtimeExecutableResultForPath(
+    profile.runtimeKind,
+    profile.executablePath,
+    executableResults,
+  );
+  const showInvalidState = !isCheckingExecutable && result?.ok === false;
+  const inputInvalid = profile.enabled && showInvalidState;
+  const baseId = isDefault
+    ? `runtime-executable-${profile.runtimeKind}`
+    : `runtime-profile-${profile.id}`;
+  const profileNameError = profileValidation.nameError;
+
+  const updateEnvironment = (
+    updater: (current: RuntimeProfileVariable[]) => RuntimeProfileVariable[],
+  ): void => {
+    onUpdateProfile((current) => ({
+      ...current,
+      environment: updater(current.environment),
+    }));
+  };
+
+  const updateArguments = (updater: (current: string[]) => string[]): void => {
+    onUpdateProfile((current) => ({
+      ...current,
+      arguments: updater(current.arguments),
+    }));
+  };
+
+  return (
+    <section
+      className="flex min-h-0 flex-1 flex-col"
+      aria-labelledby={`${baseId}-title`}
+      data-runtime-profile-editor={profile.id}
+    >
+      <RuntimeProfileHeader
+        baseId={baseId}
+        profile={profile}
+        definition={definition}
+        isDefault={isDefault}
+        result={result}
+        isCheckingExecutable={isCheckingExecutable}
+        showInvalidState={showInvalidState}
+        disabled={disabled}
+        onEnabledChange={(enabled) => onUpdateProfile((current) => ({ ...current, enabled }))}
+        onRemoveProfile={onRemoveProfile}
+      />
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-8">
+        <div className="flex flex-col gap-6">
+          {errorBanner}
+
+          <div className="flex flex-col gap-5">
+            {supportsRuntimeProfiles ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${baseId}-name`}>Profile name</Label>
+                <Input
+                  ref={nameInputRef}
+                  id={`${baseId}-name`}
+                  value={profile.name}
+                  disabled={disabled}
+                  maxLength={64}
+                  aria-invalid={Boolean(profileNameError)}
+                  placeholder={`${definition.label} profile name`}
+                  className="aria-[invalid=true]:border-destructive"
+                  onChange={(event) => {
+                    const name = event.currentTarget.value;
+                    onUpdateProfile((current) => ({ ...current, name }));
+                  }}
+                />
+                {profileNameError ? (
+                  <p role="alert" className="text-xs text-destructive dark:text-destructive-muted">
+                    {profileNameError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <RuntimeProfileExecutableField
+              baseId={baseId}
+              profile={profile}
+              definition={definition}
+              isDefault={isDefault}
+              executableInputRef={executableInputRef}
+              result={result}
+              isCheckingExecutable={isCheckingExecutable}
+              showInvalidState={showInvalidState}
+              inputInvalid={inputInvalid}
+              disabled={disabled}
+              onExecutablePathChange={(executablePath) =>
+                onUpdateProfile((current) => ({ ...current, executablePath }))
+              }
+              onCheckAgain={onCheckAgain}
+            />
+
+            {supportsRuntimeProfiles ? (
+              <RuntimeProfileLoginFolderField
+                baseId={baseId}
+                profile={profile}
+                definition={definition}
+                disabled={disabled}
+                onLoginFolderChange={(loginFolder) =>
+                  onUpdateProfile((current) => ({ ...current, loginFolder }))
+                }
+              />
+            ) : (
+              <p className="rounded-md border border-border bg-well-60 px-3 py-2 text-xs text-muted-foreground">
+                The connected host does not support named runtime profiles. Update the host to add
+                profiles, login folders, environment variables, or launch arguments.
+              </p>
+            )}
+          </div>
+
+          {supportsRuntimeProfiles ? (
+            <div className="flex flex-col gap-6 border-t border-border pt-6">
+              <RuntimeProfileEnvironmentEditor
+                baseId={baseId}
+                profile={profile}
+                rowErrorsByIndex={profileValidation.environmentRowErrorsByIndex}
+                rowInvalidFieldByIndex={profileValidation.environmentRowInvalidFieldByIndex}
+                runtimeProfiles={runtimeProfiles}
+                disabled={disabled}
+                onUpdateEnvironment={updateEnvironment}
+              />
+
+              <RuntimeProfileArgumentsEditor
+                baseId={baseId}
+                runtimeKind={profile.runtimeKind}
+                acceptsArguments={rules.acceptsArguments}
+                argumentsList={profile.arguments}
+                rowErrorsByIndex={profileValidation.argumentRowErrorsByIndex}
+                disabled={disabled}
+                onUpdateArguments={updateArguments}
+              />
+            </div>
+          ) : null}
+
+          {policySection}
+        </div>
+      </div>
+    </section>
+  );
+}

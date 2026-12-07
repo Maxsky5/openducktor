@@ -1,6 +1,7 @@
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
+  resolveRuntimeProfileId,
   type WorkspaceSession,
   workspaceSessionActivitySchema,
   workspaceSessionSchema,
@@ -41,7 +42,18 @@ import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
 
 const validateRecord = (value: WorkspaceSession) =>
   Effect.try({
-    try: () => workspaceSessionSchema.parse(value),
+    try: () => {
+      const parsed = workspaceSessionSchema.parse(value);
+      const runtimeProfileId = resolveRuntimeProfileId(
+        parsed.runtimeKind,
+        parsed.runtimeProfileId ?? parsed.selectedModel?.runtimeProfileId,
+      );
+      return {
+        ...parsed,
+        runtimeProfileId,
+        selectedModel: parsed.selectedModel ? { ...parsed.selectedModel, runtimeProfileId } : null,
+      };
+    },
     catch: (cause) =>
       new HostValidationError({ message: "Invalid Workspace Session record.", cause }),
   });

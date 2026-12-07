@@ -44,7 +44,7 @@ import { createRuntimeRegistryPort } from "../runtimes/host-runtime-ports";
 import {
   createTestRuntimeDrivers,
   testRuntimeHandle,
-  testRuntimeSettings,
+  testRuntimeProfiles,
 } from "../../test-support/runtime-orchestrator-test-support";
 import {
   createSqliteTaskStoreHarness,
@@ -583,6 +583,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         ...source,
         id: crypto.randomUUID(),
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         selectedModel: null,
         externalSessionId: "native-child",
         manualTitle: title,
@@ -1021,7 +1022,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         Effect.succeed(testRuntimeHandle(kind, "shared-opencode")),
       ),
       settings: {
-        readRuntimeSettings: () => Effect.succeed(testRuntimeSettings()),
+        readRuntimeProfiles: () => Effect.succeed(testRuntimeProfiles()),
         listWorkspaces: () => Effect.succeed([]),
       },
       liveSessions: { listAffectedSessions: () => Effect.succeed([]) },
@@ -1037,7 +1038,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     try {
       // The frontend never starts a runtime: a disabled kind fails before any live session starts.
       await expect(Effect.runPromise(service.start(ref))).rejects.toThrow(
-        "The OpenCode runtime is disabled. Enable it in Settings > Runtimes.",
+        "The OpenCode runtime is disabled. Turn it on in Settings > Agent runtimes.",
       );
       expect(h.starts).toEqual([]);
       expect((await Effect.runPromise(service.get(ref))).externalSessionId).toBeNull();
@@ -1048,8 +1049,8 @@ describe("host-owned Workspace Session lifecycle", () => {
           Effect.gen(function* () {
             const check = yield* session.check(
               planSettingsChange(
-                testRuntimeSettings(),
-                testRuntimeSettings({ opencode: "opencode" }),
+                testRuntimeProfiles(),
+                testRuntimeProfiles({ opencode: "opencode" }),
               ),
               undefined,
             );
@@ -2343,6 +2344,7 @@ describe("host-owned Workspace Session lifecycle", () => {
             const ref = { workspaceId, sessionId: second.session.id };
             const selectedModel = {
               runtimeKind: "opencode" as const,
+              runtimeProfileId: "opencode",
               providerId: "provider",
               modelId: "changed-model",
             };
@@ -2481,6 +2483,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     const selectedModel = {
       runtimeKind: "opencode" as const,
+      runtimeProfileId: "opencode",
       providerId: "new-provider",
       modelId: "new-model",
     };

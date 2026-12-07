@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { repoRuntimeRefSchema, runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import type { BuiltinWorkspaceSessionRoleId } from "./workspace-session-builtin-roles";
 
@@ -8,6 +9,7 @@ const nonEmptyStringSchema = z.string().trim().min(1);
 
 export const runtimeWorkingDirectoryRefSchema = repoRuntimeRefSchema
   .extend({
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     workingDirectory: nonEmptyStringSchema,
   })
   .strict();
@@ -89,6 +91,7 @@ export type RuntimeSessionAssociation = RuntimeSessionScope | AgentSessionUnboun
 export const agentModelSelectionSchema = z
   .object({
     runtimeKind: runtimeKindSchema.optional(),
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     providerId: z.string(),
     modelId: z.string(),
     variant: z.string().optional(),

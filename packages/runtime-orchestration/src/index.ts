@@ -7,7 +7,11 @@ export {
   type RuntimeOrchestrator,
 } from "./application/runtime-orchestrator";
 export { createRuntimeImpactTracker } from "./domain/runtime-impact-tracker";
-export { planSettingsChange } from "./domain/runtime-lifecycle-plan";
+export {
+  planSettingsChange,
+  type RuntimeProfilePlan,
+  type RuntimeSettingsChange,
+} from "./domain/runtime-lifecycle-plan";
 export { describeRuntimeStatusChange } from "./domain/runtime-status-log";
 export {
   RuntimeLifecycleBusyError,
@@ -26,6 +30,6 @@ export type {
 export type {
   LiveSessionInventory,
   RuntimeObserver,
-  RuntimeSettings,
   RuntimeSettingsSource,
+  RuntimeStatusChange,
 } from "./ports/runtime-orchestration-ports";

@@ -78,12 +78,12 @@ export const createAntigravityExecutableProbe = ({
   readEnv: () => NodeJS.ProcessEnv;
   clientVersion?: string;
 }): RuntimeExecutableProbePort => ({
-  probeExecutable: (executablePath) =>
+  probeExecutable: (executablePath, launch) =>
     Effect.acquireUseRelease(
       Effect.sync(() =>
         spawnAntigravityAcp({
           executablePath,
-          env: withoutOpenDucktorMcpEnvironment(readEnv()),
+          env: withoutOpenDucktorMcpEnvironment(launch?.env ?? readEnv()),
           cwd: homedir(),
           handlers: idleHandlers,
         }),

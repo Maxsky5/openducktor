@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./claude-transcript-worker": "./src/adapters/claude/claude-transcript-worker.ts",
+    "./claude-sdk-helper-worker": "./src/adapters/claude/claude-sdk-helper-worker.ts",
     "./usage-index-worker": "./src/adapters/usage/usage-index-worker.ts",
     "./usage-parser-worker": "./src/adapters/usage/usage-parser-worker.ts",
     "./host-database-import-worker": "./src/adapters/sqlite/host-database-import-worker.ts",

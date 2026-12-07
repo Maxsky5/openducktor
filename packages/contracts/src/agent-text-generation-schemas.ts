@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 
 /**
  * One text generation by a runtime model. The runtime keeps no session and changes no files.
@@ -12,6 +13,7 @@ export const agentTextGenerationInputSchema = z.strictObject({
   repoPath: z.string().min(1),
   model: z.strictObject({
     runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     providerId: z.string().min(1),
     modelId: z.string().min(1),
     variant: z.string().min(1).optional(),

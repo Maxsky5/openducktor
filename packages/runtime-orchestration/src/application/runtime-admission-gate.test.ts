@@ -130,4 +130,64 @@ describe("runtime admission gate", () => {
     expect(controlInterrupted).toBe(true);
     await Effect.runPromise(gate.drain("codex"));
   });
+
+  test("does not leak stale entries for unknown or removed profiles and resolves describeUnknown dynamically", async () => {
+    const gate = createRuntimeAdmissionGate();
+
+    const beforeDescriber = await Effect.runPromise(
+      Effect.flip(gate.admit("codex-work", Effect.succeed("nope"))),
+    );
+    expect(beforeDescriber).toMatchObject({
+      _tag: "RuntimeUnavailableError",
+      operation: "admit",
+      runtimeProfileId: "codex-work",
+      state: "starting",
+    });
+
+    gate.setUnknownDescriber((profileId) => ({
+      runtimeKind: "codex",
+      profileName: "Work",
+      state: "removed",
+      message: `Runtime profile "${profileId}" was removed.`,
+      nextAction: "Select another runtime profile.",
+    }));
+
+    // If the earlier admit had inserted a default entry, this would still report "starting".
+    const afterDescriber = await Effect.runPromise(
+      Effect.flip(gate.admit("codex-work", Effect.succeed("nope"))),
+    );
+    expect(afterDescriber).toMatchObject({
+      _tag: "RuntimeUnavailableError",
+      operation: "admit",
+      runtimeKind: "codex",
+      runtimeProfileId: "codex-work",
+      profileName: "Work",
+      state: "removed",
+      message: 'Runtime profile "codex-work" was removed. Select another runtime profile.',
+      nextAction: "Select another runtime profile.",
+    });
+
+    // Opening, removing, and re-opening the same profile ID keeps admission and drain clean.
+    gate.open("codex-work", "codex");
+    await expect(Effect.runPromise(gate.admit("codex-work", Effect.succeed("live")))).resolves.toBe(
+      "live",
+    );
+
+    gate.remove("codex-work");
+    const afterRemove = await Effect.runPromise(
+      Effect.flip(gate.admit("codex-work", Effect.succeed("nope"))),
+    );
+    expect(afterRemove).toMatchObject({
+      _tag: "RuntimeUnavailableError",
+      state: "removed",
+      runtimeKind: "codex",
+      profileName: "Work",
+    });
+
+    gate.open("codex-work", "codex");
+    await expect(
+      Effect.runPromise(gate.admit("codex-work", Effect.succeed("recreated"))),
+    ).resolves.toBe("recreated");
+    await Effect.runPromise(gate.drain("codex-work"));
+  });
 });

@@ -5,6 +5,7 @@ import {
 } from "@openducktor/contracts";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import { Effect } from "effect";
+import type { RuntimeProfileService } from "../../application/runtimes/runtime-profile-service";
 import type { HostError } from "../../effect/host-errors";
 import { createAntigravityLiveSessionAdapterPreparer } from "../../adapters/agent-sessions/antigravity-live-session-adapter";
 import { createAntigravityRuntimeStarter } from "../../adapters/antigravity/antigravity-runtime-starter";
@@ -36,6 +37,7 @@ export const createAntigravityRuntimeComposition = ({
   readRuntimeSettings,
   resolveMcpServerConfig,
   resolveWorkflowRolePolicy,
+  runtimeProfileService,
   toolDiscovery,
   workflowsReadiness,
 }: {
@@ -51,6 +53,7 @@ export const createAntigravityRuntimeComposition = ({
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   /** The `openducktor_workflows` ready calls that a Workflow designer session waits for. */
   workflowsReadiness: WorkflowsMcpReadiness;
+  runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
   toolDiscovery: ToolDiscoveryPort;
 }): AntigravityRuntimeComposition => {
   const runtimeSessions = new AntigravityRuntimeSessions();
@@ -78,6 +81,7 @@ export const createAntigravityRuntimeComposition = ({
       workflowsReadiness,
     }),
     readEnv,
+    runtimeProfileService,
     toolDiscovery,
   };
   if (clientVersion) starterInput.clientVersion = clientVersion;

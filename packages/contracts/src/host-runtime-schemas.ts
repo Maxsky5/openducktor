@@ -3,6 +3,7 @@ import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentSessionLiveRefSchema } from "./agent-session-schemas";
 import { agentSessionActivitySchema } from "./agent-session-live-schemas";
 import { workspaceRecordSchema } from "./git-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { isoTimestampSchema } from "./string-schemas";
 
 const nonEmptyStringSchema = z.string().trim().min(1);
@@ -74,10 +75,22 @@ export const hostMcpBridgeStatusSchema = z
   .strict();
 export type HostMcpBridgeStatus = z.infer<typeof hostMcpBridgeStatusSchema>;
 
+/** One entry for each runtime profile, including removed profiles, in `hostRuntimeSnapshot.runtimeProfiles`. */
+export const runtimeProfileEntrySchema = z.strictObject({
+  id: runtimeProfileIdSchema,
+  runtimeKind: runtimeKindSchema,
+  name: z.string(),
+  removed: z.boolean(),
+  revision: z.number().int().nonnegative(),
+  status: hostRuntimeStatusSchema.nullable(),
+});
+export type RuntimeProfileEntry = z.infer<typeof runtimeProfileEntrySchema>;
+
 export const hostRuntimeSnapshotSchema = z
   .object({
     hostInstanceId: nonEmptyStringSchema,
     runtimes: z.array(hostRuntimeStatusSchema),
+    runtimeProfiles: z.array(runtimeProfileEntrySchema).optional(),
     mcpBridge: hostMcpBridgeStatusSchema,
   })
   .strict();
@@ -92,11 +105,19 @@ export const hostRuntimeChangedEventSchema = z
   .strict();
 export type HostRuntimeChangedEvent = z.infer<typeof hostRuntimeChangedEventSchema>;
 
-/** Live sessions of these kinds changed. An open restart or settings review reads its impact again. */
+export const hostRuntimeProfileChangedEventSchema = z.strictObject({
+  type: z.literal("runtime_profile_changed"),
+  hostInstanceId: nonEmptyStringSchema,
+  profile: runtimeProfileEntrySchema,
+});
+export type HostRuntimeProfileChangedEvent = z.infer<typeof hostRuntimeProfileChangedEventSchema>;
+
+/** Live sessions of these kinds or profiles changed. An open restart or settings review reads its impact again. */
 export const hostRuntimeImpactChangedEventSchema = z
   .object({
     type: z.literal("runtime_impact_changed"),
     runtimeKinds: z.array(runtimeKindSchema).min(1),
+    runtimeProfileIds: z.array(runtimeProfileIdSchema).min(1).optional(),
   })
   .strict();
 export type HostRuntimeImpactChangedEvent = z.infer<typeof hostRuntimeImpactChangedEventSchema>;
@@ -112,6 +133,7 @@ export type HostMcpBridgeChangedEvent = z.infer<typeof hostMcpBridgeChangedEvent
 
 export const hostRuntimeEventSchema = z.discriminatedUnion("type", [
   hostRuntimeChangedEventSchema,
+  hostRuntimeProfileChangedEventSchema,
   hostRuntimeImpactChangedEventSchema,
   hostMcpBridgeChangedEventSchema,
 ]);
@@ -123,6 +145,7 @@ export type RuntimeLifecycleEffect = z.infer<typeof runtimeLifecycleEffectSchema
 export const runtimeLifecycleKindImpactSchema = z
   .object({
     kind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     runtimeId: z.string().nullable(),
     effect: runtimeLifecycleEffectSchema,
     oldExecutablePath: z.string().nullable(),
@@ -134,6 +157,7 @@ export type RuntimeLifecycleKindImpact = z.infer<typeof runtimeLifecycleKindImpa
 export const runtimeLifecycleSessionImpactSchema = z
   .object({
     ref: agentSessionLiveRefSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     title: nonEmptyStringSchema,
     activity: agentSessionActivitySchema,
     pendingInputCount: z.number().int().nonnegative(),
@@ -165,11 +189,20 @@ export const runtimeLifecycleImpactSchema = z
   .strict();
 export type RuntimeLifecycleImpact = z.infer<typeof runtimeLifecycleImpactSchema>;
 
-export const runtimeKindInputSchema = z.object({ runtimeKind: runtimeKindSchema }).strict();
+export const runtimeKindInputSchema = z
+  .object({
+    runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
+  })
+  .strict();
 export type RuntimeKindInput = z.infer<typeof runtimeKindInputSchema>;
 
 export const runtimeRestartInputSchema = z
-  .object({ runtimeKind: runtimeKindSchema, confirmation: nonEmptyStringSchema })
+  .object({
+    runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
+    confirmation: nonEmptyStringSchema,
+  })
   .strict();
 export type RuntimeRestartInput = z.infer<typeof runtimeRestartInputSchema>;
 
@@ -180,15 +213,31 @@ export const runtimeRestartResultSchema = z.discriminatedUnion("type", [
 ]);
 export type RuntimeRestartResult = z.infer<typeof runtimeRestartResultSchema>;
 
+/** Saved session impact for a removed profile or a profile whose login folder changes. */
+export const runtimeProfileSavedSessionImpactSchema = z.strictObject({
+  runtimeProfileId: runtimeProfileIdSchema,
+  runtimeKind: runtimeKindSchema,
+  profileName: z.string(),
+  reason: z.enum(["remove", "login_folder_changed"]),
+  savedSessionCount: z.number().int().nonnegative(),
+});
+export type RuntimeProfileSavedSessionImpact = z.infer<
+  typeof runtimeProfileSavedSessionImpactSchema
+>;
+
 /** `impact` is null when the save changes no runtime lifecycle. */
 export const settingsSnapshotRuntimePreviewSchema = z
-  .object({ impact: runtimeLifecycleImpactSchema.nullable() })
+  .object({
+    impact: runtimeLifecycleImpactSchema.nullable(),
+    profileSessionImpacts: z.array(runtimeProfileSavedSessionImpactSchema).optional(),
+  })
   .strict();
 export type SettingsSnapshotRuntimePreview = z.infer<typeof settingsSnapshotRuntimePreviewSchema>;
 
 export const runtimeSettingsApplicationSchema = z
   .object({
     kind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     effect: runtimeLifecycleEffectSchema,
     outcome: z.enum(["applied", "failed"]),
     message: z.string().nullable(),
@@ -204,6 +253,7 @@ export const settingsSnapshotSaveResultSchema = z.discriminatedUnion("type", [
       preferences: z.enum(["unchanged", "saved"]),
       workspaces: z.array(workspaceRecordSchema),
       runtimeApplications: z.array(runtimeSettingsApplicationSchema),
+      usageRefreshError: z.string().min(1).optional(),
     })
     .strict(),
   z.strictObject({
@@ -212,6 +262,7 @@ export const settingsSnapshotSaveResultSchema = z.discriminatedUnion("type", [
     preferences: z.strictObject({ message: z.string().min(1) }),
     workspaces: z.array(workspaceRecordSchema),
     runtimeApplications: z.array(runtimeSettingsApplicationSchema),
+    usageRefreshError: z.string().min(1).optional(),
   }),
   z
     .object({ type: z.literal("runtime_impact_changed"), impact: runtimeLifecycleImpactSchema })

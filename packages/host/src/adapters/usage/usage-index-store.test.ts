@@ -171,7 +171,9 @@ describe("usage index store", () => {
     const malformed = { code: "malformed_records" as const, firstAtMs: 10, lastAtMs: 20 };
     await write({ ...source("/p/a.jsonl", []), issue: malformed });
     await write(source("/p/a.jsonl", [unit()], "append"));
-    expect(await issues()).toEqual([{ runtime: "claude", scope: "source", ...malformed }]);
+    expect(await issues()).toEqual([
+      { runtime: "claude", usageSourceId: "claude", scope: "source", ...malformed },
+    ]);
     await write(source("/p/a.jsonl", [unit()]));
     expect(await issues()).toEqual([]);
   });

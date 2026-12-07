@@ -1,6 +1,7 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { useMemo } from "react";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import type { SessionModelTarget } from "./workspace-session-model-resources";
 
@@ -21,18 +22,22 @@ export function useWorkspaceSessionModelTarget({
   update: SessionModelTarget["update"];
 }): SessionModelTarget {
   const runtimeKind = record.runtimeKind;
+  const runtimeProfileId = record.runtimeProfileId;
   const workingDirectory = record.executionTarget.workingDirectory;
-  const runtimeRef = useMemo(
-    () => ({ repoPath, runtimeKind, workingDirectory }),
-    [repoPath, runtimeKind, workingDirectory],
-  );
+  const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
+    const ref: RuntimeCatalogRef = { repoPath, runtimeKind, workingDirectory };
+    if (runtimeProfileId) {
+      ref.runtimeProfileId = runtimeProfileId;
+    }
+    return ref;
+  }, [repoPath, runtimeKind, runtimeProfileId, workingDirectory]);
   const { loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
   const { catalog, error, isLoading, retry } = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const target: SessionModelTarget = {
       identity,
       runtimeKind,
       runtimeRef,
@@ -43,18 +48,22 @@ export function useWorkspaceSessionModelTarget({
       error,
       retry,
       update,
-    }),
-    [
-      identity,
-      runtimeKind,
-      runtimeRef,
-      updateDraft,
-      selection,
-      catalog,
-      isLoading,
-      error,
-      retry,
-      update,
-    ],
-  );
+    };
+    if (runtimeProfileId) {
+      target.runtimeProfileId = runtimeProfileId;
+    }
+    return target;
+  }, [
+    identity,
+    runtimeKind,
+    runtimeProfileId,
+    runtimeRef,
+    updateDraft,
+    selection,
+    catalog,
+    isLoading,
+    error,
+    retry,
+    update,
+  ]);
 }

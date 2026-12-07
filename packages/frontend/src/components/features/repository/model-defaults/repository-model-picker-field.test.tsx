@@ -36,16 +36,20 @@ const favoriteState: ModelPickerFavoriteState = {
 
 const resource = (
   overrides: Partial<RuntimeModelCatalogQueryResource> = {},
-): RuntimeModelCatalogQueryResource => ({
-  runtimeKind: "opencode",
-  catalog,
-  isLoading: false,
-  unavailableReason: null,
-  isEnabled: true,
-  error: null,
-  retry: async () => {},
-  ...overrides,
-});
+): RuntimeModelCatalogQueryResource => {
+  const runtimeKind = overrides.runtimeKind ?? "opencode";
+  return {
+    runtimeKind,
+    runtimeProfileId: overrides.runtimeProfileId ?? runtimeKind,
+    catalog,
+    isLoading: false,
+    unavailableReason: null,
+    isEnabled: true,
+    error: null,
+    retry: async () => {},
+    ...overrides,
+  };
+};
 
 const emptyOptions = {
   effort: { options: [], value: undefined, onSelect: () => {} },

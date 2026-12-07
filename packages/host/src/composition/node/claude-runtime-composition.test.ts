@@ -119,6 +119,16 @@ const createComposition = (options: {
     runtimeDistribution: createArtifactRuntimeDistribution({
       mcpLauncher: { kind: "executable", executablePath: process.execPath },
     }),
+    runtimeProfileService: {
+      resolveLaunchSettings: (profile) =>
+        Effect.succeed({
+          profile,
+          env: process.env,
+          arguments: [],
+          loginFolder: null,
+          redact: (text) => text,
+        }),
+    },
     launchPolicy: {
       resolve: () => Effect.succeed({}),
     },
@@ -132,6 +142,16 @@ const startClaudeRuntime = (composition: ReturnType<typeof createComposition>) =
   Effect.runPromise(
     composition.runtimeStarter.startRuntime({
       runtimeKind: "claude",
+      profile: {
+        id: "claude",
+        runtimeKind: "claude",
+        name: "Claude",
+        enabled: true,
+        executablePath: process.execPath,
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      },
       descriptor: RUNTIME_DESCRIPTORS_BY_KIND.claude,
       configuredExecutablePath: process.execPath,
       ownCleanup: () => undefined,

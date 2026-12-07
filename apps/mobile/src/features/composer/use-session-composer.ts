@@ -159,6 +159,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const promptInput = useSessionPromptInput({
     repoPath: target.repoPath,
     runtimeKind: identity.runtimeKind,
+    runtimeProfileId: target.runtimeProfileId,
     workingDirectory:
       owner.kind === "chat"
         ? owner.record.executionTarget.workingDirectory

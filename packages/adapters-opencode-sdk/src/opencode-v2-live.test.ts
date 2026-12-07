@@ -4630,4 +4630,129 @@ describe("OpenCode V2 message delivery while the agent works", () => {
       await runtime.release();
     }
   });
+
+  test("redacts profile secrets from native error notices in live events and history while keeping normal conversation text", () => {
+    const secret = "opencode-secret-token-42";
+    const redact = (text: string) => text.replaceAll(secret, "[REDACTED]");
+    const projector = new OpenCodeLiveMessageProjector(false, redact);
+
+    const failedEvents = projector.apply({
+      id: "evt_failed_turn",
+      type: "session.execution.failed",
+      created: 40,
+      durable,
+      data: {
+        sessionID: ref.externalSessionId,
+        error: { type: "provider.error", message: `Provider rejected ${secret}` },
+      },
+    });
+    expect(failedEvents.filter((event) => event.type === "turn_error")).toEqual([
+      expect.objectContaining({
+        messageId: "msg_failed_turn",
+        message: "Provider rejected [REDACTED]",
+      }),
+    ]);
+
+    const retryEvents = projector.apply({
+      id: "evt_retry",
+      type: "session.status",
+      created: 41,
+      durable,
+      data: {
+        sessionID: ref.externalSessionId,
+        status: { type: "retry", attempt: 1, message: `Retry with ${secret}`, next: 100 },
+      },
+    });
+    expect(retryEvents).toEqual([
+      expect.objectContaining({
+        type: "session_status",
+        status: expect.objectContaining({
+          type: "retry",
+          message: "Retry with [REDACTED]",
+        }),
+      }),
+    ]);
+
+    const history = projector.projectHistory([
+      {
+        id: "msg_assistant",
+        type: "assistant",
+        model: { providerID: "openai", id: "gpt-5" },
+        agent: "build",
+        content: [{ type: "text", text: `Model output mentioning ${secret}` }],
+        error: { type: "provider.error", message: `Auth header ${secret}` },
+        time: { created: 30, completed: 35 },
+      },
+      {
+        id: "msg_compaction",
+        type: "compaction",
+        status: "failed",
+        error: { type: "provider.error", message: `Compaction failed for ${secret}` },
+        time: { created: 36 },
+      },
+      {
+        id: "msg_idle_after_reply",
+        type: "idle",
+        outcome: "succeeded",
+        time: { created: 37 },
+      },
+      ...projector.messages.values(),
+    ]);
+
+    expect(history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          messageId: "msg_assistant",
+          role: "assistant",
+          text: `Model output mentioning ${secret}`,
+          error: "Auth header [REDACTED]",
+        }),
+        expect.objectContaining({
+          messageId: "msg_compaction",
+          role: "system",
+          text: "Compaction failed for [REDACTED]",
+          notice: expect.objectContaining({ tone: "error" }),
+        }),
+        expect.objectContaining({
+          messageId: "msg_failed_turn",
+          role: "system",
+          text: "Provider rejected [REDACTED]",
+          notice: expect.objectContaining({ tone: "error" }),
+        }),
+      ]),
+    );
+  });
+
+  test("redacts profile secrets from structured migration faults", async () => {
+    const secret = "opencode-migration-secret-88";
+    const fixture = prepareFixture(({ url }) =>
+      url.pathname.endsWith("/migration/v1")
+        ? Response.json({ status: "error", error: `SQLite migration failed with ${secret}` })
+        : undefined,
+    );
+    const runtime = await fixture.prepare({
+      redact: (text) => text.replaceAll(secret, "[REDACTED]"),
+    });
+    try {
+      const failure = await runtime.queries
+        .loadSessionHistory({ ...ref, sessionScope: { kind: "repository", workspaceId: "repo" } })
+        .then(
+          () => null,
+          (cause: unknown) => cause,
+        );
+      expect(failure).toBeInstanceOf(OpenCodeOperationError);
+      if (failure instanceof OpenCodeOperationError) {
+        expect(failure.message).toContain("[REDACTED]");
+        expect(failure.message).not.toContain(secret);
+        expect(failure.failure.runtimeOperationFailure).toMatchObject({
+          code: "migration_blocked",
+          nativeReason: "SQLite migration failed with [REDACTED]",
+          migration: { status: "error", error: "SQLite migration failed with [REDACTED]" },
+        });
+        expect(JSON.stringify(failure.failure)).not.toContain(secret);
+      }
+    } finally {
+      await runtime.release();
+    }
+  });
 });

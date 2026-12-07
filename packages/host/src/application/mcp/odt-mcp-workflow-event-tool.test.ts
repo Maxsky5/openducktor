@@ -28,6 +28,7 @@ const owner = (role: string, taskId = "task-1"): RuntimeSessionOwner => ({
   taskId,
   role,
   runtimeKind: "codex",
+  runtimeProfileId: "codex",
   externalSessionId: "native-root",
 });
 

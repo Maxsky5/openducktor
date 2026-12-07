@@ -41,7 +41,7 @@ function HostGroup({ host }: { host: DiagnosticsHostModel }): ReactElement {
         ) : null}
         <ul className="divide-y divide-border">
           {host.runtimes.entries.map((entry) => (
-            <DiagnosticsRuntimeRow key={entry.kind} entry={entry} />
+            <DiagnosticsRuntimeRow key={entry.runtimeProfileId} entry={entry} />
           ))}
         </ul>
       </DiagnosticsCard>

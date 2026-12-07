@@ -19,7 +19,7 @@ const snapshot = (externalSessionId: string, repoPath = "/repo"): AgentSessionLi
 
 test("empty deltas retain idle sessions and only explicit removals delete them", async () => {
   const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime" },
+    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>
@@ -51,7 +51,7 @@ test("empty deltas retain idle sessions and only explicit removals delete them",
 
 test("invalid removal refs reject the whole delta before any state changes", async () => {
   const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime" },
+    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>
@@ -84,7 +84,7 @@ test("invalid removal refs reject the whole delta before any state changes", asy
 
 const recordingProjection = (changes: AgentSessionLiveAdapterChange[]) =>
   createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime" },
+    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>
@@ -238,7 +238,7 @@ test("invalidates the catalog of a repository that the runtime served without a 
 test("delivers text deltas in order without serializing unchanged snapshots", () => {
   const transcript: string[] = [];
   const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime" },
+    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>
@@ -295,7 +295,7 @@ test("delivers text deltas in order without serializing unchanged snapshots", ()
 test("sends the snapshot that settles a turn after the final reply of the turn", () => {
   const changes: AgentSessionLiveAdapterChange[] = [];
   const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime" },
+    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>

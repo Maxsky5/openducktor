@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { UsageFigure, UsagePeriod } from "@openducktor/contracts";
+import type { UsageFigure, UsagePeriod, UsageReport, UsageSource } from "@openducktor/contracts";
 import {
   figureGaps,
+  formatUsageSourceLabel,
   labelDates,
   missingReason,
   partialTotalText,
+  periodSeriesTotal,
   periodTotal,
+  reportSeries,
   shareOf,
 } from "./usage-format";
 
@@ -167,5 +170,90 @@ describe("labelDates", () => {
 
   test("labels every day of a short range", () => {
     expect(labels(days("2026-11-16", 7), 7)).toHaveLength(7);
+  });
+});
+
+describe("usage sources", () => {
+  const sources: UsageSource[] = [
+    {
+      id: "claude:src-1",
+      runtimeKind: "claude",
+      runtimeProfileNames: ["Claude Code"],
+    },
+    {
+      id: "claude:src-2",
+      runtimeKind: "claude",
+      runtimeProfileNames: ["Work"],
+    },
+    {
+      id: "codex:src-1",
+      runtimeKind: "codex",
+      runtimeProfileNames: ["Codex"],
+    },
+  ];
+
+  test("omits profile names when a harness has one source or matches its default label", () => {
+    expect(formatUsageSourceLabel(sources[2]!, sources)).toBe("Codex");
+    expect(formatUsageSourceLabel(sources[0]!, sources)).toBe("Claude Code");
+    expect(
+      formatUsageSourceLabel({ ...sources[0]!, runtimeProfileNames: ["Claude"] }, sources),
+    ).toBe("Claude Code");
+    expect(formatUsageSourceLabel(sources[1]!, sources)).toBe("Claude Code · Work");
+  });
+
+  test("splits report series by source when any harness has multiple sources and sums source figures per period", () => {
+    const report: UsageReport = {
+      range: { start: "2026-11-20", end: "2026-11-20" },
+      granularity: "day",
+      timeZone: "UTC",
+      resultAt: "2026-11-20T12:00:00Z",
+      pricing: { source: "models.dev", updatedAt: null, issue: null },
+      totals: figure(),
+      byRuntime: [
+        { runtime: "claude", figure: figure() },
+        { runtime: "codex", figure: figure() },
+      ],
+      sources,
+      bySource: [
+        { source: "claude:src-1", figure: figure() },
+        { source: "claude:src-2", figure: figure() },
+        { source: "codex:src-1", figure: figure() },
+      ],
+      byModel: [],
+      byProject: [],
+      periods: [],
+      coverage: [],
+    };
+
+    const series = reportSeries(report);
+    expect(series.map((item) => [item.id, item.label, item.isSource])).toEqual([
+      ["claude:src-1", "Claude Code", true],
+      ["claude:src-2", "Claude Code · Work", true],
+      ["codex:src-1", "Codex", true],
+    ]);
+
+    const periodWithSources: UsagePeriod = {
+      start: "2026-11-20",
+      end: "2026-11-20",
+      runtimes: [{ runtime: "claude", figure: figure() }],
+      sources: [
+        {
+          source: "claude:src-1",
+          figure: figure({ cost: { usd: 2, state: "complete", unpricedTokens: 0 } }),
+        },
+        {
+          source: "claude:src-2",
+          figure: figure({ cost: { usd: 5, state: "complete", unpricedTokens: 0 } }),
+        },
+      ],
+    };
+
+    const total = periodSeriesTotal(periodWithSources, series, "cost");
+    expect(total.value).toBe(7);
+    expect(total.parts.map((part) => [part.id, part.value])).toEqual([
+      ["claude:src-1", 2],
+      ["claude:src-2", 5],
+      ["codex:src-1", 0],
+    ]);
   });
 });

@@ -25,12 +25,14 @@ const sameFingerprint = (source: DiskSource, stored: UsageSourceRow): boolean =>
  */
 export const planUsageSync = ({
   runtimes,
+  sourceIds,
   onDisk,
   unreadablePaths,
   stored,
   sinceMs,
 }: {
   runtimes: readonly RuntimeKind[];
+  sourceIds?: readonly string[];
   onDisk: readonly DiskSource[];
   /** Folders and files that the host could not read. Their stored sources stay. */
   unreadablePaths: readonly string[];
@@ -38,7 +40,9 @@ export const planUsageSync = ({
   /** The start instant of the range, or null for all history. */
   sinceMs: number | null;
 }): UsageSyncPlan => {
-  const selected = stored.filter((row) => runtimes.includes(row.runtime));
+  const selected = sourceIds
+    ? stored.filter((row) => sourceIds.includes(row.usageSourceId))
+    : stored.filter((row) => runtimes.includes(row.runtime));
   const diskPaths = new Set(onDisk.map((source) => source.path));
   const storedByPath = new Map(selected.map((row) => [row.path, row]));
   const jobs: UsageSyncPlan["jobs"] = [];
@@ -46,7 +50,13 @@ export const planUsageSync = ({
   for (const source of onDisk.toSorted((left, right) => weightOf(right) - weightOf(left))) {
     const previous = storedByPath.get(source.path);
     // A source that the host could not read is read again at each check.
-    if (previous && !previous.unreadable && sameFingerprint(source, previous)) continue;
+    if (
+      previous &&
+      previous.usageSourceId === source.usageSourceId &&
+      !previous.unreadable &&
+      sameFingerprint(source, previous)
+    )
+      continue;
     // A log changes with its last record, so an older change holds no activity of the range.
     // A database changes in any row.
     if (
@@ -55,9 +65,10 @@ export const planUsageSync = ({
       source.fingerprint.modifiedAtMs < sinceMs
     )
       continue;
-    const { runtime, path, format, fingerprint } = source;
+    const { runtime, usageSourceId, path, format, fingerprint } = source;
     jobs.push({
       runtime,
+      usageSourceId,
       path,
       format,
       fingerprint,

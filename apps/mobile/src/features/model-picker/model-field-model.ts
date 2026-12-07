@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import { resolveRuntimeProfileId, type RuntimeKind } from "@openducktor/contracts";
 import {
   type AgentModelSelection,
   findCatalogModel,
@@ -8,6 +8,8 @@ import {
 
 import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
 import {
+  formatModelPickerRuntimeLabel,
+  modelPickerRuntimeProfileId,
   type ModelPickerRuntime,
   selectableModelPickerCatalog,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -34,13 +36,23 @@ export const modelSummary = (
 ): ModelSummary => {
   const runtimeKind = selection?.runtimeKind ?? fallbackRuntimeKind;
   if (!selection) return { runtimeKind, title: null, detail: null };
-  const runtime = runtimes.find((entry) => entry.descriptor.kind === runtimeKind) ?? null;
+  const targetProfileId = runtimeKind
+    ? resolveRuntimeProfileId(runtimeKind, selection.runtimeProfileId)
+    : null;
+  const runtime =
+    (targetProfileId
+      ? runtimes.find((entry) => modelPickerRuntimeProfileId(entry) === targetProfileId)
+      : undefined) ??
+    runtimes.find((entry) => entry.descriptor.kind === runtimeKind) ??
+    null;
   const catalog = selectableModelPickerCatalog(runtime?.resource);
   const entry = catalog
     ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
     : null;
   const parts: string[] = [];
-  if (runtime) parts.push(runtime.descriptor.label);
+  if (runtime) {
+    parts.push(formatModelPickerRuntimeLabel(runtime.descriptor.label, runtime.profileLabel));
+  }
   // A runtime can also be a provider, such as OpenCode, and its name shows once.
   const provider = entry?.providerName ?? selection.providerId;
   if (provider !== runtime?.descriptor.label) parts.push(provider);

@@ -19,7 +19,6 @@ import {
 import type { AntigravityAgentConnection } from "./antigravity-agent-connection";
 import type { AntigravityBackgroundCommands } from "./antigravity-background-commands";
 import { toTranscriptEvents } from "./antigravity-live-change";
-import { describeAntigravityRequestError } from "./antigravity-native-contract";
 import { encodeAntigravityPrompt, toAntigravityUserMessage } from "./antigravity-prompt";
 import type { AntigravitySessionModel } from "./antigravity-session-model";
 import { ANTIGRAVITY_COMPACTED_MESSAGE } from "./antigravity-compaction";
@@ -421,14 +420,14 @@ export class AntigravityTurns {
         new AgentSessionMessageAcceptanceUnknownError({
           externalSessionId: this.context.ref.externalSessionId,
           messageId: record.pendingMessageId,
-          cause,
+          cause: new Error(this.context.connection.describeRequestError(cause)),
         }),
       );
     }
     // A later refused steer ends the turn with this failure, so it keeps the reason.
     turn.lastSettlement = {
       outcome: "failed",
-      errorMessage: describeAntigravityRequestError(cause),
+      errorMessage: this.context.connection.describeRequestError(cause),
     };
     if (turn.openPrompts > 0 || this.turn !== turn) return;
     this.endTurn("failed", turn.lastSettlement.errorMessage);
@@ -442,7 +441,9 @@ export class AntigravityTurns {
   private refusePrompt(turn: AntigravityTurn, record: AntigravityPromptRecord, cause: unknown) {
     turn.prompts.splice(turn.prompts.indexOf(record), 1);
     record.reject(
-      new AgentSessionMessageRefusedError(new Error(describeAntigravityRequestError(cause))),
+      new AgentSessionMessageRefusedError(
+        new Error(this.context.connection.describeRequestError(cause)),
+      ),
     );
     const retraction = this.retraction(record);
     if (turn.openPrompts > 0 || this.turn !== turn) {

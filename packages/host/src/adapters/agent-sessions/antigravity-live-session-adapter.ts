@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import type { ClientConnection, SessionInfo } from "@agentclientprotocol/sdk/unstable";
+import type { ClientConnection } from "@agentclientprotocol/sdk/unstable";
 import {
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   agentJsonSchemaInstructions,
@@ -8,16 +8,15 @@ import {
   type RuntimeSessionScope,
   type AntigravityMode,
   type RuntimeInstanceSummary,
-  type WorkspaceSessionExternal,
 } from "@openducktor/contracts";
 import {
-  type AgentModelSelection,
   GOAL_COMMAND_ACCEPTED,
   type WorkflowRolePolicyResolver,
   readCatalogSurface,
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { toAgentSessionControlSummary } from "../../application/agent-sessions/agent-session-control-summary";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   type HostError,
   HostValidationError,
@@ -33,10 +32,7 @@ import { createAntigravityAgentAssetAdapter } from "../agent-assets/antigravity-
 import type { AntigravityClientHandlers } from "../antigravity/antigravity-acp-process";
 import { AntigravityAgentConnection } from "../antigravity/antigravity-agent-connection";
 import { readAntigravityModelCatalog } from "../antigravity/antigravity-models";
-import {
-  findListedAntigravitySession,
-  listAntigravitySessions,
-} from "../antigravity/antigravity-native-sessions";
+import { findListedAntigravitySession } from "../antigravity/antigravity-native-sessions";
 import type { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-sessions";
 import { AntigravitySessionController } from "../antigravity/antigravity-session-controller";
 import type { WorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
@@ -47,6 +43,10 @@ import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import type { OpenDucktorMcpServerConfigResolver } from "../mcp/openducktor-mcp-server-config";
 import { toAgentUserMessagePart } from "./agent-user-message-part";
 import { createAntigravityLiveSessionProjection } from "./antigravity-live-session-projection";
+import {
+  type AntigravityReattachRequest,
+  createAntigravitySessionImportAdapter,
+} from "./antigravity-session-import";
 import { toSendControls } from "./antigravity-send-controls";
 import {
   unsupportedGeneratedImageOperations,
@@ -64,9 +64,15 @@ type PreparedAntigravityLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAdap
   };
 };
 
+type AntigravityLiveSessionAdapterPreparerOptions = {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly redact?: (text: string) => string;
+};
+
 export type AntigravityLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
   executablePath: string,
+  options?: AntigravityLiveSessionAdapterPreparerOptions,
 ) => Effect.Effect<PreparedAntigravityLiveSessionAdapter, HostError>;
 
 export type CreateAntigravityLiveSessionAdapterPreparerInput = {
@@ -87,32 +93,8 @@ export type CreateAntigravityLiveSessionAdapterPreparerInput = {
   readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
 };
 
-type AntigravityReattachRequest = AgentSessionLiveRef & {
-  readonly sessionScope: RuntimeSessionScope;
-  readonly systemPrompt?: string | undefined;
-  readonly model?: AgentModelSelection | undefined;
-};
-
-const IMPORT_BATCH_SIZE = 100;
-
 const unsupported = (message: string) =>
   Effect.fail(new HostValidationError({ field: "runtimeKind", message }));
-
-const toImportBatches = (sessions: SessionInfo[]): WorkspaceSessionExternal[][] => {
-  const batches: WorkspaceSessionExternal[][] = [];
-  for (let index = 0; index < sessions.length; index += IMPORT_BATCH_SIZE) {
-    batches.push(
-      sessions.slice(index, index + IMPORT_BATCH_SIZE).map((session) => ({
-        externalSessionId: session.sessionId,
-        runtimeKind: "antigravity",
-        workingDirectory: session.cwd,
-        title: session.title ?? null,
-        updatedAt: session.updatedAt ? Date.parse(session.updatedAt) : null,
-      })),
-    );
-  }
-  return batches;
-};
 
 /**
  * Exposes the sessions of one shared `agy acp` process as an OpenDucktor live-session adapter.
@@ -132,16 +114,29 @@ export const createAntigravityLiveSessionAdapterPreparer =
     runtimeSessions,
     workflowsReadiness,
   }: CreateAntigravityLiveSessionAdapterPreparerInput): AntigravityLiveSessionAdapterPreparer =>
-  (runtime, executablePath) =>
-    Effect.sync(() => {
+  (runtime, executablePath, options) => {
+    if (!runtime.runtimeProfileId) {
+      return Effect.fail(
+        new HostValidationError({
+          field: "runtime.runtimeProfileId",
+          message: `Antigravity runtime '${runtime.runtimeId}' is missing its runtime profile ID.`,
+          details: { runtimeId: runtime.runtimeId },
+        }),
+      );
+    }
+    const runtimeProfileId = runtime.runtimeProfileId;
+    return Effect.sync(() => {
       const runtimeId = runtime.runtimeId;
       const binding = liveSessionLifecycle.createRuntimeRegistration({
         runtimeId,
         runtimeKind: "antigravity",
+        runtimeProfileId,
       });
       const projection = createAntigravityLiveSessionProjection({ runtimeId, binding });
       const fileSearch = createFileSearch();
-      const connection = new AntigravityAgentConnection();
+      const redact = options?.redact ?? ((text: string) => text);
+      const redactCause = (cause: unknown): Error => redactError(cause, redact);
+      const connection = new AntigravityAgentConnection(undefined, redact);
       const sessions = new AntigravitySessionRegistry();
       const controller = new AntigravitySessionController({
         connection,
@@ -156,12 +151,12 @@ export const createAntigravityLiveSessionAdapterPreparer =
       const sessionError =
         (operation: string, ref: Pick<AgentSessionLiveRef, "externalSessionId">) =>
         (cause: unknown) =>
-          toHostOperationError(cause, operation, {
+          toHostOperationError(redactCause(cause), operation, {
             runtimeId,
             externalSessionId: ref.externalSessionId,
           });
       const runtimeError = (operation: string) => (cause: unknown) =>
-        toHostOperationError(cause, operation, { runtimeId });
+        toHostOperationError(redactCause(cause), operation, { runtimeId });
 
       const run = <Value>(
         operation: string,
@@ -231,10 +226,16 @@ export const createAntigravityLiveSessionAdapterPreparer =
         resolveSessionParent: () => Effect.succeed(null),
         loadRuntimeCatalog: (input) =>
           Effect.tryPromise(async () => {
+            const modelCatalogInput: Parameters<typeof readAntigravityModelCatalog>[0] = {
+              executablePath,
+              env: options?.env ?? readEnv(),
+              cwd: homedir(),
+            };
+            if (options?.redact) {
+              modelCatalogInput.redact = options.redact;
+            }
             const [models, slashCommands, skills] = await Promise.all([
-              readCatalogSurface(() =>
-                readAntigravityModelCatalog({ executablePath, env: readEnv(), cwd: homedir() }),
-              ),
+              readCatalogSurface(() => readAntigravityModelCatalog(modelCatalogInput)),
               // Antigravity sends the command list only inside a session.
               readCatalogSurface(async () =>
                 projection.directorySlashCommands(input.workingDirectory),
@@ -268,41 +269,12 @@ export const createAntigravityLiveSessionAdapterPreparer =
         loadFileStatus: () => Effect.fail(new Error("Antigravity does not provide file status.")),
       });
 
-      const sessionImport: AgentSessionRuntimeAdapterPort["sessionImport"] = {
-        scanSessions: () => {
-          let batches: WorkspaceSessionExternal[][] | null = null;
-          return {
-            next: () =>
-              Effect.gen(function* () {
-                batches ??= toImportBatches(
-                  yield* Effect.tryPromise({
-                    try: () => listAntigravitySessions(connection),
-                    catch: (cause) => toHostOperationError(cause, "sessionImport.scanSessions"),
-                  }),
-                );
-                const batch = batches.shift();
-                return batch
-                  ? ({ done: false, value: batch } as const)
-                  : ({ done: true, value: undefined } as const);
-              }),
-          };
-        },
-        inspectSession: (request) =>
-          readNativeSession(request, "sessionImport.inspectSession").pipe(
-            Effect.map((entry) => ({
-              metadata: {
-                externalSessionId: request.externalSessionId,
-                runtimeKind: "antigravity",
-                workingDirectory: request.workingDirectory,
-                title: entry?.title ?? null,
-                updatedAt: entry?.updatedAt ? Date.parse(entry.updatedAt) : null,
-              },
-              // `session/list` reports no model, so the session keeps its native model.
-              selectedModel: null,
-              attach: reattach(request, "sessionImport.attach").pipe(Effect.asVoid),
-            })),
-          ),
-      };
+      const sessionImport = createAntigravitySessionImportAdapter({
+        connection,
+        readNativeSession,
+        reattach: (input, operation) => reattach(input, operation).pipe(Effect.asVoid),
+        redact,
+      });
 
       const releaseRuntime = () =>
         Effect.sync(() => {
@@ -495,3 +467,4 @@ export const createAntigravityLiveSessionAdapterPreparer =
         discard: () => releaseRuntime().pipe(Effect.asVoid),
       } satisfies PreparedAntigravityLiveSessionAdapter;
     });
+  };

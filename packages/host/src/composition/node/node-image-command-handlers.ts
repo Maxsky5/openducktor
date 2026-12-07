@@ -13,9 +13,14 @@ export const createNodeImageCommandHandlers = (
   files: GeneratedImageFilePort,
   definitions: RuntimeDefinitionsService,
   directories: RuntimeHistoryWorkingDirectoryDependencies,
+  resolveSessionProfileId?: Parameters<typeof createGeneratedImageReadService>[4],
 ) =>
   createGeneratedImageCommandHandlers(
-    createGeneratedImageReadService(registry, files, definitions, (ref) =>
-      requireRecordedSessionDirectory(directories, ref),
+    createGeneratedImageReadService(
+      registry,
+      files,
+      definitions,
+      (ref) => requireRecordedSessionDirectory(directories, ref),
+      resolveSessionProfileId,
     ),
   );

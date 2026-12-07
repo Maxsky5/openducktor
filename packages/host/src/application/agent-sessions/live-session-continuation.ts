@@ -1,3 +1,4 @@
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
@@ -11,14 +12,19 @@ export const createLiveContinuation = (
   adapterRegistry: AgentSessionLiveAdapterRegistryPort,
   engagement: ReturnType<typeof createRuntimeSessionEngagement>,
   requireAttached: (binding: AgentSessionLiveRegistration) => Effect.Effect<void, HostError>,
-): AgentSessionLiveStateService["continueInterruptedTurn"] => {
+): ((
+  input: Parameters<AgentSessionLiveStateService["continueInterruptedTurn"]>[0],
+  runtimeProfileId: RuntimeProfileId,
+) => ReturnType<AgentSessionLiveStateService["continueInterruptedTurn"]>) => {
   const continuationsInFlight = new Set<string>();
-  return (input) =>
+  return (input, runtimeProfileId) =>
     Effect.gen(function* () {
-      const adapter = yield* adapterRegistry.resolveControlForScope(input).pipe(
-        Effect.map(engagement.trackControls),
-        Effect.mapError((cause) => toContinuationResolutionError(cause, input)),
-      );
+      const adapter = yield* adapterRegistry
+        .resolveControlForScope({ ...input, runtimeProfileId })
+        .pipe(
+          Effect.map(engagement.trackControls),
+          Effect.mapError((cause) => toContinuationResolutionError(cause, input)),
+        );
       const continuationKey = [
         adapter.binding.runtimeId,
         input.externalSessionId,

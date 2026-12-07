@@ -1,13 +1,15 @@
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
+  resolveRuntimeProfileId,
   type AgentChatRef,
   type AgentSessionModelSelection,
   type AgentSessionUserMessagePart,
   type HandoffLink,
+  type RuntimeProfileId,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { findCatalogModel, type AgentModelCatalog } from "@openducktor/core";
-import { use, useMemo, useSyncExternalStore } from "react";
+import { use, useCallback, useMemo, useSyncExternalStore } from "react";
 import { createStore } from "zustand/vanilla";
 import { useClientConnection, useHostClient } from "../../connection/client-connection-react";
 import type { ClientConnection } from "../../connection/client-connection";
@@ -17,13 +19,21 @@ import {
   matchesAgentSessionIdentity,
 } from "../../lib/agent-session-identity";
 import { perConnection } from "../../lib/per-connection";
+import { resolveKnownRuntimeProfiles } from "../../lib/runtime-profile-labels";
 import { useRuntimeModelCatalogs } from "../../queries/use-runtime-model-catalogs";
 import type { AgentSessionIdentity, RuntimeHandoffDirection } from "../../types/agent-orchestrator";
-import { AgentSessionsContext, useAgentSessionsContext } from "../session-contexts";
+import {
+  AgentSessionsContext,
+  useAgentSessionsContext,
+  useHostRuntimeProfiles,
+} from "../session-contexts";
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import { workspaceSessionIdentity } from "../agent-orchestrator/session-read-model/workspace-session-records";
 import {
-  modelPickerResourceFromCatalogQuery,
+  buildModelPickerRuntimesFromCatalogs,
+  modelPickerRuntimeProfileId,
+  sortModelPickerRuntimes,
+  type ModelPickerRuntime,
   type ModelPickerValue,
 } from "../model-selection/model-picker-model";
 import {
@@ -121,54 +131,152 @@ export const useHandoffSelection = (
 export const useHandoffModelRuntimes = ({
   repoPath,
   identity,
+  runtimeProfileId,
   open,
 }: {
   repoPath: string | null;
   identity: AgentSessionIdentity | null;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
   open: boolean;
 }) => {
   const { allRuntimeDefinitions, availableRuntimeDefinitions, loadRepoRuntimeCatalog } =
     useRuntimeAvailabilityContext();
-  const descriptors = useMemo(
-    () =>
-      identity
-        ? allRuntimeDefinitions.filter((runtime) => runtime.kind !== identity.runtimeKind)
-        : [],
-    [allRuntimeDefinitions, identity],
+  const hostProfiles = useHostRuntimeProfiles();
+  const sourceProfileId = identity
+    ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId)
+    : null;
+  const knownProfiles = useMemo(
+    () => (open ? resolveKnownRuntimeProfiles(hostProfiles, allRuntimeDefinitions) : []),
+    [allRuntimeDefinitions, hostProfiles, open],
   );
-  const kinds = useMemo(() => descriptors.map((runtime) => runtime.kind), [descriptors]);
-  const enabledKinds = useMemo(
-    () =>
-      open
-        ? kinds.filter((kind) =>
-            availableRuntimeDefinitions.some((runtime) => runtime.kind === kind),
-          )
-        : [],
-    [open, availableRuntimeDefinitions, kinds],
+  const kindOrder = useMemo(
+    () => allRuntimeDefinitions.map((runtime) => runtime.kind),
+    [allRuntimeDefinitions],
   );
+  const { catalogProfiles, enabledProfileIds } = useMemo(() => {
+    if (!open || !identity || !sourceProfileId) {
+      return { catalogProfiles: [], enabledProfileIds: [] };
+    }
+    const availableKinds = new Set(availableRuntimeDefinitions.map((runtime) => runtime.kind));
+    const others = knownProfiles.filter((entry) => entry.id !== sourceProfileId);
+    return {
+      catalogProfiles: others.map((entry) => ({
+        runtimeKind: entry.runtimeKind,
+        runtimeProfileId: entry.id,
+      })),
+      enabledProfileIds: others
+        .filter((entry) =>
+          entry.status ? entry.status.enabled === true : availableKinds.has(entry.runtimeKind),
+        )
+        .map((entry) => entry.id),
+    };
+  }, [availableRuntimeDefinitions, identity, knownProfiles, open, sourceProfileId]);
+
   const { resources } = useRuntimeModelCatalogs({
     repoPath,
     workingDirectory: identity?.workingDirectory,
-    runtimeKinds: kinds,
-    enabledRuntimeKinds: enabledKinds,
+    runtimeProfiles: catalogProfiles,
+    enabledProfileIds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  const runtimes = descriptors.map((descriptor) => ({
-    descriptor,
-    isEnabledForFavorites: availableRuntimeDefinitions.some(
-      (runtime) => runtime.kind === descriptor.kind,
-    ),
-    resource: modelPickerResourceFromCatalogQuery(
-      resources.find((resource) => resource.runtimeKind === descriptor.kind),
-    ),
-  }));
-  return {
-    runtimes,
-    find: (value: ModelPickerValue) =>
-      findCatalogModel(
-        resources.find((resource) => resource.runtimeKind === value.runtimeKind)?.catalog,
+  const runtimes = useMemo(
+    () =>
+      buildModelPickerRuntimesFromCatalogs({
+        runtimeDefinitions: allRuntimeDefinitions,
+        profileTargets: catalogProfiles,
+        profiles: knownProfiles,
+        resources,
+        enabledProfileIds: new Set(enabledProfileIds),
+      }),
+    [allRuntimeDefinitions, catalogProfiles, enabledProfileIds, knownProfiles, resources],
+  );
+  const merge = useCallback(
+    (sourceRuntimes: readonly ModelPickerRuntime[]) =>
+      sortModelPickerRuntimes([...sourceRuntimes, ...runtimes], kindOrder),
+    [kindOrder, runtimes],
+  );
+  const find = useCallback(
+    (value: ModelPickerValue) => {
+      const targetProfileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+      return findCatalogModel(
+        resources.find((resource) => resource.runtimeProfileId === targetProfileId)?.catalog,
         value,
-      ),
+      );
+    },
+    [resources],
+  );
+  return useMemo(() => ({ runtimes, merge, find }), [find, merge, runtimes]);
+};
+
+/**
+ * Shared model-selection controller for runtime handoffs across desktop and mobile.
+ * Owns source profile resolution, destination catalog loading/merging, and routing picks
+ * between the current runtime profile and a handoff destination.
+ */
+export const useHandoffModelSelection = ({
+  repoPath,
+  identity,
+  runtimeProfileId,
+  open,
+  sourceRuntimes,
+  onSelectCurrentRuntime,
+}: {
+  repoPath: string | null;
+  identity: AgentSessionIdentity | null;
+  runtimeProfileId?: RuntimeProfileId | null | undefined;
+  open: boolean;
+  sourceRuntimes: readonly ModelPickerRuntime[];
+  onSelectCurrentRuntime: (value: ModelPickerValue) => void;
+}) => {
+  const sourceProfileId = identity
+    ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId)
+    : null;
+  const { selection, choose, clear } = useHandoffSelection(repoPath, identity);
+  const includeDestinations = open || Boolean(selection);
+  const destinations = useHandoffModelRuntimes({
+    repoPath,
+    identity,
+    runtimeProfileId: sourceProfileId,
+    open: includeDestinations,
+  });
+  const runtimes = useMemo(
+    () =>
+      includeDestinations && sourceProfileId
+        ? destinations.merge(
+            sourceRuntimes.filter(
+              (runtime) => modelPickerRuntimeProfileId(runtime) === sourceProfileId,
+            ),
+          )
+        : [...sourceRuntimes],
+    [destinations, includeDestinations, sourceProfileId, sourceRuntimes],
+  );
+  const selectValue = useCallback(
+    (value: ModelPickerValue): void => {
+      if (!identity || !sourceProfileId) {
+        onSelectCurrentRuntime(value);
+        return;
+      }
+      const targetProfileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+      if (value.runtimeKind === identity.runtimeKind && targetProfileId === sourceProfileId) {
+        if (clear()) {
+          onSelectCurrentRuntime(value);
+        }
+        return;
+      }
+      const descriptor = destinations.find(value);
+      if (descriptor) {
+        choose(value, descriptor);
+      }
+    },
+    [choose, clear, destinations, identity, onSelectCurrentRuntime, sourceProfileId],
+  );
+  return {
+    sourceProfileId,
+    handoffSelection: selection,
+    handoffPending: selection !== undefined,
+    runtimes,
+    selectValue,
+    clearHandoff: clear,
   };
 };
 
@@ -185,6 +293,7 @@ const projectHandoffNotice = (
   delivery: HandoffDeliverySnapshot,
   selection: HandoffSelection | undefined,
   identity: AgentSessionIdentity | null,
+  sourceProfileId?: RuntimeProfileId | null,
 ) => {
   const { latest, pending, reply } = delivery;
   const destination = latest?.handoff?.destination ?? selection?.model;
@@ -192,6 +301,8 @@ const projectHandoffNotice = (
   const from = link?.from.runtimeKind ?? identity?.runtimeKind;
   const to = link?.to.runtimeKind ?? destination?.runtimeKind;
   if (!from || !to || (latest?.handoff?.committed && !latest.failure)) return null;
+  const fromProfileId = link?.from.runtimeProfileId ?? sourceProfileId ?? undefined;
+  const toProfileId = link?.to.runtimeProfileId ?? destination?.runtimeProfileId ?? undefined;
   let title = "Handoff pending";
   if (pending) title = "Sending handoff…";
   else if (reply?.error || latest?.failure) title = "Handoff needs attention";
@@ -200,8 +311,15 @@ const projectHandoffNotice = (
     (latest?.failure
       ? `${latest.failure.message} ${latest.failure.nextAction}`
       : "Sending can share earlier messages and some chat activity.");
+  const direction: RuntimeHandoffDirection = { from, to };
+  if (fromProfileId) {
+    direction.fromProfileId = fromProfileId;
+  }
+  if (toProfileId) {
+    direction.toProfileId = toProfileId;
+  }
   return {
-    direction: { from, to },
+    direction,
     destinationModel: selection?.descriptor.modelName ?? destination?.modelId,
     title,
     details,
@@ -245,6 +363,7 @@ export function subscribeHandoffCommit(
 export const useRuntimeHandoff = (
   chat: AgentChatRef | null,
   identity: AgentSessionIdentity | null,
+  sourceProfileId?: RuntimeProfileId | null,
 ) => {
   const client = useHostClient();
   const sessions = useAgentSessionsContext();
@@ -262,6 +381,7 @@ export const useRuntimeHandoff = (
     snapshot,
     state.selection,
     snapshot.reply?.response?.ref ?? observed?.ref ?? source,
+    sourceProfileId,
   );
   const delivery = createHandoffDelivery({ client, sessions, chat, identity, read, set });
   const releaseLocalDraft = () => {
@@ -312,11 +432,15 @@ export function projectAcceptedWorkspaceChat(
 ): WorkspaceSession {
   if (!link || !matchesAgentSessionIdentity(link.from, workspaceSessionIdentity(record)))
     return record;
-  return {
+  const nextRecord: WorkspaceSession = {
     ...record,
     externalSessionId: link.to.externalSessionId,
     runtimeKind: link.to.runtimeKind,
     selectedModel: model ?? record.selectedModel,
     handoff: { links: handoffLinksWithAcceptance(record.handoff?.links, link)! },
   };
+  if (link.to.runtimeProfileId) {
+    nextRecord.runtimeProfileId = link.to.runtimeProfileId;
+  }
+  return nextRecord;
 }

@@ -22,6 +22,7 @@ import {
   agentSessionRepositoryScopeSchema,
   agentSessionScopeSchema,
 } from "./agent-session-schemas";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { slashCommandCatalogSchema } from "./slash-command-schemas";
 import { fileDiffSchema } from "./git-schemas";
 import { runtimeOperationFailureSchema } from "./runtime-operation-failure-schemas";
@@ -146,6 +147,7 @@ export type AgentSessionDeniedAction = z.infer<typeof agentSessionDeniedActionSc
 export const agentSessionLiveSnapshotSchema = z
   .object({
     ref: agentSessionLiveRefSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     repositoryScope: agentSessionRepositoryScopeSchema.optional(),
     activity: agentSessionActivitySchema,
     foregroundTurnActive: z.boolean().optional(),

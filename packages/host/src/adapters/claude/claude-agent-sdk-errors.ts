@@ -3,6 +3,7 @@ import type { AgentEvent } from "@openducktor/core";
 import type { AgentSessionUsageLimit } from "@openducktor/contracts";
 import { type ClaudeEventSession, userTurnIndex } from "./claude-agent-sdk-event-session";
 import { readStringProp, textFromContentBlocks } from "./claude-agent-sdk-utils";
+import { formatClaudeAuthErrorMessage } from "./claude-auth-error";
 import { settleClaudeStreamedAssistantText } from "./claude-agent-sdk-transcript-retractions";
 
 export type ErrorState = {
@@ -11,6 +12,7 @@ export type ErrorState = {
     turnIndex: number;
     messageId: string;
     message: string;
+    authError?: boolean;
     usageLimit?: AgentSessionUsageLimit;
   };
 };
@@ -29,11 +31,24 @@ export const handleAssistantError = ({
 }): void => {
   const turnIndex = userTurnIndex(session);
   const reset = session.usageReset;
+  const redact = session.redact ?? ((text: string) => text);
+  const rawMessage = redact(
+    textFromContentBlocks(message.message.content) || `Claude API error: ${message.error}`,
+  );
+  const formattedMessage =
+    message.error === "authentication_failed"
+      ? formatClaudeAuthErrorMessage(
+          session.profileLabel ?? "Claude",
+          session.loginFolder ?? null,
+          rawMessage,
+        )
+      : rawMessage;
   session.lastError = {
     turnIndex,
     messageId: readStringProp(message.message, "id") ?? message.uuid,
-    message: textFromContentBlocks(message.message.content) || `Claude API error: ${message.error}`,
+    message: redact(formattedMessage),
   };
+  if (message.error === "authentication_failed") session.lastError.authError = true;
   if (message.error === "rate_limit") {
     session.lastError.usageLimit =
       reset?.turnIndex === turnIndex ? { resetsAtEpochMs: reset.resetsAtEpochMs } : {};

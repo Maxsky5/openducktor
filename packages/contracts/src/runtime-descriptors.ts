@@ -11,6 +11,7 @@ import {
   toOpencodeOdtToolIds,
 } from "./odt-mcp-tool-ids";
 import { ODT_MCP_SERVER_NAME, ODT_WORKFLOW_AGENT_TOOL_NAMES } from "./odt-tool-names";
+import { defaultRuntimeProfileId, type RuntimeProfileSettings } from "./runtime-profile-schemas";
 
 const OPENCODE_READ_ONLY_ROLE_BLOCKED_TOOLS = [
   "edit",
@@ -481,3 +482,19 @@ export const RUNTIME_DESCRIPTORS_BY_KIND = {
   [CLAUDE_RUNTIME_DESCRIPTOR.kind]: CLAUDE_RUNTIME_DESCRIPTOR,
   [ANTIGRAVITY_RUNTIME_DESCRIPTOR.kind]: ANTIGRAVITY_RUNTIME_DESCRIPTOR,
 } as const satisfies Record<RuntimeKind, RuntimeDescriptor>;
+
+/** Builds the default runtime profile entry for one harness from its legacy runtime setting. */
+export const defaultRuntimeProfileFromSetting = (
+  kind: RuntimeKind,
+  setting: { readonly enabled: boolean; readonly executablePath: string },
+  label: string = RUNTIME_DESCRIPTORS_BY_KIND[kind].label,
+): RuntimeProfileSettings => ({
+  id: defaultRuntimeProfileId(kind),
+  runtimeKind: kind,
+  name: label,
+  enabled: setting.enabled,
+  executablePath: setting.executablePath,
+  loginFolder: null,
+  arguments: [],
+  environment: [],
+});

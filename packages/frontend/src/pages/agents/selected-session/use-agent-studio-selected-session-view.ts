@@ -66,6 +66,64 @@ function usePendingTaskHandoffLink(
   return matchesAgentSessionIdentity(handoff.link.from, identity) ? handoff.link : undefined;
 }
 
+function resolveUnresolvedRouteProjection(
+  routeSessionResolution: UseAgentStudioSelectedSessionViewArgs["routeSessionResolution"],
+  selectedTask: UseAgentStudioSelectedSessionViewArgs["selectedTask"],
+) {
+  if (routeSessionResolution.kind === "pending") {
+    return {
+      activityState: null,
+      selectedModel: null,
+      transcriptState: { kind: "session_loading", reason: "preparing" } as const,
+      sessionAuxiliaryError: null,
+    };
+  }
+  if (routeSessionResolution.kind === "missing" || routeSessionResolution.kind === "failed") {
+    const missingSessionTask = selectedTask ? `task "${selectedTask.id}"` : "the selected task";
+    return {
+      activityState: null,
+      selectedModel: null,
+      transcriptState: {
+        kind: "failed",
+        message:
+          routeSessionResolution.kind === "missing"
+            ? `Agent session "${routeSessionResolution.sessionExternalId}" was not found for ${missingSessionTask}.`
+            : routeSessionResolution.message,
+      } as const,
+      sessionAuxiliaryError: null,
+    };
+  }
+  return null;
+}
+
+function isUnresolvedExplicitRoute(
+  sessionExternalId: string | null,
+  routeSessionResolution: UseAgentStudioSelectedSessionViewArgs["routeSessionResolution"],
+): boolean {
+  return (
+    sessionExternalId !== null &&
+    (routeSessionResolution.kind === "pending" ||
+      routeSessionResolution.kind === "missing" ||
+      routeSessionResolution.kind === "failed") &&
+    sessionExternalId === routeSessionResolution.sessionExternalId
+  );
+}
+
+function resolveWorkspaceLoadedSession(
+  session: ReturnType<typeof useAgentSession>,
+  selectedSessionIdentity: AgentSessionIdentity | null,
+  workspaceId: string | null,
+) {
+  if (!matchesAgentSessionIdentity(session, selectedSessionIdentity)) return null;
+  if (
+    session?.sessionAssociation.kind === "workflow" &&
+    session.sessionAssociation.workspaceId !== workspaceId
+  ) {
+    return null;
+  }
+  return session;
+}
+
 export function useAgentStudioSelectedSessionView({
   workspaceId,
   workspaceRepoPath,
@@ -107,14 +165,10 @@ export function useAgentStudioSelectedSessionView({
     sessionSummaries,
   ]);
 
-  const unresolvedRouteSessionExternalId =
-    routeSessionResolution.kind === "pending" ||
-    routeSessionResolution.kind === "missing" ||
-    routeSessionResolution.kind === "failed"
-      ? routeSessionResolution.sessionExternalId
-      : null;
-  const isUnresolvedExplicitRouteSession =
-    sessionExternalId !== null && sessionExternalId === unresolvedRouteSessionExternalId;
+  const isUnresolvedExplicitRouteSession = isUnresolvedExplicitRoute(
+    sessionExternalId,
+    routeSessionResolution,
+  );
   const routeIdentity = isUnresolvedExplicitRouteSession ? null : selection.sessionIdentity;
   const pendingLink = usePendingTaskHandoffLink(routeIdentity, workspaceRepoPath, {
     workspaceId,
@@ -124,23 +178,24 @@ export function useAgentStudioSelectedSessionView({
   });
   const selectedSessionIdentity = pendingLink?.to ?? routeIdentity;
   const session = useAgentSession(selectedSessionIdentity);
-  const loadedSession = useMemo(() => {
-    if (!matchesAgentSessionIdentity(session, selectedSessionIdentity)) return null;
-    if (
-      session?.sessionAssociation.kind === "workflow" &&
-      session.sessionAssociation.workspaceId !== workspaceId
-    )
-      return null;
-    return session;
-  }, [selectedSessionIdentity, session, workspaceId]);
+  const loadedSession = useMemo(
+    () => resolveWorkspaceLoadedSession(session, selectedSessionIdentity, workspaceId),
+    [selectedSessionIdentity, session, workspaceId],
+  );
   const { getSessionFault, sessionReadModelLoadState } = useAgentSessionReadModelState();
   const selectedSessionFault = getSessionFault(selectedSessionIdentity);
+  const selectedSessionProfileId =
+    loadedSession?.runtimeProfileId ??
+    selection.sessionSummary?.runtimeProfileId ??
+    pendingLink?.to.runtimeProfileId ??
+    null;
   const runtimeTarget = useMemo(
     () =>
       isUnresolvedExplicitRouteSession
         ? inactiveRuntimeReadinessTarget
         : deriveSelectedSessionRuntimeTarget({
             selectedSessionIdentity,
+            selectedSessionProfileId,
             selectedTask,
             role: selection.role,
             repoSettings,
@@ -151,6 +206,7 @@ export function useAgentStudioSelectedSessionView({
       isUnresolvedExplicitRouteSession,
       repoSettings,
       selectedSessionIdentity,
+      selectedSessionProfileId,
       selectedTask,
       selection.role,
     ],
@@ -161,38 +217,10 @@ export function useAgentStudioSelectedSessionView({
   });
   const runtimeReadinessState = runtimeReadiness.state;
   const selectedSessionViewProjection = useMemo(() => {
-    if (isUnresolvedExplicitRouteSession && routeSessionResolution.kind === "pending") {
-      return {
-        activityState: null,
-        selectedModel: null,
-        transcriptState: { kind: "session_loading", reason: "preparing" } as const,
-        sessionAuxiliaryError: null,
-      };
-    }
-    if (isUnresolvedExplicitRouteSession && routeSessionResolution.kind === "missing") {
-      const missingSessionTask = selectedTask ? `task "${selectedTask.id}"` : "the selected task";
-      return {
-        activityState: null,
-        selectedModel: null,
-        transcriptState: {
-          kind: "failed",
-          message: `Agent session "${routeSessionResolution.sessionExternalId}" was not found for ${missingSessionTask}.`,
-        } as const,
-        sessionAuxiliaryError: null,
-      };
-    }
-    if (isUnresolvedExplicitRouteSession && routeSessionResolution.kind === "failed") {
-      return {
-        activityState: null,
-        selectedModel: null,
-        transcriptState: {
-          kind: "failed",
-          message: routeSessionResolution.message,
-        } as const,
-        sessionAuxiliaryError: null,
-      };
-    }
-
+    const unresolvedProjection = isUnresolvedExplicitRouteSession
+      ? resolveUnresolvedRouteProjection(routeSessionResolution, selectedTask)
+      : null;
+    if (unresolvedProjection) return unresolvedProjection;
     return deriveSelectedSessionViewProjection({
       session: loadedSession,
       selectedSessionIdentity,
@@ -213,38 +241,21 @@ export function useAgentStudioSelectedSessionView({
     selectedSessionFault,
     sessionReadModelLoadState,
   ]);
-  const { runtimeKind, externalSessionId, workingDirectory } = selectedSessionIdentity ?? {};
   const taskId = selectedTask?.id ?? null;
   const role = selection.role;
   const prepare = useCallback(async () => {
-    if (
-      !workspaceId ||
-      !workspaceRepoPath ||
-      !runtimeKind ||
-      !externalSessionId ||
-      !workingDirectory ||
-      !taskId ||
-      !role
-    )
+    if (!workspaceId || !workspaceRepoPath || !selectedSessionIdentity || !taskId || !role) {
       return;
+    }
     await host.agentSessionControlResume({
       repoPath: workspaceRepoPath,
-      runtimeKind,
-      externalSessionId,
-      workingDirectory,
+      runtimeKind: selectedSessionIdentity.runtimeKind,
+      externalSessionId: selectedSessionIdentity.externalSessionId,
+      workingDirectory: selectedSessionIdentity.workingDirectory,
       sessionScope: { kind: "workflow", workspaceId, taskId, role },
       resumeMode: "reattach",
     });
-  }, [
-    host,
-    workspaceId,
-    workspaceRepoPath,
-    runtimeKind,
-    externalSessionId,
-    workingDirectory,
-    taskId,
-    role,
-  ]);
+  }, [host, workspaceId, workspaceRepoPath, selectedSessionIdentity, taskId, role]);
   const preparation = useChatSessionPreparation({
     repoPath: workspaceRepoPath,
     identity: selectedSessionIdentity,
@@ -330,6 +341,7 @@ const toSessionRuntimeDataTarget = (
   if (session) {
     return {
       identity: session,
+      runtimeProfileId: session.runtimeProfileId,
       sessionAssociation: session.sessionAssociation,
       selectedModel: session.selectedModel,
     };
@@ -339,6 +351,7 @@ const toSessionRuntimeDataTarget = (
   }
   return {
     identity,
+    runtimeProfileId: summary.runtimeProfileId,
     sessionAssociation: {
       kind: "workflow",
       workspaceId: summary.workspaceId,

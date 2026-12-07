@@ -404,4 +404,68 @@ describe("model-selection-state", () => {
       variant: "default",
     });
   });
+
+  test("treats omitted runtimeProfileId as the default profile in both initial selection and runtime switches", () => {
+    const workDefault: AgentModelSelection = {
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode-work",
+      providerId: "anthropic",
+      modelId: "claude-sonnet",
+      variant: "standard",
+      profileId: "reviewer",
+    };
+
+    // Omitted runtimeProfileId targets the default profile ("opencode"), not "opencode-work".
+    expect(
+      resolveInitialModelSelection({
+        catalog: CATALOG,
+        defaultSelection: workDefault,
+        runtimeKind: "opencode",
+        selectedModel: workDefault,
+      }),
+    ).toEqual({
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "default",
+      profileId: "reviewer",
+    });
+
+    // Switching from a named profile back to the default profile rejects the named profile's default.
+    expect(
+      resolveModelSelectionForRuntimeChange({
+        catalog: CATALOG,
+        currentSelection: workDefault,
+        defaultSelection: workDefault,
+        selectedModel: workDefault,
+        runtimeKind: "opencode",
+        runtimeProfileId: undefined,
+      }),
+    ).toEqual({
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "default",
+      profileId: "reviewer",
+    });
+
+    // Switching to a named profile attaches its runtimeProfileId and ignores default-profile defaults.
+    expect(
+      resolveModelSelectionForRuntimeChange({
+        catalog: CATALOG,
+        currentSelection: EXPLICIT_SELECTION,
+        defaultSelection: EXPLICIT_SELECTION,
+        selectedModel: null,
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode-work",
+      }),
+    ).toEqual({
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode-work",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "default",
+      profileId: "reviewer",
+    });
+  });
 });

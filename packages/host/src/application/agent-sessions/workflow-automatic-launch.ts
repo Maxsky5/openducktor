@@ -1,8 +1,9 @@
-import type {
-  AgentSessionModelSelection,
-  AgentSessionRecord,
-  RepoConfig,
-  WorkflowLaunchDecision,
+import {
+  resolveRuntimeProfileId,
+  type AgentSessionModelSelection,
+  type AgentSessionRecord,
+  type RepoConfig,
+  type WorkflowLaunchDecision,
 } from "@openducktor/contracts";
 import { findCatalogModel, resolveSavedModelAlias } from "@openducktor/core";
 import {
@@ -171,9 +172,11 @@ const resolveConfiguredDefaultModel = (
         `Configure the ${role} role default or repository default model in workspace '${workspaceId}'.`,
       );
     const runtimeKind = savedDefault.runtimeKind;
+    const runtimeProfileId = resolveRuntimeProfileId(runtimeKind, savedDefault.runtimeProfileId);
     const { models } = yield* deps.queries.loadRuntimeCatalog({
       repoPath,
       runtimeKind,
+      runtimeProfileId,
       workingDirectory: repoPath,
     });
     if (models?.status !== "available")
@@ -212,6 +215,9 @@ const resolveConfiguredDefaultModel = (
         );
     }
     const model: AgentSessionModelSelection = { ...configured };
+    if (savedDefault.runtimeProfileId !== undefined) {
+      model.runtimeProfileId = runtimeProfileId;
+    }
     const variant = configured.variant ?? entry.variants[0];
     if (variant) model.variant = variant;
     return model;

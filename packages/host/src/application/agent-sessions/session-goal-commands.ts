@@ -47,9 +47,13 @@ export const createSessionGoalCommands = ({
   canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
 }) => {
-  const requireAllowed = (ref: AgentSessionLiveRef, command: AgentSessionGoalCommand) =>
+  const requireAllowed = (
+    ref: AgentSessionLiveRef,
+    command: AgentSessionGoalCommand,
+    runtimeProfileId?: import("@openducktor/contracts").RuntimeProfileId,
+  ) =>
     goalRules
-      .blockedReason(ref.runtimeKind, command)
+      .blockedReason(ref.runtimeKind, command, runtimeProfileId)
       .pipe(
         Effect.flatMap((reason) =>
           reason === null
@@ -131,7 +135,7 @@ export const createSessionGoalCommands = ({
         const command: AgentSessionGoalCommand = { kind: action };
         const guard = goalCommandStartsWork(command) ? owner.captureGuard(ref) : undefined;
         const root = yield* owner.root(ref);
-        yield* requireAllowed(ref, command);
+        yield* requireAllowed(ref, command, root.runtimeProfileId);
         const policy = policyFor(root.sessionScope);
         return yield* policy.run(
           ref,

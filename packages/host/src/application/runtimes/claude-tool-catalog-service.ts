@@ -35,7 +35,6 @@ const getAdapter = (
   HostError
 > =>
   Effect.gen(function* () {
-    const runtime = yield* dependencies.runtimeRegistry.requireReady("claude");
     const adapter = dependencies.adapterRegistry
       .list()
       .find(
@@ -43,6 +42,9 @@ const getAdapter = (
           candidate.binding.runtimeId === input.runtimeId &&
           candidate.binding.runtimeKind === "claude",
       );
+    const runtime = yield* dependencies.runtimeRegistry.requireReady(
+      adapter?.binding.runtimeProfileId ?? "claude",
+    );
     if (
       runtime.runtimeId !== input.runtimeId ||
       runtime.runtimeRoute.type !== "host_service" ||

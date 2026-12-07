@@ -1,3 +1,4 @@
+import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentModelFavorite,
@@ -2193,5 +2194,66 @@ describe("ModelPicker", () => {
       rerender(renderPicker("standard", false, onChange));
     });
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search models" }));
+  });
+
+  test("keeps the harness icon and profile badge when the selected profile is disabled", () => {
+    render(
+      <HostRuntimeStatusContext.Provider
+        value={{
+          snapshot: null,
+          statusByKind: {},
+          statusByProfileId: {},
+          profilesById: {
+            opencode: {
+              id: "opencode",
+              runtimeKind: "opencode",
+              name: "OpenCode",
+              removed: false,
+              revision: 1,
+              status: null,
+            },
+            "opencode:fast": {
+              id: "opencode:fast",
+              runtimeKind: "opencode",
+              name: "Fast",
+              removed: false,
+              revision: 1,
+              status: null,
+            },
+          },
+          isCurrent: true,
+          readError: null,
+          streamError: null,
+          isLoading: false,
+          isRefreshing: false,
+          runtimeEvents: {
+            subscribeEvents: () => () => {},
+            getStreamHealth: () => ({ state: "live", error: null, epoch: 0 }),
+          },
+          refresh: async () => {},
+        }}
+      >
+        <ModelPicker
+          runtimes={makeRuntimes()}
+          value={{
+            runtimeKind: "opencode",
+            runtimeProfileId: "opencode:fast",
+            providerId: "openai",
+            modelId: "deepseek-v4.1-flash",
+          }}
+          favoriteState={favoriteState()}
+          selectionPolicy={{ kind: "editable" }}
+          options={defaultOptions}
+          onValueChange={() => {}}
+        />
+      </HostRuntimeStatusContext.Provider>,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "Select model, OpenCode · Fast, deepseek-v4.1-flash",
+    });
+    expect(trigger.querySelector("[data-slot='trigger-runtime-profile']")?.textContent).toBe(
+      "Fast",
+    );
   });
 });

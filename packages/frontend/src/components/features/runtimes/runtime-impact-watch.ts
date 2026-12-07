@@ -105,8 +105,14 @@ export const watchRuntimeImpact = ({
     onEvent: (event) => {
       // The MCP bridge carries no sessions, so it never changes a review.
       if (event.type === "mcp_bridge_changed") return;
-      const changedKinds =
-        event.type === "runtime_changed" ? [event.status.kind] : event.runtimeKinds;
+      let changedKinds: readonly RuntimeKind[];
+      if (event.type === "runtime_changed") {
+        changedKinds = [event.status.kind];
+      } else if (event.type === "runtime_profile_changed") {
+        changedKinds = [event.profile.runtimeKind];
+      } else {
+        changedKinds = event.runtimeKinds;
+      }
       const reviewed = new Set(kinds());
       if (changedKinds.some((kind) => reviewed.has(kind))) void read();
     },

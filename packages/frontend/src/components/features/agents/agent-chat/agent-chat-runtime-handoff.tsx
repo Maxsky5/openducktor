@@ -1,4 +1,6 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
+import { formatRuntimeHandoffLabels } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { RuntimeHandoffNotice } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import type { RuntimeHandoffDirection } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { ArrowRight, ArrowRightLeft, X } from "lucide-react";
@@ -9,14 +11,30 @@ import { AgentRuntimeIcon } from "../agent-runtime-icon";
 import { focusEditorEnd } from "./agent-chat-composer-selection";
 import { AgentTranscriptSeparator } from "./agent-transcript-separator";
 
-function RuntimeLabel({ kind, model }: { kind: RuntimeKind; model?: string | undefined }) {
-  const runtime = RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
+function RuntimeLabel({
+  kind,
+  runtimeLabel,
+  model,
+  showRuntimeWithModel = false,
+}: {
+  kind: RuntimeKind;
+  runtimeLabel?: string | undefined;
+  model?: string | undefined;
+  showRuntimeWithModel?: boolean;
+}) {
+  const runtime = runtimeLabel ?? RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
+  const displayText = model
+    ? showRuntimeWithModel ||
+      (runtimeLabel && runtimeLabel !== RUNTIME_DESCRIPTORS_BY_KIND[kind].label)
+      ? `${runtime} · ${model}`
+      : model
+    : runtime;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <AgentRuntimeIcon runtimeKind={kind} className="size-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {model ? <span className="sr-only">{runtime}: </span> : null}
-        {model ?? runtime}
+        {model && displayText === model ? <span className="sr-only">{runtime}: </span> : null}
+        {displayText}
       </span>
     </span>
   );
@@ -35,6 +53,14 @@ function RuntimeHandoffDivider({
   destinationModel?: string | undefined;
   className: string;
 }) {
+  const profiles = useHostRuntimeProfiles();
+  const { sameHarness, compactSourceLabel, compactDestinationLabel } = formatRuntimeHandoffLabels({
+    fromKind: direction.from,
+    fromProfileId: direction.fromProfileId,
+    toKind: direction.to,
+    toProfileId: direction.toProfileId,
+    profiles,
+  });
   return (
     <AgentTranscriptSeparator
       className={cn("text-secondary-foreground @max-[18rem]/handoff:gap-1", className)}
@@ -47,14 +73,24 @@ function RuntimeHandoffDivider({
             {title}
           </span>
           <span className="inline-flex min-w-0 max-w-full items-center justify-center gap-2 text-sm @max-[18rem]/handoff:gap-1 @max-[18rem]/handoff:text-xs @max-[14rem]/handoff:flex-col">
-            <RuntimeLabel kind={direction.from} model={sourceModel} />
+            <RuntimeLabel
+              kind={direction.from}
+              runtimeLabel={compactSourceLabel}
+              model={sourceModel}
+              showRuntimeWithModel={sameHarness}
+            />
             <ArrowRight
               aria-hidden
               className="size-3.5 shrink-0 text-primary-emphasis @max-[14rem]/handoff:rotate-90"
             />
             <span className="sr-only">to </span>
             <span className="inline-flex min-w-0 max-w-full font-semibold text-foreground">
-              <RuntimeLabel kind={direction.to} model={destinationModel} />
+              <RuntimeLabel
+                kind={direction.to}
+                runtimeLabel={compactDestinationLabel}
+                model={destinationModel}
+                showRuntimeWithModel={sameHarness}
+              />
             </span>
           </span>
         </span>

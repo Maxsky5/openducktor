@@ -1,17 +1,12 @@
-import { applySettingsEdits } from "./settings-edits";
 import {
   agentModelFavoritesSchema,
-  jsonValuesEqual,
   repoConfigSchema,
-  type SettingsSnapshotSaveInput,
-  settingsSnapshotSaveInputSchema,
+  type RuntimeProfileSettings,
+  type UsageSource,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
-import {
-  applyTaskWorkflowSettings,
-  savedWorkflowSettingKeys,
-} from "../../config/workflow-settings";
+import type { RuntimeProfileService } from "../runtimes/runtime-profile-service";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
@@ -23,29 +18,41 @@ import { createWorkspaceLifecycleSettingsMethods } from "./workspace-lifecycle-s
 import { withSerializedConfigWrites } from "./workspace-settings-serializer";
 import {
   ensureRepoPathAvailable,
-  type PreparedSettingsSnapshot,
-  type SettingsWriteResult,
   requireConfiguredWorkspace,
   saveAndReturnWorkspaceRecord,
   toSettingsSnapshot,
   touchRecentWorkspace,
   validateAndNormalizeRepoConfig,
-  validateGitRepoPath,
-  type WorkspaceSettingsError,
   type WorkspaceSettingsService,
 } from "./workspace-settings-model";
+import { prepareSettingsSnapshot, saveSettingsSnapshotWith } from "./workspace-settings-snapshot";
 
 export type { WorkspaceSettingsError, WorkspaceSettingsService } from "./workspace-settings-model";
 
 export const createWorkspaceSettingsService = (
   settingsConfig: SettingsConfigPort,
   readWorkflowSettings: ReadWorkflowSettingsSource,
+  runtimeProfileService: RuntimeProfileService,
+  resolveUsageSources?: (
+    profiles: readonly RuntimeProfileSettings[],
+  ) => Effect.Effect<readonly UsageSource[]>,
 ): WorkspaceSettingsService =>
-  withSerializedConfigWrites(createSettingsService(settingsConfig, readWorkflowSettings));
+  withSerializedConfigWrites(
+    createSettingsService(
+      settingsConfig,
+      readWorkflowSettings,
+      runtimeProfileService,
+      resolveUsageSources,
+    ),
+  );
 
 const createSettingsService = (
   settingsConfig: SettingsConfigPort,
   readWorkflowSettings: ReadWorkflowSettingsSource,
+  runtimeProfileService: RuntimeProfileService,
+  resolveUsageSources?: (
+    profiles: readonly RuntimeProfileSettings[],
+  ) => Effect.Effect<readonly UsageSource[]>,
 ): WorkspaceSettingsService => ({
   ...createCustomAgentRoleOperations(settingsConfig),
   ...createWorkspaceLifecycleSettingsMethods(settingsConfig),
@@ -212,8 +219,12 @@ const createSettingsService = (
   getSettingsSnapshot() {
     return Effect.gen(function* () {
       const config = yield* settingsConfig.readConfig();
+      const runtimeProfiles = yield* runtimeProfileService.listActiveProfiles();
+      const usageSources = resolveUsageSources
+        ? yield* resolveUsageSources(runtimeProfiles)
+        : undefined;
       return yield* Effect.try({
-        try: () => toSettingsSnapshot(config),
+        try: () => toSettingsSnapshot(config, runtimeProfiles, usageSources),
         catch: (cause) =>
           new HostValidationError({
             message: cause instanceof Error ? cause.message : String(cause),
@@ -223,10 +234,21 @@ const createSettingsService = (
     });
   },
   saveSettingsSnapshotWith(prepared, commit) {
-    return saveSettingsSnapshotWith(settingsConfig, readWorkflowSettings, prepared, commit);
+    return saveSettingsSnapshotWith(
+      settingsConfig,
+      readWorkflowSettings,
+      runtimeProfileService,
+      prepared,
+      commit,
+    );
   },
   prepareSettingsSnapshot(rawSnapshot) {
-    return prepareSettingsSnapshot(settingsConfig, readWorkflowSettings, rawSnapshot);
+    return prepareSettingsSnapshot(
+      settingsConfig,
+      readWorkflowSettings,
+      runtimeProfileService,
+      rawSnapshot,
+    );
   },
   updateAgentModelFavorites(rawFavorites) {
     return Effect.gen(function* () {
@@ -261,77 +283,3 @@ const createSettingsService = (
       .pipe(Effect.asVoid);
   },
 });
-
-const prepareSettingsSnapshot = (
-  settingsConfig: SettingsConfigPort,
-  readWorkflowSettings: ReadWorkflowSettingsSource,
-  rawSnapshot: SettingsSnapshotSaveInput,
-): Effect.Effect<PreparedSettingsSnapshot, WorkspaceSettingsError> =>
-  Effect.gen(function* () {
-    const edits = yield* parseConfig(settingsSnapshotSaveInputSchema, rawSnapshot);
-    const current = yield* settingsConfig.readConfig(Object.keys(edits.workspaces ?? {}));
-    const catalog = Object.values(edits.workspaces ?? {}).some(
-      (patch) => patch.repoPath !== undefined && patch.repoPath !== patch.expectedRepoPath,
-    )
-      ? (yield* settingsConfig.readWorkspaceCatalogSnapshot()).workspaces
-      : Object.values(current.workspaces);
-    for (const [id, patch] of Object.entries(edits.workspaces ?? {})) {
-      if (patch.repoPath !== undefined && patch.repoPath !== patch.expectedRepoPath) {
-        const repoPath = yield* validateGitRepoPath(settingsConfig, patch.repoPath);
-        edits.workspaces![id] = { ...patch, repoPath };
-      }
-    }
-    const source = yield* readWorkflowSettings();
-    const next = yield* Effect.try({
-      try: () =>
-        applyTaskWorkflowSettings(applySettingsEdits(current, edits, catalog), source, {
-          saved: savedWorkflowSettingKeys(current),
-        }),
-      catch: (cause) =>
-        new HostValidationError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
-    });
-    return { current, next, edits };
-  });
-
-const saveSettingsSnapshotWith = <A, E>(
-  settingsConfig: SettingsConfigPort,
-  readWorkflowSettings: ReadWorkflowSettingsSource,
-  prepared: PreparedSettingsSnapshot,
-  commit: (
-    write: Effect.Effect<SettingsWriteResult, WorkspaceSettingsError>,
-  ) => Effect.Effect<A, E>,
-): Effect.Effect<A, E | WorkspaceSettingsError> => {
-  const { edits } = prepared;
-  return commit(
-    Effect.gen(function* () {
-      const source = yield* readWorkflowSettings();
-      // Rebase the prepared edits on the current rows inside the write transaction.
-      const persistence = yield* settingsConfig.applyConfigChange(
-        (current, catalog) => {
-          for (const kind of Object.keys(edits.global?.agentRuntimes ?? {})) {
-            if (!jsonValuesEqual(current.agentRuntimes[kind], prepared.current.agentRuntimes[kind]))
-              throw new HostValidationError({
-                field: "agentRuntimes",
-                message: `Runtime ${kind} settings changed during review. Preview and save settings again.`,
-              });
-          }
-          return applyTaskWorkflowSettings(applySettingsEdits(current, edits, catalog), source, {
-            saved: savedWorkflowSettingKeys(current),
-          });
-        },
-        Object.keys(edits.workspaces ?? {}),
-      );
-      return {
-        shared: persistence.shared,
-        preferences: persistence.preferences,
-        workspaces: buildWorkspaceCatalog(
-          settingsConfig,
-          yield* settingsConfig.readWorkspaceCatalogSnapshot(persistence.config),
-        ).openWorkspaces,
-      };
-    }),
-  );
-};

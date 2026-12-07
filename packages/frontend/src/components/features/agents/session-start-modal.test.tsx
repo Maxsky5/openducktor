@@ -660,7 +660,7 @@ describe("SessionStartModal", () => {
 
       try {
         if (supportsProfiles && startMode !== "reuse") {
-          expect(screen.getByText("No profiles are available for this runtime.")).toBeTruthy();
+          expect(screen.getByText("No agents are available for this runtime.")).toBeTruthy();
         }
         const confirmButton = screen.getByRole<HTMLButtonElement>("button", {
           name: "Start session",

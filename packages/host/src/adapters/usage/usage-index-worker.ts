@@ -21,12 +21,14 @@ port.on("message", (message: UsageIndexRequest) => {
       rates: createUsageRateCatalog(store.rates, message.ratesUrl),
       reply,
       initialEnabledRuntimes: message.enabledRuntimes ?? null,
+      initialEnabledSourceIds: message.enabledSourceIds ?? null,
     });
     return;
   }
   // The adapter sends `init` first on the same port, so a request always finds the queue.
   if (!queue) throw new Error("The usage index received a request before its setup.");
   if (message.kind === "cancel") queue.cancel(message.requestId);
-  else if (message.kind === "set_enabled_runtimes") queue.setEnabledRuntimes(message.runtimes);
+  else if (message.kind === "set_enabled_runtimes")
+    queue.setEnabledRuntimes(message.runtimes, message.sourceIds);
   else queue.read(message.requestId, message.input);
 });

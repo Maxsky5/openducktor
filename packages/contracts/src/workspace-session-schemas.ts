@@ -2,6 +2,7 @@ import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
 import { gitTargetBranchSchema } from "./git-schemas";
+import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { WORKSPACE_SESSION_GENERATED_TITLE_LIMIT } from "./workspace-session-limits";
 import { BUILTIN_WORKSPACE_ROLE_ID_PREFIX } from "./workspace-session-builtin-roles";
@@ -104,6 +105,7 @@ export const workspaceSessionSchema = z
   .strictObject({
     id: identitySchema,
     runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     externalSessionId: identitySchema.nullable(),
     executionTarget: workspaceSessionExecutionTargetSchema,
     roleSnapshot: workspaceSessionRoleSnapshotSchema.nullable(),
@@ -123,6 +125,20 @@ export const workspaceSessionSchema = z
     {
       path: ["selectedModel", "runtimeKind"],
       message: "Model Runtime must match the Workspace Session Runtime.",
+    },
+  )
+  .refine(
+    (session) =>
+      session.selectedModel === null ||
+      session.selectedModel.runtimeKind !== session.runtimeKind ||
+      matchesSessionRuntimeProfile(
+        session.runtimeKind,
+        session.runtimeProfileId,
+        session.selectedModel.runtimeProfileId,
+      ),
+    {
+      path: ["selectedModel", "runtimeProfileId"],
+      message: "Model runtime profile must match the Workspace Session runtime profile.",
     },
   );
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;

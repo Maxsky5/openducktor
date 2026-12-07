@@ -16,6 +16,7 @@ import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../ports/workspace-provider-setup-credentials-port";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
+import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createWorkspaceProviderSetupService } from "./workspace-provider-setup-service";
 
 const azureSelection = {
@@ -144,7 +145,11 @@ function harness() {
     newSetupId: () => crypto.randomUUID(),
     detectRepositories: () =>
       Effect.succeed({ outcome: "none", candidates: [], gitlabOrigin: null }),
-    settings: createWorkspaceSettingsService(port, testWorkflowSettings()),
+    settings: createWorkspaceSettingsService(
+      port,
+      testWorkflowSettings(),
+      createTestRuntimeProfileService({ settingsConfig: port }),
+    ),
     credentials,
     github: { health: () => ({ getStatus: checkHealth }) },
     azure: { health: () => ({ getStatus: checkHealth }) },

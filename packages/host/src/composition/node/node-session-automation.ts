@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import { defaultRuntimeProfileId, type AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import {
   type AutopilotService,
   type AutopilotServiceDependencies,
@@ -10,6 +10,7 @@ import {
   type UsageLimitAutoResumeService,
   type UsageLimitAutoResumeServiceDependencies,
 } from "../../application/agent-sessions/usage-limit-auto-resume-service";
+import type { SessionProfileIdLookup } from "../../application/agent-sessions/session-profile-resolver";
 import type { GitPort } from "../../ports/git-port";
 import type { createNodeTaskSessionServices } from "./node-task-session-services";
 import type { HostLifecycleLogger } from "../host-lifecycle";
@@ -60,11 +61,13 @@ export const createNodeSessionAutomation = (
       > & {
         settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
         adapters: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">;
+        resolveSessionProfileId?: SessionProfileIdLookup | undefined;
       };
       taskSessions: TaskSessions;
       settingsConfig: AutopilotServiceDependencies["settingsConfig"];
     }) => {
-      const { settings, adapters, ...autoResumeDependencies } = input.autoResume;
+      const { settings, adapters, resolveSessionProfileId, ...autoResumeDependencies } =
+        input.autoResume;
       const shared = { settingsConfig: input.settingsConfig, onBackgroundFailure };
       const { taskService, taskSyncService, workflowLaunchService } = input.taskSessions;
       autopilot = createAutopilotService({
@@ -80,9 +83,13 @@ export const createNodeSessionAutomation = (
         resume: input.taskSessions.agentSessionCommandService.resumeSession,
         logReadFailure: createLiveSessionFaultLogger(lifecycleLogger),
         readUsageLimitRecovery: (ref) =>
-          adapters
-            .resolveForScope(ref)
-            .pipe(Effect.flatMap((adapter) => adapter.queries.readUsageLimitRecovery(ref))),
+          Effect.gen(function* () {
+            const runtimeProfileId =
+              (resolveSessionProfileId ? yield* resolveSessionProfileId(ref) : null) ??
+              defaultRuntimeProfileId(ref.runtimeKind);
+            const adapter = yield* adapters.resolveForScope({ ...ref, runtimeProfileId });
+            return yield* adapter.queries.readUsageLimitRecovery(ref);
+          }),
         listRepoPaths: () =>
           settings
             .getWorkspaceCatalog()

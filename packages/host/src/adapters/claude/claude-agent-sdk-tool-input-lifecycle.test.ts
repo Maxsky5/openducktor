@@ -178,7 +178,9 @@ describe("Claude tool input lifecycle", () => {
         emit: (event) => events.push(event),
       });
     }
-    await Effect.runPromise(sessionStore.stopSession(claudeSessionRef(session)));
+    await Effect.runPromise(
+      sessionStore.stopSession({ ...claudeSessionRef(session), runtimeProfileId: "claude" }),
+    );
     expect(completeClaudeStreamToolInput(session, 0)).toBeNull();
     expect(consumeClaudeStreamEmittedToolInput(session, "write-1", {})).toBe(false);
     expect(events.filter((event) => event.type === "assistant_part")).toHaveLength(1);

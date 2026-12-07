@@ -1,5 +1,12 @@
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import {
+  isDefaultRuntimeProfileId,
+  resolveRuntimeProfileId,
+  type RuntimeDescriptor,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import { describeHostRuntimeUnavailable } from "./host-runtime-status";
+import { formatHarnessAndProfileName } from "./runtime-profile-labels";
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
 
 export type RuntimeReadinessState = "ready" | "checking" | "blocked";
@@ -11,7 +18,7 @@ export type RuntimeReadinessSnapshot = {
 
 export type RuntimeReadinessTarget =
   | { kind: "all" }
-  | { kind: "runtime"; runtimeKind: RuntimeKind }
+  | { kind: "runtime"; runtimeKind: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined }
   | { kind: "resolving" }
   | { kind: "inactive" };
 
@@ -29,17 +36,20 @@ export const inactiveRuntimeReadinessTarget = {
 
 export const runtimeReadinessTargetForRuntime = (
   runtimeKind: RuntimeKind | null | undefined,
+  runtimeProfileId?: RuntimeProfileId | null | undefined,
 ): RuntimeReadinessTarget => {
   if (!runtimeKind) {
     return allRuntimeReadinessTarget;
   }
 
-  return { kind: "runtime", runtimeKind };
+  return runtimeProfileId
+    ? { kind: "runtime", runtimeKind, runtimeProfileId }
+    : { kind: "runtime", runtimeKind };
 };
 
 export type RuntimeStatusReadinessInput = Pick<
   HostRuntimeStatusContextValue,
-  "statusByKind" | "isCurrent" | "readError" | "streamError"
+  "statusByKind" | "statusByProfileId" | "profilesById" | "isCurrent" | "readError" | "streamError"
 >;
 
 type DeriveRuntimeReadinessArgs = {
@@ -51,7 +61,7 @@ type DeriveRuntimeReadinessArgs = {
   runtimeTarget?: RuntimeReadinessTarget;
 };
 
-/** For the `all` target, one ready kind is enough. */
+/** For the `all` target, one ready runtime profile is enough. */
 export const deriveRuntimeReadiness = ({
   hasWorkspace,
   runtimeDefinitions,
@@ -76,7 +86,6 @@ export const deriveRuntimeReadiness = ({
     return { state: "checking", message: "Resolving selected agent runtime..." };
   }
 
-  let definitions = runtimeDefinitions;
   if (runtimeTarget.kind === "runtime") {
     const definition = runtimeDefinitions.find(({ kind }) => kind === runtimeTarget.runtimeKind);
     if (!definition) {
@@ -85,13 +94,22 @@ export const deriveRuntimeReadiness = ({
         message: `Runtime '${runtimeTarget.runtimeKind}' is not available for agent sessions.`,
       };
     }
-    definitions = [definition];
+    return readRuntimeProfileReadiness(runtimeStatus, definition, runtimeTarget.runtimeProfileId);
   }
 
-  const entries = definitions.map((definition) =>
-    readRuntimeKindReadiness(runtimeStatus, definition),
-  );
-  // A kind that is still checking can become ready, so it wins over a blocked kind.
+  const allProfiles = runtimeStatus.profilesById
+    ? Object.values(runtimeStatus.profilesById).filter((profile) => !profile.removed)
+    : [];
+  const entries =
+    allProfiles.length > 0
+      ? allProfiles.flatMap((profile) => {
+          const definition = runtimeDefinitions.find(({ kind }) => kind === profile.runtimeKind);
+          return definition
+            ? [readRuntimeProfileReadiness(runtimeStatus, definition, profile.id)]
+            : [];
+        })
+      : runtimeDefinitions.map((definition) => readRuntimeKindReadiness(runtimeStatus, definition));
+  // A profile that is still checking can become ready, so it wins over a blocked profile.
   return (
     entries.find((entry) => entry.state === "ready") ??
     entries.find((entry) => entry.state === "checking") ??
@@ -103,12 +121,13 @@ export const deriveRuntimeReadiness = ({
 };
 
 /**
- * Readiness of one exact kind. Only a current `ready` host status allows session actions and runtime
- * reads. The label names the runtime in the message.
+ * Readiness of one exact runtime profile. Only a current `ready` host status allows session
+ * actions and runtime reads.
  */
-export const readRuntimeKindReadiness = (
+export const readRuntimeProfileReadiness = (
   runtimeStatus: RuntimeStatusReadinessInput,
   runtime: Pick<RuntimeDescriptor, "kind" | "label">,
+  runtimeProfileId?: RuntimeProfileId | null | undefined,
 ): RuntimeReadinessSnapshot => {
   if (runtimeStatus.streamError !== null) {
     return {
@@ -122,7 +141,21 @@ export const readRuntimeKindReadiness = (
       message: `Runtime status could not be read: ${runtimeStatus.readError} Select Recheck to read it again.`,
     };
   }
-  const status = runtimeStatus.statusByKind[runtime.kind];
+  const profileId = resolveRuntimeProfileId(runtime.kind, runtimeProfileId);
+  const profileEntry = runtimeStatus.profilesById?.[profileId];
+  const displayLabel = formatHarnessAndProfileName(runtime.label, profileEntry?.name);
+  if (profileEntry?.removed) {
+    return {
+      state: "blocked",
+      message: `${displayLabel} was removed. Choose another runtime profile in Settings or start a new session.`,
+    };
+  }
+  const status =
+    profileEntry?.status ??
+    runtimeStatus.statusByProfileId?.[profileId] ??
+    (isDefaultRuntimeProfileId(runtime.kind, profileId)
+      ? runtimeStatus.statusByKind[runtime.kind]
+      : undefined);
   if (status === undefined || !runtimeStatus.isCurrent) {
     return { state: "checking", message: "Loading runtime status..." };
   }
@@ -134,13 +167,22 @@ export const readRuntimeKindReadiness = (
     case "stopping":
       return {
         state: "checking",
-        message: describeHostRuntimeUnavailable(runtime.label, status.state, status.failure),
+        message: describeHostRuntimeUnavailable(displayLabel, status.state, status.failure),
       };
     case "disabled":
     case "error":
       return {
         state: "blocked",
-        message: describeHostRuntimeUnavailable(runtime.label, status.state, status.failure),
+        message: describeHostRuntimeUnavailable(displayLabel, status.state, status.failure),
       };
   }
 };
+
+/**
+ * Readiness of one exact kind (its default profile). Only a current `ready` host status allows
+ * session actions and runtime reads. The label names the runtime in the message.
+ */
+export const readRuntimeKindReadiness = (
+  runtimeStatus: RuntimeStatusReadinessInput,
+  runtime: Pick<RuntimeDescriptor, "kind" | "label">,
+): RuntimeReadinessSnapshot => readRuntimeProfileReadiness(runtimeStatus, runtime);

@@ -4,6 +4,10 @@ import {
   runtimeKindSchema,
   stdioRuntimeIdentitySchema,
 } from "./agent-runtime-schemas";
+import {
+  runtimeProfileIdSchema,
+  runtimeProfileValidationInputSchema,
+} from "./runtime-profile-schemas";
 
 export const runtimeHealthSchema = z.object({
   kind: runtimeKindSchema,
@@ -20,17 +24,23 @@ export const runtimeExecutableCheckInputSchema = z.discriminatedUnion("mode", [
   z
     .object({
       mode: z.literal("validate"),
-      paths: z
-        .partialRecord(runtimeKindSchema, z.string())
-        .refine((paths) => Object.keys(paths).length > 0, "Provide at least one runtime path."),
+      paths: z.partialRecord(runtimeKindSchema, z.string()).optional(),
+      profiles: z.array(runtimeProfileValidationInputSchema).min(1).optional(),
     })
-    .strict(),
+    .strict()
+    .refine(
+      (input) =>
+        (input.paths !== undefined && Object.keys(input.paths).length > 0) ||
+        (input.profiles !== undefined && input.profiles.length > 0),
+      "Provide at least one runtime path or profile.",
+    ),
 ]);
 export type RuntimeExecutableCheckInput = z.infer<typeof runtimeExecutableCheckInputSchema>;
 
 export const runtimeExecutableCheckResultSchema = z
   .object({
     kind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     path: z.string(),
     ok: z.boolean(),
     version: z.string().nullable(),
@@ -139,6 +149,7 @@ export type TaskWorktreeSummary = z.infer<typeof taskWorktreeSummarySchema>;
 export const runtimeInstanceSummarySchema = z
   .object({
     kind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     runtimeId: z.string(),
     runtimeRoute: runtimeRouteSchema,
     startedAt: z.string(),

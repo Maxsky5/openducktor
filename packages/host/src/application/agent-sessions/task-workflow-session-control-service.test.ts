@@ -1282,7 +1282,10 @@ describe("createAgentSessionCommandService", () => {
         "session-1",
         "fork-1",
       ]);
-      expect(stored[0]?.selectedModel).toEqual(nativeModel ?? storedModel);
+      expect(stored[0]?.selectedModel).toEqual({
+        ...(nativeModel ?? storedModel),
+        runtimeProfileId: "opencode",
+      });
     },
   );
 

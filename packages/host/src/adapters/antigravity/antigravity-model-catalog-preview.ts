@@ -1,9 +1,12 @@
 import { homedir } from "node:os";
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { resolveSavedRuntimeExecutableConfig } from "../../application/runtimes/saved-runtime-executable";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { toHostOperationError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
+import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
 import { readAntigravityModelCatalog } from "./antigravity-models";
 
 /**
@@ -12,23 +15,33 @@ import { readAntigravityModelCatalog } from "./antigravity-models";
  */
 export const createAntigravityModelCatalogPreview =
   ({
-    settingsConfig,
     toolDiscovery,
-    readEnv,
+    runtimeProfileService,
   }: {
-    settingsConfig: SettingsConfigPort;
     toolDiscovery: ToolDiscoveryPort;
-    readEnv: () => NodeJS.ProcessEnv;
+    runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
   }) =>
-  (_repoPath: string) =>
+  (_repoPath: string, runtimeProfileId?: RuntimeProfileId) =>
     Effect.gen(function* () {
-      const { executablePath } = yield* resolveSavedRuntimeExecutableConfig({
+      const preview = yield* resolveRuntimePreviewLaunch({
         kind: "antigravity",
-        settingsConfig,
+        runtimeProfileId,
+        runtimeProfileService,
         toolDiscovery,
       });
+      const env = withoutOpenDucktorMcpEnvironment(preview.env);
       return yield* Effect.tryPromise({
-        try: () => readAntigravityModelCatalog({ executablePath, env: readEnv(), cwd: homedir() }),
-        catch: (cause) => toHostOperationError(cause, "antigravityModelCatalogPreview.read"),
+        try: () =>
+          readAntigravityModelCatalog({
+            executablePath: preview.executablePath,
+            env,
+            cwd: homedir(),
+            redact: preview.redact,
+          }),
+        catch: (cause) =>
+          toHostOperationError(
+            redactError(cause, preview.redact),
+            "antigravityModelCatalogPreview.read",
+          ),
       });
     });

@@ -1,30 +1,41 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { resolveSavedRuntimeExecutableConfig } from "../../application/runtimes/saved-runtime-executable";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { toHostOperationError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
 import { loadClaudeModelCatalog } from "./claude-agent-sdk-catalog";
 
 export const createClaudeModelCatalogPreview =
   ({
-    settingsConfig,
     toolDiscovery,
-    readEnv,
+    runtimeProfileService,
   }: {
-    settingsConfig: SettingsConfigPort;
     toolDiscovery: ToolDiscoveryPort;
-    readEnv: () => NodeJS.ProcessEnv;
+    runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
   }) =>
-  (repoPath: string) =>
+  (repoPath: string, runtimeProfileId?: RuntimeProfileId) =>
     Effect.gen(function* () {
-      const { executablePath } = yield* resolveSavedRuntimeExecutableConfig({
+      const preview = yield* resolveRuntimePreviewLaunch({
         kind: "claude",
-        settingsConfig,
+        runtimeProfileId,
+        runtimeProfileService,
         toolDiscovery,
       });
       return yield* Effect.tryPromise({
-        try: () => loadClaudeModelCatalog(repoPath, readEnv(), executablePath, query),
-        catch: (cause) => toHostOperationError(cause, "claudeModelCatalogPreview.read"),
+        try: () =>
+          loadClaudeModelCatalog(repoPath, preview.env, preview.executablePath, query, {
+            profileArguments: preview.arguments,
+            redact: preview.redact,
+            profileLabel: preview.profileLabel,
+            loginFolder: preview.loginFolder,
+          }),
+        catch: (cause) =>
+          toHostOperationError(
+            redactError(cause, preview.redact),
+            "claudeModelCatalogPreview.read",
+          ),
       });
     });

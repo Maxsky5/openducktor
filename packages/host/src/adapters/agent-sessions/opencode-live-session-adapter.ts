@@ -1,25 +1,20 @@
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
-import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import {
   unsupportedGeneratedImageSource,
   unsupportedGeneratedImageOperations,
 } from "./generated-image-unsupported";
-import {
-  type OpencodeSessionRuntimeSignal,
-  type PrepareOpencodeSessionRuntime,
-  type OpenCodeRuntimeConnection,
-} from "@openducktor/adapters-opencode-sdk";
+import type { OpencodeSessionRuntimeSignal } from "@openducktor/adapters-opencode-sdk";
 import {
   type AgentSessionContextUsage,
   type AgentSessionLiveLoadContextInput,
   type AgentSessionAuthorizedRoot,
   agentSessionTranscriptEventSchema,
   isAgentSessionTranscriptEventType,
-  type RuntimeInstanceSummary,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { type HostError, HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import type {
   AgentSessionLiveAdapterChange,
@@ -27,9 +22,12 @@ import type {
   AgentSessionRuntimeAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
 import type {
-  PreparedRuntimeLiveSessionAdapter,
-  RuntimeLiveSessionLifecyclePort,
-} from "../../ports/runtime-live-session-lifecycle-port";
+  CreateOpenCodeLiveSessionAdapterPreparerInput,
+  OpenCodeLiveSessionAdapterPreparer,
+  OpenCodeLiveSessionObserver,
+  OpenCodeRuntimeSessionAdapterPreparer,
+  PreparedOpenCodeLiveSessionAdapter,
+} from "./opencode-live-session-adapter-contract";
 import {
   requireRuntime,
   stateEffect,
@@ -39,44 +37,14 @@ import { createOpenCodeAdapterRelease } from "./opencode-live-session-release";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 import { createOpenCodeSessionControlAdapter } from "./opencode-session-control-adapter";
 import { createSerialLane } from "../../effect/serial-gate";
-import type { OpenCodeAgentAssetFactory } from "../agent-assets/opencode-agent-asset-behavior";
-import type { WorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { createOpenCodeDesignerApprovals } from "./opencode-approval-authorization";
 
-export type PreparedOpenCodeLiveSessionAdapter = Omit<
-  PreparedRuntimeLiveSessionAdapter,
-  "adapter"
-> & {
-  readonly adapter: AgentSessionRuntimeAdapterPort;
-};
-
-/** Receives the loss of live observation before release, and a later failed release. */
-export type OpenCodeLiveSessionObserver = {
-  readonly onObservationLost: (message: string) => void;
-  readonly onCleanupFailed: (message: string) => void;
-};
-
-export type OpenCodeLiveSessionAdapterPreparer = (
-  runtime: RuntimeInstanceSummary,
-  observer: OpenCodeLiveSessionObserver,
-  connection: OpenCodeRuntimeConnection,
-) => Effect.Effect<PreparedRuntimeLiveSessionAdapter, HostError>;
-
-export type OpenCodeRuntimeSessionAdapterPreparer = (
-  runtime: RuntimeInstanceSummary,
-  observer: OpenCodeLiveSessionObserver,
-  connection: OpenCodeRuntimeConnection,
-) => Effect.Effect<PreparedOpenCodeLiveSessionAdapter, HostError>;
-
-export type CreateOpenCodeLiveSessionAdapterPreparerInput = {
-  readonly liveSessionLifecycle: Pick<
-    RuntimeLiveSessionLifecyclePort,
-    "releaseRuntime" | "createRuntimeRegistration"
-  >;
-  readonly prepareRuntime: PrepareOpencodeSessionRuntime;
-  readonly resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
-  readonly createAgentAssets: OpenCodeAgentAssetFactory;
-  readonly designerApprovals: Pick<WorkflowDesignerApprovalLedger, "record" | "endSession">;
+export type {
+  CreateOpenCodeLiveSessionAdapterPreparerInput,
+  OpenCodeLiveSessionAdapterPreparer,
+  OpenCodeLiveSessionObserver,
+  OpenCodeRuntimeSessionAdapterPreparer,
+  PreparedOpenCodeLiveSessionAdapter,
 };
 
 export const createOpenCodeLiveSessionAdapterPreparer = ({
@@ -87,21 +55,31 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
   designerApprovals,
 }: CreateOpenCodeLiveSessionAdapterPreparerInput): OpenCodeRuntimeSessionAdapterPreparer => {
   let nextOccurrence = 1;
-  return (runtimeInput, observer, connection) =>
+  return (runtimeInput, observer, connection, options) =>
     Effect.gen(function* () {
       const runtime = yield* requireRuntime(runtimeInput);
       const prepared = yield* Effect.tryPromise({
-        try: (signal) =>
-          prepareRuntime({
+        try: (signal) => {
+          const base = {
             runtimeId: runtime.runtimeId,
             runtimeEndpoint: runtime.runtimeRoute.endpoint,
             connection,
             signal,
-          }),
+          };
+          return prepareRuntime(
+            options?.globalConfigDirectory
+              ? { ...base, globalConfigDirectory: options.globalConfigDirectory }
+              : base,
+          );
+        },
         catch: (cause) =>
-          toHostOperationError(cause, "opencode-live-session.prepare-runtime", {
-            runtimeId: runtime.runtimeId,
-          }),
+          toHostOperationError(
+            connection.redact ? redactError(cause, connection.redact) : cause,
+            "opencode-live-session.prepare-runtime",
+            {
+              runtimeId: runtime.runtimeId,
+            },
+          ),
       });
       const state = createOpenCodeLiveSessionState({
         runtime,
@@ -112,6 +90,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
       const binding = liveSessionLifecycle.createRuntimeRegistration({
         runtimeId: runtime.runtimeId,
         runtimeKind: runtime.kind,
+        runtimeProfileId: runtime.runtimeProfileId,
       });
       const serializeRuntime = runtimeLane.run;
       const contextLoads = new Map<string, Promise<AgentSessionContextUsage | null>>();
@@ -324,8 +303,13 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           directories.add(input.workingDirectory);
           catalogDirectories.set(input.repoPath, directories);
         }).pipe(Effect.andThen(queries.loadRuntimeCatalog(input)));
+      const agentAssetsOptions = options?.processEnv
+        ? { readEnv: () => options.processEnv! }
+        : options?.globalConfigDirectory
+          ? { readEnv: () => ({ OPENCODE_CONFIG_DIR: options.globalConfigDirectory }) }
+          : undefined;
       const adapter: AgentSessionRuntimeAdapterPort = {
-        agentAssets: createAgentAssets(prepared.connection.agentAssets),
+        agentAssets: createAgentAssets(prepared.connection.agentAssets, agentAssetsOptions),
         sessionImport: createRuntimeSessionImportAdapter({
           ...prepared.sessionImport,
           inspectSession: async (ref) => {

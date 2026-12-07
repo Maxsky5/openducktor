@@ -1,11 +1,15 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useMemo } from "react";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
+  deriveActiveRuntimeProfileTargets,
+  findRuntimeCatalogResource,
+  type RuntimeCatalogProfileTarget,
   type RuntimeModelCatalogQueryResource,
   useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 
 type UseSettingsModalCatalogStateArgs = {
   enabled: boolean;
@@ -15,16 +19,22 @@ type UseSettingsModalCatalogStateArgs = {
 
 type SettingsModalCatalogState = {
   resources: RuntimeModelCatalogQueryResource[];
-  catalogsByRuntime: Record<string, AgentModelCatalog | null>;
-  catalogErrorsByRuntime: Record<string, string | null>;
   isLoadingCatalog: boolean;
-  loadingRuntimeKinds: RuntimeKind[];
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  getCatalogErrorForRuntime: (runtimeKind: RuntimeKind) => string | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  getCatalogErrorForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => string | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
 };
 
-const EMPTY_RUNTIME_KINDS: RuntimeKind[] = [];
+const EMPTY_PROFILE_IDS: RuntimeProfileId[] = [];
 
 export const useSettingsModalCatalogState = ({
   enabled,
@@ -32,38 +42,31 @@ export const useSettingsModalCatalogState = ({
   runtimeKinds,
 }: UseSettingsModalCatalogStateArgs): SettingsModalCatalogState => {
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
+  const hostProfiles = useHostRuntimeProfiles();
+  const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
+    () => deriveActiveRuntimeProfileTargets(hostProfiles, runtimeKinds),
+    [hostProfiles, runtimeKinds],
+  );
+  const enabledProfileIds = useMemo(
+    () =>
+      enabled ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : EMPTY_PROFILE_IDS,
+    [enabled, runtimeProfiles],
+  );
   const { resources } = useRuntimeModelCatalogs({
     repoPath: selectedRepoPath,
-    runtimeKinds,
-    enabledRuntimeKinds: enabled ? runtimeKinds : EMPTY_RUNTIME_KINDS,
+    runtimeProfiles,
+    enabledProfileIds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  const { catalogsByRuntime, catalogErrorsByRuntime, loadingRuntimeKinds } = useMemo(() => {
-    const catalogs: Record<string, AgentModelCatalog | null> = {};
-    const errors: Record<string, string | null> = {};
-    const loading: RuntimeKind[] = [];
-    for (const resource of resources) {
-      catalogs[resource.runtimeKind] = resource.catalog;
-      errors[resource.runtimeKind] = resource.error;
-      if (resource.isLoading) {
-        loading.push(resource.runtimeKind);
-      }
-    }
-    return {
-      catalogsByRuntime: catalogs,
-      catalogErrorsByRuntime: errors,
-      loadingRuntimeKinds: loading,
-    };
-  }, [resources]);
 
   return {
     resources,
-    catalogsByRuntime,
-    catalogErrorsByRuntime,
-    isLoadingCatalog: loadingRuntimeKinds.length > 0,
-    loadingRuntimeKinds,
-    getCatalogForRuntime: (runtimeKind) => catalogsByRuntime[runtimeKind] ?? null,
-    getCatalogErrorForRuntime: (runtimeKind) => catalogErrorsByRuntime[runtimeKind] ?? null,
-    isCatalogLoadingForRuntime: (runtimeKind) => loadingRuntimeKinds.includes(runtimeKind),
+    isLoadingCatalog: resources.some((resource) => resource.isLoading),
+    getCatalogForRuntime: (runtimeKind, runtimeProfileId) =>
+      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.catalog ?? null,
+    getCatalogErrorForRuntime: (runtimeKind, runtimeProfileId) =>
+      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.error ?? null,
+    isCatalogLoadingForRuntime: (runtimeKind, runtimeProfileId) =>
+      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.isLoading ?? false,
   };
 };

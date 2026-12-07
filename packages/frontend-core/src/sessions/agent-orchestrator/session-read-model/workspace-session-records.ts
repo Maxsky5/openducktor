@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { resolveRuntimeProfileId, type WorkspaceSession } from "@openducktor/contracts";
 import {
   getAgentSession,
   listAgentSessions,
@@ -110,8 +110,10 @@ export const applyWorkspaceSessionRecords = (
         selectedModel: null,
       };
     }
+    const runtimeProfileId = resolveRuntimeProfileId(record.runtimeKind, record.runtimeProfileId);
     const next: AgentSessionState = {
       ...session,
+      runtimeProfileId,
       sessionAssociation:
         session.sessionAssociation.kind === "repository" &&
         session.sessionAssociation.workspaceId === workspaceId

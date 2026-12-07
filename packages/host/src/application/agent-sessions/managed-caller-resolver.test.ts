@@ -36,6 +36,7 @@ const taskOwner = (externalSessionId: string, runtimeKind: RuntimeKind = "openco
     taskId: "task-1",
     role: "qa",
     runtimeKind,
+    runtimeProfileId: runtimeKind,
     externalSessionId,
   }) satisfies WorkspaceRuntimeSessionOwner;
 
@@ -47,6 +48,7 @@ const workspaceOwner = (externalSessionId: string, archived = false) =>
     archived,
     roleSnapshotId: null,
     runtimeKind: "opencode",
+    runtimeProfileId: "opencode",
     externalSessionId,
   }) satisfies WorkspaceRuntimeSessionOwner;
 

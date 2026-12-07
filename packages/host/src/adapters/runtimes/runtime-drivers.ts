@@ -1,6 +1,7 @@
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 import type { RuntimeDriver, RuntimeDrivers } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
+import { buildProfileNonSecretLaunch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { HostError } from "../../effect/host-errors";
 import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
@@ -13,6 +14,7 @@ export type CreateRuntimeDriversInput = {
   sessionOperations: Readonly<Record<RuntimeKind, RuntimeSessionOperations>>;
   runtimeHealth: Pick<RuntimeHealthPort, "readVersion">;
   toolDiscovery: Pick<ToolDiscoveryPort, "validateToolPath">;
+  readEnv?: () => NodeJS.ProcessEnv;
 };
 
 /** Builds the runtime orchestration driver of each kind from its host adapters. */
@@ -22,6 +24,7 @@ export const createRuntimeDrivers = ({
   sessionOperations,
   runtimeHealth,
   toolDiscovery,
+  readEnv = () => process.env,
 }: CreateRuntimeDriversInput): RuntimeDrivers<HostError> => {
   const driverFor = (kind: RuntimeKind): RuntimeDriver<HostError> => {
     const descriptor = descriptorFor(kind);
@@ -31,9 +34,12 @@ export const createRuntimeDrivers = ({
       start: (context) =>
         starters[kind].startRuntime({ ...context, runtimeKind: kind, descriptor }),
       // The start already ran the runtime, so the version read must not start a second one.
-      probeVersion: runtimeHealth.readVersion,
-      validateExecutable: (executablePath) =>
-        toolDiscovery.validateToolPath(kind, executablePath).pipe(Effect.asVoid),
+      probeVersion: (profile) =>
+        runtimeHealth.readVersion(profile.executablePath, {
+          env: buildProfileNonSecretLaunch(readEnv(), profile).env,
+        }),
+      validateExecutable: (profile) =>
+        toolDiscovery.validateToolPath(kind, profile.executablePath).pipe(Effect.asVoid),
       stopSession: (target, runtime) => operations.stopSession(target, runtime),
       probeSession: (target, runtime) => operations.probeSessionStatus(target, runtime),
     };

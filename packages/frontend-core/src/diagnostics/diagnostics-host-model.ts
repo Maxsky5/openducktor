@@ -1,11 +1,19 @@
-import type {
-  HostMcpBridgeStatus,
-  HostRuntimeFailurePhase,
-  HostRuntimeStatus,
-  RuntimeKind,
+import {
+  isDefaultRuntimeProfileId,
+  knownRuntimeKindValues,
+  type HostMcpBridgeStatus,
+  type HostRuntimeFailurePhase,
+  type HostRuntimeStatus,
+  type RuntimeKind,
+  type RuntimeProfileEntry,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
-import { knownRuntimeKindValues } from "@openducktor/contracts";
 import { isHostRuntimeLifecycleBusy } from "../lib/host-runtime-status";
+import {
+  formatRuntimeProfileLabel,
+  resolveKnownRuntimeProfiles,
+  runtimeProfilesOfSnapshot,
+} from "../lib/runtime-profile-labels";
 import {
   buildObservedCheck,
   LOADING_STATUS,
@@ -52,11 +60,18 @@ export const collectHostState = (
     reasons.push(runtimes.notice ?? "Runtime status is not current.");
   }
   // The runtime row shows the full cause. The issue list stays short.
-  for (const kind of knownRuntimeKindValues) {
-    const status = input.runtimeStatus.statusByKind[kind];
+  const knownProfiles = listKnownProfileEntries(input);
+  for (const profile of knownProfiles) {
+    const status = resolveProfileStatus(profile, input);
     if (status?.state !== "error") continue;
     const summary = status.failure ? FAILURE_SUMMARIES[status.failure.phase] : "has an error";
-    reasons.push(`The ${runtimeLabel(input.runtimeDefinitions, kind)} runtime ${summary}.`);
+    const label = formatRuntimeProfileLabel({
+      runtimeKind: profile.runtimeKind,
+      runtimeProfileId: profile.id,
+      profiles: knownProfiles,
+      descriptorLabel: runtimeLabel(input.runtimeDefinitions, profile.runtimeKind),
+    }).label;
+    reasons.push(`The ${label} runtime ${summary}.`);
   }
   const mcpBridge = input.runtimeStatus.snapshot?.mcpBridge ?? null;
   for (const check of host.tools) {
@@ -79,18 +94,50 @@ export const collectHostState = (
 const runtimeStatusLoading = (input: BuildDiagnosticsPanelModelInput): boolean =>
   input.connectionLive && input.runtimeStatus.isLoading;
 
+const listKnownProfileEntries = (input: BuildDiagnosticsPanelModelInput): RuntimeProfileEntry[] => {
+  const raw = input.runtimeStatus.profilesById
+    ? Object.values(input.runtimeStatus.profilesById)
+    : runtimeProfilesOfSnapshot(input.runtimeStatus.snapshot);
+  const definitions = knownRuntimeKindValues.map((kind) => ({
+    kind,
+    label: runtimeLabel(input.runtimeDefinitions, kind),
+  }));
+  return resolveKnownRuntimeProfiles(raw, definitions);
+};
+
+const resolveProfileStatus = (
+  profile: RuntimeProfileEntry,
+  input: BuildDiagnosticsPanelModelInput,
+): HostRuntimeStatus | undefined =>
+  profile.status ??
+  input.runtimeStatus.statusByProfileId?.[profile.id] ??
+  (isDefaultRuntimeProfileId(profile.runtimeKind, profile.id)
+    ? input.runtimeStatus.statusByKind[profile.runtimeKind]
+    : undefined);
+
 /** Without a live connection, the overview says once that the shown states can be out of date. */
-const buildRuntimesModel = (input: BuildDiagnosticsPanelModelInput): DiagnosticsRuntimesModel => ({
-  notice: input.connectionLive ? buildRuntimeStatusNotice(input.runtimeStatus) : null,
-  entries: knownRuntimeKindValues.map((kind) =>
-    buildRuntimeEntry(
-      kind,
-      runtimeLabel(input.runtimeDefinitions, kind),
-      input.runtimeStatus.statusByKind[kind],
+const buildRuntimesModel = (input: BuildDiagnosticsPanelModelInput): DiagnosticsRuntimesModel => {
+  const knownProfiles = listKnownProfileEntries(input);
+  const entries = knownProfiles.map((profile) => {
+    const label = formatRuntimeProfileLabel({
+      runtimeKind: profile.runtimeKind,
+      runtimeProfileId: profile.id,
+      profiles: knownProfiles,
+      descriptorLabel: runtimeLabel(input.runtimeDefinitions, profile.runtimeKind),
+    }).label;
+    return buildRuntimeEntry(
+      profile.runtimeKind,
+      profile.id,
+      label,
+      resolveProfileStatus(profile, input),
       input,
-    ),
-  ),
-});
+    );
+  });
+  return {
+    notice: input.connectionLive ? buildRuntimeStatusNotice(input.runtimeStatus) : null,
+    entries,
+  };
+};
 
 const stripGitPrefix = (version: string): string => version.replace(/^git version\s+/i, "");
 
@@ -175,6 +222,7 @@ const PROGRESS_MESSAGES = {
 
 const buildRuntimeEntry = (
   kind: RuntimeKind,
+  runtimeProfileId: RuntimeProfileId,
   label: string,
   status: HostRuntimeStatus | undefined,
   input: BuildDiagnosticsPanelModelInput,
@@ -182,6 +230,7 @@ const buildRuntimeEntry = (
   if (status === undefined) {
     return {
       kind,
+      runtimeProfileId,
       label,
       status: runtimeStatusLoading(input) ? LOADING_STATUS : UNAVAILABLE_STATUS,
       version: null,
@@ -195,6 +244,7 @@ const buildRuntimeEntry = (
   }
   return {
     kind,
+    runtimeProfileId,
     label,
     status: HOST_RUNTIME_STATE_STATUSES[status.state],
     version: status.version,

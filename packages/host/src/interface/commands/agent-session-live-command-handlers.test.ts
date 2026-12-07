@@ -84,7 +84,7 @@ const createHarness = async (
     describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
     resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
     binding: new AgentSessionLiveRegistration(
-      { runtimeId: "runtime-1", runtimeKind: "opencode" },
+      { runtimeId: "runtime-1", runtimeKind: "opencode", runtimeProfileId: "opencode" },
       (mutation) => Effect.map(mutation, ({ value }) => value),
     ),
     listSnapshots: () => Effect.succeed(snapshots),

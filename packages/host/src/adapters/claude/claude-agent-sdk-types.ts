@@ -42,6 +42,7 @@ import type { ClaudeNativeActivityState } from "./claude-agent-sdk-activity";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import type { ClaudeToolDenialRecord } from "./claude-agent-sdk-tool-denials";
+import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
 export type ClaudeMcpBridgeConnectionResolver = (
   repoPath: string,
@@ -55,6 +56,12 @@ export type CreateClaudeAgentSdkServiceInput = {
   fileSearch?: WorkspaceFileSearch;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
   processEnv?: NodeJS.ProcessEnv;
+  profileArguments?: readonly string[];
+  redact?: (text: string) => string;
+  profileLabel?: string;
+  loginFolder?: string | null;
+  sdkHelpers?: ClaudeSdkHelpers;
+  onDispose?: () => Effect.Effect<void>;
   historyStorage?: "memory" | "disk";
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
@@ -237,6 +244,9 @@ export type ClaudeSession = ClaudeBackgroundToolState &
     goalTracking?: ClaudeGoalTracking;
     /** The environment of the Claude process, which locates its transcript. */
     transcriptEnvironment: NodeJS.ProcessEnv;
+    profileLabel?: string;
+    loginFolder?: string | null;
+    redact?: (text: string) => string;
   };
 
 export type ClaudeSessionContext = Omit<ClaudeSession, "query">;

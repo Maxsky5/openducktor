@@ -121,6 +121,7 @@ export function useSessionStartModalRunner({
     eligibleRuntimeDefinitions,
     selectedRuntimeDescriptor,
     selectedRuntimeKind,
+    selectedRuntimeProfileId,
     modelPickerRuntimes,
     supportsProfiles,
     supportsVariants,
@@ -163,12 +164,22 @@ export function useSessionStartModalRunner({
       selectedTargetBranch,
     });
 
+  const selectedSourceOption =
+    selectedStartMode === "reuse"
+      ? (existingSessionOptions.find((option) => option.value === selectedSourceSessionValue) ??
+        null)
+      : null;
   const goalRuntimeKind =
     selectedStartMode === "reuse"
-      ? (existingSessionOptions.find((option) => option.value === selectedSourceSessionValue)
-          ?.sourceSession.runtimeKind ?? null)
+      ? (selectedSourceOption?.sourceSession.runtimeKind ?? null)
       : selectedRuntimeKind;
-  const goalAvailability = useRuntimeGoalAvailability(goalRuntimeKind);
+  const goalRuntimeProfileId =
+    selectedStartMode === "reuse"
+      ? (selectedSourceOption?.runtimeProfileId ??
+        selectedSourceOption?.selectedModel?.runtimeProfileId ??
+        null)
+      : selectedRuntimeProfileId;
+  const goalAvailability = useRuntimeGoalAvailability(goalRuntimeKind, goalRuntimeProfileId);
   const goalMode = useMemo((): SessionStartGoalMode | undefined => {
     const task = intent?.kickoff?.task;
     // Goal mode needs the goal prompt of the workflow.
@@ -509,6 +520,7 @@ export function useSessionStartModalRunner({
       selectedModelSelection: selection,
       initialFreshSpeed,
       selectedRuntimeKind,
+      selectedRuntimeProfileId,
       modelPickerRuntimes,
       favoriteState,
       supportsProfiles,
@@ -589,6 +601,7 @@ export function useSessionStartModalRunner({
     selectedTargetBranch,
     targetBranchError,
     selectedRuntimeKind,
+    selectedRuntimeProfileId,
     selectedSourceSessionValue,
     selectedStartMode,
     showTargetBranchSelector,

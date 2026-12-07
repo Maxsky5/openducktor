@@ -1,45 +1,29 @@
 import {
-  useWorkflowSettings,
-  type WorkflowSettingsData,
-} from "@openducktor/frontend-core/queries/workflow-settings";
-import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
-import { AntigravityPolicySettings } from "./settings-antigravity-policy";
-import { ClaudePolicySection } from "./settings-claude-policy-section";
-import {
-  RuntimePolicyCard,
-  RuntimePolicyDefault,
-  RuntimePolicyInfo,
-  RuntimePolicyRoleOverrides,
-} from "./settings-runtime-policy-layout";
-import {
   type AgentRuntimes,
-  resolveCodexEffectivePolicy,
-  CODEX_APPROVAL_POLICY_VALUES,
-  CODEX_APPROVALS_REVIEWER_VALUES,
-  CODEX_SANDBOX_MODE_VALUES,
-  type CodexPolicyFields,
-  type CodexRoleOverride,
-  type CodexRuntimeConfig,
-  DEFAULT_CODEX_RUNTIME_POLICY,
+  defaultRuntimeProfileFromSetting,
+  isDefaultRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
+  type RuntimeProfileId,
+  type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import type { AgentRoleDefinition } from "@openducktor/contracts";
 import type { ReactElement } from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Combobox } from "@/components/ui/combobox";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { cn } from "@/lib/utils";
+import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
-import { OpenCodePermissionsSettings } from "./settings-opencode-permissions";
-import { RuntimeExecutablePanel } from "./runtime-executable-panel";
+import { RuntimeKindSidebar, RuntimePolicyPanel } from "./settings-agent-runtimes-panel";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
+import { RuntimeProfileEditor } from "./settings-runtime-profile-editor";
+import {
+  EMPTY_RUNTIME_PROFILE_VALIDATION,
+  type PendingRuntimeProfileSecrets,
+  syncAgentRuntimesWithProfiles,
+  validateRuntimeProfilesDraft,
+} from "./settings-runtime-profiles-model";
+import type { RuntimeProfilesControllerSlice } from "./use-settings-modal-controller-helpers";
 
 type RuntimeExecutableFocusRequest = Extract<
   SettingsContentFocusRequest,
@@ -48,6 +32,7 @@ type RuntimeExecutableFocusRequest = Extract<
 
 type AgentRuntimesSectionProps = {
   agentRuntimes: AgentRuntimes;
+  runtimeProfiles?: RuntimeProfilesControllerSlice;
   runtimeDefinitions: RuntimeDescriptor[];
   isLoadingRuntimeDefinitions: boolean;
   runtimeDefinitionsError: string | null;
@@ -68,643 +53,60 @@ type AgentRuntimesSectionProps = {
   onFocusRequestHandled?: ((request: SettingsContentFocusRequest) => void) | undefined;
 };
 
-type CodexPolicyField = keyof CodexPolicyFields;
-type CodexPolicyValuesByField = {
-  readonly [Field in CodexPolicyField]: readonly CodexPolicyFields[Field][];
-};
-type PolicyValueDisplay = {
-  label: string;
-  description: string;
-};
-
-const POLICY_LABELS = {
-  sandboxMode: "Sandbox mode",
-  approvalPolicy: "Approval prompts",
-  approvalsReviewer: "Prompt reviewer",
-  commandNetworkAccess: "Command network access",
-} satisfies Record<CodexPolicyField, string>;
-
-const VALUE_LABELS: ReadonlyMap<string, string> = new Map([
-  ["read-only", "Read-only"],
-  ["workspace-write", "Workspace-write"],
-  ["danger-full-access", "Danger full access"],
-  ["untrusted", "Untrusted"],
-  ["on-request", "On request"],
-  ["never", "Never"],
-  ["user", "User"],
-  ["auto_review", "Auto review"],
-  ["true", "On"],
-  ["false", "Off"],
-]);
-
-const VALUE_HELP: ReadonlyMap<string, string> = new Map([
-  ["read-only", "Codex can inspect files but cannot change the workspace."],
-  ["workspace-write", "Codex can edit files in the workspace while keeping sandbox boundaries."],
-  ["danger-full-access", "Codex runs without sandbox boundaries. Use only for trusted tasks."],
-  ["untrusted", "Codex asks before writes or commands that need trust."],
-  ["on-request", "Codex asks when it decides a command needs approval."],
-  ["never", "Codex does not ask for approval prompts."],
-  ["user", "Approval prompts go to the user."],
-  ["auto_review", "Eligible prompts go through Codex automatic review."],
-  ["true", "Allow network for commands in sandboxed Codex turns."],
-  ["false", "Keep command network blocked in sandboxed Codex turns."],
-]);
-
-const FEATURE_HELP = {
-  sandboxMode:
-    "Choose the filesystem sandbox Codex starts with. Use danger-full-access only when this repository and task are trusted.",
-  approvalPolicy:
-    "Choose when Codex asks before proceeding. Never removes approval prompts and requires acknowledgement before saving.",
-  approvalsReviewer:
-    "Choose who reviews approval prompts. This setting is ignored while approval policy is never.",
-  commandNetworkAccess:
-    "Allow commands launched by Codex inside sandboxed turns to use the network. Danger full access is unrestricted.",
-} satisfies Record<CodexPolicyField, string>;
-
-const FEATURE_FIELDS: CodexPolicyField[] = [
-  "sandboxMode",
-  "approvalPolicy",
-  "approvalsReviewer",
-  "commandNetworkAccess",
-];
-
-const INHERIT_ROLE_OVERRIDE_VALUE = "__inherit__";
-const CODEX_POLICY_VALUES_BY_FIELD: CodexPolicyValuesByField = {
-  sandboxMode: CODEX_SANDBOX_MODE_VALUES,
-  approvalPolicy: CODEX_APPROVAL_POLICY_VALUES,
-  approvalsReviewer: CODEX_APPROVALS_REVIEWER_VALUES,
-  commandNetworkAccess: [false, true],
-};
-
-const defaultValuesForField = <Field extends CodexPolicyField>(
-  field: Field,
-): readonly CodexPolicyFields[Field][] => CODEX_POLICY_VALUES_BY_FIELD[field];
+const EMPTY_SECRETS: PendingRuntimeProfileSecrets = {};
+const NOOP = (): void => {};
 
 const sortRuntimeDefinitionsForSettings = (
   runtimeDefinitions: RuntimeDescriptor[],
-): RuntimeDescriptor[] => {
-  return runtimeDefinitions.toSorted((left, right) => {
-    if (left.kind === "opencode") {
-      return -1;
-    }
-    if (right.kind === "opencode") {
-      return 1;
-    }
+): RuntimeDescriptor[] =>
+  runtimeDefinitions.toSorted((left, right) => {
+    if (left.kind === "opencode") return -1;
+    if (right.kind === "opencode") return 1;
     return left.label.localeCompare(right.label);
   });
+
+const resolveEffectiveProfiles = (
+  runtimeProfiles: RuntimeProfileSettings[] | undefined,
+  sortedRuntimeDefinitions: RuntimeDescriptor[],
+  agentRuntimes: AgentRuntimes,
+): RuntimeProfileSettings[] => {
+  if (runtimeProfiles && runtimeProfiles.length > 0) return runtimeProfiles;
+  return sortedRuntimeDefinitions.map((definition) =>
+    defaultRuntimeProfileFromSetting(
+      definition.kind,
+      agentRuntimes[definition.kind],
+      definition.label,
+    ),
+  );
 };
 
-const codexConfigWithDefaults = (config: CodexRuntimeConfig): CodexRuntimeConfig => ({
-  enabled: config.enabled,
-  executablePath: config.executablePath,
-  defaults: { ...DEFAULT_CODEX_RUNTIME_POLICY, ...config.defaults },
-  roleOverrides: config.roleOverrides ?? {},
-});
-
-const removeUndefinedFields = (override: CodexRoleOverride): Partial<CodexPolicyFields> => {
-  const fields: Partial<CodexPolicyFields> = {};
-  if (override.sandboxMode !== undefined) {
-    fields.sandboxMode = override.sandboxMode;
-  }
-  if (override.approvalPolicy !== undefined) {
-    fields.approvalPolicy = override.approvalPolicy;
-  }
-  if (override.approvalsReviewer !== undefined) {
-    fields.approvalsReviewer = override.approvalsReviewer;
-  }
-  if (override.commandNetworkAccess !== undefined) {
-    fields.commandNetworkAccess = override.commandNetworkAccess;
-  }
-  return fields;
+type RuntimeErrorsBannerProps = {
+  runtimeDiscoveryError: string | null;
+  runtimeDefinitionsError: string | null;
+  executableQueryError: string | null;
+  disabled: boolean;
+  isCheckingExecutables: boolean;
+  isLoadingRuntimeDefinitions: boolean;
+  isCheckingValidation: boolean;
+  onCheckAgain: () => Promise<void>;
+  onRetryRuntimeDefinitions: () => Promise<RuntimeDescriptor[]>;
+  onRetryExecutableValidation: () => void;
 };
 
-const policyValueDisplay = (value: string | boolean): PolicyValueDisplay => {
-  const key = String(value);
-  const label = VALUE_LABELS.get(key);
-  const description = VALUE_HELP.get(key);
-  if (!label || !description) {
-    throw new Error(`Unknown Codex policy value: ${key}`);
-  }
-  return { label, description };
-};
-
-const policyValueFromOption = <T extends string | boolean>(
-  values: readonly T[],
-  nextValue: string,
-): T => {
-  const selectedValue = values.find((value) => String(value) === nextValue);
-  if (selectedValue === undefined) {
-    throw new Error(`Unknown Codex policy value: ${nextValue}`);
-  }
-  return selectedValue;
-};
-
-const hasRoleOverrideForField = (config: CodexRuntimeConfig, field: CodexPolicyField): boolean =>
-  Object.values(config.roleOverrides).some((override) => override?.[field] !== undefined);
-
-function PolicyValueDropdown<T extends string | boolean>({
-  value,
-  values,
-  disabled,
-  labelId,
-  onChange,
-}: {
-  value: T;
-  values: readonly T[];
-  disabled: boolean;
-  labelId: string;
-  onChange: (value: T) => void;
-}): ReactElement {
-  const options = values.map((option) => {
-    const display = policyValueDisplay(option);
-    return {
-      value: String(option),
-      label: display.label,
-      description: display.description,
-    };
-  });
-
-  return (
-    <div className="flex flex-col gap-1">
-      <Combobox
-        value={String(value)}
-        options={options}
-        disabled={disabled}
-        triggerAriaLabelledBy={labelId}
-        searchPlaceholder="Search options…"
-        emptyText="No option found."
-        triggerClassName="h-10"
-        wrapOptionLabels
-        onValueChange={(nextValue) => onChange(policyValueFromOption(values, nextValue))}
-      />
-    </div>
-  );
-}
-
-function CodexSettings({
-  config,
-  disabled,
-  requiresDangerAcknowledgement,
-  isDangerAcknowledged,
-  onDangerAcknowledgedChange,
-  onUpdate,
-}: {
-  config: CodexRuntimeConfig;
-  disabled: boolean;
-  requiresDangerAcknowledgement: boolean;
-  isDangerAcknowledged: boolean;
-  onDangerAcknowledgedChange: (acknowledged: boolean) => void;
-  onUpdate: (updater: (config: CodexRuntimeConfig) => CodexRuntimeConfig) => void;
-}): ReactElement {
-  const [openRoleOverrideFields, setOpenRoleOverrideFields] = useState<
-    Partial<Record<CodexPolicyField, boolean>>
-  >({});
-
-  const updateDefault = <Field extends CodexPolicyField>(
-    field: Field,
-    value: CodexPolicyFields[Field],
-  ) =>
-    onUpdate((current) => ({
-      ...current,
-      defaults: { ...current.defaults, [field]: value },
-    }));
-
-  const updateOverride = <Field extends CodexPolicyField>(
-    role: AgentRole,
-    field: Field,
-    value: CodexPolicyFields[Field] | undefined,
-  ) =>
-    onUpdate((current) => {
-      const draftRoleOverride: CodexRoleOverride = { ...current.roleOverrides[role] };
-      if (value === undefined) {
-        delete draftRoleOverride[field];
-      } else {
-        draftRoleOverride[field] = value;
-      }
-      const nextRoleOverride = removeUndefinedFields(draftRoleOverride);
-      const nextRoleOverrides = { ...current.roleOverrides };
-      if (Object.keys(nextRoleOverride).length === 0) {
-        delete nextRoleOverrides[role];
-      } else {
-        nextRoleOverrides[role] = nextRoleOverride;
-      }
-      return { ...current, roleOverrides: nextRoleOverrides };
-    });
-
-  const updateRoleOverridesEnabled = <Field extends CodexPolicyField>(
-    field: Field,
-    enabled: boolean,
-  ) => {
-    setOpenRoleOverrideFields((current) => ({ ...current, [field]: enabled }));
-    if (enabled) {
-      return;
-    }
-
-    onUpdate((current) => {
-      const nextRoleOverrides = { ...current.roleOverrides };
-
-      for (const role of Object.keys(current.roleOverrides)) {
-        const draftRoleOverride = { ...nextRoleOverrides[role] };
-        delete draftRoleOverride[field];
-
-        const nextRoleOverride = removeUndefinedFields(draftRoleOverride);
-        if (Object.keys(nextRoleOverride).length === 0) {
-          delete nextRoleOverrides[role];
-        } else {
-          nextRoleOverrides[role] = nextRoleOverride;
-        }
-      }
-
-      return { ...current, roleOverrides: nextRoleOverrides };
-    });
-  };
-
-  return (
-    <div className="grid gap-5">
-      {requiresDangerAcknowledgement ? (
-        <CodexDangerAcknowledgement
-          checked={isDangerAcknowledged}
-          disabled={disabled}
-          onCheckedChange={onDangerAcknowledgedChange}
-        />
-      ) : null}
-
-      {FEATURE_FIELDS.map((field) => (
-        <CodexFeatureGroup
-          key={field}
-          field={field}
-          config={config}
-          disabled={disabled}
-          roleOverridesVisible={
-            openRoleOverrideFields[field] === true || hasRoleOverrideForField(config, field)
-          }
-          onDefaultChange={updateDefault}
-          onOverrideChange={updateOverride}
-          onRoleOverridesEnabledChange={updateRoleOverridesEnabled}
-        />
-      ))}
-    </div>
-  );
-}
-
-function CodexDangerAcknowledgement({
-  checked,
-  disabled,
-  onCheckedChange,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  onCheckedChange: (checked: boolean) => void;
-}): ReactElement {
-  return (
-    <div className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-surface p-4 text-warning-surface-foreground">
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-semibold">Confirm reduced Codex protections</p>
-        <p className="max-w-3xl text-sm leading-6 text-pretty">
-          Danger full access removes sandbox boundaries. The Never approval prompt option lets Codex
-          proceed without asking. Confirm this only for trusted repositories and tasks.
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
-        <Switch
-          id="codex-danger-acknowledgement"
-          checked={checked}
-          disabled={disabled}
-          onCheckedChange={onCheckedChange}
-        />
-        <Label htmlFor="codex-danger-acknowledgement" className="text-sm font-medium">
-          I understand these Codex settings reduce safety protections.
-        </Label>
-      </div>
-    </div>
-  );
-}
-
-function CodexFeatureGroup<Field extends CodexPolicyField>({
-  field,
-  config,
-  disabled,
-  roleOverridesVisible,
-  onDefaultChange,
-  onOverrideChange,
-  onRoleOverridesEnabledChange,
-}: {
-  field: Field;
-  config: CodexRuntimeConfig;
-  disabled: boolean;
-  roleOverridesVisible: boolean;
-  onDefaultChange: <ChangeField extends CodexPolicyField>(
-    field: ChangeField,
-    value: CodexPolicyFields[ChangeField],
-  ) => void;
-  onOverrideChange: <ChangeField extends CodexPolicyField>(
-    role: AgentRole,
-    field: ChangeField,
-    value: CodexPolicyFields[ChangeField] | undefined,
-  ) => void;
-  onRoleOverridesEnabledChange: <ChangeField extends CodexPolicyField>(
-    field: ChangeField,
-    enabled: boolean,
-  ) => void;
-}): ReactElement {
-  const defaultValue = config.defaults[field];
-  const defaultLabelId = `codex-${field}-default-label`;
-  const roleOverrideSwitchId = `codex-${field}-role-overrides`;
-
-  return (
-    <RuntimePolicyCard title={POLICY_LABELS[field]}>
-      <PolicyInfoPanel field={field} />
-
-      <RuntimePolicyDefault
-        labelId={defaultLabelId}
-        label={`Default ${POLICY_LABELS[field].toLowerCase()}`}
-      >
-        <PolicyValueDropdown
-          value={defaultValue}
-          values={defaultValuesForField(field)}
-          disabled={disabled}
-          labelId={defaultLabelId}
-          onChange={(value) => onDefaultChange(field, value)}
-        />
-      </RuntimePolicyDefault>
-
-      <EffectivePolicyNotes config={config} field={field} />
-
-      <RuntimePolicyRoleOverrides
-        id={roleOverrideSwitchId}
-        label={POLICY_LABELS[field]}
-        enabled={roleOverridesVisible}
-        disabled={disabled}
-        onEnabledChange={(enabled) => onRoleOverridesEnabledChange(field, enabled)}
-      >
-        {roleOverridesVisible ? (
-          <RoleOverrideRows
-            field={field}
-            config={config}
-            disabled={disabled}
-            onOverrideChange={onOverrideChange}
-          />
-        ) : null}
-      </RuntimePolicyRoleOverrides>
-    </RuntimePolicyCard>
-  );
-}
-
-function PolicyInfoPanel<Field extends CodexPolicyField>({
-  field,
-}: {
-  field: Field;
-}): ReactElement {
-  const values = defaultValuesForField(field);
-  return (
-    <RuntimePolicyInfo>
-      <p className="max-w-3xl text-sm leading-6 text-pretty">{FEATURE_HELP[field]}</p>
-      <dl className="grid gap-1.5 border-info-border/70 border-t pt-2 text-sm">
-        {values.map((option) => {
-          const display = policyValueDisplay(option);
-          return (
-            <div
-              key={String(option)}
-              className="grid gap-1 @min-[34rem]:grid-cols-[10rem_minmax(0,1fr)]"
-            >
-              <dt className="font-semibold">{display.label}</dt>
-              <dd className="leading-relaxed text-foreground/80">{display.description}</dd>
-            </div>
-          );
-        })}
-      </dl>
-    </RuntimePolicyInfo>
-  );
-}
-
-function RoleOverrideRows<Field extends CodexPolicyField>({
-  field,
-  config,
-  disabled,
-  onOverrideChange,
-}: {
-  field: Field;
-  config: CodexRuntimeConfig;
-  disabled: boolean;
-  onOverrideChange: <ChangeField extends CodexPolicyField>(
-    role: AgentRole,
-    field: ChangeField,
-    value: CodexPolicyFields[ChangeField] | undefined,
-  ) => void;
-}): ReactElement {
-  const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
-  return (
-    <div className="divide-y divide-border rounded-md border border-border">
-      {workflows.data.roles.map(({ role, label, definition }) => {
-        const roleLabelId = `codex-${field}-${role}-override-label`;
-        const roleOverride = config.roleOverrides[role];
-
-        return (
-          <div
-            key={role}
-            className="grid gap-2 px-3 py-2.5 @min-[28rem]:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)] @min-[28rem]:items-center"
-          >
-            <Label id={roleLabelId} className="text-sm font-medium text-foreground">
-              {label}
-            </Label>
-            <RoleOverrideDropdown
-              field={field}
-              role={definition}
-              roleOverride={roleOverride}
-              disabled={disabled}
-              labelId={roleLabelId}
-              onChange={(value) => onOverrideChange(role, field, value)}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function RoleOverrideDropdown<Field extends CodexPolicyField>({
-  field,
-  role,
-  roleOverride,
-  disabled,
-  labelId,
-  onChange,
-}: {
-  field: Field;
-  role: AgentRoleDefinition;
-  roleOverride: CodexRoleOverride | undefined;
-  disabled: boolean;
-  labelId: string;
-  onChange: (value: CodexPolicyFields[Field] | undefined) => void;
-}): ReactElement {
-  const value = roleOverride?.[field];
-  const values = valuesForRole(field, role);
-  const options = [
-    {
-      value: INHERIT_ROLE_OVERRIDE_VALUE,
-      label: "Inherited",
-      description: "Use the default value for this role.",
-    },
-    ...values.map((option) => {
-      const display = policyValueDisplay(option);
-      return {
-        value: String(option),
-        label: display.label,
-        description: display.description,
-      };
-    }),
-  ];
-
-  return (
-    <Combobox
-      value={value === undefined ? INHERIT_ROLE_OVERRIDE_VALUE : String(value)}
-      options={options}
-      disabled={disabled}
-      triggerAriaLabelledBy={labelId}
-      searchPlaceholder="Search options…"
-      emptyText="No option found."
-      triggerClassName="h-10"
-      wrapOptionLabels
-      onValueChange={(nextValue) => {
-        if (nextValue === INHERIT_ROLE_OVERRIDE_VALUE) {
-          onChange(undefined);
-          return;
-        }
-        onChange(policyValueFromOption(values, nextValue));
-      }}
-    />
-  );
-}
-
-function valuesForRole<Field extends CodexPolicyField>(
-  field: Field,
-  role: Pick<AgentRoleDefinition, "workspaceAccess">,
-): readonly CodexPolicyFields[Field][] {
-  const values = defaultValuesForField(field);
-  if (field === "sandboxMode") {
-    return values.filter((value) => role.workspaceAccess === "read" || value !== "read-only");
-  }
-  return values;
-}
-
-const effectivePolicyNotes = (
-  config: CodexRuntimeConfig,
-  field: CodexPolicyField,
-  roles: WorkflowSettingsData["roles"],
-) => {
-  const notes: string[] = [];
-  const errors: string[] = [];
-  let reviewerIsInactive = false;
-
-  for (const { role, label, definition } of roles) {
-    try {
-      const effective = resolveCodexEffectivePolicy(
-        config,
-        role,
-        definition.workspaceAccess === "write",
-      );
-      const effectiveValue = effective[field] ?? false;
-
-      if (field === "sandboxMode" && effective.adjustmentReason) {
-        notes.push(
-          `Effective for ${label}: ${policyValueDisplay(effectiveValue).label}. ${effective.adjustmentReason}`,
-        );
-      }
-      if (field === "approvalsReviewer" && !effective.approvalsReviewerApplies) {
-        reviewerIsInactive = true;
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      errors.push(`${label}: ${message}`);
-    }
-  }
-
-  if (reviewerIsInactive) {
-    notes.push("Reviewer is saved but has no effect while approval prompts are never.");
-  }
-
-  return { notes, errors };
-};
-
-function EffectivePolicyNotes({
-  config,
-  field,
-}: {
-  config: CodexRuntimeConfig;
-  field: CodexPolicyField;
-}): ReactElement | null {
-  const workflows = useWorkflowSettings();
-  const { notes, errors } = effectivePolicyNotes(config, field, workflows.data?.roles ?? []);
-
-  if (notes.length === 0 && errors.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground">
-      {notes.map((note) => (
-        <p key={note}>{note}</p>
-      ))}
-      {errors.map((error) => (
-        <p key={error} className="text-destructive">
-          {error}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-export function AgentRuntimesSection({
-  agentRuntimes,
-  runtimeDefinitions,
-  isLoadingRuntimeDefinitions,
-  runtimeDefinitionsError,
+function RuntimeErrorsBanner({
   runtimeDiscoveryError,
-  executableValidation,
-  onRetryRuntimeDefinitions,
-  onCheckAgain,
-  isCheckingExecutables,
+  runtimeDefinitionsError,
+  executableQueryError,
   disabled,
-  requiresClaudeDangerAcknowledgement,
-  isClaudeDangerAcknowledged,
-  onClaudeDangerAcknowledgedChange,
-  requiresCodexDangerAcknowledgement,
-  isCodexDangerAcknowledged,
-  onCodexDangerAcknowledgedChange,
-  onUpdateAgentRuntimes,
-  focusRequest = null,
-  onFocusRequestHandled,
-}: AgentRuntimesSectionProps): ReactElement {
-  const sortedRuntimeDefinitions = sortRuntimeDefinitionsForSettings(runtimeDefinitions);
-  const [selectedRuntimeKind, setSelectedRuntimeKind] = useState("");
-  const lastFocusedRuntimeKind = useRef<RuntimeKind | null>(null);
-  const requestedRuntimeKind = focusRequest?.runtimeKind ?? null;
-  const effectiveSelectedRuntimeKind =
-    requestedRuntimeKind ?? (selectedRuntimeKind || lastFocusedRuntimeKind.current);
-  const executableQueryError = executableValidation.error
-    ? errorMessage(executableValidation.error)
-    : null;
-  const selectedDefinition =
-    sortedRuntimeDefinitions.find(
-      (definition) => definition.kind === effectiveSelectedRuntimeKind,
-    ) ?? sortedRuntimeDefinitions[0];
-
+  isCheckingExecutables,
+  isLoadingRuntimeDefinitions,
+  isCheckingValidation,
+  onCheckAgain,
+  onRetryRuntimeDefinitions,
+  onRetryExecutableValidation,
+}: RuntimeErrorsBannerProps): ReactElement {
   return (
-    <div className="@container/runtime-settings grid gap-4 p-4">
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">Agent runtimes</h3>
-        <p className="text-xs text-muted-foreground">
-          Disabled runtimes are not started automatically and must be enabled before new agent
-          sessions can use them.
-        </p>
-      </div>
-
+    <>
       {runtimeDiscoveryError ? (
         <div className="flex items-center justify-between gap-3 text-sm" role="alert">
           <span className="text-destructive">
@@ -751,164 +153,278 @@ export function AgentRuntimesSection({
           <Button
             type="button"
             variant="outline"
-            disabled={disabled || executableValidation.checkingRuntimeKinds.length > 0}
-            onClick={() => void executableValidation.refetch()}
+            disabled={disabled || isCheckingValidation}
+            onClick={onRetryExecutableValidation}
           >
             Retry executable check
           </Button>
         </div>
       ) : null}
+    </>
+  );
+}
 
-      {selectedDefinition ? (
-        <div className="grid gap-4 overflow-hidden rounded-md border border-border bg-card @min-[48rem]/runtime-settings:grid-cols-[15rem_minmax(0,1fr)]">
-          <aside
-            aria-label="Agent runtimes"
-            className="border-b border-border bg-pane/50 p-3 @min-[48rem]/runtime-settings:border-r @min-[48rem]/runtime-settings:border-b-0"
-          >
-            <div
-              className="grid gap-1 @min-[32rem]/runtime-settings:grid-cols-3 @min-[48rem]/runtime-settings:grid-cols-1"
-              role="tablist"
-            >
-              {sortedRuntimeDefinitions.map((definition) => {
-                const runtimeKind = definition.kind;
-                const enabled = agentRuntimes[runtimeKind]?.enabled === true;
-                const tabId = `agent-runtime-tab-${definition.kind}`;
-                const panelId = `agent-runtime-panel-${definition.kind}`;
-                return (
-                  <Button
-                    key={definition.kind}
-                    id={tabId}
-                    type="button"
-                    role="tab"
-                    aria-controls={panelId}
-                    aria-selected={selectedDefinition.kind === definition.kind}
-                    variant="ghost"
-                    className={cn(
-                      "w-full justify-between gap-2 border px-3 text-left",
-                      selectedDefinition.kind === definition.kind
-                        ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:border-transparent dark:bg-selected-surface dark:text-foreground dark:hover:bg-selected-surface dark:hover:text-foreground"
-                        : "border-transparent text-muted-foreground hover:bg-background hover:text-foreground",
-                    )}
-                    disabled={disabled}
-                    onClick={() => {
-                      lastFocusedRuntimeKind.current = null;
-                      setSelectedRuntimeKind(definition.kind);
-                    }}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        data-runtime-logo={runtimeKind}
-                        className="flex size-5 shrink-0 items-center justify-center"
-                      >
-                        <AgentRuntimeIcon runtimeKind={runtimeKind} />
-                      </span>
-                      <span className="truncate">{definition.label}</span>
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "shrink-0 border",
-                        enabled
-                          ? "border-green-200 bg-green-50 text-green-700 dark:border-success-border dark:bg-success-surface dark:text-green-300"
-                          : "border-border bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {enabled ? "Enabled" : "Disabled"}
-                    </Badge>
-                  </Button>
-                );
-              })}
-            </div>
-          </aside>
+const resolveRuntimeSectionSelection = ({
+  sortedRuntimeDefinitions,
+  runtimeProfiles,
+  agentRuntimes,
+  selectedRuntimeKind,
+  lastFocusedRuntimeKind,
+  requestedRuntimeKind,
+  selectedProfileIdByKind,
+}: {
+  sortedRuntimeDefinitions: RuntimeDescriptor[];
+  runtimeProfiles: RuntimeProfileSettings[] | undefined;
+  agentRuntimes: AgentRuntimes;
+  selectedRuntimeKind: string;
+  lastFocusedRuntimeKind: RuntimeKind | null;
+  requestedRuntimeKind: RuntimeKind | null;
+  selectedProfileIdByKind: Partial<Record<RuntimeKind, RuntimeProfileId>>;
+}) => {
+  const effectiveSelectedRuntimeKind =
+    requestedRuntimeKind ?? (selectedRuntimeKind || lastFocusedRuntimeKind);
+  const selectedDefinition =
+    sortedRuntimeDefinitions.find(
+      (definition) => definition.kind === effectiveSelectedRuntimeKind,
+    ) ?? sortedRuntimeDefinitions[0];
+  const effectiveProfiles = resolveEffectiveProfiles(
+    runtimeProfiles,
+    sortedRuntimeDefinitions,
+    agentRuntimes,
+  );
+  if (!selectedDefinition) {
+    return {
+      selectedDefinition: undefined,
+      effectiveProfiles,
+      selectedProfileId: undefined,
+      selectedProfile: undefined,
+    };
+  }
+  const kind = selectedDefinition.kind;
+  const selectedProfileId = selectedProfileIdByKind[kind] ?? kind;
+  const kindProfiles = sortRuntimeProfiles(
+    effectiveProfiles.filter((profile) => profile.runtimeKind === kind),
+    undefined,
+    { preserveOrder: true },
+  );
+  const selectedProfile =
+    kindProfiles.find((profile) => profile.id === selectedProfileId) ?? kindProfiles[0];
+  return { selectedDefinition, effectiveProfiles, selectedProfileId, selectedProfile };
+};
 
-          {(() => {
-            return (
-              <div
-                id={`agent-runtime-panel-${selectedDefinition.kind}`}
-                role="tabpanel"
-                aria-labelledby={`agent-runtime-tab-${selectedDefinition.kind}`}
-                className="min-w-0 space-y-4 p-3"
-              >
-                <RuntimeExecutablePanel
-                  runtimes={agentRuntimes}
-                  definitions={[selectedDefinition]}
-                  results={executableValidation.results}
-                  disabled={disabled}
-                  isChecking={isCheckingExecutables}
-                  checkingRuntimeKinds={executableValidation.checkingRuntimeKinds}
-                  checkAgainPlacement="runtime-status"
-                  focusRuntimeKind={requestedRuntimeKind}
-                  onFocusRuntimeHandled={(runtimeKind) => {
-                    lastFocusedRuntimeKind.current = runtimeKind;
-                    if (focusRequest?.runtimeKind === runtimeKind) {
-                      onFocusRequestHandled?.(focusRequest);
-                    }
-                  }}
-                  onChange={(next) => onUpdateAgentRuntimes(() => next)}
-                  onCheckAgain={() => void onCheckAgain()}
-                />
-                {selectedDefinition.kind === "opencode" ? (
-                  <OpenCodePermissionsSettings
-                    config={agentRuntimes.opencode}
-                    disabled={disabled}
-                    onUpdate={(updater) =>
-                      onUpdateAgentRuntimes((current) => ({
-                        ...current,
-                        opencode: updater(current.opencode),
-                      }))
-                    }
-                  />
-                ) : null}
-                {selectedDefinition.kind === "codex" ? (
-                  <CodexSettings
-                    config={codexConfigWithDefaults(agentRuntimes.codex)}
-                    disabled={disabled}
-                    requiresDangerAcknowledgement={requiresCodexDangerAcknowledgement}
-                    isDangerAcknowledged={isCodexDangerAcknowledged}
-                    onDangerAcknowledgedChange={onCodexDangerAcknowledgedChange}
-                    onUpdate={(updater) =>
-                      onUpdateAgentRuntimes((current) => ({
-                        ...current,
-                        codex: updater(codexConfigWithDefaults(current.codex)),
-                      }))
-                    }
-                  />
-                ) : null}
-                {selectedDefinition.kind === "antigravity" ? (
-                  <AntigravityPolicySettings
-                    config={agentRuntimes.antigravity}
-                    disabled={disabled}
-                    onUpdate={(updater) =>
-                      onUpdateAgentRuntimes((current) => ({
-                        ...current,
-                        antigravity: updater(current.antigravity),
-                      }))
-                    }
-                  />
-                ) : null}
-                {selectedDefinition.kind === "claude" ? (
-                  <>
-                    <ClaudePolicySection
-                      config={agentRuntimes.claude}
-                      disabled={disabled}
-                      requiresAcknowledgement={requiresClaudeDangerAcknowledgement}
-                      acknowledged={isClaudeDangerAcknowledged}
-                      onAcknowledgedChange={onClaudeDangerAcknowledgedChange}
-                      onChange={(claude) =>
-                        onUpdateAgentRuntimes((current) => ({ ...current, claude }))
-                      }
-                    />
-                  </>
-                ) : null}
-              </div>
-            );
-          })()}
-        </div>
-      ) : (
-        <div className="rounded-md border border-border bg-card p-3 text-sm text-muted-foreground">
+export function AgentRuntimesSection({
+  agentRuntimes,
+  runtimeProfiles,
+  runtimeDefinitions,
+  isLoadingRuntimeDefinitions,
+  runtimeDefinitionsError,
+  runtimeDiscoveryError,
+  executableValidation,
+  onRetryRuntimeDefinitions,
+  onCheckAgain,
+  isCheckingExecutables,
+  disabled,
+  requiresClaudeDangerAcknowledgement,
+  isClaudeDangerAcknowledged,
+  onClaudeDangerAcknowledgedChange,
+  requiresCodexDangerAcknowledgement,
+  isCodexDangerAcknowledged,
+  onCodexDangerAcknowledgedChange,
+  onUpdateAgentRuntimes,
+  focusRequest = null,
+  onFocusRequestHandled,
+}: AgentRuntimesSectionProps): ReactElement {
+  const sortedRuntimeDefinitions = sortRuntimeDefinitionsForSettings(runtimeDefinitions);
+  const [selectedRuntimeKind, setSelectedRuntimeKind] = useState("");
+  const [selectedProfileIdByKind, setSelectedProfileIdByKind] = useState<
+    Partial<Record<RuntimeKind, RuntimeProfileId>>
+  >({});
+  const [autofocusNameProfileId, setAutofocusNameProfileId] = useState<RuntimeProfileId | null>(
+    null,
+  );
+  const lastFocusedRuntimeKind = useRef<RuntimeKind | null>(null);
+  const requestedRuntimeKind = focusRequest?.runtimeKind ?? null;
+  const executableQueryError = executableValidation.error
+    ? errorMessage(executableValidation.error)
+    : null;
+  const supportsRuntimeProfiles = runtimeProfiles?.supportsRuntimeProfiles ?? true;
+  const { selectedDefinition, effectiveProfiles, selectedProfileId, selectedProfile } =
+    resolveRuntimeSectionSelection({
+      sortedRuntimeDefinitions,
+      runtimeProfiles: runtimeProfiles?.draft,
+      agentRuntimes,
+      selectedRuntimeKind,
+      lastFocusedRuntimeKind: lastFocusedRuntimeKind.current,
+      requestedRuntimeKind,
+      selectedProfileIdByKind,
+    });
+  const fallbackValidation = useMemo(
+    () =>
+      runtimeProfiles
+        ? null
+        : validateRuntimeProfilesDraft(effectiveProfiles, undefined, EMPTY_SECRETS),
+    [effectiveProfiles, runtimeProfiles],
+  );
+  const validation = runtimeProfiles?.validation ?? fallbackValidation!;
+  const editorSlice = useMemo(
+    () =>
+      runtimeProfiles ?? {
+        baseline: undefined,
+        supportsRuntimeProfiles: true,
+        pendingSecrets: EMPTY_SECRETS,
+        setSecretValue: NOOP,
+        clearSecretDraft: NOOP,
+        setActiveIncompleteEnvironmentRow: NOOP,
+      },
+    [runtimeProfiles],
+  );
+
+  const updateProfiles = (
+    updater: (current: RuntimeProfileSettings[]) => RuntimeProfileSettings[],
+  ): void => {
+    if (runtimeProfiles) {
+      runtimeProfiles.updateProfiles(updater);
+      return;
+    }
+    const nextProfiles = updater(effectiveProfiles);
+    onUpdateAgentRuntimes((current) => syncAgentRuntimesWithProfiles(current, nextProfiles));
+  };
+
+  const errorBanner =
+    runtimeDiscoveryError || runtimeDefinitionsError || executableQueryError ? (
+      <RuntimeErrorsBanner
+        runtimeDiscoveryError={runtimeDiscoveryError}
+        runtimeDefinitionsError={runtimeDefinitionsError}
+        executableQueryError={executableQueryError}
+        disabled={disabled}
+        isCheckingExecutables={isCheckingExecutables}
+        isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
+        isCheckingValidation={executableValidation.checkingRuntimeKinds.length > 0}
+        onCheckAgain={onCheckAgain}
+        onRetryRuntimeDefinitions={onRetryRuntimeDefinitions}
+        onRetryExecutableValidation={() => {
+          void executableValidation.refetch();
+        }}
+      />
+    ) : null;
+
+  if (!selectedDefinition) {
+    return (
+      <div className="grid gap-4 p-5">
+        {errorBanner}
+        <div className="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground">
           No runtimes are available.
         </div>
-      )}
+      </div>
+    );
+  }
+
+  const kind = selectedDefinition.kind;
+  const isCheckingKind =
+    isCheckingExecutables || executableValidation.checkingRuntimeKinds.includes(kind);
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] lg:grid-rows-1">
+      <RuntimeKindSidebar
+        sortedRuntimeDefinitions={sortedRuntimeDefinitions}
+        selectedKind={kind}
+        selectedProfileId={selectedProfileId}
+        selectedKindLabel={selectedDefinition.label}
+        effectiveProfiles={effectiveProfiles}
+        validationByProfileId={validation.byProfileId}
+        supportsRuntimeProfiles={supportsRuntimeProfiles}
+        disabled={disabled}
+        onSelectKind={(nextKind) => {
+          lastFocusedRuntimeKind.current = null;
+          setSelectedRuntimeKind(nextKind);
+        }}
+        onSelectProfile={(nextKind, profileId) => {
+          lastFocusedRuntimeKind.current = null;
+          setSelectedRuntimeKind(nextKind);
+          setSelectedProfileIdByKind((current) => ({ ...current, [nextKind]: profileId }));
+        }}
+        onAddProfile={(nextProfile) => {
+          setAutofocusNameProfileId(nextProfile.id);
+          updateProfiles((current) => [...current, nextProfile]);
+          setSelectedProfileIdByKind((current) => ({ ...current, [kind]: nextProfile.id }));
+        }}
+        agentRuntimes={agentRuntimes}
+      />
+      <div
+        id={`agent-runtime-panel-${kind}`}
+        role="tabpanel"
+        aria-labelledby={`agent-runtime-tab-${kind}`}
+        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+      >
+        {selectedProfile ? (
+          <RuntimeProfileEditor
+            key={selectedProfile.id}
+            profile={selectedProfile}
+            profileValidation={
+              validation.byProfileId[selectedProfile.id] ?? EMPTY_RUNTIME_PROFILE_VALIDATION
+            }
+            definition={selectedDefinition}
+            runtimeProfiles={editorSlice}
+            executableResults={executableValidation.results}
+            isCheckingExecutable={isCheckingKind}
+            disabled={disabled}
+            focusExecutable={
+              requestedRuntimeKind === kind && isDefaultRuntimeProfileId(kind, selectedProfile.id)
+            }
+            shouldAutofocusName={autofocusNameProfileId === selectedProfile.id}
+            onNameAutofocused={() => setAutofocusNameProfileId(null)}
+            onFocusExecutableHandled={() => {
+              lastFocusedRuntimeKind.current = kind;
+              if (focusRequest?.runtimeKind === kind) {
+                onFocusRequestHandled?.(focusRequest);
+              }
+            }}
+            onUpdateProfile={(updater) =>
+              updateProfiles((current) =>
+                current.map((entry) => (entry.id === selectedProfile.id ? updater(entry) : entry)),
+              )
+            }
+            onRemoveProfile={
+              isDefaultRuntimeProfileId(kind, selectedProfile.id)
+                ? undefined
+                : () => {
+                    updateProfiles((current) =>
+                      current.filter((entry) => entry.id !== selectedProfile.id),
+                    );
+                    setSelectedProfileIdByKind((current) => ({ ...current, [kind]: kind }));
+                  }
+            }
+            onCheckAgain={() => void onCheckAgain()}
+            errorBanner={errorBanner}
+            policySection={
+              <div className="space-y-4 border-t border-border pt-6">
+                <div className="space-y-1">
+                  <h4 className="text-sm font-semibold text-foreground">
+                    {selectedDefinition.label} permissions
+                  </h4>
+                  {supportsRuntimeProfiles ? (
+                    <p className="text-xs text-muted-foreground">
+                      Applies to all {selectedDefinition.label} runtime profiles.
+                    </p>
+                  ) : null}
+                </div>
+                <RuntimePolicyPanel
+                  kind={kind}
+                  agentRuntimes={agentRuntimes}
+                  disabled={disabled}
+                  requiresClaudeDangerAcknowledgement={requiresClaudeDangerAcknowledgement}
+                  isClaudeDangerAcknowledged={isClaudeDangerAcknowledged}
+                  onClaudeDangerAcknowledgedChange={onClaudeDangerAcknowledgedChange}
+                  requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
+                  isCodexDangerAcknowledged={isCodexDangerAcknowledged}
+                  onCodexDangerAcknowledgedChange={onCodexDangerAcknowledgedChange}
+                  onUpdateAgentRuntimes={onUpdateAgentRuntimes}
+                />
+              </div>
+            }
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

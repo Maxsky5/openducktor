@@ -71,6 +71,13 @@
       "when": 1796167103270,
       "tag": "0009_remove_step_display_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796340000000,
+      "tag": "0010_runtime_profiles",
+      "breakpoints": true
     }
   ]
 }

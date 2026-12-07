@@ -16,7 +16,10 @@ describe("createUsageRuntimeSettingsGate", () => {
       }),
     ).toBe(true);
 
-    expect(gate.applyLocalUpdate(["claude", "codex"])).toEqual(["claude", "codex"]);
+    expect(gate.applyLocalUpdate(["claude", "codex"])).toEqual({
+      runtimes: ["claude", "codex"],
+      sourceIds: null,
+    });
     const versionAfterFirst = gate.snapshotVersion();
     expect(gate.applyLocalUpdate(["codex", "claude"])).toBeNull();
     expect(gate.snapshotVersion()).toBe(versionAfterFirst);
@@ -43,7 +46,7 @@ describe("createUsageRuntimeSettingsGate", () => {
         runtimes: ["claude"],
         enabledRuntimes: ["claude"],
       }),
-    ).toEqual({ kind: "admitted", updatedRuntimes: ["claude"] });
+    ).toEqual({ kind: "admitted", updatedRuntimes: ["claude"], updatedSourceIds: null });
     expect(gate.enabledRuntimes()).toEqual(["claude"]);
 
     // A concurrent read from before that external-edit promotion is now rejected.
@@ -63,7 +66,7 @@ describe("createUsageRuntimeSettingsGate", () => {
         runtimes: ["claude", "codex"],
         enabledRuntimes: ["claude", "codex"],
       }),
-    ).toEqual({ kind: "admitted", updatedRuntimes: ["claude", "codex"] });
+    ).toEqual({ kind: "admitted", updatedRuntimes: ["claude", "codex"], updatedSourceIds: null });
 
     // A second read opened at the same initial version with the matching runtime set still succeeds.
     expect(
@@ -71,7 +74,7 @@ describe("createUsageRuntimeSettingsGate", () => {
         runtimes: ["claude"],
         enabledRuntimes: ["codex", "claude"],
       }),
-    ).toEqual({ kind: "admitted", updatedRuntimes: null });
+    ).toEqual({ kind: "admitted", updatedRuntimes: null, updatedSourceIds: null });
   });
 
   test("syncs observed settings only when no newer local update ran", () => {
@@ -82,7 +85,10 @@ describe("createUsageRuntimeSettingsGate", () => {
     expect(gate.syncObserved(version, [])).toBeNull();
     expect(gate.enabledRuntimes()).toEqual(["claude"]);
 
-    expect(gate.syncObserved(gate.snapshotVersion(), [])).toEqual([]);
+    expect(gate.syncObserved(gate.snapshotVersion(), [])).toEqual({
+      runtimes: [],
+      sourceIds: null,
+    });
     expect(gate.enabledRuntimes()).toEqual([]);
   });
 

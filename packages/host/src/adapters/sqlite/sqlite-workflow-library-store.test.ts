@@ -204,12 +204,12 @@ describe("workflow library store", () => {
       "INSERT INTO global_prompt_overrides (owner_kind, owner_id, prompt_id, template, base_version) VALUES ('role', 'editor', 'instructions', 'x', 1), ('workflow', 'review', 'workflow.rules', 'y', 1)",
     );
     sql(
-      "INSERT INTO workspace_role_defaults (workspace_id, role_id, runtime_kind, provider_id, model_id) VALUES (?, 'editor', 'codex', 'openai', 'gpt')",
+      "INSERT INTO workspace_role_defaults (workspace_id, role_id, runtime_kind, runtime_profile_id, provider_id, model_id) VALUES (?, 'editor', 'codex', 'codex', 'openai', 'gpt')",
       harness.workspaceId,
     );
     sql("INSERT INTO autopilot_rules (workflow_id, event_id) VALUES ('review', 'reviewRejected')");
     sql(
-      `INSERT OR REPLACE INTO agent_runtime_settings (runtime_kind, enabled, executable_path, policy_json) VALUES ('codex', 1, '/bin/codex', '{"defaults":{},"roleOverrides":{"editor":{"sandboxMode":"read-only"},"writer":{}}}')`,
+      `INSERT OR REPLACE INTO agent_runtime_settings (runtime_kind, policy_json) VALUES ('codex', '{"defaults":{},"roleOverrides":{"editor":{"sandboxMode":"read-only"},"writer":{}}}')`,
     );
     await run(
       library.transact("test.delete", (store) =>
@@ -265,7 +265,7 @@ describe("workflow library store", () => {
   test("clears the read-only Codex sandbox of a role that becomes a write role", async () => {
     await run(publishReviewWorkflow(library));
     sql(
-      `INSERT OR REPLACE INTO agent_runtime_settings (runtime_kind, enabled, executable_path, policy_json) VALUES ('codex', 1, '/bin/codex', '{"defaults":{},"roleOverrides":{"editor":{"sandboxMode":"read-only","model":"gpt"}}}')`,
+      `INSERT OR REPLACE INTO agent_runtime_settings (runtime_kind, policy_json) VALUES ('codex', '{"defaults":{},"roleOverrides":{"editor":{"sandboxMode":"read-only","model":"gpt"}}}')`,
     );
     const editor = reviewTaskRoles.find(({ id }) => id === "editor")!;
     const saveEditor = (workspaceAccess: "read" | "write") =>

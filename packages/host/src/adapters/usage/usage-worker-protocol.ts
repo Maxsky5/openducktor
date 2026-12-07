@@ -3,10 +3,9 @@ import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import type { UsageIndexFigures, UsageSourceIssue } from "../../domain/usage/usage-report";
 import type { UsageUnit } from "../../domain/usage/usage-unit";
 import type { UsageReadInput } from "../../ports/usage-index-port";
-import type { UsageLocations } from "./usage-locations";
 
-/** A read as the index worker gets it: the read of the port and the history folders. */
-export type UsageIndexReadInput = UsageReadInput & { locations: UsageLocations };
+/** A read as the index worker gets it. */
+export type UsageIndexReadInput = UsageReadInput;
 
 export type UsageIndexRequest =
   | {
@@ -15,10 +14,15 @@ export type UsageIndexRequest =
       ratesUrl: string;
       parserPorts: MessagePort[];
       enabledRuntimes?: readonly RuntimeKind[] | null;
+      enabledSourceIds?: readonly string[] | null;
     }
   | { kind: "read"; requestId: number; input: UsageIndexReadInput }
   | { kind: "cancel"; requestId: number }
-  | { kind: "set_enabled_runtimes"; runtimes: readonly RuntimeKind[] };
+  | {
+      kind: "set_enabled_runtimes";
+      runtimes: readonly RuntimeKind[];
+      sourceIds?: readonly string[];
+    };
 
 export type UsageIndexReply =
   | { kind: "result"; requestId: number; result: UsageIndexFigures }
@@ -50,6 +54,7 @@ export type UsageStoredSource = {
 /** One source to parse. The parser decides from `previous` where its read starts. */
 export type UsageParseJob = {
   runtime: RuntimeKind;
+  usageSourceId: string;
   path: string;
   format: UsageSourceFormat;
   fingerprint: UsageSourceFingerprint;

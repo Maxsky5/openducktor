@@ -85,14 +85,17 @@ export const buildRepositoryAgentControls = ({
   onSelectSpeed?: (speed: string) => void;
 }): RepositoryAgentControls => {
   const current = catalog ? resolveSavedModelAlias(catalog, value) : value;
-  const selectedPickerValue: ModelPickerValue | null =
-    runtimeKind && current.providerId && current.modelId
-      ? {
-          runtimeKind,
-          providerId: current.providerId,
-          modelId: current.modelId,
-        }
-      : null;
+  let selectedPickerValue: ModelPickerValue | null = null;
+  if (runtimeKind && current.providerId && current.modelId) {
+    selectedPickerValue = {
+      runtimeKind,
+      providerId: current.providerId,
+      modelId: current.modelId,
+    };
+    if (value.runtimeProfileId) {
+      selectedPickerValue.runtimeProfileId = value.runtimeProfileId;
+    }
+  }
   const supportsProfiles =
     runtimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles === true;
   const supportsVariants =
@@ -116,7 +119,7 @@ export const buildRepositoryAgentControls = ({
     selectedPickerValue &&
     (speedLevels.length > 0 || activeSpeed !== STANDARD_SPEED)
       ? {
-          key: `${selectedPickerValue.runtimeKind}|${selectedPickerValue.providerId}|${selectedPickerValue.modelId}`,
+          key: `${selectedPickerValue.runtimeProfileId ?? selectedPickerValue.runtimeKind}|${selectedPickerValue.providerId}|${selectedPickerValue.modelId}`,
           choice: activeSpeed,
           levels: speedLevels,
           blockedReason,

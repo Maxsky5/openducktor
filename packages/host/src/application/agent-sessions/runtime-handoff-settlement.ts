@@ -6,6 +6,7 @@ import type {
   AgentSessionScope,
   HandoffContextPrefix,
   HandoffLink,
+  RuntimeProfileId,
   WorkflowFailure,
 } from "@openducktor/contracts";
 import {
@@ -23,7 +24,9 @@ import {
 
 export type PendingHandoff = {
   result: HandoffSendResult;
-  staged?: WithRuntimeSessionScope<AgentMessageTarget>;
+  staged?: WithRuntimeSessionScope<AgentMessageTarget> & {
+    runtimeProfileId?: RuntimeProfileId | undefined;
+  };
   admissionId?: string;
   observedAdmission?: true;
   receipt?: HandoffContextPrefix | null;
@@ -45,8 +48,18 @@ export const releaseStagedHandoff = (
   release: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>,
 ) => {
   if (!attempt.staged) return Effect.void;
-  const { repoPath, runtimeKind, workingDirectory, externalSessionId } = attempt.staged;
-  return release({ repoPath, runtimeKind, workingDirectory, externalSessionId }).pipe(
+  const { repoPath, runtimeKind, runtimeProfileId, workingDirectory, externalSessionId } =
+    attempt.staged;
+  const ref: AgentSessionLiveRef = {
+    repoPath,
+    runtimeKind,
+    workingDirectory,
+    externalSessionId,
+  };
+  if (runtimeProfileId) {
+    ref.runtimeProfileId = runtimeProfileId;
+  }
+  return release(ref).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         delete attempt.staged;
@@ -102,13 +115,17 @@ export const settleAcceptedHandoff =
           field: "handoff",
           message: "The accepted destination session is unavailable.",
         });
+      const linkTarget: HandoffLink["to"] = {
+        runtimeKind: staged.runtimeKind,
+        workingDirectory: staged.workingDirectory,
+        externalSessionId: staged.externalSessionId,
+      };
+      if (staged.runtimeProfileId) {
+        linkTarget.runtimeProfileId = staged.runtimeProfileId;
+      }
       const link: HandoffLink = result.handoff.acceptedLink ?? {
         from: result.handoff.expectedActive,
-        to: {
-          runtimeKind: staged.runtimeKind,
-          workingDirectory: staged.workingDirectory,
-          externalSessionId: staged.externalSessionId,
-        },
+        to: linkTarget,
         firstMessageId,
         partialHistory: attempt.partialHistory ?? false,
       };

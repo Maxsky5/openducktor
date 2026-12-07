@@ -252,4 +252,29 @@ describe("resolveModelTriggerSummary", () => {
       ),
     ).toBe("claude");
   });
+
+  test("formats named runtime profiles with the canonical separator in trigger and empty copy", () => {
+    const summary = resolveModelTriggerSummary({
+      runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+      runtimeProfileLabel: "Work",
+      catalog: { models: [model], defaultModelsByProvider: {} },
+      selection: { runtimeKind: "claude", providerId: "openai", modelId: "gpt-5" },
+    });
+    expect(summary.ariaLabel).toBe("Select model, Claude · Work, GPT-5");
+
+    const presentation = resolveModelPickerPresentation({
+      runtimes: [
+        {
+          ...runtime(CLAUDE_RUNTIME_DESCRIPTOR),
+          runtimeProfileId: "claude-work",
+          profileLabel: "Work",
+        },
+      ],
+      activeView: "claude-work",
+      searchQuery: "",
+      favoriteState: favoriteState(),
+      lockedRuntimeKind: null,
+    });
+    expect(presentation.emptyMessage).toBe("No Claude · Work models are available.");
+  });
 });

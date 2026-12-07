@@ -1,3 +1,4 @@
+import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import { STANDARD_SPEED } from "@openducktor/core";
 import type { RepoAgentDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import { toPrimaryAgentOptions } from "@openducktor/frontend-core/sessions/model-selection/catalog-select-options";
@@ -12,20 +13,20 @@ export const getModelWarnings = (
   const definitionsByKind = new Map(
     surface?.availableRuntimeDefinitions.map((definition) => [definition.kind, definition]) ?? [],
   );
-  const resourcesByKind = new Map(
-    surface?.catalogResources.map((resource) => [resource.runtimeKind, resource]) ?? [],
+  const resourcesByProfile = new Map(
+    surface?.catalogResources.map((resource) => [resource.runtimeProfileId, resource]) ?? [],
   );
-  const catalogsByKind = new Map(
+  const catalogsByProfile = new Map(
     surface?.catalogResources.map((resource) => [
-      resource.runtimeKind,
-      surface.getCatalogForRuntime(resource.runtimeKind),
+      resource.runtimeProfileId,
+      surface.getCatalogForRuntime(resource.runtimeKind, resource.runtimeProfileId),
     ]) ?? [],
   );
   const modelsByKey = new Map(
-    [...catalogsByKind].flatMap(
-      ([runtimeKind, catalog]) =>
+    [...catalogsByProfile].flatMap(
+      ([profileId, catalog]) =>
         catalog?.models.map(
-          (model) => [`${runtimeKind}\0${model.providerId}\0${model.modelId}`, model] as const,
+          (model) => [`${profileId}\0${model.providerId}\0${model.modelId}`, model] as const,
         ) ?? [],
     ),
   );
@@ -38,10 +39,11 @@ export const getModelWarnings = (
     if (!entry?.runtimeKind || !entry.providerId.trim() || !entry.modelId.trim()) {
       continue;
     }
+    const profileId = resolveRuntimeProfileId(entry.runtimeKind, entry.runtimeProfileId);
     const definition = definitionsByKind.get(entry.runtimeKind);
-    const resource = resourcesByKind.get(entry.runtimeKind);
-    const catalog = catalogsByKind.get(entry.runtimeKind);
-    const model = modelsByKey.get(`${entry.runtimeKind}\0${entry.providerId}\0${entry.modelId}`);
+    const resource = resourcesByProfile.get(profileId);
+    const catalog = catalogsByProfile.get(profileId);
+    const model = modelsByKey.get(`${profileId}\0${entry.providerId}\0${entry.modelId}`);
     if (!definition || !resource?.isEnabled || resource.error || !model) {
       warnings.push(
         `${label} is unavailable. You can save this default and choose an available model before starting a session.`,
@@ -61,7 +63,7 @@ export const getModelWarnings = (
       )
     ) {
       warnings.push(
-        `${label} has an unavailable agent profile. Choose an available profile before starting a session.`,
+        `${label} has an unavailable agent. Choose an available agent before starting a session.`,
       );
     }
     const speed = entry.speed?.trim();

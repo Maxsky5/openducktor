@@ -16,13 +16,15 @@ import {
   PERIOD_TEXT,
   partialTotalText,
   type PeriodTotal,
-  periodTotal,
+  periodSeriesTotal,
   providerName,
   periodName,
   shareOf,
   shownValue,
+  USAGE_RUNTIME_COLORS,
   USAGE_RUNTIME_LABELS,
   type UsageMetric,
+  type UsageSeriesItem,
 } from "./usage-format";
 import { Explained, IncompleteMark, MetricValue, SectionHeading } from "./usage-parts";
 
@@ -217,25 +219,25 @@ function SumCell({
   );
 }
 
-/** One period row: its name, each runtime's value, the total, and the total of the other metric. */
+/** One period row: its name, each series's value, the total, and the total of the other metric. */
 function PeriodRow({
   period,
   label,
-  runtimes,
+  series,
   metric,
 }: {
   period: UsagePeriod;
   label: ReactNode;
-  runtimes: readonly RuntimeKind[];
+  series: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
-  const total = periodTotal(period, runtimes, metric);
+  const total = periodSeriesTotal(period, series, metric);
   return (
     <tr className="border-b border-border/60 hover:bg-muted/40">
       <td className={cn(CELL, "whitespace-nowrap")}>{label}</td>
-      {total.parts.map(({ runtime, figure }) => (
+      {total.parts.map(({ id, figure }) => (
         <td
-          key={runtime}
+          key={id}
           className={cn(CELL, "hidden text-right text-muted-foreground @2xl:table-cell")}
         >
           {figure ? (
@@ -247,7 +249,7 @@ function PeriodRow({
       ))}
       <SumCell total={total} metric={metric} className="font-medium" />
       <SumCell
-        total={periodTotal(period, runtimes, otherMetric(metric))}
+        total={periodSeriesTotal(period, series, otherMetric(metric))}
         metric={otherMetric(metric)}
         className="text-muted-foreground"
       />
@@ -260,26 +262,26 @@ const otherMetric = (metric: UsageMetric): UsageMetric => (metric === "tokens" ?
 /** What the partial totals of the periods leave out, over both metric columns. */
 const partialGapsOf = (
   periods: readonly UsagePeriod[],
-  runtimes: readonly RuntimeKind[],
+  series: readonly UsageSeriesItem[],
   metric: UsageMetric,
 ): Set<FigureGap> => {
   const gaps = new Set<FigureGap>();
   for (const period of periods)
     for (const column of [metric, otherMetric(metric)]) {
-      const total = periodTotal(period, runtimes, column);
+      const total = periodSeriesTotal(period, series, column);
       if (total.partial) for (const gap of total.gaps) gaps.add(gap);
     }
   return gaps;
 };
 
-/** One row per period, newest first, with each runtime's value. */
+/** One row per period, newest first, with each runtime or source's value. */
 function PeriodTable({
   report,
-  runtimes,
+  series,
   metric,
 }: {
   report: UsageReport;
-  runtimes: readonly RuntimeKind[];
+  series: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
   const lastStart = report.periods.at(-1)?.start;
@@ -287,7 +289,7 @@ function PeriodTable({
   const periods = report.periods.toReversed();
   const { shown, toggle } = useCollapsedRows(periods);
   const periodLabel = PERIOD_TEXT[report.granularity].label;
-  const gaps = partialGapsOf(periods, runtimes, metric);
+  const gaps = partialGapsOf(periods, series, metric);
   return (
     <>
       <table className="w-full table-fixed text-sm">
@@ -296,15 +298,18 @@ function PeriodTable({
             <th scope="col" className={HEAD}>
               {periodLabel}
             </th>
-            {runtimes.map((runtime) => (
+            {series.map((item) => (
               <th
-                key={runtime}
+                key={item.id}
                 scope="col"
-                className={cn(NUMBER_HEAD, "hidden @2xl:table-cell @2xl:w-32")}
+                className={cn(NUMBER_HEAD, "hidden @2xl:table-cell @2xl:w-36")}
               >
-                <span className="inline-flex items-center gap-1.5 align-middle leading-none">
-                  <AgentRuntimeIcon runtimeKind={runtime} className="size-3.5" />
-                  {USAGE_RUNTIME_LABELS[runtime]}
+                <span
+                  className="inline-flex max-w-full items-center gap-1.5 align-middle leading-none"
+                  title={item.label}
+                >
+                  <AgentRuntimeIcon runtimeKind={item.runtime} className="size-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
                 </span>
               </th>
             ))}
@@ -329,7 +334,7 @@ function PeriodTable({
                   ) : null}
                 </>
               }
-              runtimes={runtimes}
+              series={series}
               metric={metric}
             />
           ))}
@@ -363,13 +368,24 @@ const projectRows = (report: UsageReport): RankedRow[] =>
 export function UsageBreakdown({
   report,
   runtimes,
+  series,
   metric,
 }: {
   report: UsageReport;
   runtimes: readonly RuntimeKind[];
+  series?: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
   const [view, setView] = useState<BreakdownView>("model");
+  const effectiveSeries: readonly UsageSeriesItem[] =
+    series ??
+    runtimes.map((runtime) => ({
+      id: runtime,
+      runtime,
+      label: USAGE_RUNTIME_LABELS[runtime],
+      color: USAGE_RUNTIME_COLORS[runtime],
+      isSource: false,
+    }));
   let table: ReactNode;
   if (view === "model")
     table = (
@@ -389,7 +405,7 @@ export function UsageBreakdown({
         metric={metric}
       />
     );
-  else table = <PeriodTable report={report} runtimes={runtimes} metric={metric} />;
+  else table = <PeriodTable report={report} series={effectiveSeries} metric={metric} />;
   return (
     <section aria-labelledby="usage-breakdown" className="flex flex-col gap-2">
       <SectionHeading

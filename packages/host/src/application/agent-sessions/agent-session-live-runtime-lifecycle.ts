@@ -124,7 +124,7 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
             yield* publishChanges(
               validatedSnapshots.map((snapshot) => ({
                 type: "session_upsert" as const,
-                snapshot,
+                snapshot: { ...snapshot, runtimeProfileId: adapter.binding.runtimeProfileId },
                 provenance: "baseline" as const,
               })),
             );
@@ -171,10 +171,27 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
             const result = yield* mutation;
             // Cleanup can drain native events. A detached lease cannot publish them.
             if (activeRegistrations.has(registration)) {
-              if (result.admittedRoot) admitRoot(registration, result.admittedRoot);
+              if (result.admittedRoot) {
+                admitRoot(registration, {
+                  ...result.admittedRoot,
+                  runtimeProfileId: registration.runtimeProfileId,
+                });
+              }
               for (const change of result.changes)
                 if (change.type === "session_removed") releaseRoot(change.ref);
-              yield* publishChanges(result.changes);
+              yield* publishChanges(
+                result.changes.map((change) =>
+                  change.type === "session_upsert"
+                    ? {
+                        ...change,
+                        snapshot: {
+                          ...change.snapshot,
+                          runtimeProfileId: registration.runtimeProfileId,
+                        },
+                      }
+                    : change,
+                ),
+              );
             }
             return result.value;
           }),

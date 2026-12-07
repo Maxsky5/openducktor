@@ -1,6 +1,6 @@
-import type { RuntimeKind } from "@openducktor/contracts";
-import type { RuntimeWorkingDirectoryRef } from "@openducktor/core";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { RuntimeReadinessState } from "../../../lib/runtime-readiness";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { toRuntimeWorkingDirectoryRef } from "../../agent-orchestrator/support/session-runtime-ref";
 import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
 
@@ -8,7 +8,7 @@ export type ChatComposerPromptInputRuntime =
   | {
       state: "available";
       scope: "session" | "repo";
-      runtimeRef: RuntimeWorkingDirectoryRef;
+      runtimeRef: RuntimeCatalogRef;
     }
   | {
       state: "waiting";
@@ -22,8 +22,16 @@ export type ChatComposerPromptInputRuntime =
     };
 
 export type ChatComposerPromptInputRuntimeSource =
-  | { kind: "repo"; runtimeKind: RuntimeKind | null }
-  | { kind: "session"; session: AgentSessionIdentity };
+  | {
+      kind: "repo";
+      runtimeKind: RuntimeKind | null;
+      runtimeProfileId?: RuntimeProfileId | null | undefined;
+    }
+  | {
+      kind: "session";
+      session: AgentSessionIdentity;
+      runtimeProfileId?: RuntimeProfileId | null | undefined;
+    };
 
 type ResolveChatComposerPromptInputRuntimeArgs = {
   workspaceRepoPath: string | null;
@@ -62,6 +70,7 @@ export const resolveChatComposerPromptInputRuntime = ({
       runtimeRef: toRuntimeWorkingDirectoryRef({
         repoPath: workspaceRepoPath,
         runtimeKind: session.runtimeKind,
+        runtimeProfileId: source.runtimeProfileId ?? undefined,
         workingDirectory: session.workingDirectory,
         action: "read selected session runtime data",
       }),
@@ -95,6 +104,7 @@ export const resolveChatComposerPromptInputRuntime = ({
     runtimeRef: toRuntimeWorkingDirectoryRef({
       repoPath: workspaceRepoPath,
       runtimeKind: source.runtimeKind,
+      runtimeProfileId: source.runtimeProfileId ?? undefined,
       workingDirectory: workspaceRepoPath,
       action: "read repo runtime data",
     }),

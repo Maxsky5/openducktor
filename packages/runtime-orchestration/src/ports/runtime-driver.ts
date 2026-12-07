@@ -2,12 +2,16 @@ import type {
   RuntimeDescriptor,
   RuntimeInstanceSummary,
   RuntimeKind,
+  RuntimeProfileId,
+  RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 
 /** What the orchestrator gives a driver for one start attempt. */
 export type RuntimeStartContext = {
-  /** The saved executable path that this start applies. */
+  /** The runtime profile that this start applies. */
+  profile: RuntimeProfileSettings;
+  /** The saved executable path that this start applies (mirrors `profile.executablePath`). */
   configuredExecutablePath: string;
   /**
    * Hands the orchestrator the cleanup of resources acquired so far. The orchestrator owns it
@@ -31,9 +35,10 @@ export type RuntimeHandle = {
   stop(): Effect.Effect<void, unknown>;
 };
 
-/** Identifies one native session. One shared runtime serves every repository. */
+/** Identifies one native session. One shared runtime profile serves every repository. */
 export type RuntimeSessionTarget = {
   runtimeKind: RuntimeKind;
+  runtimeProfileId: RuntimeProfileId;
   externalSessionId: string;
   workingDirectory: string;
 };
@@ -48,9 +53,9 @@ export type RuntimeDriver<E> = {
   readonly descriptor: RuntimeDescriptor;
   start(context: RuntimeStartContext): Effect.Effect<RuntimeHandle, E>;
   /** Reads the version of a started executable. A missing version never fails a start. */
-  probeVersion(executablePath: string): Effect.Effect<string | null>;
+  probeVersion(profile: RuntimeProfileSettings): Effect.Effect<string | null>;
   /** Checks an executable before a settings change stops or starts anything. */
-  validateExecutable(executablePath: string): Effect.Effect<void, E>;
+  validateExecutable(profile: RuntimeProfileSettings): Effect.Effect<void, E>;
   stopSession(
     target: RuntimeSessionTarget,
     runtime: RuntimeInstanceSummary,

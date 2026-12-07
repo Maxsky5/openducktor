@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
+  defaultRuntimeProfileId,
   resolveCodexEffectivePolicy,
   type AgentChatRef,
   type AgentMessageTarget,
@@ -8,6 +9,7 @@ import {
   type AgentSessionScope,
   type HandoffLink,
   type HandoffNativeSession,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   agentSessionRefsEqual,
@@ -50,6 +52,9 @@ export const stagedHandoffOwners = (
     .filter(({ chat }) => chat.workspaceId === workspaceId)
     .map(({ chat, target }) => ({
       runtimeKind: target.runtimeKind,
+      runtimeProfileId:
+        ("runtimeProfileId" in target && target.runtimeProfileId) ||
+        defaultRuntimeProfileId(target.runtimeKind),
       externalSessionId: target.externalSessionId,
       ...(chat.kind === "workspace_session"
         ? {
@@ -100,7 +105,9 @@ export const composeRuntimeHandoff = (deps: {
       message: "The selected chat is unavailable. Reopen it before switching runtimes.",
     });
 
-  const historyInput = (ref: AgentMessageTarget) =>
+  const historyInput = (
+    ref: AgentMessageTarget & { runtimeProfileId?: RuntimeProfileId | undefined },
+  ) =>
     Effect.gen(function* () {
       if (ref.runtimeKind === "opencode")
         return {
@@ -171,11 +178,11 @@ export const composeRuntimeHandoff = (deps: {
       },
       policyFor,
       withRootLock,
-      requireDestinationAdmission: (kind) =>
+      requireDestinationAdmission: (kind, runtimeProfileId) =>
         kind === "codex"
-          ? deps.runtimeStatus(kind).pipe(
+          ? deps.runtimeStatus(runtimeProfileId ?? defaultRuntimeProfileId(kind)).pipe(
               Effect.flatMap((status) => {
-                const version = status.version ?? null;
+                const version = status?.version ?? null;
                 // Codex 0.136.0 supports clientUserMessageId on send and returns clientId in history.
                 const supported = compareRuntimeVersion(version, "0.136.0");
                 return supported?.supported &&
@@ -219,6 +226,8 @@ export const composeRuntimeHandoff = (deps: {
               prepareSend: Effect.succeed(resolveWorkspaceSessionSystemPrompt(record.roleSnapshot)),
               active: {
                 runtimeKind: record.runtimeKind,
+                runtimeProfileId:
+                  record.runtimeProfileId ?? defaultRuntimeProfileId(record.runtimeKind),
                 workingDirectory: record.executionTarget.workingDirectory,
                 externalSessionId: record.externalSessionId,
               },
@@ -240,7 +249,13 @@ export const composeRuntimeHandoff = (deps: {
           )
             return yield* noOwner();
           const links = record.handoff?.links ?? [];
-          const active = links.at(-1)?.to ?? chat.first;
+          const active = links.at(-1)?.to ?? {
+            ...chat.first,
+            runtimeProfileId:
+              record.runtimeProfileId ??
+              chat.first.runtimeProfileId ??
+              defaultRuntimeProfileId(record.runtimeKind),
+          };
           const scope = {
             kind: "workflow" as const,
             workspaceId: chat.workspaceId,

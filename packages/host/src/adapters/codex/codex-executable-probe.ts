@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { Cause, Effect, Exit } from "effect";
 import {
   HostOperationError,
@@ -159,15 +160,15 @@ export const createCodexExecutableProbe = ({
   platform = process.platform,
   processTreeTerminator = terminateProcessTree,
 }: CreateCodexExecutableProbeInput = {}): RuntimeExecutableProbePort => ({
-  probeExecutable(executablePath) {
+  probeExecutable(executablePath, launch) {
     return useRuntimeProbeResource({
       acquire: Effect.gen(function* () {
         const command = yield* Effect.try({
           try: () =>
             createRuntimeLaunch(
               executablePath,
-              ["app-server"],
-              readEnv(),
+              ["app-server", ...(launch?.arguments ?? [])],
+              launch?.env ?? readEnv(),
               platform,
               resolveCodexNpmShim,
             ),
@@ -177,7 +178,7 @@ export const createCodexExecutableProbe = ({
         const child = yield* Effect.try({
           try: (): CodexChildProcess =>
             spawn(command.command, command.args, {
-              cwd: process.cwd(),
+              cwd: homedir(),
               detached: shouldStartDetachedProcessGroup(platform),
               env: command.env,
               stdio: ["pipe", "pipe", "pipe"],

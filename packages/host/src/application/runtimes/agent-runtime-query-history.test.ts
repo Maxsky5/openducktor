@@ -81,7 +81,7 @@ const historyHarness = async (
   await Effect.runPromise(
     adapterRegistry.register(
       createAgentSessionRuntimeAdapterTestDouble(
-        { runtimeKind: "codex", runtimeId: runtime.runtimeId },
+        { runtimeKind: "codex", runtimeProfileId: "codex", runtimeId: runtime.runtimeId },
         {
           readSnapshot: (ref) => Effect.succeed({ type: "missing", ref }),
           queries: {

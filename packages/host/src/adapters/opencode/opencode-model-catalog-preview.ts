@@ -3,12 +3,15 @@ import {
   loadOpencodeModelCatalogFromConnection,
   type OpenCodeRuntimeConnection,
 } from "@openducktor/adapters-opencode-sdk";
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { Cause, Effect, Exit } from "effect";
-import { resolveSavedRuntimeExecutableConfig } from "../../application/runtimes/saved-runtime-executable";
-import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import { redactError } from "../../domain/runtimes/secret-redaction";
+import { errorMessage, HostOperationError, toHostOperationError } from "../../effect/host-errors";
+import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
+import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
 import {
   acquireOpenCodeStandalone,
   toOpenCodePathError,
@@ -18,8 +21,8 @@ import {
 export const createOpenCodeModelCatalogPreview =
   (
     options: OpenCodeStandaloneOptions & {
-      settingsConfig: SettingsConfigPort;
       toolDiscovery: ToolDiscoveryPort;
+      runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
       readModelCatalog?: (
         repoPath: string,
         connection: OpenCodeRuntimeConnection,
@@ -27,31 +30,55 @@ export const createOpenCodeModelCatalogPreview =
       readTimeoutMs?: number;
     },
   ) =>
-  (repoPath: string) =>
+  (repoPath: string, runtimeProfileId?: RuntimeProfileId) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const { executablePath } = yield* resolveSavedRuntimeExecutableConfig({
+        const preview = yield* resolveRuntimePreviewLaunch({
           kind: "opencode",
-          settingsConfig: options.settingsConfig,
+          runtimeProfileId,
+          runtimeProfileService: options.runtimeProfileService,
           toolDiscovery: options.toolDiscovery,
         });
+        const { executablePath, redact, profileLabel } = preview;
+        const processEnv = withoutOpenDucktorMcpEnvironment(preview.env);
         const owned = yield* acquireOpenCodeStandalone({
           ...options,
           executablePath,
           workingDirectory: repoPath,
           runtimeId: randomUUID(),
+          arguments: preview.arguments,
+          redact,
+          readEnv: () => processEnv,
         });
         const read = yield* Effect.exit(
           restore(
             Effect.gen(function* () {
-              const connection = yield* owned.waitReady.pipe(Effect.mapError(toOpenCodePathError));
+              const connection = yield* owned.waitReady.pipe(
+                Effect.mapError((cause) =>
+                  toOpenCodePathError(
+                    cause._tag === "RuntimeExecutableIncompatibleError"
+                      ? cause
+                      : toHostOperationError(
+                          redactError(cause, redact),
+                          "opencodeModelCatalogPreview.start",
+                        ),
+                  ),
+                ),
+              );
               return yield* Effect.tryPromise({
                 try: () =>
                   (options.readModelCatalog ?? loadOpencodeModelCatalogFromConnection)(
                     repoPath,
                     connection,
                   ),
-                catch: (cause) => toHostOperationError(cause, "opencodeModelCatalogPreview.read"),
+                catch: (cause) => {
+                  const redactedCause = redactError(cause, redact);
+                  return new HostOperationError({
+                    operation: "opencodeModelCatalogPreview.read",
+                    message: `${profileLabel}: ${redact(errorMessage(redactedCause))}`,
+                    cause: redactedCause,
+                  });
+                },
               }).pipe(
                 Effect.timeoutOrElse({
                   duration: `${options.readTimeoutMs ?? 30_000} millis`,
@@ -59,7 +86,7 @@ export const createOpenCodeModelCatalogPreview =
                     Effect.fail(
                       new HostOperationError({
                         operation: "opencodeModelCatalogPreview.read",
-                        message: "OpenCode did not return its model catalog. Retry the model list.",
+                        message: `${profileLabel} did not return its model catalog. Retry the model list.`,
                       }),
                     ),
                 }),
@@ -71,7 +98,9 @@ export const createOpenCodeModelCatalogPreview =
         if (Exit.isFailure(cleanup))
           return yield* new HostOperationError({
             operation: "opencodeModelCatalogPreview.cleanup",
-            message: `${Exit.isFailure(read) ? Cause.pretty(read.cause) + "\n" : ""}Cleanup failed: ${Cause.pretty(cleanup.cause)}`,
+            message: redact(
+              `${Exit.isFailure(read) ? Cause.pretty(read.cause) + "\n" : ""}Cleanup failed: ${Cause.pretty(cleanup.cause)}`,
+            ),
           });
         return yield* Exit.isFailure(read)
           ? Effect.failCause(read.cause)

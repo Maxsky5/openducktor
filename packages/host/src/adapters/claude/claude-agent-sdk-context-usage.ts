@@ -1,5 +1,6 @@
 import type { LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import { loadClaudeDetachedSessionContextUsage } from "./claude-agent-sdk-detached-context";
 import { requireClaudeOpenDucktorMcpForScope } from "./claude-agent-sdk-session-policy";
@@ -105,7 +106,8 @@ const emitContextRefreshError = ({
   session: ClaudeSession;
   timestamp: string;
 }): void => {
-  const message = error instanceof Error ? error.message : String(error);
+  const redact = session.redact ?? ((text: string) => text);
+  const message = redact(error instanceof Error ? error.message : String(error));
   emit(session, {
     type: "session_context_error",
     externalSessionId: session.externalSessionId,
@@ -135,12 +137,13 @@ const reportContextRefreshFailure = (
   session: ClaudeSession,
   onBackgroundFailure: CreateClaudeAgentSdkServiceInput["onBackgroundFailure"],
 ): void => {
+  const redact = session.redact ?? ((text: string) => text);
   Effect.runFork(
     onBackgroundFailure(
       new HostOperationError({
         operation: "claudeRuntime.refreshLiveContextUsage",
-        message: `Failed to publish Claude context refresh failure for session '${session.externalSessionId}': ${errorMessage(cause)}`,
-        cause,
+        message: `Failed to publish Claude context refresh failure for session '${session.externalSessionId}': ${redact(errorMessage(cause))}`,
+        cause: redactError(cause, redact),
         details: { externalSessionId: session.externalSessionId },
       }),
     ),
@@ -256,6 +259,12 @@ export const loadClaudeSessionContextUsage = ({
     };
     if (serviceInput.processEnv) {
       detachedUsageInput.processEnv = serviceInput.processEnv;
+    }
+    if (serviceInput.profileArguments) {
+      detachedUsageInput.profileArguments = serviceInput.profileArguments;
+    }
+    if (serviceInput.redact) {
+      detachedUsageInput.redact = serviceInput.redact;
     }
     return yield* fromPromise("claudeRuntime.loadSessionContextUsage", () =>
       dependencies.loadDetachedSessionContextUsage(detachedUsageInput),

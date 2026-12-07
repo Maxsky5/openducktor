@@ -50,6 +50,9 @@ const toRepoAgentDefaultInput = (
     variant: value.variant ?? "",
     profileId: value.profileId ?? "",
   };
+  if (value.runtimeProfileId) {
+    input.runtimeProfileId = value.runtimeProfileId;
+  }
   if (value.speed) {
     input.speed = value.speed;
   }

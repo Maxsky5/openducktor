@@ -37,6 +37,8 @@ export const usageReportReadInputSchema = z.strictObject({
   range: usageRangeInputSchema,
   /** `null` selects all runtimes. */
   runtime: runtimeKindSchema.nullable(),
+  /** Optional usage source ID to filter the report to one history folder source. */
+  usageSourceId: z.string().min(1).nullable().optional(),
   /**
    * True to check the history again. Without it, a read can use the check of an earlier read of
    * the last few minutes, so a new selection answers from the index at once.
@@ -80,6 +82,19 @@ const usageRuntimeFigureSchema = z.strictObject({
   figure: usageFigureSchema,
 });
 
+export const usageSourceSchema = z.strictObject({
+  id: z.string().min(1),
+  runtimeKind: runtimeKindSchema,
+  runtimeProfileNames: z.array(z.string().min(1)),
+});
+export type UsageSource = z.infer<typeof usageSourceSchema>;
+
+const usageSourceFigureSchema = z.strictObject({
+  source: z.string().min(1),
+  figure: usageFigureSchema,
+});
+export type UsageSourceFigure = z.infer<typeof usageSourceFigureSchema>;
+
 export const usageIssueCodeSchema = z.enum([
   "unreadable",
   "malformed_records",
@@ -100,6 +115,13 @@ const usageRuntimeCoverageSchema = z.strictObject({
   issues: z.array(usageCoverageIssueSchema),
 });
 export type UsageRuntimeCoverage = z.infer<typeof usageRuntimeCoverageSchema>;
+
+const usageSourceCoverageSchema = z.strictObject({
+  source: z.string().min(1),
+  state: z.enum(["complete", "partial", "no_history"]),
+  issues: z.array(usageCoverageIssueSchema),
+});
+export type UsageSourceCoverage = z.infer<typeof usageSourceCoverageSchema>;
 
 export const usageGranularitySchema = z.enum(["day", "week", "month"]);
 export type UsageGranularity = z.infer<typeof usageGranularitySchema>;
@@ -123,9 +145,12 @@ export const usageReportSchema = z.strictObject({
       start: usageIsoDateSchema,
       end: usageIsoDateSchema,
       runtimes: z.array(usageRuntimeFigureSchema),
+      sources: z.array(usageSourceFigureSchema).optional(),
     }),
   ),
   byRuntime: z.array(usageRuntimeFigureSchema),
+  sources: z.array(usageSourceSchema).optional(),
+  bySource: z.array(usageSourceFigureSchema).optional(),
   byModel: z.array(
     z.strictObject({
       id: z.string().min(1),
@@ -144,6 +169,8 @@ export const usageReportSchema = z.strictObject({
   ),
   /** Coverage of the selected range, one entry per selected runtime. */
   coverage: z.array(usageRuntimeCoverageSchema),
+  /** Coverage of the selected range, one entry per selected usage source. */
+  sourceCoverage: z.array(usageSourceCoverageSchema).optional(),
 });
 export type UsageReport = z.infer<typeof usageReportSchema>;
 export type UsagePeriod = UsageReport["periods"][number];
@@ -179,5 +206,19 @@ export const usageIndexProgressSchema = z.strictObject({
       }),
     }),
   ),
+  sources: z
+    .array(
+      z.strictObject({
+        source: z.string().min(1),
+        progress: z.number().min(0).max(1),
+        done: z.boolean(),
+        sessions: z.strictObject({
+          done: progressCountSchema,
+          total: progressCountSchema.nullable(),
+        }),
+      }),
+    )
+    .optional(),
+  availableSources: z.array(usageSourceSchema).optional(),
 });
 export type UsageIndexProgress = z.infer<typeof usageIndexProgressSchema>;

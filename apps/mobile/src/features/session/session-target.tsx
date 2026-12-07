@@ -2,6 +2,7 @@ import { type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import type {
   AgentSessionAssociation,
   AgentSessionScope,
+  RuntimeProfileId,
   WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
@@ -22,6 +23,7 @@ export type SessionTarget = {
   repoPath: string;
   /** A stable identity object. Pass it to store hooks as it is. */
   identity: AgentSessionIdentity;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   handoffSource?: AgentSessionIdentity | undefined;
   sessionKey: string;
   /** A Read-only Session View shows the transcript and sends no command. */

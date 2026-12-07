@@ -18,6 +18,9 @@ import type {
 export type ClaudeEventSession = ClaudeBackgroundToolState &
   ClaudeNativeActivityState &
   ErrorState & {
+    profileLabel?: string;
+    loginFolder?: string | null;
+    redact?: (text: string) => string;
     appliedPermissionMode?: string;
     disabledTools?: ReadonlySet<string>;
     requestedPermissionMode?: string;
@@ -337,6 +340,9 @@ const createClaudeSubagentEventSession = (
     childSession.backgroundToolCallIdsSinceSnapshot = new Set();
   }
   if (session.disabledTools) childSession.disabledTools = session.disabledTools;
+  if (session.profileLabel) childSession.profileLabel = session.profileLabel;
+  if (session.loginFolder !== undefined) childSession.loginFolder = session.loginFolder;
+  if (session.redact) childSession.redact = session.redact;
   return childSession;
 };
 

@@ -47,7 +47,11 @@ export const createSettingsConfigAdapter = ({
         ...preferences.workspaceUi[repo.workspaceId],
       });
     });
-  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (change, workspaceIds) =>
+  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (
+    change,
+    workspaceIds,
+    options,
+  ) =>
     serialize(
       Effect.gen(function* () {
         const preferences = yield* readPreferences();
@@ -55,6 +59,7 @@ export const createSettingsConfigAdapter = ({
           (current, catalog) =>
             globalConfigSchema.parse(change(composeGlobalConfig(current, preferences), catalog)),
           workspaceIds,
+          options,
         );
         const shared = result.changed ? ("saved" as const) : ("unchanged" as const);
         const edit = preferenceEdit(

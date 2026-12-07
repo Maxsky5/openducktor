@@ -10,17 +10,25 @@ export const createNodeRuntimeExecutableCommandHandlers = ({
   runtimeDefinitionsService,
   runtimeHealth,
   toolDiscovery,
+  readEnv,
 }: {
   runtimeDefinitionsService: RuntimeDefinitionsService;
   runtimeHealth: RuntimeHealthPort;
   toolDiscovery: ToolDiscoveryPort;
-}) => ({
-  ...createRuntimeDefinitionsCommandHandlers(runtimeDefinitionsService),
-  ...createRuntimeExecutableCommandHandlers(
-    createRuntimeExecutableCheckService({
-      runtimeDefinitionsService,
-      runtimeHealth,
-      toolDiscovery,
-    }),
-  ),
-});
+  readEnv?: () => NodeJS.ProcessEnv;
+}) => {
+  const checkServiceInput: Parameters<typeof createRuntimeExecutableCheckService>[0] = {
+    runtimeDefinitionsService,
+    runtimeHealth,
+    toolDiscovery,
+  };
+  if (readEnv) {
+    checkServiceInput.readEnv = readEnv;
+  }
+  return {
+    ...createRuntimeDefinitionsCommandHandlers(runtimeDefinitionsService),
+    ...createRuntimeExecutableCommandHandlers(
+      createRuntimeExecutableCheckService(checkServiceInput),
+    ),
+  };
+};

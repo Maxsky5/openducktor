@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentSessionLiveSnapshot,
+  applyGlobalSettingsPatch,
+  defaultRuntimeProfileId,
   type GlobalConfig,
   globalConfigSchema,
+  type RuntimeProfileSettings,
   settingsSnapshotSaveInputSchema,
   type SettingsSnapshotSaveInput,
   type RuntimeKind,
@@ -13,15 +16,18 @@ import {
   createRuntimeOrchestrator,
 } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
+import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
   HostOperationError,
   HostResourceError,
   HostValidationError,
 } from "../../effect/host-errors";
+import { runtimeProfileRemovedError } from "./runtime-orchestration-errors";
 import {
   createTestRuntimeDrivers,
   testRuntimeHandle,
 } from "../../test-support/runtime-orchestrator-test-support";
+import { defaultRuntimeProfilesFromAgentRuntimes } from "../../test-support/runtime-profile-test-support";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
 import {
   createLiveSessionInventory,
@@ -30,6 +36,11 @@ import {
   createRuntimeSettingsSource,
 } from "./host-runtime-ports";
 import { createHostRuntimeService } from "./host-runtime-service";
+import { createSerialLane } from "../../effect/serial-gate";
+import {
+  stripStoredRuntimeProfile,
+  type StoredRuntimeProfile,
+} from "../../ports/runtime-profile-store-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const repoPath = "/repos/alpha";
@@ -67,9 +78,68 @@ const snapshot = (
   contextUsage: null,
 });
 
-const createHarness = (initialConfig: GlobalConfig) => {
+const storedProfile = (
+  overrides: Partial<StoredRuntimeProfile> & {
+    id: string;
+    runtimeKind: RuntimeKind;
+    name: string;
+    enabled: boolean;
+    executablePath: string;
+  },
+): StoredRuntimeProfile => ({
+  loginFolder: null,
+  arguments: [],
+  environment: [],
+  createdAt: 0,
+  removedAt: null,
+  removed: false,
+  ...overrides,
+});
+
+const applyEditsToProfiles = (
+  base: StoredRuntimeProfile[],
+  nextGlobal: GlobalConfig,
+  edits: SettingsSnapshotSaveInput,
+): StoredRuntimeProfile[] =>
+  base.map((profile) => {
+    const update = edits.global?.runtimeProfiles?.update?.find((entry) => entry.id === profile.id);
+    if (update) {
+      return {
+        ...profile,
+        name: update.name ?? profile.name,
+        enabled: update.enabled ?? profile.enabled,
+        executablePath: update.executablePath ?? profile.executablePath,
+        loginFolder: update.loginFolder !== undefined ? update.loginFolder : profile.loginFolder,
+      };
+    }
+    if (profile.id === profile.runtimeKind) {
+      const runtime = nextGlobal.agentRuntimes[profile.runtimeKind];
+      return { ...profile, enabled: runtime.enabled, executablePath: runtime.executablePath };
+    }
+    return profile;
+  });
+
+const createHarness = (
+  initialConfig: GlobalConfig,
+  options?: {
+    profiles?: StoredRuntimeProfile[];
+    onProfilesCommitted?: (
+      profiles: readonly RuntimeProfileSettings[],
+      isLatestCommit: () => boolean,
+    ) => Effect.Effect<void, HostOperationError>;
+  },
+) => {
   let config: GlobalConfig | null = initialConfig;
+  let profiles: StoredRuntimeProfile[] =
+    options?.profiles?.map((profile) => ({ ...profile })) ??
+    defaultRuntimeProfilesFromAgentRuntimes(initialConfig.agentRuntimes).map((profile) => ({
+      ...profile,
+      createdAt: 0,
+      removedAt: null,
+      removed: false,
+    }));
   let writeFailure: HostOperationError | null = null;
+  let profileReadFailure: HostOperationError | null = null;
   let preferenceFailure: string | null = null;
   const writes: GlobalConfig[] = [];
   const events: string[] = [];
@@ -77,6 +147,7 @@ const createHarness = (initialConfig: GlobalConfig) => {
   const sessions = new Map<RuntimeKind, AgentSessionLiveSnapshot[]>();
   const failingStarts = new Set<RuntimeKind>();
   const missingExecutables = new Set<string>();
+  const writeLane = createSerialLane();
   const drivers = createTestRuntimeDrivers(
     (kind) =>
       Effect.suspend(() => {
@@ -90,33 +161,74 @@ const createHarness = (initialConfig: GlobalConfig) => {
         return Effect.succeed(testRuntimeHandle(kind, runtimeId, events));
       }),
     {
-      validateExecutable: (executablePath) =>
-        missingExecutables.has(executablePath)
+      validateExecutable: (profile) =>
+        missingExecutables.has(profile.executablePath)
           ? Effect.fail(
               new HostValidationError({
                 field: "executablePath",
-                message: `${executablePath} does not exist.`,
+                message: `${profile.executablePath} does not exist.`,
               }),
             )
           : Effect.void,
     },
   );
+  const missingConfigError = () =>
+    new HostOperationError({
+      operation: "hostSettings.read",
+      message:
+        "Host database settings are not initialized. Restart the host and complete database migration.",
+    });
+  const runtimeProfileService = {
+    getProfile: (profileId: string) =>
+      Effect.sync(() => profiles.find((profile) => profile.id === profileId) ?? null),
+    requireProfileForKind: (
+      kind: RuntimeKind,
+      runtimeProfileId?: string,
+      options?: { readonly rejectRemoved?: boolean | undefined; readonly operation?: string },
+    ) =>
+      Effect.gen(function* () {
+        const profileId = runtimeProfileId ?? defaultRuntimeProfileId(kind);
+        if (runtimeProfileId === undefined) return { profileId, profile: null };
+        const profile = profiles.find((entry) => entry.id === profileId) ?? null;
+        if (profile) {
+          const mismatch = checkRuntimeProfileKindMatch(profile, kind);
+          if (mismatch) return yield* mismatch;
+          if (options?.rejectRemoved && profile.removed) {
+            return yield* runtimeProfileRemovedError({
+              operation: options.operation ?? "runtime.requireReady",
+              runtimeKind: profile.runtimeKind,
+              runtimeProfileId: profile.id,
+              profileName: profile.name,
+            });
+          }
+        }
+        return { profileId, profile };
+      }),
+    listRemovedSummaries: () =>
+      Effect.sync(() =>
+        profiles
+          .filter((profile) => profile.removed)
+          .map(({ id, runtimeKind, name }) => ({ id, runtimeKind, name })),
+      ),
+    previewSavedSessionImpacts: () => Effect.succeed([]),
+    listActiveProfiles: () =>
+      Effect.suspend(() => {
+        if (profileReadFailure) return Effect.fail(profileReadFailure);
+        if (!config) return Effect.fail(missingConfigError());
+        return Effect.succeed(
+          profiles
+            .filter((profile) => !profile.removed)
+            .map((profile) => ({ ...stripStoredRuntimeProfile(profile) })),
+        );
+      }),
+  };
   const settingsConfig = createSettingsConfigTestDouble({
-    readConfig: () =>
-      config
-        ? Effect.succeed(config)
-        : Effect.fail(
-            new HostOperationError({
-              operation: "hostSettings.read",
-              message:
-                "Host database settings are not initialized. Restart the host and complete database migration.",
-            }),
-          ),
+    readConfig: () => (config ? Effect.succeed(config) : Effect.fail(missingConfigError())),
   });
   const gate = createRuntimeAdmissionGate();
   const orchestrator = createRuntimeOrchestrator({
     drivers,
-    settings: createRuntimeSettingsSource(settingsConfig),
+    settings: createRuntimeSettingsSource(settingsConfig, runtimeProfileService),
     liveSessions: createLiveSessionInventory({
       listRuntimeSessions: (kind) =>
         Effect.sync(() => [...sessions].find(([candidate]) => candidate === kind)?.[1] ?? []),
@@ -127,39 +239,61 @@ const createHarness = (initialConfig: GlobalConfig) => {
   const registry = createRuntimeRegistryPort(orchestrator);
   const admission = createRuntimeAdmissionPort(gate);
   const workspaces: WorkspaceRecord[] = [];
-  const prepare = (next: SettingsSnapshotSaveInput) => {
+  const prepare = (edits: SettingsSnapshotSaveInput) => {
     const current = config ?? initialConfig;
+    const currentProfiles = profiles
+      .filter((profile) => !profile.removed)
+      .map((profile) => ({ ...profile }));
+    const next = applyGlobalSettingsPatch(current, edits.global, "request");
+    const nextProfiles = applyEditsToProfiles(currentProfiles, next, edits);
     return {
       current,
-      edits: next,
-      next: globalConfigSchema.parse({ ...current, agentRuntimes: next.global?.agentRuntimes }),
+      edits,
+      next,
+      profilePlan: {
+        currentProfiles,
+        nextProfiles,
+        dbPlan: { create: [], update: [], remove: [] },
+        secretChangedProfileIds: new Set<string>(),
+        removedProfiles: [],
+        loginFolderChangedProfiles: [],
+        defaultProfileMirrors: {},
+      },
     };
   };
   const service = createHostRuntimeService({
     hostInstanceId: "host-1",
     orchestrator,
+    runtimeProfileService,
+    onProfilesCommitted: options?.onProfilesCommitted,
     settingsService: {
       prepareSettingsSnapshot: (next) => Effect.sync(() => prepare(next)),
       saveSettingsSnapshotWith: (prepared, commit) =>
-        Effect.suspend(() => {
-          const nextConfig = prepared.next;
-          return commit(
+        writeLane.run(
+          commit(
             Effect.suspend(() => {
               if (writeFailure) return Effect.fail(writeFailure);
               return Effect.sync(() => {
+                const nextConfig = applyGlobalSettingsPatch(
+                  config ?? initialConfig,
+                  prepared.edits.global,
+                  "request",
+                );
                 writes.push(nextConfig);
                 config = nextConfig;
+                profiles = applyEditsToProfiles(profiles, nextConfig, prepared.edits);
                 return {
                   workspaces,
                   shared: "saved" as const,
                   preferences: preferenceFailure
                     ? { message: preferenceFailure }
                     : ("unchanged" as const),
+                  agentRuntimes: nextConfig.agentRuntimes,
                 };
               });
             }),
-          );
-        }),
+          ),
+        ),
     },
   });
   return {
@@ -181,20 +315,23 @@ const createHarness = (initialConfig: GlobalConfig) => {
     setWriteFailure: (failure: HostOperationError) => {
       writeFailure = failure;
     },
+    setProfileReadFailure: (failure: HostOperationError | null) => {
+      profileReadFailure = failure;
+    },
   };
 };
 
 const waitForState = async (
   registry: ReturnType<typeof createHarness>["registry"],
-  kind: RuntimeKind,
+  profileId: string,
   state: string,
 ) => {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const status = await Effect.runPromise(registry.status(kind));
-    if (status.state === state) return status;
+    const status = await Effect.runPromise(registry.status(profileId));
+    if (status?.state === state) return status;
     await Effect.runPromise(Effect.sleep("1 millis"));
   }
-  throw new Error(`Runtime ${kind} did not reach ${state}.`);
+  throw new Error(`Runtime ${profileId} did not reach ${state}.`);
 };
 
 const saveInput = (agentRuntimes: GlobalConfig["agentRuntimes"]) =>
@@ -253,6 +390,7 @@ describe("host runtime service", () => {
     expect(impact.kinds).toEqual([
       {
         kind: "opencode",
+        runtimeProfileId: "opencode",
         runtimeId: "opencode-1",
         effect: "restart",
         oldExecutablePath: null,
@@ -348,8 +486,19 @@ describe("host runtime service", () => {
     expect(saved.type).toBe("saved");
     if (saved.type !== "saved") throw new Error("expected saved");
     expect(saved.runtimeApplications).toEqual([
-      { kind: "opencode", effect: "start", outcome: "applied", message: null },
-      expect.objectContaining({ kind: "claude", effect: "start", outcome: "failed" }),
+      {
+        kind: "opencode",
+        runtimeProfileId: "opencode",
+        effect: "start",
+        outcome: "applied",
+        message: null,
+      },
+      expect.objectContaining({
+        kind: "claude",
+        runtimeProfileId: "claude",
+        effect: "start",
+        outcome: "failed",
+      }),
     ]);
     expect(harness.writes).toHaveLength(1);
     await expect(Effect.runPromise(harness.registry.status("opencode"))).resolves.toMatchObject({
@@ -395,7 +544,7 @@ describe("host runtime service", () => {
 
     expect(failure).toBeInstanceOf(HostValidationError);
     expect(failure.message).toBe(
-      "Cannot use /missing/opencode for the opencode runtime: /missing/opencode does not exist. Fix the executable path, then save again.",
+      'Cannot use /missing/opencode for runtime profile "OpenCode" (OpenCode): /missing/opencode does not exist. Fix the executable path, then save again.',
     );
     expect(harness.writes).toEqual([]);
     expect(harness.events).toEqual(["start:opencode-1"]);
@@ -448,5 +597,151 @@ describe("host runtime service", () => {
     await expect(Effect.runPromise(harness.registry.status("opencode"))).resolves.toMatchObject({
       state: "ready",
     });
+  });
+
+  test("gates stale onProfilesCommitted callbacks, forwards read errors, and releases lifecycle reservation first", async () => {
+    const firstCommitStarted = Promise.withResolvers<void>();
+    const releaseFirstCommit = Promise.withResolvers<void>();
+    let commitCall = 0;
+    const appliedEnabledIds: string[][] = [];
+    const harness = createHarness(
+      configWith({
+        opencode: { enabled: true, executablePath: "/bin/opencode" },
+        claude: { enabled: true, executablePath: "/bin/claude" },
+      }),
+      {
+        profiles: [
+          storedProfile({
+            id: "opencode",
+            runtimeKind: "opencode",
+            name: "OpenCode",
+            enabled: true,
+            executablePath: "/bin/opencode",
+          }),
+          storedProfile({
+            id: "claude",
+            runtimeKind: "claude",
+            name: "Claude",
+            enabled: true,
+            executablePath: "/bin/claude",
+          }),
+          storedProfile({
+            id: "codex-work",
+            runtimeKind: "codex",
+            name: "Codex Work",
+            enabled: true,
+            executablePath: "/bin/codex-v1",
+            loginFolder: "/tmp/codex-work",
+          }),
+        ],
+        onProfilesCommitted: (committedProfiles, isLatestCommit) =>
+          Effect.promise(async () => {
+            if (++commitCall === 1) {
+              firstCommitStarted.resolve();
+              await releaseFirstCommit.promise;
+            }
+            if (isLatestCommit()) {
+              appliedEnabledIds.push(
+                committedProfiles.filter((profile) => profile.enabled).map((profile) => profile.id),
+              );
+            }
+          }),
+      },
+    );
+
+    await Effect.runPromise(harness.service.initialize());
+    await waitForState(harness.registry, "codex-work", "ready");
+    const beforeReplace = await Effect.runPromise(
+      harness.service.requireRuntime("codex", "codex-work"),
+    );
+
+    // Save 1 replaces codex-work and stalls in onProfilesCommitted; the replacement must already
+    // be usable while the callback waits, and Save 2 supersedes Save 1's stale callback.
+    const firstSave = Effect.runPromise(
+      harness.service.saveSettings({
+        snapshot: settingsSnapshotSaveInputSchema.parse({
+          global: {
+            runtimeProfiles: {
+              update: [{ id: "codex-work", executablePath: "/bin/codex-v2" }],
+            },
+          },
+        }),
+      }),
+    );
+    await firstCommitStarted.promise;
+    const replaced = await Effect.runPromise(harness.service.requireRuntime("codex", "codex-work"));
+    expect(replaced.runtimeId).not.toBe(beforeReplace.runtimeId);
+
+    const secondSave = await Effect.runPromise(
+      harness.service.saveSettings({
+        snapshot: settingsSnapshotSaveInputSchema.parse({
+          global: { agentRuntimes: { opencode: { enabled: false } } },
+        }),
+      }),
+    );
+    expect(secondSave.type).toBe("saved");
+    releaseFirstCommit.resolve();
+    expect((await firstSave).type).toBe("saved");
+    expect(appliedEnabledIds).toEqual([["claude", "codex-work"]]);
+
+    // When post-write listProfiles fails, confirmed runtime stops still apply alongside usageRefreshError.
+    harness.setProfileReadFailure(
+      new HostOperationError({
+        operation: "runtimeProfiles.list",
+        message: "SQLite busy reading committed profiles.",
+      }),
+    );
+    const failedRefresh = await Effect.runPromise(
+      harness.service.saveSettings({
+        snapshot: settingsSnapshotSaveInputSchema.parse({
+          global: { runtimeProfiles: { update: [{ id: "codex-work", enabled: false }] } },
+        }),
+      }),
+    );
+    expect(failedRefresh).toMatchObject({
+      type: "saved",
+      runtimeApplications: [
+        { kind: "codex", runtimeProfileId: "codex-work", effect: "stop", outcome: "applied" },
+      ],
+      usageRefreshError: "SQLite busy reading committed profiles.",
+    });
+    expect(appliedEnabledIds).toEqual([["claude", "codex-work"]]);
+  });
+
+  test("enriches removed profile errors with saved name and rejects cross-harness profile mismatches", async () => {
+    const harness = createHarness(configWith({}), {
+      profiles: [
+        storedProfile({
+          id: "p_removed_1",
+          runtimeKind: "claude",
+          name: "Work Claude",
+          enabled: false,
+          executablePath: "",
+          removed: true,
+          removedAt: 2,
+        }),
+      ],
+    });
+
+    const removedFailure = await Effect.runPromise(
+      Effect.flip(harness.service.requireRuntime("claude", "p_removed_1")),
+    );
+    expect(removedFailure._tag).toBe("HostResourceError");
+    if (removedFailure._tag === "HostResourceError") {
+      expect(removedFailure.details).toMatchObject({
+        runtimeKind: "claude",
+        runtimeProfileId: "p_removed_1",
+        state: "removed",
+      });
+    }
+    expect(removedFailure.message).toContain("Work Claude");
+    expect(removedFailure.message).toContain("(Claude)");
+    expect(removedFailure.message).not.toContain("p_removed_1");
+
+    const mismatchFailure = await Effect.runPromise(
+      Effect.flip(harness.service.requireRuntime("codex", "p_removed_1")),
+    );
+    expect(mismatchFailure._tag).toBe("HostValidationError");
+    expect(mismatchFailure.message).toContain("belongs to claude, not codex");
   });
 });

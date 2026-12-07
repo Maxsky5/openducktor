@@ -1,10 +1,12 @@
 import {
   knownRuntimeKindValues,
+  resolveRuntimeProfileId,
   type RuntimeKind,
   type RuntimeLifecycleImpact,
   type SettingsSnapshot,
   type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveInput,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -22,6 +24,11 @@ import {
   hasAnyDirtySections,
   type SettingsSaveValidation,
 } from "./settings-modal-save-policy";
+import type { RuntimeProfileConfirmEntry } from "./settings-runtime-profile-confirm-dialog";
+import {
+  findDefaultsUsingProfile,
+  type PendingRuntimeProfileSecrets,
+} from "./settings-runtime-profiles-model";
 import { reportSettingsSaveFollowUps } from "./settings-save/runtime-settings-application";
 import { prepareSettingsSnapshotForSave } from "./settings-save/settings-snapshot";
 import type { DirtySections } from "./use-settings-modal-dirty-state";
@@ -33,6 +40,9 @@ type UseSettingsModalSaveOrchestrationArgs = {
   retainDraft: () => void;
   loadedSnapshot: SettingsSnapshot | null;
   snapshotDraft: SettingsSnapshot | null;
+  workspaces?: readonly WorkspaceRecord[];
+  pendingSecrets?: PendingRuntimeProfileSecrets;
+  clearPendingSecrets?: () => void;
   dirtySections: DirtySections;
   validation: SettingsSaveValidation;
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
@@ -53,6 +63,9 @@ type SettingsModalSaveOrchestration = {
   runtimeReview: RuntimeImpactReviewState | null;
   confirmRuntimeReview: () => void;
   cancelRuntimeReview: () => void;
+  profileConfirmEntries: readonly RuntimeProfileConfirmEntry[] | null;
+  confirmProfileConfirm: () => void;
+  cancelProfileConfirm: () => void;
   isSaving: boolean;
   saveError: string | null;
   clearSaveError: () => void;
@@ -63,11 +76,40 @@ type ConfirmedSaveResult =
   | { type: "completed"; partial: boolean }
   | Extract<RuntimeImpactActionResult, { type: "impact_changed" }>;
 
+const liveSessionCountForProfile = (
+  impact: RuntimeLifecycleImpact | null,
+  profileId: string,
+  kind: RuntimeKind,
+): number => {
+  if (!impact) return 0;
+  const affectedKind = impact.kinds.some(
+    (entry) =>
+      entry.kind === kind &&
+      (entry.runtimeProfileId === profileId || (!entry.runtimeProfileId && profileId === kind)),
+  );
+  if (!affectedKind) return 0;
+  let count = 0;
+  for (const workspace of impact.workspaces) {
+    for (const session of workspace.sessions) {
+      if (
+        session.ref.runtimeKind === kind &&
+        resolveRuntimeProfileId(session.ref.runtimeKind, session.runtimeProfileId) === profileId
+      ) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+};
+
 export const useSettingsModalSaveOrchestration = ({
   open,
   unavailableTargetError,
   loadedSnapshot,
   snapshotDraft,
+  workspaces = [],
+  pendingSecrets = {},
+  clearPendingSecrets,
   dirtySections,
   validation,
   onRuntimeAvailabilityError,
@@ -79,6 +121,10 @@ export const useSettingsModalSaveOrchestration = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [previousOpen, setPreviousOpen] = useState(open);
+  const [profileConfirmEntries, setProfileConfirmEntries] = useState<
+    readonly RuntimeProfileConfirmEntry[] | null
+  >(null);
+  const profileConfirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const saveInFlightRef = useRef(false);
   const {
     review: runtimeReview,
@@ -86,6 +132,29 @@ export const useSettingsModalSaveOrchestration = ({
     confirm: confirmRuntimeReview,
     cancel: cancelRuntimeReview,
   } = useRuntimeImpactReview({ kinds: knownRuntimeKindValues });
+
+  const confirmProfileConfirm = useCallback((): void => {
+    const resolve = profileConfirmResolverRef.current;
+    profileConfirmResolverRef.current = null;
+    setProfileConfirmEntries(null);
+    resolve?.(true);
+  }, []);
+
+  const cancelProfileConfirm = useCallback((): void => {
+    const resolve = profileConfirmResolverRef.current;
+    profileConfirmResolverRef.current = null;
+    setProfileConfirmEntries(null);
+    resolve?.(false);
+  }, []);
+
+  const askProfileConfirmation = useCallback(
+    (entries: readonly RuntimeProfileConfirmEntry[]): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        profileConfirmResolverRef.current = resolve;
+        setProfileConfirmEntries(entries);
+      }),
+    [],
+  );
 
   /**
    * Saves with the confirmation of `impact`. A changed impact that stops live sessions needs a
@@ -100,9 +169,12 @@ export const useSettingsModalSaveOrchestration = ({
       for (let retried = false; ; retried = true) {
         const result = await saveSettingsSnapshot(snapshot, confirmation);
         if (result.type !== "runtime_impact_changed") {
+          clearPendingSecrets?.();
           acknowledgeSave(result.type === "partial", snapshot);
-          reportSettingsSaveFollowUps(result, (title, description) =>
-            toast.warning(title, { description }),
+          reportSettingsSaveFollowUps(
+            result,
+            (title, description) => toast.warning(title, { description }),
+            snapshotDraft?.runtimeProfiles ?? loadedSnapshot?.runtimeProfiles,
           );
           return { type: "completed", partial: result.type === "partial" };
         }
@@ -115,19 +187,48 @@ export const useSettingsModalSaveOrchestration = ({
         confirmation = result.impact.confirmation;
       }
     },
-    [acknowledgeSave, saveSettingsSnapshot],
+    [
+      acknowledgeSave,
+      clearPendingSecrets,
+      loadedSnapshot?.runtimeProfiles,
+      saveSettingsSnapshot,
+      snapshotDraft?.runtimeProfiles,
+    ],
   );
 
   /**
-   * Saves the snapshot and resolves true only when every part saved. When the save stops live
-   * sessions, the user reviews them first. A changed impact opens the review again. Cancel keeps
-   * the draft and writes nothing.
+   * Saves the snapshot and resolves true only when every part saved. When the save removes a
+   * profile or changes a login folder with saved sessions, asks confirmation first. When the save
+   * stops live sessions, the user reviews them before anything is written.
    */
   const saveWithRuntimeReview = useCallback(
     async (snapshot: SettingsSnapshotSaveInput): Promise<boolean> => {
-      const impact = snapshot.global?.agentRuntimes
-        ? (await previewSettingsSnapshotRuntime(snapshot)).impact
-        : null;
+      const needsPreview = Boolean(
+        snapshot.global?.agentRuntimes || snapshot.global?.runtimeProfiles,
+      );
+      const preview = needsPreview ? await previewSettingsSnapshotRuntime(snapshot) : null;
+      const impact = preview?.impact ?? null;
+      const sessionImpacts = (preview?.profileSessionImpacts ?? []).filter(
+        (entry) => entry.reason === "remove" || entry.savedSessionCount > 0,
+      );
+      if (sessionImpacts.length > 0 && snapshotDraft) {
+        const entries: RuntimeProfileConfirmEntry[] = sessionImpacts.map((entry) => ({
+          impact: entry,
+          affectedDefaults:
+            entry.reason === "remove"
+              ? findDefaultsUsingProfile(snapshotDraft, workspaces, entry.runtimeProfileId)
+              : [],
+          liveSessionCount: liveSessionCountForProfile(
+            impact,
+            entry.runtimeProfileId,
+            entry.runtimeKind,
+          ),
+        }));
+        const confirmed = await askProfileConfirmation(entries);
+        if (!confirmed) {
+          return false;
+        }
+      }
       let notice: string | null = null;
       if (impact === null || !hasLiveSessions(impact)) {
         const result = await saveConfirmed(snapshot, impact);
@@ -149,7 +250,14 @@ export const useSettingsModalSaveOrchestration = ({
       });
       return completed !== null && !completed.partial;
     },
-    [openRuntimeReview, previewSettingsSnapshotRuntime, saveConfirmed],
+    [
+      askProfileConfirmation,
+      openRuntimeReview,
+      previewSettingsSnapshotRuntime,
+      saveConfirmed,
+      snapshotDraft,
+      workspaces,
+    ],
   );
 
   const clearSaveError = useCallback((): void => {
@@ -162,6 +270,7 @@ export const useSettingsModalSaveOrchestration = ({
     if (!open) {
       setSaveError(null);
       cancelRuntimeReview();
+      cancelProfileConfirm();
     }
   }
 
@@ -199,7 +308,11 @@ export const useSettingsModalSaveOrchestration = ({
     setIsSaving(true);
 
     try {
-      const saveReadySnapshot = prepareSettingsSnapshotForSave(snapshotDraft, loadedSnapshot);
+      const saveReadySnapshot = prepareSettingsSnapshotForSave(
+        snapshotDraft,
+        loadedSnapshot,
+        pendingSecrets,
+      );
       if (Object.keys(saveReadySnapshot).length === 0) {
         acknowledgeSave(false, saveReadySnapshot);
         return true;
@@ -221,6 +334,7 @@ export const useSettingsModalSaveOrchestration = ({
     dirtySections,
     loadedSnapshot,
     onRuntimeAvailabilityError,
+    pendingSecrets,
     retainDraft,
     saveWithRuntimeReview,
     snapshotDraft,
@@ -233,6 +347,9 @@ export const useSettingsModalSaveOrchestration = ({
     runtimeReview,
     confirmRuntimeReview,
     cancelRuntimeReview,
+    profileConfirmEntries,
+    confirmProfileConfirm,
+    cancelProfileConfirm,
     isSaving,
     saveError,
     clearSaveError,

@@ -10,6 +10,8 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { statusTone } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
@@ -309,7 +311,19 @@ export const SessionRow = memo(function SessionRow({
   onDismissFailure: () => void;
 }): ReactElement {
   const theme = useAppTheme();
+  const profiles = useHostRuntimeProfiles();
   const unread = useSessionUnread(entry);
+  const profileBadge = useMemo(
+    () =>
+      entry.runtimeKind
+        ? resolveSessionProfileBadge({
+            runtimeKind: entry.runtimeKind,
+            runtimeProfileId: entry.runtimeProfileId,
+            profiles,
+          })
+        : null,
+    [entry.runtimeKind, entry.runtimeProfileId, profiles],
+  );
   const items = useMemo(() => sessionMenuItems(entry, unread), [entry, unread]);
   const accessibilityActions = useMemo(
     () =>
@@ -396,7 +410,18 @@ export const SessionRow = memo(function SessionRow({
                 // The desktop active command mark: a terminal in the running foreground.
                 <Icon name="square-terminal" size={14} colorStyle={styles.commandMark} />
               ) : null}
-              {entry.runtimeKind ? <RuntimeIcon runtimeKind={entry.runtimeKind} size={15} /> : null}
+              {entry.runtimeKind ? (
+                <View style={styles.runtimeMark}>
+                  {profileBadge?.kind === "removed" ? (
+                    <Badge label={profileBadge.text} tone="warning" />
+                  ) : profileBadge?.kind === "profile" ? (
+                    <Text numberOfLines={1} style={styles.profileName}>
+                      {profileBadge.text}
+                    </Text>
+                  ) : null}
+                  <RuntimeIcon runtimeKind={entry.runtimeKind} size={15} />
+                </View>
+              ) : null}
             </View>
           </SessionListPress>
         </ActionMenu>
@@ -543,6 +568,13 @@ const styles = StyleSheet.create((theme) => ({
   },
   titleUnread: sansWeight("bold"),
   titleRead: sansWeight("medium"),
+  runtimeMark: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
+  profileName: {
+    ...theme.type.caption2,
+    ...sansWeight("medium"),
+    maxWidth: 80,
+    color: theme.desktop.sidebarMutedForeground,
+  },
   failure: { paddingTop: theme.space.sm },
   fill: { flex: 1 },
   placeholderFill: { backgroundColor: theme.colors.fill },

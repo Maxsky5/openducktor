@@ -84,6 +84,12 @@ export type SettingsSaveValidation = {
     errorCount: number;
     invalidKind: RuntimeKind | null;
   };
+  runtimeProfiles?: {
+    hasErrors: boolean;
+    errorCount: number;
+    firstError: string | null;
+    firstInvalidKind: RuntimeKind | null;
+  };
   claude?: { error: string | null; unacknowledged: boolean };
   hasUnacknowledgedCodexDangerousSettings: boolean;
 };
@@ -142,6 +148,12 @@ export const getSettingsSaveBlocker = (
   }
   if (validation.runtimeRequest.isPending) {
     return saveBlocker("Wait for runtime configuration checks to finish before saving.");
+  }
+  if (validation.runtimeProfiles?.hasErrors) {
+    return saveBlocker(
+      validation.runtimeProfiles.firstError ?? "Fix runtime profile errors before saving.",
+      validation.runtimeProfiles.firstInvalidKind,
+    );
   }
   if (validation.runtimeAvailability.hasErrors) {
     return saveBlocker(

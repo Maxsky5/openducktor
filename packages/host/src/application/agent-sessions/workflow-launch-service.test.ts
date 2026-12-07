@@ -736,7 +736,7 @@ test.each([
   );
   expect(result).toMatchObject({ status: "completed" });
   expect(result.failure).toBeUndefined();
-  expect(h.records[0]?.selectedModel).toEqual(saved);
+  expect(h.records[0]?.selectedModel).toEqual({ ...saved, runtimeProfileId: "claude" });
   expect(h.sends[0]).not.toHaveProperty("model");
 });
 

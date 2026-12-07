@@ -1,19 +1,18 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
-import { useSettingsModalClaudePolicy } from "./use-settings-modal-claude-policy";
 import { validateOpenCodePermissions } from "./opencode-permission-validation";
 import type {
-  AgentRuntimes,
   GitBranch,
   GitProviderConfig,
   GitProviderRepository,
   SettingsRepoConfig,
   RuntimeDescriptor,
   RuntimeKind,
+  RuntimeProfileId,
   SettingsSnapshot,
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { RuntimeImpactReviewState } from "@/components/features/runtimes/runtime-impact-review";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { getAvailableRuntimeDefinitions } from "@openducktor/frontend-core/lib/agent-runtime";
@@ -22,7 +21,6 @@ import {
   useRuntimeAvailabilityContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
-import { invalidEnabledRuntime } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
@@ -30,14 +28,21 @@ import {
   type CustomAgentRoleValidationState,
 } from "@/state/read-models/custom-agent-role-settings";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import { buildNewCodexDangerousSelectionKey } from "./settings-codex-risk-policy";
-import { validateGitProviderDrafts } from "./settings-modal-save-policy";
 import type { SettingsSectionId } from "./settings-modal-constants";
 import type { PromptValidationState } from "./settings-modal-controller.types";
 import type { PromptValidationErrors } from "./settings-prompt-layers";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import { useSettingsModalBranchesState } from "./use-settings-modal-branches-state";
 import { useSettingsModalCatalogState } from "./use-settings-modal-catalog-state";
+import { useSettingsModalClaudePolicy } from "./use-settings-modal-claude-policy";
+import {
+  type RuntimeProfilesControllerSlice,
+  useCodexDangerState,
+  useGitProviderValidation,
+  useRuntimeProfileSecretsState,
+  useRuntimeState,
+  useWorkspacePolicy,
+} from "./use-settings-modal-controller-helpers";
 import { useSettingsModalDirtyDraftActions } from "./use-settings-modal-dirty-draft-actions";
 import { useSettingsModalDirtyState } from "./use-settings-modal-dirty-state";
 import {
@@ -49,7 +54,6 @@ import { useSettingsModalRepositoryActions } from "./use-settings-modal-reposito
 import type { ReusablePromptValidationState } from "./use-settings-modal-reusable-prompt-validation";
 import { useSettingsModalReusablePromptValidation } from "./use-settings-modal-reusable-prompt-validation";
 import type { RuntimeAvailabilityValidationState } from "./use-settings-modal-runtime-validation";
-import { useSettingsModalRuntimeValidation } from "./use-settings-modal-runtime-validation";
 import { useSettingsModalSaveOrchestration } from "./use-settings-modal-save-orchestration";
 import { useSettingsModalSnapshotState } from "./use-settings-modal-snapshot-state";
 import { useSettingsRuntimeExecutableSetup } from "./use-settings-runtime-executable-setup";
@@ -65,6 +69,7 @@ export type SettingsModalController = SettingsModalDraftActions & {
   runtimeReview: RuntimeImpactReviewState | null;
   confirmRuntimeReview: () => void;
   cancelRuntimeReview: () => void;
+  runtimeProfiles: RuntimeProfilesControllerSlice;
   settingsError: string | null;
   runtimeDefinitionsError: string | null;
   runtimeExecutablesError: string | null;
@@ -74,9 +79,18 @@ export type SettingsModalController = SettingsModalDraftActions & {
   snapshotDraft: SettingsSnapshot | null;
   runtimeDefinitions: RuntimeDescriptor[];
   availableRuntimeDefinitions: RuntimeDescriptor[];
-  getCatalogForRuntime: (runtimeKind: RuntimeKind) => AgentModelCatalog | null;
-  getCatalogErrorForRuntime: (runtimeKind: RuntimeKind) => string | null;
-  isCatalogLoadingForRuntime: (runtimeKind: RuntimeKind) => boolean;
+  getCatalogForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => AgentModelCatalog | null;
+  getCatalogErrorForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => string | null;
+  isCatalogLoadingForRuntime: (
+    runtimeKind: RuntimeKind,
+    runtimeProfileId?: RuntimeProfileId,
+  ) => boolean;
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
   workspaces: WorkspaceRecord[];
@@ -133,6 +147,86 @@ type UseSettingsModalControllerArgs = {
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
 };
 
+const buildControllerValidation = (
+  openCodePermissions: ReturnType<typeof validateOpenCodePermissions>,
+  gitProvider: {
+    errorCount: number;
+    invalidWorkspaceIds: string[];
+    selectedWorkspaceId: string | null;
+  },
+  customAgentRolesErrorCount: number,
+  promptValidation: ReturnType<typeof useSettingsModalPromptValidation>,
+  reusablePromptsErrorCount: number,
+  runtimeRequest: { isPending: boolean; error: string | null },
+  runtimeState: ReturnType<typeof useRuntimeState>,
+  runtimeProfileValidation: ReturnType<
+    typeof useRuntimeProfileSecretsState
+  >["runtimeProfileValidation"],
+  codexDangerState: ReturnType<typeof useCodexDangerState>,
+  claudePolicyState: ReturnType<typeof useSettingsModalClaudePolicy>,
+) => ({
+  openCodePermissions,
+  gitProvider: {
+    hasErrors: gitProvider.errorCount > 0,
+    errorCount: gitProvider.errorCount,
+    invalidWorkspaceIds: gitProvider.invalidWorkspaceIds,
+    selectedWorkspaceId: gitProvider.selectedWorkspaceId,
+  },
+  customAgentRoles: {
+    hasErrors: customAgentRolesErrorCount > 0,
+    errorCount: customAgentRolesErrorCount,
+  },
+  prompt: {
+    hasErrors: promptValidation.hasPromptValidationErrors,
+    errorCount: promptValidation.promptValidationState.totalErrorCount,
+  },
+  reusablePrompts: {
+    hasErrors: reusablePromptsErrorCount > 0,
+    errorCount: reusablePromptsErrorCount,
+  },
+  runtimeRequest,
+  runtimeAvailability: {
+    hasErrors: runtimeState.hasRuntimeAvailabilityErrors,
+    errorCount: runtimeState.runtimeAvailabilityValidationState.totalErrorCount,
+    invalidKind: runtimeState.invalidRuntimeKind,
+  },
+  runtimeProfiles: {
+    hasErrors: runtimeProfileValidation.totalErrorCount > 0,
+    errorCount: runtimeProfileValidation.totalErrorCount,
+    firstError: runtimeProfileValidation.errors[0] ?? null,
+    firstInvalidKind: runtimeProfileValidation.firstInvalidKind,
+  },
+  hasUnacknowledgedCodexDangerousSettings: codexDangerState.hasUnacknowledgedCodexDangerousSettings,
+  claude: {
+    error: claudePolicyState.claudeValidationError,
+    unacknowledged:
+      claudePolicyState.requiresClaudeDangerAcknowledgement &&
+      !claudePolicyState.isClaudeDangerAcknowledged,
+  },
+});
+
+const resolveSelectedWorkspaceContext = (
+  selectedWorkspaceId: string | null,
+  workspaces: WorkspaceRecord[],
+  selectedRepoConfig: SettingsSnapshot["workspaces"][string] | null,
+  draftBaseline: SettingsSnapshot | null,
+) => {
+  const selectedWorkspace = selectedWorkspaceId
+    ? (workspaces.find((workspace) => workspace.workspaceId === selectedWorkspaceId) ?? null)
+    : null;
+  const selectedRepoDefaultWorktreeBasePath = selectedWorkspace?.defaultWorktreeBasePath ?? null;
+  return {
+    selectedWorkspace,
+    selectedWorkspaceRepoPath: selectedWorkspace?.repoPath ?? null,
+    selectedRepoDefaultWorktreeBasePath,
+    selectedRepoEffectiveWorktreeBasePath:
+      selectedRepoConfig?.worktreeBasePath?.trim() || selectedRepoDefaultWorktreeBasePath,
+    savedSelectedRepoGitProvider: selectedWorkspaceId
+      ? (draftBaseline?.workspaces[selectedWorkspaceId]?.git.provider ?? null)
+      : null,
+  };
+};
+
 export const useSettingsModalController = ({
   open,
   shouldLoadCatalog,
@@ -161,6 +255,10 @@ export const useSettingsModalController = ({
     refreshRuntimeDefinitions,
   } = useRuntimeAvailabilityContext();
 
+  const snapshotState = useSettingsModalSnapshotState({
+    open,
+    workspaceSelectionPolicy: workspacePolicy,
+  });
   const {
     loadedSnapshot,
     draftBaseline,
@@ -179,34 +277,48 @@ export const useSettingsModalController = ({
     retainDraft,
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceRepoPath,
-  } = useSettingsModalSnapshotState({
-    open,
-    workspaceSelectionPolicy: workspacePolicy,
-  });
+  } = snapshotState;
+
   const {
     gitProviderValidationErrorCount,
     gitProviderInvalidWorkspaceIds,
     setGitProviderValidationErrorCount,
   } = useGitProviderValidation({ loadedSnapshot, snapshotDraft, selectedWorkspaceId });
 
-  const selectedWorkspace = useMemo(
-    () =>
-      selectedWorkspaceId
-        ? (workspaces.find((workspace) => workspace.workspaceId === selectedWorkspaceId) ?? null)
-        : null,
-    [selectedWorkspaceId, workspaces],
-  );
-  const selectedWorkspaceRepoPath = selectedWorkspace?.repoPath ?? null;
-
   const {
-    selectedRepoBranches,
-    isLoadingSelectedRepoBranches,
-    selectedRepoBranchesError,
-    retrySelectedRepoBranchesLoad,
-  } = useSettingsModalBranchesState({
+    selectedWorkspace,
+    selectedWorkspaceRepoPath,
+    selectedRepoDefaultWorktreeBasePath,
+    selectedRepoEffectiveWorktreeBasePath,
+    savedSelectedRepoGitProvider,
+  } = useMemo(
+    () =>
+      resolveSelectedWorkspaceContext(
+        selectedWorkspaceId,
+        workspaces,
+        selectedRepoConfig,
+        draftBaseline,
+      ),
+    [draftBaseline, selectedRepoConfig, selectedWorkspaceId, workspaces],
+  );
+
+  const branchesState = useSettingsModalBranchesState({
     open,
     selectedRepoPath: selectedWorkspaceRepoPath,
   });
+
+  const {
+    pendingRuntimeProfileSecrets,
+    clearPendingSecrets,
+    setRuntimeProfileSecretValue,
+    clearRuntimeProfileSecretDraft,
+    setActiveIncompleteEnvironmentRow,
+    runtimeProfilesDraft,
+    baselineRuntimeProfiles,
+    runtimeProfileValidation,
+    visibleRuntimeProfileValidation,
+    hasPendingSecrets,
+  } = useRuntimeProfileSecretsState({ open, snapshotDraft, draftBaseline });
 
   const availableRuntimeDefinitions = useMemo(
     () =>
@@ -214,6 +326,7 @@ export const useSettingsModalController = ({
         ? getAvailableRuntimeDefinitions({
             runtimeDefinitions,
             agentRuntimes: snapshotDraft.agentRuntimes,
+            runtimeProfiles: snapshotDraft.runtimeProfiles,
           })
         : [],
     [runtimeDefinitions, snapshotDraft],
@@ -221,11 +334,10 @@ export const useSettingsModalController = ({
   const runtimeExecutableSetup = useSettingsRuntimeExecutableSetup({
     open,
     runtimes: snapshotDraft?.agentRuntimes ?? null,
+    profiles: snapshotDraft?.runtimeProfiles,
   });
   const runtimeExecutableValidation = runtimeExecutableSetup.validation;
   const isLoadingRuntimeExecutables = runtimeExecutableSetup.isLoading;
-  const isCheckingRuntimeExecutables = runtimeExecutableSetup.isCheckingDiscovery;
-  const runtimeDiscoveryError = runtimeExecutableSetup.discoveryError;
   const runtimeExecutablesError = runtimeExecutableSetup.error;
   const runtimeRequestError = runtimeDefinitionsError ?? runtimeExecutablesError;
   const catalogRuntimeKinds = useMemo(
@@ -233,25 +345,13 @@ export const useSettingsModalController = ({
     [availableRuntimeDefinitions],
   );
 
-  const {
-    resources: catalogResources,
-    getCatalogForRuntime,
-    getCatalogErrorForRuntime,
-    isCatalogLoadingForRuntime,
-    isLoadingCatalog,
-  } = useSettingsModalCatalogState({
+  const catalogState = useSettingsModalCatalogState({
     enabled: shouldLoadCatalog,
     selectedRepoPath: selectedWorkspaceRepoPath,
     runtimeKinds: catalogRuntimeKinds,
   });
 
-  const {
-    promptValidationState,
-    hasPromptValidationErrors,
-    selectedRepoPromptValidationErrors,
-    selectedRepoPromptValidationErrorCount,
-    settingsSectionErrorCountById,
-  } = useSettingsModalPromptValidation({
+  const promptValidation = useSettingsModalPromptValidation({
     snapshotDraft,
     selectedWorkspaceId,
   });
@@ -261,28 +361,22 @@ export const useSettingsModalController = ({
     [snapshotDraft?.customAgentRoles],
   );
   const hasReusablePromptValidationErrors = reusablePromptValidationState.totalErrorCount > 0;
-  const {
-    runtimeAvailabilityValidationState,
-    hasRuntimeAvailabilityErrors,
-    invalidRuntimeKind,
-    selectedRepoModelWarnings,
-  } = useRuntimeState({
+  const runtimeState = useRuntimeState({
     runtimeDefinitions,
     snapshotDraft,
     runtimeExecutableValidation,
     selectedWorkspaceId,
   });
-  const {
-    hasUnacknowledgedCodexDangerousSettings,
-    requiresCodexDangerAcknowledgement,
-    isCodexDangerAcknowledged,
-    setCodexDangerAcknowledged,
-    requiresClaudeDangerAcknowledgement,
-    isClaudeDangerAcknowledged,
-    setClaudeDangerAcknowledged,
-    claudeSettingsSaveError,
-    claudeValidationError,
-  } = useRuntimePolicyState({ open, loadedSnapshot, snapshotDraft });
+  const codexDangerState = useCodexDangerState({
+    open,
+    baseline: loadedSnapshot?.agentRuntimes.codex ?? null,
+    draft: snapshotDraft?.agentRuntimes.codex ?? null,
+  });
+  const claudePolicyState = useSettingsModalClaudePolicy({
+    open,
+    baseline: loadedSnapshot?.agentRuntimes.claude ?? null,
+    draft: snapshotDraft?.agentRuntimes.claude ?? null,
+  });
   const draftActions = useSettingsModalDraftActions({
     selectedWorkspaceId,
     setSnapshotDraft,
@@ -291,84 +385,63 @@ export const useSettingsModalController = ({
     open,
     baseline: draftBaseline,
     draft: snapshotDraft,
+    hasPendingSecrets,
   });
 
-  const savedAutopilotError = settingsError;
-
-  const selectedRepoDefaultWorktreeBasePath = selectedWorkspace?.defaultWorktreeBasePath ?? null;
-  const selectedRepoEffectiveWorktreeBasePath = useMemo(
-    () => selectedRepoConfig?.worktreeBasePath?.trim() || selectedRepoDefaultWorktreeBasePath,
-    [selectedRepoConfig?.worktreeBasePath, selectedRepoDefaultWorktreeBasePath],
-  );
   const settingsSectionErrorCountByIdWithValidation = useMemo(
     () => ({
-      ...settingsSectionErrorCountById,
-      repositories: settingsSectionErrorCountById.repositories + gitProviderValidationErrorCount,
-      runtimes: runtimeAvailabilityValidationState.runtimeExecutableErrors.length,
+      ...promptValidation.settingsSectionErrorCountById,
+      repositories:
+        promptValidation.settingsSectionErrorCountById.repositories +
+        gitProviderValidationErrorCount,
+      runtimes:
+        runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length +
+        visibleRuntimeProfileValidation.totalErrorCount,
       "reusable-prompts": reusablePromptValidationState.totalErrorCount,
       "custom-agent-roles": customAgentRoleValidationState.totalErrorCount,
     }),
     [
-      gitProviderValidationErrorCount,
-      reusablePromptValidationState.totalErrorCount,
       customAgentRoleValidationState.totalErrorCount,
-      runtimeAvailabilityValidationState.runtimeExecutableErrors.length,
-      settingsSectionErrorCountById,
+      gitProviderValidationErrorCount,
+      promptValidation.settingsSectionErrorCountById,
+      reusablePromptValidationState.totalErrorCount,
+      visibleRuntimeProfileValidation.totalErrorCount,
+      runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length,
     ],
   );
 
   const openCodePermissionErrors = validateOpenCodePermissions(
     snapshotDraft?.agentRuntimes.opencode,
   );
-  const {
-    runtimeReview,
-    confirmRuntimeReview,
-    cancelRuntimeReview,
-    isSaving,
-    saveError,
-    clearSaveError,
-    submit,
-  } = useSettingsModalSaveOrchestration({
+  const saveValidation = buildControllerValidation(
+    openCodePermissionErrors,
+    {
+      errorCount: gitProviderValidationErrorCount,
+      invalidWorkspaceIds: gitProviderInvalidWorkspaceIds,
+      selectedWorkspaceId,
+    },
+    customAgentRoleValidationState.totalErrorCount,
+    promptValidation,
+    reusablePromptValidationState.totalErrorCount,
+    {
+      isPending: isLoadingRuntimeDefinitions || isLoadingRuntimeExecutables,
+      error: runtimeRequestError,
+    },
+    runtimeState,
+    runtimeProfileValidation,
+    codexDangerState,
+    claudePolicyState,
+  );
+  const saveOrchestration = useSettingsModalSaveOrchestration({
     open,
     loadedSnapshot: draftBaseline,
     unavailableTargetError,
     snapshotDraft,
+    workspaces,
+    pendingSecrets: pendingRuntimeProfileSecrets,
+    clearPendingSecrets,
     dirtySections,
-    validation: {
-      openCodePermissions: openCodePermissionErrors,
-      gitProvider: {
-        hasErrors: gitProviderValidationErrorCount > 0,
-        errorCount: gitProviderValidationErrorCount,
-        invalidWorkspaceIds: gitProviderInvalidWorkspaceIds,
-        selectedWorkspaceId,
-      },
-      customAgentRoles: {
-        hasErrors: customAgentRoleValidationState.totalErrorCount > 0,
-        errorCount: customAgentRoleValidationState.totalErrorCount,
-      },
-      prompt: {
-        hasErrors: hasPromptValidationErrors,
-        errorCount: promptValidationState.totalErrorCount,
-      },
-      reusablePrompts: {
-        hasErrors: hasReusablePromptValidationErrors,
-        errorCount: reusablePromptValidationState.totalErrorCount,
-      },
-      runtimeRequest: {
-        isPending: isLoadingRuntimeDefinitions || isLoadingRuntimeExecutables,
-        error: runtimeRequestError,
-      },
-      runtimeAvailability: {
-        hasErrors: hasRuntimeAvailabilityErrors,
-        errorCount: runtimeAvailabilityValidationState.totalErrorCount,
-        invalidKind: invalidRuntimeKind,
-      },
-      hasUnacknowledgedCodexDangerousSettings,
-      claude: {
-        error: claudeValidationError,
-        unacknowledged: requiresClaudeDangerAcknowledgement && !isClaudeDangerAcknowledged,
-      },
-    },
+    validation: saveValidation,
     onRuntimeAvailabilityError,
     previewSettingsSnapshotRuntime,
     saveSettingsSnapshot,
@@ -376,7 +449,7 @@ export const useSettingsModalController = ({
     retainDraft,
   });
   const dirtyDraftActions = useSettingsModalDirtyDraftActions({
-    clearSaveError,
+    clearSaveError: saveOrchestration.clearSaveError,
     draftActions,
   });
   const { updateAgentRuntimes, updateSelectedRepoConfig } = dirtyDraftActions;
@@ -391,31 +464,62 @@ export const useSettingsModalController = ({
     detectGithubRepository,
     updateSelectedRepoConfig,
   });
-  const savedSelectedRepoGitProvider = selectedWorkspaceId
-    ? (draftBaseline?.workspaces[selectedWorkspaceId]?.git.provider ?? null)
-    : null;
+  const canSubmitWorkflow = Boolean(workflowMetadata.data && !workflowMetadata.error);
+  const supportsRuntimeProfiles = draftBaseline?.runtimeProfiles !== undefined;
+  const { updateRuntimeProfiles } = dirtyDraftActions;
+  const { profileConfirmEntries, confirmProfileConfirm, cancelProfileConfirm } = saveOrchestration;
+  const runtimeProfilesSlice = useMemo<RuntimeProfilesControllerSlice>(
+    () => ({
+      draft: runtimeProfilesDraft,
+      baseline: baselineRuntimeProfiles,
+      supportsRuntimeProfiles,
+      pendingSecrets: pendingRuntimeProfileSecrets,
+      validation: visibleRuntimeProfileValidation,
+      confirmEntries: profileConfirmEntries,
+      confirm: confirmProfileConfirm,
+      cancelConfirm: cancelProfileConfirm,
+      updateProfiles: updateRuntimeProfiles,
+      setSecretValue: setRuntimeProfileSecretValue,
+      clearSecretDraft: clearRuntimeProfileSecretDraft,
+      setActiveIncompleteEnvironmentRow,
+    }),
+    [
+      baselineRuntimeProfiles,
+      cancelProfileConfirm,
+      clearRuntimeProfileSecretDraft,
+      confirmProfileConfirm,
+      pendingRuntimeProfileSecrets,
+      profileConfirmEntries,
+      runtimeProfilesDraft,
+      setActiveIncompleteEnvironmentRow,
+      setRuntimeProfileSecretValue,
+      supportsRuntimeProfiles,
+      updateRuntimeProfiles,
+      visibleRuntimeProfileValidation,
+    ],
+  );
 
   return {
     customAgentRoleValidationState,
     isLoadingSettings: isLoadingSettings || !workflowMetadata.data,
     isLoadingRuntimeDefinitions,
     isLoadingRuntimeExecutables,
-    isCheckingRuntimeExecutables,
-    isLoadingCatalog,
-    isSaving,
+    isCheckingRuntimeExecutables: runtimeExecutableSetup.isCheckingDiscovery,
+    isLoadingCatalog: catalogState.isLoadingCatalog,
+    isSaving: saveOrchestration.isSaving,
     settingsError: settingsError ?? workflowMetadata.error?.message ?? null,
     runtimeDefinitionsError,
     runtimeExecutablesError,
-    runtimeDiscoveryError,
+    runtimeDiscoveryError: runtimeExecutableSetup.discoveryError,
     runtimeExecutableValidation,
-    saveError,
+    saveError: saveOrchestration.saveError,
     snapshotDraft,
     runtimeDefinitions,
     availableRuntimeDefinitions,
-    getCatalogForRuntime,
-    getCatalogErrorForRuntime,
-    isCatalogLoadingForRuntime,
-    catalogResources,
+    getCatalogForRuntime: catalogState.getCatalogForRuntime,
+    getCatalogErrorForRuntime: catalogState.getCatalogErrorForRuntime,
+    isCatalogLoadingForRuntime: catalogState.isCatalogLoadingForRuntime,
+    catalogResources: catalogState.resources,
     favoriteState,
     workspaces,
     workspaceIds,
@@ -427,188 +531,50 @@ export const useSettingsModalController = ({
     selectedWorkspace,
     selectedRepoDefaultWorktreeBasePath,
     selectedRepoEffectiveWorktreeBasePath,
-    selectedRepoBranches,
-    isLoadingSelectedRepoBranches,
-    selectedRepoBranchesError,
-    promptValidationState,
+    selectedRepoBranches: branchesState.selectedRepoBranches,
+    isLoadingSelectedRepoBranches: branchesState.isLoadingSelectedRepoBranches,
+    selectedRepoBranchesError: branchesState.selectedRepoBranchesError,
+    promptValidationState: promptValidation.promptValidationState,
     openCodePermissionErrorCount: openCodePermissionErrors.length,
-    hasPromptValidationErrors,
-    selectedRepoPromptValidationErrors,
-    selectedRepoPromptValidationErrorCount,
+    hasPromptValidationErrors: promptValidation.hasPromptValidationErrors,
+    selectedRepoPromptValidationErrors: promptValidation.selectedRepoPromptValidationErrors,
+    selectedRepoPromptValidationErrorCount: promptValidation.selectedRepoPromptValidationErrorCount,
     settingsSectionErrorCountById: settingsSectionErrorCountByIdWithValidation,
     reusablePromptValidationState,
     hasReusablePromptValidationErrors,
-    runtimeAvailabilityValidationState,
-    hasRuntimeAvailabilityErrors,
-    hasUnacknowledgedCodexDangerousSettings,
-    claudeSettingsSaveError,
-    requiresClaudeDangerAcknowledgement,
-    isClaudeDangerAcknowledged,
-    setClaudeDangerAcknowledged,
-    requiresCodexDangerAcknowledgement,
-    isCodexDangerAcknowledged,
-    selectedRepoModelWarnings,
+    runtimeAvailabilityValidationState: runtimeState.runtimeAvailabilityValidationState,
+    hasRuntimeAvailabilityErrors: runtimeState.hasRuntimeAvailabilityErrors,
+    hasUnacknowledgedCodexDangerousSettings:
+      codexDangerState.hasUnacknowledgedCodexDangerousSettings,
+    claudeSettingsSaveError: claudePolicyState.claudeSettingsSaveError,
+    requiresClaudeDangerAcknowledgement: claudePolicyState.requiresClaudeDangerAcknowledgement,
+    isClaudeDangerAcknowledged: claudePolicyState.isClaudeDangerAcknowledged,
+    setClaudeDangerAcknowledged: claudePolicyState.setClaudeDangerAcknowledged,
+    requiresCodexDangerAcknowledgement: codexDangerState.requiresCodexDangerAcknowledgement,
+    isCodexDangerAcknowledged: codexDangerState.isCodexDangerAcknowledged,
+    selectedRepoModelWarnings: runtimeState.selectedRepoModelWarnings,
     setSelectedWorkspaceId,
-    retrySelectedRepoBranchesLoad,
+    retrySelectedRepoBranchesLoad: branchesState.retrySelectedRepoBranchesLoad,
     retrySettings,
     retryRuntimeDefinitions: refreshRuntimeDefinitions,
     checkRuntimeExecutablesAgain,
     detectSelectedRepoGithubRepository,
     setGitProviderValidationErrorCount,
     ...dirtyDraftActions,
-    setCodexDangerAcknowledged,
-    savedAutopilotError,
-    runtimeReview,
-    confirmRuntimeReview,
-    cancelRuntimeReview,
-    submit: async () => (workflowMetadata.data && !workflowMetadata.error ? submit() : false),
-    discardDraft,
+    setCodexDangerAcknowledged: codexDangerState.setCodexDangerAcknowledged,
+    savedAutopilotError: settingsError,
+    runtimeReview: saveOrchestration.runtimeReview,
+    confirmRuntimeReview: saveOrchestration.confirmRuntimeReview,
+    cancelRuntimeReview: saveOrchestration.cancelRuntimeReview,
+    runtimeProfiles: runtimeProfilesSlice,
+    submit: async () => {
+      setActiveIncompleteEnvironmentRow(null);
+      return canSubmitWorkflow ? saveOrchestration.submit() : false;
+    },
+    discardDraft: () => {
+      clearPendingSecrets();
+      discardDraft();
+    },
     retainDraft,
   };
-};
-
-const useGitProviderValidation = ({
-  loadedSnapshot,
-  snapshotDraft,
-  selectedWorkspaceId,
-}: {
-  loadedSnapshot: SettingsSnapshot | null;
-  snapshotDraft: SettingsSnapshot | null;
-  selectedWorkspaceId: string | null;
-}) => {
-  const [reported, setReported] = useState<{
-    snapshot: SettingsSnapshot | null;
-    workspaceId: string | null;
-    errorCount: number;
-  }>({ snapshot: null, workspaceId: null, errorCount: 0 });
-  const setGitProviderValidationErrorCount = useCallback(
-    (errorCount: number): void => {
-      setReported({ snapshot: loadedSnapshot, workspaceId: selectedWorkspaceId, errorCount });
-    },
-    [loadedSnapshot, selectedWorkspaceId],
-  );
-  const reportedErrorCount =
-    reported.snapshot === loadedSnapshot && reported.workspaceId === selectedWorkspaceId
-      ? reported.errorCount
-      : 0;
-  const validation = validateGitProviderDrafts(
-    snapshotDraft,
-    selectedWorkspaceId,
-    reportedErrorCount,
-  );
-  return {
-    gitProviderValidationErrorCount: validation.errorCount,
-    gitProviderInvalidWorkspaceIds: validation.invalidWorkspaceIds,
-    setGitProviderValidationErrorCount,
-  };
-};
-
-type CodexDangerState = Pick<
-  SettingsModalController,
-  | "hasUnacknowledgedCodexDangerousSettings"
-  | "requiresCodexDangerAcknowledgement"
-  | "isCodexDangerAcknowledged"
-  | "setCodexDangerAcknowledged"
->;
-
-const useCodexDangerState = ({
-  open,
-  baseline,
-  draft,
-}: {
-  open: boolean;
-  baseline: AgentRuntimes["codex"] | null;
-  draft: AgentRuntimes["codex"] | null;
-}): CodexDangerState => {
-  const key = useMemo(
-    () => (open && draft ? buildNewCodexDangerousSelectionKey({ baseline, draft }) : ""),
-    [baseline, draft, open],
-  );
-  const [acknowledgedKey, setAcknowledgedKey] = useState("");
-  if (acknowledgedKey && acknowledgedKey !== key) {
-    setAcknowledgedKey("");
-  }
-
-  const requiresCodexDangerAcknowledgement = key !== "";
-  const isCodexDangerAcknowledged = requiresCodexDangerAcknowledgement && acknowledgedKey === key;
-  const setCodexDangerAcknowledged = useCallback(
-    (acknowledged: boolean): void => setAcknowledgedKey(acknowledged ? key : ""),
-    [key],
-  );
-
-  return {
-    hasUnacknowledgedCodexDangerousSettings:
-      requiresCodexDangerAcknowledgement && !isCodexDangerAcknowledged,
-    requiresCodexDangerAcknowledgement,
-    isCodexDangerAcknowledged,
-    setCodexDangerAcknowledged,
-  };
-};
-
-const useWorkspacePolicy = (
-  activeRepoPath: string | null,
-  policy: SettingsWorkspaceSelectionPolicy | undefined,
-): SettingsWorkspaceSelectionPolicy => {
-  const kind = policy?.kind ?? "preferred";
-  const repoPath = policy === undefined ? activeRepoPath : policy.repoPath;
-  return useMemo(() => ({ kind, repoPath }), [kind, repoPath]);
-};
-
-const useRuntimeState = ({
-  runtimeDefinitions,
-  snapshotDraft,
-  runtimeExecutableValidation,
-  selectedWorkspaceId,
-}: {
-  runtimeDefinitions: RuntimeDescriptor[];
-  snapshotDraft: SettingsSnapshot | null;
-  runtimeExecutableValidation: RuntimeExecutableValidationState;
-  selectedWorkspaceId: string | null;
-}) => {
-  const input: Parameters<typeof useSettingsModalRuntimeValidation>[0] = {
-    runtimeDefinitions,
-    snapshotDraft,
-    checkingRuntimeKinds: runtimeExecutableValidation.checkingRuntimeKinds,
-  };
-  if (runtimeExecutableValidation.results.length > 0) {
-    input.runtimeExecutableResults = runtimeExecutableValidation.results;
-  }
-
-  const validation = useSettingsModalRuntimeValidation(input);
-  const invalidRuntimeKind = snapshotDraft
-    ? (invalidEnabledRuntime(snapshotDraft.agentRuntimes, runtimeExecutableValidation.results)
-        ?.kind ?? null)
-    : null;
-  const selectedRepoModelWarnings = selectedWorkspaceId
-    ? (validation.warningsByWorkspaceId[selectedWorkspaceId] ?? [])
-    : [];
-
-  return {
-    runtimeAvailabilityValidationState: validation,
-    hasRuntimeAvailabilityErrors: validation.totalErrorCount > 0,
-    invalidRuntimeKind,
-    selectedRepoModelWarnings,
-  };
-};
-
-const useRuntimePolicyState = ({
-  open,
-  loadedSnapshot,
-  snapshotDraft,
-}: {
-  open: boolean;
-  loadedSnapshot: SettingsSnapshot | null;
-  snapshotDraft: SettingsSnapshot | null;
-}) => {
-  const codex = useCodexDangerState({
-    open,
-    baseline: loadedSnapshot?.agentRuntimes.codex ?? null,
-    draft: snapshotDraft?.agentRuntimes.codex ?? null,
-  });
-  const claude = useSettingsModalClaudePolicy({
-    open,
-    baseline: loadedSnapshot?.agentRuntimes.claude ?? null,
-    draft: snapshotDraft?.agentRuntimes.claude ?? null,
-  });
-  return { ...codex, ...claude };
 };

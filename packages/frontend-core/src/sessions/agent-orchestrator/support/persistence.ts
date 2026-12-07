@@ -1,4 +1,8 @@
-import type { AgentSessionAssociation, AgentSessionRecord } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  type AgentSessionAssociation,
+  type AgentSessionRecord,
+} from "@openducktor/contracts";
 import {
   describeAgentSessionScope,
   formatWorkflowAgentSessionTitle,
@@ -19,8 +23,15 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
     throw new Error(`Session '${session.externalSessionId}' is not a workflow session.`);
   }
   const runtimeKind = session.runtimeKind;
+  const runtimeProfileId = resolveRuntimeProfileId(
+    runtimeKind,
+    session.runtimeProfileId ?? session.selectedModel?.runtimeProfileId,
+  );
   let selectedModel: AgentSessionRecord["selectedModel"] = null;
   if (session.selectedModel) {
+    const modelProfileId =
+      session.selectedModel.runtimeProfileId ??
+      (runtimeProfileId !== runtimeKind ? runtimeProfileId : undefined);
     selectedModel = {
       runtimeKind: readSelectedModelRuntimeKind(
         `Session '${session.externalSessionId}'`,
@@ -30,6 +41,9 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
       providerId: session.selectedModel.providerId,
       modelId: session.selectedModel.modelId,
     };
+    if (modelProfileId !== undefined) {
+      selectedModel.runtimeProfileId = modelProfileId;
+    }
     if (session.selectedModel.variant) {
       selectedModel.variant = session.selectedModel.variant;
     }
@@ -46,6 +60,7 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
     role: session.sessionAssociation.role,
     startedAt: session.startedAt,
     runtimeKind,
+    runtimeProfileId,
     workingDirectory: session.workingDirectory,
     selectedModel,
   };
@@ -72,6 +87,29 @@ export const fromPersistedSessionRecord = ({
   record,
 }: PersistedTaskSessionRecord): AgentSessionState => {
   const identity = toPersistedSessionIdentity(record);
+  const runtimeProfileId = resolveRuntimeProfileId(
+    identity.runtimeKind,
+    record.runtimeProfileId ?? record.selectedModel?.runtimeProfileId,
+  );
+
+  let persistedSelectedModel: AgentSessionState["selectedModel"] = null;
+  if (record.selectedModel) {
+    const rawSelectedModel: AgentSessionRecord["selectedModel"] = {
+      ...record.selectedModel,
+      runtimeKind: readSelectedModelRuntimeKind(
+        `Persisted session '${identity.externalSessionId}'`,
+        identity.runtimeKind,
+        record.selectedModel,
+      ),
+    };
+    const modelProfileId =
+      record.selectedModel.runtimeProfileId ??
+      (runtimeProfileId !== identity.runtimeKind ? runtimeProfileId : undefined);
+    if (modelProfileId !== undefined) {
+      rawSelectedModel.runtimeProfileId = modelProfileId;
+    }
+    persistedSelectedModel = normalizePersistedSelection(rawSelectedModel);
+  }
 
   return {
     externalSessionId: identity.externalSessionId,
@@ -83,6 +121,7 @@ export const fromPersistedSessionRecord = ({
     livePresence: "absent",
     startedAt: record.startedAt,
     runtimeKind: identity.runtimeKind,
+    runtimeProfileId,
     workingDirectory: identity.workingDirectory,
     historyLoadState: "not_requested",
     messages: createSessionMessagesState(identity.externalSessionId),
@@ -90,16 +129,7 @@ export const fromPersistedSessionRecord = ({
     contextUsageError: null,
     pendingApprovals: [],
     pendingQuestions: [],
-    selectedModel: record.selectedModel
-      ? normalizePersistedSelection({
-          ...record.selectedModel,
-          runtimeKind: readSelectedModelRuntimeKind(
-            `Persisted session '${identity.externalSessionId}'`,
-            identity.runtimeKind,
-            record.selectedModel,
-          ),
-        })
-      : null,
+    selectedModel: persistedSelectedModel,
   };
 };
 
@@ -137,6 +167,7 @@ export const toPersistedSessionView = ({
     ...current,
     sessionAssociation: transition.association,
     runtimeKind: persisted.runtimeKind,
+    runtimeProfileId: persisted.runtimeProfileId,
     startedAt: persisted.startedAt,
     workingDirectory: persisted.workingDirectory,
     selectedModel: persisted.selectedModel,

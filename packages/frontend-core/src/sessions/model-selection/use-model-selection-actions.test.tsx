@@ -733,7 +733,7 @@ describe("useModelSelectionActions", () => {
       await harness.waitFor(() => feedback.shownOf("error").length === 1);
 
       expect(writes).toEqual([]);
-      expect(feedback.shownOf("error")[0]?.options?.description).toContain("agent profile");
+      expect(feedback.shownOf("error")[0]?.options?.description).toContain("agent");
     } finally {
       await harness.unmount();
     }

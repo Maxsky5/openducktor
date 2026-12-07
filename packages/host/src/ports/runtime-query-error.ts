@@ -28,7 +28,10 @@ export const runtimeQueryError = (
       runtimeKind: input.runtimeKind,
       workingDirectory: input.workingDirectory,
       externalSessionId: input.externalSessionId,
-      summary: `Could not ${operation}.`,
+      summary:
+        code === "runtime_unavailable" || code === "scope_mismatch"
+          ? detail
+          : `Could not ${operation}.`,
       detail,
     },
     cause,

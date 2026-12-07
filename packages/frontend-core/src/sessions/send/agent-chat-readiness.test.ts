@@ -106,6 +106,25 @@ describe("deriveAgentChatReadiness", () => {
     });
   });
 
+  test("shows a runtime unavailable notice when a visible session loses its runtime profile", () => {
+    const readiness = deriveAgentChatReadiness({
+      transcriptState: { kind: "visible" },
+      runtimeReadiness: {
+        ...readyRuntimeReadiness,
+        state: "blocked",
+        message: "Claude (Work) was removed.",
+      },
+    });
+
+    expect(readiness.interactionEnabled).toBe(false);
+    expect(readiness.transcriptNotice).toEqual({
+      kind: "runtime_blocked",
+      severity: "error",
+      title: "Runtime unavailable",
+      description: "Claude (Work) was removed.",
+    });
+  });
+
   test("projects an explicit retry action for failed transcript loading", () => {
     const retry = () => {};
     const readiness = deriveAgentChatReadiness({

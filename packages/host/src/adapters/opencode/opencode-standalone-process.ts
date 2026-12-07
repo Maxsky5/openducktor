@@ -15,6 +15,12 @@ import {
 import { Effect } from "effect";
 import { z } from "zod";
 import {
+  deleteEnvironmentVariable,
+  setEnvironmentVariable,
+} from "../../domain/runtimes/child-process-environment";
+import { resolveOpenCodeConfigDirectory } from "../../domain/runtimes/runtime-directories";
+import { redactError } from "../../domain/runtimes/secret-redaction";
+import {
   errorMessage,
   type HostOperationErrorAggregate,
   HostValidationError,
@@ -68,7 +74,15 @@ export const toOpenCodePathError = <Failure>(
       })
     : cause;
 
-const OPENCODE_SERVE_ARGUMENTS = ["serve", "--stdio", "--port", "0", "--hostname", "127.0.0.1"];
+const buildOpenCodeServeArguments = (profileArguments: readonly string[] = []): string[] => [
+  "serve",
+  ...profileArguments,
+  "--stdio",
+  "--port",
+  "0",
+  "--hostname",
+  "127.0.0.1",
+];
 
 /**
  * The global config directory of an OpenCode process with `env`, by the rule of OpenCode
@@ -76,11 +90,13 @@ const OPENCODE_SERVE_ARGUMENTS = ["serve", "--stdio", "--port", "0", "--hostname
  */
 // OpenCode applies `OPENCODE_CONFIG_DIR` only when it is not empty (`packages/cli/src/server-process.ts`).
 export const resolveOpenCodeGlobalConfigDirectory = (env: NodeJS.ProcessEnv): string =>
-  env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+  resolveOpenCodeConfigDirectory(env, homedir(), join);
 
 type StandaloneChild = ChildProcessByStdio<Writable, Readable, Readable>;
 export type OpenCodeStandaloneOptions = {
   readEnv?: () => NodeJS.ProcessEnv;
+  arguments?: readonly string[];
+  redact?: (text: string) => string;
   platform?: ProcessTreePlatform;
   processTreeTerminator?: ProcessTreeTerminator;
   spawnProcess?: (
@@ -114,10 +130,13 @@ export const acquireOpenCodeStandalone = (
     try: () => {
       const platform = input.platform ?? process.platform;
       const password = randomBytes(32).toString("base64url");
-      const env = { ...(input.readEnv ?? (() => process.env))(), OPENCODE_PASSWORD: password };
+      const env = { ...(input.readEnv ?? (() => process.env))() };
+      deleteEnvironmentVariable(env, "OPENCODE_SERVER_PASSWORD", platform);
+      deleteEnvironmentVariable(env, "OPENCODE_SERVER_USERNAME", platform);
+      setEnvironmentVariable(env, "OPENCODE_PASSWORD", password, platform);
       const launch = createRuntimeLaunch(
         input.executablePath,
-        OPENCODE_SERVE_ARGUMENTS,
+        buildOpenCodeServeArguments(input.arguments),
         env,
         platform,
         resolveOpenCodeNpmShim,
@@ -138,7 +157,7 @@ export const acquireOpenCodeStandalone = (
       let stopped = false;
       const listeners = new Set<() => void>();
       const redact = (text: string) =>
-        text
+        (input.redact ? input.redact(text) : text)
           .replaceAll(password, "[credential removed]")
           .replaceAll(
             Buffer.from(`opencode:${password}`).toString("base64"),
@@ -231,6 +250,7 @@ export const acquireOpenCodeStandalone = (
               runtimeId: input.runtimeId,
               endpoint,
               authentication: { type: "basic", username: "opencode", password },
+              redact,
             };
             await assertOpenCodeV2Connection(connection, signal).catch(() => {
               throw unsupportedOpenCode(
@@ -284,7 +304,11 @@ export const acquireOpenCodeStandalone = (
       };
     },
     catch: (cause) =>
-      toHostOperationError(cause, "opencodeStandalone.spawn", {
-        executablePath: input.executablePath,
-      }),
+      toHostOperationError(
+        input.redact ? redactError(cause, input.redact) : cause,
+        "opencodeStandalone.spawn",
+        {
+          executablePath: input.executablePath,
+        },
+      ),
   });

@@ -1,7 +1,7 @@
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
-import { type AgentSessionStartMode, STANDARD_SPEED } from "@openducktor/core";
-import type { ModelPickerSelectionPolicy } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { type AgentSessionStartMode } from "@openducktor/core";
+import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
 import type { FormEvent, ReactElement } from "react";
 import { ModelPicker } from "@/components/features/agents/model-picker";
@@ -28,6 +28,7 @@ import {
 import {
   buildSessionStartConfirmDraft,
   resolveSessionStartAvailability,
+  resolveSessionStartPickerPolicy,
   type SessionStartModalConfirmDraft,
   type SessionStartModalConfirmInput,
   type SessionStartModalModel,
@@ -218,7 +219,7 @@ function SessionStartForm({
               !isSelectionCatalogLoading &&
               runtimeProfileOptions.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No profiles are available for this runtime.
+                No agents are available for this runtime.
               </p>
             ) : null}
           </div>
@@ -460,14 +461,17 @@ function SessionStartModelPicker({
     onSelectVariant,
   } = model;
   const isReuseMode = selectedStartMode === "reuse";
-  const selectedPickerValue =
-    selectedModelSelection?.runtimeKind && selectedModelSelection.providerId
-      ? {
-          runtimeKind: selectedModelSelection.runtimeKind,
-          providerId: selectedModelSelection.providerId,
-          modelId: selectedModelSelection.modelId,
-        }
-      : null;
+  let selectedPickerValue: ModelPickerValue | null = null;
+  if (selectedModelSelection?.runtimeKind && selectedModelSelection.providerId) {
+    selectedPickerValue = {
+      runtimeKind: selectedModelSelection.runtimeKind,
+      providerId: selectedModelSelection.providerId,
+      modelId: selectedModelSelection.modelId,
+    };
+    if (selectedModelSelection.runtimeProfileId) {
+      selectedPickerValue.runtimeProfileId = selectedModelSelection.runtimeProfileId;
+    }
+  }
   const modelReadOnlyReason = sessionStartModelReadOnlyReason(isStarting);
   if (runtimeDefinitionsError) {
     return (
@@ -518,38 +522,15 @@ function SessionStartModelPicker({
     );
   }
 
-  const reusedRuntime = isReuseMode
-    ? modelPickerRuntimes.find(
-        (runtime) => runtime.descriptor.kind === selectedModelSelection?.runtimeKind,
-      )
-    : undefined;
-  const selectionPolicy: ModelPickerSelectionPolicy = (() => {
-    if (isStarting) {
-      return { kind: "read_only", reason: modelReadOnlyReason };
-    }
-    if (isReuseMode) {
-      const runtimeSupportsSpeed =
-        reusedRuntime !== undefined &&
-        reusedRuntime.descriptor.capabilities.speed.support !== "none";
-      if (!runtimeSupportsSpeed) {
-        return { kind: "read_only", reason: modelReadOnlyReason };
-      }
-      const catalogLoadingOrFailed =
-        reusedRuntime.resource.status === "loading" || reusedRuntime.resource.status === "failed";
-      const hasEditableSpeed =
-        (speed.control !== null && speed.control.levels.length > 0) ||
-        speed.effectiveSpeed !== STANDARD_SPEED;
-      if (catalogLoadingOrFailed || hasEditableSpeed) {
-        return {
-          kind: "speed_only",
-          runtimeKind: reusedRuntime.descriptor.kind,
-          reason: modelReadOnlyReason,
-        };
-      }
-      return { kind: "read_only", reason: modelReadOnlyReason };
-    }
-    return { kind: "editable" };
-  })();
+  const selectionPolicy = resolveSessionStartPickerPolicy({
+    isStarting,
+    isReuseMode,
+    readOnlyReason: modelReadOnlyReason,
+    selectedModelSelection,
+    modelPickerRuntimes,
+    speedControl: speed.control,
+    effectiveSpeed: speed.effectiveSpeed,
+  });
 
   return (
     <ModelPicker

@@ -2,9 +2,10 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
 import { errorMessage } from "../../effect/host-errors";
 import { usagePreparingProgress } from "./usage-index-progress";
+import { toPublicUsageSource } from "./usage-locations";
 import type { UsageIndexReader } from "./usage-index-read";
 import type { createUsageRateCatalog } from "./usage-rate-catalog";
-import { matchesRuntimeSet, sameRuntimeSet } from "./usage-runtime-settings";
+import { matchesRuntimeSet, sameNullableStringSet, sameRuntimeSet } from "./usage-runtime-settings";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
 type PendingRead = {
@@ -24,6 +25,7 @@ export const createUsageIndexQueue = ({
   rates,
   reply,
   initialEnabledRuntimes = null,
+  initialEnabledSourceIds = null,
 }: {
   index: Pick<
     UsageIndexReader,
@@ -32,6 +34,7 @@ export const createUsageIndexQueue = ({
   rates: Pick<ReturnType<typeof createUsageRateCatalog>, "current">;
   reply: (message: UsageIndexReply) => void;
   initialEnabledRuntimes?: readonly RuntimeKind[] | null;
+  initialEnabledSourceIds?: readonly string[] | null;
 }) => {
   let activeRead: PendingRead | null = null;
   const pendingReads = new Set<PendingRead>();
@@ -46,7 +49,10 @@ export const createUsageIndexQueue = ({
   let authoritativeEnabledRuntimes: readonly RuntimeKind[] | null = initialEnabledRuntimes
     ? [...initialEnabledRuntimes]
     : null;
-  /** Incremented whenever `authoritativeEnabledRuntimes` changes so in-flight catch-up stops. */
+  let authoritativeEnabledSourceIds: readonly string[] | null = initialEnabledSourceIds
+    ? [...initialEnabledSourceIds]
+    : null;
+  /** Incremented whenever `authoritativeEnabledRuntimes` or `authoritativeEnabledSourceIds` changes so in-flight catch-up stops. */
   let runtimeGeneration = 0;
 
   /** Tells the adapter when the worker has nothing to do, so its idle stop never cuts work. */
@@ -55,27 +61,46 @@ export const createUsageIndexQueue = ({
       reply({ kind: "idle" });
   };
 
-  /** Resolves the next catch-up input for the current enabled runtimes, or null when none is needed. */
+  /** Resolves the next catch-up input for the current enabled runtimes/sources, or null when none is needed. */
   const nextCatchUpFor = (base: UsageIndexReadInput): UsageIndexReadInput | null => {
     const enabledRuntimes = authoritativeEnabledRuntimes ?? base.enabledRuntimes;
     if (enabledRuntimes.length === 0) return null;
-    const candidate: UsageIndexReadInput = { ...base, enabledRuntimes };
+    const enabledSourceIds = authoritativeEnabledSourceIds ?? base.enabledSourceIds;
+    if (
+      authoritativeEnabledSourceIds !== null &&
+      !authoritativeEnabledSourceIds.every((id) => base.enabledSources.some((s) => s.id === id))
+    ) {
+      return null;
+    }
+    const candidate: UsageIndexReadInput = {
+      ...base,
+      enabledRuntimes,
+    };
+    if (enabledSourceIds) {
+      candidate.enabledSourceIds = enabledSourceIds;
+    }
     return index.needsCatchUp(candidate) ? candidate : null;
   };
 
   /**
-   * Applies a new enabled runtime set and permanently retires any queued or active read that does
+   * Applies a new enabled runtime/source set and permanently retires any queued or active read that does
    * not match it. Returns whether the set changed and whether the active read was newly retired.
    */
-  const applyEnabledRuntimes = (runtimes: readonly RuntimeKind[]) => {
+  const applyEnabledRuntimes = (
+    runtimes: readonly RuntimeKind[],
+    sourceIds?: readonly string[],
+  ) => {
     const next = [...runtimes];
+    const nextSources = sourceIds ? [...sourceIds] : null;
     if (
       authoritativeEnabledRuntimes !== null &&
-      sameRuntimeSet(authoritativeEnabledRuntimes, next)
+      sameRuntimeSet(authoritativeEnabledRuntimes, next) &&
+      sameNullableStringSet(authoritativeEnabledSourceIds, nextSources)
     ) {
       return { changed: false, newlyRetiredActive: false };
     }
     authoritativeEnabledRuntimes = next;
+    authoritativeEnabledSourceIds = nextSources;
     runtimeGeneration += 1;
     if (catchUp !== null) catchUp = nextCatchUpFor(catchUp);
     let newlyRetiredActive = false;
@@ -149,7 +174,16 @@ export const createUsageIndexQueue = ({
         if (isRetired()) return { kind: "retired" as const };
         // A first read can take a minute. Clients show it at once, before the rates and the
         // history search.
-        if (first) reply({ kind: "progress", requestId, progress: usagePreparingProgress() });
+        if (first) {
+          reply({
+            kind: "progress",
+            requestId,
+            progress: usagePreparingProgress(
+              Date.now,
+              input.enabledSources.map(toPublicUsageSource),
+            ),
+          });
+        }
         const pricing = yield* rates.current();
         if (isRetired()) return { kind: "retired" as const };
         return yield* index.read({
@@ -190,8 +224,9 @@ export const createUsageIndexQueue = ({
     read: (requestId: number, input: UsageIndexReadInput) => {
       if (authoritativeEnabledRuntimes === null) {
         authoritativeEnabledRuntimes = [...input.enabledRuntimes];
+        authoritativeEnabledSourceIds = input.enabledSourceIds ? [...input.enabledSourceIds] : null;
       }
-      if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input)) {
+      if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input, authoritativeEnabledSourceIds)) {
         reply({ kind: "retired", requestId });
         settle();
         return;
@@ -223,8 +258,8 @@ export const createUsageIndexQueue = ({
       if (activeRead?.requestId === requestId) index.stopParsing();
     },
 
-    setEnabledRuntimes: (runtimes: readonly RuntimeKind[]) => {
-      const { changed, newlyRetiredActive } = applyEnabledRuntimes(runtimes);
+    setEnabledRuntimes: (runtimes: readonly RuntimeKind[], sourceIds?: readonly string[]) => {
+      const { changed, newlyRetiredActive } = applyEnabledRuntimes(runtimes, sourceIds);
       if (!changed) return;
       if (catchingUp || newlyRetiredActive) index.stopParsing();
       else settle();

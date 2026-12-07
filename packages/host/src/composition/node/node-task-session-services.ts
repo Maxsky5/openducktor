@@ -79,6 +79,7 @@ export const createNodeTaskSessionServices = ({
   claudeSessionMetadata,
   prepareRolePolicy,
   resolveWorkflowRolePolicy,
+  resolveSessionProfileId,
   workspaceWorkflows,
   workflowLibraryStore,
   eventBus,
@@ -88,6 +89,7 @@ export const createNodeTaskSessionServices = ({
   eventBus: HostEventBusPort | undefined;
   prepareRolePolicy: PrepareRolePolicy;
   resolveWorkflowRolePolicy: import("@openducktor/core").WorkflowRolePolicyResolver;
+  resolveSessionProfileId?: AgentRuntimeQueryDependencies["resolveSessionProfileId"];
   taskServiceInput: TaskServiceInput;
   eventServiceInput: Omit<
     Parameters<typeof createNodeTaskEventServices>[0],
@@ -212,7 +214,7 @@ export const createNodeTaskSessionServices = ({
       if (!workspaceId) return null;
       return yield* savedSessions.runtimeHandoffs.prefix({ ...input, workspaceId, candidate });
     }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.read-prefix")));
-  const agentRuntimeQueries = createAgentRuntimeQueryService({
+  const agentRuntimeQueryInput: Parameters<typeof createAgentRuntimeQueryService>[0] = {
     adapterRegistry: workflowLaunch.adapterRegistry,
     deniedToolParts: workflowLaunch.deniedToolParts,
     sessionTurns: savedSessions.agentSessionTurnStore,
@@ -238,7 +240,11 @@ export const createNodeTaskSessionServices = ({
         digestHandoffPrefix,
       ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.read-prefix")));
     },
-  });
+  };
+  if (resolveSessionProfileId) {
+    agentRuntimeQueryInput.resolveSessionProfileId = resolveSessionProfileId;
+  }
+  const agentRuntimeQueries = createAgentRuntimeQueryService(agentRuntimeQueryInput);
   const turnPreparation = createSessionTurnPreparation({
     settings: taskServiceInput.workspaceSettingsService,
     settingsConfig: taskServiceInput.settingsConfig,

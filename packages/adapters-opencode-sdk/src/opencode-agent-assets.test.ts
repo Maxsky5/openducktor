@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test";
 import type { OpenCodeClient, V2Event } from "@opencode/client";
 import type { JSONType as JsonValue } from "zod";
 import { createOpenCodeAgentAssets } from "./opencode-agent-assets";
+import { createOpenCodeRequester } from "./opencode-client";
 import { eventChannel, nativeClient, type NativeRequest } from "./opencode-v2.test-support";
 
 const directory = "/repo";
 
-const fixture = (handle: (request: NativeRequest) => Response) => {
+const fixture = (
+  handle: (request: NativeRequest) => Response,
+  redact?: (text: string) => string,
+) => {
   const channel = eventChannel();
   const requests: NativeRequest[] = [];
   const client: OpenCodeClient = nativeClient((request) => {
@@ -14,7 +18,10 @@ const fixture = (handle: (request: NativeRequest) => Response) => {
     return handle(request);
   });
   client.event.subscribe = channel.subscribe;
-  const assets = createOpenCodeAgentAssets(client, new AbortController().signal);
+  const assets = createOpenCodeAgentAssets(
+    createOpenCodeRequester(client, redact),
+    new AbortController().signal,
+  );
   return { assets, channel, requests, handle };
 };
 
@@ -256,5 +263,23 @@ describe("OpenCode agent assets", () => {
 
     expect(message).toContain("could not start the sign-in for docs");
     expect(message).not.toContain("sk-qa-123");
+  });
+
+  test("redacts profile secrets from failed asset requests through its bound requester", async () => {
+    const secret = "asset-secret-token-77";
+    const { assets } = fixture(
+      () => {
+        throw new Error(`Config read failed with ${secret}`);
+      },
+      (text) => text.replaceAll(secret, "[REDACTED]"),
+    );
+
+    let message = "";
+    await assets.listConfigSources(directory).catch((cause: Error) => {
+      message = cause.message;
+    });
+
+    expect(message).toContain("[REDACTED]");
+    expect(message).not.toContain(secret);
   });
 });

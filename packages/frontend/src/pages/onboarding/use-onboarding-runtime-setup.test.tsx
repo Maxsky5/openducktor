@@ -511,7 +511,7 @@ describe("useOnboardingRuntimeSetup", () => {
         ...runtimes,
         opencode: {
           ...runtimes.opencode,
-          executablePath: input.paths.opencode ?? runtimes.opencode.executablePath,
+          executablePath: input.paths?.opencode ?? runtimes.opencode.executablePath,
         },
       };
       return createCheck(checkedRuntimes, true);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { methods, PROTOCOL_VERSION } from "@agentclientprotocol/sdk/unstable";
+import { methods, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk/unstable";
 import {
   type AntigravityMode,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -12,6 +12,7 @@ import {
   type AgentSessionLiveAdapterChange,
   AgentSessionLiveRegistration,
 } from "../../ports/agent-session-live-adapter-port";
+import { AgentSessionMessageRejectedError } from "../../ports/agent-session-send-error";
 import { createAntigravityClientApp } from "../antigravity/antigravity-acp-process";
 import { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-sessions";
 import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "../antigravity/antigravity-native-contract";
@@ -21,6 +22,7 @@ import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/wor
 
 const runtime: RuntimeInstanceSummary = {
   kind: "antigravity",
+  runtimeProfileId: "antigravity",
   runtimeId: "runtime-1",
   runtimeRoute: { type: "stdio", identity: "runtime-1" },
   startedAt: "2026-11-21T10:00:00.000Z",
@@ -32,7 +34,12 @@ const sessionScope = { kind: "repository" as const, workspaceId: "workspace-1" }
 const prepareAdapter = async ({
   failPublication = false,
   sessionMode = "auto",
-}: { failPublication?: boolean; sessionMode?: AntigravityMode } = {}) => {
+  redact,
+}: {
+  failPublication?: boolean;
+  sessionMode?: AntigravityMode;
+  redact?: (text: string) => string;
+} = {}) => {
   // The runtime setting can change between sessions, so a test can change this mode.
   const setting = { mode: sessionMode };
   const changes: AgentSessionLiveAdapterChange[] = [];
@@ -83,7 +90,7 @@ const prepareAdapter = async ({
       }),
       readEnv: () => ({}),
       runtimeSessions,
-    })(runtime, "/bin/agy"),
+    })(runtime, "/bin/agy", redact ? { redact } : undefined),
   );
   const fake = createFakeAntigravityAgent();
   const connection = createAntigravityClientApp(prepared.acp.handlers).connect(fake.app);
@@ -546,15 +553,103 @@ describe("Antigravity live session adapter", () => {
     // The send resolves when the prompt goes out, so the turn ends with the next answer.
     await new Promise((resolve) => setTimeout(resolve, 0));
 
+    const runtimeTarget = { ...target, runtimeProfileId: "antigravity" as const };
     const probe = () =>
-      Effect.runPromise(runtimeSessions.operations.probeSessionStatus(target, runtime));
+      Effect.runPromise(runtimeSessions.operations.probeSessionStatus(runtimeTarget, runtime));
     expect(await probe()).toEqual({ supported: true, hasLiveSession: false });
-    await Effect.runPromise(runtimeSessions.operations.stopSession(target, runtime));
+    await Effect.runPromise(runtimeSessions.operations.stopSession(runtimeTarget, runtime));
     await Effect.runPromise(adapter.releaseRuntime());
 
     const failure = await Effect.runPromise(
-      Effect.flip(runtimeSessions.operations.probeSessionStatus(target, runtime)),
+      Effect.flip(runtimeSessions.operations.probeSessionStatus(runtimeTarget, runtime)),
     );
     expect(failure.message).toContain("Antigravity runtime 'runtime-1' is not running.");
+  });
+
+  test("redacts profile secrets from native ACP turn_error and refused prompts while keeping normal output", async () => {
+    const secret = "agy-secret-token-999";
+    const { adapter, changes, fake } = await prepareAdapter({
+      redact: (text) => text.replaceAll(secret, "[REDACTED]"),
+    });
+    const summary = await startSession(adapter);
+    const target = {
+      repoPath: "/repo",
+      runtimeKind: "antigravity" as const,
+      workingDirectory: "/repo/worktree",
+      externalSessionId: summary.externalSessionId,
+    };
+
+    // 1. Start a turn, stream normal assistant text containing the secret, and reject a steer before admission.
+    await Effect.runPromise(
+      adapter.sendUserMessage({
+        ...target,
+        sessionScope,
+        parts: [{ kind: "text", text: "First" }],
+        delivery: "new_turn",
+      }),
+    );
+    const firstPrompt = await fake.waitForPrompts(1);
+    await firstPrompt.client.notify(methods.client.session.update, {
+      sessionId: summary.externalSessionId,
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: `Model echoed ${secret}` },
+      },
+    });
+
+    const steerFailurePromise = Effect.runPromise(
+      Effect.flip(
+        adapter.sendUserMessage({
+          ...target,
+          sessionScope,
+          parts: [{ kind: "text", text: "Steer" }],
+          delivery: "steer",
+        }),
+      ),
+    );
+    const steerPrompt = await fake.waitForPrompts(2);
+    steerPrompt.respond(RequestError.internalError(undefined, `Auth failed with ${secret}`));
+    const refused = await steerFailurePromise;
+    expect(refused).toBeInstanceOf(AgentSessionMessageRejectedError);
+    expect(refused.message).toContain("[REDACTED]");
+    expect(refused.message).not.toContain(secret);
+
+    // 2. Fail the admitted prompt and verify turn_error and history redact the secret while normal output stays intact.
+    firstPrompt.respond(RequestError.internalError(undefined, `Upstream rejected ${secret}`));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const events = changes.flatMap((change) =>
+      change.type === "transcript_event" ? [change.event] : [],
+    );
+    const turnError = events.find((event) => event.type === "turn_error");
+    expect(turnError?.type).toBe("turn_error");
+    if (turnError?.type === "turn_error") {
+      expect(turnError.message).toContain("[REDACTED]");
+      expect(turnError.message).not.toContain(secret);
+    }
+    const history = await Effect.runPromise(
+      adapter.queries.loadSessionHistory({
+        ...target,
+        runtimePolicy: { kind: "antigravity" },
+        sessionScope,
+      }),
+    );
+    expect(history.some((entry) => entry.role === "assistant" && entry.text.includes(secret))).toBe(
+      true,
+    );
+
+    // 3. ACP request errors returned to callers (e.g., model selection) also redact the secret.
+    fake.refusedConfigValues.add(secret);
+    const modelError = await Effect.runPromise(
+      Effect.flip(
+        adapter.updateSessionModel({
+          ...target,
+          sessionScope,
+          model: { providerId: "antigravity", modelId: secret },
+        }),
+      ),
+    );
+    expect(modelError.message).toContain("[REDACTED]");
+    expect(modelError.message).not.toContain(secret);
   });
 });

@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import type { SqliteDrizzleSession } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import type { HostValidationError } from "../../effect/host-errors";
-import { hostSettingsSchema, workspaces } from "./sqlite-host-settings-schema";
+import { hostSettingsSchema, runtimeProfiles, workspaces } from "./sqlite-host-settings-schema";
 import { booleanCheck, column } from "./sqlite-schema-sql";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
@@ -106,12 +106,17 @@ export const taskSessions = sqliteTable(
     startedAt: integer("started_at_ms").notNull(),
     lastActivityAt: integer("last_activity_at_ms"),
     runtimeKind: text("runtime_kind").notNull(),
+    runtimeProfileId: text("runtime_profile_id").notNull(),
     workingDirectory: text("working_directory").notNull(),
     ...modelFields(),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.taskId, table.position] }),
     taskForeignKey(table),
+    foreignKey({
+      columns: [table.runtimeKind, table.runtimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
     index("idx_task_sessions_runtime_identity").on(
       table.workspaceId,
       table.runtimeKind,
@@ -145,8 +150,10 @@ export const runtimeHandoffs = sqliteTable(
     workingDirectory: text("working_directory").notNull(),
     ordinal: integer("ordinal").notNull(),
     sourceRuntime: text("source_runtime").notNull(),
+    sourceRuntimeProfileId: text("source_runtime_profile_id").notNull(),
     sourceSessionId: text("source_session_id").notNull(),
     targetRuntime: text("target_runtime").notNull(),
+    targetRuntimeProfileId: text("target_runtime_profile_id").notNull(),
     targetSessionId: text("target_session_id").notNull(),
     firstMessageId: text("first_message_id").notNull(),
     partialHistory: integer("partial_history", { mode: "boolean" }).notNull(),
@@ -159,6 +166,14 @@ export const runtimeHandoffs = sqliteTable(
       foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],
     }).onDelete("cascade"),
     taskForeignKey(table),
+    foreignKey({
+      columns: [table.sourceRuntime, table.sourceRuntimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
+    foreignKey({
+      columns: [table.targetRuntime, table.targetRuntimeProfileId],
+      foreignColumns: [runtimeProfiles.runtimeKind, runtimeProfiles.id],
+    }),
     uniqueIndex("idx_runtime_handoffs_workspace_chat").on(
       table.workspaceId,
       table.workspaceSessionId,
@@ -185,7 +200,7 @@ export const runtimeHandoffs = sqliteTable(
     check("chk_runtime_handoffs_ordinal", sql`${column(table.ordinal)} >= 0`),
     check(
       "chk_runtime_handoffs_runtime",
-      sql`${column(table.sourceRuntime)} <> ${column(table.targetRuntime)}`,
+      sql`${column(table.sourceRuntimeProfileId)} <> ${column(table.targetRuntimeProfileId)}`,
     ),
     check("chk_runtime_handoffs_partial", booleanCheck(table.partialHistory)),
   ],

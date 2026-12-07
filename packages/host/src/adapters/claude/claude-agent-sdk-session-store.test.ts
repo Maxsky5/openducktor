@@ -113,6 +113,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -123,6 +124,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.stopSession({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -156,6 +158,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
     await Effect.runPromise(
       store.stopSession({
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         workingDirectory: "/repo",
         externalSessionId: "session-1",
       }),
@@ -215,6 +218,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -237,6 +241,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -256,6 +261,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -283,6 +289,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -304,6 +311,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -335,6 +343,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       Effect.runPromise(
         store.probeSessionStatus({
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           workingDirectory: "/repo",
           externalSessionId: "session-1",
         }),
@@ -496,6 +505,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
     const stopPromise = Effect.runPromise(
       store.stopSession({
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         workingDirectory: "/repo",
         externalSessionId: "session-1",
       }),
@@ -595,6 +605,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       store.set(otherSession);
       const otherTarget = {
         runtimeKind: "claude" as const,
+        runtimeProfileId: "claude",
         workingDirectory: "/other-repo/wt/",
         externalSessionId: "session-2",
       };
@@ -617,6 +628,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       store.set(otherSession);
       const target = {
         runtimeKind: "claude" as const,
+        runtimeProfileId: "claude",
         workingDirectory: "/repo",
         externalSessionId: "session-2",
       };

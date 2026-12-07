@@ -16,7 +16,7 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { NodeHostDefaultPorts } from "./node-host-default-ports";
 import type { NodeTaskAssetServices } from "./node-task-asset-services";
 import { createOpenDucktorMcpLaunchPaths } from "../../adapters/mcp/openducktor-mcp-command";
-import { createUsageReportService } from "../../application/usage/usage-report-service";
+import type { UsageReportService } from "../../application/usage/usage-report-service";
 import { createUsageCommandHandlers } from "../../interface/commands/usage-command-handlers";
 
 /**
@@ -33,7 +33,7 @@ export const createNodeLocalToolCommandHandlers = ({
   systemCommands,
   toolDiscovery,
   userEnvironment,
-  usageIndex,
+  usageReportService,
   worktreeFiles,
   settingsConfig,
   assets,
@@ -50,10 +50,10 @@ export const createNodeLocalToolCommandHandlers = ({
   | "systemCommands"
   | "toolDiscovery"
   | "userEnvironment"
-  | "usageIndex"
   | "worktreeFiles"
 > & {
   settingsConfig: SettingsConfigPort;
+  usageReportService: UsageReportService;
   assets: Pick<NodeTaskAssetServices, "taskStore" | "taskOwnership" | "workspaceSessionStore">;
   workspaceSettings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
   /** The fetch that merge detection also uses. */
@@ -89,14 +89,5 @@ export const createNodeLocalToolCommandHandlers = ({
       hostLaunchPaths: createOpenDucktorMcpLaunchPaths({ runtimeDistribution, toolDiscovery }),
     }),
   ),
-  ...createUsageCommandHandlers(
-    createUsageReportService({
-      index: usageIndex,
-      settingsConfig,
-      taskOwnership: assets.taskOwnership,
-      // The host time zone dates the activity.
-      timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-      now: Date.now,
-    }),
-  ),
+  ...createUsageCommandHandlers(usageReportService),
 });

@@ -19,9 +19,13 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
       resolveChatComposerPromptInputRuntime({
         workspaceRepoPath: target.repoPath,
         runtimeReadinessState,
-        source: { kind: "session", session: target.identity },
+        source: {
+          kind: "session",
+          session: target.identity,
+          runtimeProfileId: target.runtimeProfileId,
+        },
       }),
-    [runtimeReadinessState, target.identity, target.repoPath],
+    [runtimeReadinessState, target.identity, target.repoPath, target.runtimeProfileId],
   );
   const support = resolveRuntimePromptInputSupport({
     runtimeDefinitions: allRuntimeDefinitions,

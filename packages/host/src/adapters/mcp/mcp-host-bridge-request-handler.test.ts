@@ -78,6 +78,7 @@ describe("openducktor_workflows bridge routes", () => {
               archived: false,
               roleSnapshotId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
               runtimeKind: "codex",
+              runtimeProfileId: "codex",
               externalSessionId: caller.runtimeSessionId,
             })
           : Effect.succeed({
@@ -85,6 +86,7 @@ describe("openducktor_workflows bridge routes", () => {
               taskId: "task-1",
               role: "build",
               runtimeKind: "codex",
+              runtimeProfileId: "codex",
               externalSessionId: taskCaller.runtimeSessionId,
             }),
     },

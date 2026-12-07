@@ -215,7 +215,16 @@ This section sets the direct merge method and the cleanup when a task closes, fo
 
 ## Agent runtimes [#harnesses]
 
-Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the list to see its settings. See [Harnesses](/harnesses/).
+Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the list to manage its profiles and permission policy. See [Harnesses](/harnesses/).
+
+### Runtime profiles [#harnesses-runtime-profiles]
+
+- Every harness starts with one default profile that you cannot remove. Select **Add profile** to create more named profiles for separate accounts, executables, environment variables, or launch arguments.
+- **Login folder**: Available for Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`). Each profile with its own login folder runs with that account and history. OpenCode and Antigravity share one login across profiles.
+- **Environment variables**: Add ordinary key-value variables or mark a variable as **Secret**. Secret values are write-only, stored in the operating system secure store, and never shown again after you save. Host-managed variables such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_SERVER_PASSWORD`, and `ODT_*` are blocked.
+- **Launch arguments**: Available for OpenCode, Codex, and Claude Code, passed in the listed order. Antigravity accepts no custom launch arguments. Protocol and permission-bypass arguments are blocked.
+- Removing a profile or changing its login folder opens a confirmation dialog when saved sessions, running sessions, or workspace defaults reference that profile. Saved sessions keep their profile record and show as **Removed** until you keep or remove them; they never fall back to another profile.
+- The harness permission policy applies to every profile of that harness.
 
 ### Enabled [#harnesses-enabled]
 
@@ -577,7 +586,7 @@ For the model that each new session uses, see [Which model a session uses](/mode
 
 #### Default model [#repository-agents-default-model]
 
-- Sets the model of new workspace sessions and of the roles without a default. The options at the bottom of the model picker also set the **Effort**, the **Profile**, and the **Speed**. **Standard** saves no speed. For the harnesses that have each option, see [What each harness supports](/harnesses/#capabilities).
+- Sets the model of new workspace sessions and of the roles without a default. The options at the bottom of the model picker also set the **Effort**, the **Agent**, and the **Speed**. **Standard** saves no speed. For the harnesses that have each option, see [What each harness supports](/harnesses/#capabilities).
 - When the harness sets the effort itself, the picker shows `Effort is managed by the runtime.`
 - **Generate goal** in [Goal mode](/coding-sessions/#goal-mode) also uses this model, with the [Goal Writer](/agent-prompts/#goal-writer) prompt. Without a default model, **Generate goal** is off.
 - The default is none, unless you set a model when you added the workspace.
@@ -591,7 +600,7 @@ For the model that each new session uses, see [Which model a session uses](/mode
 
 #### Naming model [#repository-agents-naming-model]
 
-- Sets the model and the **Effort** of the model that names work in this workspace. It has no **Profile** and no **Speed**.
+- Sets the model and the **Effort** of the model that names work in this workspace. It has no **Agent** and no **Speed**.
 - The model writes the title of a new workspace session from its first message. It also names the branch of a new task worktree, and the branch of a new workspace session worktree when you leave **Branch name** empty. See [Name work with a model](/workspace-sessions/#naming-model).
 - An Antigravity naming model saves each naming request as a conversation in your Antigravity history.
 - The default is none. Without a naming model, OpenDucktor makes no naming request. Titles and workspace session branches come from the first message. Task branches come from the task title. **Clear** removes the naming model.

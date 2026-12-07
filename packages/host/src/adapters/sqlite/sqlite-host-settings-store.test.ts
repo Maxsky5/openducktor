@@ -22,6 +22,7 @@ import {
   workspacePromptOverrides,
 } from "./sqlite-host-settings-schema";
 import { createSqliteGitlabAccountStore } from "./sqlite-gitlab-account-store";
+import { createSqliteRuntimeProfileStore } from "./sqlite-runtime-profiles-store";
 import { createSqliteSharedSettingsDatabase } from "./sqlite-shared-settings-database";
 import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-schema";
 import { readRuntimePolicies } from "./sqlite-host-settings-store-policies";
@@ -179,6 +180,7 @@ describe("shared host settings", () => {
           };
           next.workspaces.one!.agentDefaults.build = {
             runtimeKind: "codex",
+            runtimeProfileId: "codex",
             providerId: "openai",
             modelId: "added",
           };
@@ -191,7 +193,12 @@ describe("shared host settings", () => {
   test("stores the naming model apart from the role defaults, in one row", async () => {
     await withDatabase(async ({ session }) => {
       const config = createDefaultGlobalConfig();
-      const build = { runtimeKind: "codex" as const, providerId: "openai", modelId: "gpt-5" };
+      const build = {
+        runtimeKind: "codex" as const,
+        runtimeProfileId: "codex",
+        providerId: "openai",
+        modelId: "gpt-5",
+      };
       config.workspaces.one = repoConfigFixture({
         workspaceId: "one",
         workspaceName: "One",
@@ -211,6 +218,7 @@ describe("shared host settings", () => {
       expect(stored.workspaces.one?.agentDefaults).toEqual({ build });
       expect(stored.workspaces.one?.namingModel).toEqual({
         runtimeKind: "claude",
+        runtimeProfileId: "claude",
         providerId: "anthropic",
         modelId: "haiku",
       });
@@ -223,6 +231,7 @@ describe("shared host settings", () => {
         await edit((next) => {
           next.workspaces.one!.namingModel = {
             runtimeKind: "opencode",
+            runtimeProfileId: "opencode",
             providerId: "openai",
             modelId: "mini",
             variant: "low",
@@ -354,6 +363,7 @@ describe("shared host settings", () => {
             index === 349 ? "constructor" : `role-${index}`,
             {
               runtimeKind: "codex",
+              runtimeProfileId: "codex",
               providerId: "openai",
               modelId: `model-${index}`,
               variant: "high",
@@ -363,8 +373,8 @@ describe("shared host settings", () => {
         ),
       });
       const imported = await measureSettingsEdits(session, (current) => current, config);
-      expect(imported.rows).toBe(1056);
-      expect(imported.requests).toBeLessThanOrEqual(20);
+      expect(imported.rows).toBe(1060);
+      expect(imported.requests).toBeLessThanOrEqual(24);
       const mixed = await measureSettingsEdits(session, (current) => {
         const next = current;
         const workspace = next.workspaces.one!;
@@ -496,9 +506,20 @@ describe("shared host settings", () => {
         abbreviation: "ONE",
         tileColor: "#3b82f6",
         removal: { removeTaskWorktrees: false, phase: "attachments", pendingWorktreePath: null },
-        defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+        defaultModel: {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+          providerId: "openai",
+          modelId: "gpt-5",
+        },
         agentDefaults: {
-          build: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5", variant: "fast" },
+          build: {
+            runtimeKind: "codex",
+            runtimeProfileId: "codex",
+            providerId: "openai",
+            modelId: "gpt-5",
+            variant: "fast",
+          },
         },
         promptOverrides: {
           [rolePromptKey("build")]: { template: "", baseVersion: 1, enabled: false },
@@ -637,8 +658,6 @@ describe("shared host settings", () => {
       });
       expect(storedRuntimes.find(({ runtimeKind }) => runtimeKind === "custom")).toEqual({
         runtimeKind: "custom",
-        enabled: true,
-        executablePath: "/opt/custom",
         policyJson: null,
       });
       expect(await Effect.runPromise(settings.readRepoConfig("missing"))).toBeNull();
@@ -671,7 +690,7 @@ describe("shared host settings", () => {
         ],
       });
       const full = await measure(settings.readConfig());
-      expect(full.queries).toBe(3);
+      expect(full.queries).toBe(4);
       // SQLite reads materialize absent optional columns as undefined.
       expect(JSON.parse(JSON.stringify(full.value))).toEqual(expected);
       const { agentStudioState: _ui, ...workspace } = expected.workspaces.one!;
@@ -680,13 +699,13 @@ describe("shared host settings", () => {
       expect(selected.value).toEqual(workspace);
       expect(selected.value).not.toHaveProperty("agentStudioState");
       const global = await measure(settings.readGlobalConfig());
-      expect(global.queries).toBe(2);
+      expect(global.queries).toBe(3);
       const autopilot = await measure(settings.readAutopilotSettings());
       expect(autopilot.queries).toBe(1);
       expect(autopilot.value).toEqual(config.autopilot);
       expect(global.value).not.toHaveProperty("workspaces");
       const runtimes = await measure(readRuntimePolicies(counted(session)));
-      expect(runtimes.queries).toBe(1);
+      expect(runtimes.queries).toBe(2);
       expect(runtimes.value).toEqual(config.agentRuntimes);
 
       const edit = async (change: (next: GlobalConfig) => void, expectedWrites?: number) => {
@@ -797,7 +816,7 @@ describe("shared host settings", () => {
           pattern: `command-${index}`,
           action: "ask",
         }));
-      }, 1);
+      }, 2);
       await Effect.runPromise(
         session.transaction("test.update", (transaction) =>
           Effect.gen(function* () {
@@ -1108,6 +1127,116 @@ describe("shared host settings", () => {
       expect(updated.workspaces.one?.defaultModel?.speed).toBeUndefined();
       expect(updated.workspaces.one?.agentDefaults.build?.speed).toBe("ultrafast");
       expect(updated.workspaces.one?.agentDefaults.qa?.speed).toBe("priority");
+    });
+  });
+
+  test("updateConfig evaluates staleness before writing runtimeProfilePlan and allows name reuse and swaps", async () => {
+    await withDatabase(async ({ session }) => {
+      const manager = {
+        withHostDatabase: <A, E>(
+          _operation: string,
+          use: (s: HostDatabaseSession) => Effect.Effect<A, E>,
+        ) => use(session),
+      };
+      await Effect.runPromise(
+        session.transaction("test.import", (transaction) =>
+          importHostSharedConfig(
+            transaction,
+            applyTaskWorkflowSettings(
+              createDefaultGlobalConfig(),
+              builtinWorkflowSettingsOwners,
+              "read",
+            ),
+          ),
+        ),
+      );
+      const sharedSettingsDb = createSqliteSharedSettingsDatabase(manager);
+      const profileStore = createSqliteRuntimeProfileStore(manager);
+
+      const codexProfile = (id: string, name: string, enabled = false) => ({
+        id,
+        runtimeKind: "codex" as const,
+        name,
+        enabled,
+        executablePath: "/usr/local/bin/codex",
+        loginFolder: null,
+        arguments: [],
+        environment: [],
+      });
+
+      const before = await Effect.runPromise(sharedSettingsDb.readConfig());
+      expect(before.agentRuntimes.codex.enabled).toBe(false);
+
+      // Update default codex profile + create two named profiles while verifying `current` sees pre-write values.
+      await Effect.runPromise(
+        sharedSettingsDb.updateConfig(
+          (current) => {
+            expect(current.agentRuntimes.codex.enabled).toBe(false);
+            expect(current.agentRuntimes.codex.executablePath).toBe("");
+            return {
+              ...current,
+              agentRuntimes: {
+                ...current.agentRuntimes,
+                codex: {
+                  ...current.agentRuntimes.codex,
+                  enabled: true,
+                  executablePath: "/usr/local/bin/codex",
+                },
+              },
+            };
+          },
+          [],
+          {
+            runtimeProfilePlan: {
+              create: [
+                { ...codexProfile("codex-work", "Work"), createdAt: 100 },
+                { ...codexProfile("codex-personal", "Personal"), createdAt: 101 },
+              ],
+              update: [codexProfile("codex", "Codex", true)],
+              remove: [],
+            },
+          },
+        ),
+      );
+
+      const afterFirst = await Effect.runPromise(sharedSettingsDb.readConfig());
+      expect(afterFirst.agentRuntimes.codex.enabled).toBe(true);
+      expect(afterFirst.agentRuntimes.codex.executablePath).toBe("/usr/local/bin/codex");
+
+      // Swap Work <-> Personal names in a single save.
+      await Effect.runPromise(
+        sharedSettingsDb.updateConfig((current) => current, [], {
+          runtimeProfilePlan: {
+            create: [],
+            update: [
+              codexProfile("codex-work", "Personal"),
+              codexProfile("codex-personal", "Work"),
+            ],
+            remove: [],
+          },
+        }),
+      );
+
+      // Remove Work (codex-personal) and create a new Work in the same save.
+      await Effect.runPromise(
+        sharedSettingsDb.updateConfig((current) => current, [], {
+          runtimeProfilePlan: {
+            create: [{ ...codexProfile("codex-work-2", "Work"), createdAt: 200 }],
+            update: [],
+            remove: [{ id: "codex-personal", removedAt: 200 }],
+          },
+        }),
+      );
+
+      const activeProfiles = await Effect.runPromise(profileStore.list({ includeRemoved: false }));
+      const codexNames = activeProfiles
+        .filter((profile) => profile.runtimeKind === "codex")
+        .map((profile) => [profile.id, profile.name]);
+      expect(codexNames).toEqual([
+        ["codex", "Codex"],
+        ["codex-work", "Personal"],
+        ["codex-work-2", "Work"],
+      ]);
     });
   });
 });

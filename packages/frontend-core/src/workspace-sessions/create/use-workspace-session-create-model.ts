@@ -1,3 +1,4 @@
+import { resolveRuntimeProfileId, type RuntimeProfileId } from "@openducktor/contracts";
 import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
@@ -7,17 +8,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { useRefreshStaleRuntimeCatalog } from "../../queries/use-runtime-catalog-query";
-import { useRuntimeModelCatalogs } from "../../queries/use-runtime-model-catalogs";
 import {
-  type ModelPickerRuntime,
+  deriveActiveRuntimeProfileTargets,
+  type RuntimeCatalogProfileTarget,
+  useRuntimeModelCatalogs,
+} from "../../queries/use-runtime-model-catalogs";
+import {
+  buildModelPickerRuntimesFromCatalogs,
+  findSelectableCatalogForPickerValue,
   type ModelPickerValue,
-  modelPickerResourceFromCatalogQuery,
-  selectableModelPickerCatalog,
 } from "../../sessions/model-selection/model-picker-model";
 import { blockedSpeedReason } from "../../sessions/model-selection/model-picker-presentation";
 import { resolveModelSelectionOptions } from "../../sessions/model-selection/model-selection-options";
 import { useModelSelectionActions } from "../../sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "../../sessions/model-selection/use-speed-control";
+import { useHostRuntimeProfiles } from "../../sessions/session-contexts";
 
 const rejectSessionUpdate = (): never => {
   throw new Error("The new session has not started yet.");
@@ -43,14 +48,16 @@ const resolveUnsupportedDefaultSpeedKey = ({
   ) {
     return null;
   }
-  return `${repoPath}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
+  return `${repoPath}|${defaultSelection.runtimeKind ?? ""}|${defaultSelection.runtimeProfileId ?? ""}|${defaultSelection.providerId}|${defaultSelection.modelId}|${defaultSelection.speed}`;
 };
 
 const isCatalogLoadingForCreate = (
   resources: ReturnType<typeof useRuntimeModelCatalogs>["resources"],
-  requiredRuntime: AgentModelSelection["runtimeKind"] | undefined,
+  requiredProfileId: RuntimeProfileId | null,
 ): boolean => {
-  const requiredCatalog = resources.find((entry) => entry.runtimeKind === requiredRuntime);
+  const requiredCatalog = requiredProfileId
+    ? resources.find((entry) => entry.runtimeProfileId === requiredProfileId)
+    : undefined;
   if (requiredCatalog) {
     return requiredCatalog.isLoading;
   }
@@ -59,8 +66,8 @@ const isCatalogLoadingForCreate = (
 
 /**
  * The model of a new workspace session: the repository Default Model, checked against its runtime
- * catalog, or the model that the user chose, with its effort, speed, and runtime profile. A new
- * session can use each available runtime.
+ * profile catalog, or the model that the user chose, with its effort, speed, and agent. A new
+ * session can use each enabled runtime profile.
  */
 export function useWorkspaceSessionCreateModel(
   repoPath: string,
@@ -72,22 +79,37 @@ export function useWorkspaceSessionCreateModel(
 ) {
   const { feedback } = useClientConnection();
   const { availableRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
+  const allProfiles = useHostRuntimeProfiles();
+  const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
+    () =>
+      deriveActiveRuntimeProfileTargets(
+        allProfiles,
+        availableRuntimeDefinitions.map((definition) => definition.kind),
+      ),
+    [allProfiles, availableRuntimeDefinitions],
+  );
+  const enabledProfileIds = useMemo(
+    () => runtimeProfiles.map((profile) => profile.runtimeProfileId),
+    [runtimeProfiles],
+  );
   const runtimeKinds = useMemo(
     () => availableRuntimeDefinitions.map((definition) => definition.kind),
     [availableRuntimeDefinitions],
   );
   const { resources } = useRuntimeModelCatalogs({
     repoPath,
-    runtimeKinds,
-    enabledRuntimeKinds: runtimeKinds,
+    runtimeProfiles,
+    enabledProfileIds,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
   const [localSelection, setLocalSelection] = useState<AgentModelSelection | null>(null);
   const draftSelection = controlled ? controlled.selection : localSelection;
   const setDraftSelection = controlled ? controlled.onSelectionChange : setLocalSelection;
-  const defaultCatalog = defaultSelection
-    ? (resources.find((entry) => entry.runtimeKind === defaultSelection.runtimeKind)?.catalog ??
-      null)
+  const defaultProfileId = defaultSelection?.runtimeKind
+    ? resolveRuntimeProfileId(defaultSelection.runtimeKind, defaultSelection.runtimeProfileId)
+    : null;
+  const defaultCatalog = defaultProfileId
+    ? (resources.find((entry) => entry.runtimeProfileId === defaultProfileId)?.catalog ?? null)
     : null;
   const catalogDefault = useMemo(
     () =>
@@ -118,18 +140,22 @@ export function useWorkspaceSessionCreateModel(
   }, [feedback, unsupportedDefaultSpeedKey]);
   const selection = draftSelection ?? catalogDefault;
   const runtimeKind = selection?.runtimeKind ?? null;
-  const catalog = resources.find((entry) => entry.runtimeKind === runtimeKind)?.catalog ?? null;
+  const runtimeProfileId = runtimeKind
+    ? resolveRuntimeProfileId(runtimeKind, selection?.runtimeProfileId)
+    : null;
+  const catalog = runtimeProfileId
+    ? (resources.find((entry) => entry.runtimeProfileId === runtimeProfileId)?.catalog ?? null)
+    : null;
   const runtimes = useMemo(
     () =>
-      availableRuntimeDefinitions.map((descriptor): ModelPickerRuntime => ({
-        descriptor,
-        isEnabledForFavorites: true,
-        resource: modelPickerResourceFromCatalogQuery(
-          resources.find((entry) => entry.runtimeKind === descriptor.kind),
-          "Runtime catalog is unavailable.",
-        ),
-      })),
-    [availableRuntimeDefinitions, resources],
+      buildModelPickerRuntimesFromCatalogs({
+        runtimeDefinitions: availableRuntimeDefinitions,
+        profileTargets: runtimeProfiles,
+        profiles: allProfiles,
+        resources,
+        unavailableReason: "Runtime catalog is unavailable.",
+      }),
+    [allProfiles, availableRuntimeDefinitions, resources, runtimeProfiles],
   );
   const options = useMemo(
     () =>
@@ -160,8 +186,7 @@ export function useWorkspaceSessionCreateModel(
   const speedBlockedReason = blockedSpeedReason(speed);
   const selectModel = useCallback(
     (value: ModelPickerValue) => {
-      const runtime = runtimes.find((entry) => entry.descriptor.kind === value.runtimeKind);
-      const target = selectableModelPickerCatalog(runtime?.resource);
+      const target = findSelectableCatalogForPickerValue(runtimes, value);
       if (target) handleSelectModelPair(value, target);
     },
     [handleSelectModelPair, runtimes],
@@ -169,31 +194,38 @@ export function useWorkspaceSessionCreateModel(
   const refreshRuntimeCatalog = useRefreshStaleRuntimeCatalog(loadRepoRuntimeCatalog);
   // An open model picker reads the stale catalogs that it can show again.
   const onCatalogSelectorOpen = useCallback(() => {
-    const kinds = selection?.runtimeKind ? [selection.runtimeKind] : runtimeKinds;
-    for (const kind of kinds) {
-      refreshRuntimeCatalog({ repoPath, runtimeKind: kind, workingDirectory: repoPath });
+    const targets =
+      runtimeKind && runtimeProfileId ? [{ runtimeKind, runtimeProfileId }] : runtimeProfiles;
+    for (const target of targets) {
+      refreshRuntimeCatalog({
+        repoPath,
+        runtimeKind: target.runtimeKind,
+        runtimeProfileId: target.runtimeProfileId,
+        workingDirectory: repoPath,
+      });
     }
-  }, [refreshRuntimeCatalog, repoPath, runtimeKinds, selection?.runtimeKind]);
+  }, [refreshRuntimeCatalog, repoPath, runtimeKind, runtimeProfileId, runtimeProfiles]);
   return {
     selection,
     catalog,
     runtimeKind,
+    runtimeProfileId,
     /** The runtimes that a new session can use. */
     runtimeKinds,
-    /** The model catalog read of each runtime that a new session can use. */
+    /** The model catalog read of each runtime profile that a new session can use. */
     resources,
     runtimes,
     supportsProfiles:
       availableRuntimeDefinitions.find((entry) => entry.kind === runtimeKind)?.capabilities
         .optionalSurfaces.supportsProfiles ?? false,
-    isLoading: isCatalogLoadingForCreate(resources, runtimeKind ?? defaultSelection?.runtimeKind),
+    isLoading: isCatalogLoadingForCreate(resources, runtimeProfileId ?? defaultProfileId),
     ...options,
     ...actions,
     speed,
     speedBlockedReason,
     selectModel,
     onCatalogSelectorOpen,
-    /** True after the user changed the model, its effort, its speed, or its runtime profile. */
+    /** True after the user changed the model, its effort, its speed, or its agent. */
     changed: draftSelection !== null,
   };
 }

@@ -48,6 +48,7 @@ const renderNamingFields = ({
       catalogResources={[
         {
           runtimeKind: "codex",
+          runtimeProfileId: "codex",
           catalog: codexCatalog,
           isLoading: false,
           unavailableReason: null,
@@ -118,7 +119,7 @@ test("settings show a naming model with no agent profile or speed, and creation 
     fireEvent.click(within(card).getByRole("button", { name: /Select model, Codex, Codex model/ }));
   });
   expect(screen.getByRole("slider", { name: "Effort" })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Agent profile" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Agent" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Speed" })).toBeNull();
 });
 
@@ -218,6 +219,7 @@ test("role model pickers show only runtimes that support that role", async () =>
       availableRuntimeDefinitions={[workspaceOnlyOpenCode, CODEX_RUNTIME_DESCRIPTOR]}
       catalogResources={catalogs.map((catalog) => ({
         runtimeKind: catalog.runtime!.kind,
+        runtimeProfileId: catalog.runtime!.kind,
         catalog,
         isLoading: false,
         unavailableReason: null,
@@ -318,6 +320,7 @@ test("emits the speed reset notice when switching a role default through a reduc
         catalogResources={[
           {
             runtimeKind: "codex",
+            runtimeProfileId: "codex",
             catalog: speedCodexCatalog,
             isLoading: false,
             unavailableReason: null,

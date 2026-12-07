@@ -26,6 +26,7 @@ const UNIT_COLUMNS = [
   "source_id",
   "unit_key",
   "runtime",
+  "usage_source_id",
   "occurred_at_ms",
   "session_id",
   "provider_id",
@@ -41,10 +42,16 @@ const UNIT_COLUMNS = [
 const UNITS_PER_INSERT = 500;
 
 /** A source in the index, with what its last read kept. */
-export type UsageSourceRow = UsageStoredSource & { id: number; runtime: RuntimeKind; path: string };
+export type UsageSourceRow = UsageStoredSource & {
+  id: number;
+  runtime: RuntimeKind;
+  usageSourceId: string;
+  path: string;
+};
 
 export type UsageSourceUpdate = {
   runtime: RuntimeKind;
+  usageSourceId?: string;
   path: string;
   fingerprint: UsageSourceFingerprint;
   resume: UsageResumePoint | null;
@@ -85,9 +92,12 @@ const mergeAppendIssue = (
   return { code: "malformed_records", firstAtMs: first, lastAtMs: last };
 };
 
-/** A signed 64-bit hash of a unit identity. The runtime is part of it, so keys never collide across runtimes. */
-const unitKey = (runtime: RuntimeKind, identity: string): bigint =>
-  createHash("sha256").update(`${runtime}\u0000${identity}`).digest().readBigInt64LE(0);
+/** A signed 64-bit hash of a unit identity scoped to its usage source, so keys never collide across accounts. */
+const unitKey = (runtime: RuntimeKind, usageSourceId: string, identity: string): bigint =>
+  createHash("sha256")
+    .update(`${runtime}\u0000${usageSourceId}\u0000${identity}`)
+    .digest()
+    .readBigInt64LE(0);
 
 /**
  * The source rows and units of the index. Each write records what it changes, so the rollup of
@@ -101,6 +111,7 @@ export const createUsageSourceWriter = (
     changes: UsageReadChanges,
     sourceId: number,
     runtime: RuntimeKind,
+    usageSourceId: string,
     units: UsageSourceUpdate["units"],
   ) =>
     Effect.gen(function* () {
@@ -110,13 +121,14 @@ export const createUsageSourceWriter = (
         const params: SqliteValue[] = [];
         const keys: SqliteValue[] = [];
         for (const unit of batch) {
-          const key = unitKey(runtime, unit.identity);
-          const session = `${runtime}:${unit.session}`;
+          const key = unitKey(runtime, usageSourceId, unit.identity);
+          const session = `${runtime}:${usageSourceId}:${unit.session}`;
           const tokens = unit.tokens;
           params.push(
             sourceId,
             key,
             runtime,
+            usageSourceId,
             unit.occurredAtMs,
             // Only a new name needs a write.
             cachedId("session", session) ?? (yield* idOf("session", session)),
@@ -192,8 +204,10 @@ export const createUsageSourceWriter = (
         sourceId !== null && update.mode === "append"
           ? mergeAppendIssue(yield* storedIssue(sourceId), update.issue)
           : update.issue;
+      const usageSourceId = update.usageSourceId ?? update.runtime;
       const fields: SqliteValue[] = [
         update.runtime,
+        usageSourceId,
         update.path,
         update.fingerprint.size,
         update.fingerprint.modifiedAtMs,
@@ -207,38 +221,39 @@ export const createUsageSourceWriter = (
       ];
       if (sourceId === null) {
         const result = yield* run(
-          "INSERT INTO source (runtime, path, size, modified_at_ms, file_id, resume_offset, resume_digest, parser_state, issue_code, issue_first_ms, issue_last_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO source (runtime, usage_source_id, path, size, modified_at_ms, file_id, resume_offset, resume_digest, parser_state, issue_code, issue_first_ms, issue_last_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           ...fields,
         );
         sourceId = Number(result.lastInsertRowid);
       } else {
         yield* run(
-          "UPDATE source SET runtime = ?, path = ?, size = ?, modified_at_ms = ?, file_id = ?, resume_offset = ?, resume_digest = ?, parser_state = ?, issue_code = ?, issue_first_ms = ?, issue_last_ms = ? WHERE id = ?",
+          "UPDATE source SET runtime = ?, usage_source_id = ?, path = ?, size = ?, modified_at_ms = ?, file_id = ?, resume_offset = ?, resume_digest = ?, parser_state = ?, issue_code = ?, issue_first_ms = ?, issue_last_ms = ? WHERE id = ?",
           ...fields,
           sourceId,
         );
       }
-      yield* insertUnits(changes, sourceId, update.runtime, update.units);
+      yield* insertUnits(changes, sourceId, update.runtime, usageSourceId, update.units);
     });
 
   const sources = () =>
     Effect.gen(function* () {
       const rows = yield* values(
-        "SELECT id, runtime, path, size, modified_at_ms, file_id, resume_offset, resume_digest, parser_state, issue_code FROM source",
+        "SELECT id, runtime, usage_source_id, path, size, modified_at_ms, file_id, resume_offset, resume_digest, parser_state, issue_code FROM source",
       );
       return rows.map((row): UsageSourceRow => {
-        const resumeOffset = nullableNum(row[6]);
+        const resumeOffset = nullableNum(row[7]);
         return {
           id: num(row[0]),
           runtime: runtimeOf(row[1]),
-          path: str(row[2]),
-          fingerprint: { size: num(row[3]), modifiedAtMs: num(row[4]), fileId: str(row[5]) },
+          usageSourceId: str(row[2]),
+          path: str(row[3]),
+          fingerprint: { size: num(row[4]), modifiedAtMs: num(row[5]), fileId: str(row[6]) },
           resume:
-            resumeOffset === null || row[7] === null
+            resumeOffset === null || row[8] === null
               ? null
-              : { offset: resumeOffset, digest: str(row[7]) },
-          parserState: row[8] === null ? null : str(row[8]),
-          unreadable: row[9] === "unreadable",
+              : { offset: resumeOffset, digest: str(row[8]) },
+          parserState: row[9] === null ? null : str(row[9]),
+          unreadable: row[10] === "unreadable",
         };
       });
     });

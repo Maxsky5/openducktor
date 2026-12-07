@@ -3,7 +3,7 @@ import path from "node:path";
 import type { IPersistence } from "@azure/msal-node-extensions";
 import { Effect } from "effect";
 import { toHostOperationError } from "../../../effect/host-errors";
-import { openOsSecurePersistence } from "../os-secure-store";
+import { openOsSecurePersistence } from "../../../infrastructure/security/os-secure-store";
 
 const SERVICE_NAME = "OpenDucktor Azure DevOps";
 

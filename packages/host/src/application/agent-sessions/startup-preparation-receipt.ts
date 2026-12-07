@@ -1,4 +1,8 @@
-import type { AgentSessionLiveRef, StartupPreparedHandoff } from "@openducktor/contracts";
+import type {
+  AgentSessionLiveRef,
+  RuntimeProfileId,
+  StartupPreparedHandoff,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostResourceError, type HostError } from "../../effect/host-errors";
 import type {
@@ -13,6 +17,7 @@ import type { LiveStateCoordinator } from "./live-state-coordinator";
 export function createStartupPreparationFinalizer(owner: {
   adapterRegistry: AgentSessionLiveAdapterRegistryPort;
   coordinator: LiveStateCoordinator;
+  resolveProfileId: (ref: AgentSessionLiveRef) => Effect.Effect<RuntimeProfileId, HostError>;
   read: AgentSessionLiveStateService["read"];
   requireAttached: (registration: AgentSessionLiveRegistration) => Effect.Effect<void, HostError>;
   publish: (envelope: AgentSessionLiveEnvelopeDraft) => Effect.Effect<void, HostError>;
@@ -24,7 +29,11 @@ export function createStartupPreparationFinalizer(owner: {
   ): Effect.Effect<StartupPreparedHandoff, HostError> =>
     owner.coordinator.run(
       Effect.gen(function* () {
-        const adapter = yield* owner.adapterRegistry.resolveForScope(ref);
+        const runtimeProfileId = yield* owner.resolveProfileId(ref);
+        const adapter = yield* owner.adapterRegistry.resolveForScope({
+          ...ref,
+          runtimeProfileId,
+        });
         if (!expectedRuntimeId || expectedRuntimeId !== adapter.binding.runtimeId)
           return yield* new HostResourceError({
             resource: ref.externalSessionId,

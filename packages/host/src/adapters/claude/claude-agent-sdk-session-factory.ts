@@ -7,6 +7,7 @@ import {
   interruptedTurnResumeError,
 } from "@openducktor/core";
 import { Effect, Exit } from "effect";
+import { redactError } from "../../domain/runtimes/secret-redaction";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import {
   buildClaudeAgentSdkOptions,
@@ -107,6 +108,15 @@ export const createClaudeAgentSdkSession = async ({
     toolDenialsByCallId: new Map(),
     transcriptEnvironment: serviceInput.processEnv ?? process.env,
   };
+  if (serviceInput.profileLabel) {
+    sessionContext.profileLabel = serviceInput.profileLabel;
+  }
+  if (serviceInput.loginFolder !== undefined) {
+    sessionContext.loginFolder = serviceInput.loginFolder;
+  }
+  if (serviceInput.redact) {
+    sessionContext.redact = serviceInput.redact;
+  }
   if (sessionInput.parentExternalSessionId) {
     sessionContext.parentExternalSessionId = sessionInput.parentExternalSessionId;
   }
@@ -137,13 +147,18 @@ export const createClaudeAgentSdkSession = async ({
     options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(
       sessionContext,
       options.stderr,
+      {
+        profileArguments: serviceInput.profileArguments,
+        redact: serviceInput.redact,
+      },
     );
     input.workStartGuard?.assertCurrent();
     sdkQuery = query({ prompt: queue, options });
   } catch (error) {
     abortController.abort();
     queue.close();
-    throw error;
+    const startupError = error instanceof Error ? error : new Error(errorMessage(error));
+    throw redactClaudeStartupError(startupError, serviceInput.redact);
   }
   const session: ClaudeSession = Object.assign(sessionContext, { query: sdkQuery });
   sessionStore.set(session);
@@ -200,9 +215,17 @@ export const createClaudeAgentSdkSession = async ({
       sessionInput.forkSourceWorkingDirectory === undefined
     ) {
       if (sessionInput.reconcileTitle === true && !isContinuation) {
-        await reconcileClaudeSessionTitle({ session, title: sessionInput.title });
+        await reconcileClaudeSessionTitle({
+          session,
+          title: sessionInput.title,
+          sdkHelpers: serviceInput.sdkHelpers,
+        });
       } else {
-        await renameClaudeSessionIfNeeded({ session, title: sessionInput.title });
+        await renameClaudeSessionIfNeeded({
+          session,
+          title: sessionInput.title,
+          sdkHelpers: serviceInput.sdkHelpers,
+        });
       }
     }
     if (admission) {
@@ -271,10 +294,16 @@ export const createClaudeAgentSdkSession = async ({
   } catch (error) {
     startupValidation.resolve(false);
     const settled = await Effect.runPromiseExit(sessionStore.settle(session));
+    const redact = serviceInput.redact;
+    const startupError = error instanceof Error ? error : new Error(errorMessage(error));
     if (Exit.isFailure(settled)) {
-      throw toStartupError(error, toSessionError(settled.cause, "claudeRuntime.settleSession"));
+      throw toStartupError(
+        startupError,
+        toSessionError(settled.cause, "claudeRuntime.settleSession"),
+        redact,
+      );
     }
-    throw error;
+    throw redactClaudeStartupError(startupError, redact);
   }
 };
 
@@ -313,11 +342,24 @@ export const awaitClaudeContinuationAdmission = async (input: {
   }
 };
 
-const toStartupError = (cause: unknown, cleanup: HostOperationError): HostOperationError => {
-  const errors = new AggregateError([cause, cleanup], "Claude startup and settlement failed.");
+const redactClaudeStartupError = (error: Error, redact?: (text: string) => string): Error =>
+  redact ? redactError(error, redact) : error;
+
+const toStartupError = (
+  cause: Error,
+  cleanup: HostOperationError,
+  redact?: (text: string) => string,
+): HostOperationError => {
+  const redactedCause = redactClaudeStartupError(cause, redact);
+  const redactedCleanup = redactClaudeStartupError(cleanup, redact);
+  const errors = new AggregateError(
+    [redactedCause, redactedCleanup],
+    "Claude startup and settlement failed.",
+  );
   const resumeError =
-    cause instanceof HostOperationError && cause.cause instanceof InterruptedTurnResumeError
-      ? cause.cause
+    redactedCause instanceof HostOperationError &&
+    redactedCause.cause instanceof InterruptedTurnResumeError
+      ? redactedCause.cause
       : undefined;
   let combined: AggregateError | InterruptedTurnResumeError = errors;
   // Keep the continuation reason at the public error boundary.
@@ -330,9 +372,10 @@ const toStartupError = (cause: unknown, cleanup: HostOperationError): HostOperat
     if (resumeError.nativeOutcome) detail.nativeOutcome = resumeError.nativeOutcome;
     combined = interruptedTurnResumeError(detail);
   }
+  const combinedMessage = `${redactedCause.message}\n${redactedCleanup.message}`;
   return new HostOperationError({
     operation: "claudeRuntime.createSession",
-    message: `${errorMessage(cause)}\n${cleanup.message}`,
+    message: redact ? redact(combinedMessage) : combinedMessage,
     cause: combined,
   });
 };

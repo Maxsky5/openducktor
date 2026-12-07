@@ -74,6 +74,7 @@ const surface: WorkspaceCreationModelSurface = {
   catalogResources: [
     {
       runtimeKind: "codex",
+      runtimeProfileId: "codex",
       catalog,
       isLoading: false,
       unavailableReason: null,
@@ -271,7 +272,14 @@ describe("workspace creation", () => {
         ...surface,
         availableRuntimeDefinitions: runtime ? [runtime] : [],
         catalogResources: runtime
-          ? [{ ...surface.catalogResources[0]!, runtimeKind: runtime.kind, catalog: modelCatalog }]
+          ? [
+              {
+                ...surface.catalogResources[0]!,
+                runtimeKind: runtime.kind,
+                runtimeProfileId: runtime.kind,
+                catalog: modelCatalog,
+              },
+            ]
           : [],
         getCatalogForRuntime: () => modelCatalog,
       };
@@ -790,6 +798,7 @@ describe("workspace creation", () => {
       catalogResources: [
         {
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           catalog: claudeCatalog,
           isLoading: false,
           unavailableReason: null,
@@ -875,6 +884,7 @@ describe("workspace creation", () => {
       catalogResources: [
         {
           runtimeKind: "claude",
+          runtimeProfileId: "claude",
           catalog: claudeCatalog,
           isLoading: false,
           unavailableReason: null,

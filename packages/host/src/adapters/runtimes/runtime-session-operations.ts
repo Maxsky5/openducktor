@@ -12,9 +12,13 @@ import { stopCodexSession } from "../codex/codex-session-stop";
 import type { CodexDirectoryMatcher } from "../codex/codex-directory-identity";
 
 export type ClaudeRuntimeSessionOperationsPort = {
-  stopSession(input: RuntimeSessionTarget): Effect.Effect<void, unknown>;
+  stopSession(
+    input: RuntimeSessionTarget,
+    runtime?: RuntimeInstanceSummary,
+  ): Effect.Effect<void, unknown>;
   probeSessionStatus(
     input: RuntimeSessionTarget,
+    runtime?: RuntimeInstanceSummary,
   ): Effect.Effect<{ supported: boolean; hasLiveSession: boolean }, unknown>;
 };
 
@@ -84,18 +88,18 @@ const createCodexSessionOperations = (
 const createClaudeSessionOperations = (
   claudeAgentSdk: ClaudeRuntimeSessionOperationsPort,
 ): RuntimeSessionOperations => ({
-  stopSession(input) {
+  stopSession(input, runtime) {
     return claudeAgentSdk
-      .stopSession(input)
+      .stopSession(input, runtime)
       .pipe(
         Effect.mapError((cause) =>
           toSessionOperationError("claudeAgentSdk", "runtimeRegistry.stopClaudeSession", cause),
         ),
       );
   },
-  probeSessionStatus(input) {
+  probeSessionStatus(input, runtime) {
     return claudeAgentSdk
-      .probeSessionStatus(input)
+      .probeSessionStatus(input, runtime)
       .pipe(
         Effect.mapError((cause) =>
           toSessionOperationError(

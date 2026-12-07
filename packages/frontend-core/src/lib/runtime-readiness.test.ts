@@ -141,4 +141,28 @@ describe("deriveRuntimeReadiness", () => {
       }).state,
     ).toBe("blocked");
   });
+
+  test("formats named profile readiness messages with the canonical separator", () => {
+    const readiness = derive({
+      statusByKind: {},
+      target: runtimeReadinessTargetForRuntime("claude", "claude-work"),
+      runtimeStatus: {
+        profilesById: {
+          "claude-work": {
+            id: "claude-work",
+            runtimeKind: "claude",
+            name: "Work",
+            removed: true,
+            revision: 1,
+            status: null,
+          },
+        },
+      },
+    });
+    expect(readiness).toEqual({
+      state: "blocked",
+      message:
+        "Claude · Work was removed. Choose another runtime profile in Settings or start a new session.",
+    });
+  });
 });

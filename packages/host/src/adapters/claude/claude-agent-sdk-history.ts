@@ -8,6 +8,7 @@ import {
   type MutableAssistantHistoryMessage,
   moveNestedResultToEnd,
   projectClaudeHistoryAssistantMessage,
+  redactHistoryErrorText,
   toAssistantErrorNotice,
   updateClaudeHistoryAssistantSnapshot,
 } from "./claude-agent-sdk-history-assistant";
@@ -74,6 +75,7 @@ export const toClaudeHistoryMessages = (
   options: {
     currentBackgroundTaskIds?: ReadonlySet<string>;
     includeNestedEntries?: boolean;
+    redact?: (text: string) => string;
     subagentAgentIdsByToolUseId?: ReadonlyMap<string, string>;
     transcriptExternalSessionId?: string;
   } = {},
@@ -306,7 +308,7 @@ export const toClaudeHistoryMessages = (
       continue;
     }
     if (entry.type === "assistant") {
-      const errorMessage = toAssistantErrorNotice(entry, timestamp);
+      const errorMessage = toAssistantErrorNotice(entry, timestamp, options.redact);
       if (errorMessage) {
         removeRetractedMessages([errorMessage.messageId]);
         lastError = errorMessage;
@@ -402,7 +404,7 @@ export const toClaudeHistoryMessages = (
             messageId: entry.uuid ?? pendingManualCompaction.messageId,
             role: "system",
             timestamp,
-            text: failedClaudeResultText(entry),
+            text: redactHistoryErrorText(failedClaudeResultText(entry), options.redact),
             notice: {
               tone: "error",
               reason: "session_error",
@@ -430,8 +432,9 @@ export const toClaudeHistoryMessages = (
         continue;
       }
       if (isFailedClaudeResult(entry)) {
+        const failedText = redactHistoryErrorText(failedClaudeResultText(entry), options.redact);
         if (lastError) {
-          lastError.text = failedClaudeResultText(entry);
+          lastError.text = failedText;
           lastError.timestamp = timestamp;
           resetCurrentUserTurnAssistantTracking();
           continue;
@@ -440,12 +443,8 @@ export const toClaudeHistoryMessages = (
           messageId: entry.uuid ?? `claude-result-error:${history.length}`,
           role: "system",
           timestamp,
-          text: failedClaudeResultText(entry),
-          notice: {
-            tone: "error",
-            reason: "session_error",
-            title: "Error",
-          },
+          text: failedText,
+          notice: { tone: "error", reason: "session_error", title: "Error" },
           parts: [],
         });
         resetCurrentUserTurnAssistantTracking();

@@ -16,6 +16,14 @@ import {
   HOST_PREFERENCE_FIELDS,
 } from "./config-schemas";
 import { jsonValuesEqual } from "./json-values-equal";
+import {
+  defaultRuntimeProfileId,
+  type RuntimeProfileSettings,
+  type RuntimeProfilesPatch,
+  type RuntimeProfileVariable,
+  type RuntimeProfileVariableInput,
+} from "./runtime-profile-schemas";
+import { runtimeKindSchema } from "./agent-runtime-schemas";
 
 type PatchMode = "request" | "acknowledged";
 type SettingsValue =
@@ -33,21 +41,34 @@ type Rule =
   | { optional: Rule }
   | { keyed: Rule };
 
+export type RuntimeProfileSecretDrafts = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** Return the settings leaves that changed from the loaded baseline. */
 export const diffSettingsSnapshot = (
   before: SettingsSnapshot,
   after: SettingsSnapshot,
+  options?: {
+    readonly pendingSecrets?: RuntimeProfileSecretDrafts | undefined;
+  },
 ): SettingsSnapshotSaveInput => {
   const result: SettingsObject = {};
-  const global = diff(globalRule, before, {
-    ...after,
-    agentRuntimes: Object.fromEntries(
-      Object.entries(after.agentRuntimes).filter(
-        ([kind]) => before.agentRuntimes[kind] !== undefined,
+  const global = asObject(
+    diff(globalRule, before, {
+      ...after,
+      agentRuntimes: Object.fromEntries(
+        Object.entries(after.agentRuntimes).filter(
+          ([kind]) => before.agentRuntimes[kind] !== undefined,
+        ),
       ),
-    ),
-  });
-  if (global) result.global = global;
+    }),
+  );
+  const runtimeProfiles = diffRuntimeProfiles(
+    before.runtimeProfiles,
+    after.runtimeProfiles,
+    options?.pendingSecrets,
+  );
+  if (runtimeProfiles) global.runtimeProfiles = runtimeProfiles;
+  if (Object.keys(global).length) result.global = global;
   const workspaces: SettingsObject = {};
   for (const [id, workspace] of Object.entries(after.workspaces)) {
     const previous = before.workspaces[id];
@@ -95,7 +116,12 @@ export const retainSettingsSnapshotUpdateTargets = (
     roleRecords(fresh.customAgentRoles),
   );
   const currentRoleIds = new Set(fresh.customAgentRoles.map((role) => role.id));
-  return {
+  const retainedRuntimeProfiles = retainRuntimeProfileUpdateTargets(
+    baseline.runtimeProfiles,
+    draft.runtimeProfiles,
+    fresh.runtimeProfiles,
+  );
+  const retainedGlobal = {
     ...retainUpdateTargets(globalRule, baseline, draft, fresh),
     workspaces: retainUpdateTargets(
       keyed(workspaceRule),
@@ -110,6 +136,10 @@ export const retainSettingsSnapshotUpdateTargets = (
       ),
     ],
   };
+  if (retainedRuntimeProfiles !== undefined) {
+    retainedGlobal.runtimeProfiles = retainedRuntimeProfiles;
+  }
+  return retainedGlobal;
 };
 
 /** Apply confirmed leaves after a full or partial save. */
@@ -126,6 +156,7 @@ export const applySettingsSnapshotPatch = (
         ),
       );
   const next = asObject(applyGlobal(current, global, "acknowledged"));
+  const runtimeProfiles = applyRuntimeProfiles(current.runtimeProfiles, global?.runtimeProfiles);
   const workspaces = { ...asObject(current.workspaces) };
   for (const [id, patch] of Object.entries(input.workspaces ?? {})) {
     const workspace = workspaces[id];
@@ -133,6 +164,9 @@ export const applySettingsSnapshotPatch = (
     // A catalog event can remove this workspace before the Save receipt arrives.
     if (workspace)
       workspaces[id] = asObject(apply(workspaceRule, workspace, fields, "acknowledged"));
+  }
+  if (runtimeProfiles !== undefined) {
+    next.runtimeProfiles = runtimeProfiles;
   }
   return settingsSnapshotSchema.parse({
     ...next,
@@ -178,8 +212,14 @@ const object = (fields: Record<string, Rule> = {}, rest: Rule | null = "replace"
 const optional = (value: Rule = "replace"): Rule => ({ optional: value });
 const keyed = (value: Rule): Rule => ({ keyed: value });
 
-const modelRule = object({ variant: optional(), profileId: optional(), speed: optional() });
-const namingModelRule = object({ variant: optional() });
+const modelRule = object({
+  runtimeProfileId: optional(),
+  variant: optional(),
+  profileId: optional(),
+  speed: optional(),
+});
+const namingModelRule = object({ runtimeProfileId: optional(), variant: optional() });
+const isModelRule = (rule: Rule): boolean => rule === modelRule || rule === namingModelRule;
 const promptRule = object({ enabled: optional() });
 const claudeRule = object(
   {
@@ -368,6 +408,21 @@ const apply = (
       if (value === undefined) delete next[key];
       else next[key] = value;
     }
+    if (isModelRule(rule)) {
+      const priorKind = asObject(current).runtimeKind;
+      const nextKind = next.runtimeKind;
+      const parsedNextKind = runtimeKindSchema.safeParse(nextKind);
+      if (
+        parsedNextKind.success &&
+        edits.runtimeKind !== undefined &&
+        edits.runtimeProfileId === undefined &&
+        priorKind !== undefined &&
+        priorKind !== parsedNextKind.data &&
+        next.runtimeProfileId !== undefined
+      ) {
+        next.runtimeProfileId = defaultRuntimeProfileId(parsedNextKind.data);
+      }
+    }
   }
   return next;
 };
@@ -427,4 +482,128 @@ const applyAutopilot = (
     alwaysStartQaReviewsFresh: patch.alwaysStartQaReviewsFresh ?? current.alwaysStartQaReviewsFresh,
     rules: [...rules.values()],
   };
+};
+
+const toVariableInput = (
+  profileId: string,
+  entry: RuntimeProfileVariable,
+  pendingSecrets?: RuntimeProfileSecretDrafts,
+): RuntimeProfileVariableInput => {
+  if (!entry.secret) return entry;
+  const profileSecrets = pendingSecrets?.[profileId];
+  if (profileSecrets && Object.hasOwn(profileSecrets, entry.name)) {
+    return { name: entry.name, secret: true, value: profileSecrets[entry.name] ?? "" };
+  }
+  return { name: entry.name, secret: true, keep: true };
+};
+
+const toStoredVariable = (entry: RuntimeProfileVariableInput): RuntimeProfileVariable =>
+  entry.secret ? { name: entry.name, secret: true } : entry;
+
+const diffRuntimeProfiles = (
+  before: readonly RuntimeProfileSettings[] | undefined,
+  after: readonly RuntimeProfileSettings[] | undefined,
+  pendingSecrets?: RuntimeProfileSecretDrafts,
+): RuntimeProfilesPatch | undefined => {
+  if (!before || !after) return undefined;
+  const beforeById = new Map(before.map((profile) => [profile.id, profile]));
+  const afterIds = new Set(after.map((profile) => profile.id));
+  const create: NonNullable<RuntimeProfilesPatch["create"]> = [];
+  const update: NonNullable<RuntimeProfilesPatch["update"]> = [];
+  const remove = before.filter((profile) => !afterIds.has(profile.id)).map((profile) => profile.id);
+
+  for (const profile of after) {
+    const previous = beforeById.get(profile.id);
+    if (!previous) {
+      create.push({
+        runtimeKind: profile.runtimeKind,
+        name: profile.name,
+        enabled: profile.enabled,
+        executablePath: profile.executablePath,
+        loginFolder: profile.loginFolder,
+        arguments: [...profile.arguments],
+        environment: profile.environment.map((entry) =>
+          toVariableInput(profile.id, entry, pendingSecrets),
+        ),
+      });
+      continue;
+    }
+    const patch: NonNullable<RuntimeProfilesPatch["update"]>[number] = { id: profile.id };
+    if (previous.name !== profile.name) patch.name = profile.name;
+    if (previous.enabled !== profile.enabled) patch.enabled = profile.enabled;
+    if (previous.executablePath !== profile.executablePath)
+      patch.executablePath = profile.executablePath;
+    if (previous.loginFolder !== profile.loginFolder) patch.loginFolder = profile.loginFolder;
+    if (!jsonValuesEqual(previous.arguments, profile.arguments))
+      patch.arguments = [...profile.arguments];
+    const hasPendingSecretUpdate = Object.keys(pendingSecrets?.[profile.id] ?? {}).length > 0;
+    if (!jsonValuesEqual(previous.environment, profile.environment) || hasPendingSecretUpdate) {
+      patch.environment = profile.environment.map((entry) =>
+        toVariableInput(profile.id, entry, pendingSecrets),
+      );
+    }
+    if (Object.keys(patch).length > 1) {
+      update.push(patch);
+    }
+  }
+
+  const edits: RuntimeProfilesPatch = {};
+  if (create.length > 0) edits.create = create;
+  if (update.length > 0) edits.update = update;
+  if (remove.length > 0) edits.remove = remove;
+  return Object.keys(edits).length > 0 ? edits : undefined;
+};
+
+const retainRuntimeProfileUpdateTargets = (
+  baseline: readonly RuntimeProfileSettings[] | undefined,
+  draft: readonly RuntimeProfileSettings[] | undefined,
+  fresh: readonly RuntimeProfileSettings[] | undefined,
+): RuntimeProfileSettings[] | undefined => {
+  if (!fresh) return fresh;
+  if (!baseline || !draft) return [...fresh];
+  const draftById = new Map(draft.map((profile) => [profile.id, profile]));
+  const freshIds = new Set(fresh.map((profile) => profile.id));
+  const retained = baseline.filter((profile) => {
+    if (freshIds.has(profile.id)) return false;
+    const edited = draftById.get(profile.id);
+    return edited !== undefined && !jsonValuesEqual(profile, edited);
+  });
+  return [...fresh, ...retained];
+};
+
+const applyRuntimeProfiles = (
+  current: readonly RuntimeProfileSettings[] | undefined,
+  patch: RuntimeProfilesPatch | undefined,
+): RuntimeProfileSettings[] | undefined => {
+  if (!current || !patch) return current ? [...current] : undefined;
+  const byId = new Map(current.map((profile) => [profile.id, { ...profile }]));
+  for (const edit of patch.update ?? []) {
+    const existing = byId.get(edit.id);
+    if (!existing) continue;
+    const updated: RuntimeProfileSettings = { ...existing };
+    if (edit.name !== undefined) updated.name = edit.name;
+    if (edit.enabled !== undefined) updated.enabled = edit.enabled;
+    if (edit.executablePath !== undefined) updated.executablePath = edit.executablePath;
+    if (edit.loginFolder !== undefined) updated.loginFolder = edit.loginFolder;
+    if (edit.arguments !== undefined) updated.arguments = [...edit.arguments];
+    if (edit.environment !== undefined) {
+      updated.environment = edit.environment.map(toStoredVariable);
+    }
+    byId.set(edit.id, updated);
+  }
+  for (const id of patch.remove ?? []) byId.delete(id);
+  for (const [index, created] of (patch.create ?? []).entries()) {
+    const id = `acknowledged-create-${index}`;
+    byId.set(id, {
+      id,
+      runtimeKind: created.runtimeKind,
+      name: created.name,
+      enabled: created.enabled,
+      executablePath: created.executablePath,
+      loginFolder: created.loginFolder,
+      arguments: [...created.arguments],
+      environment: created.environment.map(toStoredVariable),
+    });
+  }
+  return [...byId.values()];
 };
