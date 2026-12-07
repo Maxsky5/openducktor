@@ -101,20 +101,23 @@ export const createHostRuntimeService = ({
     snapshot: () =>
       Effect.gen(function* () {
         const runtimes = yield* orchestrator.statuses();
-        const activeEntries = yield* orchestrator.profileEntries();
+        const orchestratorEntries = yield* orchestrator.profileEntries();
+        const entryIds = new Set(orchestratorEntries.map((entry) => entry.id));
         const removedSummaries = yield* runtimeProfileService.listRemovedSummaries();
-        const removedEntries: RuntimeProfileEntry[] = removedSummaries.map((profile) => ({
-          id: profile.id,
-          runtimeKind: profile.runtimeKind,
-          name: profile.name,
-          removed: true,
-          revision: 0,
-          status: null,
-        }));
+        const removedEntries: RuntimeProfileEntry[] = removedSummaries
+          .filter((profile) => !entryIds.has(profile.id))
+          .map((profile) => ({
+            id: profile.id,
+            runtimeKind: profile.runtimeKind,
+            name: profile.name,
+            removed: true,
+            revision: 0,
+            status: null,
+          }));
         return {
           hostInstanceId,
           runtimes,
-          runtimeProfiles: [...activeEntries, ...removedEntries],
+          runtimeProfiles: [...orchestratorEntries, ...removedEntries],
         };
       }),
     requireRuntime: (kind, runtimeProfileId) =>

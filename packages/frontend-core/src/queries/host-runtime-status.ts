@@ -67,6 +67,9 @@ const newerProfileEntry = (
   incoming: RuntimeProfileEntry,
 ): RuntimeProfileEntry => {
   if (!current) return incoming;
+  if (current.removed !== incoming.removed) {
+    return incoming.removed ? incoming : current;
+  }
   if (current.revision > incoming.revision) return current;
   if (incoming.revision > current.revision) return incoming;
   const currentStatusRevision = current.status?.revision ?? -1;

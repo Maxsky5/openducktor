@@ -513,7 +513,15 @@ describe("runtime orchestrator", () => {
     ]);
 
     const entries = await Effect.runPromise(harness.orchestrator.profileEntries());
-    expect(entries.some((entry) => entry.id === "codex-work")).toBe(false);
+    const removedEntry = entries.find((entry) => entry.id === "codex-work");
+    expect(removedEntry).toMatchObject({
+      id: "codex-work",
+      runtimeKind: "codex",
+      name: "Work",
+      removed: true,
+      status: null,
+    });
+    expect(removedEntry?.revision).toBeGreaterThan(0);
     await expect(
       Effect.runPromise(harness.orchestrator.admit("codex", Effect.succeed("still-ready"))),
     ).resolves.toBe("still-ready");

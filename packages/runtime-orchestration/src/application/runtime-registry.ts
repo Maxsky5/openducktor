@@ -3,15 +3,13 @@ import {
   defaultRuntimeProfileId,
   type HostRuntimeFailure,
   type HostRuntimeLifecycleTrigger,
-  type HostRuntimeStatus,
   knownRuntimeKindValues,
   type RuntimeInstanceSummary,
   type RuntimeKind,
-  type RuntimeProfileEntry,
   type RuntimeProfileId,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import { Deferred, type Duration, Effect, Fiber, Option } from "effect";
+import { Deferred, Effect, Fiber, Option } from "effect";
 import {
   RuntimeLifecycleBusyError,
   RuntimeShutdownError,
@@ -26,65 +24,14 @@ import {
   toStatus,
 } from "../domain/runtime-slot";
 import { describeUnavailableRuntime } from "../domain/runtime-unavailable-reason";
+import type { RuntimeSessionProbe } from "../ports/runtime-driver";
+import type { RuntimeUnavailability } from "./runtime-admission-gate";
 import type {
-  RuntimeDrivers,
-  RuntimeSessionProbe,
-  RuntimeSessionTarget,
-} from "../ports/runtime-driver";
-import type { RuntimeStatusChange } from "../ports/runtime-orchestration-ports";
-import type { RuntimeAdmissionGate, RuntimeUnavailability } from "./runtime-admission-gate";
-import {
-  createRuntimeSlotLifecycle,
-  type RuntimeLifecycleOutcome,
-  type RuntimeLifecycleRequest,
-} from "./runtime-slot-lifecycle";
-
-/** Exclusive lifecycle ownership of one or more profiles. Admission stays closed until release. */
-export type RuntimeLifecycleReservation = {
-  readonly profileIds: ReadonlyArray<RuntimeProfileId>;
-  apply(
-    profileId: RuntimeProfileId,
-    request: RuntimeLifecycleRequest,
-  ): Effect.Effect<RuntimeLifecycleOutcome>;
-  /** Reopens admission for ready profiles and ends the reservation. */
-  release(): Effect.Effect<void>;
-};
-
-export type RuntimeRegistry<E> = {
-  status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
-  statuses(): Effect.Effect<HostRuntimeStatus[]>;
-  profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
-  /** Records saved settings without a lifecycle effect (and creates/removes disabled slots). */
-  configure(profile: RuntimeProfileSettings, options?: { removed?: boolean }): Effect.Effect<void>;
-  recordConfigurationFailure(kind: RuntimeKind, message: string): Effect.Effect<void>;
-  /** Reserves lifecycle ownership, closes admission, and waits for admitted controls to finish. */
-  reserve(
-    profileIds: ReadonlyArray<RuntimeProfileId>,
-  ): Effect.Effect<RuntimeLifecycleReservation, RuntimeLifecycleBusyError>;
-  /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
-  requireReady(
-    profileId: RuntimeProfileId,
-  ): Effect.Effect<RuntimeInstanceSummary, RuntimeUnavailableError>;
-  stopAll(): Effect.Effect<RuntimeInstanceSummary[], RuntimeShutdownError>;
-  /** Stopping a session is a control, so a lifecycle action waits for it. */
-  stopSession(target: RuntimeSessionTarget): Effect.Effect<void, E | RuntimeUnavailableError>;
-  /**
-   * Reports whether a native session is live. Only a ready runtime can answer. A runtime that is
-   * not ready but still holds its process may run the session, so the probe fails with the reason.
-   */
-  probeSession(
-    target: RuntimeSessionTarget,
-  ): Effect.Effect<RuntimeSessionProbe, E | RuntimeUnavailableError>;
-};
-
-export type CreateRuntimeRegistryInput<E> = {
-  admission: RuntimeAdmissionGate;
-  drivers: RuntimeDrivers<E>;
-  onStatusChanged: (change: RuntimeStatusChange) => void;
-  now: () => Date;
-  /** How long a lifecycle action or shutdown waits for admitted controls before it cancels them. */
-  controlGrace: Duration.Input;
-};
+  CreateRuntimeRegistryInput,
+  RuntimeLifecycleReservation,
+  RuntimeRegistry,
+} from "./runtime-registry-types";
+import { createRuntimeSlotLifecycle } from "./runtime-slot-lifecycle";
 
 const DISABLED_SETTING = { enabled: false, executablePath: "" } as const;
 
@@ -107,7 +54,10 @@ export const createRuntimeRegistry = <E>({
     ]),
   );
   const reservedProfileIds = new Set<RuntimeProfileId>();
-  const removedProfiles = new Map<RuntimeProfileId, { name: string; runtimeKind: RuntimeKind }>();
+  const removedProfiles = new Map<
+    RuntimeProfileId,
+    { name: string; runtimeKind: RuntimeKind; revision: number }
+  >();
   let shuttingDown = false;
 
   const harnessLabel = (kind: RuntimeKind) => drivers[kind].descriptor.label;
@@ -156,7 +106,11 @@ export const createRuntimeRegistry = <E>({
   const removeSlot = (slot: Slot) => {
     const previousState = slot.revision === 0 ? undefined : slot.state;
     const nextRevision = slot.revision + 1;
-    removedProfiles.set(slot.profileId, { name: slot.name, runtimeKind: slot.kind });
+    removedProfiles.set(slot.profileId, {
+      name: slot.name,
+      runtimeKind: slot.kind,
+      revision: nextRevision,
+    });
     slots.delete(slot.profileId);
     admission.remove(slot.profileId);
     onStatusChanged({
@@ -260,7 +214,18 @@ export const createRuntimeRegistry = <E>({
           .filter((slot): slot is Slot => slot !== undefined)
           .map(toStatus),
       ),
-    profileEntries: () => Effect.sync(() => [...slots.values()].map(toProfileEntry)),
+    profileEntries: () =>
+      Effect.sync(() => [
+        ...[...slots.values()].map(toProfileEntry),
+        ...[...removedProfiles.entries()].map(([id, removed]) => ({
+          id,
+          runtimeKind: removed.runtimeKind,
+          name: removed.name,
+          removed: true,
+          revision: removed.revision,
+          status: null,
+        })),
+      ]),
     configure: (profile, options) =>
       Effect.sync(() => {
         if (options?.removed) {
@@ -271,6 +236,7 @@ export const createRuntimeRegistry = <E>({
             removedProfiles.set(profile.id, {
               name: profile.name,
               runtimeKind: profile.runtimeKind,
+              revision: 0,
             });
           }
           return;

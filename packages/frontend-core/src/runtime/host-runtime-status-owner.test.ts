@@ -629,4 +629,66 @@ describe("createHostRuntimeStatusOwner", () => {
     await refresh;
     harness.owner.stop();
   });
+
+  test("supersedes a cached active profile with a removed tombstone on reconnect baseline", async () => {
+    const harness = createHarness();
+    harness.owner.start();
+    await waitForExpectation(() => expect(harness.events).toEqual(["subscribe", "baseline"]));
+
+    const activeWork = {
+      id: "codex-work",
+      runtimeKind: "codex" as const,
+      name: "Work",
+      removed: false,
+      revision: 4,
+      status: createHostRuntimeStatusFixture({
+        kind: "codex",
+        state: "ready",
+        revision: 4,
+      }),
+    };
+    harness.lastBaseline().resolve({
+      ...snapshot("host-1", [createHostRuntimeStatusFixture({ kind: "codex", revision: 4 })]),
+      runtimeProfiles: [activeWork],
+    });
+    await waitForExpectation(() =>
+      expect(harness.readSnapshot()?.runtimeProfiles?.[0]?.removed).toBe(false),
+    );
+
+    const refresh = harness.owner.refresh();
+    await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(2));
+    harness.lastBaseline().resolve({
+      ...snapshot("host-1", [createHostRuntimeStatusFixture({ kind: "codex", revision: 4 })]),
+      runtimeProfiles: [
+        {
+          id: "codex-work",
+          runtimeKind: "codex",
+          name: "Work",
+          removed: true,
+          revision: 0,
+          status: null,
+        },
+      ],
+    });
+    await refresh;
+    expect(harness.readSnapshot()?.runtimeProfiles).toEqual([
+      {
+        id: "codex-work",
+        runtimeKind: "codex",
+        name: "Work",
+        removed: true,
+        revision: 0,
+        status: null,
+      },
+    ]);
+
+    // A stale active event cannot resurrect a removed profile.
+    harness.emit({
+      type: "runtime_profile_changed",
+      hostInstanceId: "host-1",
+      profile: activeWork,
+    });
+    expect(harness.readSnapshot()?.runtimeProfiles?.[0]?.removed).toBe(true);
+    harness.owner.stop();
+  });
 });

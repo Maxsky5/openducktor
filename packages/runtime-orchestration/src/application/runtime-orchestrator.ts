@@ -46,7 +46,8 @@ import type {
   RuntimeSettingsSource,
 } from "../ports/runtime-orchestration-ports";
 import { createRuntimeAdmissionGate, type RuntimeAdmissionGate } from "./runtime-admission-gate";
-import { createRuntimeRegistry, type RuntimeLifecycleReservation } from "./runtime-registry";
+import { createRuntimeRegistry } from "./runtime-registry";
+import type { RuntimeLifecycleReservation } from "./runtime-registry-types";
 
 type RuntimeSettingsCheck =
   | {
