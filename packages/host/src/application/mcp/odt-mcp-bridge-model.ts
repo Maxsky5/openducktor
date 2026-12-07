@@ -68,64 +68,59 @@ export const resolveTaskReference = <Task extends TaskReference>(
   if (exact) {
     return exact;
   }
-  const caseInsensitiveId = tasks.filter((task) => normalizeKey(task.id) === requestedLower);
-  const singleCaseInsensitiveId = singleMatch(caseInsensitiveId);
-  if (singleCaseInsensitiveId) {
-    return singleCaseInsensitiveId;
-  }
-  if (caseInsensitiveId.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, caseInsensitiveId);
-  }
-  if (requestedSlug) {
-    const byIdSegment = tasks.filter((task) => {
-      const normalizedId = normalizeKey(task.id);
-      return (
-        normalizedId === requestedSlug ||
-        normalizedId.split("-").some((segment) => segment === requestedSlug)
-      );
-    });
-    const singleIdSegment = singleMatch(byIdSegment);
-    if (singleIdSegment) {
-      return singleIdSegment;
-    }
-    if (byIdSegment.length > 1) {
-      throw ambiguousTaskError(requestedTaskId, byIdSegment);
-    }
-  }
-  const byTitleExact = tasks.filter((task) => normalizeKey(task.title) === requestedLower);
-  const singleTitleExact = singleMatch(byTitleExact);
-  if (singleTitleExact) {
-    return singleTitleExact;
-  }
-  if (byTitleExact.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, byTitleExact);
+  const byCaseInsensitiveId = singleMatchOrThrow(
+    tasks.filter((task) => normalizeKey(task.id) === requestedLower),
+    requestedTaskId,
+  );
+  if (byCaseInsensitiveId) {
+    return byCaseInsensitiveId;
   }
   if (requestedSlug) {
-    const byTitleSlug = tasks.filter((task) => sanitizeSlug(task.title) === requestedSlug);
-    const singleTitleSlug = singleMatch(byTitleSlug);
-    if (singleTitleSlug) {
-      return singleTitleSlug;
-    }
-    if (byTitleSlug.length > 1) {
-      throw ambiguousTaskError(requestedTaskId, byTitleSlug);
+    const byIdSegment = singleMatchOrThrow(
+      tasks.filter((task) => {
+        const normalizedId = normalizeKey(task.id);
+        return (
+          normalizedId === requestedSlug ||
+          normalizedId.split("-").some((segment) => segment === requestedSlug)
+        );
+      }),
+      requestedTaskId,
+    );
+    if (byIdSegment) {
+      return byIdSegment;
     }
   }
-  const byTitleContains = tasks
-    .filter((task) => {
-      const titleLower = normalizeKey(task.title);
-      const titleSlug = sanitizeSlug(task.title);
-      return (
-        (requestedLower && titleLower.includes(requestedLower)) ||
-        (requestedSlug && titleSlug.includes(requestedSlug))
-      );
-    })
-    .slice(0, MAX_TASK_CANDIDATES + 1);
-  const singleTitleContains = singleMatch(byTitleContains);
-  if (singleTitleContains) {
-    return singleTitleContains;
+  const byTitleExact = singleMatchOrThrow(
+    tasks.filter((task) => normalizeKey(task.title) === requestedLower),
+    requestedTaskId,
+  );
+  if (byTitleExact) {
+    return byTitleExact;
   }
-  if (byTitleContains.length > 1) {
-    throw ambiguousTaskError(requestedTaskId, byTitleContains);
+  if (requestedSlug) {
+    const byTitleSlug = singleMatchOrThrow(
+      tasks.filter((task) => sanitizeSlug(task.title) === requestedSlug),
+      requestedTaskId,
+    );
+    if (byTitleSlug) {
+      return byTitleSlug;
+    }
+  }
+  const byTitleContains = singleMatchOrThrow(
+    tasks
+      .filter((task) => {
+        const titleLower = normalizeKey(task.title);
+        const titleSlug = sanitizeSlug(task.title);
+        return (
+          (requestedLower && titleLower.includes(requestedLower)) ||
+          (requestedSlug && titleSlug.includes(requestedSlug))
+        );
+      })
+      .slice(0, MAX_TASK_CANDIDATES + 1),
+    requestedTaskId,
+  );
+  if (byTitleContains) {
+    return byTitleContains;
   }
   const hints = tasks
     .filter((task) => {
@@ -257,18 +252,24 @@ const formatTaskRef = (task: TaskReference): string => `${task.id} (${task.title
 
 const ambiguousTaskError = (
   requested: string,
-  matches: readonly TaskReference[],
+  candidates: readonly TaskReference[],
 ): HostValidationError<{ taskId: string }> =>
   new HostValidationError({
     field: "taskId",
-    message: `Task identifier "${requested}" is ambiguous. Use exact task id. Candidates: ${matches
+    message: `Task identifier "${requested}" is ambiguous. Use exact task id. Candidates: ${candidates
       .slice(0, MAX_TASK_CANDIDATES)
       .map(formatTaskRef)
       .join(", ")}`,
     details: { taskId: requested },
   });
 
-const singleMatch = <Task extends TaskReference>(matches: readonly Task[]): Task | null => {
-  const [match] = matches;
-  return matches.length === 1 && match ? match : null;
+/** One candidate returns the task, several throw the ambiguity error, none returns null. */
+const singleMatchOrThrow = <Task extends TaskReference>(
+  candidates: readonly Task[],
+  requestedTaskId: string,
+): Task | null => {
+  if (candidates.length > 1) {
+    throw ambiguousTaskError(requestedTaskId, candidates);
+  }
+  return candidates[0] ?? null;
 };
