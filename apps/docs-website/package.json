@@ -20,18 +20,18 @@
     "@openducktor/product-scenes": "workspace:*",
     "@openducktor/theme": "workspace:*",
     "@xyflow/react": "12.12.0",
-    "fumadocs-core": "16.19.7",
-    "fumadocs-mdx": "15.6.4",
-    "fumadocs-ui": "16.19.7",
+    "fumadocs-core": "16.19.11",
+    "fumadocs-mdx": "15.6.6",
+    "fumadocs-ui": "16.19.11",
     "gsap": "^3.15.0",
-    "lucide-react": "^1.82.0",
-    "next": "16.4.6",
+    "lucide-react": "^1.87.0",
+    "next": "16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@expo-google-fonts/space-grotesk": "0.4.1",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.13",
@@ -41,7 +41,7 @@
     "lightningcss": "1.33.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.0",
-    "wrangler": "4.169.0",
+    "wrangler": "4.171.0",
     "zod": "^4.6.7"
   }
 }
