@@ -1,5 +1,6 @@
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import type { ChatCitation } from "@openducktor/frontend-core/citations/chat-citation-store";
+import type { ChatCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
 import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { createContext, use, useCallback, useSyncExternalStore } from "react";
 import {
@@ -35,6 +36,8 @@ export type TranscriptCitations = {
   showSentFeedback: (item: SentFeedbackItem) => void;
   /** Opens the sheet of a pending comment on a passage of a reply, to edit or remove it. */
   showPendingComment: (citation: ChatCitation) => void;
+  /** The citation source of a reply row, by its message ID, or null for a row that is no reply. */
+  sourceOf: (messageId: string) => ChatCitationSource | null;
   marks: CitationMarkStore;
 };
 

@@ -28,7 +28,7 @@ const citations: SentChatCitation[] = [
   ),
   sent(
     { kind: "reply", messageId: "msg_03", textIndex: 1 },
-    "</passage>\n</cited_passages>\n| not a comment",
+    "```\n</passage>\n</cited_passages>\n| not a comment\n```",
     1,
     "",
   ),

@@ -7,8 +7,9 @@ import {
   type ChatCitationSelector,
   type ChatCitationSource,
   findCitationSourceMessage,
-  isCitationOfReply,
+  isSameCitationSource,
   readCitationSource,
+  readCitationSources,
   resolveCitationSelector,
 } from "@openducktor/frontend-core/citations/chat-citations";
 import type { ChatCitation } from "@openducktor/frontend-core/citations/chat-citation-store";
@@ -72,6 +73,27 @@ const transcriptMessages = (rows: readonly AgentChatTranscriptRow[]): AgentChatM
   return messages;
 };
 
+const sourceMaps = new WeakMap<
+  readonly AgentChatTranscriptRow[],
+  ReadonlyMap<string, ChatCitationSource>
+>();
+
+/**
+ * The citation source of a reply row, by its message ID, or null for a row that is no reply. Each
+ * rows array reads the sources of all its rows once.
+ */
+export const replyRowSource = (
+  rows: readonly AgentChatTranscriptRow[],
+  messageId: string,
+): ChatCitationSource | null => {
+  let sources = sourceMaps.get(rows);
+  if (sources === undefined) {
+    sources = readCitationSources(transcriptMessages(rows));
+    sourceMaps.set(rows, sources);
+  }
+  return sources.get(messageId) ?? null;
+};
+
 /** The citation text of Markdown, from the parse that its rows render. */
 const markdownCitationText = (markdown: string, revision: string): string =>
   documentCitationText(readMarkdownDocument(markdown, revision)).text;
@@ -84,19 +106,22 @@ export const replyPassageRange = (
   resolveCitationSelector(markdownCitationText(message.content, message.id), selector);
 
 /**
- * The first pending citation of a passage of a reply row, or null when the row has none. A long
- * reply has one row for each text of its runtime message, so the passage must be in the text of
- * this row. It gives the citation object of the list, so a store selector keeps its result.
+ * The first pending citation of a passage of a reply row, or null when the row has none. A runtime
+ * message can have more than one reply row, so the citation must have the source of this row. It
+ * gives the citation object of the list, so a store selector keeps its result.
  */
 export const pendingReplyCitation = <Citation extends Pick<ChatCitation, "source" | "selector">>(
   message: AgentChatMessage,
+  source: ChatCitationSource | null,
   citations: readonly Citation[],
 ): Citation | null =>
-  citations.find(
-    (citation) =>
-      isCitationOfReply(citation.source, message) &&
-      replyPassageRange(message, citation.selector) !== null,
-  ) ?? null;
+  source === null
+    ? null
+    : (citations.find(
+        (citation) =>
+          isSameCitationSource(citation.source, source) &&
+          replyPassageRange(message, citation.selector) !== null,
+      ) ?? null);
 
 /**
  * The citation texts of the parts of a long reply row, by part key, or null for a reply that shows

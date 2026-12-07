@@ -67,13 +67,6 @@ function* replyRowsOf(
 export const isCitableReply = (message: AgentChatMessage, streaming: boolean): boolean =>
   !streaming && isReplyRow(message);
 
-/**
- * True when the source is a reply of the runtime message of this transcript row. A long reply has
- * one row for each text of its runtime message, so the passage can be in another row.
- */
-export const isCitationOfReply = (source: ChatCitationSource, message: AgentChatMessage): boolean =>
-  source.kind === "reply" && source.messageId === runtimeMessageId(message);
-
 /** The citation source of a transcript row, or null when the row is no reply. */
 export const readCitationSource = (
   messages: readonly AgentChatMessage[],

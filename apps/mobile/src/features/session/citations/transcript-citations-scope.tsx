@@ -35,7 +35,12 @@ import {
 import { createCitationReveal, scrollToReveal } from "./citation-reveal";
 import { measureMark, REVEAL_TIMERS } from "./use-list-mark-reveal";
 import { useCitationOwnerKey, usePublishTranscriptCitations } from "./session-citation-slots";
-import { type CitationMark, openCitation, replyCiteRequest } from "./transcript-citations";
+import {
+  type CitationMark,
+  openCitation,
+  replyCiteRequest,
+  replyRowSource,
+} from "./transcript-citations";
 import { SentCommentSheet, SentFeedbackSheets } from "./sent-citations";
 import {
   type SentFeedbackItem,
@@ -193,6 +198,7 @@ function useTranscriptCitationActions({
       },
       showSentFeedback: setSentFeedback,
       showPendingComment: (citation) => setPendingCommentId(citation.id),
+      sourceOf: (messageId) => replyRowSource(live.current.shown.rows(), messageId),
       marks,
     }),
     [feedback, marks, openCite, reveal, scrollToMark, showPassageUnavailable],

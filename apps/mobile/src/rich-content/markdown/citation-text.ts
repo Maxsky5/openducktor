@@ -105,7 +105,7 @@ export const locatePassage = <Key>(
 
 /**
  * The highlighted part of the value of each node of a document that `range` covers, by node.
- * Code, math, and HTML blocks are in it as whole nodes too, so their view can mark them.
+ * Code and math blocks are in it as whole nodes too, so their view can mark them.
  */
 const citationHighlights = (
   document: MarkdownDocument,
@@ -157,7 +157,7 @@ export const splitHighlightedText = (
 /**
  * Where a cited passage starts: the first marked node, and the offset of the passage start in its
  * value. `inText` is true when a native paragraph or heading shows the node, so its text view can
- * find the line of the passage. Code, math, HTML, tables, and blocks that the isolated page draws
+ * find the line of the passage. Code, math, tables, and blocks that the isolated page draws
  * show the whole block instead.
  */
 export type CitationMarkStart = {

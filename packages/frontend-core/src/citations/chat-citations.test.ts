@@ -5,7 +5,6 @@ import {
   citationChipText,
   createCitationSelector,
   findCitationSourceMessage,
-  isCitationOfReply,
   readCitationSource,
   readCitationSources,
   resolveCitationSelector,
@@ -72,21 +71,6 @@ describe("citation sources", () => {
     for (const message of messages) {
       expect(sources.get(message.id) ?? null).toEqual(readCitationSource(messages, message));
     }
-  });
-
-  test("matches a reply source to every row of its runtime message", () => {
-    const source = { kind: "reply" as const, messageId: "msg_1", textIndex: 0 };
-    expect(isCitationOfReply(source, reply("b", "Second part", "msg_1"))).toBe(true);
-    expect(isCitationOfReply(source, reply("msg_1", "Live row"))).toBe(true);
-    expect(isCitationOfReply(source, reply("c", "Other", "msg_2"))).toBe(false);
-    const artifact = {
-      kind: "artifact" as const,
-      taskId: "t1",
-      artifactId: "workflow:t1:spec",
-      code: "spec",
-      name: "Specification",
-    };
-    expect(isCitationOfReply(artifact, reply("msg_1", "Live row"))).toBe(false);
   });
 
   test("cites no tool row, so a plan is cited from its artifact", () => {

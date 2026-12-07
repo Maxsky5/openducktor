@@ -7,7 +7,10 @@
 /** The attribute of the root that holds the rendered Markdown of one citable source. */
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
-/** Elements whose text is UI chrome, not source text. */
+/**
+ * Elements whose text is UI chrome, not source text. The renderer makes the number of a footnote
+ * reference and the back link of a footnote, so the Markdown citation text does not have them.
+ */
 const CHROME_SELECTOR = [
   "button",
   "svg",
@@ -15,6 +18,8 @@ const CHROME_SELECTOR = [
   "[data-citation-skip]",
   "[data-words-island-fallback]",
   "[data-markdown='code-header']",
+  "[data-footnote-ref]",
+  "[data-footnote-backref]",
 ].join(",");
 
 /**

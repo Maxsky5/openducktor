@@ -158,12 +158,9 @@ function FlowBlock({ node }: { node: FlowContent }): ReactElement | null {
         </MarkedNode>
       );
     case "html":
-      // Raw HTML shows as its text. It never renders as HTML.
-      return (
-        <MarkedNode node={node}>
-          <PlainTextBlock text={node.value} />
-        </MarkedNode>
-      );
+      // Raw HTML shows as its text. It never renders as HTML. Desktop does not show it, so it has
+      // no citation text and no mark.
+      return <PlainTextBlock text={node.value} />;
     case "definition":
       return null;
     case "footnoteDefinition":

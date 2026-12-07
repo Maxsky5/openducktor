@@ -117,8 +117,9 @@ const inlineLeaf = (
         <Text style={[styles.link, FOOTNOTE_SIZE[variant]]}>{node.label ?? node.identifier}</Text>
       );
     case "html":
-      // Raw HTML shows as its text. It never renders as HTML.
-      return markedText(node.value, mark);
+      // Raw HTML shows as its text. It never renders as HTML. Desktop does not show the tag, so it
+      // has no citation text and no mark.
+      return node.value;
   }
 };
 

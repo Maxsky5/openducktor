@@ -1,8 +1,10 @@
 /**
  * The citation text of Markdown, read from its mdast tree, and the Markdown of a cited passage.
  * The citation text is the text that a reader sees: code language labels and list markers are
- * out, math counts as its TeX source, and an image adds no text. The mobile renderer reads the
- * same tree, and desktop reads the same text from its rendered DOM.
+ * out, math counts as its TeX source, and an image adds no text. Raw HTML adds no text, because
+ * desktop does not show it: an HTML tag gives only the text around it, and an HTML block shows
+ * nothing. The mobile renderer reads the same tree, and desktop reads the same text from its
+ * rendered DOM.
  */
 import type { Definition, Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown, type Options } from "mdast-util-from-markdown";
@@ -41,7 +43,6 @@ const VALUE_TYPES: ReadonlySet<string> = new Set([
   "inlineMath",
   "code",
   "math",
-  "html",
 ]);
 
 /** The citation text of one top-level block, and the place of each text node in it. */
@@ -77,7 +78,7 @@ export const readBlockCitationText = (block: RootContent): BlockCitationText => 
         visitAll(node.children, CELL_BREAK);
         return;
       default:
-        // Images, footnote references, rules, and definitions show no text of their own.
+        // Images, footnote references, rules, definitions, and HTML show no text of their own.
         if ("children" in node) visitAll(node.children, "");
     }
   };
@@ -216,11 +217,14 @@ const cutTree = (
   const first = kept.findIndex((block) => block !== null);
   if (first < 0) return null;
   const last = kept.findLastIndex((block) => block !== null);
-  // A block without text between two kept blocks, such as a rule, stays.
+  // A block without text between two kept blocks, such as a rule, stays. An HTML block shows
+  // nothing on desktop, so the excerpt does not keep it.
   const blocks = read.root.children.slice(first, last + 1).flatMap((block, index) => {
     const keptBlock = kept[first + index];
     if (keptBlock) return [keptBlock];
-    return readBlockCitationText(block).text.length === 0 && block.type !== "definition"
+    return readBlockCitationText(block).text.length === 0 &&
+      block.type !== "definition" &&
+      block.type !== "html"
       ? [block]
       : [];
   });

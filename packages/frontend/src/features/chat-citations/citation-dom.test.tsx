@@ -94,3 +94,19 @@ describe("a file link with a short label in a selection", () => {
     expect(range?.toString()).toBe("auth.ts now");
   });
 });
+
+describe("a selection of a whole paragraph", () => {
+  for (const markdown of ["Before <b>bold</b> after.", "Read this[^1] now.\n\n[^1]: The note."]) {
+    test(`cites the passage of ${JSON.stringify(markdown)}`, () => {
+      const paragraph = renderMarkdown(markdown).querySelector("p")!;
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+
+      const citation = readCitationText(paragraph);
+      const { start, end } = readRangeOffsets(citation, range);
+      const selector = createCitationSelector(citation.text, start, end);
+
+      expect(citeMarkdownPassage(markdown, selector!)).not.toBeNull();
+    });
+  }
+});

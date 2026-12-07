@@ -2,14 +2,14 @@ import { readOwnerCitations } from "@openducktor/frontend-core/citations/chat-ci
 import { citationChipText } from "@openducktor/frontend-core/citations/chat-citations";
 import { useChatCitationStore } from "@openducktor/frontend-core/citations/use-chat-citations";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type ReactElement, useMemo } from "react";
+import { type ReactElement, use, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { FeedbackChip } from "@/features/feedback/feedback-chip";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useCitationOwnerKey } from "./session-citation-slots";
 import { pendingReplyCitation, replyPassageRange } from "./transcript-citations";
-import { useTranscriptCitations } from "./transcript-citations-context";
+import { TranscriptCitationsContext, useTranscriptCitations } from "./transcript-citations-context";
 
 /**
  * The pending comment on a passage of a reply row, and the range of the passage, or null. The row
@@ -17,9 +17,14 @@ import { useTranscriptCitations } from "./transcript-citations-context";
  */
 export const usePendingReplyComment = (message: AgentChatMessage) => {
   const ownerKey = useCitationOwnerKey();
+  const sourceOf = use(TranscriptCitationsContext)?.sourceOf ?? null;
   // The selector gives the stored citation, so a change of another citation keeps its result.
   const citation = useChatCitationStore((state) =>
-    pendingReplyCitation(message, readOwnerCitations(state, ownerKey)),
+    pendingReplyCitation(
+      message,
+      sourceOf?.(message.id) ?? null,
+      readOwnerCitations(state, ownerKey),
+    ),
   );
   const range = useMemo(
     () => (citation === null ? null : replyPassageRange(message, citation.selector)),

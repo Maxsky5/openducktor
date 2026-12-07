@@ -12,6 +12,7 @@ import {
   pendingReplyCitation,
   replyCiteRequest,
   replyPassageRange,
+  replyRowSource,
 } from "./transcript-citations";
 
 const { presentToolCall } = resolveAgentChatRuntimePresentation({
@@ -149,21 +150,40 @@ describe("openCitation", () => {
 });
 
 describe("pendingReplyCitation", () => {
-  const citation = (messageId: string, quote: string) => ({
-    source: { kind: "reply" as const, messageId, textIndex: 0 },
+  const citation = (messageId: string, quote: string, textIndex = 0) => ({
+    source: { kind: "reply" as const, messageId, textIndex },
     selector: { quote, occurrence: 0 },
   });
+  const pendingOf = (
+    rows: readonly AgentChatTranscriptRow[],
+    message: AgentChatMessage,
+    citations: ReturnType<typeof citation>[],
+  ) => pendingReplyCitation(message, replyRowSource(rows, message.id), citations);
 
   test("finds the comment on a passage of the reply and the range of the passage", () => {
     const message = reply("msg-1", "First line.\n\nThe **second** line.");
     const passage = citation("msg-1", "second line");
-    const found = pendingReplyCitation(message, [citation("other", "First line."), passage]);
+    const found = pendingOf(rowsOf(message), message, [citation("other", "First line."), passage]);
     expect(found).toBe(passage);
     expect(replyPassageRange(message, passage.selector)).toEqual({ start: 17, end: 28 });
   });
 
   test("gives no comment when the row does not have the passage", () => {
     const message = reply("msg-1", "First line.");
-    expect(pendingReplyCitation(message, [citation("msg-1", "Another line")])).toBeNull();
+    expect(pendingOf(rowsOf(message), message, [citation("msg-1", "Another line")])).toBeNull();
+  });
+
+  test("gives each reply row of one runtime message only its own comment", () => {
+    const textOf = (id: string) =>
+      buildMessage("assistant", "Same line.", {
+        id,
+        meta: { kind: "assistant", sourceMessageId: "msg-1" },
+      });
+    const first = textOf("a");
+    const second = textOf("b");
+    const rows = rowsOf(first, second);
+    const secondComment = citation("msg-1", "Same line.", 1);
+    expect(pendingOf(rows, first, [secondComment])).toBeNull();
+    expect(pendingOf(rows, second, [secondComment])).toBe(secondComment);
   });
 });
