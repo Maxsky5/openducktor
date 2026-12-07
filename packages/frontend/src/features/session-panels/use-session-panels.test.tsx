@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type RepoAction } from "@openducktor/contracts";
 import { act, fireEvent, renderHook } from "@testing-library/react";
+import { useMemo, useState } from "react";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { inAppLinkTarget } from "@/lib/link-open";
 import { withMockedToast } from "@/test-utils/mock-toast";
-import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
+import {
+  createSessionPanelBrowserFixture,
+  createTerminalSessionsFixture,
+} from "@/test-utils/session-panel-fixtures";
 import {
   appendRightPanelEntry,
   browserTabEntry,
@@ -539,6 +543,57 @@ describe("useSessionPanels browser tabs", () => {
     // Once the tab is open, the host list decides: a closed tab leaves.
     view.setBrowser({ tabs: [] });
     expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(DEFAULT_RIGHT_IDS);
+  });
+
+  test("keeps a browser tab that one view opens while another view of the task is mounted", () => {
+    const owner = newTaskOwner();
+    const scopeKey = sessionPanelOwnerKey(owner);
+    const opened: string[] = [];
+    const view = renderHook(
+      () => {
+        const terminals = useMemo(() => createTerminalSessionsFixture(), []);
+        // The browser feature marks a tab as opening in the view that opens it. Another view of
+        // the same task has its own browser model, so it does not have that mark.
+        const [openingTabIds, setOpeningTabIds] = useState<ReadonlySet<string>>(new Set());
+        const shownBrowser = useMemo(
+          () =>
+            createSessionPanelBrowserFixture({
+              scopeKey,
+              openingTabIds,
+              openTab: async (tabId) => {
+                opened.push(tabId);
+                setOpeningTabIds((ids) => new Set(ids).add(tabId));
+              },
+            }),
+          [openingTabIds],
+        );
+        const keptBrowser = useMemo(() => createSessionPanelBrowserFixture({ scopeKey }), []);
+        return {
+          shown: useSessionPanels({
+            owner,
+            selectionKey: "build",
+            unavailableKinds: WITHOUT_CI_CHECKS,
+            terminals,
+            browser: shownBrowser,
+          }),
+          kept: useSessionPanels({
+            owner,
+            selectionKey: "spec",
+            unavailableKinds: WITHOUT_CI_CHECKS,
+            terminals,
+            browser: keptBrowser,
+          }),
+        };
+      },
+      { wrapper },
+    );
+
+    act(() => view.result.current.shown.right.onAddTab());
+    act(() => view.result.current.shown.right.onPick("browser"));
+
+    const [tabId] = opened;
+    if (tabId === undefined) throw new Error("Expected the browser feature to open a tab.");
+    expect(view.result.current.shown.right.selectedTabId).toBe(`browser:${tabId}`);
   });
 
   test("asks once to start each saved tab, and drops saved tabs that the host does not have", () => {
