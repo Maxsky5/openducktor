@@ -653,4 +653,116 @@ describe("runtime orchestrator", () => {
     );
     expect(afterCleanup).toBeInstanceOf(RuntimeSettingsError);
   });
+
+  test("retains cleanup ownership for retry and stopAll when removing a disabled profile whose stop failed", async () => {
+    const workProfile: RuntimeProfileSettings = {
+      id: "codex-work",
+      runtimeKind: "codex",
+      name: "Work",
+      enabled: true,
+      executablePath: "/bin/codex",
+      loginFolder: "/Users/me/.codex-work",
+      arguments: [],
+      environment: [],
+    };
+    const disabledWork: RuntimeProfileSettings = { ...workProfile, enabled: false };
+    const initial = profilesWith({ codex: "/bin/codex" }, [workProfile]);
+    const withDisabled = profilesWith({ codex: "/bin/codex" }, [disabledWork]);
+    const withoutWork = profilesWith({ codex: "/bin/codex" });
+
+    // 1. Removing after a failed disable keeps the slot retryable via restart.
+    const retryHarness = createHarness(initial);
+    await Effect.runPromise(retryHarness.orchestrator.initialize());
+    await Promise.all([
+      retryHarness.waitForReady("codex"),
+      retryHarness.waitForReady("codex-work"),
+    ]);
+
+    retryHarness.stopFailures.set("codex-work", "permission denied");
+    const disablePlan = planSettingsChange(initial, withDisabled);
+    const failedDisable = await Effect.runPromise(
+      retryHarness.orchestrator.withSettingsChange(disablePlan.lifecycleProfileIds, (session) =>
+        Effect.gen(function* () {
+          const checked = yield* session.check(disablePlan, undefined);
+          if (checked.type !== "accepted") throw new Error("Expected accepted disable change.");
+          retryHarness.setProfiles(withDisabled);
+          return yield* checked.apply;
+        }),
+      ),
+    );
+    expect(failedDisable[0]?.outcome).toBe("failed");
+
+    const removeDisabledPlan = planSettingsChange(withDisabled, withoutWork);
+    expect(removeDisabledPlan.lifecycleProfileIds).toEqual([]);
+    await Effect.runPromise(
+      retryHarness.orchestrator.withSettingsChange(
+        removeDisabledPlan.lifecycleProfileIds,
+        (session) =>
+          Effect.gen(function* () {
+            const checked = yield* session.check(removeDisabledPlan, undefined);
+            if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
+            retryHarness.setProfiles(withoutWork);
+            return yield* checked.apply;
+          }),
+      ),
+    );
+
+    expect(await Effect.runPromise(retryHarness.orchestrator.status("codex-work"))).toMatchObject({
+      enabled: false,
+      state: "error",
+      runtimeId: "codex-work-2",
+    });
+
+    retryHarness.stopFailures.delete("codex-work");
+    const retryImpact = await Effect.runPromise(
+      retryHarness.orchestrator.restartImpact("codex-work"),
+    );
+    const retried = await Effect.runPromise(
+      retryHarness.orchestrator.restart("codex-work", retryImpact.confirmation),
+    );
+    expect(retried.type).toBe("completed");
+    expect(retryHarness.events).toContain("stop:codex-work-2");
+    expect(
+      (await Effect.runPromise(retryHarness.orchestrator.profileEntries())).find(
+        (entry) => entry.id === "codex-work",
+      ),
+    ).toMatchObject({ id: "codex-work", removed: true, status: null });
+
+    // 2. Shutdown also stops the retained handle if the user quits before retrying.
+    const shutdownHarness = createHarness(initial);
+    await Effect.runPromise(shutdownHarness.orchestrator.initialize());
+    await Promise.all([
+      shutdownHarness.waitForReady("codex"),
+      shutdownHarness.waitForReady("codex-work"),
+    ]);
+
+    shutdownHarness.stopFailures.set("codex-work", "permission denied");
+    await Effect.runPromise(
+      shutdownHarness.orchestrator.withSettingsChange(disablePlan.lifecycleProfileIds, (session) =>
+        Effect.gen(function* () {
+          const checked = yield* session.check(disablePlan, undefined);
+          if (checked.type !== "accepted") throw new Error("Expected accepted disable change.");
+          shutdownHarness.setProfiles(withDisabled);
+          return yield* checked.apply;
+        }),
+      ),
+    );
+    await Effect.runPromise(
+      shutdownHarness.orchestrator.withSettingsChange(
+        removeDisabledPlan.lifecycleProfileIds,
+        (session) =>
+          Effect.gen(function* () {
+            const checked = yield* session.check(removeDisabledPlan, undefined);
+            if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
+            shutdownHarness.setProfiles(withoutWork);
+            return yield* checked.apply;
+          }),
+      ),
+    );
+
+    shutdownHarness.stopFailures.delete("codex-work");
+    const stopped = await Effect.runPromise(shutdownHarness.orchestrator.stopAll());
+    expect(stopped.map((runtime) => runtime.runtimeProfileId)).toContain("codex-work");
+    expect(shutdownHarness.events).toContain("stop:codex-work-2");
+  });
 });

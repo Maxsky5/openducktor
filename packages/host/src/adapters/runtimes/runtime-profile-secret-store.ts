@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -27,19 +28,25 @@ const decodeRuntimeProfileSecrets = (
       }),
   });
 
+const configDirNamespace = (configDir: string): string =>
+  createHash("sha256").update(path.resolve(configDir)).digest("hex").slice(0, 16);
+
 export const createRuntimeProfileSecretStore = ({
   configDir,
+  openPersistence = openOsSecurePersistence,
 }: {
   configDir: string;
+  openPersistence?: typeof openOsSecurePersistence;
 }): RuntimeProfileSecretStorePort => {
   const directory = path.join(configDir, "credentials", "runtime-profiles");
+  const namespace = configDirNamespace(configDir);
   const open = (profileId: RuntimeProfileId) =>
     Effect.tryPromise({
       try: () =>
-        openOsSecurePersistence({
+        openPersistence({
           cachePath: path.join(directory, `${profileId}.cache`),
           serviceName: SERVICE_NAME,
-          accountName: profileId,
+          accountName: `${namespace}:${profileId}`,
           providerLabel: "Runtime Profiles",
         }),
       catch: (cause) =>

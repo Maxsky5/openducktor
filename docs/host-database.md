@@ -40,7 +40,7 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 ### Runtime profiles
 
 - `runtime_profiles` stores one row for each runtime profile, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
-- `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by profile ID, with no plain-file fallback.
+- `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by a hash of the resolved configuration directory and the profile ID, with no plain-file fallback.
 - `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration.
 - Permission policies in `agent_runtime_settings.policy_json` remain per runtime kind and apply to every profile of that kind.
 

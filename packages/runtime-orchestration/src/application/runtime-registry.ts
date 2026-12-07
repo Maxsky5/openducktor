@@ -236,6 +236,15 @@ export const createRuntimeRegistry = <E>({
         if (options?.removed) {
           const existing = slots.get(profile.id);
           if (existing) {
+            if (
+              existing.handle !== null ||
+              existing.orphanCleanup !== null ||
+              existing.startFiber !== null
+            ) {
+              existing.pendingRemoval = true;
+              existing.profile = { ...profile, enabled: false };
+              return;
+            }
             removeSlot(existing);
           } else {
             removedProfiles.set(profile.id, {
