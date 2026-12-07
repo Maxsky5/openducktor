@@ -185,6 +185,9 @@ const cutTree = (
   const cutNode = (node: Nodes): Nodes | null => {
     if (VALUE_TYPES.has(node.type) && "value" in node) return cutLeaf(node);
     switch (node.type) {
+      // A line break stays. `trimBreaks` removes the breaks at the edges of the cut.
+      case "break":
+        return node;
       case "linkReference": {
         // The excerpt has no definitions, so a reference link becomes a plain link.
         const children = cutChildren(node.children);

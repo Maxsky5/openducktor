@@ -6,9 +6,12 @@ import {
   resolveCitationSelector,
 } from "@openducktor/frontend-core/citations/chat-citations";
 import { citeMarkdownPassage } from "@openducktor/frontend-core/citations/markdown-citations";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { CITATION_TEXT_CASES } from "@openducktor/frontend-core/test-support/citation-text-cases";
 import { AgentChatMarkdownRenderer } from "@/components/features/agents/agent-chat/agent-chat-markdown-renderer";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
+import { createUnavailableShellBridge } from "@/lib/shell-bridge";
+import { withShellPlatform } from "@/test-utils/focused-fixture";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { readCitationText, readRangeOffsets, toDomRange } from "./citation-dom";
@@ -147,4 +150,70 @@ describe("a selection in a footnote", () => {
     });
     expect(compactText(quote.container.textContent ?? "").text).toBe(compactText("The note.").text);
   });
+});
+
+describe("a selection across an image that loads or cannot load", () => {
+  const ASSET_ID = "550e8400-e29b-41d4-a716-446655440000";
+  const TASK_ASSET_CONTEXT = {
+    workspaceId: "9f66372b-e956-47f4-af2f-77e0df2ad4e1",
+    taskId: "task-1",
+    scope: "description" as const,
+  };
+  const never = <T,>(): Promise<T> => new Promise<T>(() => {});
+  const localImage = (localImageRead: () => Promise<never>) =>
+    createTestClientConnection({ client: { localImageRead } });
+
+  for (const [name, image, connection, bridge, status] of [
+    [
+      "a host file image that loads",
+      "/tmp/shot.png",
+      localImage(never),
+      createUnavailableShellBridge(),
+      "Loading image…",
+    ],
+    [
+      "a host file image that cannot load",
+      "/tmp/shot.png",
+      localImage(async () => {
+        throw new Error("The file is gone.");
+      }),
+      createUnavailableShellBridge(),
+      "Image could not be loaded: The file is gone.",
+    ],
+    [
+      "a task asset image that loads",
+      `odt-asset:${ASSET_ID}`,
+      createTestClientConnection(),
+      { ...createUnavailableShellBridge(), resolveTaskAssetSource: never },
+      "Loading image…",
+    ],
+    [
+      "a task asset image that cannot load",
+      "odt-asset:not-an-id",
+      createTestClientConnection(),
+      createUnavailableShellBridge(),
+      "Image could not be loaded: the task asset reference is invalid.",
+    ],
+  ] as const) {
+    test(`cites the text around ${name}`, async () => {
+      const markdown = `Before.\n\n![Shot](${image})\n\nAfter.`;
+      const view = render(
+        withShellPlatform(
+          <QueryProvider connection={connection}>
+            <MarkdownRenderer markdown={markdown} taskAssetContext={TASK_ASSET_CONTEXT} />
+          </QueryProvider>,
+          bridge,
+        ),
+      );
+      await view.findByText(status);
+      const body = view.container.querySelector(".markdown-body")!;
+      const citation = readCitationText(body);
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      const { start, end } = readRangeOffsets(citation, range);
+
+      const selector = createCitationSelector(citation.text, start, end);
+      expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+    });
+  }
 });

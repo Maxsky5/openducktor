@@ -15,6 +15,7 @@ function ImageAlert({ children }: { children: ReactNode }) {
     <span
       className="my-2 block rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
       role="alert"
+      data-citation-skip
     >
       {children}
     </span>
@@ -46,7 +47,10 @@ function TaskAssetImage({
   }
   if (resource.src === null) {
     return (
-      <span className="my-2 block rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+      <span
+        className="my-2 block rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground"
+        data-citation-skip
+      >
         Loading image…
       </span>
     );

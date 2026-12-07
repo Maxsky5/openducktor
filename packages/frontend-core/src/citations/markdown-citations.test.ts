@@ -73,6 +73,14 @@ describe("citeMarkdownPassage", () => {
     expect(sameText(markdownCitationText(passage.markdown), passage.selector.quote)).toBe(true);
   });
 
+  test("keeps a hard break between cited lines and drops it at the edges", () => {
+    const markdown = "Zero  \nFirst  \nSecond  \nThird";
+    const passage = cite(markdown, "First\nSecond");
+    expect(passage.markdown).toBe("First\\\nSecond");
+    expect(markdownCitationText(passage.markdown)).toBe("First\nSecond");
+    expect(passage.selector).toEqual({ quote: "First\nSecond", occurrence: 0 });
+  });
+
   test("finds the cited occurrence of repeated words", () => {
     const markdown = "Measure first.\n\nThen **measure first** again.";
     const passage = cite(markdown, "measure first", 0);

@@ -17,11 +17,15 @@ export function MarkdownLocalImage({
 }): ReactElement {
   const image = useQuery(localImageQueryOptions(path));
   if (image.isPending) {
-    return <span className="text-sm text-muted-foreground">Loading image…</span>;
+    return (
+      <span className="text-sm text-muted-foreground" data-citation-skip>
+        Loading image…
+      </span>
+    );
   }
   if (image.isError) {
     return (
-      <span role="alert" className="text-sm text-destructive">
+      <span role="alert" className="text-sm text-destructive" data-citation-skip>
         Image could not be loaded: {errorMessage(image.error)}
       </span>
     );
