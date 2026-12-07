@@ -176,7 +176,8 @@ export function BrowserToolbar({
           <div
             role="group"
             aria-label="Browser controls"
-            className="flex h-9 items-center gap-0.5 px-1"
+            // The icon buttons have their own room, and the address field keeps room at the end.
+            className="flex h-9 items-center gap-0.5 pl-1 pr-2"
           >
             <ToolbarButton
               shortcutId="browser-back"
@@ -258,7 +259,7 @@ export function BrowserToolbar({
 export function BrowserToolbarPlaceholder(): ReactElement {
   return (
     <div className="flex shrink-0 flex-col border-b border-border bg-card" inert>
-      <div className="flex h-9 items-center gap-0.5 px-1">
+      <div className="flex h-9 items-center gap-0.5 pl-1 pr-2">
         <PlaceholderButton icon={ArrowLeft} disabled />
         <PlaceholderButton icon={ArrowRight} disabled />
         <PlaceholderButton icon={RotateCw} disabled={false} />

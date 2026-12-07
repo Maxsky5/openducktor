@@ -1,8 +1,12 @@
 import type { Viewport } from "@xyflow/react";
 import { type Box, unionBox } from "./canvas-geometry";
+import { LABEL_MIN_ZOOM } from "./edge-labels";
 
-/** Below this zoom, the box and label text is too small to read, so a large workflow pans. */
-export const MIN_FIT_ZOOM = 0.8;
+/**
+ * Below this zoom, the transition labels overlap and their text is too small to read, so a large
+ * workflow pans. The opening view, Auto layout, and a refit after a panel opens use it alike.
+ */
+export const MIN_FIT_ZOOM = LABEL_MIN_ZOOM;
 /** The lowest zoom of the Fit control, where the boxes still show their shape. */
 export const MIN_SHOW_ALL_ZOOM = 0.3;
 /**

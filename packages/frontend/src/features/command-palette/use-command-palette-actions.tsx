@@ -2,6 +2,7 @@ import { commandDefinition } from "../shortcuts/catalogue";
 import { shortcutActionIdSchema, type ShortcutActionId } from "@openducktor/contracts";
 import {
   type KanbanTaskCardView,
+  REMOTE_AGENT_ASSETS_CAPABILITY,
   THEME_PREFERENCE_VALUES,
   type ThemePreference,
   type WorkspaceRecord,
@@ -9,6 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
+  Blocks,
   ChartSpline,
   Columns3,
   Compass,
@@ -53,7 +55,8 @@ import {
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-provider";
 import { taskCreationBlockedReason } from "@openducktor/frontend-core/tasks/board/task-creation-availability";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
-import { USAGE_PATH } from "@/pages";
+import { AGENT_ASSETS_PATH, USAGE_PATH } from "@/pages";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { KANBAN_PATH } from "@/pages/kanban/kanban-task-link";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useKanbanTaskCardView } from "@/state/mutations/use-kanban-task-card-view";
@@ -157,6 +160,7 @@ export function useCommandPaletteActions({
   const { openWorkspaceDialog } = useWorkspaceDialogs();
   const navigate = useNavigate();
   const { run: guardTransition } = useWorkspacePreviewTransitionGuard();
+  const agentAssets = useHostCapability(REMOTE_AGENT_ASSETS_CAPABILITY);
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const repoPath = target?.repoPath ?? null;
   const taskStoreCheck = useQuery({
@@ -392,6 +396,16 @@ export function useCommandPaletteActions({
         ["workflow library", "workflow editor", "custom workflow", "states", "roles"],
         () => guardTransition(() => void navigate(WORKFLOWS_ROUTE)),
       ),
+      ...(agentAssets
+        ? [
+            appAction(
+              "agent-assets",
+              icon(Blocks),
+              ["skills", "subagents", "MCP servers", "agent tools"],
+              () => guardTransition(() => void navigate(AGENT_ASSETS_PATH)),
+            ),
+          ]
+        : []),
       appAction("diagnostics", icon(ShieldCheck), ["health", "checks"], openDiagnostics),
       ...(processes
         ? [
@@ -464,6 +478,7 @@ export function useCommandPaletteActions({
     openWorkspaceDialog,
     navigate,
     guardTransition,
+    agentAssets,
     openNewWorkspaceSession,
     repoPath,
     taskStoreCheck.data,

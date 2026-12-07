@@ -124,6 +124,8 @@ type EnvironmentRowProps = {
   profile: RuntimeProfileSettings;
   entry: RuntimeProfileVariable;
   index: number;
+  /** The place of the row in its list, from 1. Variables and secrets each count from 1. */
+  position: number;
   rowError: string | null;
   invalidField: RuntimeProfileEnvironmentInvalidField | undefined;
   baselineProfiles: readonly RuntimeProfileSettings[] | undefined;
@@ -181,6 +183,7 @@ function EnvironmentVariableRow({
   profile,
   entry,
   index,
+  position,
   rowError,
   invalidField,
   baselineProfiles,
@@ -294,7 +297,7 @@ function EnvironmentVariableRow({
           variant="ghost"
           size="icon"
           className="text-muted-foreground hover:text-destructive"
-          aria-label={`Remove ${kindLabel} ${entry.name || index + 1}`}
+          aria-label={`Remove ${kindLabel} ${entry.name || position}`}
           disabled={disabled}
           onClick={onRemove}
         >
@@ -379,13 +382,14 @@ export function RuntimeProfileEnvironmentEditor({
 
   const renderRows = (sectionRows: typeof rows): ReactElement => (
     <div className="flex flex-col gap-2">
-      {sectionRows.map(({ item: entry, rowKey, index }) => (
+      {sectionRows.map(({ item: entry, rowKey, index }, position) => (
         <EnvironmentVariableRow
           key={rowKey}
           baseId={baseId}
           profile={profile}
           entry={entry}
           index={index}
+          position={position + 1}
           rowError={rowErrorsByIndex[index] ?? null}
           invalidField={rowInvalidFieldByIndex[index]}
           baselineProfiles={baselineProfiles}

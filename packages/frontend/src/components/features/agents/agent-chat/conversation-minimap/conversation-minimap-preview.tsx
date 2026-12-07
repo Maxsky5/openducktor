@@ -93,7 +93,6 @@ export function ConversationMinimapPreview({
           aria-hidden="true"
           side="right"
           align="center"
-          collisionPadding={8}
           collisionBoundary={frame}
           // Inside a dialog, the card goes into the dialog, so it shows above the dialog layer.
           portalContainer={frame.closest<HTMLElement>("[data-slot='dialog-content']")}

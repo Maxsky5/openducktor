@@ -1,4 +1,4 @@
-import type { AgentWorkflowState } from "@openducktor/contracts";
+import { TASK_CLOSED_STATE, type AgentWorkflowState } from "@openducktor/contracts";
 import {
   isAgentSessionActivityActive,
   isAgentSessionActivityWorking,
@@ -31,17 +31,34 @@ const reviewRejections = (task: TaskCard) => {
   return { rejected, checked };
 };
 
+/**
+ * Whether a role ran for the task: it has a session, or its step wrote an output. A step that
+ * completes on a state, such as Builder on Closed, completes also when the user closes the task
+ * before the role runs.
+ */
+const roleRan = (task: TaskCard, role: AgentRole, hasSession: boolean): boolean =>
+  hasSession ||
+  task.workflowSteps.some(
+    (step) =>
+      step.kind === "agent" &&
+      step.roleId === role &&
+      step.outputs.some((code) => task.artifactSummary[code]?.present === true),
+  );
+
 export const buildRoleWorkflowState = ({
   task,
   role,
   workflow,
   liveSession,
+  hasSession,
   waitingOnBackground,
 }: {
   task: TaskCard | null;
   role: AgentRole;
   workflow: AgentWorkflowState;
   liveSession: WorkflowStepLiveSession;
+  /** The role has a session for the task. */
+  hasSession: boolean;
   /** The running session waits on background tasks. */
   waitingOnBackground: boolean;
 }): WorkflowStepPresentation => {
@@ -52,10 +69,13 @@ export const buildRoleWorkflowState = ({
   const rejections = task ? reviewRejections(task) : { rejected: [], checked: [] };
   const isRoleStep = (step: TaskCard["workflowSteps"][number] | undefined) =>
     step?.kind === "agent" && step.roleId === role;
+  const closedBeforeRun =
+    task !== null && task.status === TASK_CLOSED_STATE && !roleRan(task, role, hasSession);
   let completion: WorkflowStepPresentation["completion"] = "not_started";
   const noNewReviewRuns = !workflow.available || resting;
   if (rejections.rejected.some(isRoleStep) && noNewReviewRuns) completion = "rejected";
-  else if (workflow.completed || rejections.checked.some(isRoleStep)) completion = "done";
+  else if ((workflow.completed && !closedBeforeRun) || rejections.checked.some(isRoleStep))
+    completion = "done";
   else if (active || (paused && workflow.available)) completion = "in_progress";
   const needsInput =
     task !== null &&

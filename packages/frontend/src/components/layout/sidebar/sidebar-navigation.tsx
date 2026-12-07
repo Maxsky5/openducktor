@@ -149,6 +149,7 @@ export function SidebarFooterLinks({
 }: Pick<SidebarNavigationProps, "onBeforeNavigate">): ReactElement {
   const usageTitle = useShortcutTitle("usage", "Usage");
   const workflowsTitle = useShortcutTitle("workflows", "Workflows");
+  const agentAssetsTitle = useShortcutTitle("agent-assets", "Agent assets");
   const agentAssets = useHostCapability(REMOTE_AGENT_ASSETS_CAPABILITY);
   return (
     <SidebarPageLinks
@@ -161,7 +162,7 @@ export function SidebarFooterLinks({
               {
                 route: AGENT_ASSETS_PATH,
                 label: "Agent assets",
-                title: "Agent assets",
+                title: agentAssetsTitle,
                 icon: Blocks,
               },
             ]

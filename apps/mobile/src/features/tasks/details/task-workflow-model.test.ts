@@ -70,7 +70,11 @@ describe("taskWorkflowSteps", () => {
         qa: closed,
       },
     });
-    expect(taskWorkflowSteps(task, []).map((step) => step.stateLabel)).toEqual([
+    // The Builder ran, so its step is done. The steps that never ran are skipped.
+    const groups: TaskSessionGroup[] = [
+      { role: "build", roleLabel: "Builder", rows: [row("b-1", null)] },
+    ];
+    expect(taskWorkflowSteps(task, groups).map((step) => step.stateLabel)).toEqual([
       "Skipped",
       "Skipped",
       "Done",

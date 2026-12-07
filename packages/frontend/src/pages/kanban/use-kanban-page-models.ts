@@ -93,6 +93,7 @@ export function useKanbanPageModels({
   const autoCloseFailureByTaskId = useAutoCloseFailures(activeWorkspace, board.kanbanTasks);
 
   const content = useKanbanBoardModel({
+    workspaceId: activeWorkspaceId,
     boardDefinition: board.boardDefinition,
     loadError: board.workflowError ? errorMessage(board.workflowError) : null,
     isLoadingTasks: isLoadingKanbanTasks,

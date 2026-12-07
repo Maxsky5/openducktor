@@ -646,7 +646,6 @@ export function ModelPicker({
           side={popoverSide}
           avoidCollisions={popoverAvoidCollisions}
           className="@container flex max-h-[var(--radix-popover-content-available-height)] w-[min(42rem,calc(100vw-2rem),var(--radix-popover-content-available-width))] flex-col overflow-hidden p-0"
-          collisionPadding={8}
           onPointerDownOutside={(event) => {
             if (isNestedPopoverTarget(event.target)) event.preventDefault();
           }}

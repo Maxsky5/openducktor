@@ -151,6 +151,9 @@ describe("WorkflowsPage", () => {
     );
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: /Only these/ }));
+    // A short list names its Select all box with visible text.
+    const selectAll = await within(dialog).findByRole("checkbox", { name: "Select all" });
+    expect(selectAll.getAttribute("aria-label")).toBeNull();
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: /OpenDucktor/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(workflowAvailabilitySet).toHaveBeenCalledTimes(1));

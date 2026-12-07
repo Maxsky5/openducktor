@@ -3,9 +3,26 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
-import { TaskDetailsSheetHeader } from "./task-details-sheet-header";
+import { Sheet } from "@/components/ui/sheet";
+import { TaskDetailsSheetHeader as ProductionTaskDetailsSheetHeader } from "./task-details-sheet-header";
+
+/** The header in the sheet that gives its title the dialog context. */
+const TaskDetailsSheetHeader = (props: Parameters<typeof ProductionTaskDetailsSheetHeader>[0]) => (
+  <Sheet>
+    <ProductionTaskDetailsSheetHeader {...props} />
+  </Sheet>
+);
 
 describe("TaskDetailsSheetHeader", () => {
+  test("shows the task title as the one heading of the sheet", () => {
+    const task = createTaskCardFixture({ title: "Ship the board" });
+    const html = renderToStaticMarkup(
+      createElement(TaskDetailsSheetHeader, { task, taskLabels: [] }),
+    );
+    expect(html.match(/<h2/g)).toHaveLength(1);
+    expect(html).toContain('title="Ship the board">Ship the board</span></h2>');
+  });
+
   test("shows when the task was created and last updated", () => {
     const task = createTaskCardFixture({
       createdAt: "2026-03-10T08:00:00.000Z",

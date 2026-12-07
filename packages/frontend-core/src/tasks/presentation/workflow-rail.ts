@@ -87,6 +87,7 @@ export const buildWorkflowRail = <Session>(
       role: step.roleId,
       workflow: roleWorkflowForTask(task, step.roleId),
       liveSession,
+      hasSession: session !== null,
       waitingOnBackground,
     });
     return {

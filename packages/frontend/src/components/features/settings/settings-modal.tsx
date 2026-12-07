@@ -29,7 +29,13 @@ import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-co
 import { SettingsModalContent } from "./settings-modal-content";
 import { SettingsModalFooter } from "./settings-modal-footer";
 import { isSettingsInteractionDisabled, settingsSectionPresentation } from "./settings-modal-model";
-import { INITIAL_NAVIGATION, getOpenState, type Navigation } from "./settings-modal-open-state";
+import {
+  INITIAL_NAVIGATION,
+  getOpenState,
+  type Navigation,
+  selectRepositorySection,
+  selectSection,
+} from "./settings-modal-open-state";
 import { SettingsSidebar } from "./settings-modal-sidebars";
 import { SettingsModalOpenButton, SettingsModalTrigger } from "./settings-modal-trigger";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
@@ -267,11 +273,11 @@ function SettingsDialog({
   );
 
   const handleSectionChange = (section: SettingsSectionId): void => {
-    setNavigation((current) => ({ ...current, section }));
+    setNavigation((current) => selectSection(current, section));
   };
 
   const handleRepositorySectionChange = (repositorySection: RepositorySectionId): void => {
-    setNavigation((current) => ({ ...current, repositorySection }));
+    setNavigation((current) => selectRepositorySection(current, repositorySection));
   };
 
   const handleGlobalPromptViewChange = (globalPromptView: PromptView): void => {

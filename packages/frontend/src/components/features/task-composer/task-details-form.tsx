@@ -117,8 +117,9 @@ export function TaskDetailsForm({
 
       <div className="grid items-start gap-4 md:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor="task-priority">Priority *</Label>
+          <Label id="task-priority-label">Priority *</Label>
           <Combobox
+            triggerAriaLabelledBy="task-priority-label"
             value={String(state.priority)}
             options={priorityOptions}
             searchPlaceholder="Search priority…"

@@ -45,6 +45,7 @@ describe("built-in workflow rail state", () => {
         role: "build",
         workflow: task.agentWorkflows.build,
         liveSession: "none",
+        hasSession: false,
         waitingOnBackground: false,
       }),
     ).toMatchObject({ tone: "done", completion: "done" });
@@ -54,6 +55,7 @@ describe("built-in workflow rail state", () => {
         role: "qa",
         workflow: task.agentWorkflows.qa,
         liveSession: "none",
+        hasSession: false,
         waitingOnBackground: false,
       }),
     ).toMatchObject({ tone: "rejected", completion: "rejected" });
@@ -67,6 +69,7 @@ describe("built-in workflow rail state", () => {
         role: "qa",
         workflow: task.agentWorkflows.qa,
         liveSession,
+        hasSession: false,
         waitingOnBackground: false,
       });
     expect(qa("running")).toMatchObject({ tone: "in_progress", completion: "in_progress" });
@@ -80,6 +83,7 @@ describe("built-in workflow rail state", () => {
       role: "build",
       workflow: task.agentWorkflows.build,
       liveSession: "stopped",
+      hasSession: false,
       waitingOnBackground: false,
     });
     expect(state.tone).toBe("waiting_input");
@@ -96,6 +100,7 @@ describe("built-in workflow rail state", () => {
         role: "spec",
         workflow: { required: false, canSkip: true, available: true, completed: false },
         liveSession: "none",
+        hasSession: false,
         waitingOnBackground: false,
       }),
     ).toEqual({
@@ -114,6 +119,7 @@ describe("built-in workflow rail state", () => {
         role: "build",
         workflow: { required: true, canSkip: false, available: true, completed: false },
         liveSession: "stopped",
+        hasSession: false,
         waitingOnBackground: false,
       }),
     ).toMatchObject({ tone: "in_progress", completion: "in_progress" });
@@ -125,6 +131,7 @@ describe("built-in workflow rail state", () => {
       role: "build",
       workflow: { required: true, canSkip: false, available: true, completed: false },
       liveSession: "running",
+      hasSession: true,
       waitingOnBackground: true,
     });
     expect(state).toMatchObject({
@@ -141,6 +148,7 @@ describe("built-in workflow rail state", () => {
         role: "build",
         workflow: { required: true, canSkip: false, available: true, completed: false },
         liveSession: "idle",
+        hasSession: true,
         waitingOnBackground: true,
       }).waitingOnBackground,
     ).toBe(false);
@@ -168,10 +176,22 @@ const reviewCard = (
   return createWorkflowTaskCardFixture(workflow, board, { status, artifactSummary });
 };
 
-const stateOf = (task: TaskCard, role: string, liveSession: WorkflowStepLiveSession) => {
+const stateOf = (
+  task: TaskCard,
+  role: string,
+  liveSession: WorkflowStepLiveSession,
+  hasSession = false,
+) => {
   const workflow = task.agentWorkflows[role];
   if (!workflow) throw new Error(`The task has no workflow state for role "${role}".`);
-  return buildRoleWorkflowState({ task, role, workflow, liveSession, waitingOnBackground: false });
+  return buildRoleWorkflowState({
+    task,
+    role,
+    workflow,
+    liveSession,
+    hasSession,
+    waitingOnBackground: false,
+  });
 };
 
 describe("workflow rail state of any workflow", () => {
@@ -266,6 +286,33 @@ describe("built-in workflow rail state after a QA rejection", () => {
     expect(stateOf(task, "spec", "none").completion).toBe("not_started");
     expect(stateOf(task, "planner", "none").completion).toBe("not_started");
     expect(stateOf(task, "build", "none").completion).toBe("done");
+  });
+
+  test("shows a role of a closed task as done only when it ran", () => {
+    const record = {
+      id: "task-1",
+      title: "Task 1",
+      issueType: "feature" as const,
+      status: "closed",
+      artifactSummary: {
+        spec: { present: true },
+        plan: { present: false },
+        qaReport: { present: false },
+      },
+      updatedAt: "2026-02-22T12:00:00.000Z",
+      createdAt: "2026-02-22T12:00:00.000Z",
+    };
+    const { agentWorkflows, availableActions } = specPlanBuildWorkflow.project(record);
+    const task = createTaskCardFixture({ ...record, agentWorkflows, availableActions });
+    expect(stateOf(task, "build", "none")).toMatchObject({
+      completion: "not_started",
+      tone: "blocked",
+    });
+    expect(stateOf(task, "build", "none", true)).toMatchObject({
+      completion: "done",
+      tone: "done",
+    });
+    expect(stateOf(task, "spec", "none").completion).toBe("done");
   });
 
   test("keeps a running Builder of a blocked task in progress", () => {

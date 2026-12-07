@@ -8,7 +8,7 @@ import { Chart, type ChartTooltipBodyRenderContext } from "@tanstack/charts/reac
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scaleUtc } from "@tanstack/charts/scales/time";
 import { tooltip } from "@tanstack/charts/tooltip";
-import { curveMonotoneX } from "d3-shape";
+import { curveLinear, curveMonotoneX } from "d3-shape";
 import { type ReactElement, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   dateOf,
@@ -33,6 +33,8 @@ import { RuntimeDot } from "./usage-parts";
 
 const CHART_HEIGHT = 280;
 const curve = d3Curve(curveMonotoneX);
+/** The segment to the period in progress is straight in every mark, as its total is. */
+const straight = d3Curve(curveLinear);
 /** A fixed axis gutter, so the plot keeps its place when the metric changes. */
 const MARGIN = { top: 12, right: 8, bottom: 28, left: 56 };
 const NARROW_MARGIN = { ...MARGIN, left: 44 };
@@ -86,6 +88,19 @@ const stackOf = (
     return { index, date, value: total.value, partial: total.partial };
   });
   return { bands, totals };
+};
+
+/**
+ * The rows of a mark before the period in progress with their curve, and the straight segment to
+ * that period. Each mark draws through the same periods, so the bands meet the total line.
+ */
+const segmentsOf = <Row,>(rows: readonly Row[], inProgress: boolean) => {
+  const settled = inProgress ? rows.slice(0, -1) : [...rows];
+  const current = inProgress ? rows.slice(-2) : [];
+  return [
+    { rows: settled, curve },
+    { rows: current, curve: straight },
+  ] as const;
 };
 
 /** The share of a series in the total of its period. A series without usage has a zero share. */
@@ -198,47 +213,51 @@ export function UsageTrendChart({
     const single = effectiveSeries.length === 1 ? effectiveSeries[0] : undefined;
     // With one series, its band is the total: the line takes its color.
     const totalColor = single ? single.color : "var(--foreground)";
-    const settled = inProgress ? totals.slice(0, -1) : totals;
-    const current = inProgress ? totals.slice(-2) : [];
+    const [settled, current] = segmentsOf(totals, inProgress);
     const today = inProgress ? totals.slice(-1).filter((row) => row.value > 0) : [];
     const totalLine = { x: "date" as const, y: "value" as const, stroke: totalColor, curve };
     return defineChart({
       margin: narrow ? NARROW_MARGIN : MARGIN,
       marks: [
-        ...effectiveSeries.map((item) =>
-          decorative(
-            areaY(bands.get(item.id) ?? [], {
-              x: "date",
-              y1: "low",
-              y2: "high",
-              fill: item.color,
-              // The `--chart-area-fill` strength of the theme sets the opacity of the fill.
-              curve,
-            }),
+        ...effectiveSeries.flatMap((item) =>
+          segmentsOf(bands.get(item.id) ?? [], inProgress).map((segment) =>
+            decorative(
+              areaY(segment.rows, {
+                x: "date",
+                y1: "low",
+                y2: "high",
+                fill: item.color,
+                // The `--chart-area-fill` strength of the theme sets the opacity of the fill.
+                curve: segment.curve,
+              }),
+            ),
           ),
         ),
         // The top of each band, so neighbors stay apart where their colors meet.
         ...(single
           ? []
-          : effectiveSeries.map((item) =>
-              decorative(
-                lineY(bands.get(item.id) ?? [], {
-                  x: "date",
-                  y: "high",
-                  stroke: item.color,
-                  strokeWidth: 1.5,
-                  curve,
-                }),
+          : effectiveSeries.flatMap((item) =>
+              segmentsOf(bands.get(item.id) ?? [], inProgress).map((segment) =>
+                decorative(
+                  lineY(segment.rows, {
+                    x: "date",
+                    y: "high",
+                    stroke: item.color,
+                    strokeWidth: 1.5,
+                    curve: segment.curve,
+                  }),
+                ),
               ),
             )),
-        decorative(lineY(settled, { ...totalLine, strokeWidth: single ? 2 : 1.75 })),
+        decorative(lineY(settled.rows, { ...totalLine, strokeWidth: single ? 2 : 1.75 })),
         // Pointer and keyboard focus take every period, also the one in progress, which the
         // solid line stops before. This line only carries the focus; the marks above draw.
         lineY(totals, { id: "usage-total", ...totalLine, strokeOpacity: 0 }),
         // The period in progress is still growing: a faint dashed segment to an open point.
         decorative(
-          lineY(current, {
+          lineY(current.rows, {
             ...totalLine,
+            curve: current.curve,
             strokeWidth: 2,
             strokeDasharray: "4 4",
             strokeOpacity: 0.6,

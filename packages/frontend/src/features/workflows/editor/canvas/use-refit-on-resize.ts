@@ -13,8 +13,9 @@ const JUMP = 24;
 
 /**
  * Fits the workflow again when the canvas size changes, such as when the details panel or the
- * problem list opens or closes, while the whole workflow showed before the change. A workflow that
- * the user panned past the edges keeps its viewport.
+ * problem list opens or closes, while the whole workflow showed before the change. The workflow
+ * stays whole while its labels stay readable, else it shows from its start. A workflow that the
+ * user panned past the edges keeps its viewport.
  */
 export const useRefitOnResize = (
   container: RefObject<HTMLElement | null>,

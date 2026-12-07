@@ -27,6 +27,8 @@ export type KanbanPageHeaderModel = {
 };
 
 export type KanbanPageContentModel = {
+  /** The workspace of the board. Null when no workspace is active. */
+  workspaceId: string | null;
   loadError?: string | null;
   isLoadingTasks: boolean;
   isSwitchingWorkspace: boolean;

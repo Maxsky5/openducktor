@@ -40,7 +40,7 @@ import type { EditorStore } from "../model/editor-store";
 import { NewElementButton } from "../panels/new-element-button";
 import { type CanvasSize, MIN_SHOW_ALL_ZOOM, readableViewport } from "./canvas-viewport";
 import type { Box } from "./canvas-geometry";
-import { LABEL_MIN_ZOOM, lineSelection } from "./edge-labels";
+import { lineSelection } from "./edge-labels";
 import { EventEdge, type EventEdgeType } from "./event-edge";
 import { StateNode, type StateNodeType } from "./state-node";
 import { useRefitOnResize } from "./use-refit-on-resize";
@@ -71,7 +71,6 @@ const openFocusedStateOnKey = (event: KeyboardEvent<HTMLDivElement>, store: Edit
   store.getState().select(elementKey("state", id));
 };
 
-const PRO_OPTIONS = { hideAttribution: true };
 const MINIMAP_STYLE = { width: 128, height: 84 };
 
 function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode }): ReactElement {
@@ -209,7 +208,9 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
       zoomOnPinch
       minZoom={0.2}
       defaultViewport={openingViewport}
-      proOptions={PRO_OPTIONS}
+      // React Flow asks that only Pro subscribers hide its attribution, so it shows where no
+      // control sits.
+      attributionPosition="bottom-center"
     >
       <Background gap={20} />
       <Controls showInteractive={false} showFitView={false}>
@@ -240,37 +241,44 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
           nodeBorderRadius={6}
         />
       ) : null}
-      <Panel position="top-left" className="!m-3 flex gap-2">
-        {toolbar}
-        {readOnly ? null : (
-          <>
-            <NewElementButton
-              label="Add a state"
-              placeholder="State name"
-              onCreate={(name) =>
-                store.getState().create((document) => addState(document, name, sharedStates))
-              }
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="gap-1.5 bg-sidebar shadow-xs"
-              onClick={() => {
-                const laidOut = autoLayout(store.getState().document.definition);
-                // Box positions last for this session only, so the workflow does not change.
-                store.getState().setPositions(laidOut);
-                // The new layout shows whole when its labels stay readable, else from its start.
-                fitTo(contentBoxAt(laidOut), LABEL_MIN_ZOOM);
-              }}
-            >
-              <LayoutGrid className="size-3.5" />
-              Auto layout
-            </Button>
-          </>
-        )}
+      {/* One bar holds the commands and the guide, so a narrow canvas puts the guide on a second
+          row instead of over the commands. Only its controls take the pointer. */}
+      <Panel
+        position="top-left"
+        className="pointer-events-none !m-0 right-0 flex flex-wrap items-start gap-2 p-3"
+      >
+        <div className="pointer-events-auto flex gap-2">
+          {toolbar}
+          {readOnly ? null : (
+            <>
+              <NewElementButton
+                label="Add a state"
+                placeholder="State name"
+                onCreate={(name) =>
+                  store.getState().create((document) => addState(document, name, sharedStates))
+                }
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5 bg-sidebar shadow-xs"
+                onClick={() => {
+                  const laidOut = autoLayout(store.getState().document.definition);
+                  // Box positions last for this session only, so the workflow does not change.
+                  store.getState().setPositions(laidOut);
+                  // The new layout shows whole when its labels stay readable, else from its start.
+                  fitTo(contentBoxAt(laidOut));
+                }}
+              >
+                <LayoutGrid className="size-3.5" />
+                Auto layout
+              </Button>
+            </>
+          )}
+        </div>
+        {readOnly ? null : <GettingStarted />}
       </Panel>
-      {readOnly ? null : <GettingStarted />}
     </ReactFlow>
   );
 }

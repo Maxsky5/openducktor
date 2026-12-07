@@ -56,6 +56,7 @@ export const BUILTIN_SHORTCUT_ACTION_IDS = [
   "workspace-next",
   "usage",
   "workflows",
+  "agent-assets",
   "focus-task-search",
   "focus-composer",
   "bottom-panel",

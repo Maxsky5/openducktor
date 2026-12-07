@@ -14,6 +14,7 @@ import type { WorkflowPendingState } from "@openducktor/frontend-core/tasks/boar
 import type { KanbanPageContentModel } from "./kanban-page-model-types";
 
 type UseKanbanBoardModelArgs = {
+  workspaceId: string | null;
   boardDefinition: import("@openducktor/contracts").WorkflowBoardDefinition | undefined;
   loadError?: string | null;
   isLoadingTasks: boolean;
@@ -38,6 +39,7 @@ type UseKanbanBoardModelArgs = {
 };
 
 export function useKanbanBoardModel({
+  workspaceId,
   boardDefinition,
   loadError = null,
   isLoadingTasks,
@@ -64,6 +66,7 @@ export function useKanbanBoardModel({
   );
 
   return {
+    workspaceId,
     loadError,
     isLoadingTasks,
     isSwitchingWorkspace,

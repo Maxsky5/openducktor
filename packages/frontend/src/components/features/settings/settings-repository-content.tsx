@@ -268,7 +268,8 @@ export function SettingsRepositoryContent({
   const providerState = getProviderState(providerDirty, loadProviderContext, providerContextQuery);
 
   return (
-    <div className="grid min-h-full min-w-0 grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1">
+    // The repository and section pickers stay in place while the section scrolls.
+    <div className="grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1">
       <RepositorySidebar
         workspaces={selectableWorkspaces}
         selectedWorkspaceId={selectedWorkspaceId}
@@ -284,7 +285,7 @@ export function SettingsRepositoryContent({
         onSelectSection={onRepositorySectionChange}
       />
 
-      <div className="min-w-0 space-y-4">
+      <div className="min-h-0 min-w-0 space-y-4 overflow-y-auto">
         <RepositoryAvailabilityBanner notice={repositoryAvailabilityNotice} />
         <RepositorySharingScope
           sharing={selectedRepoConfig ? controller.repositorySharing : null}

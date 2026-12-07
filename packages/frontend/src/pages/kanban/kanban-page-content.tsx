@@ -106,17 +106,26 @@ export function KanbanPageContent({ model }: KanbanPageContentProps): ReactEleme
           boardRef.current?.focus();
         }}
       />
-      {/* Keep lanes mounted so search changes retain their scroll position. */}
+      {/*
+        Keep lanes mounted so search changes retain their scroll position. A new workspace mounts
+        new lanes, so its board starts at its first lane. The scroller is the containing block of
+        the positioned content of its lanes, such as screen reader text, so that content scrolls
+        with the lanes and does not widen the page.
+      */}
       <div
+        key={model.workspaceId}
         className={cn(
-          "min-h-full w-full max-w-full overflow-x-auto overflow-y-visible transition-opacity duration-150",
+          "relative min-h-full w-full max-w-full overflow-x-auto overflow-y-visible transition-opacity duration-150",
           model.showHorizontalScrollbars === false && "hide-scrollbar",
           showBlockingLoader ? "opacity-0" : "opacity-100",
         )}
       >
         <TooltipProvider delayDuration={120}>
-          <div className="flex min-h-full min-w-max items-start gap-4 pr-4">
+          <div className="flex min-h-full min-w-max items-start gap-4">
             {model.columns.map((column) => renderColumn(column, model))}
+            {/* The end gutter: a scroller drops the right padding of its content, so the gap to
+                this empty item keeps the last lane off the window edge. */}
+            <div aria-hidden="true" className="w-0 shrink-0 self-stretch" />
           </div>
         </TooltipProvider>
       </div>

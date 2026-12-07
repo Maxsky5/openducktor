@@ -79,6 +79,8 @@ function RepositoryChecklist({
   const shownChecked = shownIds.filter((workspaceId) => checked.has(workspaceId)).length;
   const allShown = shownIds.length > 0 && shownChecked === shownIds.length;
   const someShown = shownChecked > 0 && !allShown;
+  const allId = `${id}-all`;
+  const allLabel = term ? "Select all shown" : "Select all";
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
       <legend className="mb-2 flex w-full items-baseline justify-between gap-3 text-sm font-medium">
@@ -90,7 +92,9 @@ function RepositoryChecklist({
       <div className="flex flex-col overflow-hidden rounded-lg border border-border">
         <div className="flex min-h-11 items-center gap-3 border-b border-border py-1.5 pr-1.5 pl-3">
           <Checkbox
-            aria-label={term ? "Select all shown" : "Select all"}
+            id={allId}
+            // A long list shows the search field beside the box, so the box has no visible label.
+            aria-label={long ? allLabel : undefined}
             disabled={shown.length === 0}
             checked={allShown ? true : someShown ? "indeterminate" : false}
             onCheckedChange={() => onToggle(shownIds, !allShown)}
@@ -106,7 +110,14 @@ function RepositoryChecklist({
                 onValueChange={setQuery}
               />
             </div>
-          ) : null}
+          ) : (
+            <label
+              htmlFor={allId}
+              className="flex min-h-8 flex-1 cursor-pointer items-center text-sm font-medium"
+            >
+              {allLabel}
+            </label>
+          )}
         </div>
         <ul className={cn("flex flex-col overflow-y-auto p-1", long && "h-72")}>
           {shown.map((workspace) => {
