@@ -37,8 +37,11 @@ const PIN_GUTTER_PX = PIN_SIZE_PX + 6;
 
 type PinPlace = { top: number; left: number };
 
-/** A passage with a comment: its root and its range. Only a change of the text moves the range. */
-type PinTarget = { key: string; element: HTMLElement; range: Range } & (
+/**
+ * A passage with a comment: its root and its range. Only a change of the text or of its nodes moves
+ * the range. `ends` holds the nodes at the start and the end of the range when the scan found it.
+ */
+type PinTarget = { key: string; element: HTMLElement; range: Range; ends: [Node, Node] } & (
   | { kind: "pending"; citation: ChatCitation }
   | { kind: "opened"; opened: OpenedCitation }
 );
@@ -141,7 +144,10 @@ const scanPins = ({
         if (!isSameCitationSource(citation.source, source)) continue;
         commentedRoots.add(key);
         const range = findCitedRangeInText(textOf(element), citation.selector);
-        if (range) targets.push({ kind: "pending", key: citation.id, element, range, citation });
+        if (range) {
+          const ends: [Node, Node] = [range.startContainer, range.endContainer];
+          targets.push({ kind: "pending", key: citation.id, element, range, ends, citation });
+        }
       }
     }
   }
@@ -151,7 +157,10 @@ const scanPins = ({
     commentedRoots.add(opened.sourceKey);
     const { element } = openedRoot;
     const range = findCitedRangeInText(textOf(element), opened.citation.selector);
-    if (range) targets.push({ kind: "opened", key: "opened", element, range, opened });
+    if (range) {
+      const ends: [Node, Node] = [range.startContainer, range.endContainer];
+      targets.push({ kind: "opened", key: "opened", element, range, ends, opened });
+    }
   }
   return commentedRoots.size === 0 ? NO_SCAN : { targets, commentedRoots };
 };
@@ -218,7 +227,8 @@ function PassageCommentPins({
   const [pins, setPins] = useState(NO_PINS);
   // A root changes size when its text wraps again, so its pins move with it.
   const [layoutVersion, setLayoutVersion] = useState(0);
-  // A root with a comment can show a new text, such as a changed artifact. Its ranges then go.
+  // A root with a comment can show a new text, such as a changed artifact, or the same text in new
+  // nodes. Its ranges then go.
   const [textVersion, setTextVersion] = useState(0);
 
   useLayoutEffect(() => {
@@ -274,6 +284,21 @@ function PassageCommentPins({
     if (targets.length === 0) return;
     const observer = new ResizeObserver(() => setLayoutVersion((version) => version + 1));
     for (const root of new Set(targets.map((target) => target.element))) observer.observe(root);
+    return () => observer.disconnect();
+  }, [targets]);
+
+  // A root can write the same text again in new nodes, such as when the code highlighter loads.
+  // The browser then moves the ends of a range out of the removed nodes, so only the removed end
+  // nodes show it. Only a root with a pin has ranges to find again.
+  useLayoutEffect(() => {
+    if (targets.length === 0) return;
+    const observer = new MutationObserver(() => {
+      const removed = targets.some(({ ends }) => !ends[0].isConnected || !ends[1].isConnected);
+      if (removed) setTextVersion((version) => version + 1);
+    });
+    for (const root of new Set(targets.map((target) => target.element))) {
+      observer.observe(root, { childList: true, subtree: true });
+    }
     return () => observer.disconnect();
   }, [targets]);
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { toChatCitationOwnerKey } from "@openducktor/frontend-core/citations/chat-citation-store";
 import type { ChatCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -11,7 +11,7 @@ import {
 } from "@/features/chat-citations/citation-navigator";
 import { CitationSourceRoot } from "@/features/chat-citations/citation-source-root";
 import { CitationSurface } from "@/features/chat-citations/citation-surface";
-import { installFakeHighlights } from "@/test-utils/fake-highlights";
+import { type FakeHighlight, installFakeHighlights } from "@/test-utils/fake-highlights";
 
 const OWNER = toChatCitationOwnerKey({ workspaceId: "w", workspaceSessionId: "s" })!;
 const SOURCE: ChatCitationSource = { kind: "reply", messageId: "msg-1", textIndex: 0 };
@@ -28,9 +28,10 @@ const lineBoxes = (rect: DOMRect): DOMRectList => ({
 
 let connection: ClientConnection;
 let restoreHighlights: () => void;
+let highlights: Map<string, FakeHighlight>;
 beforeEach(() => {
   connection = createTestClientConnection({ scheduleTask: () => () => {} });
-  restoreHighlights = installFakeHighlights().restore;
+  ({ highlights, restore: restoreHighlights } = installFakeHighlights());
   spyOn(Range.prototype, "getClientRects").mockImplementation(() =>
     lineBoxes(new DOMRect(20, 10, 80, 18)),
   );
@@ -55,7 +56,7 @@ const createNavigator = (): CitationNavigator =>
 const CONTAINER = { current: null };
 const sourceOf = (key: string): ChatCitationSource | null => (key === "row-1" ? SOURCE : null);
 
-const surface = (navigator: CitationNavigator, text: string) => (
+const surface = (navigator: CitationNavigator, text: string, body = <p>{text}</p>) => (
   <ClientConnectionProvider connection={connection}>
     <CitationSurface
       registry={navigator}
@@ -64,7 +65,7 @@ const surface = (navigator: CitationNavigator, text: string) => (
       sourceOf={sourceOf}
     >
       <CitationSourceRoot sourceKey="row-1" content={{ format: "markdown", value: text }} citable>
-        <p>{text}</p>
+        {body}
       </CitationSourceRoot>
     </CitationSurface>
   </ClientConnectionProvider>
@@ -126,5 +127,48 @@ describe("PassageCommentLayer", () => {
 
     view.rerender(surface(navigator, "A new text. Then the second step."));
     expect(screen.getAllByTestId("passage-comment-pin")).toHaveLength(1);
+  });
+
+  test("finds the passage of a pin again when the root renders the same text in new nodes", async () => {
+    const navigator = createNavigator();
+    addPendingComment();
+    const text = "The first step. The second step.";
+    const view = render(
+      surface(
+        navigator,
+        text,
+        <pre>
+          <code>{text}</code>
+        </pre>,
+      ),
+    );
+    const code = view.container.querySelector("code");
+    if (!code) throw new Error("The root has no code.");
+
+    // The code highlighter loads after the first render. Words then writes the same text again in
+    // new nodes, without a new Markdown text.
+    await act(async () => {
+      code.innerHTML = "<span>The first step.</span> <span>The second step.</span>";
+    });
+
+    const range = highlights.get("chat-citation-pending")?.ranges[0];
+    expect(range && code.contains(range.startContainer)).toBe(true);
+    expect(String(range)).toBe("second step");
+    expect(screen.getAllByTestId("passage-comment-pin")).toHaveLength(1);
+
+    // A click on the marked text opens its comment.
+    const marked = code.lastElementChild?.firstChild;
+    Object.defineProperty(document, "caretPositionFromPoint", {
+      configurable: true,
+      value: () => ({ offsetNode: marked, offset: 6 }),
+    });
+    try {
+      act(() => fireEvent.click(code));
+    } finally {
+      Reflect.deleteProperty(document, "caretPositionFromPoint");
+    }
+    expect(screen.getByTestId("comment-card").textContent).toContain("Why a second step?");
+    // The popover places itself after the update.
+    await act(async () => {});
   });
 });
