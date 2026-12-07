@@ -530,32 +530,44 @@ describe("UsagePage", () => {
         }));
     const read = mock(async (_input: UsageReportReadInput) => report({ sources: activeSources() }));
 
-    renderPageWithAppRuntime({
-      workspaceGetSettingsSnapshot: async () =>
-        createSettingsSnapshotFixture({
-          agentRuntimes: runtimes,
-          runtimeProfiles: profiles,
-          usageSources: activeSources(),
-        }),
-      usageReportRead: read,
-    });
+    // One fake clock for the whole flow, so each query result and the skeleton hold update the
+    // page inside act.
+    jest.useFakeTimers();
+    try {
+      renderPageWithAppRuntime({
+        workspaceGetSettingsSnapshot: async () =>
+          createSettingsSnapshotFixture({
+            agentRuntimes: runtimes,
+            runtimeProfiles: profiles,
+            usageSources: activeSources(),
+          }),
+        usageReportRead: read,
+      });
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("Processed tokens")).toBeTruthy();
 
-    await waitFor(() => expect(screen.getByText("Processed tokens")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
-    fireEvent.click(await screen.findByText("Codex · Work"));
-    await waitFor(() =>
-      expect(read.mock.calls.at(-1)?.[0].usageSourceId).toBe("codex-work-source"),
-    );
+      fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
+      fireEvent.click(screen.getByText("Codex · Work"));
+      await flushQueryResult();
+      expect(read.mock.calls.at(-1)?.[0].usageSourceId).toBe("codex-work-source");
 
-    profiles = [codexDefault, { ...codexWork, enabled: false }];
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() =>
+      profiles = [codexDefault, { ...codexWork, enabled: false }];
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
       expect(read.mock.calls.at(-1)?.[0]).toEqual({
         range: { kind: "last_30_days" },
         runtime: null,
         refresh: true,
-      }),
-    );
-    expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
+      });
+      expect(screen.getByRole("button", { name: "Runtime" }).textContent).toContain("All runtimes");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
