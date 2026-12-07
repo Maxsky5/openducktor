@@ -1,4 +1,7 @@
-import { readOwnerCitations } from "@openducktor/frontend-core/citations/chat-citation-store";
+import {
+  type ChatCitation,
+  readOwnerCitations,
+} from "@openducktor/frontend-core/citations/chat-citation-store";
 import { citationChipText } from "@openducktor/frontend-core/citations/chat-citations";
 import { useChatCitationStore } from "@openducktor/frontend-core/citations/use-chat-citations";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -8,7 +11,11 @@ import { StyleSheet } from "react-native-unistyles";
 import { FeedbackChip } from "@/features/feedback/feedback-chip";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useCitationOwnerKey } from "./session-citation-slots";
-import { pendingReplyCitation, replyPassageRange } from "./transcript-citations";
+import {
+  pendingReplyCitation,
+  pendingReplyPartsComment,
+  replyPassageRange,
+} from "./transcript-citations";
 import { TranscriptCitationsContext, useTranscriptCitations } from "./transcript-citations-context";
 
 /**
@@ -34,13 +41,32 @@ export const usePendingReplyComment = (message: AgentChatMessage) => {
 };
 
 /**
+ * The pending comment on a passage of a long reply row, and the range of the passage in each part,
+ * or null. The parts of the row render again only when their comment changes.
+ */
+export const usePendingReplyPartsComment = (messageId: string) => {
+  const ownerKey = useCitationOwnerKey();
+  const transcript = use(TranscriptCitationsContext);
+  // The selector gives the same object for the same citation and parts.
+  return useChatCitationStore((state) =>
+    transcript === null
+      ? null
+      : pendingReplyPartsComment(
+          transcript.sourceOf(messageId),
+          readOwnerCitations(state, ownerKey),
+          () => transcript.partTextsOf(messageId),
+        ),
+  );
+};
+
+/**
  * The pending comment on a passage of a reply, under the reply, as a chip that opens it. The
  * passage keeps its mark, so the user sees which part the comment is about.
  */
 export function PendingReplyCommentChip({
   comment,
 }: {
-  comment: NonNullable<ReturnType<typeof usePendingReplyComment>>;
+  comment: { readonly citation: ChatCitation };
 }): ReactElement {
   const { showPendingComment } = useTranscriptCitations();
   return (

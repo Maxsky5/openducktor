@@ -3,6 +3,7 @@ import {
   OpenedReplyCommentChip,
   PendingReplyCommentChip,
   usePendingReplyComment,
+  usePendingReplyPartsComment,
 } from "@/features/session/citations/pending-reply-comment";
 import { isCitableReply } from "@openducktor/frontend-core/citations/chat-citations";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -247,7 +248,12 @@ export const AnswerPartRow = memo(function AnswerPartRow({
   const { chunk, previous, message } = part;
   // The transcript splits the passage of a long reply into the ranges of its parts.
   const mark = useCitationMark(part.messageId);
-  const highlight = mark?.kind === "parts" ? (mark.ranges.get(part.key) ?? null) : null;
+  // A passage with a pending comment keeps its mark, until the user opens another passage.
+  const pending = usePendingReplyPartsComment(part.messageId);
+  const highlight =
+    mark?.kind === "parts"
+      ? (mark.ranges.get(part.key) ?? null)
+      : (pending?.ranges.get(part.key) ?? null);
   const revealMark = useMarkReveal(part.key);
   return (
     <View
@@ -269,7 +275,17 @@ export const AnswerPartRow = memo(function AnswerPartRow({
           highlight={highlight}
         />
       </MarkdownMarkRevealContext>
-      {message === null ? null : <AssistantFooter message={message} isStreaming={isStreaming} />}
+      {/* As in a reply that shows whole, the comment shows once, under the reply text. */}
+      {message === null ? null : (
+        <>
+          {mark?.kind === "parts" && mark.comment.length > 0 ? (
+            <OpenedReplyCommentChip comment={mark.comment} />
+          ) : pending ? (
+            <PendingReplyCommentChip comment={pending} />
+          ) : null}
+          <AssistantFooter message={message} isStreaming={isStreaming} />
+        </>
+      )}
     </View>
   );
 });

@@ -6,12 +6,17 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { documentCitationText } from "@/rich-content/markdown/citation-text";
 import { parseMarkdownDocument } from "@/rich-content/markdown/markdown-document";
 import { LONG_MESSAGE_CHARACTERS, messageParts } from "../transcript/transcript-message-parts";
-import { createCitationSelector } from "@openducktor/frontend-core/citations/chat-citations";
+import {
+  type ChatCitationSelector,
+  createCitationSelector,
+} from "@openducktor/frontend-core/citations/chat-citations";
 import {
   openCitation,
   pendingReplyCitation,
+  pendingReplyPartsComment,
   replyCiteRequest,
   replyPassageRange,
+  replyRowPartTexts,
   replyRowSource,
 } from "./transcript-citations";
 
@@ -114,6 +119,7 @@ describe("openCitation", () => {
       {
         source: { kind: "reply", messageId: "long", textIndex: 0 },
         selector: { quote: "marker ends", occurrence: 0 },
+        comment: " Check this. ",
       },
       presentToolCall,
     );
@@ -126,6 +132,8 @@ describe("openCitation", () => {
     const partText = documentCitationText(parseMarkdownDocument(lastPart.chunk.text, null)).text;
     expect(range && partText.slice(range.start, range.end)).toBe("marker ends");
     expect(opening.mark.ranges.size).toBe(1);
+    // The last part shows the comment under the reply text.
+    expect(opening.mark.comment).toBe("Check this.");
   });
 
   test("marks every part of a passage across parts, and starts at its first part", () => {
@@ -185,5 +193,40 @@ describe("pendingReplyCitation", () => {
     const secondComment = citation("msg-1", "Same line.", 1);
     expect(pendingOf(rows, first, [secondComment])).toBeNull();
     expect(pendingOf(rows, second, [secondComment])).toBe(secondComment);
+  });
+});
+
+describe("pendingReplyPartsComment", () => {
+  const rows = rowsOf(reply("long", longReply("marker")));
+  const source = { kind: "reply" as const, messageId: "long", textIndex: 0 };
+  const parts = replyRowPartTexts(rows, "long", presentToolCall)!;
+  const pendingOf = (citations: { source: typeof source; selector: ChatCitationSelector }[]) =>
+    pendingReplyPartsComment(replyRowSource(rows, "long"), citations, () => parts);
+
+  test("marks each part that holds a piece of the passage", () => {
+    // The last words of the first part and the first words of the second part.
+    const { text } = replyCiteRequest(rows, "long", presentToolCall)!;
+    const firstLength = parts[0]!.text.length;
+    const passage = {
+      source,
+      selector: createCitationSelector(text, firstLength - 20, firstLength + 14)!,
+    };
+    const other = { source: { ...source, messageId: "other" }, selector: passage.selector };
+    const found = pendingOf([other, passage]);
+    expect(found?.citation).toBe(passage);
+    expect([...(found?.ranges.keys() ?? [])]).toEqual([parts[0]!.key, parts[1]!.key]);
+    const marked = parts.map((part) => {
+      const range = found?.ranges.get(part.key);
+      return range ? part.text.slice(range.start, range.end) : "";
+    });
+    expect(marked.join(" ").trim()).toBe(passage.selector.quote.replace(/\s+/g, " "));
+    // The rows of the reply read the same result, so a store selector keeps it.
+    expect(pendingOf([other, passage])).toBe(found);
+  });
+
+  test("gives no comment when the parts do not have the passage", () => {
+    expect(
+      pendingOf([{ source, selector: { quote: "Not in the reply", occurrence: 0 } }]),
+    ).toBeNull();
   });
 });

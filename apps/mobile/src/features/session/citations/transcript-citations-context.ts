@@ -8,7 +8,7 @@ import {
   MarkdownMarkRevealContext,
 } from "@/rich-content/markdown/markdown-context";
 import { useCitationOwnerKey } from "./session-citation-slots";
-import type { CitationMark } from "./transcript-citations";
+import type { CitationMark, ReplyPartTexts } from "./transcript-citations";
 import { subscribeToNothing, type ValueSlot } from "./value-slot";
 
 /** The mark of the cited passage that the user opened last. */
@@ -38,6 +38,8 @@ export type TranscriptCitations = {
   showPendingComment: (citation: ChatCitation) => void;
   /** The citation source of a reply row, by its message ID, or null for a row that is no reply. */
   sourceOf: (messageId: string) => ChatCitationSource | null;
+  /** The citation texts of the parts of a long reply row, or null for a row that shows whole. */
+  partTextsOf: (messageId: string) => ReplyPartTexts | null;
   marks: CitationMarkStore;
 };
 

@@ -39,6 +39,7 @@ import {
   type CitationMark,
   openCitation,
   replyCiteRequest,
+  replyRowPartTexts,
   replyRowSource,
 } from "./transcript-citations";
 import { SentCommentSheet, SentFeedbackSheets } from "./sent-citations";
@@ -203,6 +204,8 @@ function useTranscriptCitationActions({
       showSentFeedback: setSentFeedback,
       showPendingComment: (citation) => setPendingCommentId(citation.id),
       sourceOf: (messageId) => replyRowSource(live.current.shown.rows(), messageId),
+      partTextsOf: (messageId) =>
+        replyRowPartTexts(live.current.shown.rows(), messageId, live.current.presentToolCall),
       marks,
     }),
     [feedback, marks, openCite, reveal, scrollToMark, showPassageUnavailable],

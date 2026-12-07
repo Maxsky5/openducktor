@@ -22,7 +22,11 @@ import {
   locatePassage,
 } from "@/rich-content/markdown/citation-text";
 import { readMarkdownDocument } from "@/rich-content/markdown/markdown-document";
-import { messagePartRevision, messageParts } from "../transcript/transcript-message-parts";
+import {
+  type MessagePartItem,
+  messagePartRevision,
+  messageParts,
+} from "../transcript/transcript-message-parts";
 import type { PresentToolCall } from "../transcript/transcript-row-type";
 import { type CiteRequest, markdownCiteRequest } from "./cite-request";
 
@@ -123,18 +127,31 @@ export const pendingReplyCitation = <Citation extends Pick<ChatCitation, "source
           replyPassageRange(message, citation.selector) !== null,
       ) ?? null);
 
+/** The citation texts of the parts of a long reply row, by part key, in part order. */
+export type ReplyPartTexts = readonly { readonly key: string; readonly text: string }[];
+
+const partTextLists = new WeakMap<readonly MessagePartItem[], ReplyPartTexts>();
+
 /**
- * The citation texts of the parts of a long reply row, by part key, or null for a reply that shows
- * whole. Each part parses its own chunk, so each has its own citation text.
+ * The citation texts of the parts of a long reply row, or null for a reply that shows whole. Each
+ * part parses its own chunk, so each has its own citation text. Each parts array reads them once.
  */
 const replyPartTexts = (
   row: MessageRow,
   presentToolCall: PresentToolCall,
-): { key: string; text: string }[] | null =>
-  messageParts(row, presentToolCall)?.map((part) => ({
-    key: part.key,
-    text: markdownCitationText(part.chunk.text, messagePartRevision(part.messageId, part.chunk)),
-  })) ?? null;
+): ReplyPartTexts | null => {
+  const parts = messageParts(row, presentToolCall);
+  if (parts === null) return null;
+  let texts = partTextLists.get(parts);
+  if (texts === undefined) {
+    texts = parts.map((part) => ({
+      key: part.key,
+      text: markdownCitationText(part.chunk.text, messagePartRevision(part.messageId, part.chunk)),
+    }));
+    partTextLists.set(parts, texts);
+  }
+  return texts;
+};
 
 const findMessageRow = (
   rows: readonly AgentChatTranscriptRow[],
@@ -143,6 +160,71 @@ const findMessageRow = (
   const rowIndex = rows.findIndex((row) => row.kind === "message" && row.message.id === messageId);
   const row = rows[rowIndex];
   return row?.kind === "message" ? { row, rowIndex } : null;
+};
+
+/** The citation texts of the parts of a reply row, or null for a reply that shows whole. */
+export const replyRowPartTexts = (
+  rows: readonly AgentChatTranscriptRow[],
+  messageId: string,
+  presentToolCall: PresentToolCall,
+): ReplyPartTexts | null => {
+  const found = findMessageRow(rows, messageId);
+  return found === null ? null : replyPartTexts(found.row, presentToolCall);
+};
+
+/**
+ * A pending comment on a passage of a long reply row, and the range of the passage in each part
+ * that holds a piece of it, by part key.
+ */
+export type PendingPartsComment<Citation> = {
+  readonly citation: Citation;
+  readonly ranges: ReadonlyMap<string, CitationRange>;
+};
+
+const partsComments = new WeakMap<
+  object,
+  { parts: ReplyPartTexts; comment: PendingPartsComment<unknown> | null }
+>();
+
+/** The pending comment of `citation` in `parts`. Each citation reads one parts array once. */
+const partsComment = <Citation extends Pick<ChatCitation, "selector">>(
+  citation: Citation,
+  parts: ReplyPartTexts,
+): PendingPartsComment<Citation> | null => {
+  const known = partsComments.get(citation);
+  if (known?.parts === parts) {
+    // SAFETY: the cache key is the citation, and the comment of its entry holds this same citation.
+    return known.comment as PendingPartsComment<Citation> | null;
+  }
+  const located = locatePassage(parts, citation.selector);
+  const comment = located === null ? null : { citation, ranges: located.ranges };
+  partsComments.set(citation, { parts, comment });
+  return comment;
+};
+
+/**
+ * The first pending comment on a passage of a long reply row, as `pendingReplyCitation` finds it
+ * for a reply that shows whole, or null. `readParts` gives the part texts of the row, and runs only
+ * when a citation has the source of the row. The same citation and parts give the same object, so
+ * a store selector keeps its result.
+ */
+export const pendingReplyPartsComment = <
+  Citation extends Pick<ChatCitation, "source" | "selector">,
+>(
+  source: ChatCitationSource | null,
+  citations: readonly Citation[],
+  readParts: () => ReplyPartTexts | null,
+): PendingPartsComment<Citation> | null => {
+  if (source === null) return null;
+  let parts: ReplyPartTexts | null | undefined;
+  for (const citation of citations) {
+    if (!isSameCitationSource(citation.source, source)) continue;
+    parts ??= readParts();
+    if (parts === null) return null;
+    const comment = partsComment(citation, parts);
+    if (comment !== null) return comment;
+  }
+  return null;
 };
 
 /** The Cite request of a reply row, or null when the rows have no reply with this message ID. */
