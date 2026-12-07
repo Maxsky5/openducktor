@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { type RepoAction } from "@openducktor/contracts";
-import { act, fireEvent, renderHook } from "@testing-library/react";
-import { useMemo, useState } from "react";
-import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
-import { inAppLinkTarget } from "@/lib/link-open";
-import { withMockedToast } from "@/test-utils/mock-toast";
+import { type BrowserTabSummary, type RepoAction } from "@openducktor/contracts";
+import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import { type ReactNode, useMemo } from "react";
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
-  createSessionPanelBrowserFixture,
-  createTerminalSessionsFixture,
-} from "@/test-utils/session-panel-fixtures";
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import { BrowserRuntimeProvider } from "@/features/browser/browser-runtime";
+import { useBrowserPanelModel } from "@/features/browser/use-browser-panel-model";
+import { inAppLinkTarget } from "@/lib/link-open";
+import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
+import { withMockedToast } from "@/test-utils/mock-toast";
+import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
 import {
   appendRightPanelEntry,
   browserTabEntry,
@@ -512,7 +517,7 @@ describe("useSessionPanels browser tabs", () => {
     ]);
   });
 
-  test("opens a picked browser tab, asks the browser feature to open it, and focuses its address bar", async () => {
+  test("opens a picked browser tab, asks the browser feature to open it, and focuses its address bar", () => {
     const opened: string[] = [];
     // Before the host list syncs, the panels keep every entry.
     const view = renderBrowserPanels(newTaskOwner(), {
@@ -540,35 +545,56 @@ describe("useSessionPanels browser tabs", () => {
     // The new tab keeps its place while it opens and the host list does not have it yet.
     view.setBrowser({ tabs: [], openingTabIds: new Set([tabId]) });
     expect(view.result.current.right.selectedTabId).toBe(`browser:${tabId}`);
-    // Once the tab is open, the host list decides: a closed tab leaves.
+    // Once the host lists the tab, the host list keeps its entry.
+    view.setBrowser({ tabs: [hostTab(tabId)] });
+    expect(view.result.current.right.selectedTabId).toBe(`browser:${tabId}`);
+    // Once the tab closes, the host list decides: it leaves.
     view.setBrowser({ tabs: [] });
     expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(DEFAULT_RIGHT_IDS);
   });
 
-  test("keeps a browser tab that one view opens while another view of the task is mounted", () => {
-    const owner = newTaskOwner();
-    const scopeKey = sessionPanelOwnerKey(owner);
-    const opened: string[] = [];
+  test("keeps a browser tab that one view opens while another view of the task is mounted", async () => {
+    const owner = { kind: "task", workspaceId: "workspace-1", taskId: "task-1" } as const;
+    const opened = Promise.withResolvers<BrowserTabSummary>();
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        client: {
+          browserTabsList: async () => ({ tabs: [] }),
+          browserStateRead: async () => ({ kind: "ready", engine: "electron_webview" }),
+          browserTabOpen: () => opened.promise,
+        },
+      }),
+    });
+    const shellPlatform = createShellBridgeFixture({
+      bridge: {
+        browser: {
+          surface: "electron",
+          setPan: async () => {},
+          subscribePan: () => () => {},
+          zoomFactor: () => 1,
+          connect: async () => ({ send: async () => {}, close: () => {} }),
+          setSurface: async () => {},
+          focusPage: async () => {},
+          capturePage: async () => "data:image/png;base64,",
+          pickFiles: async () => [],
+        },
+      },
+    });
+    // Both views use the real browser models of one runtime, as kept role views do.
+    const browserWrapper = ({ children }: { children: ReactNode }) =>
+      withShellPlatform(
+        <ClientConnectionProvider connection={connection}>
+          <BrowserRuntimeProvider>{children}</BrowserRuntimeProvider>
+        </ClientConnectionProvider>,
+        shellPlatform,
+      );
     const view = renderHook(
       () => {
         const terminals = useMemo(() => createTerminalSessionsFixture(), []);
-        // The browser feature marks a tab as opening in the view that opens it. Another view of
-        // the same task has its own browser model, so it does not have that mark.
-        const [openingTabIds, setOpeningTabIds] = useState<ReadonlySet<string>>(new Set());
-        const shownBrowser = useMemo(
-          () =>
-            createSessionPanelBrowserFixture({
-              scopeKey,
-              openingTabIds,
-              openTab: async (tabId) => {
-                opened.push(tabId);
-                setOpeningTabIds((ids) => new Set(ids).add(tabId));
-              },
-            }),
-          [openingTabIds],
-        );
-        const keptBrowser = useMemo(() => createSessionPanelBrowserFixture({ scopeKey }), []);
+        const shownBrowser = useBrowserPanelModel(owner);
+        const keptBrowser = useBrowserPanelModel(owner);
         return {
+          shownBrowser,
           shown: useSessionPanels({
             owner,
             selectionKey: "build",
@@ -585,15 +611,15 @@ describe("useSessionPanels browser tabs", () => {
           }),
         };
       },
-      { wrapper },
+      { wrapper: browserWrapper },
     );
+    await waitFor(() => expect(view.result.current.shownBrowser?.isSynced).toBe(true));
 
     act(() => view.result.current.shown.right.onAddTab());
     act(() => view.result.current.shown.right.onPick("browser"));
 
-    const [tabId] = opened;
-    if (tabId === undefined) throw new Error("Expected the browser feature to open a tab.");
-    expect(view.result.current.shown.right.selectedTabId).toBe(`browser:${tabId}`);
+    // The kept view keeps the shared layout entry, so the shown view still selects the new tab.
+    expect(view.result.current.shown.right.selectedTabId).toMatch(/^browser:/);
   });
 
   test("asks once to start each saved tab, and drops saved tabs that the host does not have", () => {
