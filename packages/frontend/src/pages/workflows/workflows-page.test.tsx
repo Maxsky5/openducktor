@@ -12,7 +12,7 @@ import {
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { BUILTIN_ROLES, newWorkflowDocument } from "@openducktor/workflows";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -701,7 +701,9 @@ describe("WorkflowsPage", () => {
 
   test("selects the repository of a task of another repository, then opens its details", async () => {
     const onOpenTaskDetails = mock((_taskId: string) => {});
-    const selectWorkspace = mock(async (_workspaceId: string) => {});
+    // The switch ends after the delete dialog is gone, as a slow switch does.
+    const switched = Promise.withResolvers<void>();
+    const selectWorkspace = mock((_workspaceId: string) => switched.promise);
     renderPage({
       withWorkspace: true,
       taskUse: otherRepoUse,
@@ -712,6 +714,10 @@ describe("WorkflowsPage", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Open task Fix the login" }));
     expect(selectWorkspace).toHaveBeenCalledWith("other-repo");
+    await waitFor(() => expect(document.querySelector('[role="dialog"]') === null).toBe(true));
+
+    await act(async () => switched.resolve());
+
     await waitFor(() => expect(onOpenTaskDetails).toHaveBeenCalledWith("TASK-7"));
     expect(screen.getByRole("region", { name: "Workflow list" })).toBeTruthy();
   });

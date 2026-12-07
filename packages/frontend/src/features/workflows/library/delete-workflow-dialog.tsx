@@ -1,13 +1,12 @@
 import type { WorkflowLibraryEntry, WorkflowTaskGroup } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
   workflowTaskUseQueryOptions,
   workflowVersionsQueryOptions,
 } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Trash2 } from "lucide-react";
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   ConfirmDialog,
   type ConfirmImpactCopy,
@@ -197,33 +196,6 @@ function TaskUses({
 }
 
 /**
- * Closes the dialog and opens the details sheet of a task on this page. The sheet shows tasks of
- * the selected repository, so a task of another repository selects that repository first.
- */
-const useOpenTask = (close: () => void) => {
-  const { onOpenTaskDetails } = useRequiredTaskWorkflowActions();
-  const { activeWorkspace, selectWorkspace } = useWorkspaceState();
-  const pendingTask = useRef<{ workspaceId: string; taskId: string } | null>(null);
-  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  // The sheet of the new repository mounts in the commit of the switch, so it opens the task now.
-  useEffect(() => {
-    const pending = pendingTask.current;
-    if (!pending || pending.workspaceId !== activeWorkspaceId) return;
-    pendingTask.current = null;
-    onOpenTaskDetails(pending.taskId);
-  }, [activeWorkspaceId, onOpenTaskDetails]);
-  return (workspaceId: string, taskId: string) => {
-    close();
-    if (workspaceId === activeWorkspaceId) return onOpenTaskDetails(taskId);
-    pendingTask.current = { workspaceId, taskId };
-    // The selection shows its own error toast.
-    selectWorkspace(workspaceId).catch(() => {
-      pendingTask.current = null;
-    });
-  };
-};
-
-/**
  * Confirms the delete of a custom workflow. While it is the default or open tasks use it, the
  * dialog names each blocker with the action that clears it, and offers only Close. The host checks
  * again on delete.
@@ -234,9 +206,12 @@ export function DeleteWorkflowDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onOpenTask,
 }: RowDialogProps & {
   /** Whether new tasks use the workflow by default. */
   isDefault: boolean;
+  /** Opens the details of a task. The page owns it, so it ends after the dialog closes. */
+  onOpenTask: (workspaceId: string, taskId: string) => void;
 }): ReactElement {
   const deleteWorkflow = useDeleteWorkflow();
   // The delete reads the library again, so the check reads nothing of the workflow while it runs.
@@ -245,7 +220,10 @@ export function DeleteWorkflowDialog({
     deleteWorkflow.reset();
     onOpenChange(false);
   };
-  const openTask = useOpenTask(close);
+  const openTask = (workspaceId: string, taskId: string) => {
+    close();
+    onOpenTask(workspaceId, taskId);
+  };
   const failure = deleteWorkflow.error ?? check.readError;
   return (
     <ConfirmDialog

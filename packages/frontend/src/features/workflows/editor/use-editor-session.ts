@@ -43,8 +43,10 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
             id,
             client.workflowDraftSave({ workflowId: id, document, ...baseline }),
             // A baseline without a draft time is the first save: it creates the draft. A save
-            // without a baseline goes over a host draft that exists.
-            { createsDraft: baseline?.expectedDraftUpdatedAtMs === null },
+            // without a baseline keeps local edits over a host draft that can be gone by now.
+            {
+              createsDraft: baseline === undefined || baseline.expectedDraftUpdatedAtMs === null,
+            },
           ),
         readDocument: (id) => client.workflowDocumentGet({ workflowId: id }),
         reportError: reportHostSyncError,

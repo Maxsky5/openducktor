@@ -44,6 +44,7 @@ import { LABEL_MIN_ZOOM, lineSelection } from "./edge-labels";
 import { EventEdge, type EventEdgeType } from "./event-edge";
 import { StateNode, type StateNodeType } from "./state-node";
 import { useRefitOnResize } from "./use-refit-on-resize";
+import { useRefitOnSession } from "./use-refit-on-session";
 import { useRevealSelection } from "./use-reveal-selection";
 import { useViewportMover } from "./use-viewport-mover";
 import { MoreBelowControl } from "./canvas-overlays";
@@ -96,6 +97,11 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
   const mover = useViewportMover();
   useRevealSelection(flowRef, selectionKey, selectionTarget, mover);
   useRefitOnResize(flowRef, contentBox, mover);
+  const canvasSize = useCallback((): CanvasSize => {
+    const { width, height } = flowStore.getState();
+    return { width, height };
+  }, [flowStore]);
+  useRefitOnSession(store, contentBox, mover, canvasSize);
   const [showMinimap, setShowMinimap] = useState(false);
 
   const fitTo = useCallback(

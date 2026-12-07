@@ -17,6 +17,7 @@ import { NewWorkflowDialog } from "@/features/workflows/library/new-workflow-dia
 import { useRoleDialogs } from "@/features/workflows/library/use-role-dialogs";
 import { type RowDialogKind, useRowDialog } from "@/features/workflows/library/use-row-dialog";
 import { WorkflowList } from "@/features/workflows/library/workflow-list";
+import { useOpenTask } from "@/features/workflows/library/use-open-task";
 import { WorkflowRowDialogs } from "@/features/workflows/library/workflow-row-dialogs";
 import { WorkflowRolesSection } from "@/features/workflows/library/workflow-roles-section";
 import { useDuplicateWorkflow } from "@/features/workflows/use-duplicate-workflow";
@@ -113,6 +114,7 @@ export function WorkflowsPage(): ReactElement {
   const [importing, setImporting] = useState(false);
   const workflowList = useRef<HTMLElement>(null);
   const rowDialog = useRowDialog<RowDialogKind, WorkflowLibraryEntry>(workflowList);
+  const openTask = useOpenTask();
   const { duplicate, duplicatingId } = useDuplicateWorkflow();
   const newMounted = useDialogPresence(creating);
   const importMounted = useDialogPresence(importing);
@@ -190,6 +192,7 @@ export function WorkflowsPage(): ReactElement {
         <WorkflowRowDialogs
           dialog={rowDialog.current}
           defaultWorkflowId={library?.defaultWorkflowId}
+          onOpenTask={openTask}
         />
         {roleDialogs.dialogs}
       </div>

@@ -124,6 +124,37 @@ describe("useEditorSession", () => {
     expect(screen.getByLabelText("Session").textContent).toBe("loading");
   });
 
+  test("a save over a host draft that keeps the local edits marks the library list stale", async () => {
+    const connection = createTestClientConnection({
+      client: {
+        workflowDocumentGet: async () => ({ ...view(null), draftUpdatedAtMs: 40 }),
+        workflowDraftSave: async () => ({ workflowId: "bug_fix", draftUpdatedAtMs: 41 }),
+      },
+    });
+    const { queryClient } = connection;
+    render(
+      <QueryProvider connection={connection}>
+        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(openSession).not.toBeNull());
+    const { store } = openSession!;
+    queryClient.setQueryData(workflowLibraryQueryKeys.list, { workflows: [] });
+
+    // The host draft can be gone after the conflict, so this save without a baseline can create it.
+    await act(async () => {
+      store.getState().showSyncNotice({ kind: "conflict" });
+      store.getState().keepLocalEdits();
+      await store.getState().saveNow();
+    });
+
+    expect(queryClient.getQueryState(workflowLibraryQueryKeys.list)?.isInvalidated).toBe(true);
+  });
+
   test("seeds from the host, not from a hover read that a library change made stale", async () => {
     const connection = createTestClientConnection({
       client: { workflowDocumentGet: async () => view(null, "Imported") },

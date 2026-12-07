@@ -18,36 +18,35 @@ const SHOWN = 5;
 const mostMiddle = (count: number): number => (count <= SHOWN ? Math.max(0, count - 2) : SHOWN - 3);
 
 /**
- * How many middle columns fit on one line. Each new width of the strip starts from the most, and
- * before each paint a strip that overflows names one middle column less, down to its first and
- * last columns.
+ * How many middle columns fit on one line. Each new width or new columns of the strip start from
+ * the most, and before each paint a strip that overflows names one middle column less, down to its
+ * first and last columns.
  */
 const useFittedMiddle = (
   strip: RefObject<HTMLOListElement | null>,
   states: readonly WorkflowLibraryState[],
 ): number => {
   const most = mostMiddle(states.length);
-  const [fit, setFit] = useState({ width: -1, most, shown: most });
-  // The states are a dependency, so new labels of the same count fit again too.
+  const [fit, setFit] = useState({ width: -1, states, shown: most });
   useLayoutEffect(() => {
     const element = strip.current;
     if (element && fit.shown > 0 && element.scrollWidth > element.clientWidth)
       setFit((last) => ({ ...last, shown: last.shown - 1 }));
-  }, [strip, fit, states]);
+  }, [strip, fit]);
   useLayoutEffect(() => {
     const element = strip.current;
     if (!element) return;
     const measure = (): void => {
       const width = element.clientWidth;
       setFit((last) =>
-        last.width === width && last.most === most ? last : { width, most, shown: most },
+        last.width === width && last.states === states ? last : { width, states, shown: most },
       );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [strip, most]);
+  }, [strip, states, most]);
   return Math.min(fit.shown, most);
 };
 
@@ -67,6 +66,8 @@ export function StatePipeline({
   const middle = states.slice(1, -1);
   const shown = useFittedMiddle(strip, states);
   const hidden = middle.length - shown;
+  // With no middle column left, the first and last labels shorten, so the last column still shows.
+  const endsShorten = shown === 0;
   const items: (WorkflowLibraryState | { id: string; hidden: number })[] = [
     ...states.slice(0, 1 + shown),
     ...(hidden > 0 ? [{ id: "\u0000more", hidden }] : []),
@@ -92,12 +93,20 @@ export function StatePipeline({
           {"hidden" in item ? (
             <li className="shrink-0 rounded-full bg-muted px-1.5 tabular-nums">+{item.hidden}</li>
           ) : (
-            <li className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <li
+              className={cn(
+                "flex items-center gap-1.5 whitespace-nowrap",
+                endsShorten ? "min-w-0" : "shrink-0",
+              )}
+            >
               <span
                 aria-hidden="true"
-                className={cn("size-1.5 rounded-full", toneAccentClass(item.tone ?? "neutral"))}
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  toneAccentClass(item.tone ?? "neutral"),
+                )}
               />
-              {item.label}
+              <span className="truncate">{item.label}</span>
             </li>
           )}
         </Fragment>

@@ -13,10 +13,13 @@ import type { RowDialogKind, RowDialogProps } from "./use-row-dialog";
 export function WorkflowRowDialogs({
   dialog,
   defaultWorkflowId,
+  onOpenTask,
 }: {
   dialog: { kind: RowDialogKind; props: RowDialogProps } | null;
   /** The workflow of a new task. */
   defaultWorkflowId: string | undefined;
+  /** Opens the details of a task that stops a delete. */
+  onOpenTask: (workspaceId: string, taskId: string) => void;
 }): ReactElement | null {
   if (!dialog) return null;
   const { props } = dialog;
@@ -41,6 +44,6 @@ export function WorkflowRowDialogs({
         />
       );
     case "delete":
-      return <DeleteWorkflowDialog {...props} isDefault={isDefault} />;
+      return <DeleteWorkflowDialog {...props} isDefault={isDefault} onOpenTask={onOpenTask} />;
   }
 }
