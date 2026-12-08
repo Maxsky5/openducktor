@@ -1,3 +1,4 @@
+import { readRepoSettingsOf, requireShared } from "../workspaces/shared-repo-settings-reads";
 import {
   commitsAheadBehindSchema,
   gitFileDiffSchema,
@@ -21,6 +22,7 @@ import {
   type CreateGitServiceInput,
   cleanupFailedCreatedWorktree,
   findRepoConfigByPath,
+  requireRepositoryFiles,
   normalizeCreateGitServiceInput,
   requireRemoteFetch,
   requireSettingsConfig,
@@ -41,7 +43,7 @@ export type { CreateGitServiceInput } from "./git-service-inputs";
 export type { GitService } from "./git-service-types";
 
 export const createGitService = (input: GitPort | CreateGitServiceInput): GitService => {
-  const { gitPort, settingsConfig, worktreeFiles, remoteFetch } =
+  const { gitPort, settingsConfig, worktreeFiles, repositoryFiles, remoteFetch } =
     normalizeCreateGitServiceInput(input);
   return {
     ...createGitLocalChangeMethods(gitPort),
@@ -239,7 +241,11 @@ export const createGitService = (input: GitPort | CreateGitServiceInput): GitSer
         const config = yield* requireSettingsConfig(settingsConfig);
         const files = yield* requireWorktreeFiles(worktreeFiles);
         const canonicalRepoPath = yield* resolveGitWorkingDirectory(gitPort, repoPath, undefined);
-        const repoConfig = yield* findRepoConfigByPath(config, canonicalRepoPath);
+        const repoSettings = yield* readRepoSettingsOf(
+          { files: yield* requireRepositoryFiles(repositoryFiles), settingsConfig: config },
+          yield* findRepoConfigByPath(config, canonicalRepoPath),
+        );
+        const repoConfig = yield* requireShared(repoSettings, ["worktreeCopyPaths"]);
         yield* gitPort.createWorktree(canonicalRepoPath, worktreePath, branch, createBranch);
         yield* files
           .copyConfiguredPaths(canonicalRepoPath, worktreePath, repoConfig.worktreeCopyPaths)

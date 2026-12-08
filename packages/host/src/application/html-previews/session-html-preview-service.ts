@@ -58,7 +58,7 @@ export type CreateSessionHtmlPreviewServiceInput = {
   store: SessionHtmlPreviewStorePort;
   filePort: HtmlPreviewFilePort;
   managedCallers: ManagedCallerResolver;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   settingsConfig: Pick<SettingsConfigPort, "resolveConfiguredPath" | "defaultWorktreeBasePath">;
   createPreviewId?: () => string;
 };
@@ -73,7 +73,7 @@ export const createSessionHtmlPreviewService = ({
 }: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => ({
   publish: ({ workspaceId, caller, title, source }) =>
     Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getRepoConfig(workspaceId);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
       yield* managedCallers.resolve({ workspaceId, caller });
       const worktreeBase = repoConfig.worktreeBasePath
         ? settingsConfig.resolveConfiguredPath(repoConfig.worktreeBasePath)

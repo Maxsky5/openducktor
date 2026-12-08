@@ -2,9 +2,10 @@ import {
   resolveRuntimeProfileId,
   type AgentSessionModelSelection,
   type AgentSessionRecord,
-  type RepoConfig,
   type WorkflowLaunchDecision,
 } from "@openducktor/contracts";
+import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+import { readModelDefault } from "../workspaces/shared-setting-needs";
 import { findCatalogModel, resolveSavedModelAlias } from "@openducktor/core";
 import {
   isPullRequestLaunch,
@@ -69,20 +70,21 @@ export const decideAutomaticLaunch = (
     workflow,
     actionId,
     repoPath,
-    config,
     action,
     latest,
     alwaysStartQaReviewsFresh,
+    repoSettings,
   }: {
     request: WorkflowLaunchAttemptRequest;
     workflow: TaskWorkflow;
     actionId: string;
     repoPath: string;
-    config: RepoConfig;
     action: TaskWorkflowLaunchAction;
     /** The latest task session of the automation roles. */
     latest: AgentSessionRecord | undefined;
     alwaysStartQaReviewsFresh: boolean;
+    /** The settings that the launch read. The model default comes from them. */
+    repoSettings: RepoSettingsRead;
   },
 ) =>
   Effect.gen(function* () {
@@ -94,7 +96,7 @@ export const decideAutomaticLaunch = (
       workingDirectory: latest.workingDirectory,
     };
     const configuredModel = (options: { validateSpeed: boolean }) =>
-      resolveConfiguredDefaultModel(deps, repoPath, config, role, request.workspaceId, options);
+      resolveConfiguredDefaultModel(deps, repoSettings, repoPath, role, options);
     const canStartFresh = allowedStartModes.includes("fresh");
     // A role that writes a review starts each Autopilot review fresh when the setting asks for it.
     const forceFresh =
@@ -159,14 +161,15 @@ export const decideAutomaticLaunch = (
 /** Checks the configured default against the runtime catalog and fills its default variant. */
 const resolveConfiguredDefaultModel = (
   deps: WorkflowLaunchPreparationDependencies,
+  repoSettings: RepoSettingsRead,
   repoPath: string,
-  config: RepoConfig,
   role: string,
-  workspaceId: string,
   options: { validateSpeed: boolean },
 ) =>
   Effect.gen(function* () {
-    const savedDefault = config.agentDefaults[role] ?? config.defaultModel;
+    const workspaceId = repoSettings.local.workspaceId;
+    // Only a decision that needs the configured model requires its setting.
+    const savedDefault = yield* readModelDefault(repoSettings, role);
     if (!savedDefault)
       return yield* launchValidationError(
         `Configure the ${role} role default or repository default model in workspace '${workspaceId}'.`,

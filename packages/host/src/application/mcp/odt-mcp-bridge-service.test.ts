@@ -109,7 +109,7 @@ const createWorkspaceSettingsService = (): OdtWorkspaceSettingsService =>
           }),
       });
     },
-    getRepoConfig() {
+    getLocalRepoConfig() {
       return Effect.tryPromise({
         try: async () => {
           return repoConfig;

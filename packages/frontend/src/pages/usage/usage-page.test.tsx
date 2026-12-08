@@ -447,6 +447,30 @@ describe("UsagePage", () => {
     expect(rows[1]).toContain("$12.50");
   });
 
+  test("explains a partial day total only while that day shows", async () => {
+    const known = figure({ cost: { usd: 12.5, state: "complete", unpricedTokens: 0 } });
+    const days = Array.from({ length: 12 }, (_, index) => {
+      const day = `2026-11-${String(10 + index).padStart(2, "0")}`;
+      // Only the oldest day, which Show all reveals, has a partial total.
+      const dayFigure = index === 0 ? figure({ complete: false }) : known;
+      return {
+        start: day,
+        end: day,
+        runtimes: [{ runtime: "claude" as const, figure: dayFigure }],
+      };
+    });
+    await renderAfterInitialRead(async () =>
+      report({ range: { start: "2026-11-10", end: "2026-11-21" }, periods: days }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Day" }));
+    const footnote = () => screen.queryByText(/^\* Total of the known values/);
+    expect(footnote()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Show all 12/ }));
+
+    expect(footnote()).toBeTruthy();
+  });
+
   test("renders named source progress rows during a cold first read before any report resolves", async () => {
     const progress: ProgressChannel = { listener: null };
     const availableSources = [

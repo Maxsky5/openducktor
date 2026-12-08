@@ -1,257 +1,22 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-  agentRoleDefinitionSchema,
-  type WorkflowLibrary,
-  type WorkflowLibraryInputs,
-  type WorkflowAvailability,
-  type WorkflowPublishResult,
-  type WorkflowTaskMoveGroup,
-  type WorkflowTaskUse,
-  type WorkspaceRecord,
+import type {
+  WorkflowLibraryInputs,
+  WorkflowPublishResult,
+  WorkflowTaskUse,
 } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { BUILTIN_ROLES, newWorkflowDocument } from "@openducktor/workflows";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { type ReactNode, useState } from "react";
-import { MemoryRouter } from "react-router";
-import { QueryProvider } from "@/test-utils/query-provider";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
 import {
-  createTaskWorkflowActionsFixture,
-  createTasksStateFixture,
-  createWorkspaceStateFixture,
-} from "@/test-utils/shared-test-fixtures";
-import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
-import { TasksStateContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceProviders } from "@/test-utils/workspace-providers";
-import { AppToaster } from "@/components/layout/app-toaster";
-import { WorkflowsPage } from "./workflows-page";
-
-const builtinRole = BUILTIN_ROLES[0]!;
-
-const library = ({
-  reviewAvailability = { mode: "all" },
-  defaultWorkflowId = "spec-plan-build",
-  reviewLatestVersion = 2,
-  ideaLatestVersion = null,
-  ideaDraft = { problemCount: 0, warningCount: 3 },
-}: {
-  reviewAvailability?: WorkflowAvailability;
-  defaultWorkflowId?: string;
-  /** The check of a draft reads each published custom workflow from the catalog, which has none. */
-  reviewLatestVersion?: number | null;
-  ideaLatestVersion?: number | null;
-  ideaDraft?: WorkflowLibrary["workflows"][number]["draft"];
-} = {}): WorkflowLibrary => {
-  return {
-    workflows: [
-      {
-        id: "review-flow",
-        name: "Review flow",
-        states: [],
-        transitionCount: 0,
-        source: "custom",
-        latestVersion: reviewLatestVersion,
-        draft: { problemCount: 2, warningCount: 0 },
-        availability: reviewAvailability,
-      },
-      {
-        id: "spec-plan-build",
-        name: "Spec, Plan, Build",
-        states: [],
-        transitionCount: 0,
-        source: "builtin",
-        latestVersion: null,
-        draft: null,
-        availability: { mode: "all" },
-      },
-      {
-        id: "idea",
-        name: "Idea",
-        states: [],
-        transitionCount: 0,
-        source: "custom",
-        latestVersion: ideaLatestVersion,
-        draft: ideaDraft,
-        availability: { mode: "all" },
-      },
-    ],
-    roles: [
-      {
-        role: agentRoleDefinitionSchema.parse(builtinRole),
-        source: "builtin",
-        workflowIds: ["spec-plan-build", "review-flow"],
-      },
-    ],
-    defaultWorkflowId,
-  };
-};
-
-/** The workspace state of the page. A selection makes the workspace active, as the host does. */
-function SwitchableWorkspace({
-  initial,
-  children,
-}: {
-  initial: ReturnType<typeof createWorkspaceStateFixture>;
-  children: ReactNode;
-}) {
-  const [activeWorkspace, setActiveWorkspace] = useState(initial.activeWorkspace);
-  const value = {
-    ...initial,
-    activeWorkspace,
-    selectWorkspace: async (workspaceId: string) => {
-      await initial.selectWorkspace(workspaceId);
-      if (activeWorkspace) setActiveWorkspace({ ...activeWorkspace, workspaceId });
-    },
-  };
-  return <WorkspaceProviders value={value}>{children}</WorkspaceProviders>;
-}
-
-/** The use of the review workflow: an open task of another repository, and a closed task. */
-const otherRepoUse: WorkflowTaskUse = {
-  openTasks: [
-    {
-      workspaceId: "other-repo",
-      repoName: "Other repo",
-      tasks: [
-        {
-          taskId: "TASK-7",
-          title: "Fix the login",
-          version: 2,
-          issueType: { id: "bug", label: "Bug" },
-          state: { id: "open", label: "Backlog" },
-        },
-      ],
-    },
-  ],
-  closedTaskCount: 1,
-};
-
-const renderPage = ({
-  withWorkspace,
-  workflowAvailabilitySet = async () => {},
-  workflowDefaultSet = async () => {},
-  workflowPublish = async () => ({ outcome: "published", version: 1 }),
-  workflowTaskMovesGet = async () => [],
-  builtinOnly = false,
-  taskUse = { openTasks: [], closedTaskCount: 0 },
-  workflowTaskUseGet = async () => taskUse,
-  deleteHeld,
-  libraryOptions = {},
-  tasksState = createTasksStateFixture(),
-  workflowActions = createTaskWorkflowActionsFixture(),
-  selectWorkspace = async () => {},
-  workspaces,
-  withToaster = false,
-}: {
-  withWorkspace: boolean;
-  builtinOnly?: boolean;
-  workflowAvailabilitySet?: (
-    input: WorkflowLibraryInputs["workflow_availability_set"],
-  ) => Promise<void>;
-  workflowDefaultSet?: (input: WorkflowLibraryInputs["workflow_default_set"]) => Promise<void>;
-  workflowPublish?: (
-    input: WorkflowLibraryInputs["workflow_publish"],
-  ) => Promise<WorkflowPublishResult>;
-  workflowTaskMovesGet?: () => Promise<WorkflowTaskMoveGroup[]>;
-  libraryOptions?: Parameters<typeof library>[0];
-  /** The tasks that use the published workflow. */
-  taskUse?: WorkflowTaskUse;
-  workflowTaskUseGet?: () => Promise<WorkflowTaskUse>;
-  /** The host deletes a workflow only when this resolves. */
-  deleteHeld?: Promise<void>;
-  tasksState?: ReturnType<typeof createTasksStateFixture>;
-  workflowActions?: ReturnType<typeof createTaskWorkflowActionsFixture>;
-  selectWorkspace?: (workspaceId: string) => Promise<void>;
-  /** The open repositories. The fixture has one by default. */
-  workspaces?: WorkspaceRecord[];
-  /** Shows the toasts of the page. */
-  withToaster?: boolean;
-}) => {
-  // The host forgets a deleted workflow, as the library reads it next.
-  const deleted = new Set<string>();
-  const connection = createTestClientConnection({
-    client: {
-      workflowLibraryList: async () => {
-        const value = library(libraryOptions);
-        const kept = value.workflows.filter(
-          ({ id, source }) => !deleted.has(id) && (!builtinOnly || source === "builtin"),
-        );
-        return { ...value, workflows: kept };
-      },
-      workflowDelete: async ({ workflowId }) => {
-        await deleteHeld;
-        deleted.add(workflowId);
-      },
-      workflowAvailabilitySet,
-      workflowDefaultSet,
-      workflowPublish,
-      workflowTaskMovesGet,
-      workflowVersionsList: async () => [
-        {
-          version: 2,
-          publishedAt: "2026-11-01T10:00:00Z",
-          taskCount:
-            taskUse.closedTaskCount +
-            taskUse.openTasks.reduce((sum, group) => sum + group.tasks.length, 0),
-        },
-      ],
-      workflowTaskUseGet,
-      // A new workflow, whose check warns that no transition leaves Backlog.
-      workflowDocumentGet: async ({ workflowId }) => ({
-        workflowId,
-        source: "custom",
-        kind: "draft",
-        version: null,
-        latestVersion: null,
-        draftUpdatedAtMs: 1,
-        document: newWorkflowDocument(workflowId, workflowId),
-      }),
-    },
-  });
-  const overrides: Parameters<typeof createWorkspaceStateFixture>[0] = withWorkspace
-    ? { selectWorkspace }
-    : { activeWorkspace: null };
-  if (workspaces) overrides.workspaces = workspaces;
-  const workspace = createWorkspaceStateFixture(overrides);
-  return render(
-    <QueryProvider connection={connection}>
-      <SwitchableWorkspace initial={workspace}>
-        <TasksStateContext value={tasksState}>
-          <TaskWorkflowActionsContext value={workflowActions}>
-            <MemoryRouter>
-              <WorkflowsPage />
-              {withToaster ? <AppToaster /> : null}
-            </MemoryRouter>
-          </TaskWorkflowActionsContext>
-        </TasksStateContext>
-      </SwitchableWorkspace>
-    </QueryProvider>,
-  );
-};
-
-const rows = () =>
-  within(screen.getByRole("region", { name: "Workflow list" })).getAllByRole("listitem");
-
-/** Opens the "…" menu of a row and returns its command by label. */
-const menuCommand = async (rowName: string, command: string) => {
-  const trigger = await screen.findByRole("button", { name: `Actions for ${rowName}` });
-  fireEvent.keyDown(trigger, { key: "Enter" });
-  await screen.findByRole("menu");
-  return screen.queryByRole("menuitem", { name: command });
-};
-
-/** Opens Publish from the menu of Idea, whose draft has warnings, once its check is done. */
-const openIdeaPublish = async () => {
-  fireEvent.click((await menuCommand("Idea", "Publish"))!);
-  const dialog = await screen.findByRole("dialog", { name: "Publish the draft" });
-  const publish = await within(dialog).findByRole("button", { name: "Publish anyway" });
-  await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
-  return { dialog, publish };
-};
-
-const closeMenu = () =>
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  builtinRole,
+  closeMenu,
+  library,
+  menuCommand,
+  openIdeaPublish,
+  otherRepoUse,
+  renderPage,
+  rows,
+} from "./workflows-page.test-support";
 
 describe("WorkflowsPage", () => {
   test("lists the built-in workflow first, then the custom workflows with their status", async () => {
@@ -262,8 +27,8 @@ describe("WorkflowsPage", () => {
     expect(builtin!.textContent).toContain("Built-in");
     expect(idea!.textContent).toContain("Draft");
     expect(idea!.textContent).toContain("3 to check");
-    expect(review!.textContent).toContain("Version 2 · Unpublished changes");
-    expect(review!.textContent).toContain("2 problems to fix");
+    expect(review!.textContent).toContain("Unpublished changes");
+    expect(review!.textContent).toContain("Version 2 · 2 problems to fix");
   });
 
   test("gives every custom workflow the same actions, with Export off until a version exists", async () => {
@@ -386,6 +151,9 @@ describe("WorkflowsPage", () => {
     );
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: /Only these/ }));
+    // A short list names its Select all box with visible text.
+    const selectAll = await within(dialog).findByRole("checkbox", { name: "Select all" });
+    expect(selectAll.getAttribute("aria-label")).toBeNull();
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: /OpenDucktor/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(workflowAvailabilitySet).toHaveBeenCalledTimes(1));

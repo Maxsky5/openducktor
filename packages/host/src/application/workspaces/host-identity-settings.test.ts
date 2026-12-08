@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -30,6 +31,7 @@ const startHost = (configPath: string, sharedSettings: SharedSettingsDatabase) =
   return createWorkspaceSettingsService(
     settingsConfig,
     testWorkflowSettings(),
+    createRepositoryFilesAdapter(),
     createTestRuntimeProfileService({ settingsConfig }),
   );
 };

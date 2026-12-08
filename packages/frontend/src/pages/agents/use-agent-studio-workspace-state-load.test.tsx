@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { RepoConfig, WorkspaceAgentStudioState } from "@openducktor/contracts";
+import type { EffectiveRepoConfig, WorkspaceAgentStudioState } from "@openducktor/contracts";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
@@ -21,8 +21,9 @@ import { useAgentStudioWorkspaceStateLoad } from "./use-agent-studio-workspace-s
 
 type LoadHookArgs = Parameters<typeof useAgentStudioWorkspaceStateLoad>[0];
 
-const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): RepoConfig => ({
+const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): EffectiveRepoConfig => ({
   workspaceId: "repo-a",
+  blockedSharedSettings: null,
   workspaceName: "Repo A",
   repoPath: "/repo-a",
   branchPrefix: "odt",
@@ -209,7 +210,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
       openTaskIds: ["task-2", "task-1"],
       activeTask: { taskId: "task-2", role: "qa" },
     };
-    const repoBRead = Promise.withResolvers<RepoConfig>();
+    const repoBRead = Promise.withResolvers<EffectiveRepoConfig>();
     const workspaceGetRepoConfig = mock(async (workspaceId: string) => {
       if (workspaceId === "repo-a") {
         return createRepoConfig(repoAState);
@@ -267,7 +268,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
       openTaskIds: ["task-1"],
       activeTask: { taskId: "task-1", role: "build" },
     };
-    const repoBRead = Promise.withResolvers<RepoConfig>();
+    const repoBRead = Promise.withResolvers<EffectiveRepoConfig>();
     const workspaceGetRepoConfig = mock(async (workspaceId: string) => {
       if (workspaceId === "repo-a") {
         return createRepoConfig(repoAState);

@@ -45,6 +45,11 @@
   margin: 12px;
 }
 
+/* The React Flow credit reads in both themes. */
+.workflow-canvas .react-flow__attribution a {
+  color: var(--muted-foreground);
+}
+
 /* The node draws its own box. */
 .workflow-canvas .react-flow__node-state {
   padding: 0;

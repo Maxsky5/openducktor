@@ -29,7 +29,13 @@ import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-co
 import { SettingsModalContent } from "./settings-modal-content";
 import { SettingsModalFooter } from "./settings-modal-footer";
 import { isSettingsInteractionDisabled, settingsSectionPresentation } from "./settings-modal-model";
-import { INITIAL_NAVIGATION, getOpenState, type Navigation } from "./settings-modal-open-state";
+import {
+  INITIAL_NAVIGATION,
+  getOpenState,
+  type Navigation,
+  selectRepositorySection,
+  selectSection,
+} from "./settings-modal-open-state";
 import { SettingsSidebar } from "./settings-modal-sidebars";
 import { SettingsModalOpenButton, SettingsModalTrigger } from "./settings-modal-trigger";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
@@ -187,10 +193,6 @@ function useSettingsDialogHandoffState(
   }, [close, hasOpener, opener]);
 }
 
-function shouldLoadSettingsCatalog(open: boolean, navigation: Navigation): boolean {
-  return open && navigation.section === "repositories" && navigation.repositorySection === "agents";
-}
-
 function isSettingsPreparing(open: boolean, controller: SettingsModalController): boolean {
   return open && controller.isLoadingSettings && controller.snapshotDraft === null;
 }
@@ -212,6 +214,7 @@ function buildSettingsFooterProps(
     validationSummary: {
       openCodePermissionErrorCount: controller.openCodePermissionErrorCount,
       customAgentRoleFieldErrorCount: controller.customAgentRoleValidationState.totalErrorCount,
+      worktreeCopyPathErrorCount: controller.worktreeCopyPathErrorCount,
       promptPlaceholderErrorCount: controller.promptValidationState.totalErrorCount,
       promptPlaceholderErrorPlace: controller.promptValidationState.firstErrorPlace,
       reusablePromptFieldErrorCount: controller.reusablePromptValidationState.totalErrorCount,
@@ -254,7 +257,7 @@ function SettingsDialog({
   }, []);
   const controller = useSettingsModalController({
     open,
-    shouldLoadCatalog: shouldLoadSettingsCatalog(open, navigation),
+    ...hostReadsOf(open, navigation),
     workspaceSelectionPolicy,
     onRuntimeAvailabilityError: handleRuntimeAvailabilityError,
   });
@@ -270,11 +273,11 @@ function SettingsDialog({
   );
 
   const handleSectionChange = (section: SettingsSectionId): void => {
-    setNavigation((current) => ({ ...current, section }));
+    setNavigation((current) => selectSection(current, section));
   };
 
   const handleRepositorySectionChange = (repositorySection: RepositorySectionId): void => {
-    setNavigation((current) => ({ ...current, repositorySection }));
+    setNavigation((current) => selectRepositorySection(current, repositorySection));
   };
 
   const handleGlobalPromptViewChange = (globalPromptView: PromptView): void => {
@@ -406,6 +409,15 @@ function SettingsDialog({
     </Dialog>
   );
 }
+
+/**
+ * The host reads that the open section needs: the model catalogs, and the shared files. Each
+ * repository section can open the trust review, which names the models of the shared settings.
+ */
+const hostReadsOf = (open: boolean, navigation: Navigation) => {
+  const repositories = open && navigation.section === "repositories";
+  return { shouldLoadCatalog: repositories, shouldReadSharedFiles: repositories };
+};
 
 /** Opening on a section, such as from a deep link, focuses that section rather than the first. */
 const focusActiveSection = (event: Event): void => {

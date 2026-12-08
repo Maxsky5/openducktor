@@ -1,13 +1,6 @@
 import type { Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { z } from "zod";
-
-const nodeErrorSchema = z.object({ code: z.string() }).passthrough();
-
-export const hasErrorCode = (cause: unknown, code: string): boolean => {
-  const parsed = nodeErrorSchema.safeParse(cause);
-  return parsed.success && parsed.data.code === code;
-};
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 
 export const isMissing = (cause: unknown): boolean => hasErrorCode(cause, "ENOENT");
 

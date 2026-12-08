@@ -31,7 +31,7 @@ export const createNodeSessionStartupTracker =
   (dependencies: {
     hostInstanceId: string;
     eventBus: HostEventBusPort | undefined;
-    settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "getRepoConfigByRepoPath">;
+    settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath">;
     taskWorkflows: TaskWorkflowResolver;
     taskReader: Pick<TaskStorePort, "getTask">;
     finalize: AgentSessionLiveStateService["finalizeStartupPreparation"];
@@ -47,8 +47,8 @@ export const createNodeSessionStartupTracker =
       const origin = parsed.data;
       if (!origin.workspaceId && !origin.repoPath) return yield* work;
       const config = yield* origin.workspaceId
-        ? dependencies.settings.getRepoConfig(origin.workspaceId)
-        : dependencies.settings.getRepoConfigByRepoPath(origin.repoPath!);
+        ? dependencies.settings.getLocalRepoConfig(origin.workspaceId)
+        : dependencies.settings.getLocalRepoConfigByRepoPath(origin.repoPath!);
       let scope: StartupScope = { kind: "workspace" };
       if (origin.sessionId || origin.draftId) {
         const workspaceScope: Extract<StartupScope, { kind: "workspace" }> = { kind: "workspace" };

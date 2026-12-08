@@ -1,7 +1,17 @@
-import { AlertTriangle, Check, Info, type LucideIcon, Minus } from "lucide-react";
+import { AlertTriangle, Check, Info, type LucideIcon, Minus, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogClose, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+/** The close button of a confirmation. It lines up with the icon tile and the title of the header. */
+export function ConfirmCloseButton(): ReactElement {
+  return (
+    <DialogClose className="absolute top-6 right-4 z-20 flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <X className="size-4" />
+      <span className="sr-only">Close</span>
+    </DialogClose>
+  );
+}
 
 /**
  * The header of a confirmation: the icon of the action in a tile, the title, one line that says

@@ -931,6 +931,8 @@ describe("AgentRuntimesSection", () => {
         const variableNameInput = screen.getByLabelText<HTMLInputElement>("Variable name");
         expect(document.activeElement === variableNameInput).toBe(true);
       });
+      // Variables and secrets each count their rows from 1.
+      expect(screen.getByRole("button", { name: "Remove variable 1" })).toBeTruthy();
       fireEvent.change(screen.getByLabelText("Variable name"), {
         target: { value: "API_TOKEN" },
       });

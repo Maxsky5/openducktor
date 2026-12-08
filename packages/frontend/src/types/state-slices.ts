@@ -44,6 +44,14 @@ export type WorkspaceModelDefaultsDraft = {
   agentDefaults: Partial<Record<RepoAgentDefaultRole, ModelDefaultDraft | undefined>>;
 };
 
+/**
+ * The model defaults that a form shows. A saved workspace also has its ID: its repository
+ * workflows add their bundled roles. A new workspace has none.
+ */
+export type WorkspaceModelDefaultsView = WorkspaceModelDefaultsDraft & {
+  readonly workspaceId?: string | undefined;
+};
+
 export type WorkspaceStateContextValue = {
   isSwitchingWorkspace: boolean;
   isLoadingBranches: boolean;

@@ -5,7 +5,8 @@ import {
   updateBackgroundOperation,
 } from "../../operation-progress/background-operation-progress";
 import { BACKGROUND_OPERATION_PR_ALREADY_LINKED, TASK_CLOSED_STATE } from "@openducktor/contracts";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { closeSettings, targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import { requireWorktreeFiles } from "../../git/git-service-inputs";
@@ -60,10 +61,9 @@ export const createTaskLinkMergedPullRequestUseCase = ({
           workspaceSettingsService,
         }),
       );
-      const repoConfig = yield* getScopedRepoConfig(
-        providerDependencies.workspaceSettingsService,
-        input,
-      );
+      const repoSettings =
+        yield* providerDependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoConfig = yield* requireShared(repoSettings, closeSettings(removeWorktree, current));
       const provider = yield* providerDependencies.gitProviderResolver.resolve(repoConfig);
       const configuredProviderId = provider.getDescriptor().id;
       yield* requirePullRequestProviderMatch({
@@ -131,6 +131,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
           repoPath,
           task: current,
           operationLabel: "Pull request linking",
+          config: yield* requireShared(repoSettings, targetBranchSettings([current])),
         });
         if (
           branchState.kind === "unavailable" &&
@@ -164,6 +165,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
             lifecycle: taskSessionLifecycleCoordinator,
             repoPath,
             task: current,
+            repoConfig,
             worktreeCleanup: {
               remove: removeCheckedWorktree,
               // The confirmation showed the uncommitted files that removal deletes.

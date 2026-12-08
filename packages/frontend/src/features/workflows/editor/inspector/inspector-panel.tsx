@@ -1,10 +1,9 @@
-import type { WorkflowDocumentDefinition } from "@openducktor/contracts";
+import { formatProblemPath, type WorkflowDocumentDefinition } from "@openducktor/contracts";
 import {
   elementExists,
   elementKindLabel,
   elementName,
   findElement,
-  formatProblemPath,
   isDeletable,
   isListElementKind,
   isRuleListKind,

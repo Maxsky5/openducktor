@@ -1,4 +1,6 @@
 import { Cause, Effect } from "effect";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { closeSettings } from "../../workspaces/shared-setting-needs";
 import { canonicalTargetBranch, directMergeConflict } from "../../../domain/task";
 import {
   HostOperationError,
@@ -29,8 +31,21 @@ export const createTaskDirectMergeUseCase = (
         taskSessionLifecycleCoordinator,
       } = services;
       const { taskId, input: mergeInput } = input;
-      const { dependencies, effectiveRepoPath, current, workflow, approval, state } =
+      const { dependencies, effectiveRepoPath, repoSettings, current, workflow, approval, state } =
         yield* prepareDirectMerge(services, input);
+      const closeInput = {
+        workspaceId: input.workspaceId,
+        repoPath: effectiveRepoPath,
+        taskId,
+        removeWorktree: mergeInput.removeWorktree,
+      };
+      // A local merge closes the task, so it reads the close settings before it changes Git.
+      const closeConfig = approval.publishTarget
+        ? null
+        : yield* requireShared(
+            repoSettings,
+            closeSettings(closeInput.removeWorktree, { targetBranch: approval.targetBranch }),
+          );
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           if (!state.merge) {
@@ -101,7 +116,7 @@ export const createTaskDirectMergeUseCase = (
               delete state.observation.failure;
               stage = "publish";
               yield* completionState.publish(state);
-              if (!approval.publishTarget) {
+              if (closeConfig) {
                 const task = yield* closeMergedTask(
                   {
                     ...dependencies,
@@ -113,12 +128,8 @@ export const createTaskDirectMergeUseCase = (
                     workflow,
                     taskWorkflows,
                   },
-                  {
-                    workspaceId: input.workspaceId,
-                    repoPath: effectiveRepoPath,
-                    taskId,
-                    removeWorktree: mergeInput.removeWorktree,
-                  },
+                  closeInput,
+                  closeConfig,
                   directMerge,
                   current,
                   state,

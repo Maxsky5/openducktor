@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import { builtinWorkflowSettingsOwners } from "../../test-support/task-workflows";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
@@ -47,6 +48,7 @@ const createWorkspaceSettingsService = (
   createEffectWorkspaceSettingsService(
     settingsConfig,
     workflowSettings,
+    createRepositoryFilesAdapter(),
     createTestRuntimeProfileService({ settingsConfig }),
   );
 const saveWith = <A, E>(
@@ -231,6 +233,10 @@ const createFakeSettingsConfig = ({
 
   return port;
 };
+/** The saved settings of a workspace whose checkout has no trusted shared file. */
+const savedConfig = (service: WorkspaceSettingsService, workspaceId: string) =>
+  Effect.runPromise(service.getEffectiveRepoConfig(workspaceId));
+
 describe("createWorkspaceSettingsService", () => {
   test("rejects unknown workflow roles before settings runtime review and writes", async () => {
     const port = createFakeSettingsConfig({ config: globalConfig() });
@@ -268,10 +274,10 @@ describe("createWorkspaceSettingsService", () => {
         }),
       }),
     );
-    await expect(Effect.runPromise(service.getRepoConfigByRepoPath("/same"))).rejects.toThrow(
+    await expect(Effect.runPromise(service.getLocalRepoConfigByRepoPath("/same"))).rejects.toThrow(
       "Use a workspace ID",
     );
-    expect((await Effect.runPromise(service.getRepoConfig("beta"))).workspaceId).toBe("beta");
+    expect((await savedConfig(service, "beta")).workspaceId).toBe("beta");
     await Effect.runPromise(
       saveSettingsSnapshot(service, { global: { chat: { showThinkingMessages: true } } }),
     );
@@ -1031,7 +1037,7 @@ describe("createWorkspaceSettingsService", () => {
         defaultTargetBranch: { branch: "trunk" },
       }),
     );
-    const addedRepoConfig = await Effect.runPromise(service.getRepoConfig("repo-b"));
+    const addedRepoConfig = await savedConfig(service, "repo-b");
     const selected = await Effect.runPromise(service.selectWorkspace("repo-a"));
     const reordered = await Effect.runPromise(service.reorderWorkspaces(["repo-b", "repo-a"]));
     expect(added).toMatchObject({
@@ -1171,7 +1177,7 @@ describe("createWorkspaceSettingsService", () => {
 
     const updated = await Effect.runPromise(service.updateRepoGitConfig("repo", git));
 
-    const repo = await Effect.runPromise(service.getRepoConfig("repo"));
+    const repo = await savedConfig(service, "repo");
     expect(updated).toMatchObject({ workspaceId: "repo" });
     expect(repo.git).toEqual(git);
     expect(repo.hooks).toEqual({ beforeWorktreeRemoval: ["bun lint"] });
@@ -1212,14 +1218,14 @@ describe("createWorkspaceSettingsService", () => {
         workspaces: { repo: { expectedRepoPath: "/repos/repo", actions } },
       }),
     );
-    expect((await Effect.runPromise(service.getRepoConfig("repo"))).actions).toEqual(actions);
+    expect((await savedConfig(service, "repo")).actions).toEqual(actions);
 
     await Effect.runPromise(
       saveSettingsSnapshot(service, {
         workspaces: { repo: { expectedRepoPath: "/repos/repo", branchPrefix: "feature" } },
       }),
     );
-    const repo = await Effect.runPromise(service.getRepoConfig("repo"));
+    const repo = await savedConfig(service, "repo");
     expect(repo.branchPrefix).toBe("feature");
     expect(repo.actions).toEqual(actions);
     expect(settingsConfig.writtenConfigs.at(-1)?.workspaces.repo?.actions).toEqual(actions);
@@ -1249,23 +1255,6 @@ describe("createWorkspaceSettingsService", () => {
         defaultActionId: "dev",
       },
       message: "Duplicate action id: dev",
-    },
-    {
-      reason: "a default action outside the list",
-      actions: {
-        items: [
-          {
-            id: "dev",
-            icon: "play",
-            name: "Dev",
-            command: "bun run dev",
-            runOnWorktreeCreate: false,
-            waitBeforeAgentStart: false,
-          },
-        ],
-        defaultActionId: "missing",
-      },
-      message: "The default action must be one of the repository actions.",
     },
     {
       reason: "a wait on an action that does not run on worktree creation",
@@ -1304,7 +1293,7 @@ describe("createWorkspaceSettingsService", () => {
         ),
       ).rejects.toThrow(message);
       expect(settingsConfig.writtenConfigs).toEqual([]);
-      expect((await Effect.runPromise(service.getRepoConfig("repo"))).actions).toEqual({
+      expect((await savedConfig(service, "repo")).actions).toEqual({
         items: [],
         defaultActionId: null,
       });
@@ -1324,12 +1313,12 @@ describe("createWorkspaceSettingsService", () => {
       }),
     );
     await expect(
-      Effect.runPromise(service.getRepoConfigByRepoPath("/repo")),
+      Effect.runPromise(service.getLocalRepoConfigByRepoPath("/repo")),
     ).resolves.toMatchObject({
       workspaceId: "repo",
       repoPath: "/canonical/repo",
     });
-    await expect(Effect.runPromise(service.getRepoConfigByRepoPath("/other"))).rejects.toThrow(
+    await expect(Effect.runPromise(service.getLocalRepoConfigByRepoPath("/other"))).rejects.toThrow(
       "Workspace is not configured for repository: /other",
     );
   });
@@ -2304,6 +2293,7 @@ describe("createWorkspaceSettingsService", () => {
     const service = createEffectWorkspaceSettingsService(
       config,
       testWorkflowSettings(builtinTaskWorkflows),
+      createRepositoryFilesAdapter(),
       runtimeProfileService,
     );
 

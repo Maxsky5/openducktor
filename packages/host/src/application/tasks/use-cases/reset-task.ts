@@ -1,6 +1,7 @@
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { loadTaskSessions } from "../support/task-sessions";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { collectRelatedTaskBranches } from "../support/task-branch-tips";
 import { removedArtifactChanges } from "../artifact-changes";
@@ -15,11 +16,11 @@ import {
   stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
 import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
+import { runTaskLocalCleanup } from "../support/task-cleanup-support";
 import {
   collectResetWorktreePaths,
-  runTaskLocalCleanup,
   taskCleanupRoles,
-} from "../support/task-cleanup-support";
+} from "../support/task-cleanup-worktree-paths";
 import { enrichTask } from "../support/task-workflow-helpers";
 import { acquireRemovableWorktrees } from "../support/task-worktree-owner-guard";
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
@@ -59,7 +60,8 @@ export const createTaskFullResetUseCase = ({
       yield* requireNoUnpublishedDirectMerge(taskStore, input, current.status);
       const currentSessions = yield* loadTaskSessions(taskStore, input);
       const workflowRoles = taskCleanupRoles(workflow, currentSessions);
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoConfig = yield* requireShared(repoSettings, cleanupSettings([current]));
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const taskRef = { workspaceId: input.workspaceId, repoPath: effectiveRepoPath, taskId };
       const hasWorkflowSessions = currentSessions.length > 0;
@@ -97,7 +99,7 @@ export const createTaskFullResetUseCase = ({
         },
       );
       const branchNames = yield* collectRelatedTaskBranches(
-        dependencies,
+        { ...dependencies, taskStore },
         repoConfig,
         effectiveRepoPath,
         current,
@@ -125,6 +127,7 @@ export const createTaskFullResetUseCase = ({
       ]);
       return yield* Effect.gen(function* () {
         yield* runTaskLocalCleanup({
+          taskStore,
           beforeWorktreeRemoval: {
             commands: repoConfig.hooks.beforeWorktreeRemoval,
             systemCommands,

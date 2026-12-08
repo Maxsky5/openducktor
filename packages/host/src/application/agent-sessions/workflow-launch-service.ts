@@ -7,7 +7,6 @@ import type {
   AgentSessionControlResumeInput,
   AgentSessionControlSendInput,
   AgentSessionControlSummary,
-  AgentWorkflowSessionStartInput,
   StartupStep,
   WorkflowLaunchResult,
 } from "@openducktor/contracts";
@@ -22,6 +21,7 @@ import { createSessionLaunchService } from "./session-launch-service";
 import type { SessionLaunchContext } from "./session-launch-types";
 import type { TaskSessionProgress } from "./task-session-operations";
 import { toControlSessionRef } from "./task-workflow-session-storage";
+import type { TaskWorkflowSessionStartInput } from "./task-workflow-session-start";
 import {
   prepareWorkflowLaunch,
   resolveLaunchWorkspace,
@@ -51,13 +51,14 @@ export const createWorkflowLaunchService = (
           return;
         }
       }
-      const { config, repoPath } = yield* startupStep(
+      const workspace = yield* startupStep(
         { id: "request", label: "Check startup request" },
         resolveLaunchWorkspace(deps, request),
       );
+      const { repoPath } = workspace;
       const prepared = yield* startupStep(
         { id: "checks", label: "Check task and runtime choices" },
-        prepareWorkflowLaunch(deps, request, repoPath, config, attempt.targetSession),
+        prepareWorkflowLaunch(deps, request, workspace, attempt.targetSession),
       );
       if (prepared.kind === "skipped") {
         attempt.skip(prepared.reason);
@@ -99,7 +100,8 @@ export const createWorkflowLaunchService = (
             ...instructionPlan,
           ]),
         );
-        const startInput: AgentWorkflowSessionStartInput = {
+        const startInput: TaskWorkflowSessionStartInput = {
+          repoSettings: workspace.repoSettings,
           repoPath,
           runtimeKind: decision.selectedModel.runtimeKind,
           runtimeProfileId: decision.selectedModel.runtimeProfileId,

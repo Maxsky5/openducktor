@@ -44,6 +44,20 @@ describe("TaskWorkflowSection", () => {
         .getByRole("link", { name: "View the workflow Spec, Plan, Build" })
         .getAttribute("href"),
     ).toBe("/workflows/openducktor-spec-plan-build");
+    expect(screen.queryByText("Repository")).toBeNull();
+  });
+
+  test("has no editor link for a repository workflow, which lives in its checkout", () => {
+    const task = createTaskCardFixture({ status: "spec_ready" });
+    renderSection({
+      ...task,
+      taskWorkflow: {
+        ...task.taskWorkflow,
+        origin: { kind: "repository", workspaceId: "workspace-1", authoredWorkflowId: "flow" },
+      },
+    });
+    expect(screen.queryByRole("link", { name: /View the workflow/ })).toBeNull();
+    expect(screen.getByText("Repository").getAttribute("title")).toBe("Shared in the repository");
   });
 
   test("shows the role lane and opens the session of a role", () => {

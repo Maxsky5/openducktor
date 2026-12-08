@@ -1,4 +1,4 @@
-import type { AgentRoleDefinition } from "@openducktor/contracts";
+import { parseRepositoryWorkflowId, type AgentRoleDefinition } from "@openducktor/contracts";
 import {
   BUILTIN_ROLES,
   BUILTIN_WORKFLOW_ID,
@@ -8,7 +8,7 @@ import {
   withBuiltinSharedFields,
   type TaskWorkflow,
 } from "@openducktor/workflows";
-import { HostValidationError } from "../../effect/host-errors";
+import { HostValidationError, errorMessage } from "../../effect/host-errors";
 import type {
   CachedWorkflowVersion,
   TaskWorkflowAssignment,
@@ -61,7 +61,42 @@ export const compileWorkflowVersion = (
   } catch (cause) {
     throw new HostValidationError({
       field: "workflow",
-      message: `Workflow "${workflowId}" version ${version} does not compile: ${cause instanceof Error ? cause.message : String(cause)} Publish a corrected version and move its tasks.`,
+      message: `Workflow "${workflowId}" version ${version} does not compile: ${errorMessage(cause)} Publish a corrected version and move its tasks.`,
+      cause,
+      details: { workflowId, version },
+    });
+  }
+};
+
+/**
+ * Compiles a stored version of a repository workflow with the roles that it bundles, and gives it
+ * its origin and bundled roles. Bundled roles never change, so the entry has no role stamps and no
+ * role save makes it stale.
+ */
+export const compileRepositoryWorkflowVersion = (
+  { workflowId, version, publishedAtMs, document }: StoredWorkflowVersion,
+  bundledRoles: readonly AgentRoleDefinition[],
+): CachedWorkflowVersion => {
+  try {
+    const workflow = createTaskWorkflow(
+      withBuiltinSharedFields(document.definition),
+      promptTemplatesOfDocument(document.prompts),
+      roleCatalogOf(bundledRoles),
+    );
+    const parts = parseRepositoryWorkflowId(workflowId);
+    return {
+      workflow: {
+        ...workflow,
+        ...(parts && { origin: { kind: "repository" as const, ...parts } }),
+        bundledRoles,
+      },
+      publishedAtMs,
+      roleStamps: new Map(),
+    };
+  } catch (cause) {
+    throw new HostValidationError({
+      field: "workflow",
+      message: `Repository workflow "${workflowId}" version ${version} does not compile: ${errorMessage(cause)} Fix the workflow file and create a new task.`,
       cause,
       details: { workflowId, version },
     });

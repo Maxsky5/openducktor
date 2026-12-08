@@ -51,9 +51,11 @@ export function Toaster({ style, ...props }: ToasterProps) {
             icon: "mt-0.5 text-muted-foreground",
             closeButton:
               "!left-auto !right-3 !top-3 !mt-0 !transform-none !size-7 rounded-md border border-border bg-card text-muted-foreground opacity-100 transition hover:!border-border hover:!bg-accent hover:!text-foreground",
-            // The action has the size of a small button and keeps clear of the close button.
+            // The action has the size of a small button and keeps clear of the close button. A toast
+            // that puts its action on its own row sets `--toast-action-top` and `--toast-action-end`
+            // to 0.
             actionButton:
-              "!-mt-1 !mr-8 !h-7 !rounded-md !px-3 !text-xs !font-medium !bg-primary !text-primary-foreground hover:!bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring",
+              "!mt-[var(--toast-action-top,-0.25rem)] !mr-[var(--toast-action-end,2rem)] !h-7 !rounded-md !px-3 !text-xs !font-medium !bg-primary !text-primary-foreground hover:!bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring",
             cancelButton:
               "bg-muted text-foreground hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring",
             success: "border-l-4 border-l-success-accent [&_[data-icon]]:text-success-accent",

@@ -1,6 +1,7 @@
 import type { DirectMergeRecord, TaskDirectMergeCompleteIntent } from "@openducktor/contracts";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Cause, Effect } from "effect";
+import type { CleanupConfig } from "../../workspaces/shared-setting-needs";
 import {
   HostOperationError,
   errorMessage,
@@ -15,6 +16,7 @@ import { createTaskMutationProgressFailure } from "../task-mutation-progress-fai
 import { completeTaskPublication } from "./complete-task-publication";
 import type { requireMergedTaskCleanupDependencies } from "./required-task-dependencies";
 import { cleanupConfirmedMergeClose } from "./task-close-cleanup";
+import { restoreTaskBranch } from "./task-branch-claims";
 import { enrichTask } from "./task-workflow-helpers";
 import { coreTaskTransition } from "./task-workflow-events";
 
@@ -30,6 +32,8 @@ export const closeMergedTask = (
       workflow: TaskWorkflow;
     },
   input: TaskDirectMergeCompleteIntent,
+  /** The settings of `closeSettings` for `input` and the merge. */
+  repoConfig: CleanupConfig,
   merge: DirectMergeRecord,
   current: TaskRecord,
   state: TaskCompletionState,
@@ -59,10 +63,12 @@ export const closeMergedTask = (
                 taskStore,
                 lifecycle: services.taskSessionLifecycleCoordinator,
                 repoPath,
-                task: current,
+                // The merge target decides the protected branch, also after a default change.
+                task: { ...current, targetBranch: merge.targetBranch },
+                repoConfig,
                 // Direct merge requires a clean worktree, so a dirty one fails the close.
                 worktreeCleanup: { remove: input.removeWorktree, force: false },
-                onBranchDeleting: (branch) => {
+                onBranchDeleted: (branch) => {
                   state.deletedBranches = [...(state.deletedBranches ?? []), branch];
                 },
               });
@@ -100,7 +106,13 @@ export const closeMergedTask = (
       if (state.deletedBranches && !state.observation.taskClosed) {
         const unrestored: { name: string; oid: string; cause: unknown }[] = [];
         for (const branch of state.deletedBranches) {
-          const restored = yield* Effect.result(gitPort.restoreDeletedBranch(repoPath, branch));
+          const restored = yield* Effect.result(
+            restoreTaskBranch(
+              { gitPort, taskStore },
+              { workspaceId: input.workspaceId, repoPath, taskId },
+              branch,
+            ),
+          );
           if (restored._tag === "Failure") unrestored.push({ ...branch, cause: restored.failure });
         }
         delete state.observation.cleanupCompleted;

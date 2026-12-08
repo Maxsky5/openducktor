@@ -1,11 +1,12 @@
-import type {
-  AgentRoleDefinition,
-  WorkflowDocument,
-  WorkflowFile,
-  WorkflowImportPreview,
-  WorkflowImportRoleStatus,
-  WorkflowRoleInput,
-  WorkflowSource,
+import {
+  isRepositoryScopedId,
+  type AgentRoleDefinition,
+  type WorkflowDocument,
+  type WorkflowFile,
+  type WorkflowImportPreview,
+  type WorkflowImportRoleStatus,
+  type WorkflowRoleInput,
+  type WorkflowSource,
 } from "@openducktor/contracts";
 import {
   checkWorkflowRole,
@@ -62,9 +63,12 @@ const roleStatus = (
 const takenWorkflowIds = (state: WorkflowImportHostState) =>
   new Set([state.builtinWorkflowId, ...state.customWorkflows.keys(), ...state.deletedWorkflowIds]);
 
-/** The ID of a new workflow from the file. The ID of a deleted workflow stays taken. */
+/**
+ * The ID of a new workflow from the file. The ID of a deleted workflow stays taken, and IDs of the
+ * repository form belong to repository workflows.
+ */
 const newWorkflowId = (file: WorkflowFile, state: WorkflowImportHostState) =>
-  state.deletedWorkflowIds.has(file.workflow.id)
+  state.deletedWorkflowIds.has(file.workflow.id) || isRepositoryScopedId(file.workflow.id)
     ? workflowIdFromName(file.workflow.label, takenWorkflowIds(state))
     : file.workflow.id;
 
@@ -137,6 +141,10 @@ export const planWorkflowImport = (
   const takenRoleIds = new Set([...catalog.map(({ id }) => id), ...file.roles.map(({ id }) => id)]);
   const newRoles: AgentRoleDefinition[] = [];
   for (const fileRole of file.roles) {
+    if (isRepositoryScopedId(fileRole.id))
+      return rejected(
+        `Role ID "${fileRole.id}" of the file starts with "repository:", which only repository workflows use. Rename the role in the file, then import again.`,
+      );
     const status = roleStatus(fileRole, state);
     if (status === "reuse") continue;
     let input = fileRole;

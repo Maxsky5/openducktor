@@ -152,6 +152,7 @@ import {
   workflowDraftDiscardResultSchema,
   workflowDraftSaveResultSchema,
   workflowExportSchema,
+  workflowRepositoryVersionsSchema,
   workflowIdResultSchema,
   workflowImportPreviewSchema,
   workflowLibrarySchema,
@@ -194,6 +195,11 @@ import {
   workspaceSessionArchivePreviewSchema,
   workspaceSessionSchema,
 } from "./workspace-session-schemas";
+import {
+  effectiveRepoConfigSchema,
+  repoSharedSettingsReviewSchema,
+  sharedFileSaveResultSchema,
+} from "./shared-repo-settings-schemas";
 
 /** A command that answers with no value. */
 const voidResultSchema = z.union([z.undefined(), z.null()]).transform((): undefined => undefined);
@@ -395,6 +401,9 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workflow_import_preview: workflowImportPreviewSchema,
   workflow_library_list: workflowLibrarySchema,
   workflow_publish: workflowPublishResultSchema,
+  workflow_repository_remove: voidResultSchema,
+  workflow_repository_save: sharedFileSaveResultSchema,
+  workflow_repository_versions: workflowRepositoryVersionsSchema,
   workflow_role_delete: voidResultSchema,
   workflow_role_impact_get: workflowRoleImpactSchema,
   workflow_role_save: workflowRoleSaveResultSchema,
@@ -413,8 +422,9 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_get_azure_devops_connection: azureDevOpsConnectionStateSchema,
   workspace_get_git_provider_context: repositoryGitProviderContextSchema,
   workspace_get_keyboard_shortcuts: shortcutPreferencesSchema,
-  workspace_get_repo_config: repoConfigSchema,
+  workspace_get_repo_config: effectiveRepoConfigSchema,
   workspace_get_settings_snapshot: settingsSnapshotSchema,
+  workspace_get_shared_repo_settings: repoSharedSettingsReviewSchema,
   workspace_list: z.array(workspaceRecordSchema),
   workspace_preview_settings_snapshot_runtime: settingsSnapshotRuntimePreviewSchema,
   workspace_process_stop: workspaceProcessStopResponseSchema,
@@ -442,6 +452,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_resolve_path: workspacePathResolutionSchema,
   workspace_save_keyboard_shortcuts: shortcutPreferencesSchema,
   workspace_save_settings_snapshot: settingsSnapshotSaveResultSchema,
+  workspace_save_shared_repo_settings: sharedFileSaveResultSchema,
   workspace_select: workspaceRecordSchema,
   workspace_session_archive: workspaceSessionSchema,
   workspace_session_archive_preview: workspaceSessionArchivePreviewSchema,
@@ -460,6 +471,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_session_set_target_branch: workspaceSessionSchema,
   workspace_session_start: workspaceSessionStartResultSchema,
   workspace_session_worktrees_list: workspaceSessionWorktreesListResultSchema,
+  workspace_set_shared_repo_settings_trust: repoSharedSettingsReviewSchema,
   workspace_stage_local_attachment: stagedLocalAttachmentSchema,
   workspace_start_azure_devops_sign_in: azureDevOpsDeviceCodeSchema,
   workspace_update_agent_model_favorites: agentModelFavoritesSchema,

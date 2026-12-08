@@ -1,7 +1,6 @@
 import { pathStartsWith } from "@openducktor/path-support";
 import type { AgentSessionScope } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
 import {
   hasNestedNodeErrorCode,
   type HostOperationErrorAggregate,
@@ -26,7 +25,7 @@ export type RuntimeWorkingDirectoryDependencies = {
   >;
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
-    "getRepoConfig" | "getRepoConfigByRepoPath"
+    "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
   >;
 };
 export type RuntimeWorkingDirectoryInput = {
@@ -41,8 +40,8 @@ export const resolveRuntimeRepoConfig = (
 ) => {
   const workspaceId = input.sessionScope?.workspaceId;
   return workspaceId === undefined
-    ? settings.getRepoConfigByRepoPath(input.repoPath)
-    : getScopedRepoConfig(settings, { workspaceId, repoPath: input.repoPath });
+    ? settings.getLocalRepoConfigByRepoPath(input.repoPath)
+    : settings.getLocalRepoConfig({ workspaceId, repoPath: input.repoPath });
 };
 
 export const requireRuntimeWorkingDirectory = (

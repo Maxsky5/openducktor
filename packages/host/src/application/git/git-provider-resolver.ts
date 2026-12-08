@@ -16,9 +16,11 @@ export {
 
 export type GitProviderResolver = {
   resolveConfigured(
-    repoConfig: RepoConfig,
+    repoConfig: Pick<RepoConfig, "git">,
   ): Effect.Effect<GitProviderPort, GitProviderResolutionError>;
-  resolve(repoConfig: RepoConfig): Effect.Effect<GitProviderPort, GitProviderResolutionError>;
+  resolve(
+    repoConfig: Pick<RepoConfig, "git">,
+  ): Effect.Effect<GitProviderPort, GitProviderResolutionError>;
 };
 
 export const createGitProviderResolver = (
@@ -48,7 +50,7 @@ export const createGitProviderResolver = (
     }
 
     const resolveConfigured = (
-      repoConfig: RepoConfig,
+      repoConfig: Pick<RepoConfig, "git">,
     ): Effect.Effect<GitProviderPort, GitProviderResolutionError> => {
       const selection = repoConfig.git.provider;
       if (!selection) {

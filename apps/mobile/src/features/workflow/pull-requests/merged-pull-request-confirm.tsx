@@ -1,7 +1,7 @@
 import type { PullRequest, TaskCard } from "@openducktor/contracts";
 import { formatActiveSessionStopMessage } from "@openducktor/frontend-core/tasks/details/task-cleanup-impact-model";
 import {
-  isCloseBlocked,
+  closeChoiceState,
   useTaskCloseChoice,
   useTaskCloseImpact,
   useTaskCloseReadsPending,
@@ -56,6 +56,7 @@ export function MergedPullRequestConfirm({
   // The link stops the task terminals and live sessions, as a close does.
   const impact = useTaskCloseImpact({
     task: { id: taskId, title: taskTitle ?? "" },
+    keepWorktreeNeedsAllReads: true,
     enabled: visible,
   });
   const isPreparing = useTaskCloseReadsPending(impact, removeWorktree);
@@ -67,7 +68,7 @@ export function MergedPullRequestConfirm({
       confirm={{
         label: linking ? COPY.confirmPendingLabel : COPY.confirmLabel,
         isBusy: linking,
-        disabled: isPreparing || linking || isCloseBlocked(impact, removeWorktree),
+        disabled: isPreparing || linking || closeChoiceState(impact, removeWorktree).blocked,
       }}
       isPending={linking}
       loading={isPreparing}

@@ -43,7 +43,7 @@ import {
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
-type TaskStoreDouble = Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
+type TaskStoreDouble = Pick<TaskStorePort, "listTaskBranchClaims" | "listAgentSessionsForTasks">;
 
 const filesystemSettings: Pick<SettingsConfigPort, "canonicalizePath" | "pathExists"> = {
   canonicalizePath: (inputPath) =>
@@ -116,7 +116,8 @@ const createTaskStoreDouble = (
   tasks: TaskCard[] = [],
   sessions: TaskAgentSessions[] = [],
 ): TaskStoreDouble => ({
-  listTaskIds: () => Effect.succeed(tasks.map((task) => task.id)),
+  listTaskBranchClaims: () =>
+    Effect.succeed(tasks.map((task) => ({ taskId: task.id, branchClaims: [] }))),
   listAgentSessionsForTasks: () => Effect.succeed(sessions),
 });
 
@@ -151,7 +152,7 @@ const createService = ({
   activity = noActivity,
   admission = createAdmissionDouble(),
   hasUnresolvedHandoff = () => false,
-  getRepoConfig = () => Effect.succeed(repoConfig()),
+  readRepoConfig = () => Effect.succeed(repoConfig()),
   getWorkspaceCatalog = () => Effect.succeed(catalog()),
   closeWorkspace = () => Effect.succeed(catalog()),
   reopenWorkspace = () => Effect.succeed(catalog()),
@@ -177,12 +178,12 @@ const createService = ({
     listTaskDirectoriesForWorktreeOwnership: ({ workspaces }) =>
       Effect.forEach(workspaces, (scope) =>
         Effect.gen(function* () {
-          const taskIds = yield* taskStore.listTaskIds(scope);
+          const tasks = yield* taskStore.listTaskBranchClaims(scope);
           const sessions = yield* taskStore.listAgentSessionsForTasks({
             ...scope,
-            taskIds,
+            taskIds: tasks.map(({ taskId }) => taskId),
           });
-          return taskIds.map((taskId) => ({
+          return tasks.map(({ taskId, branchClaims }) => ({
             workspaceId: scope.workspaceId,
             taskId,
             title: taskId,
@@ -190,6 +191,7 @@ const createService = ({
               sessions
                 .find((entry) => entry.taskId === taskId)
                 ?.agentSessions.map((session) => session.workingDirectory) ?? [],
+            branchClaims,
           }));
         }),
       ).pipe(Effect.map((groups) => groups.flat())),
@@ -204,7 +206,7 @@ const createService = ({
   activity?: WorkspaceActivityPort;
   admission?: ReturnType<typeof createAdmissionDouble>;
   hasUnresolvedHandoff?: (workspaceId: string) => boolean;
-  getRepoConfig?: () => Effect.Effect<RepoConfig, never>;
+  readRepoConfig?: SettingsConfigPort["readRepoConfig"];
   getWorkspaceCatalog?: () => Effect.Effect<WorkspaceCatalog, never>;
   closeWorkspace?: () => Effect.Effect<WorkspaceCatalog, never>;
   reopenWorkspace?: () => Effect.Effect<WorkspaceCatalog, never>;
@@ -256,6 +258,7 @@ const createService = ({
       join: (...paths) => paths.join("/").replaceAll(/\/+/g, "/"),
       pathExists,
       readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+      readRepoConfig,
       resolveConfiguredPath: (path) => path,
     }),
     storage,
@@ -263,7 +266,6 @@ const createService = ({
     taskStore,
     taskOwnership,
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getRepoConfig,
       getWorkspaceCatalog,
       closeWorkspace,
       reopenWorkspace,
@@ -298,7 +300,9 @@ describe("workspace lifecycle service", () => {
       const removeWorkspaceRegistration = mock(() => Effect.succeed(expected));
       const removeWorkspaceTaskAssets = mock(() => Effect.void);
       const service = createService({
-        getRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
+        // A checkout whose folder is gone: its shared file is unreadable. The operation reads only
+        // the saved settings, so the test double fails any shared settings read.
+        readRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
         pathExists: filesystemSettings.pathExists,
         canonicalizePath: filesystemSettings.canonicalizePath,
         closeWorkspace,
@@ -359,7 +363,7 @@ describe("workspace lifecycle service", () => {
       const removeWorkspaceRegistration = mock(() => Effect.succeed(catalog()));
       const service = createService({
         activity: { ...activity, releaseSessions },
-        getRepoConfig: () => Effect.succeed(config),
+        readRepoConfig: () => Effect.succeed(config),
         canonicalizePath: filesystemSettings.canonicalizePath,
         pathExists: filesystemSettings.pathExists,
         closeWorkspace,
@@ -415,7 +419,7 @@ describe("workspace lifecycle service", () => {
         const removeWorkspaceTaskAssets = mock(() => Effect.void);
         const service = createService({
           activity: { inspect, releaseSessions },
-          getRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
+          readRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
           canonicalizePath: filesystemSettings.canonicalizePath,
           closeWorkspace,
           beginWorkspaceRemoval,
@@ -546,7 +550,7 @@ describe("workspace lifecycle service", () => {
         const closeWorkspace = mock(() => Effect.succeed(catalog()));
         const beginWorkspaceRemoval = mock(() => Effect.succeed(removalRecord()));
         const service = createService({
-          getRepoConfig: () => Effect.succeed(repoConfig({ repoPath: configuredRepoPath })),
+          readRepoConfig: () => Effect.succeed(repoConfig({ repoPath: configuredRepoPath })),
           canonicalizePath: filesystemSettings.canonicalizePath,
           pathExists: filesystemSettings.pathExists,
           closeWorkspace,
@@ -591,7 +595,7 @@ describe("workspace lifecycle service", () => {
     const expected = catalog();
     const service = createService({
       activity: { inspect, releaseSessions: () => Effect.void },
-      getRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
+      readRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
       getWorkspaceCatalog: () => Effect.succeed(expected),
     });
 
@@ -663,7 +667,7 @@ describe("workspace lifecycle service", () => {
   test("removes Azure credentials before removing the workspace registration", async () => {
     const calls: string[] = [];
     const service = createService({
-      getRepoConfig: () =>
+      readRepoConfig: () =>
         Effect.succeed(
           repoConfig({
             git: {
@@ -709,7 +713,7 @@ describe("workspace lifecycle service", () => {
     let cleanupFails = true;
     const removeWorkspaceRegistration = mock(() => Effect.succeed(catalog()));
     const service = createService({
-      getRepoConfig: () =>
+      readRepoConfig: () =>
         Effect.succeed(
           repoConfig({
             git: {
@@ -879,7 +883,7 @@ describe("workspace lifecycle service", () => {
           }),
         ),
       taskStore: {
-        listTaskIds: () => Effect.succeed(["task-1"]),
+        listTaskBranchClaims: () => Effect.succeed([{ taskId: "task-1", branchClaims: [] }]),
         listAgentSessionsForTasks: () => Effect.succeed([]),
       },
       listWorktrees: () =>
@@ -928,9 +932,9 @@ describe("workspace lifecycle service", () => {
       const service = createService({
         getWorkspaceCatalog: () => Effect.succeed(snapshot),
         taskStore: {
-          listTaskIds: (scope) =>
+          listTaskBranchClaims: (scope) =>
             scope.workspaceId === "ws"
-              ? Effect.succeed(["task-1"])
+              ? Effect.succeed([{ taskId: "task-1", branchClaims: [] }])
               : Effect.die(new Error("Ordinary task reads cannot open this peer.")),
           listAgentSessionsForTasks: (scope) =>
             scope.workspaceId === "ws"
@@ -946,6 +950,7 @@ describe("workspace lifecycle service", () => {
                 taskId: "task-1",
                 title: "Kept closed task",
                 sessionDirectories: [],
+                branchClaims: [],
               }));
             }),
         },
@@ -1139,7 +1144,7 @@ describe("workspace lifecycle service", () => {
   test("removeWorkspace resumes after a recorded worktree was deleted", async () => {
     const removed: string[] = [];
     const service = createService({
-      getRepoConfig: () =>
+      readRepoConfig: () =>
         Effect.succeed(
           repoConfig({
             removal: removalRecord({
@@ -1183,7 +1188,7 @@ describe("workspace lifecycle service", () => {
   test("removeWorkspace resumes at the recorded phase without worktree deletion", async () => {
     const removeWorkspaceTaskAssets = mock(() => Effect.void);
     const service = createService({
-      getRepoConfig: () =>
+      readRepoConfig: () =>
         Effect.succeed(repoConfig({ removal: removalRecord({ phase: "attachments" }) })),
       beginWorkspaceRemoval: () => Effect.succeed(removalRecord({ phase: "attachments" })),
       taskStore: createTaskStoreDouble([taskCard("task-1")]),
@@ -1227,7 +1232,7 @@ describe("workspace lifecycle service", () => {
     const removeWorkspaceTaskAssets = mock(() => Effect.void);
     const pendingWorktreePath = "/managed/ws/task-1";
     const service = createService({
-      getRepoConfig: () =>
+      readRepoConfig: () =>
         Effect.succeed(
           repoConfig({
             removal: removalRecord({ pendingWorktreePath }),
@@ -1363,7 +1368,7 @@ describe("workspace lifecycle service", () => {
         unblockWorkspace,
         releaseReservation: () => void calls.push("release"),
       },
-      getRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
+      readRepoConfig: () => Effect.succeed(repoConfig({ closed: true })),
       reopenWorkspace,
       onWorkspaceReopened: (repoPath) => void calls.push(`observe:${repoPath}`),
     });

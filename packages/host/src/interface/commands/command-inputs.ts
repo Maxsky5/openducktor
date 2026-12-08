@@ -3,6 +3,7 @@ import {
   type HostCommandInputRecord,
   hostCommandInputRecordSchema,
 } from "@openducktor/contracts";
+import { Effect } from "effect";
 import { z } from "zod";
 import { configValidationError, toPayloadValue } from "../../config/config-validation-message";
 import { HostValidationError } from "../../effect/host-errors";
@@ -74,6 +75,14 @@ export const optionalBoolean = (
   return result.data ?? undefined;
 };
 
+const invalidCommandInput = (command: string, error: z.ZodError) =>
+  new HostValidationError({
+    field: command,
+    // Readable issues, such as `✖ Unrecognized key: "refresh"`, instead of their JSON.
+    message: `${command} input is invalid: ${z.prettifyError(error)}`,
+    cause: error,
+  });
+
 /** Parses one command input with its contract schema. A failure names the command. */
 export const parseCommandInput = <Schema extends z.ZodType>(
   schema: Schema,
@@ -82,12 +91,19 @@ export const parseCommandInput = <Schema extends z.ZodType>(
 ): z.output<Schema> => {
   const parsed = schema.safeParse(args);
   if (parsed.success) return parsed.data;
-  throw new HostValidationError({
-    field: command,
-    // Readable issues, such as `✖ Unrecognized key: "refresh"`, instead of their JSON.
-    message: `${command} input is invalid: ${z.prettifyError(parsed.error)}`,
-    cause: parsed.error,
-  });
+  throw invalidCommandInput(command, parsed.error);
+};
+
+/** `parseCommandInput` for a handler that returns an Effect. */
+export const decodeCommandInput = <Schema extends z.ZodType>(
+  schema: Schema,
+  args: HostCommandArgs,
+  command: string,
+): Effect.Effect<z.output<Schema>, HostValidationError> => {
+  const parsed = schema.safeParse(args);
+  return parsed.success
+    ? Effect.succeed(parsed.data)
+    : Effect.fail(invalidCommandInput(command, parsed.error));
 };
 
 export const requireNoArgs = (command: string, args: HostCommandArgs): void => {

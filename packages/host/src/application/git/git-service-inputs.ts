@@ -10,12 +10,15 @@ import { HostDependencyError, HostValidationError } from "../../effect/host-erro
 import type { GitPort } from "../../ports/git-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { RepositoryFilesPort } from "../../ports/repository-files-port";
 import type { RemoteFetchService } from "./remote-fetch-service";
 import { readWorkspaceCheckout } from "./workspace-checkout";
 export type CreateGitServiceInput = {
   gitPort: GitPort;
   settingsConfig?: SettingsConfigPort;
   worktreeFiles?: WorktreeFilePort;
+  /** Reads the shared settings file, for the copy paths of a trusted checkout. */
+  repositoryFiles?: RepositoryFilesPort;
   /** The fetch that merge detection shares. */
   remoteFetch?: RemoteFetchService;
 };
@@ -197,6 +200,18 @@ export const requireWorktreeFiles = (
   }
   return Effect.succeed(worktreeFiles);
 };
+export const requireRepositoryFiles = (
+  repositoryFiles: RepositoryFilesPort | undefined,
+): Effect.Effect<RepositoryFilesPort, HostDependencyError> =>
+  repositoryFiles
+    ? Effect.succeed(repositoryFiles)
+    : Effect.fail(
+        new HostDependencyError({
+          dependency: "repositoryFiles",
+          operation: "git.worktree_mutation",
+          message: "Repository file port is required for git worktree mutation commands.",
+        }),
+      );
 export const cleanupFailedCreatedWorktree = (
   gitPort: GitPort,
   repoPath: string,

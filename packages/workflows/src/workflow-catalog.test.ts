@@ -200,6 +200,49 @@ describe("workflow catalog", () => {
     );
   });
 
+  describe("bundled roles", () => {
+    const hostRoles = workflowRoleCatalog([specPlanBuildWorkflow]);
+    const bundled = (label: string) =>
+      reviewTaskRoles.map((role) => (role.id === "writer" ? { ...role, label } : role));
+    const version = (revision: number) => {
+      const descriptor = taskWorkflowDescriptor(review);
+      return { ...descriptor, definition: { ...descriptor.definition, revision } };
+    };
+    const origin = { kind: "repository" as const, workspaceId: "ws", authoredWorkflowId: "review" };
+    // The host catalog has the latest definition of each bundled role.
+    const source = {
+      hostInstanceId: "host-a",
+      roles: [...hostRoles, ...bundled("Writer 2")],
+      workflows: [
+        taskWorkflowDescriptor(specPlanBuildWorkflow),
+        { ...version(1), bundledRoles: bundled("Writer 1"), origin },
+        { ...version(2), bundledRoles: bundled("Writer 2"), origin },
+      ],
+    };
+
+    test("compile without the bundled roles, as an older client reads the catalog", () => {
+      const catalog = compileWorkflowCatalog({
+        ...source,
+        workflows: source.workflows.map(({ definition, templates }) => ({ definition, templates })),
+      });
+      const compiled = requireCatalogWorkflow(catalog, { id: "review", revision: 1 });
+      expect(compiled.role("writer").label).toBe("Writer 2");
+      expect(compiled.origin).toBeUndefined();
+    });
+
+    test("keep the definitions of each version and stay out of the host roles", () => {
+      const catalog = compileWorkflowCatalog(source);
+      const first = requireCatalogWorkflow(catalog, { id: "review", revision: 1 });
+      expect(first.role("writer").label).toBe("Writer 1");
+      expect(first.bundledRoles?.find(({ id }) => id === "writer")?.label).toBe("Writer 1");
+      expect(first.origin).toEqual(origin);
+      expect(
+        requireCatalogWorkflow(catalog, { id: "review", revision: 2 }).role("writer").label,
+      ).toBe("Writer 2");
+      expect(catalog.roles.map(({ id }) => id)).toEqual(hostRoles.map(({ id }) => id));
+    });
+  });
+
   test("rejects a duplicate workflow version and accepts several versions of one workflow", () => {
     expect(() => validateWorkflowInventory([review, review])).toThrow(
       'Duplicate workflow "review@1"',

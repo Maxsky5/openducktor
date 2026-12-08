@@ -1,0 +1,197 @@
+---
+icon: Users
+title: Share settings and workflows
+description: Share repository settings and custom workflows with your team through Git.
+---
+
+You can save OpenDucktor settings and custom workflows in the repository. Each person trusts the checkout once. Then new tasks and sessions use the values of the repository. A local value in a checkout wins over a repository value.
+
+<Diagram name="teamSharing" />
+
+## What you can share [#what-you-can-share]
+
+| File | Holds |
+|---|---|
+| `.openducktor.json` | Default target branch, branch prefix, model defaults, naming model, prompt overrides and appends, repository actions, the before worktree removal script, and the files copied to worktrees. |
+| `.openducktor/workflows/*.workflow.yaml` | Published custom workflows with their prompts, layout, and the custom roles that they use. |
+
+A setting that the file does not have uses the local value of each checkout. An empty list is a value: `"worktreeCopyPaths": []` copies no files. Each action of the `actions` list is a separate setting, and the default action stays a local choice.
+
+The files hold no paths of your computer, no credentials, no Git provider connections, and no harness permissions.
+
+## Share settings [#share-settings]
+
+Each setting that you can save in the repository has a control at the right of its header in **Settings**, **Repositories**. The control shows where the setting takes its value from.
+
+| Control | Meaning |
+|---|---|
+| **Save in repository** | The repository does not have the setting. The setting uses the value of this checkout. Select the control to copy this value to the repository file. |
+| **In repository** | The setting uses the repository value. Its field edits the repository value. |
+| **Local value** | The setting uses the value of this checkout. The line under the field shows the repository value. |
+| **In repository** with a shield | The repository has a value, but this checkout is not trusted. The setting uses the value of this checkout. |
+| **Blocked** | Operations cannot use the setting. The line under the field tells you what to do. |
+
+<Steps>
+<Step>Open **Settings**, then **Repositories**, and select your repository.</Step>
+<Step>Find the setting in **Configuration**, **Scripts**, **Agents**, or **Repository prompts**. Select **Save in repository**. OpenDucktor copies the value of this checkout to the repository file.</Step>
+<Step>Select <Action>Save settings</Action>. OpenDucktor writes `.openducktor.json` at the root of the checkout, then saves the local settings.</Step>
+<Step>Commit and push `.openducktor.json`.</Step>
+</Steps>
+
+You can save the branch prefix, the default target branch, each action, the before worktree removal script, the files copied to worktrees, the default model, the naming model, the model of each role, and each prompt append and replacement prompt.
+
+```json title=".openducktor.json"
+{
+  "version": 1,
+  "branchPrefix": "team",
+  "actions": [
+    {
+      "id": "install",
+      "icon": "configure",
+      "name": "Install dependencies",
+      "command": "bun install",
+      "runOnWorktreeCreate": true,
+      "waitBeforeAgentStart": true
+    }
+  ],
+  "beforeWorktreeRemoval": ["docker compose down"],
+  "worktreeCopyPaths": [".env"],
+  "promptAppends": {
+    "role": {
+      "spec": {
+        "instructions": { "text": "Write the spec in English." }
+      }
+    }
+  }
+}
+```
+
+`promptOverrides` and `promptAppends` keep each prompt under its owner kind, its owner ID, and its prompt ID. The owner kind is `role`, `workflow`, or `feature`. A prompt is on when it has no `enabled` field. OpenDucktor writes `"enabled": false` only for a prompt that is off. An override also has `template` and `baseVersion`.
+
+To change a repository value, edit the field of an **In repository** setting, then select <Action>Save settings</Action>. **Cancel** discards the changes to the repository file and to the local settings.
+
+You can take a value out of the repository file in two ways:
+
+- Delete or clear the value in the field of an **In repository** setting, for example with the delete button of a prompt append or **Clear** of a model. The value then leaves the repository file and the local settings of this checkout.
+- Open the control of the setting and select **Remove from repository**. The value leaves the repository file, and the setting keeps it as a local value.
+
+If someone changes the file after you open Settings, your changes move to the latest file when you save. When you and the other person changed the same setting, the save stops and names the setting. Your local settings do not save. Close Settings, open it again to see the repository values, then make your changes again.
+
+### Save actions [#share-actions]
+
+In **Scripts**, each action has its own control. Select **Save in repository** on an action to add it to the `actions` list of the file.
+
+- The actions of the repository come first, in the order of the file. Your local actions follow them. **Move up** and **Move down** move an action inside its group.
+- **Add action** adds a local action. The edit of an **In repository** action changes the repository copy.
+- The delete button of an **In repository** action deletes the action from the repository and from the local actions. To keep it as a local action, open its control and select **Remove from repository**.
+- The default action is a local choice. You can set any action as the default, also an action of the repository. When the default action is not in the list, the first action is the default.
+
+OpenDucktor puts a shared model or prompt of a role that a repository workflow bundles under `workflowSettings`, with the workflow ID of the file:
+
+```json title=".openducktor.json"
+{
+  "version": 1,
+  "workflowSettings": {
+    "bug-flow": {
+      "agentDefaults": {
+        "triager": { "runtimeKind": "opencode", "providerId": "anthropic", "modelId": "claude-sonnet-5-5" }
+      },
+      "promptOverrides": {
+        "workflow": {
+          "bug-flow": {
+            "workflow.rules": { "template": "Fix one bug for each task.", "baseVersion": 1 }
+          }
+        },
+        "role": {
+          "triager": {
+            "instructions": { "template": "Find the cause first.", "baseVersion": 1, "enabled": false }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+In `workflowSettings`, a prompt of the workflow uses the workflow ID of the file as its owner ID. A prompt of a bundled role uses the role ID of the file.
+
+## Share a workflow [#share-a-workflow]
+
+The **Workflows** page shows the workflows of every open workspace. The **Repositories** column of each custom workflow shows the workspaces whose repository has its file. A workflow that is in no repository shows the **Save in repository** button. A workflow without a published version shows this button off. When a repository has the file of such a workflow, for example after **Add to library**, the column shows the workspace tiles. Their list names the repositories and tells you to publish a version first. Built-in workflows show nothing.
+
+<Steps>
+<Step>Publish the workflow on the **Workflows** page.</Step>
+<Step>In the row of the workflow, select **Save in repository**, or the workspace tiles in the **Repositories** column. You can also open the row menu and select **Save in repositories…**. **Save in repositories** opens.</Step>
+<Step>Check each repository that gets the workflow, and clear the check of each repository that must not have it. Search by name or path when you have many repositories.</Step>
+<Step>Select <Action>Apply</Action>. The footer sums up the changes, such as `Save in 2 · Update 1 · Replace 1 · Remove 1`. When a repository loses the file or its changes, confirm first. OpenDucktor writes the latest published version to `.openducktor/workflows` in each checked repository.</Step>
+<Step>Commit and push the file in each repository.</Step>
+</Steps>
+
+**Save in repositories** shows the state of the workflow in each workspace:
+
+- **Not in repository**: check the workspace to save the workflow in it.
+- **In repository**: the file has the latest published version.
+- **Older version**: the file has an earlier published version. The repository stays checked, and **Apply** writes the latest published version. The cell shows an arrow mark.
+- **Changed in repository**: the file matches no published version, for example because a teammate edited it. The cell shows a file mark, and its tooltip counts these repositories. **Apply** keeps the file. See [Bring back a repository change](#bring-back-a-change).
+- **Invalid file**: tasks cannot use the file. Its tooltip shows the problem. **Apply** replaces the file while the repository stays checked.
+- A shield next to the name: you do not trust the repository. You can save the workflow, but new tasks use it only after you trust the repository.
+
+Each row shows its result after **Apply**. A failed change shows its cause in the row of its repository, and you can try again.
+
+### Bring back a repository change [#bring-back-a-change]
+
+A **Changed in repository** row has two actions:
+
+- **Import** makes the file the draft of your library workflow. A dialog shows the custom roles of the file, as an import does. A role that differs from your role with the same ID keeps your role, unless you select **Import as a new role with a new ID**. When the workflow has an unpublished draft, check the box to replace it. The changes of that draft are lost. Then the editor opens on the draft. Review it and publish it. After you publish, the row shows **In repository** when the file matches the new version.
+- **Overwrite** makes **Apply** write your latest published version over the file. The button stays pressed, and the footer counts it as `Replace 1`. **Apply** asks first and names each repository whose changes will be lost. Select **Overwrite** again to turn it off.
+
+When you clear the check of a changed file, **Apply** removes the file after the same confirmation.
+
+OpenDucktor compares each file with the files of your published versions. A file holds the custom roles of your library, so a change of such a role in your library also shows the file as changed.
+
+Select a workspace in the filter above the list to show only the workflows of its repository. **All workspaces** shows every workflow.
+
+Workflow files without a workflow in your library, such as the workflows of a teammate, show as rows with the name of their workspace, such as **In qa-team-repo**. Select **Show the file** to read the file. Their menu has **Add to library** and **Remove from repository**. **Add to library** imports the file as a draft of a new workflow, as **Import** does, and opens the editor.
+
+When the filtered workspace has workflow files and you do not trust its repository, a notice above the list tells you to trust it in **Repository settings**. New tasks use the shared workflows only after you trust the repository.
+
+## Trust a checkout [#trust-a-checkout]
+
+A checkout uses only its local settings until you trust it.
+
+<Steps>
+<Step>Pull the shared files.</Step>
+<Step>Open **Settings**, then **Repositories**, and select the repository. The top of the repository settings shows `This repository has shared settings.`</Step>
+<Step>Select **Review and trust**. Read the settings, the commands, and the number of workflow files. The workflows show on the **Workflows** page.</Step>
+<Step>Select <Action>Trust this repository</Action>.</Step>
+</Steps>
+
+After you trust a checkout, later valid edits to copied files, prompts, models, branch settings, and the workflows of new tasks apply without another review.
+
+Trust covers only the repository commands that you reviewed: the `actions` and the `beforeWorktreeRemoval` commands. When a Git update or an agent changes them, OpenDucktor does not run them. Operations that need them stop, and the other repository settings still apply. The top of the repository settings shows `The repository commands changed.` Select **Review commands**, then select <Action>Trust these commands</Action>. When you save the repository file in Settings, OpenDucktor trusts the commands that you saved.
+
+If a file changes between your review and your trust, the trust stops. Review the files again.
+
+Trust applies to this checkout on this computer. When you point the repository to another folder, trust it again.
+
+Select **Revoke trust** to go back to the local settings. New tasks then cannot use the shared workflows.
+
+## Keep a local value [#local-override]
+
+Open the control of an **In repository** setting, then select **Use a local value**. The field then edits the value of this checkout, and the line under the field shows the repository value. Select <Action>Save settings</Action> to apply it.
+
+- When the checkout has no value of its own, the local value starts as a copy of the repository value.
+- To use the repository value again, select **Use it** under the field. You can also open the **Local value** control and select **Use the repository value**.
+
+## Workflow versions [#workflow-versions]
+
+A new task uses the current version of the workflow file. A task keeps that version when the file changes, goes away, or becomes invalid, and when you revoke trust. Its history, sessions, and actions stay available.
+
+**Agents** and **Repository prompts** show the repository workflows whose files are in the checkout. A workflow whose file left the checkout shows only while one of its models or prompts has a local or repository value, with `Workflow no longer in the repository`. Clear the value to remove it.
+
+## When a file has a problem [#problems]
+
+- An invalid or unreadable `.openducktor.json` stops the operations that need a repository setting without a local value. The message names the file, the field, and the fix. Fix the file, use a local value, or revoke trust.
+- Repository commands that changed after you trusted them stop the operations that run them, such as a new worktree or a cleanup. Trust the commands again or revoke trust. A local value does not unblock the actions, because these operations use all actions.
+- An entry that names a role or a workflow that this computer does not have has no effect.
+- A copy path must be relative to the repository root. A path with `..` or `.git` is invalid. A copy also stops when a link leads out of the repository or into Git metadata, or when a copied link does not lead to a file in the new worktree.

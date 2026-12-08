@@ -18,6 +18,7 @@ import {
   retryAutopilotRecovery,
 } from "@openducktor/frontend-core/autopilot/autopilot-recovery";
 import { RESULT_UNKNOWN_TITLE } from "@openducktor/frontend-core/lib/command-outcome";
+import { notificationClassNames } from "@/lib/sonner-feedback";
 
 export type AutopilotOutcomePresenterPorts = AutopilotRecoveryPorts & {
   /** Another view shows this host session error, so its notification skips the in-app toast. */
@@ -26,11 +27,6 @@ export type AutopilotOutcomePresenterPorts = AutopilotRecoveryPorts & {
 };
 
 const FAILURE_TOAST_ID = "autopilot-failure";
-const RECOVERY_TOAST_CLASS_NAMES = {
-  toast: "!flex-col !items-stretch",
-  content: "w-full",
-  actionButton: "!m-0 !h-9 !w-full !rounded-md justify-center",
-};
 
 const outcomeKey = (outcome: AutopilotOutcome): string =>
   JSON.stringify([outcome.workspaceId, outcome.workflowId, outcome.outcomeId]);
@@ -60,7 +56,7 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
       id: toastId(outcome),
       description: recovery.message,
       duration: Infinity,
-      classNames: RECOVERY_TOAST_CLASS_NAMES,
+      classNames: notificationClassNames,
       action: {
         label: AUTOPILOT_RETRY_MESSAGE_LABEL,
         onClick: () => {

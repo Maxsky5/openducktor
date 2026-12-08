@@ -50,7 +50,7 @@ export const createNodeWorkspaceSessionPersistence = ({
     workspaceSessionStore: WorkspaceSessionStorePort;
     agentSessionTurnStore: AgentSessionTurnStorePort;
   };
-  settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog" | "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog" | "readRepoSettings">;
 }) => {
   const readSessionRootRefs = createLiveSessionRootRefsReader({
     store,

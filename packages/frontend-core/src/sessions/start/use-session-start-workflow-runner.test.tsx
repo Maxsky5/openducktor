@@ -11,7 +11,7 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
@@ -648,7 +648,7 @@ test.each([
       agentSessionWorkflowLaunch: dispatch,
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       workspaceGetRepoConfig: async () =>
-        repoConfigFixture({
+        effectiveRepoConfigFixture({
           workspaceId: workspace.workspaceId,
           workspaceName: "Workspace",
           repoPath: workspace.repoPath,

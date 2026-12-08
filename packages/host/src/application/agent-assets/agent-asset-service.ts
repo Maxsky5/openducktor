@@ -15,17 +15,18 @@ import type {
   RuntimeAgentAssets,
   RuntimeKind,
   RuntimeMcpConnections,
+  RuntimeProfileId,
   WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   AGENT_ASSET_PATH_NAME_TOKEN,
   agentAssetKindValues,
+  defaultRuntimeProfileId,
   RESERVED_AGENT_ASSET_MCP_NAME,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
 import { type HostError, HostValidationError, errorMessage } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
-import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
 import type { GitPort } from "../../ports/git-port";
 import type {
@@ -38,15 +39,16 @@ import { redact, secretValues } from "./agent-asset-secrets";
 
 type Dependencies = {
   runtimeRegistry: {
-    requireReady(kind: RuntimeKind): Effect.Effect<object, HostError>;
+    requireReady(profileId: RuntimeProfileId): Effect.Effect<object, HostError>;
   };
   adapterRegistry: {
     resolveForScope(
-      scope: Pick<AgentSessionLiveAdapterScope, "repoPath" | "runtimeKind">,
+      scope: Pick<AgentSessionLiveAdapterScope, "repoPath" | "runtimeKind" | "runtimeProfileId">,
     ): Effect.Effect<{ readonly agentAssets: RuntimeAgentAssetPort }, HostError>;
   };
   settings: {
-    getRepoConfig(workspaceId: string): Effect.Effect<WorkspaceRef, HostError>;
+    /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
+    getLocalRepoConfig(workspace: WorkspaceRef): Effect.Effect<WorkspaceRef, HostError>;
   };
   git: Pick<GitPort, "listTrackedPaths">;
   homeDirectory: () => string | null;
@@ -82,8 +84,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
         });
       }
       if (!scope.workspace) return { homeDir, repoRoot: null };
-      const config = yield* dependencies.settings.getRepoConfig(scope.workspace.workspaceId);
-      if (!workspaceMatchesScope(scope.workspace, config)) return yield* workspaceScopeMismatch();
+      const config = yield* dependencies.settings.getLocalRepoConfig(scope.workspace);
       return { homeDir, repoRoot: config.repoPath };
     });
 
@@ -92,10 +93,13 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
     roots: AgentAssetRoots,
   ): Effect.Effect<RuntimeAgentAssetPort, HostError> =>
     Effect.gen(function* () {
-      yield* dependencies.runtimeRegistry.requireReady(runtimeKind);
+      // Agent assets live in the runtime's own config, so the default profile of the kind reads them.
+      const runtimeProfileId = defaultRuntimeProfileId(runtimeKind);
+      yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
       const adapter = yield* dependencies.adapterRegistry.resolveForScope({
         repoPath: roots.repoRoot ?? roots.homeDir,
         runtimeKind,
+        runtimeProfileId,
       });
       return adapter.agentAssets;
     });

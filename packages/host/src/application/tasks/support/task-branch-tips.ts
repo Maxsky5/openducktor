@@ -8,12 +8,13 @@ import {
 } from "../../../domain/task";
 import type { GitPort, GitRefTip } from "../../../ports/git-port";
 import type { RepoConfig } from "@openducktor/contracts";
+import type { BranchOwnershipConfig } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import { isRelatedTaskBranch } from "./task-cleanup-support";
-import type { TaskRecord } from "../../../ports/task-repository-ports";
+import { ownsTaskBranch } from "./task-branch-claims";
+import type { TaskRecord, TaskStorePort } from "../../../ports/task-repository-ports";
 
 /**
  * Lists every local branch of a repository with its worktree, in one Git call. A task branch can
@@ -30,10 +31,10 @@ export const relatedTaskBranchTips = (
   tips: readonly GitRefTip[],
   branchPrefix: string,
   checkout: TaskCheckout,
-): GitRefTip[] => {
-  const ownsBranch = taskBranchOwnership(branchPrefix, checkout);
-  return tips.filter((tip) => ownsBranch(localBranchName(tip.ref), tip.worktreePath));
-};
+): GitRefTip[] =>
+  tips.filter((tip) =>
+    ownsTaskBranch(branchPrefix, checkout, localBranchName(tip.ref), tip.worktreePath),
+  );
 
 /**
  * Finds the task branch in the related tips. `taskWorktreePath` must be canonical, because Git
@@ -54,8 +55,17 @@ export const findTaskBranch = (
   );
 };
 
-/** The checkout of a task: its canonical worktree and the name of its target branch. */
-export type TaskCheckout = { taskId: string; worktreePath: string; targetBranch: string };
+/**
+ * The checkout of a task: its canonical worktree, the name of its target branch, and the branches
+ * that its worktree setup created.
+ */
+export type TaskCheckout = {
+  taskId: string;
+  worktreePath: string;
+  /** The name of the target branch, or null when the target is unknown. */
+  targetBranch: string | null;
+  branchClaims: readonly string[];
+};
 
 /**
  * The checkout of a task under a managed worktree base. The base must be canonical, as from
@@ -64,27 +74,14 @@ export type TaskCheckout = { taskId: string; worktreePath: string; targetBranch:
 export const taskCheckout = (
   settingsConfig: Pick<SettingsConfigPort, "join">,
   canonicalWorktreeBase: string,
-  repoConfig: Pick<RepoConfig, "defaultTargetBranch">,
-  task: Pick<TaskRecord, "id" | "targetBranch">,
+  task: { readonly id: string; readonly branchClaims: readonly string[] },
+  targetBranch: string | null,
 ): TaskCheckout => ({
   taskId: task.id,
   worktreePath: settingsConfig.join(canonicalWorktreeBase, task.id),
-  targetBranch: targetBranchName(task, repoConfig.defaultTargetBranch),
+  targetBranch,
+  branchClaims: task.branchClaims,
 });
-
-/**
- * Tells whether a task owns a branch: one that its canonical worktree has checked out, or one
- * under the task branch prefix that an earlier version named from the task ID. The target branch of the task is
- * never a task branch, whatever its name, so merge detection never takes it as the source and a
- * cleanup never deletes it.
- */
-const taskBranchOwnership = (branchPrefix: string, checkout: TaskCheckout) => {
-  const worktree = normalizePathForComparison(checkout.worktreePath);
-  return (name: string, worktreePath: string | null): boolean =>
-    name !== checkout.targetBranch &&
-    (isRelatedTaskBranch(name, branchPrefix, checkout.taskId) ||
-      (worktreePath !== null && normalizePathForComparison(worktreePath) === worktree));
-};
 
 /**
  * The managed worktree base as Git reports worktree paths. Git stores the real path of each
@@ -93,26 +90,46 @@ const taskBranchOwnership = (branchPrefix: string, checkout: TaskCheckout) => {
 export const readCanonicalManagedWorktreeBase = (
   gitPort: GitPort,
   settingsConfig: SettingsConfigPort,
-  repoConfig: RepoConfig,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
 ) =>
   Effect.gen(function* () {
     const base = managedWorktreeBaseForRepoConfig(settingsConfig, repoConfig);
     return (yield* settingsConfig.pathExists(base)) ? yield* gitPort.canonicalizePath(base) : base;
   });
 
+/** The ports that read the checkout of a task. */
+export type TaskCheckoutReaders = {
+  gitPort: GitPort;
+  settingsConfig: SettingsConfigPort;
+  taskStore: Pick<TaskStorePort, "readTaskBranchClaims">;
+};
+
 /**
- * The checkout of a task: its canonical worktree, as Git reports worktree paths, and the name of
- * its target branch.
+ * The checkout of a task: its canonical worktree, as Git reports worktree paths, the name of its
+ * target branch, and the branches that its worktree setup created.
  */
 export const readTaskCheckout = (
-  gitPort: GitPort,
-  settingsConfig: SettingsConfigPort,
-  repoConfig: RepoConfig,
+  { gitPort, settingsConfig, taskStore }: TaskCheckoutReaders,
+  repoConfig: Pick<
+    RepoConfig,
+    "workspaceId" | "repoPath" | "worktreeBasePath" | "defaultTargetBranch"
+  >,
   task: Pick<TaskRecord, "id" | "targetBranch">,
 ) =>
-  readCanonicalManagedWorktreeBase(gitPort, settingsConfig, repoConfig).pipe(
-    Effect.map((base) => taskCheckout(settingsConfig, base, repoConfig, task)),
-  );
+  Effect.gen(function* () {
+    const base = yield* readCanonicalManagedWorktreeBase(gitPort, settingsConfig, repoConfig);
+    const branchClaims = yield* taskStore.readTaskBranchClaims({
+      workspaceId: repoConfig.workspaceId,
+      repoPath: repoConfig.repoPath,
+      taskId: task.id,
+    });
+    return taskCheckout(
+      settingsConfig,
+      base,
+      { id: task.id, branchClaims },
+      targetBranchName(task, repoConfig.defaultTargetBranch),
+    );
+  });
 /**
  * Lists the local branches of a task that cleanup deletes: the branches under the task branch
  * prefix, and the branch of the task worktree. Fails when a worktree that the cleanup keeps has one
@@ -120,22 +137,25 @@ export const readTaskCheckout = (
  * after it removes the task worktrees.
  */
 export const collectRelatedTaskBranches = (
-  { gitPort, settingsConfig }: { gitPort: GitPort; settingsConfig: SettingsConfigPort },
-  repoConfig: RepoConfig,
+  readers: TaskCheckoutReaders,
+  repoConfig: BranchOwnershipConfig,
   repoPath: string,
   task: Pick<TaskRecord, "id" | "targetBranch">,
   removedWorktreePaths: string[],
   operationLabel: string,
 ) =>
   Effect.gen(function* () {
-    const checkout = yield* readTaskCheckout(gitPort, settingsConfig, repoConfig, task);
-    const ownsBranch = taskBranchOwnership(repoConfig.branchPrefix, checkout);
+    const checkout = yield* readTaskCheckout(readers, repoConfig, task);
     const taskId = task.id;
-    const branches = yield* gitPort.listBranches(repoPath);
+    const branches = yield* readers.gitPort.listBranches(repoPath);
     const removedWorktrees = new Set(removedWorktreePaths.map(normalizePathForComparison));
     const names: string[] = [];
     for (const branch of branches) {
-      if (branch.isRemote || !ownsBranch(branch.name, branch.worktreePath ?? null)) continue;
+      if (
+        branch.isRemote ||
+        !ownsTaskBranch(repoConfig.branchPrefix, checkout, branch.name, branch.worktreePath ?? null)
+      )
+        continue;
       if (
         branch.worktreePath &&
         !removedWorktrees.has(normalizePathForComparison(branch.worktreePath))

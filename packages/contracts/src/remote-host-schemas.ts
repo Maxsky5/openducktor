@@ -41,6 +41,13 @@ export const REMOTE_WORKFLOW_DESIGNER_CAPABILITY = "workflows.designer.v1";
  * `runtimeProfileId` fields on profile-aware commands and settings patches.
  */
 export const REMOTE_RUNTIME_PROFILES_CAPABILITY = "runtime.profiles.v1";
+/**
+ * The optional capability of a host that reads and writes the shared files of a checkout:
+ * `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`,
+ * `workspace_set_shared_repo_settings_trust`, `workflow_repository_save`,
+ * `workflow_repository_versions`, and `workflow_repository_remove`.
+ */
+export const REMOTE_SHARED_REPO_FILES_CAPABILITY = "repository.shared_files.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

@@ -17,6 +17,7 @@ const worktree: TaskWorktreeImpact = {
   uncommittedFileCount: 0,
   terminalCount: 0,
   worktreeOwners: worktreeOwnersRead(),
+  keepWorktreeRead: { isLoading: false, error: null, retry: () => {} },
 };
 
 const impact: TaskApprovalImpact = {

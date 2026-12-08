@@ -157,7 +157,15 @@ export const withWorkspaceSessionTarget = <A, E>(
   input: {
     owner: WorkspaceSessionRefInput;
     destination: WorkspaceSessionDestination;
-    repoConfig: RepoConfig;
+    repoConfig: Pick<
+      RepoConfig,
+      | "repoPath"
+      | "workspaceId"
+      | "worktreeBasePath"
+      | "branchPrefix"
+      | "worktreeCopyPaths"
+      | "actions"
+    >;
     targetBranch: GitTargetBranch;
     startPoint?: string;
     rollbackMode?: "all_owned";

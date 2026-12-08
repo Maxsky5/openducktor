@@ -1,6 +1,8 @@
 import { Data, Effect } from "effect";
 import { errorMessage, HostOperationError } from "../../../effect/host-errors";
 import type { GitPortError, OwnedTrackingRef } from "../../../ports/git-port";
+import type { TaskStoreError, TaskStorePort } from "../../../ports/task-repository-ports";
+import { deleteTaskBranch, type TaskBranchScope } from "./task-branch-claims";
 import type { WorktreeKeptForRunningActionsError } from "../../actions/worktree-action-runner";
 import { removeWorktreeAndFilesystemPath } from "../../git/worktree-removal";
 import type { requireBuildStartDependencies } from "./required-task-dependencies";
@@ -10,6 +12,7 @@ export type TaskStartRollbackError = TaskWorktreeRollbackError | WorktreeKeptFor
 
 type TaskWorktreeRollbackStepError =
   | GitPortError
+  | TaskStoreError
   | Effect.Error<ReturnType<typeof removeWorktreeAndFilesystemPath>>;
 
 /** A rollback of a new task worktree could not undo every step. */
@@ -22,14 +25,17 @@ export class TaskWorktreeRollbackError extends Data.TaggedError("TaskWorktreeRol
 
 /** Undoes a new task worktree. Each step runs, also after an earlier step fails. */
 export const rollbackFailedTaskWorktree = (
-  dependencies: ReturnType<typeof requireBuildStartDependencies>,
-  repoPath: string,
+  dependencies: ReturnType<typeof requireBuildStartDependencies> & {
+    taskStore: Pick<TaskStorePort, "releaseTaskBranchClaims">;
+  },
+  scope: TaskBranchScope,
   worktreePath: string,
   branch: string,
   ownedTrackingRef: OwnedTrackingRef | null,
   managedWorktreeBasePath: string,
 ): Effect.Effect<void, TaskWorktreeRollbackError> =>
   Effect.gen(function* () {
+    const { repoPath } = scope;
     const steps: Array<{
       description: string;
       run: Effect.Effect<unknown, TaskWorktreeRollbackStepError>;
@@ -61,7 +67,7 @@ export const rollbackFailedTaskWorktree = (
       },
       {
         description: `delete branch ${branch}`,
-        run: dependencies.gitPort.deleteLocalBranch(repoPath, branch, true),
+        run: deleteTaskBranch(dependencies, scope, branch, { force: true }),
       },
     ];
     const [, failures] = yield* Effect.partition(steps, ({ description, run }) =>

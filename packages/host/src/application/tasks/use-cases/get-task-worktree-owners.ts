@@ -10,7 +10,6 @@ import {
   requireTaskStopImpactDependencies,
 } from "../support/required-task-dependencies";
 import { collectRemovedWorktreePaths } from "../support/task-removed-worktrees";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import { readTaskWorktreeOwners } from "../support/task-worktree-owner-guard";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 
@@ -33,7 +32,8 @@ export const createTaskWorktreeOwnersUseCase = ({
       const dependencies = yield* requireDependencies(() =>
         requireTaskStopImpactDependencies(gitPort, settingsConfig, workspaceSettingsService),
       );
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      // The preview reads recorded sessions and worktree paths, so it reads no shared setting.
+      const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
       const repoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       const targets = yield* Effect.forEach([...new Set(input.taskIds)], (taskId) =>
         Effect.gen(function* () {

@@ -509,7 +509,7 @@ Sets the repository actions and the worktree scripts. For the steps, see [Action
 - Sets the commands that you run from the session top bar. Each run opens a new terminal in the task worktree, or in the directory of the workspace session.
 - The default is no actions.
 - The list order is the menu order and the run order at worktree creation. For the 5-minute limit of an action that the agent waits for, see [Run setup commands](/customize-openducktor/#run-setup-commands).
-- The first action that you add becomes the [default action](/customize-openducktor/#add-repository-actions). When you delete it, the first remaining action becomes the default.
+- The first action is the [default action](/customize-openducktor/#add-repository-actions) until you select another one. When you delete the default action, the first action becomes the default again. A new action does not change the default.
 - Open sessions show the changes without a reload.
 
 | Field | Values | Default |
@@ -612,6 +612,18 @@ For the model that each new session uses, see [Which model a session uses](/mode
 - A repository override replaces the global override and the built-in prompt. A repository append goes after the global append. See [Which version applies](/agent-prompts/#precedence).
 - The **Global changes** badge marks a prompt that the System prompts change. The **Final text** of the prompt shows these changes with the labels `Override · all repositories` and `Append · all repositories`.
 - Errors work as in [Agent prompts](/agent-prompts/#errors). The footer names the place as `Repository prompts of` and the workspace name.
+- **Save in repository** writes the prompt to `.openducktor.json` under its owner kind, owner ID, and prompt ID. See [Share settings](/share-with-your-team/#share-settings).
+
+### Settings in the repository [#repository-sharing]
+
+Saves settings and workflows of the repository in files of the checkout. There is no separate screen. See [Share settings and workflows](/share-with-your-team/).
+
+- Each setting that you can save in the repository has a control in its header: **Save in repository**, **In repository**, **Local value**, or **Blocked**. The menu of a setting in the repository has **Use a local value**, **Use the repository value**, and **Remove from repository**. See [Share settings](/share-with-your-team/#share-settings).
+- Each action has its own control. See [Save actions](/share-with-your-team/#share-actions).
+- Each custom workflow has a **Repositories** cell on the **Workflows** page: the **Save in repository** button, or the workspace tiles of the repositories that have its file. The row menu has **Save in repositories…**. See [Share a workflow](/share-with-your-team/#share-a-workflow).
+- A field of an **In repository** setting edits the repository value. <Action>Save settings</Action> writes `.openducktor.json` first, then the local settings. In a trusted checkout, the save also trusts the saved commands.
+- The top of the repository settings shows the trust of the checkout when it shares files or is trusted. **Review and trust** and **Review commands** open the review. **Revoke trust** goes back to the local settings. See [Trust a checkout](/share-with-your-team/#trust-a-checkout).
+- The default is a checkout that is not trusted, with no shared files.
 
 ## System prompts [#system-prompts]
 

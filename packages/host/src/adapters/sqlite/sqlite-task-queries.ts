@@ -8,7 +8,8 @@ import {
 import { and, asc, desc, eq, getTableColumns, ne, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostResourceError } from "../../effect/host-errors";
-import type { TaskReference } from "../../ports/task-repository-ports";
+import type { TaskBranchClaims, TaskReference } from "../../ports/task-repository-ports";
+import { taskBranchClaimsColumn } from "./sqlite-task-branch-claims";
 import type { SqliteTaskStoreReadError } from "./sqlite-task-store-errors";
 import {
   type TaskRow,
@@ -53,6 +54,20 @@ export const listTaskIdsInDatabase = (
       "sqliteTaskStore.listTaskIds.selectTasks",
     )
     .pipe(Effect.map((rows) => rows.map((row) => row.id)));
+
+export const listTaskBranchClaimsInDatabase = (
+  session: HostDatabaseSession,
+  workspaceId: string,
+): Effect.Effect<TaskBranchClaims[], SqliteTaskStoreReadError> =>
+  session.execute(
+    (database) =>
+      database
+        .select({ taskId: tasks.id, branchClaims: taskBranchClaimsColumn() })
+        .from(tasks)
+        .where(eq(tasks.workspaceId, workspaceId))
+        .orderBy(...taskLaneOrderBy),
+    "sqliteTaskStore.listTaskBranchClaims.selectTasks",
+  );
 
 export const listDirectMergeTaskIdsInDatabase = (
   session: HostDatabaseSession,
@@ -137,6 +152,7 @@ export const mergeCandidates = (
             workflowPublishedAtMs: taskVersionPublishedAtMs,
             targetBranch: tasks.targetBranch,
             targetRemote: tasks.targetRemote,
+            branchClaims: taskBranchClaimsColumn(),
           })
           .from(tasks)
           .where(and(eq(tasks.workspaceId, workspaceId), ne(tasks.status, TASK_CLOSED_STATE)))
@@ -148,7 +164,7 @@ export const mergeCandidates = (
     return yield* Effect.forEach(checked, (row) =>
       Effect.gen(function* () {
         const targetBranch = yield* taskTargetBranchFromRow(row, workspaceId);
-        return { id: row.id, status: row.status, targetBranch };
+        return { id: row.id, status: row.status, targetBranch, branchClaims: row.branchClaims };
       }),
     );
   });

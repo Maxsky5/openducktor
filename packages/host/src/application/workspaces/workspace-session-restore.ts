@@ -1,3 +1,6 @@
+import { requireShared } from "./shared-repo-settings-reads";
+import { WORKSPACE_SESSION_WORKTREE_SETTINGS } from "./shared-setting-needs";
+import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import {
   type WorkspaceSessionRefInput,
   effectiveWorkspaceSessionTargetBranch,
@@ -19,6 +22,7 @@ import { withRestoredWorkspaceSessionWorktree } from "./workspace-session-worktr
 
 export type WorkspaceSessionRestoreDependencies = WorkspaceSessionTargetDependencies &
   WorkspaceSessionRecordReaderDependencies & {
+    settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "readRepoSettings">;
     store: Pick<WorkspaceSessionStorePort, "restore">;
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
@@ -47,7 +51,10 @@ export const createWorkspaceSessionRestore = (
             (target.worktreeState === "removed" || target.branchName !== null) &&
             !(yield* dependencies.settingsConfig.pathExists(target.workingDirectory))
           ) {
-            const config = yield* settings.getRepoConfig(input.workspaceId);
+            const config = yield* requireShared(
+              yield* settings.readRepoSettings(input.workspaceId),
+              WORKSPACE_SESSION_WORKTREE_SETTINGS,
+            );
             const targetBranch = effectiveWorkspaceSessionTargetBranch(
               target.kind,
               session.targetBranch,

@@ -13,7 +13,6 @@ import type {
 } from "../../ports/git-provider-errors";
 import type { TaskReader, TaskStoreError } from "../../ports/task-repository-ports";
 import type { GitProviderResolver } from "../git/git-provider-resolver";
-import { getScopedRepoConfig } from "../workspaces/scoped-repo-config";
 import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
@@ -40,11 +39,11 @@ export const createPullRequestSearchService = ({
 }: {
   resolver: GitProviderResolver;
   taskReader: Pick<TaskReader, "getTask">;
-  workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 }): PullRequestSearchService => ({
   search(input) {
     return Effect.gen(function* () {
-      const repoConfig = yield* getScopedRepoConfig(workspaceSettingsService, input);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const provider = yield* resolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const search = (query: PullRequestsSearchInput["query"]) =>

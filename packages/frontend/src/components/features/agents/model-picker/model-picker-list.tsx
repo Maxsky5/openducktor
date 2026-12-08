@@ -247,7 +247,8 @@ const ModelSelectionButton = ({
       <span className="flex min-w-0 flex-1 flex-col items-start overflow-hidden text-left">
         <span
           className={cn(
-            "w-full truncate text-[13px] leading-tight text-foreground",
+            // A narrow picker wraps the name, so the whole name shows.
+            "w-full truncate text-[13px] leading-tight text-foreground @max-[30rem]:whitespace-normal @max-[30rem]:[overflow-wrap:anywhere]",
             selected ? "font-semibold" : "font-medium",
           )}
         >
@@ -262,8 +263,13 @@ const ModelSelectionButton = ({
         </span>
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 self-center text-[11px] text-muted-foreground">
-        <ModelCapabilityIcons support={item.model.attachmentSupport} />
-        {contextWindowLabel ? <span className="shrink-0">{contextWindowLabel} context</span> : null}
+        {/* A narrow picker, such as in a side panel, gives the name the room of these details. */}
+        <span className="hidden items-center gap-1.5 @[30rem]:flex">
+          <ModelCapabilityIcons support={item.model.attachmentSupport} />
+          {contextWindowLabel ? (
+            <span className="shrink-0">{contextWindowLabel} context</span>
+          ) : null}
+        </span>
         {selected ? (
           <Check
             aria-hidden="true"

@@ -15,6 +15,7 @@ import {
   type AppPlatform,
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
+  type EffectiveRepoConfig,
   type RepoConfig,
   type RepoPromptOverrides,
   type SettingsSnapshot,
@@ -443,9 +444,10 @@ const documentStateValue: DocumentStateContextValue = {
   saveDocument: async () => ({ updatedAt: "2026-01-01T00:00:00.000Z" }),
 };
 
-function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): RepoConfig {
+function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): EffectiveRepoConfig {
   return {
     workspaceId: "repo",
+    blockedSharedSettings: null,
     workspaceName: "Repo",
     repoPath: "/repo",
     worktreeBasePath: undefined,

@@ -573,7 +573,7 @@ describe("terminalWebSocketHandler", () => {
         git: {} as GitPort,
         taskWorktrees: { getTaskWorktree: () => unusedDependency("getTaskWorktree") },
         workspaceSessions: {
-          settings: { getRepoConfig: () => unusedDependency("getRepoConfig") },
+          settings: { getLocalRepoConfig: () => unusedDependency("getLocalRepoConfig") },
           store: { get: () => unusedDependency("getWorkspaceSession") },
         },
         ptyPort: unusedPtyPort,

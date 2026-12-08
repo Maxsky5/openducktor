@@ -259,7 +259,7 @@ function PeriodRow({
 
 const otherMetric = (metric: UsageMetric): UsageMetric => (metric === "tokens" ? "cost" : "tokens");
 
-/** What the partial totals of the periods leave out, over both metric columns. */
+/** What the partial totals of the shown periods leave out, over both metric columns. */
 const partialGapsOf = (
   periods: readonly UsagePeriod[],
   series: readonly UsageSeriesItem[],
@@ -289,7 +289,7 @@ function PeriodTable({
   const periods = report.periods.toReversed();
   const { shown, toggle } = useCollapsedRows(periods);
   const periodLabel = PERIOD_TEXT[report.granularity].label;
-  const gaps = partialGapsOf(periods, series, metric);
+  const gaps = partialGapsOf(shown, series, metric);
   return (
     <>
       <table className="w-full table-fixed text-sm">

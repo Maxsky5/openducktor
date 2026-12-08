@@ -8,17 +8,21 @@ import {
   planWorktreeSetup,
 } from "../../agent-sessions/worktree-setup-plan";
 import type { requireBuildStartDependencies } from "./required-task-dependencies";
-import { resolveTaskWorktreeStartPoint } from "./task-branches";
+import { resolveTaskWorktreeStartPoint, type TaskTargetSettings } from "./task-branches";
 import {
   failOperationAfterRollback,
   rollbackFailedTaskWorktree,
   type TaskStartRollbackError,
 } from "./task-worktree-rollback";
 import type { OwnedTrackingRef } from "../../../ports/git-port";
-import type { TaskRecord } from "../../../ports/task-repository-ports";
+import type { TaskRecord, TaskStorePort } from "../../../ports/task-repository-ports";
+import { createTaskBranch } from "./task-branch-claims";
 
 type BuildStartDependencies = ReturnType<typeof requireBuildStartDependencies>;
 type TaskWorktreeStartPoint = Effect.Success<ReturnType<typeof resolveTaskWorktreeStartPoint>>;
+/** The settings of a new task worktree, which `taskWorktreeSetupSettings` requires. */
+type TaskWorktreeSetupConfig = TaskTargetSettings &
+  Pick<RepoConfig, "workspaceId" | "worktreeCopyPaths" | "actions">;
 
 export type PreparedTaskWorktree = {
   rollback: () => Effect.Effect<void, TaskStartRollbackError>;
@@ -60,16 +64,15 @@ export const validateExistingGitTaskWorktree = (
  * naming model writes the branch. Returns the start point of the worktree.
  */
 export const planNewTaskWorktree = (
-  dependencies: Pick<BuildStartDependencies, "gitPort" | "workspaceSettingsService">,
-  repoConfig: RepoConfig,
+  dependencies: Pick<BuildStartDependencies, "gitPort">,
+  repoConfig: TaskWorktreeSetupConfig,
   task: TaskRecord,
   canonicalRepoPath: string,
   worktreePath: string,
   namingStep: { id: string; label: string } | null,
 ) =>
   Effect.gen(function* () {
-    const startPoint = yield* resolveTaskWorktreeStartPoint(dependencies, {
-      workspaceId: repoConfig.workspaceId,
+    const startPoint = yield* resolveTaskWorktreeStartPoint(dependencies.gitPort, repoConfig, {
       repoPath: canonicalRepoPath,
       task,
     });
@@ -85,8 +88,10 @@ export const planNewTaskWorktree = (
   });
 
 export const prepareNewTaskWorktree = (
-  dependencies: BuildStartDependencies,
-  repoConfig: RepoConfig,
+  dependencies: BuildStartDependencies & {
+    taskStore: Pick<TaskStorePort, "claimTaskBranches" | "releaseTaskBranchClaims">;
+  },
+  repoConfig: TaskWorktreeSetupConfig,
   task: TaskRecord,
   canonicalRepoPath: string,
   worktreeBase: string,
@@ -118,7 +123,7 @@ export const prepareNewTaskWorktree = (
           yield* actionRun.stopTerminals();
           yield* rollbackFailedTaskWorktree(
             dependencies,
-            canonicalRepoPath,
+            { workspaceId: repoConfig.workspaceId, repoPath: canonicalRepoPath },
             worktreePath,
             branch,
             ownedTrackingRef,
@@ -139,17 +144,25 @@ export const prepareNewTaskWorktree = (
       );
     const setupResult = yield* Effect.result(
       Effect.gen(function* () {
+        // The task owns the new branch, so a later prefix change keeps it a task branch. A
+        // rollback that deletes the branch drops the claim. A failed claim also leaves the
+        // worktree for the rollback.
+        const created = Effect.sync(() => {
+          createdTaskWorktree = true;
+        });
         yield* startupStep(
           { id: "checkout", label: "Create task worktree", details: [worktreePath, branch] },
-          dependencies.gitPort.createWorktree(
-            canonicalRepoPath,
-            worktreePath,
-            branch,
-            true,
-            startPoint.reference,
+          createTaskBranch(
+            dependencies,
+            { workspaceId: repoConfig.workspaceId, repoPath: canonicalRepoPath, taskId: task.id },
+            { branch, worktreePath, startPoint: startPoint.reference },
+          ).pipe(
+            Effect.tap(() => created),
+            Effect.catchTag("TaskBranchClaimError", ({ cause }) =>
+              created.pipe(Effect.andThen(Effect.fail(cause))),
+            ),
           ),
         );
-        createdTaskWorktree = true;
         yield* updateStartup((progress) =>
           progress.step({
             id: "checkout",

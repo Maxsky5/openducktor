@@ -1,3 +1,6 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
+import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
+import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
@@ -403,7 +406,6 @@ describe("approval preparation", () => {
     ["getApprovalContext", "detached", "branch", "human_review"],
     ["getApprovalContext", "unnamed", "branch", "human_review"],
     ["getApprovalContext", "targetError", "branch", "human_review"],
-    ["getApprovalContext", "target", "target", "human_review"],
     ["getApprovalContext", "status", "status", "human_review"],
     ["getApprovalContext", "message", "message", "human_review"],
     ["upsertPullRequest", "workflow", "metadata", "open"],
@@ -425,7 +427,6 @@ describe("approval preparation", () => {
         return value;
       });
     const repoConfig = repoConfigFixture();
-    let repoReads = 0;
     const service = createTaskService({
       gitProviderResolver: unusedGitProviderResolver,
       taskStore: {
@@ -439,10 +440,7 @@ describe("approval preparation", () => {
         getTaskMetadata: () => read("metadata", { artifacts: {}, agentSessions: [] }),
       },
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: () => {
-          repoReads += 1;
-          return read(repoReads === 1 ? "repo" : "target", repoConfig);
-        },
+        readRepoSettings: () => read("repo", localRepoSettingsRead(repoConfig)),
       }),
       settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(new Set(["/repo"])), {
         readConfig: () => read("default", createDefaultGlobalConfig()),
@@ -486,7 +484,6 @@ describe("approval preparation", () => {
       "default",
       "worktree",
       "branch",
-      "target",
       "status",
       "message",
     ];
@@ -501,7 +498,7 @@ describe("approval preparation", () => {
       return;
     }
     if (result._tag !== "Failure") throw new Error("Expected approval preparation failure");
-    if (["repo", "default", "branch", "target", "status", "message"].includes(scenario)) {
+    if (["repo", "default", "branch", "status", "message"].includes(scenario)) {
       expect(result.failure).toBe(failure);
     } else if (scenario === "workflow") {
       expect(result.failure).toMatchObject({
@@ -548,11 +545,12 @@ test.each([
     { draft: { present: true }, review: { present: true } },
   ],
 ] as const)(
-  "approval context rereads the target and keeps the publication snapshot (%s)",
+  "approval context compares with and publishes to the target that it resolves (%s)",
   async (_label, taskWorkflows, status, issueType, artifactSummary) => {
     const calls: unknown[] = [];
-    const repoConfig = repoConfigFixture();
-    let repoReads = 0;
+    const repoConfig = repoConfigFixture({
+      defaultTargetBranch: { remote: " upstream ", branch: " release " },
+    });
     const service = createTaskService({
       taskWorkflows,
       gitProviderResolver: unusedGitProviderResolver,
@@ -562,16 +560,13 @@ test.each([
       },
       settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: (workspaceId) =>
+        readRepoSettings: (workspace) =>
           Effect.sync(() => {
-            calls.push({ type: "repo", workspaceId });
-            repoReads += 1;
-            return repoReads === 1
-              ? repoConfig
-              : {
-                  ...repoConfig,
-                  defaultTargetBranch: { remote: " upstream ", branch: " release " },
-                };
+            calls.push({
+              type: "repo",
+              workspaceId: workspace instanceof Object ? workspace.workspaceId : workspace,
+            });
+            return localRepoSettingsRead(repoConfig);
           }),
       }),
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -612,7 +607,7 @@ test.each([
       approvalContext: {
         sourceBranch: "odt/task-1",
         targetBranch: { remote: "upstream", branch: "release" },
-        publishTarget: { remote: "origin", branch: "main" },
+        publishTarget: { remote: "upstream", branch: "release" },
         hasUncommittedChanges: false,
         uncommittedFileCount: 0,
       },
@@ -623,7 +618,6 @@ test.each([
     expect(calls).toEqual([
       { type: "repo", workspaceId: "repo" },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
-      { type: "repo", workspaceId: "repo" },
       {
         type: "status",
         workingDirectory: "/worktrees/repo/task-1",
@@ -639,3 +633,50 @@ test.each([
     ]);
   },
 );
+
+test("approval context with a saved task target needs no shared setting", async () => {
+  const repoConfig = repoConfigFixture();
+  const service = createTaskService({
+    taskWorkflows: builtinTaskWorkflows,
+    gitProviderResolver: unusedGitProviderResolver,
+    taskStore: {
+      getTask: () =>
+        Effect.succeed(
+          task({ status: "human_review", targetBranch: { remote: "origin", branch: "main" } }),
+        ),
+      getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
+    },
+    settingsConfig: createBuildSettingsConfig(new Set(["/repo"])),
+    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
+      readRepoSettings: () => {
+        const read = localRepoSettingsRead(repoConfig);
+        return Effect.succeed(blockSharedSettings(read, [...SHARED_SETTING_NAMES]));
+      },
+    }),
+    taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
+    gitPort: extendGitPort(
+      createDirectMergeGitPort({
+        calls: [],
+        currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
+      }),
+      {
+        getWorktreeStatusSummaryData: () =>
+          Effect.succeed({
+            currentBranch: { name: "odt/task-1", detached: false },
+            fileStatuses: [],
+            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
+            targetAheadBehind: { ahead: 1, behind: 0 },
+            upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
+          }),
+        suggestedSquashCommitMessage: () => Effect.succeed(undefined),
+      },
+    ),
+  });
+  const result = await Effect.runPromise(
+    service.getApprovalContext({ workspaceId: "repo", repoPath: "/repo", taskId: "task-1" }),
+  );
+  expect(result).toMatchObject({
+    outcome: "ready",
+    approvalContext: { publishTarget: { remote: "origin", branch: "main" } },
+  });
+});

@@ -3,7 +3,7 @@ import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
-import { OPENCODE_RUNTIME_DESCRIPTOR, type RepoConfig } from "@openducktor/contracts";
+import { OPENCODE_RUNTIME_DESCRIPTOR, type EffectiveRepoConfig } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
 import {
   createRuntimeHookHarness as createHookHarness,
@@ -23,7 +23,7 @@ import {
 } from "./use-session-start-modal-runner";
 import { assertRuntimeSupportsSelectedStartMode } from "./session-start-validation";
 import { observeStartupPreparation } from "../startup/startup-prepared-handoff";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const REQUEST_CONTEXT = {
   launchActionId: "pull_request",
@@ -811,7 +811,7 @@ test("ignores replaced requests and confirmation holds a synchronous lease", asy
 });
 
 test("blocks confirmation while prompt settings load and uses the current branch", async () => {
-  const settings = Promise.withResolvers<RepoConfig>();
+  const settings = Promise.withResolvers<EffectiveRepoConfig>();
   const connection = createTestClientConnection({
     client: { workspaceGetRepoConfig: async () => settings.promise },
   });
@@ -851,7 +851,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
     postStartAction: "kickoff",
     selectedModel: SELECTED_MODEL,
   } as const;
-  const config = repoConfigFixture({
+  const config = effectiveRepoConfigFixture({
     workspaceId: "a",
     workspaceName: "A",
     branchPrefix: "odt",

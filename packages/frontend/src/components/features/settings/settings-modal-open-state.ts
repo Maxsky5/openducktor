@@ -51,6 +51,21 @@ export const INITIAL_NAVIGATION: Navigation = {
   selectedCustomAgentRoleId: null,
 };
 
+/** A pick of a settings section. A pick of the open prompts section goes back to its first screen. */
+export const selectSection = (navigation: Navigation, section: SettingsSectionId): Navigation =>
+  section === "prompts" && navigation.section === "prompts"
+    ? { ...navigation, globalPromptView: PROMPT_HOME_VIEW }
+    : { ...navigation, section };
+
+/** A pick of a repository section. A pick of the open prompts section goes back to its first screen. */
+export const selectRepositorySection = (
+  navigation: Navigation,
+  repositorySection: RepositorySectionId,
+): Navigation =>
+  repositorySection === "prompts" && navigation.repositorySection === "prompts"
+    ? { ...navigation, repoPromptView: PROMPT_HOME_VIEW }
+    : { ...navigation, repositorySection };
+
 type OpenState = {
   navigation: Navigation;
   workspaceSelectionPolicy: SettingsWorkspaceSelectionPolicy | undefined;

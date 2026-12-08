@@ -31,7 +31,7 @@ type NodeBrowserServiceInput = {
   engine: BrowserEnginePort;
   automation: BrowserAutomationPort;
   configRoot: string;
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   git: Pick<GitPort, "canonicalizePath">;
   tasks: Pick<TaskReader, "getTask">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "get" | "listRuntimeOwners">;

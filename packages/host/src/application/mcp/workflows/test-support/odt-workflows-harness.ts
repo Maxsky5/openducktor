@@ -78,7 +78,7 @@ export const createWorkflowsBridgeHarness = async () => {
     workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace]) },
     managedCallers: createManagedCallerResolver({
       workspaceSettings: {
-        getRepoConfig: (requested) =>
+        getLocalRepoConfig: (requested) =>
           requested === workspaceId
             ? Effect.succeed(repoConfigFixture({ workspaceId, repoPath: database.repoPath }))
             : Effect.fail(

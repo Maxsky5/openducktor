@@ -63,7 +63,13 @@ export type PromptSettingsLayersUpdater = (current: PromptSettingsLayers) => Pro
  */
 export type PromptScope =
   | { kind: "global"; edited: PromptSettingsLayers }
-  | { kind: "repository"; edited: PromptSettingsLayers; inherited: PromptSettingsLayers };
+  | {
+      kind: "repository";
+      /** The workspace of the screen. Its repository workflows show next to the host workflows. */
+      workspaceId: string;
+      edited: PromptSettingsLayers;
+      inherited: PromptSettingsLayers;
+    };
 
 /** The layers that a prompt of the screen gets, in the order of a prompt build. */
 export const promptSettingsOfScope = (scope: PromptScope): PromptSettings =>

@@ -1,6 +1,7 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
-import type { AgentSessionRecord, RepoConfig } from "@openducktor/contracts";
+import type { AgentSessionRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { BranchOwnershipConfig, CleanupConfig } from "../../workspaces/shared-setting-needs";
+import type { DeletedTaskBranch } from "./task-branch-claims";
 import { collectRelatedTaskBranches } from "./task-branch-tips";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -12,7 +13,8 @@ import type { requireMergedTaskCleanupDependencies } from "./required-task-depen
 import type { requireTaskCloseDependencies } from "./task-cleanup-dependencies";
 import { createTaskCleanupProgressState } from "./task-cleanup-progress";
 import { managedWorktreeBaseForRepoConfig } from "../../git/managed-worktree-roots";
-import { runTaskLocalCleanup, validateExistingTaskWorktreeCandidate } from "./task-cleanup-support";
+import { runTaskLocalCleanup } from "./task-cleanup-support";
+import { validateExistingTaskWorktreeCandidate } from "./task-cleanup-worktree-paths";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
 import { acquireRemovableWorktrees } from "./task-worktree-owner-guard";
 import { cleanupKeptTaskWorktree, releaseMergedTaskSessions } from "./task-worktree-cleanup";
@@ -127,13 +129,15 @@ export const collectTaskCleanupTargets = ({
   task,
   sessions,
   operationLabel,
+  taskStore,
 }: {
   dependencies: Parameters<typeof collectCloseWorktreePaths>[0];
+  taskStore: Pick<TaskStorePort, "readTaskBranchClaims">;
   lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
   worktreeOwners: TaskWorktreeOwnerReader | undefined;
   repoPath: string;
   workspaceId: string;
-  repoConfig: RepoConfig;
+  repoConfig: BranchOwnershipConfig;
   task: TaskRecord;
   sessions: AgentSessionRecord[];
   operationLabel: string;
@@ -159,7 +163,7 @@ export const collectTaskCleanupTargets = ({
       },
     );
     const branchNames = yield* collectRelatedTaskBranches(
-      dependencies,
+      { ...dependencies, taskStore },
       repoConfig,
       repoPath,
       task,
@@ -182,19 +186,28 @@ export const cleanupConfirmedMergeClose = ({
   workspaceId,
   task,
   worktreeCleanup,
-  onBranchDeleting,
+  onBranchDeleted,
+  repoConfig,
 }: {
   dependencies: ReturnType<typeof requireMergedTaskCleanupDependencies> & {
     taskActivityGuard?: TaskActivityGuardPort | undefined;
     worktreeOwners: TaskWorktreeOwnerReader | undefined;
   };
-  taskStore: Pick<TaskStorePort, "getTaskMetadata">;
+  taskStore: Pick<
+    TaskStorePort,
+    "getTaskMetadata" | "readTaskBranchClaims" | "releaseTaskBranchClaims"
+  >;
   lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
   repoPath: string;
   workspaceId: string;
   task: TaskRecord;
   worktreeCleanup: WorktreeCleanup;
-  onBranchDeleting?: ((branch: { name: string; oid: string }) => void) | undefined;
+  onBranchDeleted?: ((branch: DeletedTaskBranch) => void) | undefined;
+  /**
+   * The settings that the caller read before its first change, with the cleanup settings when the
+   * close removes the worktree.
+   */
+  repoConfig: CleanupConfig;
 }) =>
   Effect.gen(function* () {
     if (!worktreeCleanup.remove) {
@@ -207,10 +220,6 @@ export const cleanupConfirmedMergeClose = ({
       );
     }
     const progress = createTaskCleanupProgressState();
-    const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, {
-      workspaceId,
-      repoPath,
-    });
     const metadata = yield* taskStore.getTaskMetadata({ workspaceId, repoPath, taskId: task.id });
     const { worktreePaths, branchNames } = yield* collectTaskCleanupTargets({
       dependencies,
@@ -222,10 +231,12 @@ export const cleanupConfirmedMergeClose = ({
       task,
       sessions: metadata.agentSessions,
       operationLabel: "close",
+      taskStore,
     });
     // The worktree lifecycle is held, so no runtime read restores a released session.
     yield* releaseMergedTaskSessions(dependencies, taskStore, repoPath, task.id, workspaceId);
     yield* runTaskLocalCleanup({
+      taskStore,
       beforeWorktreeRemoval: {
         commands: repoConfig.hooks.beforeWorktreeRemoval,
         systemCommands: dependencies.systemCommands,
@@ -246,6 +257,6 @@ export const cleanupConfirmedMergeClose = ({
       worktreeFiles: dependencies.worktreeFiles,
       worktreePaths,
       forceWorktreeRemoval: worktreeCleanup.force,
-      onBranchDeleting,
+      onBranchDeleted,
     });
   });

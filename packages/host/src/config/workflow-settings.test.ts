@@ -3,6 +3,7 @@ import {
   type antigravityRuntimeConfigSchema,
   type codexRuntimeConfigSchema,
   globalConfigSchema,
+  repositoryRoleId,
   notificationSettingsSchema,
   promptOverrideKey,
   workflowDefinitionSchema,
@@ -26,9 +27,18 @@ import { builtinWorkflowSettingsOwners } from "../test-support/task-workflows";
 
 const review = createReviewTaskWorkflow();
 /** The host knows the review workflow and its roles only. */
-const reviewWorkflows: WorkflowSettingsSource = { latest: [review], roles: reviewTaskRoles };
+const reviewWorkflows: WorkflowSettingsSource = {
+  latest: [review],
+  roles: reviewTaskRoles,
+};
 const save: WorkflowSettingsMode = {
-  saved: { prompts: new Set(), notificationKinds: new Set(), autopilotRules: new Map() },
+  saved: {
+    prompts: new Set(),
+    roleDefaults: new Set(),
+    notificationKinds: new Set(),
+    codexReadOnlyRoles: new Set(),
+    autopilotRules: new Map(),
+  },
 };
 
 const config = (input: Partial<z.input<typeof globalConfigSchema>> = {}) =>
@@ -188,6 +198,23 @@ describe("applyTaskWorkflowSettings", () => {
     ).toEqual({ editor: { sandboxMode: "read-only" } });
   });
 
+  test("keeps a saved read-only Codex sandbox readable after a role starts to write", () => {
+    const runtime: z.input<typeof codexRuntimeConfigSchema> = {
+      enabled: true,
+      executablePath: "/bin/codex",
+      roleOverrides: { writer: { sandboxMode: "read-only" } },
+    };
+    const saved = config({ agentRuntimes: { codex: runtime } });
+    // Tasks on an older version of the role can use the override, so a read keeps it.
+    expect(
+      applyTaskWorkflowSettings(saved, reviewWorkflows, "read").agentRuntimes.codex.roleOverrides,
+    ).toEqual({ writer: { sandboxMode: "read-only" } });
+    expect(
+      applyTaskWorkflowSettings(saved, reviewWorkflows, { saved: savedWorkflowSettingKeys(saved) })
+        .agentRuntimes.codex.roleOverrides,
+    ).toEqual({ writer: { sandboxMode: "read-only" } });
+  });
+
   test("accepts any Antigravity mode for a read-only role", () => {
     const runtime: z.input<typeof antigravityRuntimeConfigSchema> = {
       enabled: true,
@@ -336,6 +363,29 @@ describe("applyTaskWorkflowSettings", () => {
         "read",
       ),
     ).toThrow(`Unknown prompt "${unknown}"`);
+  });
+
+  test("a save rejects a new role default of a repository workflow of another workspace", () => {
+    const model = { runtimeKind: "opencode" as const, providerId: "p", modelId: "m" };
+    const ownRole = repositoryRoleId("repo", "bug-flow", "triager");
+    const foreignRole = repositoryRoleId("other", "bug-flow", "triager");
+    const owners = {
+      ...reviewWorkflows,
+      roles: [
+        ...reviewWorkflows.roles,
+        ...[ownRole, foreignRole].map((id) => ({ ...reviewTaskRoles[0]!, id })),
+      ],
+    };
+    const withDefaults = (agentDefaults: Record<string, typeof model>) =>
+      config({ workspaces: { repo: repoConfigFixture({ workspaceId: "repo", agentDefaults }) } });
+    expect(() =>
+      applyTaskWorkflowSettings(withDefaults({ [ownRole]: model }), owners, save),
+    ).not.toThrow();
+    expect(() =>
+      applyTaskWorkflowSettings(withDefaults({ [foreignRole]: model }), owners, save),
+    ).toThrow(
+      `cannot use the model of role "${reviewTaskRoles[0]!.label}", because it belongs to a repository workflow of another workspace`,
+    );
   });
 });
 

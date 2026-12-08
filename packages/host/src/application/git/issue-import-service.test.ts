@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { collectTaskStatusChanges } from "../../ports/task-status-changes";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -72,7 +73,7 @@ const fixture = (
   const created: string[] = [];
   const published: string[] = [];
   let currentRepoConfig: RepoConfig = repoConfig;
-  const resolvedConfigs: RepoConfig[] = [];
+  const resolvedConfigs: Pick<RepoConfig, "git">[] = [];
   const reader: IssueReaderPort = {
     providerId: "github",
     scope: () => Effect.succeed("github.com/@repository/123"),
@@ -157,7 +158,7 @@ const fixture = (
     workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
     resolver,
     store: savedStore ?? store,
-    workspaceSettingsService: { getRepoConfig: () => Effect.succeed(currentRepoConfig) },
+    workspaceSettingsService: savedRepoSettingsReads(() => currentRepoConfig),
     runStatusMutation:
       taskSyncService?.runStatusMutation ??
       ((workspace, _operation, mutation, afterCommit) =>

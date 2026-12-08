@@ -269,6 +269,7 @@ const workspaceRule = object({
   defaultModel: optional(modelRule),
   namingModel: optional(namingModelRule),
   worktreeBasePath: optional(),
+  sharedSettingOverrides: optional(),
   defaultTargetBranch: object({ remote: optional() }),
   git: object({
     provider: optional(

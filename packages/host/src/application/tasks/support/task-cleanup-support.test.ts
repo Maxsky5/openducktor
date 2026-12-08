@@ -7,7 +7,7 @@ import {
   createDirectMergeGitPort,
 } from "../test-support/task-workflow-harness";
 import { appendTaskCleanupProgress } from "./task-cleanup-progress";
-import { collectResetWorktreePaths } from "./task-cleanup-support";
+import { collectResetWorktreePaths } from "./task-cleanup-worktree-paths";
 
 describe("task cleanup support", () => {
   test("reports worktree reset cleanup progress with the narrow operation label", () => {

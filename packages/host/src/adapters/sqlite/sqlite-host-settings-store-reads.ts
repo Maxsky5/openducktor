@@ -221,6 +221,10 @@ const workspaceQuery = (db: SqliteDrizzleExecutor<typeof hostDatabaseSchema>, wh
     from workspace_actions where workspace_id = ${schema.workspaces.workspaceId} order by position))`.mapWith(
         JSON.parse,
       ),
+      overrides: sql<string>`(select json_group_array(setting_key) from (
+    select setting_key from workspace_shared_setting_overrides
+    where workspace_id = ${schema.workspaces.workspaceId} order by setting_key
+  ))`.mapWith(JSON.parse),
       paths: sql<string>`(select json_group_array(path) from (
     select path from workspace_copy_paths where workspace_id = ${schema.workspaces.workspaceId} order by position
   ))`.mapWith(JSON.parse),
@@ -356,6 +360,8 @@ const mapWorkspace = ({
           hooks: { beforeWorktreeRemoval: collections.commands },
           actions: { items: collections.actions, defaultActionId: row.defaultActionId },
           worktreeCopyPaths: collections.paths,
+          sharedSettingOverrides:
+            collections.overrides.length > 0 ? collections.overrides : undefined,
           promptOverrides: collections.prompts,
           promptAppends: collections.appends,
           git,

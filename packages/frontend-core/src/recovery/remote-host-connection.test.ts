@@ -4,7 +4,13 @@ import {
   type FakeHostChannel,
 } from "../../../host-client/src/remote/test-support/host-channel";
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
-import { REMOTE_MAX_REPLY_BYTES, type AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import {
+  REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_MAX_REPLY_BYTES,
+  REMOTE_PROTOCOL_VERSION,
+  REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  type AgentSessionLiveEnvelope,
+} from "@openducktor/contracts";
 import { liveSessionStreamEventName } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
 import { QueryObserver } from "@tanstack/react-query";
@@ -378,6 +384,37 @@ describe("a slow Usage read during a reconnect", () => {
     } finally {
       stop();
       await connection.remote.disconnect();
+    }
+  });
+});
+
+describe("optional capabilities", () => {
+  const admitted = async (capabilities: string[]) => {
+    const { transport } = createChannelTestTransport({
+      descriptor: () =>
+        testRemoteDescriptor({
+          protocols: [
+            {
+              version: REMOTE_PROTOCOL_VERSION,
+              capabilities: [...REMOTE_BASELINE_CAPABILITIES, ...capabilities],
+            },
+          ],
+        }),
+    });
+    const connection = connectTo(transport);
+    await connection.waitForAdmission();
+    return connection;
+  };
+
+  test("report shared files only for a host that has them", async () => {
+    const older = await admitted([]);
+    const current = await admitted([REMOTE_SHARED_REPO_FILES_CAPABILITY]);
+    try {
+      expect(older.hasCapability?.(REMOTE_SHARED_REPO_FILES_CAPABILITY)).toBe(false);
+      expect(current.hasCapability?.(REMOTE_SHARED_REPO_FILES_CAPABILITY)).toBe(true);
+    } finally {
+      await older.remote.disconnect();
+      await current.remote.disconnect();
     }
   });
 });

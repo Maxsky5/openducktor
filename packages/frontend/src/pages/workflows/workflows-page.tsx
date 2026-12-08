@@ -1,4 +1,8 @@
-import type { WorkflowLibraryEntry } from "@openducktor/contracts";
+import {
+  REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  type WorkflowLibraryEntry,
+} from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
@@ -17,6 +21,10 @@ import { NewWorkflowDialog } from "@/features/workflows/library/new-workflow-dia
 import { useRoleDialogs } from "@/features/workflows/library/use-role-dialogs";
 import { type RowDialogKind, useRowDialog } from "@/features/workflows/library/use-row-dialog";
 import { WorkflowList } from "@/features/workflows/library/workflow-list";
+import { RepositoryWorkflowsNotices } from "@/features/workflows/library/repository/workflow-repository-cells";
+import { WorkflowRepositoriesProvider } from "@/features/workflows/library/repository/workflow-repository-context";
+import { WorkspacePicker } from "@/components/features/workspace-picker/workspace-picker";
+import { useWorkspaceState } from "@/state";
 import { useOpenTask } from "@/features/workflows/library/use-open-task";
 import { WorkflowRowDialogs } from "@/features/workflows/library/workflow-row-dialogs";
 import { WorkflowRolesSection } from "@/features/workflows/library/workflow-roles-section";
@@ -99,8 +107,22 @@ function LibraryReadState({
 }
 
 /**
+ * The workspace filter of the list. The page keeps it, and a closed workspace shows every
+ * workspace again.
+ */
+function useWorkspaceFilter() {
+  const { workspaces } = useWorkspaceState();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const workspaceId = workspaces.some((workspace) => workspace.workspaceId === chosen)
+    ? chosen
+    : null;
+  return { workspaces, workspaceId, setWorkspaceId: setChosen };
+}
+
+/**
  * The workflows and workflow roles of the host, for every repository: the selected repository
- * changes nothing here. Each workflow sets the repositories that can use it.
+ * changes nothing here. Each workflow sets the repositories that can use it, and a filter shows
+ * the workflows of the repository of one workspace.
  */
 export function WorkflowsPage(): ReactElement {
   const query = useQuery(workflowLibraryQueryOptions());
@@ -108,6 +130,10 @@ export function WorkflowsPage(): ReactElement {
   // A user here opens a workflow next, so its editor code and catalog load now.
   useEffect(preloadWorkflowEditorPage, []);
   useQuery(workflowCatalogQueryOptions());
+  // An older remote host cannot read or write the shared files of a checkout.
+  const sharingAvailable = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
+  const filter = useWorkspaceFilter();
+  const workspaceFilter = sharingAvailable ? filter.workspaceId : null;
   const setDefault = useSetDefaultWorkflow();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -134,37 +160,58 @@ export function WorkflowsPage(): ReactElement {
 
           {library ? (
             <>
-              {/* The focus comes here when the row of a closed dialog is gone, such as after a delete. */}
-              <section
-                ref={workflowList}
-                aria-label="Workflow list"
-                tabIndex={-1}
-                className="flex flex-col gap-4 outline-none"
+              <WorkflowRepositoriesProvider
+                available={sharingAvailable}
+                entries={library.workflows}
               >
-                <WorkflowList
-                  entries={library.workflows}
-                  defaultWorkflowId={library.defaultWorkflowId}
-                  duplicatingId={duplicatingId}
-                  commands={{
-                    openDialog: rowDialog.show,
-                    duplicate: (entry) => duplicate(entry.id),
-                    setDefault: (entry) =>
-                      setDefault.mutate(
-                        { workflowId: entry.id },
-                        {
-                          onError: (cause) =>
-                            toast.error("The default workflow could not change", {
-                              description: errorMessage(cause),
-                            }),
-                        },
-                      ),
-                  }}
-                />
-                <EmptyWorkflowsCard
-                  workflows={library.workflows}
-                  onCreate={() => setCreating(true)}
-                />
-              </section>
+                {/* The focus comes here when the row of a closed dialog is gone, such as after a delete. */}
+                <section
+                  ref={workflowList}
+                  aria-label="Workflow list"
+                  tabIndex={-1}
+                  className="flex flex-col gap-4 outline-none"
+                >
+                  {sharingAvailable && filter.workspaces.length > 0 ? (
+                    <div className="flex items-center gap-2">
+                      <WorkspacePicker
+                        workspaces={filter.workspaces}
+                        value={workspaceFilter}
+                        allowAll
+                        onValueChange={filter.setWorkspaceId}
+                        label="Workspace"
+                        variant="chip"
+                      />
+                    </div>
+                  ) : null}
+                  <RepositoryWorkflowsNotices workspaceId={workspaceFilter} />
+                  <WorkflowList
+                    entries={library.workflows}
+                    workspaceId={workspaceFilter}
+                    defaultWorkflowId={library.defaultWorkflowId}
+                    duplicatingId={duplicatingId}
+                    commands={{
+                      openDialog: rowDialog.show,
+                      duplicate: (entry) => duplicate(entry.id),
+                      setDefault: (entry) =>
+                        setDefault.mutate(
+                          { workflowId: entry.id },
+                          {
+                            onError: (cause) =>
+                              toast.error("The default workflow could not change", {
+                                description: errorMessage(cause),
+                              }),
+                          },
+                        ),
+                    }}
+                  />
+                  {workspaceFilter === null ? (
+                    <EmptyWorkflowsCard
+                      workflows={library.workflows}
+                      onCreate={() => setCreating(true)}
+                    />
+                  ) : null}
+                </section>
+              </WorkflowRepositoriesProvider>
               <WorkflowRolesSection
                 ref={roleSection}
                 library={library}

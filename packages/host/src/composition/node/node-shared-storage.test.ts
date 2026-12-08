@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,6 +36,7 @@ const makePorts = async () => {
     configDir: { root: configRoot, scope: "test" as const },
     toolDiscovery,
     userEnvironment: createUserEnvironment(userPath, Effect.succeed(userPath)),
+    repositoryFiles: createRepositoryFilesAdapter(),
   };
 };
 

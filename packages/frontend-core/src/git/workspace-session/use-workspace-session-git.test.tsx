@@ -2,7 +2,7 @@ import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import {
   type GitTargetBranch,
-  repoConfigSchema,
+  effectiveRepoConfigSchema,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
@@ -43,7 +43,7 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
   const connection = createTestClientConnection({
     client: {
       workspaceGetRepoConfig: async () =>
-        repoConfigSchema.parse({
+        effectiveRepoConfigSchema.parse({
           workspaceId: "workspace-1",
           workspaceName: "Repo",
           repoPath: "/repo",
@@ -122,7 +122,7 @@ test("a worktree chat with no saved target cannot use a Tracked upstream default
   };
   const view = renderGit(worktreeChat, {
     workspaceGetRepoConfig: async () =>
-      repoConfigSchema.parse({
+      effectiveRepoConfigSchema.parse({
         workspaceId: "workspace-1",
         workspaceName: "Repo",
         repoPath: "/repo",

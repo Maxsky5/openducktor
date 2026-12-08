@@ -7,7 +7,7 @@ import type { Point } from "../../motion/offset";
 import type { Box, Viewport } from "./model";
 
 /** MIN_FIT_ZOOM of canvas-viewport.ts: the lowest zoom of a fit that keeps the text readable. */
-const MIN_FIT_ZOOM = 0.8;
+const MIN_FIT_ZOOM = 0.6;
 /** MAX_FIT_ZOOM: every workflow that fits opens at this zoom. */
 const MAX_FIT_ZOOM = 0.85;
 /** The room of the toolbar above and of the zoom controls at the bottom left. */

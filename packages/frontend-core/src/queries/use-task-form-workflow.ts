@@ -1,15 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ResolvedTaskCard, TaskWorkflow } from "@openducktor/workflows";
+import type { CatalogWorkflow, ResolvedTaskCard } from "@openducktor/workflows";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { optionalWorkspaceWorkflowQueryOptions, type WorkspaceWorkflows } from "./workflows";
 
-const NO_WORKFLOWS: readonly TaskWorkflow[] = [];
+const NO_WORKFLOWS: readonly CatalogWorkflow[] = [];
 
 /** The workflows of the task form from the workspace read, without the read state. */
 type FormWorkflows = {
-  readonly taskWorkflow: TaskWorkflow | undefined;
-  readonly workflowChoices: readonly TaskWorkflow[];
-  readonly defaultWorkflow: TaskWorkflow | undefined;
+  readonly taskWorkflow: CatalogWorkflow | undefined;
+  readonly workflowChoices: readonly CatalogWorkflow[];
+  readonly defaultWorkflow: CatalogWorkflow | undefined;
   readonly selectionError: string | null;
 };
 
@@ -52,6 +52,9 @@ export function useTaskFormWorkflow(
   const workspace = useQuery({
     ...optionalWorkspaceWorkflowQueryOptions(scope),
     enabled: open && task === null && scope !== null,
+    // Workflow files of the repository change through Git without an event, so each open of the
+    // form reads the choices again.
+    staleTime: 0,
   });
   const workflows: FormWorkflows = task
     ? {

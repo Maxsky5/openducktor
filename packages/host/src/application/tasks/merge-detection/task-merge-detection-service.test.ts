@@ -1,3 +1,5 @@
+import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
+import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
 import {
@@ -90,6 +92,8 @@ type Harness = {
   remoteFetch?: RemoteFetchService["fetch"];
   catalog?: WorkspaceCatalog;
   listMergeCandidates?: () => Effect.Effect<TaskCard[], HostOperationError>;
+  /** Blocks the shared default target, as a broken trusted file does. */
+  brokenDefaultTarget?: boolean;
 };
 
 const createHarness = ({
@@ -100,6 +104,7 @@ const createHarness = ({
   remoteFetch,
   catalog = openCatalog,
   listMergeCandidates,
+  brokenDefaultTarget = false,
 }: Harness = {}) => {
   const gitCalls: string[] = [];
   const snapshots: TaskMergeStatusSnapshot[] = [];
@@ -116,7 +121,9 @@ const createHarness = ({
     taskStore: {
       listMergeCandidates: () => {
         listTaskCalls += 1;
-        return listMergeCandidates ? listMergeCandidates() : Effect.succeed(tasks);
+        return (listMergeCandidates ? listMergeCandidates() : Effect.succeed(tasks)).pipe(
+          Effect.map((candidates) => candidates.map((task) => ({ ...task, branchClaims: [] }))),
+        );
       },
       listDirectMergeTaskIds: () => Effect.succeed(directMergeTaskIds),
     },
@@ -160,12 +167,12 @@ const createHarness = ({
       resolveConfiguredPath: (value: string) => value,
     }),
     workspaceSettingsService: {
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            worktreeBasePath: "/worktrees",
-          }),
-        ),
+      readRepoSettings: () =>
+        Effect.sync(() => {
+          const read = localRepoSettingsRead(repoConfigFixture({ worktreeBasePath: "/worktrees" }));
+          if (!brokenDefaultTarget) return read;
+          return blockSharedSettings(read, ["defaultTargetBranch" as const]);
+        }),
       getWorkspaceCatalog: () => Effect.succeed(catalog),
     },
     publish: (snapshot) => snapshots.push(snapshot),
@@ -584,6 +591,39 @@ describe("task merge detection service", () => {
         failure: expect.objectContaining({ message: "Target branch JSON is invalid." }),
       }),
     ]);
+  });
+
+  test("a broken default target fails only the tasks that inherit it", async () => {
+    const harness = createHarness({
+      tasks: [task(), task({ id: "task-2", targetBranch: { remote: "origin", branch: "main" } })],
+      branchTips: [branchTip("odt/task-1", "branch-1"), branchTip("odt/task-2", "branch-2")],
+      brokenDefaultTarget: true,
+    });
+
+    const snapshot = await runPass(harness);
+
+    expect(snapshot.tasks).toEqual([
+      expect.objectContaining({
+        taskId: "task-1",
+        targetBranch: null,
+        failure: expect.objectContaining({
+          message: expect.stringContaining(".openducktor.json is not valid JSON."),
+        }),
+      }),
+      expect.not.objectContaining({ failure: expect.anything() }),
+    ]);
+    expect(snapshot.tasks[1]).toMatchObject({ taskId: "task-2", targetBranch: { branch: "main" } });
+  });
+
+  test("a pass needs no default target when every task has its own", async () => {
+    const harness = createHarness({
+      tasks: [task({ targetBranch: { remote: "origin", branch: "main" } })],
+      brokenDefaultTarget: true,
+    });
+
+    const snapshot = await runPass(harness);
+
+    expect(snapshot.tasks[0]).not.toHaveProperty("failure");
   });
 
   test("uses the branch that the task worktree has checked out", async () => {

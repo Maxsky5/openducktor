@@ -5,7 +5,7 @@ import type { CloseTaskOptions } from "../../types/task-close";
 import type { TaskConfirmDialogState } from "./task-confirm-dialog-types";
 import { useTaskAsyncConfirmDialog } from "./use-task-async-confirm-dialog";
 import {
-  isCloseBlocked,
+  closeChoiceState,
   type TaskCloseImpact,
   useTaskCloseChoice,
   useTaskCloseImpact,
@@ -76,7 +76,9 @@ export function useTaskCloseConfirmDialog({
       onRemoveWorktreeChange,
       // Confirm waits for the loader, so the user sees what the close does first.
       confirmDisabled:
-        isPreparing || dialog.operation.isPending || isCloseBlocked(impact, removeWorktree),
+        isPreparing ||
+        dialog.operation.isPending ||
+        closeChoiceState(impact, removeWorktree).blocked,
     },
   };
 }

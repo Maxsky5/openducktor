@@ -1,3 +1,4 @@
+import { requireShared } from "./shared-repo-settings-reads";
 import {
   defaultRuntimeProfileId,
   type AgentSessionControlSendInput,
@@ -51,6 +52,7 @@ import {
   type WorkspaceSessionTargetCreationDependencies,
 } from "./workspace-session-target";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
+import { workspaceSessionDestinationSettings } from "./shared-setting-needs";
 
 export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependencies &
   WorkspaceSessionTargetCreationDependencies & {
@@ -59,7 +61,7 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
       Pick<GitPort, "listRefNames" | "listRemoteNames">;
     store: WorkspaceSessionStartDependencies["store"] & Pick<WorkspaceSessionStorePort, "create">;
     settings: WorkspaceSessionStartDependencies["settings"] &
-      Pick<WorkspaceSettingsService, "getRepoConfig" | "listCustomAgentRoles">;
+      Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
     chatNaming: Pick<WorkspaceSessionNaming, "registerCreated">;
     naming: NamingService;
     resolveParts: (
@@ -131,7 +133,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             "This draft was already used to create a workspace session. Start a new draft instead.",
           );
         }
-        const config = yield* deps.settings.getRepoConfig(request.workspaceId);
+        const config = yield* requireShared(
+          yield* deps.settings.readRepoSettings(request.workspaceId),
+          workspaceSessionDestinationSettings(request),
+        );
         const repoPath = yield* deps.git.canonicalizePath(config.repoPath);
         const assertedRepoPath = yield* deps.git.canonicalizePath(request.repoPath);
         if (normalizePathForComparison(repoPath) !== normalizePathForComparison(assertedRepoPath)) {

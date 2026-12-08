@@ -181,10 +181,10 @@ export const createHostApprovalPolicy = (deps: {
           const work = Effect.gen(function* () {
             let message = input.message;
             if (reject && workflowSession) {
-              const settings = yield* deps.preparation.promptSettings({
-                workspaceId: workflowSession.scope.workspaceId,
-                repoPath: root.repoPath,
-              });
+              const settings = yield* deps.preparation.promptSettings(
+                { workspaceId: workflowSession.scope.workspaceId, repoPath: root.repoPath },
+                workflowSession.workflow.prompts.readOnlyRejectionKeys,
+              );
               // A saved layer with a placeholder problem throws. It must reach the failure report.
               message = yield* Effect.try({
                 try: () =>

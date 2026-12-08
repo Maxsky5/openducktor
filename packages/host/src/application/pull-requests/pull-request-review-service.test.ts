@@ -184,8 +184,8 @@ const makeService = ({
   const taskReader: Pick<TaskReader, "getTask"> = {
     getTask: () => Effect.succeed(makeTask(pullRequest)),
   };
-  const workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig"> = {
-    getRepoConfig: () => Effect.succeed(makeRepoConfig(configuredProviderId)),
+  const workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig"> = {
+    getLocalRepoConfig: () => Effect.succeed(makeRepoConfig(configuredProviderId)),
   };
   return createPullRequestReviewService({
     resolver: Effect.runSync(createGitProviderResolver(providers)),

@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 
 const tones = {
   default: "border-border bg-muted/40 text-foreground",
+  success: "border-success-border bg-success-surface text-success-surface-foreground",
   warning: "border-warning-border bg-warning-surface text-warning-surface-foreground",
   destructive:
     "border-destructive-border bg-destructive-surface text-destructive-surface-foreground",

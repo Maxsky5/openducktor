@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { RepoConfig, RepositoryGitProviderContext } from "@openducktor/contracts";
+import type { EffectiveRepoConfig, RepositoryGitProviderContext } from "@openducktor/contracts";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
@@ -8,8 +8,9 @@ import { useWorkspaceRepositorySettings } from "./use-workspace-repository-setti
 
 type HookArgs = Parameters<typeof useWorkspaceRepositorySettings>[0];
 
-const createRepoConfig = (overrides: Partial<RepoConfig> = {}): RepoConfig => ({
+const createRepoConfig = (overrides: Partial<EffectiveRepoConfig> = {}): EffectiveRepoConfig => ({
   workspaceId: "repo",
+  blockedSharedSettings: null,
   workspaceName: "Repo",
   repoPath: "/repo",
   worktreeBasePath: "/worktrees",
@@ -27,7 +28,8 @@ const createRepoConfig = (overrides: Partial<RepoConfig> = {}): RepoConfig => ({
 });
 
 const createRepoConfigHost = (
-  loadRepoConfig: (workspaceId: string) => Promise<RepoConfig> = async () => createRepoConfig(),
+  loadRepoConfig: (workspaceId: string) => Promise<EffectiveRepoConfig> = async () =>
+    createRepoConfig(),
   loadProviderContext: (
     scope: import("@openducktor/contracts").WorkspaceRef,
   ) => Promise<RepositoryGitProviderContext> = async () => null,
@@ -48,7 +50,7 @@ const createHookHarness = (
 
 describe("useWorkspaceRepositorySettings", () => {
   test("exposes repo settings loading while the canonical config query is pending", async () => {
-    const config = Promise.withResolvers<RepoConfig>();
+    const config = Promise.withResolvers<EffectiveRepoConfig>();
     const hostClient = createRepoConfigHost(() => config.promise);
     const harness = createHookHarness(
       {

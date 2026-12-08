@@ -1,10 +1,7 @@
 import type { RepoAction } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
-import {
-  MISSING_DEFAULT_ACTION_MESSAGE,
-  splitRepoActions,
-} from "@openducktor/frontend-core/terminals/repo-actions";
+import { repoActionsOf, splitRepoActions } from "@openducktor/frontend-core/terminals/repo-actions";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactElement, useMemo } from "react";
@@ -85,7 +82,8 @@ export function TerminalLauncher({
 }): ReactElement {
   const gate = useCommandGate();
   const repoConfig = useQuery(repoConfigQueryOptions(owner.workspace.workspaceId));
-  const repoActions = repoConfig.data?.actions;
+  const actionsState = repoConfig.data ? repoActionsOf(repoConfig.data) : null;
+  const repoActions = actionsState?.kind === "ready" ? actionsState.actions : undefined;
   const split = useMemo(() => (repoActions ? splitRepoActions(repoActions) : null), [repoActions]);
   const blocked = model.startBlockedReason;
   const disabled = blocked !== null || !gate.open;
@@ -133,21 +131,21 @@ export function TerminalLauncher({
       {split?.kind === "empty" ? (
         <SectionFooter text="Add repository actions in the repository settings on the host." />
       ) : null}
+      {actionsState?.kind === "blocked" ? (
+        <View style={styles.notice}>
+          <Callout
+            tone="warning"
+            title="Repository actions are blocked"
+            message={actionsState.problem}
+          />
+        </View>
+      ) : null}
       {repoConfig.error ? (
         <View style={styles.notice}>
           <Callout
             tone="warning"
             title="Could not load repository actions"
             message={errorMessage(repoConfig.error)}
-          />
-        </View>
-      ) : null}
-      {split?.kind === "missing_default" ? (
-        <View style={styles.notice}>
-          <Callout
-            tone="warning"
-            title="Fix repository actions"
-            message={MISSING_DEFAULT_ACTION_MESSAGE}
           />
         </View>
       ) : null}

@@ -15,7 +15,7 @@ export const resolveTaskSessionStartTarget = ({
 }: {
   settingsConfig: SettingsConfigPort;
   gitPort: GitPort;
-  repoConfig: RepoConfig;
+  repoConfig: Pick<RepoConfig, "worktreeBasePath" | "workspaceId">;
   taskId: string;
   role: string;
   targetWorkingDirectory?: string;
@@ -25,16 +25,19 @@ export const resolveTaskSessionStartTarget = ({
       ? settingsConfig.resolveConfiguredPath(repoConfig.worktreeBasePath)
       : settingsConfig.defaultWorktreeBasePath(repoConfig.workspaceId);
     const worktreePath = settingsConfig.join(worktreeBase, taskId);
+    /** Known when the check of another target directory read it. */
+    let worktreeExists: boolean | undefined;
     let targetsCanonicalWorktree = !targetWorkingDirectory;
     if (targetWorkingDirectory) {
       targetsCanonicalWorktree =
         normalizePathForComparison(targetWorkingDirectory) ===
         normalizePathForComparison(worktreePath);
       if (!targetsCanonicalWorktree) {
-        const [targetExists, worktreeExists] = yield* Effect.all([
+        const [targetExists, exists] = yield* Effect.all([
           settingsConfig.pathExists(targetWorkingDirectory),
           settingsConfig.pathExists(worktreePath),
         ]);
+        worktreeExists = exists;
         if (targetExists && worktreeExists) {
           const [canonicalTargetPath, canonicalWorktreePath] = yield* Effect.all([
             gitPort.canonicalizePath(targetWorkingDirectory),
@@ -61,5 +64,5 @@ export const resolveTaskSessionStartTarget = ({
       );
     }
 
-    return { worktreeBase, worktreePath };
+    return { worktreeBase, worktreePath, worktreeExists };
   });

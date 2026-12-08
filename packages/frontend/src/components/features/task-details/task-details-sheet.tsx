@@ -130,7 +130,6 @@ export function TaskDetailsSheetContent(
 
   return (
     <>
-      <SheetTitle className="sr-only">{task.title}</SheetTitle>
       <SheetDescription className="sr-only">
         Inspect task details and workflow actions.
       </SheetDescription>

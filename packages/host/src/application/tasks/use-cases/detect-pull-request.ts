@@ -1,4 +1,5 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
@@ -48,13 +49,17 @@ export const createTaskPullRequestDetectionUseCase = ({
         directMerge: metadata.directMerge,
       });
 
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        targetBranchSettings([current]),
+      );
       const effectiveRepoPath = repoConfig.repoPath;
       const taskContext = yield* requireTaskBranches(dependencies, {
         workspaceId: input.workspaceId,
         repoPath: effectiveRepoPath,
         task: current,
         operationLabel: "Pull request detection",
+        config: repoConfig,
       });
       const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();

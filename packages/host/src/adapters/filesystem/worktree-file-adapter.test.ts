@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
@@ -27,7 +37,10 @@ describe("createWorktreeFileAdapter", () => {
       await rm(root, { force: true, recursive: true });
     }
   });
-  test("rejects configured copy paths that leave the repository", async () => {
+  test.each([
+    ["../secret", "Use a path inside the repository"],
+    [" .env", "Use a path without spaces at its ends"],
+  ])("rejects the configured copy path %p with the shared file rule", async (copyPath, message) => {
     const root = await createTempRoot();
     const repo = path.join(root, "repo");
     const worktree = path.join(root, "worktree");
@@ -38,12 +51,84 @@ describe("createWorktreeFileAdapter", () => {
     const files = createWorktreeFileAdapter();
     try {
       await expect(
-        Effect.runPromise(files.copyConfiguredPaths(repo, worktree, ["../secret"])),
-      ).rejects.toThrow("cannot traverse outside");
+        Effect.runPromise(files.copyConfiguredPaths(repo, worktree, [copyPath])),
+      ).rejects.toThrow(message);
     } finally {
       await rm(root, { force: true, recursive: true });
     }
   });
+  test.each([
+    ["a nested Git checkout in a copied folder", "vendor/lib/.git/config", "vendor"],
+    ["a link to Git metadata", null, "linked"],
+  ])("rejects %s and copies nothing", async (_name, metadataFile, configured) => {
+    const root = await realpath(await createTempRoot());
+    const repo = path.join(root, "repo");
+    const worktree = path.join(root, "worktree");
+    await mkdir(path.join(repo, "vendor/lib/.git"), { recursive: true });
+    await mkdir(path.join(repo, ".git"), { recursive: true });
+    await mkdir(worktree, { recursive: true });
+    if (metadataFile) await writeFile(path.join(repo, metadataFile), "[core]\n");
+    await writeFile(path.join(repo, ".git", "config"), "[core]\n");
+    await symlink(".git/config", path.join(repo, "linked"));
+    const files = createWorktreeFileAdapter();
+    try {
+      await expect(
+        Effect.runPromise(files.copyConfiguredPaths(repo, worktree, [configured])),
+      ).rejects.toThrow("cannot include Git metadata");
+      await expect(readFile(path.join(worktree, configured, "lib/.git/config"))).rejects.toThrow();
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+  const withCopyRoots = async (run: (repo: string, worktree: string) => Promise<void>) => {
+    const root = await realpath(await createTempRoot());
+    const repo = path.join(root, "repo");
+    const worktree = path.join(root, "worktree");
+    await mkdir(path.join(repo, ".git"), { recursive: true });
+    await mkdir(path.join(repo, "config"), { recursive: true });
+    await mkdir(worktree, { recursive: true });
+    await writeFile(path.join(repo, ".git", "config"), "[core]\n");
+    try {
+      await run(repo, worktree);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  };
+  test("rejects a file that a linked folder places in Git metadata", () =>
+    withCopyRoots(async (repo, worktree) => {
+      await symlink(".git", path.join(repo, "meta"));
+      await expect(
+        Effect.runPromise(
+          createWorktreeFileAdapter().copyConfiguredPaths(repo, worktree, ["meta/config"]),
+        ),
+      ).rejects.toThrow("cannot include Git metadata");
+      await expect(readFile(path.join(worktree, "meta/config"))).rejects.toThrow();
+    }));
+  test("keeps the text of a relative link in a copied folder", () =>
+    withCopyRoots(async (repo, worktree) => {
+      await writeFile(path.join(repo, "config", "local.json"), "{}\n");
+      await symlink("local.json", path.join(repo, "config", "current.json"));
+      await Effect.runPromise(
+        createWorktreeFileAdapter().copyConfiguredPaths(repo, worktree, ["config"]),
+      );
+      await expect(readlink(path.join(worktree, "config", "current.json"))).resolves.toBe(
+        "local.json",
+      );
+      await expect(readFile(path.join(worktree, "config", "current.json"), "utf8")).resolves.toBe(
+        "{}\n",
+      );
+    }));
+  test("removes a copied link whose target is not in the worktree, and fails", () =>
+    withCopyRoots(async (repo, worktree) => {
+      await writeFile(path.join(repo, "secret.env"), "TOKEN=1\n");
+      await symlink("../secret.env", path.join(repo, "config", "env"));
+      await expect(
+        Effect.runPromise(
+          createWorktreeFileAdapter().copyConfiguredPaths(repo, worktree, ["config"]),
+        ),
+      ).rejects.toThrow("link to a missing file: config/env");
+      await expect(lstat(path.join(worktree, "config", "env"))).rejects.toThrow();
+    }));
   test("resolves a missing cleanup path through a symlinked managed root", async () => {
     const root = await createTempRoot();
     const configuredRoot = path.join(root, "configured-worktrees");

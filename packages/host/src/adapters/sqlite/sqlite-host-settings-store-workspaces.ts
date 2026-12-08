@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import * as schema from "./sqlite-host-settings-schema";
+import { workspaceSharedSettingOverrides } from "./sqlite-shared-setting-overrides-schema";
 import { settingsKeyChanges, settingsRowBatches } from "./sqlite-host-settings-store-validation";
 import {
   promptKeyColumns,
@@ -23,7 +24,6 @@ export const saveWorkspace = (
     const workspaceId = config.workspaceId;
     const actionsChanged = !jsonValuesEqual(previous?.actions.items, config.actions.items);
     const values = workspaceValues(config);
-    if (actionsChanged) values.defaultActionId = null;
     if (!previous) {
       yield* session.execute((db) => db.insert(schema.workspaces).values(values), operation);
     } else if (!jsonValuesEqual(workspaceValues(previous), values))
@@ -176,15 +176,6 @@ export const saveWorkspace = (
       }));
       for (const rows of settingsRowBatches(actions))
         yield* session.execute((db) => db.insert(schema.workspaceActions).values(rows), operation);
-      if (config.actions.defaultActionId !== null)
-        yield* session.execute(
-          (db) =>
-            db
-              .update(schema.workspaces)
-              .set({ defaultActionId: config.actions.defaultActionId })
-              .where(eq(schema.workspaces.workspaceId, workspaceId)),
-          operation,
-        );
     }
     if (!jsonValuesEqual(previous?.worktreeCopyPaths, config.worktreeCopyPaths)) {
       if (previous)
@@ -203,6 +194,26 @@ export const saveWorkspace = (
       for (const rows of settingsRowBatches(paths))
         yield* session.execute(
           (db) => db.insert(schema.workspaceCopyPaths).values(rows),
+          operation,
+        );
+    }
+    const overrideKeys = config.sharedSettingOverrides ?? [];
+    if (!jsonValuesEqual(previous?.sharedSettingOverrides ?? [], overrideKeys)) {
+      if (previous?.sharedSettingOverrides?.length)
+        yield* session.execute(
+          (db) =>
+            db
+              .delete(workspaceSharedSettingOverrides)
+              .where(eq(workspaceSharedSettingOverrides.workspaceId, workspaceId)),
+          operation,
+        );
+      const overrides = overrideKeys.map((settingKey) => ({
+        workspaceId,
+        settingKey,
+      }));
+      for (const rows of settingsRowBatches(overrides))
+        yield* session.execute(
+          (db) => db.insert(workspaceSharedSettingOverrides).values(rows),
           operation,
         );
     }

@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withConfigCommit } from "../config/config-commit";
 import { settingsSnapshotSaveInputSchema } from "@openducktor/contracts";
@@ -40,6 +41,7 @@ describe("settings config files", () => {
         const service = createWorkspaceSettingsService(
           fixture.settingsConfig,
           testWorkflowSettings(),
+          createRepositoryFilesAdapter(),
           createTestRuntimeProfileService({ settingsConfig: fixture.settingsConfig }),
         );
         const shortcuts = createKeyboardShortcutSettingsService({
@@ -108,6 +110,8 @@ describe("settings config files", () => {
         readRepoConfigByRepoPath: unexpected,
         readWorkspaceCatalogSnapshot: unexpected,
         readAutopilotSettings: unexpected,
+        readSharedFilesTrust: unexpected,
+        updateSharedFilesTrust: unexpected,
         readConfig: unexpected,
         updateConfig: (change) =>
           Effect.promise(async () => {
@@ -141,6 +145,7 @@ describe("settings config files", () => {
         const service = createWorkspaceSettingsService(
           adapter,
           testWorkflowSettings(),
+          createRepositoryFilesAdapter(),
           createTestRuntimeProfileService({ settingsConfig: adapter }),
         );
         const draft = await Effect.runPromise(service.getSettingsSnapshot());
@@ -179,6 +184,7 @@ describe("settings config files", () => {
         const restartedService = createWorkspaceSettingsService(
           restartedAdapter,
           testWorkflowSettings(),
+          createRepositoryFilesAdapter(),
           createTestRuntimeProfileService({ settingsConfig: restartedAdapter }),
         );
         const loaded = await Effect.runPromise(restartedService.getSettingsSnapshot());

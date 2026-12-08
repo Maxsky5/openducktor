@@ -27,12 +27,17 @@ import {
 
 type WorktreeTarget = Extract<WorkspaceSessionExecutionTarget, { kind: "local_worktree" }>;
 
+/** The settings of an archive that removes a worktree: the default target is protected. */
+type ArchiveConfig = Pick<RepoConfig, "repoPath" | "defaultTargetBranch">;
+/** The settings of a worktree that a restore creates again. A failed restore removes it again. */
+type RestoreConfig = ArchiveConfig & Pick<RepoConfig, "worktreeCopyPaths" | "actions">;
+
 /** The archive preview of the worktree itself. The caller adds the owners. */
 type WorktreeArchivePreview = Omit<WorkspaceSessionArchivePreview, "sharedWith" | "taskOwners">;
 
 const validateRemovableBranch = (
   { git }: WorkspaceSessionTargetDependencies,
-  config: RepoConfig,
+  config: ArchiveConfig,
   branchName: string | null,
 ): Effect.Effect<void, HostError> =>
   Effect.gen(function* () {
@@ -50,7 +55,7 @@ const validateRemovableBranch = (
 
 export const readWorkspaceSessionArchivePreview = (
   dependencies: WorkspaceSessionTargetDependencies,
-  config: RepoConfig,
+  config: ArchiveConfig,
   target: WorktreeTarget,
 ): Effect.Effect<WorktreeArchivePreview, HostError> =>
   Effect.gen(function* () {
@@ -90,7 +95,7 @@ export const readWorkspaceSessionArchivePreview = (
 
 export const removeWorkspaceSessionWorktree = (
   dependencies: WorkspaceSessionTargetDependencies,
-  config: RepoConfig,
+  config: ArchiveConfig,
   target: WorktreeTarget,
   worktreePath: string,
 ) =>
@@ -148,7 +153,7 @@ export const removeWorkspaceSessionWorktree = (
 export const withRestoredWorkspaceSessionWorktree = <A, E>(
   dependencies: WorkspaceSessionTargetDependencies,
   owner: WorkspaceSessionRefInput,
-  config: RepoConfig,
+  config: RestoreConfig,
   target: WorktreeTarget,
   targetBranch: GitTargetBranch,
   use: (target: WorktreeTarget) => Effect.Effect<A, E>,

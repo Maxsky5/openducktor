@@ -59,6 +59,7 @@ const buildWorkflowStateByRole = (params: {
         role,
         workflow,
         liveSession: params.liveSessionByRole[role] ?? "none",
+        hasSession: false,
         waitingOnBackground: false,
       }),
     ]),

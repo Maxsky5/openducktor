@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -131,14 +132,7 @@ const setup = (
       taskReader,
       queries,
       settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
-      settings: {
-        getRepoConfig: () =>
-          Effect.succeed(
-            repoConfigFixture({
-              workspaceName: "Workspace",
-            }),
-          ),
-      },
+      settings: savedRepoSettingsReads(repoConfigFixture({ workspaceName: "Workspace" })),
     }),
     goalRules: allowAllGoalCommands,
     runtime: {

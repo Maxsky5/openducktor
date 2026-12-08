@@ -1,23 +1,45 @@
-import type { RepoAction, RepoActions } from "@openducktor/contracts";
-
-export const MISSING_DEFAULT_ACTION_MESSAGE =
-  "The default action no longer exists. Choose a default action in the repository actions.";
+import {
+  effectiveDefaultActionId,
+  type EffectiveRepoConfig,
+  type RepoAction,
+  type RepoActions,
+} from "@openducktor/contracts";
 
 /** The repository actions that a client offers: the default action first, then the others. */
 export type SplitRepoActions =
   | { kind: "empty" }
-  // Saved settings always name an existing default action. This state shows a broken config
-  // instead of a run control that cannot work.
-  | { kind: "missing_default" }
   | { kind: "ready"; defaultAction: RepoAction; otherActions: RepoAction[] };
 
 export const splitRepoActions = ({ items, defaultActionId }: RepoActions): SplitRepoActions => {
-  if (items.length === 0) return { kind: "empty" };
-  const defaultAction = items.find((action) => action.id === defaultActionId);
-  if (!defaultAction) return { kind: "missing_default" };
+  const defaultId = effectiveDefaultActionId(items, defaultActionId);
+  const defaultAction = items.find((action) => action.id === defaultId);
+  if (!defaultAction) return { kind: "empty" };
   return {
     kind: "ready",
     defaultAction,
     otherActions: items.filter((action) => action.id !== defaultAction.id),
   };
+};
+
+/** The repository actions that a client offers, or the problem that blocks them. */
+export type RepoActionsState =
+  | {
+      readonly kind: "blocked";
+      /** What is wrong with the shared settings file, then what the user can do. */
+      readonly problem: string;
+    }
+  | { readonly kind: "ready"; readonly actions: RepoActions };
+
+/**
+ * The repository actions of an effective config. A broken shared settings file blocks them: the
+ * config keeps the local actions, but the host refuses to run them.
+ */
+export const repoActionsOf = (config: EffectiveRepoConfig): RepoActionsState => {
+  const blocked = config.blockedSharedSettings;
+  if (blocked?.names.includes("actions"))
+    return {
+      kind: "blocked",
+      problem: `${blocked.problem.message} ${blocked.problem.nextAction}`,
+    };
+  return { kind: "ready", actions: config.actions };
 };

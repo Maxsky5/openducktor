@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import {
-  repoConfigSchema,
+  type EffectiveRepoConfig,
   type WorkspaceSession,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
@@ -35,7 +35,7 @@ import {
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 const source: WorkspaceSession = {
   id: "source",
@@ -76,7 +76,7 @@ function mountFork(
     ...overrides,
     client: {
       workspaceGetRepoConfig: async () =>
-        repoConfigFixture({
+        effectiveRepoConfigFixture({
           workspaceId: "workspace",
           workspaceName: "Workspace",
           branchPrefix: "odt",
@@ -188,7 +188,7 @@ async function renderFork(...args: Parameters<typeof mountFork>) {
 }
 
 test("Fork chat opens and keeps worktree edits while repository defaults load", async () => {
-  const config = Promise.withResolvers<ReturnType<typeof repoConfigSchema.parse>>();
+  const config = Promise.withResolvers<EffectiveRepoConfig>();
   const fork = mock(async () => {
     throw new Error("Forking is not part of opening the form");
   });
@@ -207,7 +207,7 @@ test("Fork chat opens and keeps worktree edits while repository defaults load", 
     expect(view.getByRole("status").textContent).toBe("Loading branch defaults…");
     await act(async () =>
       config.resolve(
-        repoConfigFixture({
+        effectiveRepoConfigFixture({
           workspaceId: "workspace",
           workspaceName: "Workspace",
           branchPrefix: "team",
@@ -227,7 +227,7 @@ test("Fork chat opens and keeps worktree edits while repository defaults load", 
     expect(fork).not.toHaveBeenCalled();
   } finally {
     config.resolve(
-      repoConfigFixture({
+      effectiveRepoConfigFixture({
         workspaceId: "workspace",
         workspaceName: "Workspace",
       }),

@@ -1,7 +1,12 @@
 import { type ReactElement, useLayoutEffect, useRef } from "react";
 import { WORKFLOW_PROMPTS_DESCRIPTION } from "./settings-modal-constants";
 import { ListHeading, PromptPageHeader } from "./settings-prompt-page-header";
-import { PromptRows, useRestoreRowFocus, WorkflowErrors } from "./settings-prompt-rows";
+import {
+  PromptRows,
+  useRestoreRowFocus,
+  WorkflowErrors,
+  WorkflowGone,
+} from "./settings-prompt-rows";
 import type { PromptWorkflow } from "./settings-prompt-owners";
 
 type PromptWorkflowPageProps = {
@@ -42,6 +47,7 @@ export function PromptWorkflowPage({
         onBack={onBack}
       >
         <p className="text-xs text-muted-foreground">{WORKFLOW_PROMPTS_DESCRIPTION}</p>
+        {workflow.workflowGone ? <WorkflowGone /> : null}
       </PromptPageHeader>
       <div
         ref={listRef}

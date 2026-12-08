@@ -1,3 +1,4 @@
+import { workspaceMatchesScope, workspaceScopeMismatch } from "../../domain/workspace-scope";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -58,7 +59,7 @@ test("checks real legacy directories when the workspace base is absent and rejec
         defaultRepoWorktreeBasePath: () => legacyBase,
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfigByRepoPath: () =>
+        getLocalRepoConfigByRepoPath: () =>
           Effect.succeed(
             repoConfigFixture({
               workspaceId: "workspace",
@@ -141,7 +142,7 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
         defaultRepoWorktreeBasePath: () => join(root, "legacy"),
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfigByRepoPath: () =>
+        getLocalRepoConfigByRepoPath: () =>
           Effect.succeed(
             repoConfigFixture({
               workspaceId: "workspace",
@@ -195,7 +196,7 @@ for (const base of ["/workspace", "/legacy"]) {
                 defaultRepoWorktreeBasePath: () => "/legacy",
               }),
               workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-                getRepoConfigByRepoPath: () =>
+                getLocalRepoConfigByRepoPath: () =>
                   Effect.succeed(
                     repoConfigFixture({
                       workspaceId: "workspace",
@@ -234,15 +235,22 @@ test.each(["workflow", "repository"] as const)(
         resolveConfiguredPath: (path) => path,
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: (workspaceId) =>
-          Effect.succeed(
-            repoConfigFixture({
-              workspaceId,
-              workspaceName: workspaceId,
-              worktreeBasePath: `/worktrees/${workspaceId}`,
-            }),
-          ),
-        getRepoConfigByRepoPath: () =>
+        // The resolver reads the selected workspace with its repository scope. The settings
+        // service fails a read whose scope no longer matches the workspace.
+        getLocalRepoConfig: (workspace) => {
+          if (!(workspace instanceof Object))
+            return Effect.die(new Error("unexpected unscoped workspace read"));
+          const { workspaceId } = workspace;
+          const config = repoConfigFixture({
+            workspaceId,
+            workspaceName: workspaceId,
+            worktreeBasePath: `/worktrees/${workspaceId}`,
+          });
+          return workspaceMatchesScope(workspace, config)
+            ? Effect.succeed(config)
+            : Effect.fail(workspaceScopeMismatch());
+        },
+        getLocalRepoConfigByRepoPath: () =>
           Effect.fail(
             new HostValidationError({
               message: "Several workspaces share this path. Select a workspace.",

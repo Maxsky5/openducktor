@@ -1,3 +1,4 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import type {
   DirectMergeRecord,
@@ -45,7 +46,15 @@ type ResetFailure = "none" | "clear merge" | "transition" | "publish";
 const createHarness = (
   afterMergeClear: Effect.Effect<void> = Effect.void,
   gitOverrides: Partial<GitPort> = {},
+  /** Blocks the cleanup commands, as a broken trusted file does. */
+  brokenCleanupSettings = false,
 ) => {
+  const settings = createBuildWorkspaceSettingsService({
+    workspaceId: "repo",
+    repoPath: "/repo",
+    hooks: { beforeWorktreeRemoval: [] },
+    defaultTargetBranch: { branch: "main" },
+  });
   const calls: unknown[] = [];
   const observations: TaskCompletionObservation[] = [];
   const live = createLiveWorkflowObservations();
@@ -119,12 +128,19 @@ const createHarness = (
     taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
     worktreeOwners: noWorktreeOwners,
     worktreeFiles: createBuildStartWorktreeFiles(calls),
-    workspaceSettingsService: createBuildWorkspaceSettingsService({
-      workspaceId: "repo",
-      repoPath: "/repo",
-      hooks: { beforeWorktreeRemoval: [] },
-      defaultTargetBranch: { branch: "main" },
-    }),
+    workspaceSettingsService: {
+      ...settings,
+      readRepoSettings: (workspace) =>
+        settings
+          .readRepoSettings(workspace)
+          .pipe(
+            Effect.map((read) =>
+              brokenCleanupSettings
+                ? blockSharedSettings(read, ["beforeWorktreeRemoval" as const])
+                : read,
+            ),
+          ),
+    },
     taskStore: {
       listTasks: () => Effect.sync(() => [current]),
       getTaskMetadata: () =>
@@ -221,6 +237,15 @@ const createHarness = (
 };
 
 describe("task completion recovery and reset", () => {
+  test("a broken shared settings file stops a local direct merge before it changes Git", async () => {
+    const harness = createHarness(Effect.void, {}, true);
+    await expect(Effect.runPromise(harness.service.directMerge(mergeInput))).rejects.toThrow(
+      ".openducktor.json is not valid JSON.",
+    );
+    expect(harness.mergeCalls()).toBe(0);
+    expect(harness.directMerge()).toBeUndefined();
+  });
+
   test.each(["merge_commit", "squash", "rebase"] as const)(
     "%s recovery retains applied content evidence and blocks a target revert",
     async (method) => {

@@ -27,6 +27,7 @@ const worktreeImpact = (overrides: Partial<TaskWorktreeImpact> = {}): TaskWorktr
   uncommittedFileCount: 0,
   terminalCount: 0,
   worktreeOwners: worktreeOwnersRead(),
+  keepWorktreeRead: { isLoading: false, error: null, retry: noop },
   ...overrides,
 });
 

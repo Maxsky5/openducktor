@@ -8,7 +8,7 @@ import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-
 import { BrowserServiceError } from "./browser-service-error";
 
 export type BrowserOwnerAccessDependencies = {
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   git: Pick<GitPort, "canonicalizePath">;
   tasks: Pick<TaskReader, "getTask">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "get">;
@@ -31,7 +31,7 @@ export const createBrowserOwnerAccess = ({
     operation: string,
   ): Effect.Effect<void, BrowserServiceError> =>
     Effect.gen(function* () {
-      const config = yield* settings.getRepoConfig(owner.workspaceId).pipe(
+      const config = yield* settings.getLocalRepoConfig(owner.workspaceId).pipe(
         Effect.mapError(
           (cause) =>
             new BrowserServiceError({

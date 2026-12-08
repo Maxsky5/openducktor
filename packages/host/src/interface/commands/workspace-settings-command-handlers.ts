@@ -62,7 +62,7 @@ const parseAgentStudioStateInput = (record: CommandInputRecord) => {
 export const createWorkspaceSettingsCommandHandlers = (
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
-    | "getRepoConfig"
+    | "getEffectiveRepoConfig"
     | "getSettingsSnapshot"
     | "listWorkspaces"
     | "listCustomAgentRoles"
@@ -144,7 +144,7 @@ export const createWorkspaceSettingsCommandHandlers = (
       );
     },
     workspace_get_repo_config: (args) =>
-      workspaceSettingsService.getRepoConfig(
+      workspaceSettingsService.getEffectiveRepoConfig(
         requireString(
           commandInputStringSchema.safeParse(
             requireObjectArgs("workspace_get_repo_config", args, "workspaceId").workspaceId,

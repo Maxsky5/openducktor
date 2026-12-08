@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import type { TaskApprovalContext } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { normalizeApprovalTargetBranch, publishTargetFromTargetBranch } from "../../../domain/task";
@@ -8,6 +7,8 @@ import { loadDefaultMergeMethod } from "../support/task-workflow-helpers";
 import { requireApprovalAvailable } from "../support/task-workflow-events";
 import { findLatestCleanupTarget } from "../support/task-worktree-cleanup";
 import { loadLiveApprovalPreparation } from "../support/approval-readiness";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 
 export const createTaskApprovalContextUseCase = ({
@@ -33,8 +34,8 @@ export const createTaskApprovalContextUseCase = ({
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       yield* requireApprovalAvailable(workflow, current);
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
-      const effectiveRepoPath = repoConfig.repoPath;
+      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+      const effectiveRepoPath = repoSettings.local.repoPath;
       const metadata = yield* taskStore.getTaskMetadata({
         ...input,
         repoPath: effectiveRepoPath,
@@ -115,7 +116,8 @@ export const createTaskApprovalContextUseCase = ({
         dependencies,
         current,
         taskWorktree.workingDirectory,
-        repoConfig,
+        // A saved task target needs no repository default.
+        yield* requireShared(repoSettings, targetBranchSettings([current])),
       );
 
       const approvalContext: TaskApprovalContext = {

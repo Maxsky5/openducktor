@@ -165,6 +165,16 @@ An unresolved runtime handoff blocks task closure, direct merge, and Remove Work
 
 A merged pull request retry stops saved task sessions before it closes the task. With Keep Worktree, the retry skips branch inspection. The retry needs an available task branch to remove the worktree or delete local branches.
 
+## Related local branches
+
+A task owns a local branch in each of these cases:
+
+- The worktree setup of the task created the branch. `task_branch_claims` records the exact name, also for a branch that the naming model named.
+- The branch is checked out in the canonical task worktree.
+- The branch name is the repository branch prefix, a slash, and the task ID, or that name with a dash and more text.
+
+The target branch of the task is never a task branch. The worktree setup claims its branch only after the setup succeeds. A new claim of a name removes the claims of other tasks on that name, and a branch delete by OpenDucktor removes the claims of that name. A failed direct-merge close that restores a deleted branch claims it again. When a user trusts the shared files of a checkout, the host first claims the branches that match the saved local prefix, so a shared prefix keeps the earlier task branches. Merge detection, Reset Task, Close Task, Delete Task, Remove Worktree, the process view, and workspace removal use this rule.
+
 ## Remove worktree
 
 Remove Worktree is a core task action of a closed task. The host rejects `task_worktree_remove` for a task that is not `closed`. The detail sheet reads the worktree of a closed task and shows the action while the task has a managed worktree or a related local branch. The desktop detail sheet and the mobile task details show it in the actions menu, after Reset Task and Close Task and before Delete Task. The command palette and the Kanban card do not show it, because they do not read the worktree.

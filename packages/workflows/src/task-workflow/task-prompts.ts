@@ -149,6 +149,8 @@ export type TaskPrompts = {
   /** The goal prompt of the workflow, which tells a model how to write the goal of a launch. */
   goalPrompt(input: GoalPromptInput): BuiltAgentPrompt;
   readOnlyRejection(input: { role: string; settings: PromptSettings }): string;
+  /** The settings keys of the prompts that `readOnlyRejection` builds. */
+  readonly readOnlyRejectionKeys: readonly string[];
   /** The placeholders that OpenDucktor supplies when it builds the prompt of this settings key. */
   placeholdersOf(key: string): readonly AgentPromptPlaceholder[];
   /**
@@ -161,6 +163,14 @@ export type TaskPrompts = {
     settings: PromptSettings,
     session: { role: string; launchActionId?: string | undefined },
   ): string | undefined;
+  /**
+   * The settings keys of the prompts that a session of the role builds: its system prompt and, for
+   * a launch, the prompt of the launch action.
+   */
+  sessionPromptKeys(session: {
+    role: string;
+    launchActionId?: string | undefined;
+  }): readonly string[];
 };
 
 type LaunchTemplate = { templateId: string; kind: "kickoff" | "message" };
@@ -543,6 +553,14 @@ export const createTaskPrompts = (
     return role;
   };
 
+  const sessionPromptKeys: TaskPrompts["sessionPromptKeys"] = ({ role, launchActionId }) => {
+    const launch = launchActionId === undefined ? undefined : launchTemplates.get(launchActionId);
+    return [
+      systemTemplateOf(role),
+      ...SYSTEM_PROMPT_IDS.map(workflowKey),
+      ...(launch ? [workflowKey(launch.templateId)] : []),
+    ];
+  };
   return {
     templates,
     templateRoles: (id) => templateRolesByKey.get(template(workflowKey(id)).key)!,
@@ -599,6 +617,7 @@ export const createTaskPrompts = (
         settings,
       );
     },
+    readOnlyRejectionKeys: [workflowKey(WORKFLOW_PROMPT_IDS.readOnlyRejection)],
     readOnlyRejection: ({ role, settings }) =>
       buildPrompt(
         [workflowKey(WORKFLOW_PROMPT_IDS.readOnlyRejection)],
@@ -606,14 +625,9 @@ export const createTaskPrompts = (
         settings,
       ).prompt,
     placeholdersOf,
-    findLayerProblem: (settings, { role, launchActionId }) => {
-      const launch = launchActionId === undefined ? undefined : launchTemplates.get(launchActionId);
-      const keys = [
-        systemTemplateOf(role),
-        ...SYSTEM_PROMPT_IDS.map(workflowKey),
-        ...(launch ? [workflowKey(launch.templateId)] : []),
-      ];
-      for (const key of keys) {
+    sessionPromptKeys,
+    findLayerProblem: (settings, session) => {
+      for (const key of sessionPromptKeys(session)) {
         const problem = savedLayerProblem(template(key), settings);
         if (problem !== undefined) return problem;
       }

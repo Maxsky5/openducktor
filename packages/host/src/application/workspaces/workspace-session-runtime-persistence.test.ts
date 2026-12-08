@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -73,8 +74,8 @@ describe("Workspace Session persistence through the shared command module", () =
             taskWorkflows: builtinTaskWorkflows,
             taskReader: createTaskStoreTestDouble({}),
             settings: {
-              getRepoConfig: () => Effect.succeed(config),
-              getRepoConfigByRepoPath: () => Effect.succeed(config),
+              getLocalRepoConfig: () => Effect.succeed(config),
+              getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
             },
             finalize: (ref, expectedRuntimeId) =>
               fail && failureStage === "preparation"
@@ -1014,7 +1015,7 @@ describe("Workspace Session persistence through the shared command module", () =
       markTitleSyncPending: h.persistence.markTitleSyncPending,
       store: h.store,
       settings: {
-        getRepoConfig: () => Effect.succeed(config),
+        ...savedRepoSettingsReads(config),
         getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
         listCustomAgentRoles: () => Effect.succeed([]),
       },

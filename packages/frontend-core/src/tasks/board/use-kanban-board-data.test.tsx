@@ -140,6 +140,38 @@ describe("useKanbanBoardData", () => {
     }
   });
 
+  test("marks a repository copy of a workflow in the workflow names of a column", async () => {
+    const builtin = builtinWorkspaceWorkflowsFixture.newTaskWorkflow;
+    const repositoryWorkflow = {
+      ...builtin,
+      definition: { ...builtin.definition, id: "repository:workspace-1:flow" },
+      origin: {
+        kind: "repository" as const,
+        workspaceId: "workspace-1",
+        authoredWorkflowId: "flow",
+      },
+    };
+    const tasks = [
+      createTaskCardFixture({ id: "TASK-1" }),
+      createTaskCardFixture({
+        id: "TASK-2",
+        workflow: { id: "repository:workspace-1:flow", revision: 1 },
+        taskWorkflow: repositoryWorkflow,
+      }),
+    ];
+    const { harness } = renderBoardData(tasks, async () => createSettingsSnapshotFixture());
+    try {
+      await harness.mount();
+      await harness.waitFor((board) => !board.isLoadingTasks);
+      expect(harness.getLatest().mixedBoard?.columnWorkflows.get("open")).toEqual([
+        builtin.definition.label,
+        `${builtin.definition.label} (repository)`,
+      ]);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("loads in the foreground until the first settings read ends", async () => {
     const settings = Promise.withResolvers<SettingsSnapshot>();
     const { harness } = renderBoardData([createTaskCardFixture()], () => settings.promise);

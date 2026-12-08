@@ -3,6 +3,8 @@ import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
 import { selectPickedModel } from "./repository-agent-selection";
 import { RepositoryModelBlock, type RepositoryModelBlockProps } from "./repository-model-block";
 
+const NAMING_MODEL = { name: "namingModel" } as const;
+
 type RepositoryNamingModelBlockProps = Pick<
   RepositoryModelBlockProps,
   | "catalogResources"
@@ -61,6 +63,7 @@ export function RepositoryNamingModelBlock({
       onClear={() =>
         onUpdateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, namingModel: undefined }))
       }
+      sharedTarget={NAMING_MODEL}
     />
   );
 }

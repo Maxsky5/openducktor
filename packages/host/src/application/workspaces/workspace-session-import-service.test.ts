@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type GitTargetBranch,
@@ -151,15 +152,14 @@ const setup = async () => {
         }),
     },
     settings: {
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigSchema.parse({
-            workspaceId: "fairnest",
-            workspaceName: "Fairnest",
-            repoPath: "/repo",
-            defaultTargetBranch: state.defaultTargetBranch,
-          }),
-        ),
+      ...savedRepoSettingsReads(() =>
+        repoConfigSchema.parse({
+          workspaceId: "fairnest",
+          workspaceName: "Fairnest",
+          repoPath: "/repo",
+          defaultTargetBranch: state.defaultTargetBranch,
+        }),
+      ),
       getWorkspaceCatalog: () =>
         Effect.sync(() => ({
           ...workspaceSessionCatalog({ workspaceId: "fairnest", repoPath: "/repo" }),

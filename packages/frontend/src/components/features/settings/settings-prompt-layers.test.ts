@@ -90,12 +90,17 @@ describe("prompt status and preview", () => {
     expect(
       promptStatus(
         specStart,
-        { kind: "repository", edited: repository, inherited: global },
+        { kind: "repository", workspaceId: "repo", edited: repository, inherited: global },
         undefined,
       ),
     ).toEqual({ ...UNCHANGED, appended: true, globalChanges: true });
     expect(
-      inheritedPromptText(specStart, { kind: "repository", edited: repository, inherited: global }),
+      inheritedPromptText(specStart, {
+        kind: "repository",
+        workspaceId: "repo",
+        edited: repository,
+        inherited: global,
+      }),
     ).toBe("Global base");
     expect(inheritedPromptText(specStart, { kind: "global", edited: empty() })).toBe(
       specStart.template,

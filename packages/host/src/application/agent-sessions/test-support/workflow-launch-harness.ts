@@ -1,3 +1,4 @@
+import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../tasks/task-workflows";
 import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
@@ -27,7 +28,13 @@ import {
   GITHUB_PROVIDER_DESCRIPTOR,
   repositoryGitProviderContextSchema,
   taskCardSchema,
+  type SharedSettingName,
 } from "@openducktor/contracts";
+import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
+import {
+  readRepoSettingsOf,
+  type RepoSettingsRead,
+} from "../../workspaces/shared-repo-settings-reads";
 import { Deferred, Effect } from "effect";
 import { collectTaskStatusChanges } from "../../../ports/task-status-changes";
 import {
@@ -420,12 +427,45 @@ export const createLaunchHarness = async (
         ),
     },
   });
+  /** The reads of the trusted settings file of the checkout. */
+  let settingsFileReads = 0;
+  const repositoryFiles: RepositoryFilesPort = {
+    openCheckout: () =>
+      Effect.succeed({
+        readFile: () =>
+          Effect.sync(() => {
+            settingsFileReads += 1;
+            return { state: "file" as const, text: '{ "version": 1 }', revision: "settings" };
+          }),
+        listFiles: () => Effect.succeed([]),
+        publishFile: () => Effect.die(new Error("unexpected shared file write")),
+        removeFile: () => Effect.die(new Error("unexpected shared file removal")),
+      }),
+    revisionOf: (text) => text,
+  };
+  let brokenSettings: readonly SharedSettingName[] = [];
   const workspaceSettings = createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig: (id) =>
-      id === config.workspaceId
-        ? Effect.succeed(config)
-        : Effect.fail(new HostValidationError({ message: "Unknown workspace" })),
-    getRepoConfigByRepoPath: () => Effect.succeed(config),
+    readRepoSettings: (workspace) => {
+      const id = workspace instanceof Object ? workspace.workspaceId : workspace;
+      if (id !== config.workspaceId)
+        return Effect.fail(new HostValidationError({ message: "Unknown workspace" }));
+      // The checkout is trusted, so each read reads its settings file.
+      return readRepoSettingsOf(
+        {
+          files: repositoryFiles,
+          settingsConfig: {
+            readSharedFilesTrust: () =>
+              Effect.succeed({ repoPath: config.repoPath, commandsDigest: null }),
+          },
+        },
+        config,
+      ).pipe(
+        Effect.map((read): RepoSettingsRead =>
+          brokenSettings.length === 0 ? read : blockSharedSettings(read, [...brokenSettings]),
+        ),
+      );
+    },
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
     getSettingsSnapshot,
   });
   const git = createGitPortTestDouble({
@@ -821,6 +861,15 @@ export const createLaunchHarness = async (
     },
     setSaveFailure: () => {
       saveFailure = true;
+    },
+    /** The reads of the shared settings file so far. */
+    settingsFileReads: () => settingsFileReads,
+    /** Blocks `names`, as a broken trusted file does. */
+    breakSharedSettings: (names: readonly SharedSettingName[]) => {
+      brokenSettings = names;
+    },
+    setRoleDefault: (role: string, value: NonNullable<typeof config.defaultModel>) => {
+      config = { ...config, agentDefaults: { ...config.agentDefaults, [role]: value } };
     },
     setWorktreeExists: (value: boolean) => {
       worktreeExists = value;

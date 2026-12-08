@@ -1,5 +1,6 @@
 import { useWorkflowPromptSettings } from "@openducktor/frontend-core/queries/workflow-prompt-settings";
 import { type ReactElement, useState } from "react";
+import { useRepositoryWorkflowFiles } from "./repository-sharing/repository-sharing-context";
 import { PromptHome } from "./settings-prompt-home";
 import { PromptLayerEditor } from "./settings-prompt-layer-editor";
 import type {
@@ -8,6 +9,7 @@ import type {
   PromptValidationErrors,
 } from "./settings-prompt-layers";
 import {
+  listedPromptWorkflows,
   PROMPT_HOME_VIEW,
   promptHomeView,
   promptRoleChips,
@@ -43,7 +45,10 @@ export function PromptLayersSection({
   onViewChange,
   onUpdateLayers,
 }: PromptLayersSectionProps): ReactElement {
-  const prompts = useWorkflowPromptSettings();
+  const prompts = useWorkflowPromptSettings(
+    scope.kind === "repository" ? { workspaceId: scope.workspaceId } : {},
+  );
+  const workflowFiles = useRepositoryWorkflowFiles();
   // The filter stays while the user opens and closes prompts.
   const [query, setQuery] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
@@ -61,7 +66,8 @@ export function PromptLayersSection({
         Loading prompts...
       </p>
     );
-  const { roles, roleTemplates, workflows, namingTemplates, templates } = prompts.data;
+  const { roles, roleTemplates, namingTemplates, templates } = prompts.data;
+  const workflows = listedPromptWorkflows(prompts.data.workflows, workflowFiles, scope.edited);
   const show = (next: PromptView, focus: string | null = null): void => {
     setFocusKey(focus);
     onViewChange(next);

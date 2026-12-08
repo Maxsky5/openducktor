@@ -1,5 +1,5 @@
 import { expect, jest, mock, test } from "bun:test";
-import { OPENCODE_RUNTIME_DESCRIPTOR, type RepoConfig } from "@openducktor/contracts";
+import { OPENCODE_RUNTIME_DESCRIPTOR, type EffectiveRepoConfig } from "@openducktor/contracts";
 import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
 import { useQuery } from "@tanstack/react-query";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
@@ -62,7 +62,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
     skills: { skills: [] },
   });
   const catalogRead = Promise.withResolvers<AgentRuntimeCatalog>();
-  const configRead = Promise.withResolvers<RepoConfig>();
+  const configRead = Promise.withResolvers<EffectiveRepoConfig>();
   const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => catalog);
   const workspaceGetRepoConfig = mock(async (workspaceId: string) => makeRepoConfig(workspaceId));
   const connection = createTestClientConnection({
@@ -111,7 +111,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
     await harness.update({ workspaceId: "b" });
     await harness.waitFor((state) => state.catalog.isSuccess && state.config.isSuccess);
     expect(client.getQueryData<AgentRuntimeCatalog>(catalogKey)).toEqual(catalog);
-    expect(client.getQueryData<RepoConfig>(configKey)).toEqual(makeRepoConfig("a"));
+    expect(client.getQueryData<EffectiveRepoConfig>(configKey)).toEqual(makeRepoConfig("a"));
 
     const updatedAt = Date.now() - 61 * 60_000;
     client.setQueryData(catalogKey, catalog, { updatedAt });
@@ -146,9 +146,10 @@ test("loads only visited workspaces and shows cached data during a stale return 
   }
 });
 
-function makeRepoConfig(workspaceId: string): RepoConfig {
+function makeRepoConfig(workspaceId: string): EffectiveRepoConfig {
   return {
     workspaceId,
+    blockedSharedSettings: null,
     workspaceName: workspaceId,
     repoPath: `/${workspaceId}`,
     branchPrefix: "odt",

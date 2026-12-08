@@ -68,12 +68,15 @@ function SidePanelDetails({
   );
 }
 
-/** The element list starts at about 272 pixels of a wide editor. */
+/**
+ * The element list starts at about 272 pixels of a wide editor. At its smallest, it still shows
+ * the full group titles, such as "Transitions" with its count and buttons.
+ */
 const OUTLINE_SIZES: SessionPanelSplitSizes = {
   main: 78,
   mainMin: "320px",
   panel: 22,
-  panelMin: "220px",
+  panelMin: "240px",
   panelMax: "420px",
 };
 

@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { expect, spyOn, test } from "bun:test";
@@ -48,9 +49,12 @@ test("does not import Issues into SQLite when a custom Task store is active", as
   const repoConfig = repoConfigFixture({
     repoPath,
   });
-  const settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "getRepoConfigByRepoPath"> = {
-    getRepoConfig: () => Effect.succeed(repoConfig),
-    getRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
+  const settings: Pick<
+    WorkspaceSettingsService,
+    "readRepoSettings" | "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
+  > = {
+    ...savedRepoSettingsReads(repoConfig),
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
   };
   const scope = { workspaceId: repoConfig.workspaceId, repoPath };
   const manager = await initializeDatabase(root, repoConfig);
@@ -119,9 +123,12 @@ test("custom config session ownership and import do not read other installations
   const repoConfig = repoConfigFixture({
     ...scope,
   });
-  const settings: Pick<WorkspaceSettingsService, "getRepoConfig" | "getRepoConfigByRepoPath"> = {
-    getRepoConfig: () => Effect.succeed(repoConfig),
-    getRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
+  const settings: Pick<
+    WorkspaceSettingsService,
+    "readRepoSettings" | "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
+  > = {
+    ...savedRepoSettingsReads(repoConfig),
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
   };
   const manager = await initializeDatabase(configDir, repoConfig);
   const services = createNodeTaskAssetServices({
@@ -197,7 +204,7 @@ test("ownership reads reject removal and stale configured scopes without recreat
     ...scope,
   });
   const settings = createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig: () =>
+    getLocalRepoConfig: () =>
       configured
         ? Effect.succeed(config)
         : Effect.fail(
@@ -206,7 +213,7 @@ test("ownership reads reject removal and stale configured scopes without recreat
               message: "Workspace is not configured: repo",
             }),
           ),
-    getRepoConfigByRepoPath: () => Effect.succeed(config),
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
     getWorkspaceCatalog: () =>
       Effect.succeed({
         catalogRevision: 0,

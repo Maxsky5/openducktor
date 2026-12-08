@@ -2,7 +2,7 @@ import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-
 import { toast } from "sonner";
 
 export const notificationClassNames = {
-  toast: "!flex-col !items-stretch",
+  toast: "!flex-col !items-stretch [--toast-action-end:0px] [--toast-action-top:0px]",
   content: "w-full",
   actionButton: "!m-0 !h-9 !w-full !rounded-md justify-center",
 };

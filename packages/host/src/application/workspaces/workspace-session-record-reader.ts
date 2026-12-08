@@ -5,7 +5,7 @@ import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-st
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
 export type WorkspaceSessionRecordReaderDependencies = {
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   git: Pick<GitPort, "canonicalizePath">;
   store: Pick<WorkspaceSessionStorePort, "get">;
 };
@@ -17,7 +17,7 @@ export const createWorkspaceSessionRecordReader = ({
 }: WorkspaceSessionRecordReaderDependencies) => {
   const scopeFor = (workspaceId: string) =>
     Effect.gen(function* () {
-      const config = yield* settings.getRepoConfig(workspaceId);
+      const config = yield* settings.getLocalRepoConfig(workspaceId);
       const repoPath = yield* git.canonicalizePath(config.repoPath);
       return { workspaceId, repoPath };
     });

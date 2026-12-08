@@ -3,7 +3,6 @@ import {
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
   goalCommandParts,
-  type RepoConfig,
   type WorkflowLaunchDecision,
   type WorkflowLaunchRequest,
 } from "@openducktor/contracts";
@@ -35,12 +34,38 @@ import {
   resolveAutomaticLaunch,
   withSpeed,
 } from "./workflow-automatic-launch";
+import { promptSettings, targetBranchSettings } from "../workspaces/shared-setting-needs";
+import { requireShared, type RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+
+/**
+ * The shared settings that a launch of the action reads: the prompts that the session builds and
+ * the default target of a pull request launch without its own target. An automatic decision reads
+ * the model default only when it needs one.
+ */
+const launchSettingNeeds = (
+  workflow: TaskWorkflow,
+  action: TaskWorkflowLaunchAction,
+  request: WorkflowLaunchAttemptRequest,
+  task: TaskRecord,
+) => {
+  const buildsKickoff =
+    request.instruction.kind === "kickoff" && request.instruction.text === undefined;
+  const promptKeys = workflow.prompts.sessionPromptKeys({
+    role: action.role,
+    launchActionId: buildsKickoff ? action.id : undefined,
+  });
+  return [
+    ...promptSettings(promptKeys),
+    ...(isPullRequestLaunch(action.id)
+      ? targetBranchSettings([{ targetBranch: request.targetBranch ?? task.targetBranch }])
+      : []),
+  ];
+};
 
 export const prepareWorkflowLaunch = (
   deps: WorkflowLaunchPreparationDependencies,
   request: WorkflowLaunchAttemptRequest,
-  repoPath: string,
-  config: RepoConfig,
+  { repoPath, repoSettings }: { repoPath: string; repoSettings: RepoSettingsRead },
   onReuse: (source: AgentSessionLiveRef) => void,
 ) =>
   Effect.gen(function* () {
@@ -60,6 +85,10 @@ export const prepareWorkflowLaunch = (
         : yield* resolveAutomaticLaunch(deps, workflow, request, request.policy.actionId, repoPath);
     if (launch.kind === "skipped") return launch;
     const { action } = launch;
+    const config = yield* requireShared(
+      repoSettings,
+      launchSettingNeeds(workflow, action, request, task),
+    );
     const actionId = action.id;
     const roleLabel = workflow.role(action.role).label;
     if (request.beforeStartAction && action.context !== "human_feedback")
@@ -146,10 +175,10 @@ export const prepareWorkflowLaunch = (
             workflow,
             actionId: request.policy.actionId,
             repoPath,
-            config,
             action,
             latest: launch.latest,
             alwaysStartQaReviewsFresh: globalConfig.autopilot.alwaysStartQaReviewsFresh,
+            repoSettings,
           });
     if (resolved.kind === "skipped") return resolved;
     const decision = resolved.decision;
@@ -161,15 +190,20 @@ export const prepareWorkflowLaunch = (
         `Action '${actionId}' does not permit '${decision.startMode}'.`,
       );
     if (decision.startMode === "reuse") onReuse({ repoPath, ...decision.sourceSession });
-    if (decision.startMode === "fresh" && decision.targetWorkingDirectory)
-      yield* deps.startPreparation.validateTarget({
+    // A fresh start checks its worktree settings before the launch commits an event or a target.
+    if (decision.startMode === "fresh") {
+      const freshStart: Parameters<typeof deps.startPreparation.validateFreshStart>[0] = {
         workspaceId: request.workspaceId,
         canonicalRepoPath: repoPath,
         taskId: request.taskId,
         role: action.role,
         runtimeKind: decision.selectedModel.runtimeKind,
-        targetWorkingDirectory: decision.targetWorkingDirectory,
-      });
+        repoSettings,
+      };
+      if (decision.targetWorkingDirectory)
+        freshStart.targetWorkingDirectory = decision.targetWorkingDirectory;
+      yield* deps.startPreparation.validateFreshStart(freshStart);
+    }
     let model: AgentSessionModelSelection | undefined;
     let prepared: PreparedWorkflowDecision;
     if (decision.startMode === "fresh") {
@@ -389,14 +423,15 @@ export const resolveLaunchWorkspace = (
   request: Pick<WorkflowLaunchRequest, "workspaceId" | "repoPath">,
 ) =>
   Effect.gen(function* () {
-    const config = yield* deps.settings.getRepoConfig(request.workspaceId);
-    const repoPath = yield* deps.git.canonicalizePath(config.repoPath);
+    // The launch reads its settings once. Each step requires only the shared settings it uses.
+    const repoSettings = yield* deps.settings.readRepoSettings(request.workspaceId);
+    const repoPath = yield* deps.git.canonicalizePath(repoSettings.local.repoPath);
     const asserted = yield* deps.git.canonicalizePath(request.repoPath);
     if (normalizePathForComparison(repoPath) !== normalizePathForComparison(asserted))
       return yield* launchValidationError(
         `Workspace '${request.workspaceId}' belongs to '${repoPath}', not '${request.repoPath}'.`,
       );
-    return { config, repoPath };
+    return { repoPath, repoSettings };
   });
 
 /**

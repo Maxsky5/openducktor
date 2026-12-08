@@ -42,6 +42,7 @@ import { AgentAssetRuntimeStatus } from "./agent-asset-runtime-status";
 import { type AgentAssetFormState, createFormState, editFormState } from "./agent-asset-form-model";
 import { KIND_LABELS, LEVEL_LABELS, runtimeLabel } from "./agent-asset-labels";
 import {
+  AgentAssetLoadFailed,
   AgentAssetNoAssets,
   AgentAssetNoMatches,
   AgentAssetsUnavailable,
@@ -108,6 +109,16 @@ function AgentAssetsContent(): ReactElement {
     [snapshots],
   );
   const isLoading = loadingRuntimes.length > 0;
+  const failedRuntimes = useSharedValue(
+    useMemo(
+      () =>
+        snapshots
+          .filter((snapshot) => snapshot.assets.status === "failed")
+          .map((snapshot) => snapshot.runtimeKind),
+      [snapshots],
+    ),
+  );
+  const othersLoaded = snapshots.some((snapshot) => snapshot.assets.status === "loaded");
 
   const openForm = useCallback((state: AgentAssetFormState) => {
     openerRef.current = focusedElement();
@@ -115,14 +126,14 @@ function AgentAssetsContent(): ReactElement {
     setFormOpen(true);
   }, []);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
       await refreshAgentAssetReads(queryClient);
     } finally {
       setIsRefreshing(false);
     }
-  };
+  }, [queryClient]);
 
   const actions = useMemo<AgentAssetTableActions>(
     () => ({
@@ -177,14 +188,30 @@ function AgentAssetsContent(): ReactElement {
   const canCreate = creatableRuntimes.length > 0;
   const emptyByKind = useMemo(
     () =>
-      byKindOf((kind) =>
-        searching ? (
-          <AgentAssetNoMatches kind={kind} onClearSearch={clearSearch} />
-        ) : (
-          <AgentAssetNoAssets kind={kind} onCreate={canCreate ? newAsset : null} />
-        ),
-      ),
-    [searching, clearSearch, canCreate, newAsset],
+      byKindOf((kind) => {
+        if (searching) return <AgentAssetNoMatches kind={kind} onClearSearch={clearSearch} />;
+        if (failedRuntimes.length > 0)
+          return (
+            <AgentAssetLoadFailed
+              kind={kind}
+              failedRuntimes={failedRuntimes}
+              othersLoaded={othersLoaded}
+              isRetrying={isRefreshing}
+              onRetry={() => void refresh()}
+            />
+          );
+        return <AgentAssetNoAssets kind={kind} onCreate={canCreate ? newAsset : null} />;
+      }),
+    [
+      searching,
+      clearSearch,
+      failedRuntimes,
+      othersLoaded,
+      isRefreshing,
+      refresh,
+      canCreate,
+      newAsset,
+    ],
   );
 
   return (

@@ -9,9 +9,9 @@ import {
 import {
   requireCatalogWorkflow,
   workflowReferenceKey,
+  type CatalogWorkflow,
   type CompiledWorkflowCatalog,
 } from "./workflow-catalog";
-import type { TaskWorkflow } from "./task-workflow/task-workflow";
 
 /**
  * A client read model: a wire task card joined to its compiled workflow and its board column.
@@ -19,7 +19,7 @@ import type { TaskWorkflow } from "./task-workflow/task-workflow";
  */
 export type ResolvedTaskCard = Omit<TaskCard, "workflowSteps"> & {
   workflowSteps: WorkflowStepProjection[];
-  taskWorkflow: TaskWorkflow;
+  taskWorkflow: CatalogWorkflow;
   sharedState: SharedBoardState;
 };
 export type WorkflowRoleId = string;

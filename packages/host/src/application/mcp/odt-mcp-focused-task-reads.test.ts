@@ -316,7 +316,7 @@ describe("focused MCP task reads", () => {
       ...context,
       workspaceSettingsService: {
         ...context.workspaceSettingsService,
-        getRepoConfig: () => Effect.fail(error),
+        getLocalRepoConfig: () => Effect.fail(error),
       },
     });
     expect(
@@ -372,7 +372,7 @@ describe("focused MCP task reads", () => {
         ...createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore: store }),
       },
       workspaceSettingsService: {
-        getRepoConfig: () =>
+        getLocalRepoConfig: () =>
           Effect.succeed(
             repoConfigFixture({
               workspaceName: "Fixture",

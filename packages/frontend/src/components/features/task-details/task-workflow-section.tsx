@@ -1,6 +1,9 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { agentSessionListQueryOptions } from "@openducktor/frontend-core/queries/agent-sessions";
-import { workflowNameAndVersion } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
+import {
+  isRepositoryWorkflow,
+  workflowNameAndVersion,
+} from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
 import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { BUILTIN_WORKFLOW_ID, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -12,6 +15,7 @@ import { WorkflowRail } from "@/components/features/agents/agent-studio-header-w
 import { Button } from "@/components/ui/button";
 import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { taskRoleLane } from "@/features/session-navigation/session-preview-model";
+import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
 import { workflowPath, workflowVersionPath } from "@/features/workflows/workflow-routes";
 
 const SECTION_ICON = <Workflow className="size-3.5" />;
@@ -62,6 +66,7 @@ export function TaskWorkflowSection({
   workspace: WorkspaceRef | null;
 }): ReactElement {
   const { reference } = task.taskWorkflow;
+  const fromRepository = isRepositoryWorkflow(task.taskWorkflow);
   const href =
     reference.id === BUILTIN_WORKFLOW_ID
       ? workflowPath(reference.id)
@@ -71,14 +76,20 @@ export function TaskWorkflowSection({
       title="Workflow"
       icon={SECTION_ICON}
       summary={workflowNameAndVersion(task.taskWorkflow)}
+      marks={
+        fromRepository ? <RepositoryWorkflowBadge className="normal-case tracking-normal" /> : null
+      }
       defaultExpanded
       headerAction={
-        <Button asChild size="xs" variant="ghost" className="gap-1">
-          <Link to={href} aria-label={`View the workflow ${task.taskWorkflow.definition.label}`}>
-            View
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        </Button>
+        // A repository workflow lives in the files of its checkout, not in the workflow editor.
+        fromRepository ? undefined : (
+          <Button asChild size="xs" variant="ghost" className="gap-1">
+            <Link to={href} aria-label={`View the workflow ${task.taskWorkflow.definition.label}`}>
+              View
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
+        )
       }
     >
       {workspace ? <RoleLane task={task} workspace={workspace} /> : null}

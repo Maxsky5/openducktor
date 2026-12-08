@@ -119,7 +119,7 @@ export const createBrowserServiceHarness = (
     savedTabs,
     screenshots: screenshotStore,
     owners: {
-      settings: { getRepoConfig: () => Effect.succeed(repoConfig) },
+      settings: { getLocalRepoConfig: () => Effect.succeed(repoConfig) },
       git: { canonicalizePath: (path) => Effect.succeed(path) },
       tasks: {
         getTask: ({ taskId }) =>

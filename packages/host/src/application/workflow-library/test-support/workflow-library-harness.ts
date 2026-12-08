@@ -77,7 +77,7 @@ export const relabel =
   });
 
 /** A document with a `design` state that version 2 removes. */
-const withDesignState = (document: WorkflowDocument): WorkflowDocument => ({
+export const withDesignState = (document: WorkflowDocument): WorkflowDocument => ({
   ...document,
   definition: {
     ...document.definition,

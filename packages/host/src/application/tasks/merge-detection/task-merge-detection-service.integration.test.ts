@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -85,7 +86,8 @@ const createService = (tasks: TaskCard[]) => {
   const logs: string[] = [];
   const service = createTaskMergeDetectionService({
     taskStore: {
-      listMergeCandidates: () => Effect.succeed(tasks),
+      listMergeCandidates: () =>
+        Effect.succeed(tasks.map((task) => ({ ...task, branchClaims: [] }))),
       listDirectMergeTaskIds: () => Effect.succeed([]),
     },
     gitPort,
@@ -103,13 +105,12 @@ const createService = (tasks: TaskCard[]) => {
       resolveConfiguredPath: (value: string) => value,
     }),
     workspaceSettingsService: {
-      getRepoConfig: () =>
-        Effect.succeed(
-          repoConfigFixture({
-            repoPath: repo,
-            worktreeBasePath: worktreeBase,
-          }),
-        ),
+      ...savedRepoSettingsReads(
+        repoConfigFixture({
+          repoPath: repo,
+          worktreeBasePath: worktreeBase,
+        }),
+      ),
       getWorkspaceCatalog: () =>
         Effect.succeed({
           catalogRevision: 0,

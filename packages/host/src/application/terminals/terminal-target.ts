@@ -22,7 +22,7 @@ export type TerminalTargetServices = {
   git: GitPort;
   taskWorktrees: Pick<TaskWorktreeService, "getTaskWorktree">;
   workspaceSessions: {
-    settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+    settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
     store: Pick<WorkspaceSessionStorePort, "get">;
   };
 };
@@ -143,7 +143,7 @@ export const createTerminalTargetResolver = ({
   ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
     Effect.gen(function* () {
       const { settings, store } = workspaceSessions;
-      const config = yield* settings.getRepoConfig(context.workspaceId).pipe(
+      const config = yield* settings.getLocalRepoConfig(context.workspaceId).pipe(
         Effect.mapError(
           (cause) =>
             new TerminalServiceError({

@@ -67,7 +67,7 @@ type OdtMcpTaskService = Pick<
 >;
 type OdtMcpWorkspaceSettingsService = Pick<
   WorkspaceSettingsService,
-  "getRepoConfig" | "listWorkspaces"
+  "getLocalRepoConfig" | "listWorkspaces"
 >;
 
 export type CreateOdtMcpToolContextInput = {
@@ -95,7 +95,7 @@ export const createOdtMcpToolContext = ({
 }: CreateOdtMcpToolContextInput) => {
   const workspaceScopeForWorkspace = (workspaceId: string) =>
     Effect.gen(function* () {
-      const repoConfig = yield* workspaceSettingsService.getRepoConfig(workspaceId);
+      const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
       return { workspaceId: repoConfig.workspaceId, repoPath: repoConfig.repoPath };
     });
   const repoPathForWorkspace = (workspaceId: string) =>

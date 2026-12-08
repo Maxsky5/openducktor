@@ -1,3 +1,4 @@
+import { workspaceMatchesScope, workspaceScopeMismatch } from "../../../domain/workspace-scope";
 import { withSettingsConfigMutationTestMethods } from "../../../test-support/settings-config-mutations";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { createWorkspaceSettingsServiceTestDouble } from "../../../test-support/service-test-doubles";
@@ -28,16 +29,20 @@ const repoConfig = (overrides: Partial<RepoConfig> = {}): RepoConfig => ({
 });
 const createWorkspaceSettingsService = (config: RepoConfig): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig(workspaceId: string) {
+    getLocalRepoConfig(workspace) {
+      const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
       if (workspaceId !== "repo") {
         return Effect.fail(
           new HostOperationError({
-            operation: "test.getRepoConfigByRepoPath",
+            operation: "test.getLocalRepoConfig",
             message: `Workspace is not configured for repository: ${String(workspaceId)}`,
             details: { workspaceId },
           }),
         );
       }
+      // The real read checks the scope of the request, as here.
+      if (workspace instanceof Object && !workspaceMatchesScope(workspace, config))
+        return Effect.fail(workspaceScopeMismatch());
       return Effect.succeed(config);
     },
   });

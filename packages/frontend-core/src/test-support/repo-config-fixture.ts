@@ -1,4 +1,8 @@
-import { type RepoConfig, repoConfigSchema } from "@openducktor/contracts";
+import {
+  type EffectiveRepoConfig,
+  type RepoConfig,
+  repoConfigSchema,
+} from "@openducktor/contracts";
 import type { z } from "zod";
 
 /**
@@ -15,3 +19,8 @@ export const repoConfigFixture = (
     defaultTargetBranch: { remote: "origin", branch: "main" },
     ...overrides,
   });
+
+/** The effective config of a workspace whose shared settings file blocks nothing. */
+export const effectiveRepoConfigFixture = (
+  overrides: Partial<z.input<typeof repoConfigSchema>> = {},
+): EffectiveRepoConfig => ({ ...repoConfigFixture(overrides), blockedSharedSettings: null });

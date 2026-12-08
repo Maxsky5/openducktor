@@ -28,6 +28,7 @@ const visibleTask = createTaskCardFixture({
 const visibleTaskActivityState = new Map<string, KanbanTaskActivityState>([["TASK-1", "idle"]]);
 
 const model: KanbanPageContentModel = {
+  workspaceId: "repo",
   isLoadingTasks: false,
   isSwitchingWorkspace: false,
   emptyColumnDisplay: "show",
@@ -253,6 +254,24 @@ describe("KanbanPageContent", () => {
     expect(html).toContain("overflow-y-visible");
     expect(html).toContain("min-h-full");
     expect(html).toContain("hide-scrollbar");
+  });
+
+  test("starts the board of a new workspace at its first lane", () => {
+    const view = render(<KanbanPageContent model={model} />);
+    const scroller = (): HTMLElement => {
+      const element = view.container.querySelector<HTMLElement>(".overflow-x-auto");
+      if (!element) throw new Error("Expected the board scroller.");
+      return element;
+    };
+    // The lanes scroll inside the scroller, with their positioned screen reader text.
+    expect(scroller().classList.contains("relative")).toBe(true);
+    scroller().scrollLeft = 600;
+    view.rerender(<KanbanPageContent model={{ ...model, isLoadingTasks: true }} />);
+    expect(scroller().scrollLeft).toBe(600);
+
+    view.rerender(<KanbanPageContent model={{ ...model, workspaceId: "other-repo" }} />);
+
+    expect(scroller().scrollLeft).toBe(0);
   });
 
   test("omits scrollbar hiding when horizontal scrollbars should be visible", () => {

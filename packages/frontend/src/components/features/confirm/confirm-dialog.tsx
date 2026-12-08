@@ -1,15 +1,9 @@
-import { AlertTriangle, Loader2, type LucideIcon, X } from "lucide-react";
+import { AlertTriangle, Loader2, type LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { ConfirmHeader, ConfirmImpact } from "./confirm-parts";
+import { ConfirmCloseButton, ConfirmHeader, ConfirmImpact } from "./confirm-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { focusDialogContent } from "@/lib/focus-dialog-content";
 
 /** What a confirmed command changes and keeps, with its warning. */
@@ -96,13 +90,7 @@ export function ConfirmDialog({
         loadingLabel={loadingLabel}
         onOpenAutoFocus={focusDialogContent}
         onCloseAutoFocus={onCloseAutoFocus}
-        closeButton={
-          // The close button lines up with the icon tile and the title of the header.
-          <DialogClose className="absolute top-6 right-4 z-20 flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-            <X className="size-4" />
-            <span className="sr-only">Close</span>
-          </DialogClose>
-        }
+        closeButton={<ConfirmCloseButton />}
       >
         <ConfirmHeader icon={Icon} title={title} description={description}>
           {subject}

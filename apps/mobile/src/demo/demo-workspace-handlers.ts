@@ -178,7 +178,11 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
       closedWorkspaces: [],
       incompleteRemovals: [],
     }),
-    workspaceGetRepoConfig: async (workspaceId) => findWorkspace(world, workspaceId).repoConfig,
+    // The demo has no shared settings file, so it blocks nothing.
+    workspaceGetRepoConfig: async (workspaceId) => ({
+      ...findWorkspace(world, workspaceId).repoConfig,
+      blockedSharedSettings: null,
+    }),
     customAgentRoleList: async () => world.customRoles,
     systemGetPlatform: async () => "darwin",
     systemListOpenInTools: async () => [],

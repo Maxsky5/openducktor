@@ -761,7 +761,11 @@ describe("shared host settings", () => {
           items: [{ ...next.workspaces.one!.actions.items[0]!, id: "test", command: "bun test" }],
           defaultActionId: "test",
         };
-      }, 4);
+      }, 3);
+      // The default action can name an action of the shared settings file.
+      await edit((next) => {
+        next.workspaces.one!.actions.defaultActionId = "repository-action";
+      }, 1);
       expect(
         await edit((next) => {
           next.workspaces.one!.worktreeCopyPaths = Array.from(

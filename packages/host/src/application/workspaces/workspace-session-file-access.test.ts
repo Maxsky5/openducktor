@@ -47,7 +47,7 @@ const setup = (chat: WorkspaceSession = session) => {
   const lifecycle = createTaskSessionLifecycleCoordinator();
   const access = createWorkspaceSessionFileAccess({
     settings: {
-      getRepoConfig: () =>
+      getLocalRepoConfig: () =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: "fairnest",

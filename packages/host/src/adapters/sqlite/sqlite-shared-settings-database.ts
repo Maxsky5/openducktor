@@ -1,8 +1,11 @@
-import { repoConfigSchema } from "@openducktor/contracts";
+import { jsonValuesEqual, repoConfigSchema } from "@openducktor/contracts";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
-import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
+import type {
+  SharedFilesTrustRecord,
+  SharedSettingsDatabase,
+} from "../../ports/settings-config-port";
 import { applyHostSharedConfigEdits, readHostSharedConfig } from "./sqlite-host-settings-store";
 import { applyRuntimeProfileWritePlanInSession } from "./sqlite-runtime-profiles-store";
 import { workspaces, workspaceRemovals } from "./sqlite-host-settings-schema";
@@ -19,8 +22,33 @@ import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-s
 
 const operation = "hostSettings.update";
 const readOperation = "hostSettings.read";
+const trustOperation = "hostSettings.sharedFilesTrust";
 const settingsError = (cause: unknown) =>
   cause instanceof HostValidationError ? cause : toHostOperationError(cause, operation);
+
+/** The trust columns of a workspace row. */
+const trustColumns = {
+  repoPath: workspaces.repoPath,
+  trustedRepoPath: workspaces.sharedFilesTrustedRepoPath,
+  commandsDigest: workspaces.sharedFilesTrustedCommandsDigest,
+};
+
+const readTrustRow = (session: HostDatabaseSession, workspaceId: string, label: string) =>
+  session
+    .execute(
+      (db) =>
+        db.select(trustColumns).from(workspaces).where(eq(workspaces.workspaceId, workspaceId)),
+      label,
+    )
+    .pipe(Effect.map(([row]) => row));
+
+const trustRecordOf = (row: {
+  readonly trustedRepoPath: string | null;
+  readonly commandsDigest: string | null;
+}): SharedFilesTrustRecord | null =>
+  row.trustedRepoPath === null
+    ? null
+    : { repoPath: row.trustedRepoPath, commandsDigest: row.commandsDigest };
 
 export const createSqliteSharedSettingsDatabase = (
   manager: Pick<SqliteHostDatabaseManager, "withHostDatabase">,
@@ -100,6 +128,42 @@ export const createSqliteSharedSettingsDatabase = (
         .pipe(Effect.mapError(settingsError)),
     readConfig: (workspaceIds) =>
       readSnapshot((session) => readHostSharedConfig(session, workspaceIds)),
+    readSharedFilesTrust: (workspaceId) =>
+      read((session) =>
+        readTrustRow(session, workspaceId, readOperation).pipe(
+          Effect.map((row) => (row ? trustRecordOf(row) : null)),
+        ),
+      ),
+    updateSharedFilesTrust: (scope, change) =>
+      manager
+        .withHostDatabase(trustOperation, (session) =>
+          session.transaction(trustOperation, (transaction) =>
+            Effect.gen(function* () {
+              const row = yield* readTrustRow(transaction, scope.workspaceId, trustOperation);
+              if (!row || row.repoPath !== scope.repoPath)
+                return yield* new HostValidationError({
+                  field: "repoPath",
+                  message:
+                    "The repository path changed. Reload Repository Settings, then try again.",
+                });
+              const current = trustRecordOf(row);
+              const next = change(current);
+              if (jsonValuesEqual(current, next)) return;
+              yield* transaction.execute(
+                (db) =>
+                  db
+                    .update(workspaces)
+                    .set({
+                      sharedFilesTrustedRepoPath: next?.repoPath ?? null,
+                      sharedFilesTrustedCommandsDigest: next?.commandsDigest ?? null,
+                    })
+                    .where(eq(workspaces.workspaceId, scope.workspaceId)),
+                trustOperation,
+              );
+            }),
+          ),
+        )
+        .pipe(Effect.mapError(settingsError)),
     updateConfig: (change, workspaceIds, options) =>
       manager
         .withHostDatabase(operation, (session) =>

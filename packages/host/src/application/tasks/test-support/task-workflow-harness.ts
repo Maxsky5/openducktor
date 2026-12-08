@@ -28,6 +28,7 @@ import {
   type RuntimeInstanceSummary,
   runtimeKindSchema,
 } from "@openducktor/contracts";
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { Effect } from "effect";
 import { createToolDiscoveryAdapter } from "../../../adapters/system/tool-discovery";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -281,7 +282,7 @@ const createAgentSessionWorkspaceSettingsService = (
     ...record,
   });
   return createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig: () => Effect.succeed(config),
+    ...savedRepoSettingsReads(config),
     getWorkspaceCatalog: () =>
       Effect.succeed({
         catalogRevision: 0,
@@ -354,8 +355,8 @@ const createBuildWorkspaceSettingsService = (
     ...repoConfig,
   } satisfies RepoConfig;
   return createWorkspaceSettingsServiceTestDouble({
-    getRepoConfig: () => Effect.succeed(saved),
-    getRepoConfigByRepoPath: () => Effect.succeed(saved),
+    ...savedRepoSettingsReads(saved),
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(saved),
   });
 };
 const createBuildSystemCommands = (calls: unknown[], ok = true): SystemCommandPort =>

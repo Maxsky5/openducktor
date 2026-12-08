@@ -96,14 +96,13 @@ export const resolveAgentSessionRuntimePolicyFromSnapshot = ({
     throw new Error(
       `Workflow role "${role}" is unavailable. Reload the task metadata before opening this session.`,
     );
-  return {
-    kind: "codex",
-    policy: resolveCodexEffectivePolicy(
-      snapshot.agentRuntimes.codex,
-      role,
-      workflowRole?.workspaceAccess === "write",
-    ),
-  };
+  const resolution = resolveCodexEffectivePolicy(
+    snapshot.agentRuntimes.codex,
+    role,
+    workflowRole?.workspaceAccess === "write",
+  );
+  if (!resolution.ok) throw new Error(resolution.problem);
+  return { kind: "codex", policy: resolution.policy };
 };
 
 export const resolveRuntimeSessionContextRef = async (

@@ -1,3 +1,5 @@
+import { requireShared } from "./shared-repo-settings-reads";
+import { NAMING_SETTINGS } from "./shared-setting-needs";
 import {
   hasAutomaticWorktreeBranch,
   type AgentSessionControlUpdateTitleInput,
@@ -62,7 +64,7 @@ type LocatedSession = { ref: WorkspaceSessionStoreRef; session: WorkspaceSession
 
 export type WorkspaceSessionNamingDependencies = {
   service: NamingService;
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
 };
 
 /**
@@ -134,7 +136,10 @@ export const createWorkspaceSessionNaming = ({
   ) =>
     Effect.gen(function* () {
       if (!text) return;
-      const repoConfig = yield* naming.settings.getRepoConfig(ref.workspaceId);
+      const repoConfig = yield* requireShared(
+        yield* naming.settings.readRepoSettings(ref.workspaceId),
+        NAMING_SETTINGS,
+      );
       const outcome = yield* naming.service.generate({
         repoConfig,
         kind: "title",

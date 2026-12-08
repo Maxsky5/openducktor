@@ -7,6 +7,7 @@ import {
   createWorkflowLibraryTestKit,
   designer,
   relabel,
+  withDesignState,
 } from "./test-support/workflow-library-harness";
 
 const harnesses: SqliteTaskStoreTestHarness[] = [];
@@ -471,7 +472,7 @@ describe("workflow library service", () => {
     ).toContain("line");
   });
 
-  test("export writes the latest version with the bound custom roles", async () => {
+  test("export writes the latest version, or each version, with the bound custom roles", async () => {
     const { service, run, fail } = await setup();
     await run(service.saveRole({ role: designer(), mode: "create" }));
     const { workflowId } = await run(service.create({ name: "Design flow" }));
@@ -490,6 +491,16 @@ describe("workflow library service", () => {
     expect(exported.text).not.toContain("  - id: spec\n    label:");
     expect(exported.text).not.toContain("builtinVersion");
     expect((await run(service.exportWorkflow({ workflowId }))).text).toBe(exported.text);
+
+    // Each published version exports newest first, with the custom roles of now.
+    await run(service.saveDraft({ workflowId, document: withDesignState(document) }));
+    await run(service.publish({ workflowId, moveTasks: [] }));
+    await run(service.saveRole({ role: designer({ instructions: "Changed." }), mode: "update" }));
+    const versions = await run(service.exportPublishedVersions(workflowId));
+    expect(versions.map(({ version }) => version)).toEqual([2, 1]);
+    expect(versions[0]!.text).toBe((await run(service.exportWorkflow({ workflowId }))).text);
+    expect(versions[1]!.text).not.toContain("id: design\n");
+    expect(versions.every(({ text }) => text.includes("instructions: Changed."))).toBe(true);
   });
 });
 

@@ -1,10 +1,14 @@
+import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { noWorktreeOwners } from "../../test-support/service-test-doubles";
 import { Effect } from "effect";
 import { z } from "zod";
-import { BACKGROUND_OPERATION_PR_ALREADY_LINKED } from "@openducktor/contracts";
+import {
+  BACKGROUND_OPERATION_PR_ALREADY_LINKED,
+  SHARED_SETTING_NAMES,
+} from "@openducktor/contracts";
 import {
   createBackgroundOperationProgress,
   CurrentBackgroundOperation,
@@ -1823,7 +1827,14 @@ describe("createTaskService pull requests", () => {
         listPullRequestSyncCandidates(input) {
           return Effect.sync(() => {
             calls.push({ type: "syncCandidates", input });
-            return [{ id: "task-1", status: fields.status, pullRequest: linkedPullRequest }];
+            return [
+              {
+                id: "task-1",
+                status: fields.status,
+                pullRequest: linkedPullRequest,
+                removeWorktreeOnClose,
+              },
+            ];
           });
         },
         listTasks(input) {
@@ -2132,7 +2143,16 @@ describe("createTaskService pull requests", () => {
             }),
           listPullRequestSyncCandidates: () =>
             Effect.succeed(
-              linked ? [{ id: ref.taskId, status: current.status, pullRequest: linked }] : [],
+              linked
+                ? [
+                    {
+                      id: ref.taskId,
+                      status: current.status,
+                      pullRequest: linked,
+                      removeWorktreeOnClose: current.removeWorktreeOnClose,
+                    },
+                  ]
+                : [],
             ),
           setPullRequest: ({ pullRequest }) =>
             Effect.sync(() => {
@@ -2214,7 +2234,12 @@ describe("createTaskService pull requests", () => {
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
         Effect.succeed(
-          taskIds.map((id) => ({ id, status: "human_review", pullRequest: linkedPullRequest })),
+          taskIds.map((id) => ({
+            id,
+            status: "human_review",
+            pullRequest: linkedPullRequest,
+            removeWorktreeOnClose: null,
+          })),
         ),
       listTasks: () =>
         Effect.succeed(
@@ -2305,7 +2330,14 @@ describe("createTaskService pull requests", () => {
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates() {
         return Effect.sync(() => {
-          return [{ id: "task-1", status: "human_review", pullRequest: linkedPullRequest }];
+          return [
+            {
+              id: "task-1",
+              status: "human_review",
+              pullRequest: linkedPullRequest,
+              removeWorktreeOnClose: null,
+            },
+          ];
         });
       },
       setPullRequest(input) {
@@ -2459,7 +2491,14 @@ describe("createTaskService pull requests", () => {
     };
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
-        Effect.succeed([{ id: "task-1", status: "human_review", pullRequest: storedPullRequest }]),
+        Effect.succeed([
+          {
+            id: "task-1",
+            status: "human_review",
+            pullRequest: storedPullRequest,
+            removeWorktreeOnClose: null,
+          },
+        ]),
       setPullRequest: (input) =>
         Effect.sync(() => {
           setPullRequestCalls.push(input);
@@ -2522,8 +2561,18 @@ describe("createTaskService pull requests", () => {
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
         Effect.succeed([
-          { id: "task-1", status: "human_review", pullRequest: linkedPullRequest },
-          { id: "task-2", status: "human_review", pullRequest: linkedPullRequest },
+          {
+            id: "task-1",
+            status: "human_review",
+            pullRequest: linkedPullRequest,
+            removeWorktreeOnClose: null,
+          },
+          {
+            id: "task-2",
+            status: "human_review",
+            pullRequest: linkedPullRequest,
+            removeWorktreeOnClose: null,
+          },
         ]),
       setPullRequest: () => {
         writes += 1;
@@ -2581,7 +2630,14 @@ describe("createTaskService pull requests", () => {
     };
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
-        Effect.succeed([{ id: "task-1", status: "human_review", pullRequest: linkedPullRequest }]),
+        Effect.succeed([
+          {
+            id: "task-1",
+            status: "human_review",
+            pullRequest: linkedPullRequest,
+            removeWorktreeOnClose: null,
+          },
+        ]),
       setPullRequest: () => Effect.fail(mutationFailure),
     };
     const service = createGithubTaskService({
@@ -2635,9 +2691,15 @@ describe("createTaskService pull requests", () => {
       const taskStore: TaskStorePort = {
         listPullRequestSyncCandidates: () =>
           Effect.succeed([
-            { id: "task-1", status: "human_review", pullRequest: linkedPullRequest },
+            {
+              id: "task-1",
+              status: "human_review",
+              pullRequest: linkedPullRequest,
+              removeWorktreeOnClose: null,
+            },
           ]),
         setPullRequest: () => Effect.succeed(true),
+        getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
         listTasks: () =>
           closure === "fails validation"
             ? Effect.fail(mutationFailure)
@@ -2699,6 +2761,109 @@ describe("createTaskService pull requests", () => {
       }
     },
   );
+  test.each([
+    ["has its worktree", true],
+    ["has no worktree", false],
+  ] as const)(
+    "a broken shared settings file and a merged task that %s",
+    async (_name, hasWorktree) => {
+      const recorded: string[] = [];
+      const linkedPullRequest = {
+        providerId: "github" as const,
+        number: 42,
+        url: "https://github.com/openai/openducktor/pull/42",
+        state: "open" as const,
+        createdAt: "2026-05-01T00:00:00.000Z",
+        updatedAt: "2026-05-02T00:00:00.000Z",
+      };
+      const settings = createBuildWorkspaceSettingsService({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        hooks: { beforeWorktreeRemoval: [] },
+        git: {
+          provider: {
+            id: "github",
+            enabled: true,
+            repository: { host: "github.com", owner: "openai", name: "openducktor" },
+            autoDetected: false,
+          },
+        },
+      });
+      const service = createGithubTaskService({
+        gitPort: createDirectMergeGitPort({
+          calls: [],
+          currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
+        }),
+        settingsConfig: createBuildSettingsConfig(
+          new Set(hasWorktree ? ["/repo", "/worktrees/repo/task-1"] : ["/repo"]),
+        ),
+        systemCommands: createPullRequestSyncSystemCommands({
+          calls: [],
+          payload: githubPullResponsePayload({
+            number: 42,
+            state: "closed",
+            mergedAt: "2026-05-10T11:00:00.000Z",
+            updatedAt: "2026-05-10T11:00:00.000Z",
+          }),
+        }),
+        taskStore: {
+          listPullRequestSyncCandidates: () =>
+            Effect.succeed([
+              {
+                id: "task-1",
+                status: "human_review",
+                pullRequest: linkedPullRequest,
+                removeWorktreeOnClose: true,
+              },
+            ]),
+          getTaskMetadata: () => Effect.succeed({ artifacts: {}, agentSessions: [] }),
+          listTasks: () => Effect.succeed([task({ status: "closed" })]),
+          setPullRequest: (input) =>
+            Effect.sync(() => {
+              recorded.push(input.taskId);
+              return true;
+            }),
+        },
+        terminalService: {
+          acquireTaskCleanup: () => Effect.die(new Error("must not stop terminals")),
+        },
+        taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
+        workspaceSettingsService: {
+          ...settings,
+          readRepoSettings: (workspace) =>
+            settings
+              .readRepoSettings(workspace)
+              .pipe(Effect.map((read) => blockSharedSettings(read, [...SHARED_SETTING_NAMES]))),
+        },
+      });
+      const result = await Effect.runPromise(
+        service.repoPullRequestSyncDetailed({ workspaceId: "repo", repoPath: "/repo" }),
+      );
+      // Only a close that removes a worktree runs the shared cleanup commands.
+      if (hasWorktree) {
+        expect(result).toMatchObject({
+          ran: true,
+          changedTaskIds: [],
+          autoCloseFailures: [
+            {
+              taskId: "task-1",
+              failure: expect.objectContaining({
+                message: expect.stringContaining(".openducktor.json is not valid JSON."),
+              }),
+            },
+          ],
+        });
+        expect(recorded).toEqual([]);
+      } else {
+        expect(result).toMatchObject({
+          ran: true,
+          changedTaskIds: ["task-1"],
+          autoCloseFailures: [],
+        });
+        expect(recorded).toEqual(["task-1"]);
+      }
+    },
+  );
   test("propagates a missing GitHub CLI during pull request sync", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
@@ -2715,6 +2880,7 @@ describe("createTaskService pull requests", () => {
               createdAt: "2026-05-01T00:00:00.000Z",
               updatedAt: "2026-05-02T00:00:00.000Z",
             },
+            removeWorktreeOnClose: null,
           },
         ]);
       },

@@ -83,7 +83,31 @@ describe("RepositoryScriptsSection", () => {
     }
   });
 
-  test("adds the first action from the empty state and makes it the default", async () => {
+  test("names each invalid copied path under its field, and blank lines are no paths", () => {
+    const { rendered } = renderStatefulSection(createRepoConfig());
+    try {
+      const field = screen.getByLabelText("Files copied to worktrees (one path per line)");
+      fireEvent.change(field, { target: { value: ".env\n\n../evil\n.git/config" } });
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      const errors = screen.getByRole("list");
+      expect(field.getAttribute("aria-describedby")).toBe(errors.id);
+      expect(
+        within(errors)
+          .getAllByRole("listitem")
+          .map(({ textContent }) => textContent),
+      ).toEqual([
+        "../evil: Use a path inside the repository. Remove the .. segments.",
+        ".git/config: Git metadata cannot be copied. Remove the .git path.",
+      ]);
+      fireEvent.change(field, { target: { value: ".env\n" } });
+      expect(field.getAttribute("aria-invalid")).toBe("false");
+      expect(screen.queryByRole("list")).toBeNull();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("adds the first action from the empty state, and the first action is the default", async () => {
     const { rendered, getLatestRepoConfig } = renderStatefulSection(createRepoConfig());
 
     try {
@@ -112,7 +136,8 @@ describe("RepositoryScriptsSection", () => {
           waitBeforeAgentStart: false,
         },
       ]);
-      expect(actions.defaultActionId).toBe(actions.items[0]?.id ?? "missing");
+      // The first action is the default without a choice, so the add does not change the choice.
+      expect(actions.defaultActionId).toBeNull();
       expect(screen.queryByText("No actions yet.")).toBeNull();
       expect(screen.getByText("Default")).toBeTruthy();
 
@@ -199,7 +224,7 @@ describe("RepositoryScriptsSection", () => {
     }
   });
 
-  test("shows each action with its labels and changes the default, order, and list", () => {
+  test("shows each action with its labels and changes the default, order, and list", async () => {
     const { rendered, getLatestRepoConfig } = renderStatefulSection(
       createRepoConfig({
         actions: {
@@ -249,13 +274,22 @@ describe("RepositoryScriptsSection", () => {
       fireEvent.click(screen.getByRole("button", { name: "Move Dev down" }));
       expect(itemIds()).toEqual(["lint", "dev", "setup"]);
 
+      fireEvent.click(screen.getByRole("button", { name: "Add action" }));
+      const dialog = getActionDialog("Add action");
+      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Test" } });
+      fireEvent.change(dialog.getByLabelText("Command"), { target: { value: "bun test" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save action" }));
+      await waitForDialogToClose();
+      expect(getLatestRepoConfig().actions.defaultActionId).toBe("lint");
+      fireEvent.click(screen.getByRole("button", { name: "Delete Test" }));
+
       fireEvent.click(screen.getByRole("button", { name: "Delete Lint" }));
       expect(itemIds()).toEqual(["dev", "setup"]);
-      expect(getLatestRepoConfig().actions.defaultActionId).toBe("dev");
+      expect(getLatestRepoConfig().actions.defaultActionId).toBeNull();
+      expect(screen.getByText("Default").closest("li")?.textContent).toContain("Dev");
 
       fireEvent.click(screen.getByRole("button", { name: "Delete Setup" }));
       expect(itemIds()).toEqual(["dev"]);
-      expect(getLatestRepoConfig().actions.defaultActionId).toBe("dev");
 
       fireEvent.click(screen.getByRole("button", { name: "Delete Dev" }));
       expect(getLatestRepoConfig().actions).toEqual({ items: [], defaultActionId: null });

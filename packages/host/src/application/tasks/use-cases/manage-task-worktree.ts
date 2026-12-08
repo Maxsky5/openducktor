@@ -1,5 +1,6 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { branchOwnershipSettings, cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { hasCheckableTaskBranch, localBranchName } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -51,22 +52,16 @@ export const createTaskWorktreeUseCases = ({
           taskWorktreeService,
         ),
       );
-      const [task, metadata, repoConfig] = yield* Effect.all(
-        [
-          taskStore.getTask(input),
-          taskStore.getTaskMetadata(input),
-          getScopedRepoConfig(dependencies.workspaceSettingsService, input),
-        ],
+      const { workspaceSettingsService: settings } = dependencies;
+      const task = yield* taskStore.getTask(input);
+      const [metadata, repoSettings] = yield* Effect.all(
+        [taskStore.getTaskMetadata(input), settings.readRepoSettings(input)],
         { concurrency: "unbounded" },
       );
+      const repoConfig = yield* requireShared(repoSettings, branchOwnershipSettings([task]));
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       // Merge detection finds the task branch from the same canonical path.
-      const checkout = yield* readTaskCheckout(
-        dependencies.gitPort,
-        dependencies.settingsConfig,
-        repoConfig,
-        task,
-      );
+      const checkout = yield* readTaskCheckout({ ...dependencies, taskStore }, repoConfig, task);
       const taskWorktreePath = checkout.worktreePath;
       const relatedTips = relatedTaskBranchTips(
         yield* listLocalBranchTips(dependencies.gitPort, effectiveRepoPath),
@@ -131,7 +126,10 @@ export const createTaskWorktreeUseCases = ({
           taskWorktreeService,
         ),
       );
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        cleanupSettings([task]),
+      );
       const effectiveRepoPath = yield* dependencies.gitPort.canonicalizePath(repoConfig.repoPath);
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(
         effectiveRepoPath,
@@ -155,9 +153,11 @@ export const createTaskWorktreeUseCases = ({
         task,
         sessions: metadata.agentSessions,
         operationLabel: "remove the worktree of",
+        taskStore,
       });
       const progress = createTaskCleanupProgressState();
       yield* runTaskLocalCleanup({
+        taskStore,
         beforeWorktreeRemoval: {
           commands: repoConfig.hooks.beforeWorktreeRemoval,
           systemCommands,

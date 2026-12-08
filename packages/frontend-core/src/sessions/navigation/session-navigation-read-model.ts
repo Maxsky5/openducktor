@@ -448,6 +448,7 @@ const taskEntries = (
             role: record.role,
             workflow: roleWorkflowForTask(task, record.role),
             liveSession: facts?.activityState ?? "none",
+            hasSession: true,
             waitingOnBackground: facts?.waitingOnBackground ?? false,
           }).tone,
           attention,

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import {
-  createBuildWorkspaceSettingsService,
   createDirectMergeGitPort,
   createDirectMergeTaskWorktreeService,
   task,
@@ -16,15 +15,12 @@ const scope = {
   workspaceId: "repo",
   repoPath: "/repo",
 };
+const config = { defaultTargetBranch: target };
 const branchInput = {
   ...scope,
   operationLabel: "direct_merge",
+  config,
 };
-const workspaceSettingsService = createBuildWorkspaceSettingsService({
-  ...scope,
-  hooks: { beforeWorktreeRemoval: [] },
-  defaultTargetBranch: target,
-});
 
 describe("requireTaskBranches", () => {
   test("loads source and target branches from the task worktree", async () => {
@@ -36,7 +32,6 @@ describe("requireTaskBranches", () => {
             currentBranches: { [worktreePath]: { name: "odt/task-1", detached: false } },
           }),
           taskWorktreeService: createDirectMergeTaskWorktreeService(worktreePath),
-          workspaceSettingsService,
         },
         { ...branchInput, task: task() },
       ),
@@ -74,7 +69,6 @@ describe("requireTaskBranches", () => {
                 currentBranches: { [worktreePath]: currentBranch },
               }),
               taskWorktreeService: createDirectMergeTaskWorktreeService(path),
-              workspaceSettingsService,
             },
             { ...branchInput, task: task() },
           ),
@@ -92,10 +86,10 @@ describe("resolveTaskWorktreeStartPoint", () => {
 
   test("uses a target branch that exists", async () => {
     const start = await Effect.runPromise(
-      resolveTaskWorktreeStartPoint(
-        { gitPort: gitPortWith(["origin/main"]), workspaceSettingsService },
-        { ...scope, task: task({ targetBranch: target }) },
-      ),
+      resolveTaskWorktreeStartPoint(gitPortWith(["origin/main"]), config, {
+        ...scope,
+        task: task({ targetBranch: target }),
+      }),
     );
 
     expect(start).toEqual({ reference: "origin/main", upstreamRemote: "origin" });
@@ -103,10 +97,7 @@ describe("resolveTaskWorktreeStartPoint", () => {
 
   test("uses the local counterpart of a missing workspace default on origin", async () => {
     const start = await Effect.runPromise(
-      resolveTaskWorktreeStartPoint(
-        { gitPort: gitPortWith(["main"]), workspaceSettingsService },
-        { ...scope, task: task() },
-      ),
+      resolveTaskWorktreeStartPoint(gitPortWith(["main"]), config, { ...scope, task: task() }),
     );
 
     expect(start).toEqual({ reference: "main", upstreamRemote: null });
@@ -115,10 +106,10 @@ describe("resolveTaskWorktreeStartPoint", () => {
   test("tells the user to choose an existing branch when the explicit target is missing", async () => {
     const failure = await Effect.runPromise(
       Effect.flip(
-        resolveTaskWorktreeStartPoint(
-          { gitPort: gitPortWith(["main"]), workspaceSettingsService },
-          { ...scope, task: task({ targetBranch: target }) },
-        ),
+        resolveTaskWorktreeStartPoint(gitPortWith(["main"]), config, {
+          ...scope,
+          task: task({ targetBranch: target }),
+        }),
       ),
     );
 

@@ -1,50 +1,46 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
+import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { canonicalTargetBranch, checkoutBranch } from "../../../domain/task";
 import { errorMessage, HostValidationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
-import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 import { START_WORKTREE_SESSION_HINT } from "./task-workflow-events";
 
-type TaskTargetBranchInput = WorkspaceRef & {
+/**
+ * The settings of the target of a task: the repository default, which only a task without its own
+ * target uses. Callers require it with `targetBranchSettings`.
+ */
+export type TaskTargetSettings = Pick<RepoConfig, "defaultTargetBranch">;
+
+type TaskTargetBranchInput = {
+  repoPath: string;
   task: Pick<TaskRecord, "id" | "targetBranch" | "targetBranchError">;
 };
 
 export const loadTaskTargetBranch = (
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">,
-  { task, ...scope }: TaskTargetBranchInput,
+  config: TaskTargetSettings,
+  { task, repoPath }: TaskTargetBranchInput,
 ) =>
   Effect.gen(function* () {
     if (task.targetBranchError)
       return yield* new HostValidationError({
         field: "targetBranch",
         message: task.targetBranchError,
-        details: { repoPath: scope.repoPath, taskId: task.id },
+        details: { repoPath, taskId: task.id },
       });
     if (task.targetBranch) return { source: "task" as const, branch: task.targetBranch };
-    const config = yield* getScopedRepoConfig(settings, scope);
     return { source: "workspace" as const, branch: config.defaultTargetBranch };
   });
 
 export const resolveTaskWorktreeStartPoint = (
-  {
-    gitPort,
-    workspaceSettingsService,
-  }: {
-    gitPort: Pick<GitPort, "referenceExists">;
-    workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
-  },
+  gitPort: Pick<GitPort, "referenceExists">,
+  config: TaskTargetSettings,
   input: TaskTargetBranchInput,
 ) =>
   Effect.gen(function* () {
     const { repoPath } = input;
-    const { branch: targetBranch, source } = yield* loadTaskTargetBranch(
-      workspaceSettingsService,
-      input,
-    );
+    const { branch: targetBranch, source } = yield* loadTaskTargetBranch(config, input);
     const configuredTargetBranch = yield* Effect.try({
       try: () => canonicalTargetBranch(targetBranch),
       catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
@@ -75,11 +71,13 @@ export const inspectTaskBranches = (
   dependencies: {
     gitPort: GitPort;
     taskWorktreeService: TaskWorktreeService;
-    workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
   },
-  input: WorkspaceRef & {
+  input: {
+    workspaceId: string;
+    repoPath: string;
     task: TaskRecord;
     operationLabel: string;
+    config: TaskTargetSettings;
   },
 ) =>
   Effect.gen(function* () {
@@ -120,11 +118,7 @@ export const inspectTaskBranches = (
         }),
       );
     }
-    const { branch } = yield* loadTaskTargetBranch(dependencies.workspaceSettingsService, {
-      workspaceId,
-      repoPath,
-      task,
-    });
+    const { branch } = yield* loadTaskTargetBranch(input.config, { repoPath, task });
     const targetBranch = yield* Effect.try({
       try: () => checkoutBranch(branch),
       catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),

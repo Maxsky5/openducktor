@@ -1,4 +1,3 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import type { RepoConfig, TaskMetadataPayload } from "@openducktor/contracts";
 import { Effect, Equal } from "effect";
 import {
@@ -10,7 +9,8 @@ import {
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
-import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 import { loadDefaultMergeMethod } from "./task-workflow-helpers";
 import { loadTaskTargetBranch } from "./task-branches";
@@ -23,13 +23,11 @@ import type { TaskWorkflow } from "@openducktor/workflows";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 
 export const loadLiveApprovalPreparation = (
-  dependencies: {
-    gitPort: GitPort;
-    workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
-  },
+  dependencies: { gitPort: GitPort },
   current: TaskRecord,
   workingDirectory: string,
-  repoConfig: RepoConfig,
+  /** The settings that `targetBranchSettings` requires for `current`. */
+  repoConfig: Pick<RepoConfig, "workspaceId" | "repoPath" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
     const currentBranch = yield* dependencies.gitPort.getCurrentBranch(workingDirectory);
@@ -52,15 +50,13 @@ export const loadLiveApprovalPreparation = (
         }),
       );
     }
-    const liveTarget = yield* loadTaskTargetBranch(dependencies.workspaceSettingsService, {
-      workspaceId: repoConfig.workspaceId,
+    const liveTarget = yield* loadTaskTargetBranch(repoConfig, {
       repoPath: repoConfig.repoPath,
       task: current,
     });
     const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
-    const publishTarget = publishTargetFromTargetBranch(
-      liveTarget.source === "task" ? liveTarget.branch : repoConfig.defaultTargetBranch,
-    );
+    // A task without its own target reads the repository default only here.
+    const publishTarget = publishTargetFromTargetBranch(liveTarget.branch);
     const targetRef = canonicalTargetBranch(targetBranch);
     const worktreeStatus = yield* dependencies.gitPort.getWorktreeStatusSummaryData(
       workingDirectory,
@@ -88,13 +84,13 @@ export const loadOpenApprovalContext = (
     gitPort: GitPort;
     settingsConfig: SettingsConfigPort;
     taskWorktreeService: TaskWorktreeService;
-    workspaceSettingsService: Pick<WorkspaceSettingsService, "getRepoConfig">;
   },
   workflow: TaskWorkflow,
   taskId: string,
   current: TaskRecord,
   metadata: TaskMetadataPayload,
-  repoConfig: RepoConfig,
+  /** The settings that `targetBranchSettings` requires for `current`. */
+  repoConfig: Pick<RepoConfig, "workspaceId" | "repoPath" | "defaultTargetBranch">,
 ) =>
   Effect.gen(function* () {
     yield* requireApprovalAvailable(workflow, current);
@@ -171,8 +167,9 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
         workspaceSettingsService,
       }),
     );
-    const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
-    const effectiveRepoPath = repoConfig.repoPath;
+    // The merge reads its settings once. A local merge also closes the task with them.
+    const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+    const effectiveRepoPath = repoSettings.local.repoPath;
     const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(effectiveRepoPath);
     yield* taskSessionLifecycleCoordinator.acquireLifecycle(
       canonicalRepoPath,
@@ -234,7 +231,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
       taskId,
       current,
       metadata,
-      repoConfig,
+      yield* requireShared(repoSettings, targetBranchSettings([current])),
     );
     if (
       !Equal.equals(mergeInput.expected, {
@@ -281,6 +278,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
     return {
       dependencies,
       effectiveRepoPath,
+      repoSettings,
       current,
       workflow,
       approval,

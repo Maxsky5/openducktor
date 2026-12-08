@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import type { TaskMetadataArtifact } from "@openducktor/contracts";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
@@ -515,15 +516,14 @@ describe("createTaskService list and session reads", () => {
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
       }),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: () =>
-          Effect.succeed(
-            repoConfigFixture({
-              workspaceId: selected.workspaceId,
-              workspaceName: selected.workspaceName,
-              repoPath: selected.repoPath,
-              worktreeBasePath: selected.effectiveWorktreeBasePath,
-            }),
-          ),
+        ...savedRepoSettingsReads(
+          repoConfigFixture({
+            workspaceId: selected.workspaceId,
+            workspaceName: selected.workspaceName,
+            repoPath: selected.repoPath,
+            worktreeBasePath: selected.effectiveWorktreeBasePath,
+          }),
+        ),
         getWorkspaceCatalog: () =>
           Effect.succeed({ ...catalog, openWorkspaces: [foreign, selected] }),
         listWorkspaces: () => Effect.succeed([foreign, selected]),

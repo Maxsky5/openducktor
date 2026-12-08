@@ -129,6 +129,11 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
     listMergeCandidates: unexpectedTaskStoreCall("listMergeCandidates"),
     searchTasks: unexpectedTaskStoreCall("searchTasks"),
     setDirectMerge: unexpectedTaskStoreCall("setDirectMerge"),
+    // A task without a recorded claim owns its branches by prefix and worktree.
+    readTaskBranchClaims: () => Effect.succeed([]),
+    listTaskBranchClaims: unexpectedTaskStoreCall("listTaskBranchClaims"),
+    claimTaskBranches: () => Effect.void,
+    releaseTaskBranchClaims: () => Effect.void,
     setPullRequest: unexpectedTaskStoreCall("setPullRequest"),
     updateTask: unexpectedTaskStoreCall("updateTask"),
     updateAgentSessionModel: unexpectedTaskStoreCall("updateAgentSessionModel"),

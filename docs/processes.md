@@ -33,7 +33,7 @@ flowchart TD
 
 The host covers the repository checkout of each open workspace and the registered worktrees that a task or a Workspace Session links. Closed tasks and archived sessions keep their links while the worktree exists.
 
-- A task links a worktree through its managed worktree path, a saved session directory, or a branch that `isRelatedTaskBranch` relates to the task.
+- A task links a worktree through its managed worktree path, a saved session directory, or a branch that `ownsTaskBranch` gives to the task.
 - A Workspace Session links the worktree of its working directory.
 - The files of Git must confirm each linked worktree in every read. See [Worktree confirmation](#worktree-confirmation).
 - A workspace can open a linked worktree, so a Workspace Session can use the main worktree.

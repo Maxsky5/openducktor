@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { createTaskSyncService } from "../tasks/sync/task-sync-service";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
@@ -447,8 +448,8 @@ const createWorkflowHarness = async ({
   });
   let publicationGate: Effect.Effect<void, HostOperationError> = Effect.void;
   const workspaceSettingsService = createWorkspaceSettingsServiceTestDouble({
-    getRepoConfigByRepoPath: () => Effect.succeed(repo),
-    getRepoConfig: () => Effect.succeed(repo),
+    getLocalRepoConfigByRepoPath: () => Effect.succeed(repo),
+    ...savedRepoSettingsReads(repo),
     getWorkspaceCatalog: () =>
       Effect.succeed({
         catalogRevision: 0,

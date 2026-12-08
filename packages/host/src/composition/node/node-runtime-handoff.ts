@@ -31,6 +31,7 @@ import {
   resolveWorkspaceSessionSystemPrompt,
 } from "../../domain/workspace-sessions/workspace-session-role";
 import type { PrepareRolePolicy } from "../../application/agent-sessions/task-session-operations";
+import { requireCodexPolicy } from "../../application/runtimes/codex-session-policy";
 
 type CommandDependencies = Parameters<typeof createRuntimeHandoffCommands>[0];
 export const digestHandoffPrefix = (bytes: Uint8Array) =>
@@ -125,7 +126,7 @@ export const composeRuntimeHandoff = (deps: {
         };
       const scope = ref.sessionScope;
       const config = yield* deps.settingsConfig.readGlobalConfig();
-      const policy = yield* Effect.try(() =>
+      const resolution = yield* Effect.try(() =>
         resolveCodexEffectivePolicy(
           config.agentRuntimes.codex,
           scope.kind === "workflow" ? scope.role : null,
@@ -134,6 +135,7 @@ export const composeRuntimeHandoff = (deps: {
               .readOnly,
         ),
       );
+      const policy = yield* requireCodexPolicy(resolution);
       return {
         ...ref,
         runtimeKind: ref.runtimeKind,

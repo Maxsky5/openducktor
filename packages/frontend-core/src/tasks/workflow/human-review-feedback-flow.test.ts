@@ -15,7 +15,7 @@ import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fi
 import { createTaskWorkflow } from "@openducktor/workflows";
 import { createHumanReviewFeedbackState } from "./human-review-feedback-state";
 import { describe, expect, mock, test } from "bun:test";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { createAgentSessionSummaryFixture } from "../../test-support/shared-test-fixtures";
@@ -117,7 +117,7 @@ describe("human-review-feedback-flow", () => {
       const connection = createTestClientConnection({
         client: {
           workspaceGetRepoConfig: async () =>
-            repoConfigFixture({
+            effectiveRepoConfigFixture({
               workspaceId: "workspace",
               workspaceName: "Workspace",
               repoPath: "/repo",

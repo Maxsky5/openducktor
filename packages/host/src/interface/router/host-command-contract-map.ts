@@ -1,4 +1,5 @@
 import type { createWorkflowReadCommandHandlers } from "../commands/workflow-read-command-handlers";
+import type { createSharedRepoFilesCommandHandlers } from "../commands/shared-repo-files-command-handlers";
 import type { createWorkflowLibraryCommandHandlers } from "../commands/workflow-library-command-handlers";
 import type { createWorkspaceSessionLaunchCommandHandlers } from "../commands/workspace-session-launch-command-handlers";
 import type { createNotificationCommandHandlers } from "../commands/notification-command-handlers";
@@ -89,6 +90,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createWorkspaceFilesCommandHandlers> &
   ReturnType<typeof createWorkspaceLifecycleCommandHandlers> &
   ReturnType<typeof createWorkspaceSettingsCommandHandlers> &
+  ReturnType<typeof createSharedRepoFilesCommandHandlers> &
   ReturnType<typeof createWorkspaceProcessCommandHandlers> &
   ReturnType<typeof createUsageCommandHandlers>;
 

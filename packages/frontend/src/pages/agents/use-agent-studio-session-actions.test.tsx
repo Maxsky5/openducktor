@@ -43,7 +43,7 @@ import {
 import { useAgentStudioSelectionActions } from "./session-actions/use-agent-studio-selection-actions";
 import { deriveSelectedSessionViewProjection } from "@openducktor/frontend-core/sessions/session-view/selected-session-view-projection";
 import { useAgentStudioSessionActions } from "./use-agent-studio-session-actions";
-import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioSessionActions>[0];
 
@@ -215,7 +215,7 @@ const createTestRuntimeDefinitionsContextValue = () =>
 
 const createSessionActionsHostClient = (): Partial<HostClient> => ({
   workspaceGetRepoConfig: async () =>
-    repoConfigFixture({
+    effectiveRepoConfigFixture({
       promptOverrides: {},
       promptAppends: {},
     }),

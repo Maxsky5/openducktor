@@ -9,6 +9,7 @@ import { TaskHeaderBadges } from "@/components/features/tasks/task-header-badges
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
 import { InlineCodeText } from "@/components/ui/inline-code-text";
+import { SheetTitle } from "@/components/ui/sheet";
 import { TaskLabelChip } from "@/components/ui/task-label-chip";
 import {
   resolveTaskPullRequestActions,
@@ -176,12 +177,12 @@ export function TaskDetailsSheetHeader({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="flex items-center gap-2 text-xl font-semibold text-foreground">
+          <SheetTitle className="flex items-center gap-2 tracking-normal text-foreground">
             <Sparkles className="size-5 shrink-0 text-primary-emphasis" />
             <span className="truncate" title={task.title}>
               {task.title}
             </span>
-          </h2>
+          </SheetTitle>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <TaskIdBadge taskId={task.id} />
             <TaskDates createdAt={task.createdAt} updatedAt={task.updatedAt} />

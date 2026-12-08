@@ -62,14 +62,14 @@ const workingDirectoryDependencies = {
     resolveConfiguredPath: (path: string) => path,
   },
   workspaceSettingsService: {
-    getRepoConfig: () =>
+    getLocalRepoConfig: () =>
       Effect.succeed(
         repoConfigSchema.parse({
           workspaceId: "repo",
           worktreeBasePath: "/worktrees/repo",
         }),
       ),
-    getRepoConfigByRepoPath: () =>
+    getLocalRepoConfigByRepoPath: () =>
       Effect.succeed(
         repoConfigSchema.parse({
           workspaceId: "repo",

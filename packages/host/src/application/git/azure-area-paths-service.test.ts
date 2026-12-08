@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import {
   AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
@@ -31,7 +32,7 @@ const fixture = (providerId: "github" | "azure_devops") => {
           return ["Project\\Team"];
         }),
     },
-    workspaceSettingsService: { getRepoConfig: () => Effect.succeed(repoConfig) },
+    workspaceSettingsService: savedRepoSettingsReads(repoConfig),
   });
   return { service, paths };
 };

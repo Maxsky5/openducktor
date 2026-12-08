@@ -31,14 +31,14 @@ export type WorkflowLaunchPreparationDependencies = {
   resolveParts: (
     parts: Parameters<typeof resolveSessionMessageParts>[0],
   ) => ReturnType<typeof resolveSessionMessageParts>;
-  settings: Pick<WorkspaceSettingsService, "getRepoConfig">;
+  settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   tasks: Pick<TaskService, "agentSessionsList" | "agentSessionUpdateModel" | "updateTask"> &
     Pick<EventPublishingTaskService, "applyTaskEvent">;
   taskReader: Pick<TaskStorePort, "getTask">;
   taskWorkflows: TaskWorkflowResolver;
   worktrees: Pick<TaskWorktreeService, "getTaskWorktree">;
-  startPreparation: Pick<TaskSessionStartPreparationService, "validateTarget">;
+  startPreparation: Pick<TaskSessionStartPreparationService, "validateFreshStart">;
   git: Pick<GitPort, "canonicalizePath">;
   definitions: RuntimeDefinitionsService;
   registry: Pick<RuntimeRegistryPort, "requireReady" | "status">;

@@ -27,7 +27,7 @@ export const unexpectedTaskTool: OdtMcpBridgeService["invoke"] = () =>
   Effect.die(new Error("unexpected scoped tool invocation"));
 export const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
-    getRepoConfigByRepoPath(repoPath: string) {
+    getLocalRepoConfigByRepoPath(repoPath: string) {
       return Effect.tryPromise({
         try: async () => {
           if (repoPath !== "/repo") {

@@ -1,8 +1,10 @@
-import type { TaskWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { type ReactElement, useId } from "react";
+import { isRepositoryWorkflow } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
 import { Badge } from "@/components/ui/badge";
 import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
+import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
 import { WorkflowTrack } from "./workflow-track";
 import { type WorkflowTrackModel, workflowTrackModel } from "./workflow-track-model";
 
@@ -13,7 +15,7 @@ function WorkflowOption({
   slots,
   onContinue,
 }: {
-  workflow: TaskWorkflow;
+  workflow: CatalogWorkflow;
   track: WorkflowTrackModel;
   isDefault: boolean;
   /** The station count of the longest track, which sets the pitch of every track. */
@@ -54,6 +56,7 @@ function WorkflowOption({
             Default
           </Badge>
         ) : null}
+        {isRepositoryWorkflow(workflow) ? <RepositoryWorkflowBadge /> : null}
       </span>
       <WorkflowTrack track={track} slots={slots} />
       <span id={pathId} className="sr-only">
@@ -75,7 +78,7 @@ export function WorkflowPicker({
   onSelect,
   onContinue,
 }: {
-  workflows: readonly TaskWorkflow[];
+  workflows: readonly CatalogWorkflow[];
   defaultWorkflowId: string | undefined;
   issueType: IssueType;
   selectedWorkflowId: string | undefined;

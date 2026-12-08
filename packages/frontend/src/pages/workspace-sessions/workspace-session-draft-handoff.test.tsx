@@ -150,6 +150,7 @@ function renderHandoffApp({
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     workspaceGetRepoConfig: async () => ({
       ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, WORKSPACE.repoPath),
+      blockedSharedSettings: null,
       workspaceName: WORKSPACE.workspaceName,
       defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
       defaultTargetBranch: { remote: "origin", branch: "main" },

@@ -315,6 +315,41 @@ describe("TaskCreateModal", () => {
     });
   });
 
+  test("marks a picked repository workflow in the type and workflow of the details", async () => {
+    const repositoryWorkflow = {
+      ...specPlanBuildWorkflow,
+      origin: { kind: "repository" as const, workspaceId: "alpha", authoredWorkflowId: "flow" },
+    };
+    controllerForTest = {
+      ...controllerMock,
+      mode: "create",
+      taskId: null,
+      editSection: "details",
+      activeDocumentSection: null,
+      isEditingDocument: false,
+      taskWorkflow: repositoryWorkflow,
+      workflowChoices: [specPlanBuildWorkflow, repositoryWorkflow],
+    };
+    const shown: unknown[] = [];
+    testSpies.push(
+      spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation((props) => {
+        shown.push(props.workflow);
+        return createElement("div", null, "Mock task details form");
+      }),
+    );
+    const rendered = render(
+      createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
+    );
+    await screen.findByText("Mock task details form");
+    expect(shown.at(-1)).toEqual({
+      label: specPlanBuildWorkflow.definition.label,
+      fromRepository: true,
+    });
+    await act(async () => {
+      rendered.unmount();
+    });
+  });
+
   test("names the task workspace and blocks Create while that workspace is closed", async () => {
     controllerForTest = {
       ...controllerMock,

@@ -1,12 +1,8 @@
-import type { WorkflowImportPreview } from "@openducktor/contracts";
 import { type ReactElement, useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-
-export type ReadyPreview = Extract<WorkflowImportPreview, { outcome: "ready" }>;
-export type Target = "new" | "update";
-export type RoleChoice = "host" | "new";
+import type { ReadyPreview, RoleChoice, Target } from "./import-choices";
 
 function ChoiceGroup<Value extends string>({
   label,
@@ -61,7 +57,8 @@ export function ImportSummary({
 }: {
   preview: ReadyPreview;
   target: Target;
-  onTarget: (target: Target) => void;
+  /** Absent when the caller fixes the target, so the summary offers no choice. */
+  onTarget?: ((target: Target) => void) | undefined;
   roleChoices: Readonly<Record<string, RoleChoice>>;
   onRoleChoice: (roleId: string, choice: RoleChoice) => void;
   replaceConfirmed: boolean;
@@ -85,7 +82,7 @@ export function ImportSummary({
             : "A new workflow with an unpublished draft"}
         </dd>
       </dl>
-      {preview.match === "custom" ? (
+      {preview.match === "custom" && onTarget ? (
         <ChoiceGroup<Target>
           label={`You already have workflow "${preview.workflowId}".`}
           value={target}
@@ -109,7 +106,8 @@ export function ImportSummary({
             disabled={disabled}
             onCheckedChange={(checked) => onReplaceConfirmed(checked === true)}
           />
-          The workflow has a draft. Replace the existing draft with the file content.
+          The workflow has an unpublished draft. Replace it with the file content. The changes of
+          the draft are lost.
         </label>
       ) : null}
       {created.length > 0 ? (

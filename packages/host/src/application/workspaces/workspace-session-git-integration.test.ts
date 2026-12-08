@@ -1,3 +1,4 @@
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import {
   workspaceSessionCatalog,
   workspaceSessionOwnership,
@@ -212,7 +213,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       ...targetDependencies,
       store,
       settings: {
-        getRepoConfig: () => Effect.succeed(config),
+        ...savedRepoSettingsReads(config),
         getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
         listCustomAgentRoles: () => Effect.succeed([]),
       },

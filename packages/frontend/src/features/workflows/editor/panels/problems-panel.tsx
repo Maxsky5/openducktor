@@ -1,11 +1,14 @@
-import type { WorkflowDocument, WorkflowEventDefinition } from "@openducktor/contracts";
+import {
+  formatProblemPath,
+  type WorkflowDocument,
+  type WorkflowEventDefinition,
+} from "@openducktor/contracts";
 import {
   addBoardButton,
   elementKindLabel,
   elementName,
   eventsWithSenders,
   findElement,
-  formatProblemPath,
   parseElementKey,
 } from "@openducktor/workflows";
 import { ChevronUp, CircleCheck, Plus } from "lucide-react";

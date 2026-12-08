@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { WorkspaceIdentityFields } from "@/components/features/workspace-identity/workspace-identity-fields";
+import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { resolveFolderPickerInitialPath } from "./settings-repository-configuration-section-model";
+
+const BRANCH_PREFIX = { name: "branchPrefix" } as const;
+const TARGET_BRANCH = { name: "defaultTargetBranch" } as const;
 
 type RepositoryConfigurationSectionProps = {
   selectedRepoConfig: SettingsRepoConfig | null;
@@ -286,9 +290,12 @@ function RepositoryBranchSettingsSection({
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
   return (
-    <div className="grid gap-2 md:grid-cols-2">
-      <div className="grid gap-2">
-        <Label htmlFor="repo-branch-prefix">Branch prefix</Label>
+    <div className="grid gap-x-4 gap-y-2 md:grid-cols-2">
+      <div className="grid content-start gap-2">
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <Label htmlFor="repo-branch-prefix">Branch prefix</Label>
+          <SharingControl target={BRANCH_PREFIX} label="Branch prefix" />
+        </div>
         <Input
           id="repo-branch-prefix"
           value={selectedRepoConfig.branchPrefix}
@@ -301,6 +308,7 @@ function RepositoryBranchSettingsSection({
             }));
           }}
         />
+        <SharingHint target={BRANCH_PREFIX} />
       </div>
 
       <DefaultTargetBranchField
@@ -309,6 +317,8 @@ function RepositoryBranchSettingsSection({
         isLoading={isLoadingBranches}
         error={branchesError}
         disabled={isDisabled}
+        labelAction={<SharingControl target={TARGET_BRANCH} label="Default target branch" />}
+        hint={<SharingHint target={TARGET_BRANCH} />}
         onRetry={onRetryBranchesLoad}
         onChange={(defaultTargetBranch) =>
           onUpdateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, defaultTargetBranch }))

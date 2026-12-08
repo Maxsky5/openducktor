@@ -22,7 +22,8 @@ import {
 } from "../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../workflow-dialog";
 import { invalidLocation } from "./import-location";
-import { ImportSummary, type RoleChoice, type Target } from "./import-summary";
+import { conflictChoices, type RoleChoice, type Target } from "./import-choices";
+import { ImportSummary } from "./import-summary";
 
 const YAML_PLACEHOLDER = `# Example
 formatVersion: ${WORKFLOW_FILE_FORMAT_VERSION}
@@ -145,11 +146,8 @@ export function ImportWorkflowDialog({
 
   const runImport = () => {
     if (!ready) return;
-    const choices: Record<string, RoleChoice> = {};
-    for (const role of ready.roles)
-      if (role.status === "conflict") choices[role.id] = roleChoices[role.id] ?? "host";
     importWorkflow.mutate(
-      { text, target, roleChoices: choices },
+      { text, target, roleChoices: conflictChoices(ready, roleChoices) },
       {
         onSuccess: ({ workflowId }) => {
           onOpenChange(false);

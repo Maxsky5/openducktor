@@ -66,7 +66,8 @@ const createBridge = ({
       ...createTaskServiceTestDouble({}),
     },
     workspaceSettingsService: {
-      getRepoConfig: () => Effect.die(new Error("Browser tools resolve the workspace themselves.")),
+      getLocalRepoConfig: () =>
+        Effect.die(new Error("Browser tools resolve the workspace themselves.")),
       listWorkspaces: () => Effect.succeed([]),
     },
   });

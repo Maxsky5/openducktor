@@ -21,6 +21,7 @@ export const DIAGRAMS = {
   specPlanBuildAutopilot: async () => (await import("./specs/workflow")).specPlanBuildAutopilot,
   systemPrompt: async () => (await import("./specs/prompts")).systemPrompt,
   taskFlow: async () => (await import("./specs/workflow")).taskFlow,
+  teamSharing: async () => (await import("./specs/sharing")).teamSharing,
   workflow: async () => (await import("./specs/workflow")).workflow,
   workflowParts: async () => (await import("./specs/custom-workflows")).workflowParts,
   workflowVersions: async () => (await import("./specs/custom-workflows")).workflowVersions,

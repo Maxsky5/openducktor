@@ -1,3 +1,4 @@
+import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import { describe, expect, mock, test } from "bun:test";
@@ -148,6 +149,7 @@ function harness() {
     settings: createWorkspaceSettingsService(
       port,
       testWorkflowSettings(),
+      createRepositoryFilesAdapter(),
       createTestRuntimeProfileService({ settingsConfig: port }),
     ),
     credentials,

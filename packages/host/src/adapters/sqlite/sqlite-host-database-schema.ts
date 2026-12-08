@@ -19,6 +19,7 @@ import { booleanCheck, column } from "./sqlite-schema-sql";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 import { workflowLibrarySchema } from "./sqlite-workflow-library-schema";
+import { workspaceSharedSettingOverrides } from "./sqlite-shared-setting-overrides-schema";
 export { workspaceSessions } from "./sqlite-workspace-session-schema";
 export { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 
@@ -237,6 +238,23 @@ export const taskDirectMerges = sqliteTable(
   (table) => [primaryKey({ columns: [table.workspaceId, table.taskId] }), taskForeignKey(table)],
 );
 
+/**
+ * A local branch that the setup of a task worktree created. The task owns it even when its name
+ * no longer matches the branch prefix.
+ */
+export const taskBranchClaims = sqliteTable(
+  "task_branch_claims",
+  {
+    ...taskIdentity(),
+    branchName: text("branch_name").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.taskId, table.branchName] }),
+    index("idx_task_branch_claims_branch").on(table.workspaceId, table.branchName),
+    taskForeignKey(table),
+  ],
+);
+
 export const taskIssueLinks = sqliteTable(
   "task_issue_links",
   {
@@ -362,6 +380,7 @@ export const taskAssets = sqliteTable(
 export const hostDatabaseSchema = {
   ...hostSettingsSchema,
   ...workflowLibrarySchema,
+  workspaceSharedSettingOverrides,
   hostMetadata,
   workspaceSessions,
   agentSessionTurns,
@@ -371,6 +390,7 @@ export const hostDatabaseSchema = {
   runtimeHandoffs,
   taskPullRequests,
   taskDirectMerges,
+  taskBranchClaims,
   taskIssueLinks,
   taskArtifacts,
   taskAssets,

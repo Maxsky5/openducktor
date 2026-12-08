@@ -16,6 +16,7 @@ export {
   WorkflowEvaluationError,
   type WorkflowEvaluationErrorCode,
 } from "./evaluate";
+export { deepFreeze } from "./deep-freeze";
 export { recordBy } from "./record-by";
 export {
   createTaskWorkflow,
@@ -89,13 +90,7 @@ export * from "./library/compare-documents";
 export * from "./library/documents";
 export * from "./library/references";
 export * from "./library/simulate-task";
-export {
-  createProblemSink,
-  firstError,
-  formatProblemPath,
-  problemText,
-  type ProblemSink,
-} from "./rules/problems";
+export { createProblemSink, firstError, problemText, type ProblemSink } from "./rules/problems";
 export {
   BASE_PROMPT_IDS,
   REQUIRED_BASE_PROMPTS,

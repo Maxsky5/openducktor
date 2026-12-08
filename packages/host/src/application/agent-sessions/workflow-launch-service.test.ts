@@ -55,8 +55,8 @@ const launchTracked = (
     taskWorkflows: overrides.taskWorkflows ?? builtinTaskWorkflows,
     taskReader: h.taskReader,
     settings: {
-      getRepoConfig: () => Effect.succeed(h.config),
-      getRepoConfigByRepoPath: () => Effect.succeed(h.config),
+      getLocalRepoConfig: () => Effect.succeed(h.config),
+      getLocalRepoConfigByRepoPath: () => Effect.succeed(h.config),
     },
     finalize: overrides.finalize ?? h.runtime.finalizeStartupPreparation,
     runtime: {
@@ -157,6 +157,78 @@ test("startup publishes every setup step of a new task worktree in one snapshot"
     "prepare",
     "instruction",
   ]);
+});
+
+test.each<[boolean, "completed" | "failed"]>([
+  [true, "completed"],
+  [false, "failed"],
+])(
+  "a launch with an existing worktree %p needs the worktree setup settings: %p",
+  async (worktreeExists, status) => {
+    const h = await createLaunchHarness("codex");
+    h.setWorktreeExists(worktreeExists);
+    h.breakSharedSettings(["worktreeCopyPaths"]);
+    const result = await Effect.runPromise(h.service.launch(requestFor("codex")));
+    expect(result.status).toBe(status);
+  },
+);
+
+test("a fresh launch of a new task worktree reads the shared settings file once", async () => {
+  const h = await createLaunchHarness("codex");
+  h.setWorktreeExists(false);
+  const result = await Effect.runPromise(h.service.launch(requestFor("codex")));
+  expect(result.status).toBe("completed");
+  expect(h.starts).toHaveLength(1);
+  expect(h.settingsFileReads()).toBe(1);
+});
+
+test("a manual launch with its model and first message needs only the prompt entries of its role", async () => {
+  const h = await createLaunchHarness("codex");
+  h.breakSharedSettings([
+    "defaultTargetBranch",
+    "branchPrefix",
+    "defaultModel",
+    "namingModel",
+    "agentDefaults",
+    "actions",
+    "beforeWorktreeRemoval",
+    "worktreeCopyPaths",
+  ]);
+  const result = await Effect.runPromise(h.service.launch(requestFor("codex")));
+  expect(result.status).toBe("completed");
+});
+
+test("a fresh launch checks the settings of a new worktree before it saves the target", async () => {
+  const h = await createLaunchHarness("codex");
+  h.setWorktreeExists(false);
+  h.breakSharedSettings(["worktreeCopyPaths"]);
+  const before = h.getTask().targetBranch;
+  const result = await Effect.runPromise(
+    h.service.launch({
+      ...requestFor("codex"),
+      targetBranch: { remote: "origin", branch: "next" },
+    }),
+  );
+  expect(result).toMatchObject({
+    status: "failed",
+    failure: { message: expect.stringContaining(".openducktor.json is not valid JSON.") },
+  });
+  expect(h.getTask().targetBranch).toEqual(before);
+  expect(h.starts).toHaveLength(0);
+});
+
+test("an automatic launch with a role default does not need the repository default", async () => {
+  const h = await createLaunchHarness("codex");
+  h.setRoleDefault("build", modelFor("codex"));
+  h.setModelDefault(undefined);
+  h.breakSharedSettings(["defaultModel"]);
+  const result = await Effect.runPromise(
+    h.launchAutomatic({
+      ...requestFor("codex"),
+      policy: { kind: "automatic", actionId: "startBuilder" },
+    }),
+  );
+  expect(result.status).toBe("completed");
 });
 
 test("startup keeps a new task checkout when native Stop is acknowledged but remains unconfirmed", async () => {

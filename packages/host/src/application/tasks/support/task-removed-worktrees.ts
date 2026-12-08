@@ -18,7 +18,7 @@ import {
   collectDeleteWorktreePaths,
   collectResetWorktreePaths,
   taskCleanupRoles,
-} from "./task-cleanup-support";
+} from "./task-cleanup-worktree-paths";
 
 export type RemovedWorktreeOperation = Exclude<TaskWorktreeOwnersOperation, "reset_implementation">;
 
@@ -40,7 +40,7 @@ type RemovedWorktreeDependencies = {
 export const collectRemovedWorktreePaths = (
   { taskWorktreeService, ...dependencies }: RemovedWorktreeDependencies,
   operation: RemovedWorktreeOperation,
-  repoConfig: RepoConfig,
+  repoConfig: Pick<RepoConfig, "workspaceId" | "worktreeBasePath">,
   repoPath: string,
   targets: RemovedWorktreeTarget[],
 ) =>

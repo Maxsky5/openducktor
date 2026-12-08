@@ -1,5 +1,4 @@
 import { pullRequestRecordsMatch } from "../support/pull-request-records-match";
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import { Effect } from "effect";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
@@ -8,8 +7,8 @@ import {
   requirePullRequestSyncDependencies,
 } from "../support/required-task-dependencies";
 import {
-  closeSyncedMergedTask,
   syncedMergedTaskFailure,
+  syncMergedPullRequest,
 } from "../support/close-synced-merged-task";
 import { TaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type {
@@ -48,7 +47,9 @@ export const createTaskPullRequestSyncUseCases = ({
             workspaceSettingsService,
           }),
         );
-        const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+        // The sync reads the settings once for all of its tasks.
+        const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+        const repoConfig = repoSettings.local;
         const effectiveRepoPath = repoConfig.repoPath;
         const providerResult = yield* Effect.result(
           dependencies.gitProviderResolver.resolve(repoConfig),
@@ -111,16 +112,9 @@ export const createTaskPullRequestSyncUseCases = ({
                 "repo_pull_request_sync",
               ),
             );
-            yield* taskStore.setPullRequest({
-              workspaceId: input.workspaceId,
-              repoPath: effectiveRepoPath,
-              taskId: task.id,
-              pullRequest: updated.record,
-            });
-            changedTaskIds.add(task.id);
             // A task that cannot close does not stop the sync of the other tasks.
             const closure = yield* Effect.result(
-              closeSyncedMergedTask(
+              syncMergedPullRequest(
                 {
                   ...cleanupDependencies,
                   taskStore,
@@ -135,7 +129,11 @@ export const createTaskPullRequestSyncUseCases = ({
                   taskId: task.id,
                   sourceBranch: updated.sourceBranch,
                   targetBranch: updated.targetBranch,
+                  removeWorktreeOnClose: task.removeWorktreeOnClose,
+                  pullRequest: updated.record,
+                  repoSettings,
                 },
+                () => changedTaskIds.add(task.id),
               ),
             );
             if (closure._tag === "Failure")

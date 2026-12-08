@@ -81,32 +81,6 @@ describe("RepoActionsSplitButton", () => {
     }
   });
 
-  test("shows an error that opens the actions settings when the default action is missing", async () => {
-    const { onManageActions, onRunAction } = renderButton({
-      items: [action("dev", "Dev", "play")],
-      defaultActionId: "removed",
-    });
-    try {
-      const fix = screen.getByRole("button", { name: /^Fix repository actions\./ });
-      expect(screen.queryByRole("button", { name: "Run Dev" })).toBeNull();
-
-      fireEvent.pointerMove(fix, { pointerType: "mouse" });
-      await waitFor(
-        () =>
-          expect(screen.getByRole("tooltip").textContent).toBe(
-            "The default action no longer exists. Choose a default action in the repository actions.",
-          ),
-        { timeout: 500 },
-      );
-      fireEvent.click(fix);
-
-      expect(onManageActions).toHaveBeenCalledTimes(1);
-      expect(onRunAction).not.toHaveBeenCalled();
-    } finally {
-      cleanup();
-    }
-  });
-
   test("disables both parts and gives the reason when the session cannot run actions", async () => {
     const reason = "This chat is archived. Restore the chat to use terminals.";
     renderButton({ items: [action("dev", "Dev", "play")], defaultActionId: "dev" }, reason);

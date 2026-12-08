@@ -109,7 +109,7 @@ const historyHarness = async (
     },
     settingsConfig,
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-      getRepoConfig: () =>
+      getLocalRepoConfig: () =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: "workspace",
@@ -118,7 +118,7 @@ const historyHarness = async (
             worktreeBasePath: rootKind === "configured" ? managedRoot : undefined,
           }),
         ),
-      getRepoConfigByRepoPath: () =>
+      getLocalRepoConfigByRepoPath: () =>
         Effect.succeed(
           repoConfigFixture({
             workspaceId: "workspace",

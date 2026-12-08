@@ -1,3 +1,6 @@
+import { requireShared } from "../workspaces/shared-repo-settings-reads";
+import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
@@ -205,7 +208,12 @@ describe("createTaskService Pull Request provider ports", () => {
       repoPath: "/repo",
     });
     try {
-      const template = await Effect.runPromise(workspaceSettingsService.getRepoConfig("repo"));
+      // The saved config of a checkout without a trusted file is its effective config.
+      const template = await Effect.runPromise(
+        workspaceSettingsService
+          .readRepoSettings("repo")
+          .pipe(Effect.flatMap((read) => requireShared(read, SHARED_SETTING_NAMES))),
+      );
       const first = { ...template, workspaceId: harness.workspaceId };
       const second = { ...template, workspaceId: "abcdefghij-two" };
       await Effect.runPromise(
@@ -283,10 +291,11 @@ describe("createTaskService Pull Request provider ports", () => {
       const service = createTaskService({
         atomicTaskStore: harness.store,
         gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
-        workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-          getRepoConfig: (workspaceId) =>
-            Effect.succeed(workspaceId === first.workspaceId ? first : second),
-        }),
+        workspaceSettingsService: createWorkspaceSettingsServiceTestDouble(
+          savedRepoSettingsReads((workspaceId) =>
+            workspaceId === first.workspaceId ? first : second,
+          ),
+        ),
       });
       await expect(
         Effect.runPromise(

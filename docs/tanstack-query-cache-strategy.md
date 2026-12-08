@@ -70,6 +70,7 @@ Runtime catalog reads follow these rules:
 | Data | Stale time |
 |---|---:|
 | Workflow catalog and workspace board | Infinity, invalidated on recovery |
+| Workspace board in the new task form | 0, because Git changes the repository workflows and sends no event |
 | Task list and runs | 30 sec |
 | Runs | 30 sec |
 | Agent session list | Infinity |
@@ -163,6 +164,7 @@ Only open workspaces get new reads and live work. When a workspace closes, its r
 | Worktree status | 0, Infinity in session Git panels |
 | Local changes | 0, Infinity in session Git panels |
 | Git History pages | Infinity, invalidated by refresh and Git actions |
+| Shared files review | 0, because Git changes the shared files and sends no event |
 
 History uses one infinite query for each directory, checkout, and target reference. A new revision of the same branch shows the previous graph as placeholder data until its own first page loads. Each later page sends the branch tips of the first page, so a moved tip fails the page instead of mixing two graphs. Refresh and Git actions invalidate History for the directory.
 
@@ -170,7 +172,9 @@ Use a zero stale time for general worktree status reads. Session Git panels key 
 
 A branch read that finds a new commit on the same checkout reads the shown local changes, Branch changes, and comparison check again, because their keys do not change. A rebase detaches HEAD and attaches it again, which changes these keys. A read under the new key shows the result that it continues as placeholder data until its own result arrives, when the new or the previous checkout is a detached HEAD. A branch read that finds another checkout removes the inactive reads of an earlier visit to that checkout, because they predate the change. A change to another named branch starts without data.
 
-Query modules: `checks.ts`, `filesystem.ts`, and `git.ts`.
+Query modules: `checks.ts`, `filesystem.ts`, `git.ts`, and `shared-repo-files.ts`.
+
+`shared-repo-files.ts` owns the reads and the writes of the shared files of a checkout. Each view that shows the shared files reads them again when it opens. A save of the settings file, a trust change, and a workflow file save or removal read the review and the repository config again. The Workflows page reads one review for each open workspace, in parallel, and reads them again when Save in repositories opens. It also reads the export of each published workflow that a repository has, to find a file that differs from the latest published version. A save names the file revision of the review, so a file that changed since stops the save.
 
 Workspace activation shows the cached branch at once and reads the current branch and branch list again with a zero stale time. The branch-sync probe checks only the active repository on focus or visibility changes. It does not poll or check inactive repositories.
 

@@ -1,6 +1,7 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
+import { FLOATING_COLLISION_PADDING } from "./floating-collision-padding";
 
 /** A menu that a button opens. Its items share the look of `ContextMenu`. */
 function DropdownMenu(props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
@@ -14,6 +15,7 @@ function DropdownMenuTrigger(props: React.ComponentProps<typeof DropdownMenuPrim
 function DropdownMenuContent({
   className,
   sideOffset = 6,
+  collisionPadding = FLOATING_COLLISION_PADDING,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -22,8 +24,9 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         data-page-occluder=""
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          "z-50 min-w-[12rem] overflow-hidden rounded-lg border border-overlay-border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
+          "z-[90] min-w-[12rem] overflow-hidden rounded-lg border border-overlay-border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
           className,
         )}
         {...props}

@@ -53,7 +53,7 @@ export const enrichTask = (workflow: TaskWorkflow, task: TaskRecord): TaskCard =
 };
 export const validateAgentSessionWorkingDirectory = (
   settingsConfig: SettingsConfigPort,
-  workspace: RepoConfig,
+  workspace: Pick<RepoConfig, "workspaceId" | "repoPath" | "worktreeBasePath">,
   session: AgentSessionRecord,
 ) =>
   Effect.gen(function* () {

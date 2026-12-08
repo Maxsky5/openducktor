@@ -1,13 +1,10 @@
-import type {
-  WorkflowDocument,
-  WorkflowLibraryRole,
-  WorkflowProblemPath,
-} from "@openducktor/contracts";
 import {
   formatProblemPath,
-  type RenameableElementKind,
-  type WorkflowElementKey,
-} from "@openducktor/workflows";
+  type WorkflowDocument,
+  type WorkflowLibraryRole,
+  type WorkflowProblemPath,
+} from "@openducktor/contracts";
+import type { RenameableElementKind, WorkflowElementKey } from "@openducktor/workflows";
 import { createContext, useContext } from "react";
 import type { EditorActions, EditorChangeOptions } from "../model/editor-store";
 import type { ElementOptions } from "./element-options";

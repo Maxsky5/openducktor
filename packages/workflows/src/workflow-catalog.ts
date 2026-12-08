@@ -8,6 +8,7 @@ import {
   type WorkflowBoardDefinition,
   type WorkflowCatalog,
   type WorkflowDescriptor,
+  type WorkflowOrigin,
   type WorkflowReference,
 } from "@openducktor/contracts";
 import { deepFreeze } from "./deep-freeze";
@@ -126,10 +127,10 @@ export const resolveWorkspaceBoard = (
 };
 
 /** The latest revision of each workflow, in first-use order. */
-export const latestWorkflowRevisions = (
-  workflows: readonly TaskWorkflow[],
-): readonly TaskWorkflow[] => {
-  const latest = new Map<string, TaskWorkflow>();
+export const latestWorkflowRevisions = <Workflow extends TaskWorkflow>(
+  workflows: readonly Workflow[],
+): readonly Workflow[] => {
+  const latest = new Map<string, Workflow>();
   for (const workflow of workflows) {
     const known = latest.get(workflow.reference.id);
     if (!known || known.reference.revision < workflow.reference.revision)
@@ -149,23 +150,54 @@ export const validateWorkflowInventory = (workflows: readonly TaskWorkflow[]): v
   }
 };
 
+/** A compiled catalog workflow, with what the host sends about a repository workflow. */
+export type CatalogWorkflow = TaskWorkflow & {
+  /** Where the workflow comes from. Host workflows have none. */
+  readonly origin?: WorkflowOrigin;
+  /** The roles that a repository workflow version bundles, as this version defines them. */
+  readonly bundledRoles?: readonly AgentRoleDefinition[];
+};
+
 /** A host catalog with each definition compiled once. */
 export type CompiledWorkflowCatalog = {
   readonly hostInstanceId: string;
+  /** The host roles. The roles that catalog workflows bundle are on those workflows. */
   readonly roles: readonly AgentRoleDefinition[];
-  readonly workflows: ReadonlyMap<string, TaskWorkflow>;
+  readonly workflows: ReadonlyMap<string, CatalogWorkflow>;
 };
+
+/** The roles with each bundled role in place of a host catalog role of the same ID. */
+const withBundledRoles = (
+  roles: readonly AgentRoleDefinition[],
+  bundledRoles: readonly AgentRoleDefinition[],
+): AgentRoleDefinition[] => [
+  ...new Map([...roles, ...bundledRoles].map((role) => [role.id, role])).values(),
+];
 
 /** Parses, compiles, and checks a host catalog. */
 export const compileWorkflowCatalog = (source: WorkflowCatalog): CompiledWorkflowCatalog => {
   const catalog = workflowCatalogSchema.parse(source);
-  const workflows = catalog.workflows.map(({ definition, templates }) =>
-    createTaskWorkflow(definition, templates, catalog.roles),
+  // The host catalog has the latest definition of each bundled role, for clients that drop the
+  // bundled roles. A version keeps its own definitions.
+  const workflows = catalog.workflows.map(
+    ({ definition, templates, bundledRoles, origin }): CatalogWorkflow => {
+      const workflow = createTaskWorkflow(
+        definition,
+        templates,
+        bundledRoles ? withBundledRoles(catalog.roles, bundledRoles) : catalog.roles,
+      );
+      return bundledRoles || origin
+        ? { ...workflow, ...(origin && { origin }), ...(bundledRoles && { bundledRoles }) }
+        : workflow;
+    },
   );
   validateWorkflowInventory(workflows);
+  const bundledRoleIds = new Set(
+    workflows.flatMap(({ bundledRoles }) => (bundledRoles ?? []).map(({ id }) => id)),
+  );
   return {
     hostInstanceId: catalog.hostInstanceId,
-    roles: catalog.roles,
+    roles: catalog.roles.filter(({ id }) => !bundledRoleIds.has(id)),
     workflows: new Map(
       workflows.map((workflow) => [workflowReferenceKey(workflow.reference), workflow]),
     ),
@@ -175,7 +207,7 @@ export const compileWorkflowCatalog = (source: WorkflowCatalog): CompiledWorkflo
 export const requireCatalogWorkflow = (
   catalog: CompiledWorkflowCatalog,
   reference: WorkflowReference,
-): TaskWorkflow => {
+): CatalogWorkflow => {
   const workflow = catalog.workflows.get(workflowReferenceKey(reference));
   if (!workflow)
     throw new Error(

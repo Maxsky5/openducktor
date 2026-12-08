@@ -1,4 +1,6 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { closeSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
 import {
@@ -91,6 +93,10 @@ export const createTaskCompleteDirectMergeUseCase = ({
             details: { repoPath, taskId },
           });
       }
+      const repoConfig = yield* requireShared(
+        yield* dependencies.workspaceSettingsService.readRepoSettings({ ...input, repoPath }),
+        closeSettings(input.removeWorktree, merge),
+      );
       return yield* closeMergedTask(
         {
           ...dependencies,
@@ -103,6 +109,7 @@ export const createTaskCompleteDirectMergeUseCase = ({
           taskWorkflows,
         },
         { ...input, repoPath },
+        repoConfig,
         merge,
         current,
         state,

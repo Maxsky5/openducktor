@@ -16,6 +16,7 @@ import {
 
 import { createWorkspaceSettingsCommandHandlers } from "./workspace-settings-command-handlers";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const createHostCommandRouter = (input: CreateHostCommandRouterInput) =>
   toPromiseHostCommandRouter(createEffectHostCommandRouter(input));
@@ -160,32 +161,10 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
           },
         });
       },
-      getRepoConfig() {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push("getRepoConfig");
-            return {
-              workspaceId: "repo",
-              workspaceName: "repo",
-              repoPath: "/repo",
-              branchPrefix: "odt",
-              defaultTargetBranch: { remote: "origin", branch: "main" },
-              git: {},
-              hooks: { beforeWorktreeRemoval: [] },
-              actions: { items: [], defaultActionId: null },
-              worktreeCopyPaths: [],
-              promptOverrides: {},
-              promptAppends: {},
-              agentDefaults: {},
-              agentStudioState: { openTaskIds: [] },
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
+      getEffectiveRepoConfig() {
+        return Effect.sync(() => {
+          calls.push("getEffectiveRepoConfig");
+          return { ...repoConfigFixture({ workspaceName: "repo" }), blockedSharedSettings: null };
         });
       },
       getSettingsSnapshot() {
@@ -339,7 +318,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       "reorderWorkspaces",
       "replaceAgentStudioState",
       "applyAgentStudioStateAction",
-      "getRepoConfig",
+      "getEffectiveRepoConfig",
       "getSettingsSnapshot",
       "saveSettings",
       "updateAgentModelFavorites",
@@ -388,19 +367,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
             }),
         });
       },
-      getRepoConfig() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not call getRepoConfig");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getEffectiveRepoConfig: () => Effect.die(new Error("should not call getEffectiveRepoConfig")),
       getSettingsSnapshot() {
         return Effect.tryPromise({
           try: async () => {

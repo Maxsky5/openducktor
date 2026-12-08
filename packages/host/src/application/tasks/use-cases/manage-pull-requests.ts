@@ -1,9 +1,10 @@
-import { getScopedRepoConfig } from "../../workspaces/scoped-repo-config";
 import { Effect } from "effect";
 import { ensureCleanTaskWorktree } from "../../../domain/task";
 import { errorMessage, HostValidationError } from "../../../effect/host-errors";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import { loadOpenApprovalContext } from "../support/approval-readiness";
+import { requireShared } from "../../workspaces/shared-repo-settings-reads";
+import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import {
   pullRequestLinkFailure,
   pullRequestWriteFailure,
@@ -18,7 +19,6 @@ import { requirePullRequestManagement } from "../support/task-workflow-events";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 
 type Cases = Pick<TaskService, "linkPullRequest" | "upsertPullRequest" | "unlinkPullRequest">;
-
 export const createTaskPullRequestManagementUseCases = ({
   taskWorkflows,
   gitPort,
@@ -56,7 +56,7 @@ export const createTaskPullRequestManagementUseCases = ({
         taskId,
         directMerge: metadata.directMerge,
       });
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input);
       const effectiveRepoPath = repoConfig.repoPath;
       const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
       const selectedProviderId = provider.getDescriptor().id;
@@ -88,7 +88,8 @@ export const createTaskPullRequestManagementUseCases = ({
         }),
       );
       const current = yield* taskStore.getTask(input);
-      const repoConfig = yield* getScopedRepoConfig(dependencies.workspaceSettingsService, input);
+      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoConfig = yield* requireShared(repoSettings, targetBranchSettings([current]));
       const effectiveRepoPath = repoConfig.repoPath;
       const metadata = yield* taskStore.getTaskMetadata({
         ...input,

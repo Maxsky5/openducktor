@@ -103,8 +103,9 @@ describe("createMcpHostBridgeServer", () => {
       discoveryPath: path.join(tempDir, "runtime", "mcp-bridge.json"),
       token: "token-1",
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        getRepoConfig: (workspaceId) =>
-          workspaceId === "repo"
+        // The bridge reads the workspace with its repository scope.
+        getLocalRepoConfig: (workspace) =>
+          workspace instanceof Object && workspace.workspaceId === "repo"
             ? Effect.succeed(repoConfig)
             : Effect.fail(
                 new HostOperationError({
@@ -112,7 +113,8 @@ describe("createMcpHostBridgeServer", () => {
                   message: "Workspace ID is no longer registered.",
                 }),
               ),
-        getRepoConfigByRepoPath: () => Effect.die("Several workspaces use this repository path."),
+        getLocalRepoConfigByRepoPath: () =>
+          Effect.die("Several workspaces use this repository path."),
       }),
       onStatusChanged: () => {},
       workflowsService: unexpectedWorkflowsService,

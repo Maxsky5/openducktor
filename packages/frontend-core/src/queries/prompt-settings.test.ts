@@ -1,13 +1,14 @@
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { RepoConfig, SettingsSnapshot } from "@openducktor/contracts";
+import type { EffectiveRepoConfig, SettingsSnapshot } from "@openducktor/contracts";
 import type { ClientConnection } from "../connection/client-connection";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
 import { loadPromptSettings } from "./prompt-settings";
 
-const createRepoConfig = (): RepoConfig => ({
+const createRepoConfig = (): EffectiveRepoConfig => ({
   workspaceId: "repo",
+  blockedSharedSettings: null,
   workspaceName: "Repo",
   repoPath: "/repo",
   branchPrefix: "odt/",
@@ -44,8 +45,8 @@ const createSettingsSnapshot = (): SettingsSnapshot =>
     },
   });
 
-const workspaceGetRepoConfigMock = mock(async (_workspaceId: string): Promise<RepoConfig> =>
-  createRepoConfig(),
+const workspaceGetRepoConfigMock = mock(
+  async (_workspaceId: string): Promise<EffectiveRepoConfig> => createRepoConfig(),
 );
 
 const workspaceListMock = mock(async () => [
@@ -88,7 +89,7 @@ afterEach(async () => {
 
 describe("loadPromptSettings", () => {
   test("deduplicates concurrent loads for the same workspace", async () => {
-    const repoDeferred = Promise.withResolvers<RepoConfig>();
+    const repoDeferred = Promise.withResolvers<EffectiveRepoConfig>();
     const settingsDeferred = Promise.withResolvers<SettingsSnapshot>();
 
     workspaceGetRepoConfigMock.mockImplementationOnce(async () => repoDeferred.promise);

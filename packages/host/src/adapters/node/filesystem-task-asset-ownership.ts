@@ -6,7 +6,8 @@ import { z, type JSONType } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import { processIsAlive } from "../../infrastructure/process/process-tree";
 import type { TaskAssetFileChanges } from "./filesystem-task-asset-file-safety";
-import { existingStat, hasErrorCode } from "./filesystem-task-asset-fs";
+import { existingStat } from "./filesystem-task-asset-fs";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 import { readNodeProcessStartedAtMs } from "./filesystem-task-asset-process-start";
 
 const taskAssetFileOwnerSchema = z
