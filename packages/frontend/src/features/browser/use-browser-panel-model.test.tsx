@@ -91,9 +91,13 @@ describe("useBrowserPanelModel", () => {
     expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
 
     const tab = createBrowserTabSummaryFixture({ tabId: TAB_ID, owner: OWNER });
-    opened.resolve(tab);
-    await Promise.resolve();
+    // The host command and its queue continuations finish before the check, but no tab is listed.
+    await act(async () => {
+      opened.resolve(tab);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(model().openingTabIds.has(TAB_ID)).toBe(true);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
 
     await act(async () => {
       emit(tab);
