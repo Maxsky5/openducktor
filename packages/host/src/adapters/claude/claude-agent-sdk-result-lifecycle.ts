@@ -62,19 +62,23 @@ export const isFailedClaudeResult = (message: ClaudeResultLike): boolean => {
 };
 
 /**
- * A steered message stops the reply that the model streams. The CLI ends that turn as
- * `aborted_streaming` with a queued turn, then starts the next turn with the steered message.
- * The turn did not fail.
+ * A steered message stops the running turn. The CLI ends that turn with a queued turn, then
+ * starts the next turn with the steered message. The turn did not fail. The terminal reason is
+ * `aborted_streaming` when the model streams a reply, and `aborted_tools` when a tool runs.
  */
 export const isClaudeResultStoppedBySteer = (
   message: ClaudeResultLike,
   hasUnreadSteer: boolean,
-): boolean =>
-  hasUnreadSteer &&
-  readClaudeResultTerminalReason(message) === "aborted_streaming" &&
-  claudeQueuedTurnCountSchema.safeParse(
-    "queued_turn_count" in message ? message.queued_turn_count : undefined,
-  ).success;
+): boolean => {
+  const terminalReason = readClaudeResultTerminalReason(message);
+  return (
+    hasUnreadSteer &&
+    (terminalReason === "aborted_streaming" || terminalReason === "aborted_tools") &&
+    claudeQueuedTurnCountSchema.safeParse(
+      "queued_turn_count" in message ? message.queued_turn_count : undefined,
+    ).success
+  );
+};
 
 /** A user reject with `interrupt` ends the turn as `aborted_tools`. */
 export const isClaudeResultStoppedByUserReject = (message: ClaudeResultLike): boolean =>

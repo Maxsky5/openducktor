@@ -18,6 +18,8 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { workflowDocumentQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
+import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
 import { BUILTIN_ROLES, newWorkflowDocument } from "@openducktor/workflows";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
@@ -297,6 +299,11 @@ export const renderPage = ({
       },
     }),
   });
+  // A dialog that opens while the draft check reads holds its loader for `MINIMUM_LOADER_MS`,
+  // which these tests do not cover. So the reads of the check finish before a dialog opens.
+  void connection.queryClient.ensureQueryData(workflowCatalogQueryOptions());
+  for (const workflowId of ["idea", "review-flow"])
+    void connection.queryClient.ensureQueryData(workflowDocumentQueryOptions(workflowId, null));
   const overrides: Parameters<typeof createWorkspaceStateFixture>[0] = withWorkspace
     ? { selectWorkspace }
     : { activeWorkspace: null };

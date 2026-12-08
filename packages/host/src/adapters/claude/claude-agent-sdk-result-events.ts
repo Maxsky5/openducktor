@@ -14,6 +14,7 @@ import {
 import { isClaudeForegroundTurnActive } from "./claude-agent-sdk-activity";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import {
+  failedClaudeResultText,
   isClaudeResultStoppedBySteer,
   isClaudeResultStoppedByUserReject,
   isFailedClaudeResult,
@@ -105,6 +106,10 @@ export const handleClaudeResultMessage = ({
   const stoppedByUserReject =
     session.userRejectStopsTurn === true && isClaudeResultStoppedByUserReject(message);
   delete session.userRejectStopsTurn;
+  // A steer stops the turn, and the CLI runs the steered message as the next turn.
+  if (isClaudeResultStoppedBySteer(message, (session.unreadSteeredUserMessages?.size ?? 0) > 0)) {
+    return;
+  }
   const failed = !stoppedByUserReject && isFailedClaudeResult(message);
   const lifecycleOutcome = stoppedByUserReject
     ? "completed"
@@ -138,9 +143,6 @@ export const handleClaudeResultMessage = ({
       emitFinalAssistantMarker({ emit, message, session, timestamp });
     }
   }
-  if (isClaudeResultStoppedBySteer(message, (session.unreadSteeredUserMessages?.size ?? 0) > 0)) {
-    return;
-  }
   session.completedNativeResultIds.add(message.uuid);
   delete session.replyStartedAt;
   if (message.result_index !== undefined) session.lastNativeResultIndex = message.result_index;
@@ -162,15 +164,10 @@ export const handleClaudeResultMessage = ({
   if (failed) {
     clearClaudeManualCompaction(session);
     clearClaudeTurnCompletionForFailedTurn(session, completedUserTurnIndex);
-    const errors = message.subtype === "success" ? [] : message.errors;
-    const terminalReason = message.subtype === "success" ? undefined : message.terminal_reason;
     const lastError =
       session.lastError?.turnIndex === completedUserTurnIndex ? session.lastError : undefined;
     const redact = session.redact ?? ((text: string) => text);
-    const rawTurnErrorMessage =
-      errors.length > 0
-        ? errors.join("\n")
-        : resultText || `Claude Agent SDK result failed: ${terminalReason ?? message.subtype}`;
+    const rawTurnErrorMessage = failedClaudeResultText(message);
     const turnError: Extract<AgentEvent, { type: "turn_error" }> = {
       type: "turn_error",
       externalSessionId: session.externalSessionId,
