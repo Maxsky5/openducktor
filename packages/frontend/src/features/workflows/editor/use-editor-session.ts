@@ -91,6 +91,8 @@ export const useEditorSession = (workflowId: string, routeVersion: number | null
     // While the document of a new route loads, the open session stays on screen, so the page keeps
     // its layout instead of a skeleton. A failed read shows its error instead.
     session: matches || error === null ? session : null,
+    /** The open session stays while the next route loads. It takes no edit then. */
+    switching: session !== null && !matches && error === null,
     error,
     reload,
   };

@@ -11,10 +11,23 @@ const STANDALONE_HEADER_CLASS_NAME =
  * header spans the element list, the canvas, and the right panel. An editor outside the layout
  * shows its header as its own first row.
  */
-export function EditorHeaderSlot({ children }: { children: ReactNode }): ReactElement | null {
+export function EditorHeaderSlot({
+  children,
+  inert = false,
+}: {
+  children: ReactNode;
+  /** Whether the header takes no input, such as while the next version loads. */
+  inert?: boolean;
+}): ReactElement | null {
   const layout = useEditorSidePanel();
-  if (layout === null) return <header className={STANDALONE_HEADER_CLASS_NAME}>{children}</header>;
+  // The wrapper keeps the header items in the flex row of the slot.
+  const content = (
+    <div className="contents" inert={inert}>
+      {children}
+    </div>
+  );
+  if (layout === null) return <header className={STANDALONE_HEADER_CLASS_NAME}>{content}</header>;
   if (layout.headerSlot === null) return null;
   // oxlint-disable-next-line architecture/require-page-occluder -- The header sits in its layout slot. It is not an overlay.
-  return createPortal(children, layout.headerSlot);
+  return createPortal(content, layout.headerSlot);
 }

@@ -212,6 +212,7 @@ export function EditorHeader({
   latestVersion,
   libraryHasDraft,
   commands,
+  inert,
 }: {
   builtin: boolean;
   routeVersion: number | null;
@@ -219,6 +220,8 @@ export function EditorHeader({
   /** Whether the library lists a draft. A version view has no draft of its own. */
   libraryHasDraft: boolean;
   commands: EditorHeaderCommands;
+  /** Whether the header takes no input, such as while the next version loads. */
+  inert: boolean;
 }): ReactElement {
   const name = useEditorState((state) => state.document.definition.label);
   const workflowId = useEditorState((state) => state.workflowId);
@@ -227,7 +230,7 @@ export function EditorHeader({
   const status = workflowStatus({ builtin, routeVersion, hasDraft, latestVersion });
   const menuCommands = useMenuCommands(commands, builtin);
   return (
-    <EditorHeaderSlot>
+    <EditorHeaderSlot inert={inert}>
       <BackToWorkflows />
       {/* The back button leaves the editor, so a rule sets it apart from the panel toggle. */}
       <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
