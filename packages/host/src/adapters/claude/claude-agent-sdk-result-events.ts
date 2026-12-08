@@ -106,6 +106,10 @@ export const handleClaudeResultMessage = ({
   const stoppedByUserReject =
     session.userRejectStopsTurn === true && isClaudeResultStoppedByUserReject(message);
   delete session.userRejectStopsTurn;
+  // A steer stops the turn, and the CLI runs the steered message as the next turn.
+  if (isClaudeResultStoppedBySteer(message, (session.unreadSteeredUserMessages?.size ?? 0) > 0)) {
+    return;
+  }
   const failed = !stoppedByUserReject && isFailedClaudeResult(message);
   const lifecycleOutcome = stoppedByUserReject
     ? "completed"
@@ -138,9 +142,6 @@ export const handleClaudeResultMessage = ({
     if (endsOwnTurnWithoutText) {
       emitFinalAssistantMarker({ emit, message, session, timestamp });
     }
-  }
-  if (isClaudeResultStoppedBySteer(message, (session.unreadSteeredUserMessages?.size ?? 0) > 0)) {
-    return;
   }
   session.completedNativeResultIds.add(message.uuid);
   delete session.replyStartedAt;

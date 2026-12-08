@@ -461,7 +461,9 @@ const pushSdkMessage = (session: ClaudeSession, message: SDKUserMessage): void =
  * Sends a message to the running turn with SDK priority `now`. The message does not start
  * a turn, so the turn counters stay unchanged. It stays unread until the CLI echoes it.
  * A message that arrives while the model streams a reply or a tool runs stops that turn, and
- * the CLI runs the message as the next turn; see `isClaudeResultStoppedBySteer`.
+ * the CLI runs the message as the next turn; see `isClaudeResultStoppedBySteer`. The CLI counts
+ * a queued message in the `queued_turn_count` of a result only when its origin is user-driven, such as
+ * `human`, and that check needs the count.
  */
 const steerUserMessage = async (input: {
   acceptedMessage: ClaudeAcceptedUserMessage;

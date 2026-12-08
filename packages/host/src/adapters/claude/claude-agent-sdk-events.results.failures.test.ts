@@ -10,94 +10,83 @@ import {
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
 
 describe("handleClaudeSdkMessage failed results", () => {
-  test("keeps the turn running when a steered message stops the streamed reply", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
-    session.pendingUserTurnCount = 1;
-    session.acceptedUserMessages.push(
-      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
-    );
-    session.unreadSteeredUserMessages.set(
-      "steered-1",
-      claudeAcceptedUserMessageFixture({ messageId: "steered-1" }),
-    );
-    const result = (queuedTurnCount: number) =>
-      claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "error_during_execution",
-        uuid: "679c1167-1413-4191-8740-cc3a6abce872",
-        session_id: "session-1",
-        is_error: true,
-        errors: ["[ede_diagnostic] result_type=user"],
-        terminal_reason: "aborted_streaming",
-        queued_turn_count: queuedTurnCount,
-        usage: { input_tokens: 0, output_tokens: 0 },
-      });
-    const handle = (message: ReturnType<typeof result>) =>
-      handleClaudeSdkMessage({
-        session,
-        timestamp: "2026-06-25T20:00:00.000Z",
-        modelSelection: (model) => ({
-          providerId: "claude",
-          modelId: model,
-          runtimeKind: "claude",
+  const steerStopResults = [
+    {
+      stopped: "the streamed reply",
+      result: (queuedTurnCount: number) =>
+        claudeSdkMessageFixture({
+          type: "result",
+          user_message_uuid: "user-message-1",
+          subtype: "error_during_execution",
+          uuid: "679c1167-1413-4191-8740-cc3a6abce872",
+          session_id: "session-1",
+          is_error: true,
+          errors: ["[ede_diagnostic] result_type=user"],
+          terminal_reason: "aborted_streaming",
+          queued_turn_count: queuedTurnCount,
+          usage: { input_tokens: 0, output_tokens: 0 },
         }),
-        emit: (event) => events.push(event),
-        message,
-      });
+    },
+    {
+      stopped: "a running tool",
+      result: (queuedTurnCount: number) =>
+        claudeSdkMessageFixture({
+          type: "result",
+          user_message_uuid: "user-message-1",
+          subtype: "success",
+          uuid: "076fc683-46fc-453e-8c05-aa8934d30eaf",
+          session_id: "session-1",
+          is_error: false,
+          result: "",
+          stop_reason: "tool_use",
+          terminal_reason: "aborted_tools",
+          queued_turn_count: queuedTurnCount,
+          usage: { input_tokens: 0, output_tokens: 0 },
+        }),
+    },
+  ];
 
-    handle(result(1));
+  test.each(steerStopResults)(
+    "keeps the turn running when a steered message stops $stopped",
+    ({ result }) => {
+      const events: AgentEvent[] = [];
+      const session = createSession("running");
+      session.pendingUserTurnCount = 1;
+      session.acceptedUserMessages.push(
+        claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+      );
+      session.unreadSteeredUserMessages.set(
+        "steered-1",
+        claudeAcceptedUserMessageFixture({ messageId: "steered-1" }),
+      );
+      const handle = (message: ReturnType<typeof result>) =>
+        handleClaudeSdkMessage({
+          session,
+          timestamp: "2026-06-25T20:00:00.000Z",
+          modelSelection: (model) => ({
+            providerId: "claude",
+            modelId: model,
+            runtimeKind: "claude",
+          }),
+          emit: (event) => events.push(event),
+          message,
+        });
 
-    expect(events).toEqual([]);
-    expect(session.activity).toBe("running");
-    expect(session.pendingUserTurnCount).toBe(1);
+      handle(result(1));
 
-    handle(result(0));
+      expect(events).toEqual([]);
+      expect(session.activity).toBe("running");
+      expect(session.pendingUserTurnCount).toBe(1);
 
-    expect(events.map((event) => event.type)).toEqual([
-      "turn_error",
-      "session_turn_finished",
-      "session_idle",
-    ]);
-  });
+      handle(result(0));
 
-  test("keeps the turn running when a steered message stops a running tool", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
-    session.pendingUserTurnCount = 1;
-    session.acceptedUserMessages.push(
-      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
-    );
-    session.unreadSteeredUserMessages.set(
-      "steered-1",
-      claudeAcceptedUserMessageFixture({ messageId: "steered-1" }),
-    );
-
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({ providerId: "claude", modelId: model, runtimeKind: "claude" }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        uuid: "076fc683-46fc-453e-8c05-aa8934d30eaf",
-        session_id: "session-1",
-        is_error: false,
-        result: "",
-        stop_reason: "tool_use",
-        terminal_reason: "aborted_tools",
-        queued_turn_count: 1,
-        usage: { input_tokens: 0, output_tokens: 0 },
-      }),
-    });
-
-    expect(events).toEqual([]);
-    expect(session.activity).toBe("running");
-    expect(session.pendingUserTurnCount).toBe(1);
-  });
+      expect(events.map((event) => event.type)).toEqual([
+        "turn_error",
+        "session_turn_finished",
+        "session_idle",
+      ]);
+    },
+  );
 
   test("names the terminal reason of a failed result without errors or text", () => {
     const events: AgentEvent[] = [];

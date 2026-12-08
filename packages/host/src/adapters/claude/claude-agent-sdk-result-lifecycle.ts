@@ -61,8 +61,6 @@ export const isFailedClaudeResult = (message: ClaudeResultLike): boolean => {
   );
 };
 
-const claudeSteerStopReasons: ReadonlySet<string> = new Set(["aborted_streaming", "aborted_tools"]);
-
 /**
  * A steered message stops the running turn. The CLI ends that turn with a queued turn, then
  * starts the next turn with the steered message. The turn did not fail. The terminal reason is
@@ -71,12 +69,16 @@ const claudeSteerStopReasons: ReadonlySet<string> = new Set(["aborted_streaming"
 export const isClaudeResultStoppedBySteer = (
   message: ClaudeResultLike,
   hasUnreadSteer: boolean,
-): boolean =>
-  hasUnreadSteer &&
-  claudeSteerStopReasons.has(readClaudeResultTerminalReason(message) ?? "") &&
-  claudeQueuedTurnCountSchema.safeParse(
-    "queued_turn_count" in message ? message.queued_turn_count : undefined,
-  ).success;
+): boolean => {
+  const terminalReason = readClaudeResultTerminalReason(message);
+  return (
+    hasUnreadSteer &&
+    (terminalReason === "aborted_streaming" || terminalReason === "aborted_tools") &&
+    claudeQueuedTurnCountSchema.safeParse(
+      "queued_turn_count" in message ? message.queued_turn_count : undefined,
+    ).success
+  );
+};
 
 /** A user reject with `interrupt` ends the turn as `aborted_tools`. */
 export const isClaudeResultStoppedByUserReject = (message: ClaudeResultLike): boolean =>
