@@ -24,7 +24,7 @@ export type BranchNamingRequest = {
   withTitle: boolean;
 };
 
-export type NamedBranch = {
+type NamedBranch = {
   /** The model branch, or the fallback. No local or remote branch has it. */
   branch: string;
   /** The model title, or null when the request asked for none or the model gave none. */
