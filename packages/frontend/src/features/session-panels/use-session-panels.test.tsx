@@ -556,12 +556,16 @@ describe("useSessionPanels browser tabs", () => {
   test("keeps a browser tab that one view opens while another view of the task is mounted", async () => {
     const owner = { kind: "task", workspaceId: "workspace-1", taskId: "task-1" } as const;
     const opened = Promise.withResolvers<BrowserTabSummary>();
+    let requestedTabId: string | null = null;
     const connection = createTestClientConnection({
       host: createTestHostConnection({
         client: {
           browserTabsList: async () => ({ tabs: [] }),
           browserStateRead: async () => ({ kind: "ready", engine: "electron_webview" }),
-          browserTabOpen: () => opened.promise,
+          browserTabOpen: (request) => {
+            requestedTabId = request.tabId;
+            return opened.promise;
+          },
         },
       }),
     });
@@ -619,7 +623,8 @@ describe("useSessionPanels browser tabs", () => {
     act(() => view.result.current.shown.right.onPick("browser"));
 
     // The kept view keeps the shared layout entry, so the shown view still selects the new tab.
-    expect(view.result.current.shown.right.selectedTabId).toMatch(/^browser:/);
+    await waitFor(() => expect(requestedTabId).not.toBeNull());
+    expect(view.result.current.shown.right.selectedTabId).toBe(`browser:${requestedTabId}`);
   });
 
   test("asks once to start each saved tab, and drops saved tabs that the host does not have", () => {
