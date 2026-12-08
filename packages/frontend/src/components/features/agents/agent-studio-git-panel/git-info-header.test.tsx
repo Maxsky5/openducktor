@@ -67,10 +67,11 @@ const renderGitInfoHeader = (props: GitInfoHeaderTestProps): ReturnType<typeof r
   render(header(props));
 
 /** The utilities that decide the box of an icon button, whatever their spelling. */
+const BOX_UTILITY = /^(size|w|h|min-w|max-w|gap|p|px|py|grow|basis|flex)-/;
 const boxUtilities = (element: Element): string[] =>
   element.className
     .split(/\s+/)
-    .filter((token) => /^(size|w|h|min-w|max-w|gap|p|px|py)-/.test(token))
+    .filter((token) => BOX_UTILITY.test(token) || token === "grow")
     .sort();
 
 /** The editable target chip. Its name holds the current target. */
