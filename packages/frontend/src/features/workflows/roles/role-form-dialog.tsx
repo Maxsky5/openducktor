@@ -84,12 +84,14 @@ function RoleFormDialog({
   catalogRoles,
   onOpenChange,
   onReplace,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   request: RoleFormRequest;
   catalogRoles: readonly WorkflowLibraryRole[];
   onOpenChange: (open: boolean) => void;
   onReplace: (request: RoleFormRequest) => void;
+  onCloseAutoFocus: ((event: Event) => void) | undefined;
 }): ReactElement {
   // An update reads the workflows that bind the role when the user saves it.
   const impactRead = useQuery({
@@ -175,7 +177,7 @@ function RoleFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <DialogContent className={WORKFLOW_DIALOG.lg}>
+      <DialogContent className={WORKFLOW_DIALOG.lg} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className={WORKFLOW_DIALOG.header}>
           <DialogTitle className="flex items-center gap-2">
             {impact ? "Save the role for every workflow?" : titleOf(request.mode, input.label)}
@@ -251,7 +253,11 @@ function RoleFormDialog({
  * The role form of a page or an editor. Saves apply at once and stay outside the undo of any
  * draft.
  */
-export const useRoleFormDialog = (catalogRoles: readonly WorkflowLibraryRole[]) => {
+export const useRoleFormDialog = (
+  catalogRoles: readonly WorkflowLibraryRole[],
+  /** Where the focus goes when the form closes. Radix returns it only to a dialog trigger. */
+  onCloseAutoFocus?: (event: Event) => void,
+) => {
   const [request, setRequest] = useState<{ key: number; value: RoleFormRequest } | null>(null);
   const [open, setOpen] = useState(false);
   const mounted = useDialogPresence(open);
@@ -268,6 +274,7 @@ export const useRoleFormDialog = (catalogRoles: readonly WorkflowLibraryRole[]) 
         catalogRoles={catalogRoles}
         onOpenChange={setOpen}
         onReplace={openRole}
+        onCloseAutoFocus={onCloseAutoFocus}
       />
     ) : null;
   return { openRole, dialog };

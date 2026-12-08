@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { addEvent, addState, elementKey, newWorkflowDocument } from "@openducktor/workflows";
-import { clearSelectionOnKey, deleteSelectedOnKey, deleteSelectionOnKey } from "./editor-keys";
+import { renderHook } from "@testing-library/react";
+import {
+  clearSelectionOnKey,
+  deleteSelectedOnKey,
+  deleteSelectionOnKey,
+  useEditorKeys,
+} from "./editor-keys";
 import { createEditorStore } from "./model/editor-store";
 
 const DESIGN_REVIEW = elementKey("state", "design_review");
@@ -183,5 +189,43 @@ describe("Escape", () => {
       store,
     );
     expect(store.getState().selection?.key).toBe(DESIGN_REVIEW);
+  });
+});
+
+describe("useEditorKeys", () => {
+  const editedStore = () => {
+    const store = createEditorStore(
+      {
+        workflowId: "flow",
+        document: newWorkflowDocument("flow", "Flow"),
+        readOnly: false,
+        hasDraft: true,
+        viewPositions: {},
+      },
+      { saveDraft: async (workflowId) => ({ workflowId }) },
+    );
+    store.getState().change((document) => ({
+      ...document,
+      definition: { ...document.definition, label: "Edited" },
+    }));
+    return store;
+  };
+  const pressUndo = () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }));
+
+  test("undoes on the undo key", () => {
+    const store = editedStore();
+    const view = renderHook(() => useEditorKeys(store, true));
+    pressUndo();
+    expect(store.getState().document.definition.label).toBe("Flow");
+    view.unmount();
+  });
+
+  test("takes no key while the next version loads", () => {
+    const store = editedStore();
+    const view = renderHook(() => useEditorKeys(store, false));
+    pressUndo();
+    expect(store.getState().document.definition.label).toBe("Edited");
+    view.unmount();
   });
 });

@@ -126,6 +126,18 @@ const elementNamesOf = (
   return names;
 };
 
+const locate = (document: WorkflowDocument, found: readonly WorkflowProblem[]): LocatedProblem[] =>
+  found.map((problem) => ({ ...problem, target: problemTarget(document, problem.path) }));
+
+/**
+ * The problems of a draft with their elements, and the element names that their messages use.
+ * The workflow list checks a draft with it before a publication, as the editor does.
+ */
+export const checkDraft = (document: WorkflowDocument, context: EditorCheckContext) => ({
+  problems: locate(document, checkWorkflowDocument(document, context)),
+  elementNames: elementNamesOf(document.definition, context),
+});
+
 /**
  * Everything that a document snapshot gives the editor, derived once per snapshot: the reference
  * index, the problems with their elements, and the canvas graph. Host problems from a failed
@@ -140,10 +152,7 @@ export const deriveEditorView = (
   const found = !options.check
     ? []
     : (options.hostProblems ?? checkWorkflowDocument(document, context));
-  const problems = found.map((problem) => ({
-    ...problem,
-    target: problemTarget(document, problem.path),
-  }));
+  const problems = locate(document, found);
   const problemsByElement = new Map<WorkflowElementKey, LocatedProblem[]>();
   const levels = new Map<WorkflowElementKey, ProblemLevel>();
   let errorCount = 0;

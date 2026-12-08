@@ -40,17 +40,20 @@ export function Toaster({ style, ...props }: ToasterProps) {
         style={{ ...themeStyle, ...style }}
         toastOptions={{
           classNames: {
+            // The icon, the title, the action, and the close button share the first line. The action
+            // keeps the title clear of the close button, so the title needs no room of its own.
             toast:
-              "group border border-border bg-card/95 text-foreground shadow-xl shadow-foreground/10 backdrop-blur",
+              "group !items-start border border-border bg-card/95 [&:has([data-button])_[data-title]]:pr-0 text-foreground shadow-xl shadow-foreground/10 backdrop-blur",
             content: "gap-1.5",
             title: "pr-7 text-sm font-semibold",
             // Sonner sets this color outside Tailwind's CSS layer.
             description: "whitespace-pre-wrap break-words text-xs !text-muted-foreground",
-            icon: "text-muted-foreground",
+            icon: "mt-0.5 text-muted-foreground",
             closeButton:
-              "!left-auto !right-3 !top-3 !mt-0 !transform-none size-6 rounded-md border border-border bg-card text-muted-foreground opacity-100 transition hover:!border-border hover:!bg-accent hover:!text-foreground",
+              "!left-auto !right-3 !top-3 !mt-0 !transform-none !size-7 rounded-md border border-border bg-card text-muted-foreground opacity-100 transition hover:!border-border hover:!bg-accent hover:!text-foreground",
+            // The action has the size of a small button and keeps clear of the close button.
             actionButton:
-              "!bg-primary !text-primary-foreground hover:!bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring",
+              "!-mt-1 !mr-8 !h-7 !rounded-md !px-3 !text-xs !font-medium !bg-primary !text-primary-foreground hover:!bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring",
             cancelButton:
               "bg-muted text-foreground hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring",
             success: "border-l-4 border-l-success-accent [&_[data-icon]]:text-success-accent",

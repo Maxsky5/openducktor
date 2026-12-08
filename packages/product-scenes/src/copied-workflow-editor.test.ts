@@ -70,11 +70,12 @@ const words = await readProductWords([
       panels/problems-panel.tsx panels/readiness.ts panels/new-element-button.tsx
       inspector/state-inspector.tsx inspector/state-transitions.tsx inspector/choice-fields.tsx
       inspector/event-inspector.tsx inspector/event-senders-field.tsx
-      dialogs/publish-dialog.tsx dialogs/task-moves-dialog.tsx`
+      dialogs/publish-dialog.tsx dialogs/editor-publish-dialog.tsx dialogs/task-moves-dialog.tsx`
     .split(/\s+/)
     .map((path) => `${EDITOR}/${path}`),
   "packages/workflows/src/authoring/event-senders.ts",
   "packages/frontend/src/features/workflows/library/workflow-availability.ts",
+  "packages/frontend/src/features/workflows/use-published-toast.ts",
 ]);
 
 const expectRoutes = (
@@ -232,7 +233,12 @@ describe("the workflow editor copied from the app", () => {
     expect(copied.filter((text) => !words.includes(text))).toEqual([]);
     const version = "${(latestVersion ?? 0) + 1}";
     expect(words).toContain(publishDescription(2).replace("2", version));
-    expect(words).toContain(availableIn("{availabilitySummary(entry.availability, workspaces)}"));
-    expect(words).toContain(publishedToast(2).title.replace("2", "${result.version}"));
+    // The editor adds the hint after the place where the workflow is available.
+    const [where, hint] = availableIn(
+      "{availabilitySummary(entry.availability, workspaces)}",
+    ).split(". ");
+    expect(words).toContain(`${where}.`);
+    expect(words).toContain(`availabilityHint="${hint}"`);
+    expect(words).toContain(publishedToast(2).title.replace("2", "${version}"));
   });
 });

@@ -9,8 +9,13 @@ import {
 
 /** One open editor: the document read that seeded it, its store, and its host sync. */
 export type EditorSession = {
-  /** Each seed starts a new session, so the editor view starts over. */
+  /** Each seed starts a new session with its own store. */
   readonly id: number;
+  /**
+   * The view of the workflow, which a version switch keeps: the editor stays mounted, so the page
+   * does not blink. Another workflow gets a new view.
+   */
+  readonly viewKey: number;
   /** The workflow ID of the route. A rename of a draft-only workflow moves the route with it. */
   readonly routeId: string;
   /** The version of a read-only version route, else null. */
@@ -31,6 +36,8 @@ let sessionCount = 0;
 export const createEditorSession = (
   seed: WorkflowDocumentView,
   routeVersion: number | null,
+  /** The view of the open session of the same workflow, else null for a new view. */
+  viewKey: number | null,
   dependencies: Required<EditorStoreDependencies> & {
     readDocument: (workflowId: string) => Promise<WorkflowDocumentView>;
     reportError: (cause: unknown) => void;
@@ -50,8 +57,10 @@ export const createEditorSession = (
     },
     storeDependencies,
   );
+  const id = (sessionCount += 1);
   return {
-    id: (sessionCount += 1),
+    id,
+    viewKey: viewKey ?? id,
     routeId: seed.workflowId,
     routeVersion,
     seed,

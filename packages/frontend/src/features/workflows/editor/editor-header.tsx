@@ -1,6 +1,6 @@
 import {
+  ArrowLeft,
   Check,
-  ChevronRight,
   CircleAlert,
   Copy,
   Download,
@@ -32,7 +32,8 @@ export type EditorHeaderCommands = {
   readonly openVersions: (() => void) | null;
   readonly openExport: (() => void) | null;
   readonly discardDraft: () => void;
-  readonly publish: () => void;
+  /** The `opener` takes the focus back when the dialog closes. */
+  readonly publish: (opener: HTMLElement) => void;
   readonly duplicating: boolean;
 };
 
@@ -69,15 +70,17 @@ function SaveStatus(): ReactElement {
   const saving = save.status === "saving";
   return (
     <span
-      className="flex w-16 items-center gap-1 text-xs text-muted-foreground"
+      className="flex w-16 items-center gap-1 text-xs text-muted-foreground @max-[38rem]/editor-header:w-auto"
       title="The editor saves the draft as you edit"
     >
       {saving ? (
         <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
       ) : (
-        <Check aria-hidden="true" className="size-3.5" />
+        // A lone check reads as a button, so a narrow header hides it.
+        <Check aria-hidden="true" className="size-3.5 @max-[38rem]/editor-header:hidden" />
       )}
-      {saving ? "Saving" : "Saved"}
+      {/* A narrow header keeps only the spinner while it saves. Screen readers still read it. */}
+      <span className="@max-[38rem]/editor-header:sr-only">{saving ? "Saving" : "Saved"}</span>
     </span>
   );
 }
@@ -155,7 +158,11 @@ const publishHintOf = (errorCount: number, saved: boolean): string => {
 };
 
 /** Publish while the workflow has a draft. Without a draft, the status pill says it is live. */
-function PublishButton({ onPublish }: { onPublish: () => void }): ReactElement | null {
+function PublishButton({
+  onPublish,
+}: {
+  onPublish: (opener: HTMLElement) => void;
+}): ReactElement | null {
   const errorCount = useEditorView((view) => view.errorCount);
   const hasDraft = useEditorState((state) => state.hasDraft);
   const saved = useEditorState((state) => state.save.status === "saved");
@@ -164,25 +171,40 @@ function PublishButton({ onPublish }: { onPublish: () => void }): ReactElement |
     <TooltipButton
       type="button"
       size="sm"
-      className="gap-1.5"
+      // A narrow header shows Publish as an icon, so the name and the status keep their room.
+      className="gap-1.5 @max-[38rem]/editor-header:size-8 @max-[38rem]/editor-header:px-0"
       label="Publish"
       tooltip={publishHintOf(errorCount, saved)}
       disabled={!saved || errorCount > 0}
-      onClick={onPublish}
+      onClick={(event) => onPublish(event.currentTarget)}
     >
       <Upload className="size-3.5" />
-      Publish
+      <span className="@max-[38rem]/editor-header:sr-only">Publish</span>
     </TooltipButton>
   );
 }
 
-/** A narrow header shortens the status before the workflow name. */
-const HEADER_STATUS_CLASS = "min-w-0 shrink";
+/** The way back to the workflow list. */
+function BackToWorkflows(): ReactElement {
+  return (
+    <TooltipButton asChild size="icon" variant="ghost" className="size-8" label="Back to Workflows">
+      <Link to={WORKFLOWS_ROUTE}>
+        <ArrowLeft className="size-4" />
+      </Link>
+    </TooltipButton>
+  );
+}
 
 /**
- * One row of the full-width header: the toggle of the element list, the way back, the name, the
- * version menu, the history, and the commands of the workflow. A published version offers the way
- * back to the editable workflow.
+ * The status grows into the room that the name leaves, up to its full width, so the name shrinks
+ * only when the status is at its minimum. A narrow header shows the short status label.
+ */
+const HEADER_STATUS_CLASS = "min-w-11 max-w-max flex-1";
+
+/**
+ * One row of the full-width header: the way back, the toggle of the element list, the workflow
+ * name, the version menu, the history, and the commands of the workflow. A published version offers the
+ * way back to the editable workflow.
  */
 export function EditorHeader({
   builtin,
@@ -190,6 +212,7 @@ export function EditorHeader({
   latestVersion,
   libraryHasDraft,
   commands,
+  inert,
 }: {
   builtin: boolean;
   routeVersion: number | null;
@@ -197,6 +220,8 @@ export function EditorHeader({
   /** Whether the library lists a draft. A version view has no draft of its own. */
   libraryHasDraft: boolean;
   commands: EditorHeaderCommands;
+  /** Whether the header takes no input, such as while the next version loads. */
+  inert: boolean;
 }): ReactElement {
   const name = useEditorState((state) => state.document.definition.label);
   const workflowId = useEditorState((state) => state.workflowId);
@@ -205,21 +230,12 @@ export function EditorHeader({
   const status = workflowStatus({ builtin, routeVersion, hasDraft, latestVersion });
   const menuCommands = useMenuCommands(commands, builtin);
   return (
-    <EditorHeaderSlot>
+    <EditorHeaderSlot inert={inert}>
+      <BackToWorkflows />
+      {/* The back button leaves the editor, so a rule sets it apart from the panel toggle. */}
+      <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
       <EditorPanelToggle panel="left" />
-      <nav
-        aria-label="Breadcrumb"
-        className="flex min-w-0 max-w-[50%] shrink-0 items-center gap-1.5"
-      >
-        <Link
-          to={WORKFLOWS_ROUTE}
-          className="shrink-0 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Workflows
-        </Link>
-        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <h1 className="min-w-0 truncate text-sm font-semibold">{name || workflowId}</h1>
-      </nav>
+      <h1 className="min-w-0 max-w-[50%] truncate text-sm font-semibold">{name || workflowId}</h1>
       {!builtin && latestVersion !== null ? (
         <VersionSwitcher
           workflowId={workflowId}
@@ -232,7 +248,7 @@ export function EditorHeader({
       ) : (
         <StatusPill status={status} className={HEADER_STATUS_CLASS} />
       )}
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div data-command-group className="ml-auto flex shrink-0 items-center gap-1">
         {readOnly ? null : <HistoryCommands />}
         <ActionMenu label="More commands" commands={menuCommands} />
         {builtin ? (

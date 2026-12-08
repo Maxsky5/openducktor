@@ -21,6 +21,16 @@ export function StatusMark({ tone }: { tone: StatusTone }): ReactElement {
   );
 }
 
+/** The label of a status. A narrow editor header shows its short form. */
+export function StatusLabel({ status }: { status: StatusText }): ReactElement {
+  return (
+    <>
+      <span className="truncate @max-[38rem]/editor-header:hidden">{status.label}</span>
+      <span className="hidden truncate @max-[38rem]/editor-header:inline">{status.short}</span>
+    </>
+  );
+}
+
 /** The status as a quiet pill: a coloured dot for a draft or a live version, a lock otherwise. */
 export function StatusPill({
   status,
@@ -32,7 +42,7 @@ export function StatusPill({
   return (
     <span className={cn(STATUS_PILL_CLASS, className)}>
       <StatusMark tone={status.tone} />
-      <span className="truncate">{status.label}</span>
+      <StatusLabel status={status} />
     </span>
   );
 }

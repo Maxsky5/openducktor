@@ -1,4 +1,4 @@
-import type { WorkflowTaskRef } from "@openducktor/contracts";
+import type { WorkflowLibraryState, WorkflowTaskRef } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowTaskMovesQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { WORKFLOW_DIALOG } from "../../workflow-dialog";
-import { useEditorState } from "../editor-context";
 import { movableTasks, selectedMoves, taskRefKey } from "./task-move-selection";
 import { TaskMovesList } from "./task-moves-list";
 
@@ -25,6 +24,8 @@ type TaskMovesDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workflowId: string;
+  /** The states of the workflow, which name the state of each task. */
+  states: readonly Pick<WorkflowLibraryState, "id" | "label">[];
   /** `draft` lists the moves of a publication, `latest` the moves to the latest version. */
   target: "draft" | "latest";
   title: string;
@@ -39,6 +40,10 @@ type TaskMovesDialogProps = {
   children?: ReactNode;
   /** False when no task can be on an older version, such as at the first publication. */
   showMoves?: boolean;
+  /** Another read that the dialog needs first. The dialog shows its loader until it ends. */
+  preparing?: boolean;
+  /** Where the focus goes when the dialog closes. Radix returns it only to a dialog trigger. */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 };
 
 /**
@@ -129,6 +134,7 @@ export function TaskMovesDialog({
   open,
   onOpenChange,
   workflowId,
+  states,
   target,
   title,
   description,
@@ -138,27 +144,31 @@ export function TaskMovesDialog({
   movesTitle,
   children,
   showMoves = true,
+  preparing = false,
+  onCloseAutoFocus,
 }: TaskMovesDialogProps): ReactElement {
-  const moves = useTaskMoves(workflowId, target, open && showMoves);
-  const states = useEditorState((state) => state.document.definition.states);
-  const stateLabels = useMemo(() => new Map(states.map(({ id, label }) => [id, label])), [states]);
   const { pending, error, confirm } = useConfirm(() =>
     onConfirm(selectedMoves(moves.groups, moves.shown)),
   );
+  // The command changes the versions of the tasks, so the list reads nothing while it runs.
+  const moves = useTaskMoves(workflowId, target, open && showMoves && !pending);
+  const stateLabels = useMemo(() => new Map(states.map(({ id, label }) => [id, label])), [states]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent
         className={WORKFLOW_DIALOG.lg}
-        loading={moves.loading}
-        loadingLabel="Reading the tasks on older versions"
+        loading={moves.loading || preparing}
+        loadingLabel={preparing ? "Checking the draft" : "Reading the tasks on older versions"}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className={WORKFLOW_DIALOG.header}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {showMoves || children || error ? (
-          <DialogBody className={cn(WORKFLOW_DIALOG.body, "flex flex-col gap-4")}>
+          // The command keeps the dialog, so nothing in the body can leave its result.
+          <DialogBody inert={pending} className={cn(WORKFLOW_DIALOG.body, "flex flex-col gap-4")}>
             {children}
             {showMoves ? (
               <MovesSection
@@ -187,7 +197,11 @@ export function TaskMovesDialog({
           >
             Cancel
           </Button>
-          <Button type="button" disabled={pending || moves.blocked} onClick={() => void confirm()}>
+          <Button
+            type="button"
+            disabled={pending || preparing || moves.blocked}
+            onClick={() => void confirm()}
+          >
             {pending ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (

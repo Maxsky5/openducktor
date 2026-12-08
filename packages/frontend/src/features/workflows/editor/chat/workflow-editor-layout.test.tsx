@@ -78,6 +78,7 @@ function OpenWorkflowProbe(): ReactElement {
 const renderEditor = (path: string, connection: ClientConnection) => {
   const router = createMemoryRouter(
     [
+      { path: "/workflows", element: <h1>Workflow list</h1> },
       {
         element: <WorkflowEditorLayout />,
         children: [
@@ -104,7 +105,7 @@ const renderEditor = (path: string, connection: ClientConnection) => {
 const draftOnly = (): ViewKind => "draft";
 /** The toggle of the right panel, once the editor shows its header. */
 const chatToggle = async () => {
-  await screen.findByRole("navigation", { name: "Breadcrumb" });
+  await screen.findByRole("link", { name: "Back to Workflows" });
   return screen.getByRole("button", { name: "Show right panel" });
 };
 const sidePanel = () => screen.getByRole("complementary", { name: "Chat and details" });
@@ -116,6 +117,17 @@ const selectBacklog = async () => {
 };
 
 describe("WorkflowEditorLayout", () => {
+  test("goes back to the workflow list from the header", async () => {
+    const router = renderEditor(
+      "/workflows/alpha",
+      connectionOf(() => "draft"),
+    );
+    await chatToggle();
+    fireEvent.click(screen.getByRole("link", { name: "Back to Workflows" }));
+    expect(await screen.findByRole("heading", { name: "Workflow list" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/workflows");
+  });
+
   // The version page has its own route, so it needs its own row.
   test.each([
     ["a draft", "/workflows/alpha", "draft"],

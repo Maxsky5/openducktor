@@ -54,9 +54,13 @@ export const deleteSelectedOnKey = (event: EditorKey, store: EditorStore): void 
   store.getState().requestRemove(selection.key);
 };
 
-/** Undo, redo, Escape, and Delete while no text field and no chat control has the focus. */
-export const useEditorKeys = (store: EditorStore): void => {
+/**
+ * Undo, redo, Escape, and Delete while no text field and no chat control has the focus. The keys
+ * stay off while `enabled` is false, such as while the next version loads.
+ */
+export const useEditorKeys = (store: EditorStore, enabled: boolean): void => {
   useEffect(() => {
+    if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditorChatTarget(event.target)) return;
       // A focused button's tooltip takes Escape first. The details still close on that Escape.
@@ -73,7 +77,7 @@ export const useEditorKeys = (store: EditorStore): void => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [store]);
+  }, [store, enabled]);
 };
 
 /** The element that a key on the canvas acts on: the focused state box, or the line label. */

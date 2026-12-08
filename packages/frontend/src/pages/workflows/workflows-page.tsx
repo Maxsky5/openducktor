@@ -1,28 +1,25 @@
-import type { WorkflowLibraryEntry, WorkflowLibraryRole } from "@openducktor/contracts";
+import type { WorkflowLibraryEntry } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
-import { roleInputOf } from "@openducktor/workflows";
 import { useQuery } from "@tanstack/react-query";
 import { FileDown, Plus } from "lucide-react";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AvailabilityDialog } from "@/features/workflows/library/availability-dialog";
-import { ExportWorkflowDialog } from "@/features/workflows/library/export-workflow-dialog";
-import { DeleteRoleDialog } from "@/features/workflows/library/delete-role-dialog";
-import { DeleteWorkflowDialog } from "@/features/workflows/library/delete-workflow-dialog";
 import { EmptyWorkflowsCard } from "@/features/workflows/library/empty-workflows-card";
 import { ImportWorkflowDialog } from "@/features/workflows/library/import-workflow-dialog";
 import { NewWorkflowDialog } from "@/features/workflows/library/new-workflow-dialog";
+import { useRoleDialogs } from "@/features/workflows/library/use-role-dialogs";
+import { type RowDialogKind, useRowDialog } from "@/features/workflows/library/use-row-dialog";
 import { WorkflowList } from "@/features/workflows/library/workflow-list";
+import { useOpenTask } from "@/features/workflows/library/use-open-task";
+import { WorkflowRowDialogs } from "@/features/workflows/library/workflow-row-dialogs";
 import { WorkflowRolesSection } from "@/features/workflows/library/workflow-roles-section";
-import { useRoleFormDialog } from "@/features/workflows/roles/role-form-dialog";
-import { duplicateRoleInput, newRoleInput } from "@/features/workflows/roles/role-input";
 import { useDuplicateWorkflow } from "@/features/workflows/use-duplicate-workflow";
 import { useSetDefaultWorkflow } from "@/features/workflows/use-workflow-library-commands";
 import { workflowPath } from "@/features/workflows/workflow-routes";
@@ -115,23 +112,14 @@ export function WorkflowsPage(): ReactElement {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [exported, setExported] = useState<WorkflowLibraryEntry | null>(null);
-  // IDs, so the dialogs read the entry again after a library change.
-  const [deletedWorkflowId, setDeletedWorkflowId] = useState<string | null>(null);
-  const [availabilityWorkflowId, setAvailabilityWorkflowId] = useState<string | null>(null);
-  const [deletedRole, setDeletedRole] = useState<WorkflowLibraryRole | null>(null);
+  const workflowList = useRef<HTMLElement>(null);
+  const rowDialog = useRowDialog<RowDialogKind, WorkflowLibraryEntry>(workflowList);
+  const openTask = useOpenTask();
   const { duplicate, duplicatingId } = useDuplicateWorkflow();
   const newMounted = useDialogPresence(creating);
   const importMounted = useDialogPresence(importing);
-  const exportMounted = useDialogPresence(exported !== null);
-  const roles = library?.roles ?? [];
-  const { openRole, dialog: roleDialog } = useRoleFormDialog(roles);
-  const catalogRoles = roles.map(({ role }) => role);
-
-  const entryOf = (workflowId: string | null) =>
-    library?.workflows.find(({ id }) => id === workflowId) ?? null;
-  const deletedEntry = entryOf(deletedWorkflowId);
-  const availabilityEntry = entryOf(availabilityWorkflowId);
+  const roleSection = useRef<HTMLElement>(null);
+  const roleDialogs = useRoleDialogs(library?.roles ?? [], roleSection);
 
   return (
     <TooltipProvider>
@@ -146,16 +134,20 @@ export function WorkflowsPage(): ReactElement {
 
           {library ? (
             <>
-              <section aria-label="Workflow list" className="flex flex-col gap-4">
+              {/* The focus comes here when the row of a closed dialog is gone, such as after a delete. */}
+              <section
+                ref={workflowList}
+                aria-label="Workflow list"
+                tabIndex={-1}
+                className="flex flex-col gap-4 outline-none"
+              >
                 <WorkflowList
                   entries={library.workflows}
                   defaultWorkflowId={library.defaultWorkflowId}
                   duplicatingId={duplicatingId}
                   commands={{
+                    openDialog: rowDialog.show,
                     duplicate: (entry) => duplicate(entry.id),
-                    remove: (entry) => setDeletedWorkflowId(entry.id),
-                    exportFile: (entry) => setExported(entry),
-                    editAvailability: (entry) => setAvailabilityWorkflowId(entry.id),
                     setDefault: (entry) =>
                       setDefault.mutate(
                         { workflowId: entry.id },
@@ -174,21 +166,9 @@ export function WorkflowsPage(): ReactElement {
                 />
               </section>
               <WorkflowRolesSection
+                ref={roleSection}
                 library={library}
-                commands={{
-                  create: () => openRole({ mode: "create", input: newRoleInput(catalogRoles) }),
-                  open: (entry) =>
-                    openRole({
-                      mode: entry.source === "builtin" ? "view" : "update",
-                      input: roleInputOf(entry.role),
-                    }),
-                  duplicate: (entry) =>
-                    openRole({
-                      mode: "create",
-                      input: duplicateRoleInput(entry.role, catalogRoles),
-                    }),
-                  remove: (entry) => setDeletedRole(entry),
-                }}
+                commands={roleDialogs.commands}
               />
             </>
           ) : null}
@@ -209,28 +189,12 @@ export function WorkflowsPage(): ReactElement {
             onImported={(workflowId) => navigate(workflowPath(workflowId))}
           />
         ) : null}
-        {exportMounted && exported ? (
-          <ExportWorkflowDialog
-            open={exported !== null}
-            onOpenChange={(open) => !open && setExported(null)}
-            workflowId={exported.id}
-            workflowName={exported.name}
-            latestVersion={exported.latestVersion}
-            hasDraft={exported.draft !== null}
-          />
-        ) : null}
-        <DeleteWorkflowDialog
-          entry={deletedEntry}
-          isDefault={deletedEntry?.id === library?.defaultWorkflowId}
-          onClose={() => setDeletedWorkflowId(null)}
+        <WorkflowRowDialogs
+          dialog={rowDialog.current}
+          defaultWorkflowId={library?.defaultWorkflowId}
+          onOpenTask={openTask}
         />
-        <AvailabilityDialog
-          entry={availabilityEntry}
-          isDefault={availabilityEntry?.id === library?.defaultWorkflowId}
-          onClose={() => setAvailabilityWorkflowId(null)}
-        />
-        <DeleteRoleDialog entry={deletedRole} onClose={() => setDeletedRole(null)} />
-        {roleDialog}
+        {roleDialogs.dialogs}
       </div>
     </TooltipProvider>
   );

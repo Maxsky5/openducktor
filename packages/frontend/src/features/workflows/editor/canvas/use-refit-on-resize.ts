@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
 import type { Box } from "./canvas-geometry";
-import { readableViewport } from "./canvas-viewport";
+import { readableViewport, showsContent } from "./canvas-viewport";
 import type { ViewportMover } from "./use-viewport-mover";
 
 type Size = { readonly width: number; readonly height: number };
@@ -24,13 +24,7 @@ export const useRefitOnResize = (
   const refit = useEffectEvent((before: Size, after: Size) => {
     if (content === null) return;
     // A fit that still runs counts as done, so a quick close and open keep the workflow in view.
-    const { x, y, zoom } = mover.target();
-    const showed =
-      content.x * zoom + x >= 0 &&
-      content.y * zoom + y >= 0 &&
-      (content.x + content.width) * zoom + x <= before.width &&
-      (content.y + content.height) * zoom + y <= before.height;
-    if (!showed) return;
+    if (!showsContent(content, mover.target(), before)) return;
     const jump =
       Math.abs(after.width - before.width) > JUMP || Math.abs(after.height - before.height) > JUMP;
     mover.move(readableViewport(content, after), jump);

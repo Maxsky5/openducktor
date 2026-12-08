@@ -91,7 +91,7 @@ The workflow library reads in `workflow-library.ts` use the key prefix `workflow
 - Every other change sends `scope: "commit"`. It also marks the workflow catalog, every workspace board, the task lists, and the settings reads stale.
 - An event from an older host has no scope, and marks everything stale as a commit does.
 
-The editor keeps the open document outside TanStack Query. It skips the echo of its own save, reloads the document for any other event of its workflow, and shows a conflict notice when it has unsaved edits. Each save sends `expectedDraftUpdatedAtMs` and `expectedLatestVersion`, and the host refuses a save over a newer draft or version.
+The editor keeps the open document outside TanStack Query. It skips the echo of its own save, reloads the document for any other event of its workflow, and shows a conflict notice when it has unsaved edits. The own save that creates a draft marks the library list stale once, because the list shows which workflows have a draft. Each save sends `expectedDraftUpdatedAtMs` and `expectedLatestVersion`, and the host refuses a save over a newer draft or version.
 
 Action owners observe tasks that details or session views loaded in the complete task cache. This lets retained tasks use their declared actions without adding them to the Kanban list or starting another task read.
 

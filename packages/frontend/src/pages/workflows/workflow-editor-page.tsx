@@ -42,7 +42,7 @@ function OpenWorkflowEditor({
   workflowId: string;
   routeVersion: number | null;
 }): ReactElement {
-  const { session, error, reload } = useEditorSession(workflowId, routeVersion);
+  const { session, switching, error, reload } = useEditorSession(workflowId, routeVersion);
   const catalogQuery = useQuery(workflowCatalogQueryOptions());
   // The workflow list reads the same library, so the editor finds it cached.
   const libraryQuery = useQuery({ ...workflowLibraryQueryOptions(), select: editorLibraryOf });
@@ -57,9 +57,11 @@ function OpenWorkflowEditor({
     );
   if (!session || !catalogQuery.data || !libraryQuery.data) return <EditorSkeleton />;
   return (
+    // A version switch keeps the view of the workflow, so the editor stays mounted.
     <WorkflowEditor
-      key={session.id}
+      key={session.viewKey}
       session={session}
+      switching={switching}
       catalog={catalogQuery.data}
       library={libraryQuery.data}
       onReload={reload}

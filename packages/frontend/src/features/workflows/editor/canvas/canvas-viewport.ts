@@ -21,6 +21,17 @@ export type CanvasSize = { readonly width: number; readonly height: number };
 export const contentBounds = (boxes: readonly Box[]): Box | null =>
   boxes.length === 0 ? null : unionBox(boxes);
 
+/** Whether a viewport shows the whole content box inside a canvas of this size. */
+export const showsContent = (content: Box, viewport: Viewport, size: CanvasSize): boolean => {
+  const { x, y, zoom } = viewport;
+  return (
+    content.x * zoom + x >= 0 &&
+    content.y * zoom + y >= 0 &&
+    (content.x + content.width) * zoom + x <= size.width &&
+    (content.y + content.height) * zoom + y <= size.height
+  );
+};
+
 /**
  * The viewport that shows the whole workflow, at a zoom between `MIN_FIT_ZOOM` and `MAX_FIT_ZOOM`.
  * A workflow that does not fit at the lowest zoom shows from its start: the top rows, and the

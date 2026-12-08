@@ -4,7 +4,6 @@
 
 /** The header: editor-header.tsx and version-switcher.tsx. */
 export const HEADER_TEXT = {
-  crumb: "Workflows",
   saving: "Saving",
   saved: "Saved",
   publish: "Publish",

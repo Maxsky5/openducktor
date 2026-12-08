@@ -143,7 +143,9 @@ describe("workflow library changes", () => {
     h.queryClient.setQueryData(workflowLibraryQueryKeys.list, {});
     const saved = { workflowId: "alpha", draftUpdatedAtMs: 20 };
     try {
-      await recordOwnWorkflowDraftSave(h.queryClient, "alpha", Promise.resolve(saved));
+      await recordOwnWorkflowDraftSave(h.queryClient, "alpha", Promise.resolve(saved), {
+        createsDraft: false,
+      });
       await h.emit({ scope: "draft", ...saved });
       expect(h.stale(workflowLibraryQueryKeys.list)).toBe(false);
 
@@ -151,13 +153,30 @@ describe("workflow library changes", () => {
       const running = new Promise<typeof saved>((resolve) => {
         finish = resolve;
       });
-      void recordOwnWorkflowDraftSave(h.queryClient, "alpha", running);
+      void recordOwnWorkflowDraftSave(h.queryClient, "alpha", running, { createsDraft: false });
       const echo = h.emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 30 });
       finish({ workflowId: "alpha", draftUpdatedAtMs: 30 });
       await echo;
       expect(h.stale(workflowLibraryQueryKeys.list)).toBe(false);
 
       // The echo of a recorded save comes once. A later write with the same time is another one.
+      await h.emit({ scope: "draft", ...saved });
+      expect(h.stale(workflowLibraryQueryKeys.list)).toBe(true);
+    } finally {
+      h.stop();
+      await h.connection.dispose();
+    }
+  });
+
+  test("the own save that creates a draft marks the library list stale once", async () => {
+    const h = await setup();
+    h.queryClient.setQueryData(workflowLibraryQueryKeys.list, {});
+    const saved = { workflowId: "alpha", draftUpdatedAtMs: 20 };
+    try {
+      await recordOwnWorkflowDraftSave(h.queryClient, "alpha", Promise.resolve(saved), {
+        createsDraft: true,
+      });
+      // The list now says which workflows have a draft. Its echo still reads nothing more.
       await h.emit({ scope: "draft", ...saved });
       expect(h.stale(workflowLibraryQueryKeys.list)).toBe(true);
     } finally {

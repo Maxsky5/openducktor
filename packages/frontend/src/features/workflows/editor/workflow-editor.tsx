@@ -29,6 +29,7 @@ import { ProblemsPanel } from "./panels/problems-panel";
 import type { EditorLibrary } from "./model/editor-derivation";
 import { ReadOnlyNote } from "./read-only-note";
 import { UnsavedDraftGuard } from "./unsaved-draft-guard";
+import { useDialogOpener } from "../use-dialog-opener";
 import { useDuplicateWorkflow } from "../use-duplicate-workflow";
 import { useEditorRoleCommands } from "./use-editor-role-commands";
 import { useEditorDerivation } from "./use-editor-derivation";
@@ -46,12 +47,19 @@ const InspectorPanelMemo = memo(InspectorPanel);
  * its Details tab. The panel keeps the class of the editor, so the details keep its colors and
  * its Delete key.
  */
-function SidePanelDetails({ slot }: { slot: HTMLElement }): ReactElement | null {
+function SidePanelDetails({
+  slot,
+  inert,
+}: {
+  slot: HTMLElement;
+  /** The portal is outside the editor, so it takes the inert state of the editor itself. */
+  inert: boolean;
+}): ReactElement | null {
   const tab = useEditorChat((state) => state.tab);
   if (tab !== "details") return null;
   // oxlint-disable-next-line architecture/require-page-occluder -- The details sit in their panel slot. They are not an overlay.
   return createPortal(
-    <div className="workflow-editor h-full min-h-0">
+    <div className="workflow-editor h-full min-h-0" inert={inert}>
       <aside aria-label="Details of the selection" className="h-full bg-sidebar">
         <InspectorPanelMemo />
       </aside>
@@ -85,10 +93,13 @@ function EditorPanels({
   wide,
   builtin,
   routeVersion,
+  inert,
 }: {
   wide: boolean;
   builtin: boolean;
   routeVersion: number | null;
+  /** Whether the editor takes no input, such as while the next version loads. */
+  inert: boolean;
 }): ReactElement {
   const readOnly = useEditorState((state) => state.readOnly);
   const selectionKey = useEditorState((state) => state.selection?.key ?? null);
@@ -158,7 +169,7 @@ function EditorPanels({
           </aside>
         }
       />
-      {detailsSlot === null ? null : <SidePanelDetails slot={detailsSlot} />}
+      {detailsSlot === null ? null : <SidePanelDetails slot={detailsSlot} inert={inert} />}
     </>
   );
 }
@@ -201,11 +212,17 @@ function OpenWorkflowForChat({
 /** One open workflow: header, outline, canvas, inspector, problems, and their dialogs. */
 export function WorkflowEditor({
   session,
+  switching,
   catalog,
   library,
   onReload,
 }: {
   session: EditorSession;
+  /**
+   * The next version loads, and this session stays on screen until it is ready. It takes no input
+   * then, so no edit goes to a store that the next session replaces.
+   */
+  switching: boolean;
   catalog: CompiledWorkflowCatalog;
   library: EditorLibrary;
   /** Loads the host document into the editor after a publication or a discard. */
@@ -221,12 +238,20 @@ export function WorkflowEditor({
   const latestVersion = readOnly ? (libraryEntry?.latestVersion ?? null) : editedLatestVersion;
   const published = latestVersion !== null;
   useWorkflowLibraryChanges((change) => sync.handleChange(change).catch(reportHostSyncError));
-  const [dialog, setDialog] = useState<EditorDialogName | null>(null);
+  // A version switch keeps the editor mounted, and a dialog belongs to the session it opened in.
+  const [openDialog, setOpenDialog] = useState<{
+    sessionId: number;
+    name: EditorDialogName;
+  } | null>(null);
+  const dialog = openDialog?.sessionId === session.id ? openDialog.name : null;
+  const setDialog = (name: EditorDialogName | null): void =>
+    setOpenDialog(name === null ? null : { sessionId: session.id, name });
+  const publishOpener = useDialogOpener();
   const { duplicate, duplicatingId } = useDuplicateWorkflow();
   const duplicating = duplicatingId !== null;
   const { roles, roleDialog } = useEditorRoleCommands(store, library.roles);
   const derived = useEditorDerivation(store, catalog, library, published);
-  useEditorKeys(store);
+  useEditorKeys(store, !switching);
   const rootRef = useRef<HTMLDivElement>(null);
   const wide = useWideEditor(rootRef);
 
@@ -266,11 +291,13 @@ export function WorkflowEditor({
         {/* The layout waits for the first measure of the editor width, before the first paint. */}
         <div
           ref={rootRef}
+          inert={switching}
           className="workflow-editor @container flex h-full min-h-0 flex-col bg-sidebar"
         >
           {wide === null ? null : (
             <>
               <EditorHeader
+                inert={switching}
                 builtin={builtin}
                 routeVersion={routeVersion}
                 latestVersion={latestVersion}
@@ -281,13 +308,21 @@ export function WorkflowEditor({
                   openVersions: versioned ? () => setDialog("versions") : null,
                   openExport: versioned ? () => setDialog("export") : null,
                   discardDraft: () => setDialog("discard"),
-                  publish: () => setDialog("publish"),
+                  publish: (opener) => {
+                    publishOpener.remember(opener);
+                    setDialog("publish");
+                  },
                 }}
               />
               <EditorSyncNotice
                 onReloadLatest={() => sync.reloadLatest().catch(reportHostSyncError)}
               />
-              <EditorPanels wide={wide} builtin={builtin} routeVersion={routeVersion} />
+              <EditorPanels
+                wide={wide}
+                builtin={builtin}
+                routeVersion={routeVersion}
+                inert={switching}
+              />
             </>
           )}
         </div>
@@ -297,6 +332,7 @@ export function WorkflowEditor({
           onDialogChange={setDialog}
           latestVersion={latestVersion}
           onReload={onReload}
+          onPublishCloseAutoFocus={publishOpener.onCloseAutoFocus}
         />
         {roleDialog}
       </TooltipProvider>

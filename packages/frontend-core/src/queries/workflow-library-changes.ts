@@ -59,18 +59,25 @@ const draftWriteKey = ({ workflowId, draftUpdatedAtMs }: WorkflowDraftWrite): st
 /**
  * Records a draft save of this client, so the library observer does not read the library again
  * for its echo. The view that saved already has the saved draft. A save that renames the workflow
- * is not recorded, because the library list then has a new workflow ID.
+ * is not recorded, because the library list then has a new workflow ID. A save that creates the
+ * draft marks the library list stale once, because the list shows which workflows have a draft.
  */
 export const recordOwnWorkflowDraftSave = <Result extends WorkflowDraftSaveResult>(
   queryClient: QueryClient,
   workflowId: string,
   save: Promise<Result>,
+  { createsDraft }: { readonly createsDraft: boolean },
 ): Promise<Result> => {
   const own = ownDraftWritesOf(queryClient);
   const settled = save.then(
     (result) => {
       if (result.workflowId === workflowId && result.draftUpdatedAtMs !== undefined)
         own.saved.add(draftWriteKey({ workflowId, draftUpdatedAtMs: result.draftUpdatedAtMs }));
+      if (createsDraft)
+        void queryClient.invalidateQueries({
+          queryKey: workflowLibraryQueryKeys.list,
+          exact: true,
+        });
     },
     () => {},
   );

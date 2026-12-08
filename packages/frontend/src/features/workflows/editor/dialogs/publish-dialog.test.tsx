@@ -16,7 +16,8 @@ import { EditorContext, type EditorEnvironment } from "../editor-context";
 import type { EditorCheckContext } from "../model/editor-derivation";
 import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore } from "../model/editor-store";
-import { type PublishRequest, PublishDialog } from "./publish-dialog";
+import { EditorPublishDialog } from "./editor-publish-dialog";
+import type { PublishRequest } from "./publish-dialog";
 import { VersionsDialog } from "./versions-dialog";
 
 const CONTEXT: EditorCheckContext = {
@@ -77,6 +78,20 @@ function Editor({
   return <EditorContext value={environment}>{children}</EditorContext>;
 }
 
+/** The publish dialog of a workflow that the editor opens. */
+const editorPublishDialog = (
+  latestVersion: number | null,
+  onPublish: (request: PublishRequest) => Promise<void> = async () => {},
+): ReactElement => (
+  <EditorPublishDialog
+    open
+    onOpenChange={() => {}}
+    workflowId="flow"
+    latestVersion={latestVersion}
+    onPublish={onPublish}
+  />
+);
+
 const renderWithHost = (
   children: ReactElement,
   client: NonNullable<TestClientConnectionOptions["client"]>,
@@ -96,16 +111,10 @@ describe("publish dialog", () => {
   test("lists the warnings, says Publish anyway, and shows where the workflow is available", async () => {
     const onPublish = mock(async (_request: PublishRequest) => {});
     const workflowTaskMovesGet = mock(async () => []);
-    renderWithHost(
-      <PublishDialog
-        open
-        onOpenChange={() => {}}
-        workflowId="flow"
-        latestVersion={null}
-        onPublish={onPublish}
-      />,
-      { workflowLibraryList: async () => library, workflowTaskMovesGet },
-    );
+    renderWithHost(editorPublishDialog(null, onPublish), {
+      workflowLibraryList: async () => library,
+      workflowTaskMovesGet,
+    });
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("1 to check")).toBeTruthy();
     expect(await within(dialog).findByText(/Available in: All except OpenDucktor\./)).toBeTruthy();
@@ -131,13 +140,7 @@ describe("publish dialog with shared columns", () => {
       states: [{ id: "triage", label: "Triage" }],
     };
     renderWithHost(
-      <PublishDialog
-        open
-        onOpenChange={() => {}}
-        workflowId="flow"
-        latestVersion={null}
-        onPublish={async () => {}}
-      />,
+      editorPublishDialog(null),
       {
         workflowLibraryList: async () => ({
           ...library,
@@ -160,16 +163,10 @@ describe("publish dialog with shared columns", () => {
 
 describe("publish dialog after a publication", () => {
   test("lists the tasks on older versions", async () => {
-    renderWithHost(
-      <PublishDialog
-        open
-        onOpenChange={() => {}}
-        workflowId="flow"
-        latestVersion={2}
-        onPublish={async () => {}}
-      />,
-      { workflowLibraryList: async () => library, workflowTaskMovesGet: async () => [] },
-    );
+    renderWithHost(editorPublishDialog(2), {
+      workflowLibraryList: async () => library,
+      workflowTaskMovesGet: async () => [],
+    });
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Move tasks from older versions")).toBeTruthy();
     expect(await within(dialog).findByText("No open task uses an older version.")).toBeTruthy();

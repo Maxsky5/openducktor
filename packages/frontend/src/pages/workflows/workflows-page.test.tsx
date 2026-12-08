@@ -4,13 +4,15 @@ import {
   type WorkflowLibrary,
   type WorkflowLibraryInputs,
   type WorkflowAvailability,
+  type WorkflowPublishResult,
+  type WorkflowTaskMoveGroup,
   type WorkflowTaskUse,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { BUILTIN_ROLES } from "@openducktor/workflows";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { BUILTIN_ROLES, newWorkflowDocument } from "@openducktor/workflows";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -22,6 +24,7 @@ import {
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { TasksStateContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { WorkspaceProviders } from "@/test-utils/workspace-providers";
+import { AppToaster } from "@/components/layout/app-toaster";
 import { WorkflowsPage } from "./workflows-page";
 
 const builtinRole = BUILTIN_ROLES[0]!;
@@ -29,9 +32,16 @@ const builtinRole = BUILTIN_ROLES[0]!;
 const library = ({
   reviewAvailability = { mode: "all" },
   defaultWorkflowId = "spec-plan-build",
+  reviewLatestVersion = 2,
+  ideaLatestVersion = null,
+  ideaDraft = { problemCount: 0, warningCount: 3 },
 }: {
   reviewAvailability?: WorkflowAvailability;
   defaultWorkflowId?: string;
+  /** The check of a draft reads each published custom workflow from the catalog, which has none. */
+  reviewLatestVersion?: number | null;
+  ideaLatestVersion?: number | null;
+  ideaDraft?: WorkflowLibrary["workflows"][number]["draft"];
 } = {}): WorkflowLibrary => {
   return {
     workflows: [
@@ -41,7 +51,7 @@ const library = ({
         states: [],
         transitionCount: 0,
         source: "custom",
-        latestVersion: 2,
+        latestVersion: reviewLatestVersion,
         draft: { problemCount: 2, warningCount: 0 },
         availability: reviewAvailability,
       },
@@ -61,8 +71,8 @@ const library = ({
         states: [],
         transitionCount: 0,
         source: "custom",
-        latestVersion: null,
-        draft: { problemCount: 0, warningCount: 3 },
+        latestVersion: ideaLatestVersion,
+        draft: ideaDraft,
         availability: { mode: "all" },
       },
     ],
@@ -121,13 +131,18 @@ const renderPage = ({
   withWorkspace,
   workflowAvailabilitySet = async () => {},
   workflowDefaultSet = async () => {},
+  workflowPublish = async () => ({ outcome: "published", version: 1 }),
+  workflowTaskMovesGet = async () => [],
   builtinOnly = false,
   taskUse = { openTasks: [], closedTaskCount: 0 },
+  workflowTaskUseGet = async () => taskUse,
+  deleteHeld,
   libraryOptions = {},
   tasksState = createTasksStateFixture(),
   workflowActions = createTaskWorkflowActionsFixture(),
   selectWorkspace = async () => {},
   workspaces,
+  withToaster = false,
 }: {
   withWorkspace: boolean;
   builtinOnly?: boolean;
@@ -135,25 +150,43 @@ const renderPage = ({
     input: WorkflowLibraryInputs["workflow_availability_set"],
   ) => Promise<void>;
   workflowDefaultSet?: (input: WorkflowLibraryInputs["workflow_default_set"]) => Promise<void>;
+  workflowPublish?: (
+    input: WorkflowLibraryInputs["workflow_publish"],
+  ) => Promise<WorkflowPublishResult>;
+  workflowTaskMovesGet?: () => Promise<WorkflowTaskMoveGroup[]>;
   libraryOptions?: Parameters<typeof library>[0];
   /** The tasks that use the published workflow. */
   taskUse?: WorkflowTaskUse;
+  workflowTaskUseGet?: () => Promise<WorkflowTaskUse>;
+  /** The host deletes a workflow only when this resolves. */
+  deleteHeld?: Promise<void>;
   tasksState?: ReturnType<typeof createTasksStateFixture>;
   workflowActions?: ReturnType<typeof createTaskWorkflowActionsFixture>;
   selectWorkspace?: (workspaceId: string) => Promise<void>;
   /** The open repositories. The fixture has one by default. */
   workspaces?: WorkspaceRecord[];
+  /** Shows the toasts of the page. */
+  withToaster?: boolean;
 }) => {
+  // The host forgets a deleted workflow, as the library reads it next.
+  const deleted = new Set<string>();
   const connection = createTestClientConnection({
     client: {
       workflowLibraryList: async () => {
         const value = library(libraryOptions);
-        return builtinOnly
-          ? { ...value, workflows: value.workflows.filter(({ source }) => source === "builtin") }
-          : value;
+        const kept = value.workflows.filter(
+          ({ id, source }) => !deleted.has(id) && (!builtinOnly || source === "builtin"),
+        );
+        return { ...value, workflows: kept };
+      },
+      workflowDelete: async ({ workflowId }) => {
+        await deleteHeld;
+        deleted.add(workflowId);
       },
       workflowAvailabilitySet,
       workflowDefaultSet,
+      workflowPublish,
+      workflowTaskMovesGet,
       workflowVersionsList: async () => [
         {
           version: 2,
@@ -163,7 +196,17 @@ const renderPage = ({
             taskUse.openTasks.reduce((sum, group) => sum + group.tasks.length, 0),
         },
       ],
-      workflowTaskUseGet: async () => taskUse,
+      workflowTaskUseGet,
+      // A new workflow, whose check warns that no transition leaves Backlog.
+      workflowDocumentGet: async ({ workflowId }) => ({
+        workflowId,
+        source: "custom",
+        kind: "draft",
+        version: null,
+        latestVersion: null,
+        draftUpdatedAtMs: 1,
+        document: newWorkflowDocument(workflowId, workflowId),
+      }),
     },
   });
   const overrides: Parameters<typeof createWorkspaceStateFixture>[0] = withWorkspace
@@ -178,6 +221,7 @@ const renderPage = ({
           <TaskWorkflowActionsContext value={workflowActions}>
             <MemoryRouter>
               <WorkflowsPage />
+              {withToaster ? <AppToaster /> : null}
             </MemoryRouter>
           </TaskWorkflowActionsContext>
         </TasksStateContext>
@@ -195,6 +239,15 @@ const menuCommand = async (rowName: string, command: string) => {
   fireEvent.keyDown(trigger, { key: "Enter" });
   await screen.findByRole("menu");
   return screen.queryByRole("menuitem", { name: command });
+};
+
+/** Opens Publish from the menu of Idea, whose draft has warnings, once its check is done. */
+const openIdeaPublish = async () => {
+  fireEvent.click((await menuCommand("Idea", "Publish"))!);
+  const dialog = await screen.findByRole("dialog", { name: "Publish the draft" });
+  const publish = await within(dialog).findByRole("button", { name: "Publish anyway" });
+  await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
+  return { dialog, publish };
 };
 
 const closeMenu = () =>
@@ -254,11 +307,71 @@ describe("WorkflowsPage", () => {
     const idea = await menuCommand("Idea", "Make it the default Publish a version first.");
     expect(idea?.hasAttribute("data-disabled")).toBe(true);
     closeMenu();
-    const review = await menuCommand(
-      "Review flow",
-      "Make it the default Make it available to all repositories first.",
+    // A workflow that some repositories cannot use can still become the default, in a dialog.
+    const review = await menuCommand("Review flow", "Make it the default");
+    expect(review?.hasAttribute("data-disabled")).toBe(false);
+  });
+
+  test("makes a limited workflow available to all repositories, then the default", async () => {
+    const calls: string[] = [];
+    const workflowAvailabilitySet = mock(
+      async (input: WorkflowLibraryInputs["workflow_availability_set"]) => {
+        calls.push(`availability:${input.availability.mode}`);
+      },
     );
-    expect(review?.hasAttribute("data-disabled")).toBe(true);
+    const workflowDefaultSet = mock(
+      async (input: WorkflowLibraryInputs["workflow_default_set"]) => {
+        calls.push(`default:${input.workflowId}`);
+      },
+    );
+    renderPage({
+      withWorkspace: true,
+      workflowAvailabilitySet,
+      workflowDefaultSet,
+      libraryOptions: { reviewAvailability: { mode: "only", workspaceIds: ["workspace-1"] } },
+    });
+    fireEvent.click((await menuCommand("Review flow", "Make it the default"))!);
+    const dialog = await screen.findByRole("dialog", { name: "Make it the default" });
+    expect(dialog.textContent).toContain("Make it available to all repositories. Now: Only");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make it the default" }));
+    await waitFor(() => expect(calls).toEqual(["availability:all", "default:review-flow"]));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Make it the default" })).toBeNull(),
+    );
+  });
+
+  test("opens the publish dialog from the Publish button of a draft row", async () => {
+    renderPage({ withWorkspace: true, libraryOptions: { reviewLatestVersion: null } });
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [, idea, review] = rows();
+    const publish = within(idea!).getByRole("button", { name: "Publish Idea" });
+    // A draft with problems offers no Publish button.
+    expect(within(review!).queryByRole("button", { name: "Publish Review flow" })).toBeNull();
+    fireEvent.click(publish);
+    const dialog = await screen.findByRole("dialog", { name: "Publish the draft" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement === publish).toBe(true));
+  });
+
+  test("gives the focus to the row menu when a publication removes the Publish button", async () => {
+    // The library reads these options on each read, so the publication changes the next read.
+    const libraryOptions: Parameters<typeof library>[0] = { reviewLatestVersion: null };
+    renderPage({
+      withWorkspace: true,
+      libraryOptions,
+      workflowPublish: async () => {
+        libraryOptions.ideaLatestVersion = 1;
+        libraryOptions.ideaDraft = null;
+        return { outcome: "published", version: 1 };
+      },
+    });
+    const menuButton = await screen.findByRole("button", { name: "Actions for Idea" });
+    fireEvent.click(screen.getByRole("button", { name: "Publish Idea" }));
+    const dialog = await screen.findByRole("dialog", { name: "Publish the draft" });
+    const publish = await within(dialog).findByRole("button", { name: "Publish anyway" });
+    await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(publish);
+    await waitFor(() => expect(document.activeElement === menuButton).toBe(true));
   });
 
   test("limits a workflow to the repositories that the user checks", async () => {
@@ -372,6 +485,157 @@ describe("WorkflowsPage", () => {
     );
   });
 
+  test("offers Publish only for a custom workflow with a draft, and keeps it off while the draft has problems", async () => {
+    renderPage({ withWorkspace: true });
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(await menuCommand("Spec, Plan, Build", "Publish")).toBeNull();
+    closeMenu();
+    const blocked = await menuCommand("Review flow", "Publish Fix the problems first.");
+    expect(blocked?.hasAttribute("data-disabled")).toBe(true);
+  });
+
+  test("publishes the draft of a workflow from its menu", async () => {
+    const workflowPublish = mock(
+      async (
+        _input: WorkflowLibraryInputs["workflow_publish"],
+      ): Promise<WorkflowPublishResult> => ({
+        outcome: "published",
+        version: 1,
+      }),
+    );
+    renderPage({
+      withWorkspace: true,
+      workflowPublish,
+      libraryOptions: { reviewLatestVersion: null },
+    });
+    const { dialog, publish } = await openIdeaPublish();
+    // The dialog checks the draft as the editor does, and links to the editor to fix it.
+    expect(within(dialog).getByRole("heading", { name: /to check$/ })).toBeTruthy();
+    expect(within(dialog).getByText(/No transition leaves/)).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: "open the workflow" })).toBeTruthy();
+    fireEvent.click(publish);
+    await waitFor(() =>
+      expect(workflowPublish).toHaveBeenCalledWith({ workflowId: "idea", moveTasks: [] }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Publish the draft" })).toBeNull(),
+    );
+  });
+
+  test("keeps the warning link inactive while the publication runs, and shows its failure", async () => {
+    let reject: (cause: Error) => void = () => {};
+    const workflowPublish = mock(
+      () =>
+        new Promise<WorkflowPublishResult>((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    renderPage({
+      withWorkspace: true,
+      workflowPublish,
+      libraryOptions: { reviewLatestVersion: null },
+    });
+    const { dialog, publish } = await openIdeaPublish();
+    const link = within(dialog).getByRole("link", { name: "open the workflow" });
+    expect(link.closest("[inert]")).toBeNull();
+    fireEvent.click(publish);
+    await waitFor(() => expect(link.closest("[inert]")).not.toBeNull());
+    reject(new Error("The host stopped."));
+    expect(await within(dialog).findByText("The host stopped.")).toBeTruthy();
+    expect(link.closest("[inert]")).toBeNull();
+  });
+
+  test("reads the tasks on older versions once while a new version publishes", async () => {
+    const workflowTaskMovesGet = mock(async () => []);
+    renderPage({
+      withWorkspace: true,
+      workflowPublish: async () => ({ outcome: "published", version: 2 }),
+      workflowTaskMovesGet,
+      libraryOptions: { reviewLatestVersion: null, ideaLatestVersion: 1 },
+    });
+    fireEvent.click((await openIdeaPublish()).publish);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Publish the draft" }) === null).toBe(true),
+    );
+    // The publication marks the task list stale, and the dialog reads nothing until it closes.
+    expect(workflowTaskMovesGet).toHaveBeenCalledTimes(1);
+  });
+
+  test("says when the warnings of a draft could not load, and still offers Publish anyway", async () => {
+    // The check reads Review flow from the catalog, which has no published custom workflow.
+    renderPage({ withWorkspace: true });
+    const { dialog } = await openIdeaPublish();
+    expect(within(dialog).getByText(/^The warnings could not load\./)).toBeTruthy();
+  });
+
+  test("gives the focus back to the row menu when the publish dialog closes", async () => {
+    renderPage({ withWorkspace: true, libraryOptions: { reviewLatestVersion: null } });
+    fireEvent.click((await menuCommand("Idea", "Publish"))!);
+    const dialog = await screen.findByRole("dialog", { name: "Publish the draft" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Publish the draft" })).toBeNull(),
+    );
+    const menuButton = screen.getByRole("button", { name: "Actions for Idea" });
+    await waitFor(() => expect(document.activeElement === menuButton).toBe(true));
+  });
+
+  test("gives the focus back to the availability button that opened its dialog", async () => {
+    renderPage({ withWorkspace: true });
+    const opener = await screen.findByRole("button", { name: /^Availability of Idea:/ });
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  });
+
+  test("moves the focus to the workflow list when the deleted row is gone", async () => {
+    renderPage({ withWorkspace: true });
+    const list = await screen.findByRole("region", { name: "Workflow list" });
+    fireEvent.click((await menuCommand("Idea", "Delete"))!);
+    const dialog = await screen.findByRole("dialog", { name: "Delete workflow" });
+    const confirm = await within(dialog).findByRole("button", { name: "Delete workflow" });
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(confirm);
+    // A role query of the whole page is slow here, so the checks read the page directly.
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(2));
+    await waitFor(() => expect(document.activeElement === list).toBe(true));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test("reads nothing of a deleted workflow while the delete finishes", async () => {
+    const workflowTaskUseGet = mock(async () => ({ openTasks: [], closedTaskCount: 0 }));
+    const { promise: deleteHeld, resolve: finishDelete } = Promise.withResolvers<void>();
+    renderPage({ withWorkspace: true, workflowTaskUseGet, deleteHeld });
+    const list = await screen.findByRole("region", { name: "Workflow list" });
+    fireEvent.click((await menuCommand("Review flow", "Delete"))!);
+    const dialog = await screen.findByRole("dialog", { name: "Delete workflow" });
+    const confirm = await within(dialog).findByRole("button", { name: "Delete workflow" });
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(true));
+    finishDelete();
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(2));
+    // The delete marks the reads of the workflow stale, and the host no longer has it.
+    expect(workflowTaskUseGet).toHaveBeenCalledTimes(1);
+  });
+
+  test("closes the publish toast of a workflow that the user deletes", async () => {
+    renderPage({
+      withWorkspace: true,
+      withToaster: true,
+      libraryOptions: { reviewLatestVersion: null },
+    });
+    fireEvent.click((await openIdeaPublish()).publish);
+    expect(await screen.findByText("Published version 1.")).toBeTruthy();
+    fireEvent.click((await menuCommand("Idea", "Delete"))!);
+    const deleteDialog = await screen.findByRole("dialog", { name: "Delete workflow" });
+    fireEvent.click(await within(deleteDialog).findByRole("button", { name: "Delete workflow" }));
+    // A failed check of an element prints the whole page, so the check compares to null instead.
+    await waitFor(() => expect(screen.queryByText("Published version 1.") === null).toBe(true));
+  });
+
   test("explains a workflow and opens the new workflow form while no custom workflow exists", async () => {
     renderPage({ withWorkspace: false, builtinOnly: true });
     const card = await screen.findByRole("region", { name: "Make a workflow of your own" });
@@ -437,7 +701,9 @@ describe("WorkflowsPage", () => {
 
   test("selects the repository of a task of another repository, then opens its details", async () => {
     const onOpenTaskDetails = mock((_taskId: string) => {});
-    const selectWorkspace = mock(async (_workspaceId: string) => {});
+    // The switch ends after the delete dialog is gone, as a slow switch does.
+    const switched = Promise.withResolvers<void>();
+    const selectWorkspace = mock((_workspaceId: string) => switched.promise);
     renderPage({
       withWorkspace: true,
       taskUse: otherRepoUse,
@@ -448,6 +714,10 @@ describe("WorkflowsPage", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Open task Fix the login" }));
     expect(selectWorkspace).toHaveBeenCalledWith("other-repo");
+    await waitFor(() => expect(document.querySelector('[role="dialog"]') === null).toBe(true));
+
+    await act(async () => switched.resolve());
+
     await waitFor(() => expect(onOpenTaskDetails).toHaveBeenCalledWith("TASK-7"));
     expect(screen.getByRole("region", { name: "Workflow list" })).toBeTruthy();
   });
@@ -486,5 +756,16 @@ describe("WorkflowsPage", () => {
     expect(within(roles).getAllByText("Review flow").length).toBeGreaterThan(0);
     expect(await menuCommand(builtinRole.label, "View")).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+  });
+
+  test("gives the focus back to the role menu when the role form closes", async () => {
+    renderPage({ withWorkspace: false });
+    const menuButton = await screen.findByRole("button", {
+      name: `Actions for ${builtinRole.label}`,
+    });
+    fireEvent.click((await menuCommand(builtinRole.label, "Duplicate"))!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement === menuButton).toBe(true));
   });
 });

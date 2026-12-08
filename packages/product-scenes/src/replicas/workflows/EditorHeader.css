@@ -10,24 +10,14 @@
       padding: 0 calc(16 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
     }
-    /* The breadcrumb: flex min-w-0 items-center gap-1.5, the link in text-sm text-muted-foreground,
-       a size-3.5 chevron, and the name in text-sm font-semibold. */
-    .wfe-crumbs {
-      display: flex;
+    /* The workflow name: min-w-0 max-w-[50%] truncate text-sm font-semibold. */
+    .wfe-name {
       min-width: 0;
-      align-items: center;
-      gap: calc(6 * var(--u));
-      font-size: calc(14 * var(--u));
-      line-height: calc(20 * var(--u));
-    }
-    .wfe-crumb,
-    .wfe-crumbs > .lucide {
-      flex: none;
-      color: var(--muted-foreground);
-    }
-    .wfe-crumbs .wfe-name {
+      max-width: 50%;
       overflow: hidden;
+      font-size: calc(14 * var(--u));
       font-weight: 600;
+      line-height: calc(20 * var(--u));
       white-space: nowrap;
       text-overflow: ellipsis;
     }
