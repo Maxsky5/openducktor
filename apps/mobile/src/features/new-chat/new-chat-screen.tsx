@@ -18,9 +18,19 @@ import {
   useNavigation,
   useRouter,
 } from "expo-router";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useChatRecord } from "@/features/chats/use-chat-record";
+import { SavedUnboundSessionMcpSection } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { InlineStartupLease } from "@/features/session-startup/inline-startup-lease";
 import { StartupTrace } from "@/features/session-startup/startup-trace";
 import { closeScreen } from "@/navigation/close-screen";
@@ -213,12 +223,14 @@ function StartupTranscriptScroll({
   dismissedNotice,
   submittedText,
   attachmentCount,
+  recoveryControls,
 }: {
   attemptId: string | null;
   canContinueInBackground: boolean;
   dismissedNotice?: string;
   submittedText: string;
   attachmentCount: number;
+  recoveryControls?: ReactNode;
 }): ReactElement {
   const { startupAttempts } = useClientConnection();
   const navigation = useNavigation();
@@ -247,6 +259,7 @@ function StartupTranscriptScroll({
           {dismissedNotice}
         </Text>
       ) : null}
+      {recoveryControls}
       <SubmittedMessagePreview text={submittedText} attachmentCount={attachmentCount} />
     </ScrollView>
   );
@@ -265,11 +278,13 @@ function SavedUnboundRecoveryView({
   const handedOffRef = useRef(false);
   const isHandedOff = useCallback(() => handedOffRef.current, []);
   const attempt = useStartupAttempt(recovery.attemptId);
+  const liveRead = useChatRecord(workspace.workspaceId, recovery.record.id);
 
-  const boundRecord =
+  const attemptRecord =
     attempt?.ownership.state === "saved" && attempt.ownership.target.kind === "workspace"
       ? attempt.ownership.target.record
       : recovery.record;
+  const boundRecord = liveRead.status === "ready" ? liveRead.record : attemptRecord;
 
   const tryHandoff = useCallback(() => {
     const boundRoute = workspaceSessionRoute(
@@ -296,16 +311,25 @@ function SavedUnboundRecoveryView({
   const submittedText = submittedComposer ? draftToSerializedText(submittedComposer) : "";
   const attachmentCount = submittedComposer?.attachments?.length ?? 0;
 
+  const isAttemptPending = attempt !== null && startupIsPending(attempt);
+
   return (
     <Screen>
       <Stack.Screen options={{ title: workspaceSessionTitle(recovery.record) }} />
       <InlineStartupLease attemptId={recovery.attemptId} suppressBackground={isHandedOff} />
       <StartupTranscriptScroll
         attemptId={attempt ? recovery.attemptId : null}
-        canContinueInBackground={attempt !== null && startupIsPending(attempt)}
+        canContinueInBackground={isAttemptPending}
         dismissedNotice="Startup progress was dismissed. Return to the Sessions tab to inspect this session."
         submittedText={submittedText}
         attachmentCount={attachmentCount}
+        recoveryControls={
+          <SavedUnboundSessionMcpSection
+            workspace={workspace}
+            record={boundRecord}
+            disabled={isAttemptPending}
+          />
+        }
       />
     </Screen>
   );
@@ -368,6 +392,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
             <NewChatOptionChips
               workspace={workspace}
               workspaces={ui.workspaces}
+              runtimeKind={model.runtimeKind}
               optionsModel={optionsModel}
               disabled={startup.isStarting}
               onSwitchWorkspace={actions.switchWorkspace}

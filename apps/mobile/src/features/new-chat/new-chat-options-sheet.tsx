@@ -1,5 +1,6 @@
 import {
   type GitTargetBranch,
+  type RuntimeKind,
   UPSTREAM_TARGET_BRANCH,
   type WorkspaceRecord,
   type WorkspaceSessionLocation,
@@ -11,6 +12,11 @@ import {
   targetBranchFromSelection,
   targetBranchSelectionValue,
 } from "@openducktor/frontend-core/lib/target-branch";
+import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
+import {
+  countSessionMcpOverrides,
+  resolveDraftMcpTarget,
+} from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import type { WorkspaceSessionDraftOptionsModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { NO_CUSTOM_AGENT_ROLE } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-role-choices";
 import {
@@ -23,6 +29,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
+import { EditableSessionMcpSheet } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { verticalTouchSlop } from "@/theme/tokens";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -41,7 +48,7 @@ import type { NewChatModel } from "./use-new-chat-model";
 const CHIP_HEIGHT = 32;
 const CHIP_SLOP = verticalTouchSlop(CHIP_HEIGHT);
 
-type OpenOptionSheet = "workspace" | "location" | "target" | "role" | null;
+type OpenOptionSheet = "workspace" | "location" | "target" | "role" | "mcp" | null;
 
 const targetLabel = (target: GitTargetBranch): string =>
   target.branch === UPSTREAM_TARGET_BRANCH ? "Tracked upstream" : canonicalTargetBranch(target);
@@ -116,18 +123,21 @@ function OptionChip({
 export function NewChatOptionChips({
   workspace,
   workspaces,
+  runtimeKind,
   optionsModel,
   disabled,
   onSwitchWorkspace,
 }: {
   workspace: WorkspaceRecord;
   workspaces: readonly WorkspaceRecord[];
+  runtimeKind: RuntimeKind | null;
   optionsModel: WorkspaceSessionDraftOptionsModel;
   disabled: boolean;
   onSwitchWorkspace: (workspaceId: string) => void;
 }): ReactElement {
   const [openSheet, setOpenSheet] = useState<OpenOptionSheet>(null);
   const closeSheet = () => setOpenSheet(null);
+  const supportsSessionMcp = useSessionMcpCapability();
 
   const {
     options,
@@ -140,8 +150,12 @@ export function NewChatOptionChips({
     roleChoices: draftRoleChoices,
     onSelectTargetBranch,
     onSelectRole,
+    onChangeMcpServerOverrides,
   } = optionsModel;
 
+  const mcpOverrideCount = countSessionMcpOverrides(options.mcpServerOverrides);
+  const mcpChipLabel = mcpOverrideCount > 0 ? `MCP (${mcpOverrideCount})` : "MCP";
+  const mcpTarget = useMemo(() => resolveDraftMcpTarget(options), [options]);
   const roleChip = roleChipText(selectedRoleName, options.customAgentRoleId);
 
   const roleChoices = useMemo<OptionChoice[] | undefined>(
@@ -204,6 +218,15 @@ export function NewChatOptionChips({
           accessibilityLabel={roleChip.accessibilityLabel}
           onPress={() => setOpenSheet("role")}
         />
+        {supportsSessionMcp && runtimeKind ? (
+          <OptionChip
+            icon="cable"
+            label={mcpChipLabel}
+            disabled={disabled}
+            accessibilityLabel={`MCP servers: ${mcpChipLabel}`}
+            onPress={() => setOpenSheet("mcp")}
+          />
+        ) : null}
       </ScrollView>
 
       <OptionPickerSheet
@@ -251,6 +274,19 @@ export function NewChatOptionChips({
         onSelect={onSelectRole}
         onClose={closeSheet}
       />
+
+      {supportsSessionMcp ? (
+        <EditableSessionMcpSheet
+          visible={openSheet === "mcp"}
+          onClose={closeSheet}
+          workspace={workspace}
+          runtimeKind={runtimeKind}
+          target={mcpTarget}
+          overrides={options.mcpServerOverrides}
+          onChangeOverrides={onChangeMcpServerOverrides}
+          disabled={disabled}
+        />
+      ) : null}
     </>
   );
 }
