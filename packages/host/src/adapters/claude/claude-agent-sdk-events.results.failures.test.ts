@@ -62,6 +62,78 @@ describe("handleClaudeSdkMessage failed results", () => {
     ]);
   });
 
+  test("keeps the turn running when a steered message stops a running tool", () => {
+    const events: AgentEvent[] = [];
+    const session = createSession("running");
+    session.pendingUserTurnCount = 1;
+    session.acceptedUserMessages.push(
+      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+    );
+    session.unreadSteeredUserMessages.set(
+      "steered-1",
+      claudeAcceptedUserMessageFixture({ messageId: "steered-1" }),
+    );
+
+    handleClaudeSdkMessage({
+      session,
+      timestamp: "2026-06-25T20:00:00.000Z",
+      modelSelection: (model) => ({ providerId: "claude", modelId: model, runtimeKind: "claude" }),
+      emit: (event) => events.push(event),
+      message: claudeSdkMessageFixture({
+        type: "result",
+        user_message_uuid: "user-message-1",
+        subtype: "success",
+        uuid: "076fc683-46fc-453e-8c05-aa8934d30eaf",
+        session_id: "session-1",
+        is_error: false,
+        result: "",
+        stop_reason: "tool_use",
+        terminal_reason: "aborted_tools",
+        queued_turn_count: 1,
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
+    });
+
+    expect(events).toEqual([]);
+    expect(session.activity).toBe("running");
+    expect(session.pendingUserTurnCount).toBe(1);
+  });
+
+  test("names the terminal reason of a failed result without errors or text", () => {
+    const events: AgentEvent[] = [];
+    const session = createSession("running");
+    session.pendingUserTurnCount = 1;
+    session.acceptedUserMessages.push(
+      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+    );
+
+    handleClaudeSdkMessage({
+      session,
+      timestamp: "2026-06-25T20:00:00.000Z",
+      modelSelection: (model) => ({ providerId: "claude", modelId: model, runtimeKind: "claude" }),
+      emit: (event) => events.push(event),
+      message: claudeSdkMessageFixture({
+        type: "result",
+        user_message_uuid: "user-message-1",
+        subtype: "success",
+        uuid: "076fc683-46fc-453e-8c05-aa8934d30eaf",
+        session_id: "session-1",
+        is_error: false,
+        result: "",
+        stop_reason: "tool_use",
+        terminal_reason: "aborted_tools",
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
+    });
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "turn_error",
+        message: "Claude Agent SDK result failed: aborted_tools",
+      }),
+    );
+  });
+
   test("ends a turn that the user stopped with a reject as interrupted, without an error", () => {
     const events: AgentEvent[] = [];
     const session = createSession("running");
