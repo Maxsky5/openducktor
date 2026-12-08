@@ -1,3 +1,4 @@
+// See @openducktor/frontend-core/lib/step-track-outline for the AICSS MIT notice.
 import {
   labelCenter as outlineLabelCenter,
   shellPath as outlineShellPath,

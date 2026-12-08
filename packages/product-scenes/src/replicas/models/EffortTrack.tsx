@@ -1,7 +1,7 @@
 // The effort slider of step-track-slider.tsx: a track pill with one tick for each effort level, the
 // blue fill up to the thumb, and the label of the level on a raised shoulder over the thumb. The
 // product draws the track and the shoulder as one SVG path. The replica builds them from a pill
-// and two shoulder curves around a flat top, with the curves of step-track-geometry.ts, so the
+// and two shoulder curves around a flat top, with the curves of step-track-outline.ts, so the
 // static markup fits any track width. A hidden copy of the label gives the flat top its width, and
 // the label shows over the shoulder, centered on the thumb, as in the product. The curves hold for
 // a stop away from the ends of the track, where the product walks the shoulder down the end cap.
@@ -10,8 +10,8 @@ import { flag } from "../flag";
 import "./EffortTrack.css";
 
 /**
- * The shoulder from its foot on the track to the top of the label, in a 20 by 20 box. The curve
- * comes from the Reasoning Effort component of AICSS, MIT license, as step-track-geometry.ts records.
+ * The shoulder from its foot on the track to the top of the label, in a 20 by 20 box.
+ * See @openducktor/frontend-core/lib/step-track-outline for the AICSS MIT notice.
  */
 export const SHOULDER = "M0 20C5.398 20 10.012 16.114 10.93 10.794C11.916 4.577 17.277 0 20 0";
 

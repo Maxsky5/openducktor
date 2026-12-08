@@ -1,6 +1,7 @@
 /*
- * The step track outline is adapted from the Reasoning Effort component of
- * AICSS: https://github.com/kvnkld/aicss/tree/main/packages/react/src/reasoning-effort
+ * We adapted the shared outline and parts of the desktop and mobile step
+ * track geometry from the AICSS Reasoning Effort component.
+ * https://github.com/kvnkld/aicss/tree/main/packages/react/src/reasoning-effort
  *
  * MIT License
  *
