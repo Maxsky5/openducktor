@@ -79,8 +79,8 @@ const renderModel = () => {
 };
 
 describe("useBrowserPanelModel", () => {
-  test("marks a tab as opening until the host lists it", async () => {
-    const { model, opened, emit } = renderModel();
+  test("marks a tab as opening in every view until the host lists it", async () => {
+    const { model, otherView, opened, emit } = renderModel();
     await waitFor(() => expect(model().isSynced).toBe(true));
 
     let open!: Promise<void>;
@@ -88,14 +88,63 @@ describe("useBrowserPanelModel", () => {
       open = model().openTab(TAB_ID, null);
     });
     expect(model().openingTabIds.has(TAB_ID)).toBe(true);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
 
     const tab = createBrowserTabSummaryFixture({ tabId: TAB_ID, owner: OWNER });
-    opened.resolve(tab);
+    // The host command and its queue continuations finish before the check, but no tab is listed.
+    await act(async () => {
+      opened.resolve(tab);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(model().openingTabIds.has(TAB_ID)).toBe(true);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
+
     await act(async () => {
       emit(tab);
       await open;
     });
     expect(model().openingTabIds.has(TAB_ID)).toBe(false);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(false);
+  });
+
+  test("clears an opening tab in every view when the open fails", async () => {
+    const { model, otherView, opened } = renderModel();
+    await waitFor(() => expect(model().isSynced).toBe(true));
+
+    let open!: Promise<void>;
+    act(() => {
+      open = model().openTab(TAB_ID, null);
+    });
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
+
+    opened.reject(new Error("The host is not ready."));
+    await act(async () => {
+      await open.catch(() => undefined);
+    });
+    expect(model().openingTabIds.has(TAB_ID)).toBe(false);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(false);
+  });
+
+  test("clears an opening tab in every view when the host closes it before it lists it", async () => {
+    const { model, otherView, opened, emitClosed } = renderModel();
+    await waitFor(() => expect(model().isSynced).toBe(true));
+
+    let open!: Promise<void>;
+    act(() => {
+      open = model().openTab(TAB_ID, null);
+    });
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(true);
+
+    opened.resolve(createBrowserTabSummaryFixture({ tabId: TAB_ID, owner: OWNER }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => emitClosed(TAB_ID));
+    await act(async () => {
+      await open;
+    });
+    expect(model().openingTabIds.has(TAB_ID)).toBe(false);
+    expect(otherView().openingTabIds.has(TAB_ID)).toBe(false);
   });
 
   test("keeps a closing tab hidden, and shows it again when the close fails", async () => {

@@ -5,7 +5,7 @@ import {
   browserTabOwnerKey,
 } from "@openducktor/contracts";
 import { HostBrowserClientError } from "@openducktor/host-client";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   type BrowserTabView,
@@ -18,7 +18,6 @@ import { BROWSER_TABS_NEED_LOCAL_APP } from "./browser-frame-display";
 import { useBrowserRuntime, useBrowserTabs } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
-import { withId, withoutId } from "./tab-id-set";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
 
 /** The browser tabs of one task or Workspace Session, for its session panels. */
@@ -28,23 +27,28 @@ export const useBrowserPanelModel = (
   const runtime = useBrowserRuntime();
   const snapshot = useBrowserTabs();
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
-  const [openingTabIds, setOpeningTabIds] = useState<ReadonlySet<string>>(NO_TAB_IDS);
   const closingTabIds = useSyncExternalStore(
     runtime.closingTabs.subscribe,
     runtime.closingTabs.ids,
   );
+  const readOpeningTabIds = useCallback(
+    (): ReadonlySet<string> => (ownerKey === null ? NO_TAB_IDS : runtime.openingTabs.ids(ownerKey)),
+    [ownerKey, runtime],
+  );
+  const openingTabIds = useSyncExternalStore(runtime.openingTabs.subscribe, readOpeningTabIds);
 
   const openTab = useCallback(
     (tabId: string, address: string | null, tabOwner: BrowserTabOwner): Promise<void> => {
-      setOpeningTabIds((ids) => withId(ids, tabId));
+      const tabOwnerKey = browserTabOwnerKey(tabOwner);
+      runtime.openingTabs.add(tabOwnerKey, tabId);
       return runtime.requests
         .open({ owner: tabOwner, tabId, address })
         .then(() => runtime.store.untilListed(tabId))
         .catch((cause: unknown) => {
+          runtime.openingTabs.remove(tabOwnerKey, tabId);
           toast.error("Could not open the browser tab", { description: errorMessage(cause) });
           throw cause;
-        })
-        .finally(() => setOpeningTabIds((ids) => withoutId(ids, tabId)));
+        });
     },
     [runtime],
   );
