@@ -73,6 +73,7 @@ type UseAgentStudioOrchestrationControllerResult = {
   humanReviewFeedbackModal: HumanReviewFeedbackModalModel | null;
   sessionStartModal: SessionStartModalModel | null;
   agentStudioHeaderModel: ReturnType<typeof useAgentStudioPageModels>["agentStudioHeaderModel"];
+  sessionMcpControl: ReturnType<typeof useAgentStudioPageModels>["sessionMcpControl"];
   /** The page shell adds this action to the header while the git actions report a conflict. */
   gitConflictQuickAction: AgentStudioSelectedSessionContext["workflow"]["gitConflictQuickAction"];
   taskExecutionDocumentPanelModel: ReturnType<
@@ -281,6 +282,8 @@ export function useAgentStudioOrchestrationController({
     isSessionWorking,
     isWaitingInput,
     messageDelivery,
+    draftMcpOverrides,
+    onChangeDraftMcpOverrides,
     canUseKickoffPrompt,
     kickoffLabel,
     canStopSession,
@@ -384,6 +387,8 @@ export function useAgentStudioOrchestrationController({
       isSessionWorking,
       isWaitingInput,
       messageDelivery,
+      draftMcpOverrides,
+      onChangeDraftMcpOverrides,
       canUseKickoffPrompt,
       kickoffLabel,
       canStopSession,
@@ -449,8 +454,12 @@ export function useAgentStudioOrchestrationController({
   if (artifactScope && activeWorkspaceId) artifactScope.workspaceId = activeWorkspaceId;
   if (artifactScope && view.selectedTask)
     artifactScope.artifactSummary = view.selectedTask.artifactSummary;
-  const { agentStudioHeaderModel, taskExecutionDocumentPanelModel, agentChatModel } =
-    useAgentStudioPageModels({ ...pageModelsArgs, artifactScope });
+  const {
+    agentStudioHeaderModel,
+    sessionMcpControl,
+    taskExecutionDocumentPanelModel,
+    agentChatModel,
+  } = useAgentStudioPageModels({ ...pageModelsArgs, artifactScope });
 
   const pullRequestReview = resolvePullRequestReviewAvailability({
     gitProviderContext,
@@ -465,6 +474,7 @@ export function useAgentStudioOrchestrationController({
     humanReviewFeedbackModal,
     sessionStartModal,
     agentStudioHeaderModel,
+    sessionMcpControl,
     gitConflictQuickAction: selectedSessionContext.workflow.gitConflictQuickAction,
     taskExecutionDocumentPanelModel,
     agentChatModel,

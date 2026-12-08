@@ -40,9 +40,13 @@ import {
   OnSessionViewHide,
   WhileSessionViewShown,
 } from "@/features/session-navigation/session-view-visibility";
-import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  workspaceSessionIdentity,
+  workspaceSessionWorkingDirectory,
+} from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
+import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
@@ -55,6 +59,20 @@ import { WorkspaceSessionEmptyState } from "./workspace-session-empty-state";
 import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialog";
 import { SessionViewControls } from "@/components/features/agents/session-view-controls";
 import { SessionRepoActions } from "@/components/features/repository-actions/session-repo-actions";
+import { SessionDetailsOverlay } from "@/components/features/agents/session-details-overlay";
+import {
+  extractSessionSubagents,
+  openSessionDiffsPanel,
+  useCachedRuntimeModelCatalog,
+  useCachedSessionGitSummary,
+} from "@/components/features/agents/session-details-data";
+import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
+import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
+import { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/use-selected-session-context-usage";
+import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import type { AgentSessionContextUsage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { useWorkspaceSessionStartupPending } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import { toast } from "sonner";
 import { type HeaderChromeReveal, WorkspaceSessionHeader } from "./workspace-session-header";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
@@ -432,6 +450,9 @@ function WorkspaceSessionActiveContent({
                 }}
               />
             }
+            mcpControl={
+              <WorkspaceSessionDetails workspace={workspace} record={selected} panels={panels} />
+            }
             viewControls={viewControls}
             onArchive={header.onArchive}
             isArchiving={header.isArchiving}
@@ -467,6 +488,131 @@ function WorkspaceSessionActiveContent({
         </SessionPanelsRoot>
       )}
     </>
+  );
+}
+
+const resolveWorkspaceSessionContextUsage = (
+  resolvedContextUsage: ReturnType<typeof useSelectedSessionContextUsage>,
+  sessionContextUsage: AgentSessionContextUsage | null | undefined,
+) => {
+  if (resolvedContextUsage) {
+    return {
+      totalTokens: resolvedContextUsage.totalTokens,
+      contextWindow: resolvedContextUsage.contextWindow,
+      outputLimit: resolvedContextUsage.outputLimit,
+    };
+  }
+  if (!sessionContextUsage) return null;
+  return {
+    totalTokens: sessionContextUsage.totalTokens,
+    contextWindow: sessionContextUsage.contextWindow,
+    outputLimit: sessionContextUsage.outputLimit,
+  };
+};
+
+const findCatalogModelEntry = (
+  catalog: ReturnType<typeof useCachedRuntimeModelCatalog>,
+  selectedModel: { readonly providerId: string; readonly modelId: string } | null | undefined,
+) => {
+  if (!catalog || !selectedModel) return null;
+  return (
+    catalog.models.find(
+      (model) =>
+        model.providerId === selectedModel.providerId && model.modelId === selectedModel.modelId,
+    ) ?? null
+  );
+};
+
+function WorkspaceSessionDetails({
+  workspace,
+  record,
+  panels,
+}: {
+  workspace: ActiveWorkspace;
+  record: WorkspaceSession;
+  panels: SessionPanelsModel;
+}): ReactElement {
+  const identity = workspaceSessionIdentity(record);
+  const session = useAgentSession(identity);
+  const isStartupPending = useWorkspaceSessionStartupPending(workspace.workspaceId, record.id);
+  const reportSaveError = useCallback((message: string) => {
+    toast.error("Could not update MCP servers", { description: message });
+  }, []);
+  const draftMcp = useSavedDraftMcpOverrides({
+    workspace,
+    record,
+    disabled: identity !== null || record.archivedAt !== null || isStartupPending,
+    onSaveError: reportSaveError,
+  });
+  const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
+  const isWorktree = record.executionTarget.kind === "local_worktree";
+  const fallbackBranch =
+    record.executionTarget.kind === "local_worktree" ? record.executionTarget.branchName : null;
+  const gitSummary = useCachedSessionGitSummary({
+    repoPath: workspace.repoPath,
+    workingDirectory,
+    fallbackBranch,
+  });
+  const catalog = useCachedRuntimeModelCatalog({
+    repoPath: workspace.repoPath,
+    runtimeKind: record.runtimeKind,
+    runtimeProfileId: record.runtimeProfileId,
+    workingDirectory,
+  });
+  const selectedModel = session?.selectedModel ?? record.selectedModel;
+  const selectedModelEntry = findCatalogModelEntry(catalog, selectedModel);
+  const resolvedContextUsage = useSelectedSessionContextUsage({
+    contextUsage: session?.contextUsage,
+    catalog,
+    selectedModelEntry,
+  });
+  const contextUsage = resolveWorkspaceSessionContextUsage(
+    resolvedContextUsage,
+    session?.contextUsage,
+  );
+  const subagents = useMemo(
+    () => extractSessionSubagents(session?.messages.items),
+    [session?.messages.items],
+  );
+  const handleOpenDiffs = useCallback(() => {
+    openSessionDiffsPanel(panels);
+  }, [panels]);
+  const mcp: SessionMcpControlProps =
+    identity !== null
+      ? {
+          mode: "readonly",
+          workspace,
+          session: { repoPath: workspace.repoPath, ...identity },
+          mcpNotices: session?.mcpNotices,
+        }
+      : {
+          mode: "editable",
+          workspace,
+          runtimeKind: record.runtimeKind,
+          target: { workingDirectory: record.executionTarget.workingDirectory },
+          overrides: draftMcp.overrides,
+          onChangeOverrides: (next) => {
+            void draftMcp.saveDraftMcpServers(next).catch(() => undefined);
+          },
+          disabled: isStartupPending || record.archivedAt !== null,
+        };
+
+  return (
+    <SessionDetailsOverlay
+      roleLabel={record.roleSnapshot?.name ?? null}
+      roleKindLabel={
+        record.roleSnapshot ? workspaceSessionRoleKindLabel(record.roleSnapshot) : null
+      }
+      workingDirectory={workingDirectory}
+      isWorktree={isWorktree}
+      branchName={fallbackBranch}
+      gitSummary={gitSummary}
+      onOpenDiffs={handleOpenDiffs}
+      subagents={subagents}
+      externalSessionId={record.externalSessionId}
+      contextUsage={contextUsage}
+      mcp={mcp}
+    />
   );
 }
 

@@ -11,7 +11,7 @@ import { useTaskSessionFork } from "./use-task-session-fork";
 import { taskWaitsForMergePublication } from "@openducktor/workflows";
 import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { ChatSettings, RuntimeDescriptor } from "@openducktor/contracts";
-import type { AgentModelSelection } from "@openducktor/core";
+import type { AgentModelSelection, AgentRole } from "@openducktor/core";
 import { useMemo } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatInterruptedTurnResumeModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
@@ -62,6 +62,10 @@ export type AgentStudioChatSessionActionsContext = {
   isSessionWorking: boolean;
   isWaitingInput: boolean;
   messageDelivery: AgentChatSend;
+  draftMcpOverrides?: import("@openducktor/contracts").SessionMcpServerOverrides | undefined;
+  onChangeDraftMcpOverrides?: (
+    overrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
+  ) => void;
   canUseKickoffPrompt: boolean;
   kickoffLabel: string;
   canStopSession: boolean;
@@ -204,6 +208,72 @@ const toCitationOwner = (
   session: AgentSessionIdentity | null,
 ): ChatCitationOwner | null =>
   workspaceId && session ? { workspaceId, ...toAgentSessionIdentity(session) } : null;
+
+function resolveComposerReadOnlyState(input: {
+  historicalRuntimeReason: string | null;
+  composerReadOnly: boolean;
+  composerReadOnlyReason: string | null;
+  preparationError: string | null;
+  statusUnavailableReason: string | null | undefined;
+}) {
+  const isReadOnly =
+    input.historicalRuntimeReason !== null ||
+    input.composerReadOnly ||
+    input.preparationError !== null ||
+    Boolean(input.statusUnavailableReason);
+  const readOnlyReason =
+    input.statusUnavailableReason ??
+    input.historicalRuntimeReason ??
+    input.composerReadOnlyReason ??
+    input.preparationError;
+  return { isReadOnly, readOnlyReason };
+}
+
+function resolveTaskSessionForkScope(
+  workspaceId: string | null,
+  taskId: string,
+  role: AgentRole | null,
+): { kind: "workflow"; workspaceId: string; taskId: string; role: AgentRole } | null {
+  if (!workspaceId || !role) return null;
+  return { kind: "workflow", workspaceId, taskId, role };
+}
+
+function resolveInterruptedTurnResume(input: {
+  canResumeSession: boolean;
+  isResumingSession: boolean;
+  resumeSessionError: string | null;
+  onResumeSession: () => void;
+  messages: Parameters<typeof latestTurnUsageLimit>[0] | undefined;
+  autoResume: AgentChatInterruptedTurnResumeModel["autoResume"];
+  onCancelAutoResume: (stopId: string) => Promise<void>;
+}): AgentChatInterruptedTurnResumeModel | undefined {
+  if (!input.canResumeSession) return undefined;
+  return {
+    isPending: input.isResumingSession,
+    error: input.resumeSessionError,
+    onResume: input.onResumeSession,
+    usageLimit: latestTurnUsageLimit(input.messages ?? []),
+    autoResume: input.autoResume,
+    onCancelAutoResume: input.onCancelAutoResume,
+  };
+}
+
+function resolvePendingSendOwner(
+  workspaceId: string | null,
+  taskId: string,
+): { kind: "task"; workspaceId: string; taskId: string } | null {
+  if (!workspaceId) return null;
+  return { kind: "task", workspaceId, taskId };
+}
+
+function resolvePullRequestSource(
+  workspaceId: string | null,
+  repoPath: string | null,
+  taskId: string,
+): PullRequestPickerSource | null {
+  if (workspaceId === null || repoPath === null) return null;
+  return { workspace: { workspaceId, repoPath }, taskId: taskId || undefined };
+}
 
 export function useAgentStudioChatModel({
   selectedSession,
@@ -407,9 +477,7 @@ export function useAgentStudioChatModel({
   );
   const onResumeSession = sessionActions.onResumeSession;
   const pendingSendContext = usePendingSendContext({
-    owner: composer.workspaceId
-      ? { kind: "task", workspaceId: composer.workspaceId, taskId: selectedSession.taskId }
-      : null,
+    owner: resolvePendingSendOwner(composer.workspaceId, selectedSession.taskId),
     citationOwner: toCitationOwner(composer.workspaceId, draftSession),
     workingDirectory: selectedSessionIdentity?.workingDirectory ?? null,
     onSend: sessionActions.messageDelivery.onSend,
@@ -420,16 +488,15 @@ export function useAgentStudioChatModel({
   const autoResume = selectedSessionState.loadedSession?.usageLimitAutoResume;
   const interruptedTurnResume = useMemo<AgentChatInterruptedTurnResumeModel | undefined>(
     () =>
-      sessionActions.canResumeSession
-        ? {
-            isPending: sessionActions.isResumingSession,
-            error: sessionActions.resumeSessionError,
-            onResume: onResumeSession,
-            usageLimit: latestTurnUsageLimit(transcriptSession?.messages.items ?? []),
-            autoResume,
-            onCancelAutoResume,
-          }
-        : undefined,
+      resolveInterruptedTurnResume({
+        canResumeSession: sessionActions.canResumeSession,
+        isResumingSession: sessionActions.isResumingSession,
+        resumeSessionError: sessionActions.resumeSessionError,
+        onResumeSession,
+        messages: transcriptSession?.messages.items,
+        autoResume,
+        onCancelAutoResume,
+      }),
     [
       autoResume,
       onCancelAutoResume,
@@ -443,12 +510,19 @@ export function useAgentStudioChatModel({
   const pendingSendItems = pendingSendContext.pendingSendItems;
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const selectedTaskId = selectedSession.taskId;
-  const pullRequestSource = useMemo<PullRequestPickerSource | null>(() => {
-    if (workspaceId === null || repoPath === null) return null;
-    return { workspace: { workspaceId, repoPath }, taskId: selectedTaskId || undefined };
-  }, [repoPath, selectedTaskId, workspaceId]);
+  const pullRequestSource = useMemo<PullRequestPickerSource | null>(
+    () => resolvePullRequestSource(workspaceId, repoPath, selectedTaskId),
+    [repoPath, selectedTaskId, workspaceId],
+  );
 
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
+    const readOnlyState = resolveComposerReadOnlyState({
+      historicalRuntimeReason,
+      composerReadOnly: surfaceState.composerReadOnly,
+      composerReadOnlyReason: surfaceState.composerReadOnlyReason,
+      preparationError: selectedSessionState.preparation.error,
+      statusUnavailableReason: selectedSessionState.loadedSession?.statusUnavailableReason,
+    });
     const config: AgentChatComposerConfig = {
       ...messageDelivery,
       goalRow,
@@ -463,16 +537,8 @@ export function useAgentStudioChatModel({
       canStopSession: sessionActions.canStopSession,
       stopAgentSession: sessionActions.stopAgentSession,
       isResumingSession: sessionActions.isResumingSession,
-      isReadOnly:
-        historicalRuntimeReason !== null ||
-        surfaceState.composerReadOnly ||
-        selectedSessionState.preparation.error !== null ||
-        Boolean(selectedSessionState.loadedSession?.statusUnavailableReason),
-      readOnlyReason:
-        selectedSessionState.loadedSession?.statusUnavailableReason ??
-        historicalRuntimeReason ??
-        surfaceState.composerReadOnlyReason ??
-        selectedSessionState.preparation.error,
+      isReadOnly: readOnlyState.isReadOnly,
+      readOnlyReason: readOnlyState.readOnlyReason,
       draftScope: composerDraftScope,
       pendingSendItems,
       citationOwnerKey: pendingSendContext.citationOwnerKey,
@@ -580,15 +646,11 @@ export function useAgentStudioChatModel({
     repoPath,
     workspaceId: activeWorkspace?.workspaceId ?? null,
     identity: selectedSessionIdentity,
-    scope:
-      activeWorkspace && selectedSession.role
-        ? {
-            kind: "workflow",
-            workspaceId: activeWorkspace.workspaceId,
-            taskId: selectedSession.taskId,
-            role: selectedSession.role,
-          }
-        : null,
+    scope: resolveTaskSessionForkScope(
+      activeWorkspace?.workspaceId ?? null,
+      selectedSession.taskId,
+      selectedSession.role,
+    ),
     disabledReason: sessionForkDisabledReason({
       runtimeReadiness,
       interactionEnabled: chatReadiness.interactionEnabled,

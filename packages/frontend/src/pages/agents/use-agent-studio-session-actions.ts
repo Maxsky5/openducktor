@@ -14,7 +14,8 @@ import type {
   RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
-import { useCallback } from "react";
+import type { SessionMcpServerOverrides } from "@openducktor/contracts";
+import { useCallback, useState } from "react";
 import { useAgentStudioRuntimeHandoff } from "./session-actions/use-agent-studio-runtime-handoff";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import { hasSettledLatestTurn } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
@@ -102,6 +103,8 @@ export type UseAgentStudioSessionActionsResult = {
   isSessionWorking: boolean;
   isWaitingInput: boolean;
   messageDelivery: AgentChatSend;
+  draftMcpOverrides: SessionMcpServerOverrides | undefined;
+  onChangeDraftMcpOverrides: (overrides: SessionMcpServerOverrides | undefined) => void;
   canUseKickoffPrompt: boolean;
   kickoffLabel: string;
   canStopSession: boolean;
@@ -121,6 +124,56 @@ export type UseAgentStudioSessionActionsResult = {
   handlePrepareMessageFirstSession: (option: SessionCreateOption) => void;
   handleQuickAction: (option: AgentStudioSessionQuickActionOption) => void;
 };
+
+function useDraftSessionMcpOverrides(input: {
+  activeWorkspaceId: string | null;
+  taskId: string | null;
+  role: AgentRole | null;
+  selectedSessionIdentity: AgentStudioSelectedSessionState["identity"];
+  runtimeKind: string | null;
+}) {
+  const resetKey = JSON.stringify([
+    input.activeWorkspaceId,
+    input.taskId,
+    input.role,
+    input.selectedSessionIdentity ? agentSessionIdentityKey(input.selectedSessionIdentity) : null,
+    input.runtimeKind,
+  ]);
+  const [prevResetKey, setPrevResetKey] = useState(resetKey);
+  const [draftMcpOverrides, setDraftMcpOverrides] = useState<SessionMcpServerOverrides | undefined>(
+    undefined,
+  );
+  if (prevResetKey !== resetKey) {
+    setPrevResetKey(resetKey);
+    setDraftMcpOverrides(undefined);
+  }
+  return { draftMcpOverrides, setDraftMcpOverrides };
+}
+
+function resolveSessionActionDerivedValues(input: {
+  selectedTask: TaskCard | null;
+  launchActionId: SessionLaunchActionId | null;
+  selectedSessionIdentity: AgentStudioSelectedSessionState["identity"];
+  loadedSession: AgentStudioSelectedSessionState["loadedSession"];
+  activityState: AgentStudioSelectedSessionState["activityState"];
+}) {
+  const kickoffLabel =
+    input.selectedTask && input.launchActionId
+      ? input.selectedTask.taskWorkflow.launchDefinition(input.launchActionId).label
+      : "Start session";
+  const canStopSession =
+    input.selectedSessionIdentity !== null &&
+    isAgentSessionActivityWorking(
+      input.loadedSession
+        ? getAgentSessionActivityStateFromSession(input.loadedSession)
+        : input.activityState,
+    );
+  const questionSessionScope =
+    input.loadedSession?.sessionAssociation.kind === "unbound"
+      ? undefined
+      : input.loadedSession?.sessionAssociation;
+  return { kickoffLabel, canStopSession, questionSessionScope };
+}
 
 export function useAgentStudioSessionActions({
   activeWorkspaceId,
@@ -202,6 +255,13 @@ export function useAgentStudioSessionActions({
   } = useAgentStudioSessionStartFlow(sessionStartInput);
 
   const stableSelectedSessionIdentity = useStableAgentSessionIdentity(selectedSessionIdentity);
+  const { draftMcpOverrides, setDraftMcpOverrides } = useDraftSessionMcpOverrides({
+    activeWorkspaceId,
+    taskId,
+    role,
+    selectedSessionIdentity: stableSelectedSessionIdentity,
+    runtimeKind: selectionForNewSession?.runtimeKind ?? null,
+  });
   const handoff = useAgentStudioRuntimeHandoff(
     activeWorkspaceId && workspaceRepoPath
       ? { workspaceId: activeWorkspaceId, repoPath: workspaceRepoPath, taskId, role }
@@ -219,6 +279,7 @@ export function useAgentStudioSessionActions({
     speedBlockedReason,
     launchActionId,
     selectionForNewSession,
+    draftMcpOverrides,
     selectedTask,
     startPreparedSession,
     scheduleQueryUpdate,
@@ -252,16 +313,20 @@ export function useAgentStudioSessionActions({
     [isActiveTaskReady, selectedTask, taskId],
   );
 
+  const { kickoffLabel, canStopSession, questionSessionScope } = resolveSessionActionDerivedValues({
+    selectedTask,
+    launchActionId,
+    selectedSessionIdentity,
+    loadedSession,
+    activityState: selectedSession.activityState,
+  });
   const { isSubmittingQuestionByRequestId, onSubmitQuestionAnswers } =
     useAgentSessionQuestionActions({
       sessionIdentity: selectedSessionIdentity,
       pendingQuestions: loadedSession?.pendingQuestions ?? EMPTY_PENDING_QUESTION_REQUESTS,
       canAnswerQuestions: agentStudioReady,
       answerAgentQuestion,
-      sessionScope:
-        loadedSession?.sessionAssociation.kind === "unbound"
-          ? undefined
-          : loadedSession?.sessionAssociation,
+      sessionScope: questionSessionScope,
     });
   const { isSubmittingApprovalByRequestId, approvalReplyErrorByRequestId, onReplyApproval } =
     useAgentSessionApprovalActions({
@@ -287,17 +352,6 @@ export function useAgentStudioSessionActions({
     canStartSession: role !== null && canStartRole(role),
     launchActionId,
   });
-  const kickoffLabel =
-    selectedTask && launchActionId
-      ? selectedTask.taskWorkflow.launchDefinition(launchActionId).label
-      : "Start session";
-  const canStopSession =
-    selectedSessionIdentity !== null &&
-    isAgentSessionActivityWorking(
-      loadedSession
-        ? getAgentSessionActivityStateFromSession(loadedSession)
-        : selectedSession.activityState,
-    );
   const canResumeSession = sessionState.canResumeSession;
 
   const onCancelAutoResume = useCallback(
@@ -325,6 +379,8 @@ export function useAgentStudioSessionActions({
     isSessionWorking,
     isWaitingInput: sessionState.isWaitingInput,
     messageDelivery,
+    draftMcpOverrides,
+    onChangeDraftMcpOverrides: setDraftMcpOverrides,
     canUseKickoffPrompt,
     kickoffLabel,
     canStopSession,

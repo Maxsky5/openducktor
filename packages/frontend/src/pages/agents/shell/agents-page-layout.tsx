@@ -19,6 +19,13 @@ import {
 } from "@/features/session-panels/page-tool-details";
 import { ComposerTerminalTargetProvider } from "@/components/features/agents/agent-chat/agent-chat-terminal-target";
 import { AgentStudioHeader } from "@/components/features/agents/agent-studio-header";
+import { SessionDetailsOverlay } from "@/components/features/agents/session-details-overlay";
+import {
+  extractSessionSubagents,
+  openSessionDiffsPanel,
+  summarizeDiffData,
+} from "@/components/features/agents/session-details-data";
+import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import { SessionRepoActions } from "@/components/features/repository-actions/session-repo-actions";
 import { WorkflowRail } from "@/components/features/agents/agent-studio-header-workflow-rail";
 import { SessionOpenInAction } from "@/components/features/agents/session-open-in-action";
@@ -226,6 +233,7 @@ type AgentsPageLayoutModel = {
   hasSelectedTask: boolean;
   unavailableTaskId: string | null;
   chatHeaderModel: ComponentProps<typeof AgentStudioHeader>["model"];
+  sessionMcpControl?: SessionMcpControlProps | null | undefined;
   chatModel: ComponentProps<typeof AgentChatSurface>["model"];
   fileContext: SessionFileContext;
   fileTabsLeave: FileTabsLeaveController;
@@ -238,6 +246,39 @@ type AgentsPageLayoutModel = {
 
 type AgentsPageLayoutProps = {
   model: AgentsPageLayoutModel;
+};
+
+const resolveAgentStudioSessionDetails = ({
+  chatModel,
+  sessionMcpControl,
+  workingDirectory,
+  isWorktree,
+  diffData,
+  onOpenDiffs,
+}: {
+  chatModel: AgentsPageLayoutModel["chatModel"];
+  sessionMcpControl: AgentsPageLayoutModel["sessionMcpControl"];
+  workingDirectory: string | null;
+  isWorktree: boolean;
+  diffData:
+    | NonNullable<
+        AgentsPageLayoutModel["rightPanelBridge"]
+      >["rightPanel"]["buildTools"]["buildToolsSnapshot"]["diffData"]
+    | undefined;
+  onOpenDiffs: () => void;
+}) => {
+  const transcriptSession = chatModel.thread.transcript.session;
+  return {
+    workingDirectory,
+    isWorktree,
+    gitSummary: summarizeDiffData(diffData),
+    onOpenDiffs,
+    subagents: extractSessionSubagents(transcriptSession?.messages.items),
+    externalSessionId:
+      sessionMcpControl?.mode === "readonly" ? sessionMcpControl.session.externalSessionId : null,
+    contextUsage: chatModel.composer?.contextUsage ?? null,
+    mcp: sessionMcpControl,
+  };
 };
 
 export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement {
@@ -256,6 +297,7 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
     hasSelectedTask,
     unavailableTaskId,
     chatHeaderModel,
+    sessionMcpControl,
     chatModel,
     fileContext,
     fileTabsLeave,
@@ -288,12 +330,35 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
   const openInDisabledReason = buildToolsSnapshot
     ? buildToolsSnapshot.openInTarget.disabledReason
     : "The task working directory is unavailable.";
+  const handleOpenDiffs = useCallback(() => {
+    openSessionDiffsPanel(panels);
+  }, [panels]);
+  const sessionDetails = useMemo(
+    () =>
+      resolveAgentStudioSessionDetails({
+        chatModel,
+        sessionMcpControl,
+        workingDirectory: openInTargetPath,
+        isWorktree: openInContextMode === "worktree",
+        diffData: buildToolsSnapshot?.diffData,
+        onOpenDiffs: handleOpenDiffs,
+      }),
+    [
+      buildToolsSnapshot?.diffData,
+      chatModel,
+      handleOpenDiffs,
+      openInContextMode,
+      openInTargetPath,
+      sessionMcpControl,
+    ],
+  );
   // Header dialogs and menus sit in portals, so the header leaves as soon as the view hides.
   const headerContent = useMemo(
     () => (
       <WhileSessionViewShown>
         <AgentStudioHeader
           model={chatHeaderModel}
+          mcpControl={<SessionDetailsOverlay {...sessionDetails} />}
           repoActions={
             activeWorkspace ? (
               <SessionRepoActions
@@ -321,6 +386,7 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
     [
       activeWorkspace,
       chatHeaderModel,
+      sessionDetails,
       openInContextMode,
       openInTargetPath,
       openInDisabledReason,

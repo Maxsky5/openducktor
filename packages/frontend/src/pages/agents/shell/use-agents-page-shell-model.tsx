@@ -62,6 +62,7 @@ type AgentsPageShellModel = {
   hasSelectedTask: boolean;
   unavailableTaskId: string | null;
   chatHeaderModel: AgentStudioHeaderModel;
+  sessionMcpControl: ReturnType<typeof useAgentStudioOrchestrationController>["sessionMcpControl"];
   chatModel: ReturnType<typeof useAgentStudioOrchestrationController>["agentChatModel"];
   /** The folder of the files of the task, for the Files tab and the file tabs. */
   fileContext: SessionFileContext;
@@ -321,6 +322,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     hasSelectedTask: Boolean(selection.view.taskId),
     unavailableTaskId: unavailableTaskId(selection.view, tasksAreCurrent, isForegroundLoadingTasks),
     chatHeaderModel: agentStudioHeaderModel,
+    sessionMcpControl: orchestration.sessionMcpControl,
     chatModel: orchestration.agentChatModel,
     chatFileLinkOwner,
     chatArtifactLinkOwner,

@@ -1,3 +1,4 @@
+import type { SessionMcpServerOverrides } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { requireSystemCommandSessionTarget } from "@openducktor/frontend-core/sessions/composer/system-slash-command-guard";
@@ -14,6 +15,7 @@ import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agen
 import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { buildAgentStudioSessionActivityKey } from "../agent-studio-session-activity-key";
+import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   buildAgentStudioSelectionQueryUpdate,
@@ -31,6 +33,7 @@ type UseAgentStudioSendTargetArgs = {
   role: AgentRole | null;
   launchActionId: SessionLaunchActionId | null;
   selectionForNewSession: AgentModelSelection | null;
+  draftMcpOverrides?: SessionMcpServerOverrides | undefined;
   selectedTask: TaskCard | null;
   canStartSession: boolean;
   startPreparedSession: (
@@ -52,6 +55,7 @@ export function useAgentStudioSendTarget({
   role,
   launchActionId,
   selectionForNewSession,
+  draftMcpOverrides,
   selectedTask,
   canStartSession,
   startPreparedSession,
@@ -74,6 +78,8 @@ export function useAgentStudioSendTarget({
   const completedContext = useRef<(() => boolean) | null>(null);
   // A lost launch reply can still mean that the host started the session.
   const unknownStarts = useRef(new Set<string>());
+  const supportsSessionMcp = useSessionMcpCapability();
+  const effectiveDraftMcpOverrides = supportsSessionMcp ? draftMcpOverrides : undefined;
   useEffect(() => {
     if (selectedSessionIdentity)
       unknownStarts.current.delete(
@@ -124,6 +130,17 @@ export function useAgentStudioSendTarget({
         }
         if (!role || !launchActionId || !canStartSession || !selectionForNewSession?.runtimeKind)
           throw new Error("Select an available runtime and model before sending a message.");
+        const decision =
+          effectiveDraftMcpOverrides !== undefined
+            ? {
+                startMode: "fresh" as const,
+                selectedModel: selectionForNewSession,
+                mcpServerOverrides: effectiveDraftMcpOverrides,
+              }
+            : {
+                startMode: "fresh" as const,
+                selectedModel: selectionForNewSession,
+              };
         const launch = await startPreparedSession({
           request: {
             taskId,
@@ -138,7 +155,7 @@ export function useAgentStudioSendTarget({
                 );
             },
           },
-          decision: { startMode: "fresh", selectedModel: selectionForNewSession },
+          decision,
           task: selectedTask,
           isCurrent: isCurrentContext,
         }).catch((cause: unknown) => {
@@ -195,6 +212,7 @@ export function useAgentStudioSendTarget({
       assertCanPrepareSession,
       agentStudioReady,
       canStartSession,
+      effectiveDraftMcpOverrides,
       isCurrentContext,
       isCatalogLoading,
       isStarting,

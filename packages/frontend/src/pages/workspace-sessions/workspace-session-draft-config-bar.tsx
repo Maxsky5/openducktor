@@ -10,6 +10,10 @@ import type { WorkspaceSessionDraftOptionsModel } from "@openducktor/frontend-co
 import { NO_CUSTOM_AGENT_ROLE } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-role-choices";
 import { hasActiveNewWorktreeError } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "@/components/features/agents/agent-chat/agent-chat-composer-surface";
+import {
+  SessionMcpControl,
+  type SessionMcpControlProps,
+} from "@/components/features/agents/session-mcp/session-mcp-control";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import { Button } from "@/components/ui/button";
@@ -49,6 +53,7 @@ const isWorkspaceSessionLocation = (value: string): value is WorkspaceSessionLoc
 
 type DraftConfigurationBarProps = {
   optionsModel: WorkspaceSessionDraftOptionsModel;
+  mcpControl?: SessionMcpControlProps | null | undefined;
   disabled: boolean;
 };
 
@@ -214,6 +219,7 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
 
 export function DraftConfigurationBar({
   optionsModel,
+  mcpControl,
   disabled,
 }: DraftConfigurationBarProps): ReactElement {
   const {
@@ -294,6 +300,14 @@ export function DraftConfigurationBar({
           </div>
 
           <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
+          {mcpControl ? (
+            <SessionMcpControl
+              {...mcpControl}
+              variant="bar"
+              popoverSide="bottom"
+              popoverAlign="end"
+            />
+          ) : null}
         </div>
       </div>
 

@@ -1,0 +1,289 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  REMOTE_AGENT_ASSETS_CAPABILITY,
+  REMOTE_SESSION_MCP_CAPABILITY,
+  type SessionLiveMcpServersResponse,
+  type SessionMcpOptionsResponse,
+} from "@openducktor/contracts";
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { createElement, type ReactElement } from "react";
+import { MemoryRouter } from "react-router";
+import { SessionMcpControl } from "./session-mcp-control";
+import { SessionDetailsOverlay } from "../session-details-overlay";
+
+afterEach(() => {
+  cleanup();
+});
+
+const workspace = { workspaceId: "ws-1", repoPath: "/repo" };
+
+const renderWithProviders = (
+  element: ReactElement,
+  options?: {
+    hasCapability?: (cap: string) => boolean;
+    sessionMcpOptions?: () => Promise<SessionMcpOptionsResponse>;
+    loadLiveMcpServers?: () => Promise<SessionLiveMcpServersResponse>;
+  },
+) => {
+  const connection = createTestClientConnection({
+    host: createTestHostConnection({
+      hasCapability:
+        options?.hasCapability ??
+        ((cap) => cap === REMOTE_AGENT_ASSETS_CAPABILITY || cap === REMOTE_SESSION_MCP_CAPABILITY),
+      client: {
+        sessionMcpOptions:
+          options?.sessionMcpOptions ??
+          (async () => ({
+            runtimeKind: "claude",
+            workingDirectory: "/repo",
+            note: null,
+            servers: [],
+          })),
+        agentAssetsMcpConnections: async () => ({
+          runtimeKind: "claude",
+          servers: [],
+        }),
+        agentRuntimeLoadSessionMcpServers:
+          options?.loadLiveMcpServers ??
+          (async () => ({
+            availability: "not_live",
+          })),
+      },
+    }),
+  });
+  return render(
+    createElement(
+      ClientConnectionProvider,
+      { connection },
+      createElement(MemoryRouter, null, element),
+    ),
+  );
+};
+
+describe("SessionMcpControl", () => {
+  test("hides completely when session.mcp_servers.v1 capability is absent", () => {
+    const view = renderWithProviders(
+      createElement(SessionMcpControl, {
+        mode: "editable",
+        workspace,
+        runtimeKind: "claude",
+        target: { workingDirectory: "/repo" },
+        overrides: undefined,
+        onChangeOverrides: () => {},
+      }),
+      { hasCapability: (cap) => cap === REMOTE_AGENT_ASSETS_CAPABILITY },
+    );
+    expect(view.container.textContent).toBe("");
+  });
+
+  test("editable mode loads options, toggles unlocked servers, shows Agent assets link for locked servers, and resets", async () => {
+    const onChangeOverrides = mock(() => {});
+    const view = renderWithProviders(
+      createElement(SessionMcpControl, {
+        mode: "editable",
+        workspace,
+        runtimeKind: "claude",
+        target: { workingDirectory: "/repo" },
+        overrides: { github: false },
+        onChangeOverrides,
+      }),
+      {
+        sessionMcpOptions: async () => ({
+          runtimeKind: "claude",
+          workingDirectory: "/repo",
+          note: null,
+          servers: [
+            { name: "github", defaultEnabled: true, lockedReason: null, settingsAction: null },
+            {
+              name: "deniedOne",
+              defaultEnabled: false,
+              lockedReason: "Blocked by deniedMcpServers.",
+              settingsAction: "agent_assets",
+            },
+          ],
+        }),
+      },
+    );
+
+    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
+    await waitFor(() => {
+      expect(view.getByText("github")).toBeTruthy();
+      expect(view.getByText("deniedOne")).toBeTruthy();
+    });
+    expect(view.getByText("Blocked by deniedMcpServers.")).toBeTruthy();
+    expect(view.getByRole("button", { name: /Agent assets/i })).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: /Reset/i }));
+    expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
+  });
+
+  test("read-only mode loads live runtime status on open, shows Disabled for session-disabled servers, and shows notices", async () => {
+    const view = renderWithProviders(
+      createElement(SessionMcpControl, {
+        mode: "readonly",
+        workspace,
+        session: {
+          repoPath: "/repo",
+          runtimeKind: "opencode",
+          workingDirectory: "/repo",
+          externalSessionId: "ses_1",
+        },
+        mcpNotices: [{ serverName: "legacy", reason: "Server was removed." }],
+      }),
+      {
+        loadLiveMcpServers: async () => ({
+          availability: "live",
+          note: null,
+          servers: [{ name: "github", state: "connected", hiddenForSession: true, error: null }],
+        }),
+      },
+    );
+
+    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
+    await waitFor(() => {
+      expect(view.getByText("github")).toBeTruthy();
+      expect(view.getByText("Disabled")).toBeTruthy();
+      expect(view.queryByText("Hidden")).toBeNull();
+      expect(view.getByText("Server was removed.")).toBeTruthy();
+    });
+  });
+
+  test("prefetches live MCP status on pointer hover before opening", async () => {
+    const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
+      availability: "live",
+      note: null,
+      servers: [{ name: "context7", state: "connected", hiddenForSession: false, error: null }],
+    }));
+    const view = renderWithProviders(
+      createElement(SessionMcpControl, {
+        mode: "readonly",
+        variant: "header",
+        workspace,
+        session: {
+          repoPath: "/repo",
+          runtimeKind: "opencode",
+          workingDirectory: "/repo",
+          externalSessionId: "ses_hover",
+        },
+      }),
+      { loadLiveMcpServers },
+    );
+
+    expect(loadLiveMcpServers).toHaveBeenCalledTimes(0);
+    fireEvent.pointerEnter(view.getByRole("button", { name: /MCP/i }));
+    await waitFor(() => {
+      expect(loadLiveMcpServers).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
+    await waitFor(() => {
+      expect(view.getByText("context7")).toBeTruthy();
+      expect(view.getByText("Connected")).toBeTruthy();
+    });
+  });
+
+  test("SessionDetailsOverlay renders live Git stats, subagents, MCP status, and context meter", async () => {
+    const onOpenDiffs = mock(() => {});
+    const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
+      availability: "live",
+      note: null,
+      servers: [
+        { name: "semble", state: "connected", hiddenForSession: false, error: null },
+        { name: "legacy", state: "disabled", hiddenForSession: false, error: null },
+      ],
+    }));
+    const view = renderWithProviders(
+      createElement(SessionDetailsOverlay, {
+        workingDirectory: "/repo/worktrees/task-1",
+        isWorktree: true,
+        gitSummary: {
+          branch: "feat/demo",
+          targetBranch: "origin/main",
+          ahead: 3,
+          behind: 1,
+          additions: 248,
+          deletions: 32,
+          fileCount: 4,
+          scopeLabel: "vs origin/main",
+          hasDiffStats: true,
+        },
+        onOpenDiffs,
+        subagents: [
+          { id: "sub-1", label: "Explore codebase", status: "running", durationLabel: null },
+          { id: "sub-2", label: "Verify schema", status: "completed", durationLabel: "14s" },
+        ],
+        externalSessionId: "ses_overlay_1",
+        contextUsage: { totalTokens: 53600, contextWindow: 270000 },
+        mcp: {
+          mode: "readonly",
+          workspace,
+          session: {
+            repoPath: "/repo",
+            runtimeKind: "opencode",
+            workingDirectory: "/repo/worktrees/task-1",
+            externalSessionId: "ses_overlay_1",
+          },
+        },
+      }),
+      { loadLiveMcpServers },
+    );
+
+    const trigger = view.getByRole("button", { name: "Session details" });
+    fireEvent.pointerEnter(trigger);
+    await waitFor(() => {
+      expect(loadLiveMcpServers).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(view.getByText("/repo/worktrees/task-1")).toBeTruthy();
+      expect(view.queryByText("Worktree")).toBeNull();
+      expect(view.queryByText("Synced")).toBeNull();
+      expect(view.getByText("feat/demo")).toBeTruthy();
+      expect(view.getByText("→ origin/main")).toBeTruthy();
+      expect(view.getByText("+248")).toBeTruthy();
+      expect(view.getByText("-32")).toBeTruthy();
+      expect(view.getByText("4 files")).toBeTruthy();
+      expect(view.getByText("Explore codebase")).toBeTruthy();
+      expect(view.getByText("1 running")).toBeTruthy();
+      expect(view.getByText("14s")).toBeTruthy();
+      expect(view.getByText("1/2")).toBeTruthy();
+      expect(view.getByText("19.9%")).toBeTruthy();
+      expect(view.getByText("53.6k / 270k")).toBeTruthy();
+    });
+
+    const mcpToggle = view.getByTestId("session-mcp-section-toggle");
+    expect(mcpToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByText("semble")).toBeNull();
+    fireEvent.click(mcpToggle);
+    expect(mcpToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByText("semble")).toBeTruthy();
+    expect(view.getByText("Connected")).toBeTruthy();
+    fireEvent.click(mcpToggle);
+    expect(mcpToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByText("semble")).toBeNull();
+
+    fireEvent.click(view.getByTestId("session-details-changes"));
+    expect(onOpenDiffs).toHaveBeenCalledTimes(1);
+  });
+
+  test("SessionDetailsOverlay renders a dedicated role row with icon and kind badge for workspace session roles", async () => {
+    const view = renderWithProviders(
+      createElement(SessionDetailsOverlay, {
+        roleLabel: "Workflow designer",
+        roleKindLabel: "Built-in role",
+        workingDirectory: "/repo",
+      }),
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Session details" }));
+    await waitFor(() => {
+      expect(view.getByRole("img", { name: "Built-in role" })).toBeTruthy();
+      expect(view.getByText("Workflow designer")).toBeTruthy();
+      expect(view.getByText("Built-in role")).toBeTruthy();
+    });
+  });
+});

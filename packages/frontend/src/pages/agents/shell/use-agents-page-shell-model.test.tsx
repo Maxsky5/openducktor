@@ -159,6 +159,7 @@ type OrchestrationState = {
   sessionStartModal: SessionStartModalModel | null;
   startSessionRequest: ReturnType<typeof useAgentStudioSessionActions>["startSessionRequest"];
   agentStudioHeaderModel: AgentStudioHeaderModel;
+  sessionMcpControl: null;
   gitConflictQuickAction: AgentStudioSessionQuickActionOption | null;
   taskExecutionDocumentPanelModel: TaskExecutionDocumentPanelModel | null;
   agentChatModel: AgentChatModel;
@@ -401,6 +402,7 @@ let orchestrationState: OrchestrationState = {
   sessionStartModal: { ...baseSessionStartModal },
   startSessionRequest: async () => undefined,
   agentStudioHeaderModel,
+  sessionMcpControl: null,
   gitConflictQuickAction: null,
   taskExecutionDocumentPanelModel: null,
   agentChatModel,
@@ -786,6 +788,7 @@ beforeEach(async () => {
     },
     startSessionRequest: async () => undefined,
     agentStudioHeaderModel,
+    sessionMcpControl: null,
     gitConflictQuickAction: null,
     taskExecutionDocumentPanelModel: null,
     agentChatModel,

@@ -15,6 +15,8 @@ import { TaskExecutionSelectedFilePreview } from "../task-execution-file-preview
 import { ChatFileLinkProvider } from "./agent-chat-file-link-provider";
 import { AgentChatSurface } from "./agent-chat";
 import { resolveAgentSessionDialogTitle } from "./agent-session-dialog-title";
+import { SessionDetailsOverlay } from "../session-details-overlay";
+import { extractSessionSubagents } from "../session-details-data";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { useSessionTranscriptSurfaceModel } from "./readonly-transcript/use-session-transcript-surface-model";
 
@@ -102,10 +104,32 @@ function TranscriptContent({
     title,
     model.thread.transcript.session?.title,
   );
+  const mcpWorkspace =
+    workspaceRepoPath && target.sessionScope
+      ? { workspaceId: target.sessionScope.workspaceId, repoPath: workspaceRepoPath }
+      : null;
+  const transcriptSession = model.thread.transcript.session;
+  const headerActions = workspaceRepoPath ? (
+    <SessionDetailsOverlay
+      workingDirectory={target.workingDirectory}
+      subagents={extractSessionSubagents(transcriptSession?.messages.items)}
+      externalSessionId={target.externalSessionId}
+      mcp={{
+        mode: "readonly",
+        workspace: mcpWorkspace,
+        session: {
+          repoPath: workspaceRepoPath,
+          runtimeKind: target.runtimeKind,
+          workingDirectory: target.workingDirectory,
+          externalSessionId: target.externalSessionId,
+        },
+      }}
+    />
+  ) : null;
 
   return (
     <>
-      <TranscriptHeader title={resolvedTitle} description={description} />
+      <TranscriptHeader title={resolvedTitle} description={description} actions={headerActions} />
 
       <DialogBody className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative min-h-0 flex-1">
@@ -156,11 +180,19 @@ function TranscriptContent({
 function TranscriptHeader({
   title,
   description,
-}: Pick<TranscriptContentProps, "title" | "description">): ReactElement {
+  actions = null,
+}: Pick<TranscriptContentProps, "title" | "description"> & {
+  actions?: ReactElement | null;
+}): ReactElement {
   return (
     <DialogHeader className="border-b border-border bg-card px-6 py-4">
-      <DialogTitle>{title}</DialogTitle>
-      <DialogDescription>{description}</DialogDescription>
+      <div className="flex items-start justify-between gap-3 pr-8">
+        <div className="min-w-0 space-y-1">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </div>
+        {actions ? <div className="shrink-0">{actions}</div> : null}
+      </div>
     </DialogHeader>
   );
 }

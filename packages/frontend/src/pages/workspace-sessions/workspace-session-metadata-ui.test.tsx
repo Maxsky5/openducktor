@@ -1,7 +1,6 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { describe, expect, test } from "bun:test";
 import {
-  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   settingsSnapshotSchema,
   type SystemOpenInToolId,
   type WorkspaceSession,
@@ -10,7 +9,6 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { act } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { WorkspaceSessionHistoryDialog } from "./workspace-session-history-dialog";
 import { WorkspaceSessionHeader } from "./workspace-session-header";
 
@@ -36,13 +34,9 @@ describe("Workspace Session metadata UI", () => {
     ["local_repo_root", "Reviewer"],
     ["local_worktree", null],
   ] as const)(
-    "the top bar exposes metadata in tooltips and copies and opens the %s directory",
+    "the top bar opens the %s directory without duplicate copy folder or role icons",
     async (kind, roleName) => {
       const opened: Array<[string, SystemOpenInToolId]> = [];
-      const copied: string[] = [];
-      const restoreClipboard = replaceNavigatorClipboard(async (value) => {
-        copied.push(value);
-      });
       const session: WorkspaceSession = {
         ...record(),
         roleSnapshot: roleName ? record().roleSnapshot : null,
@@ -94,87 +88,16 @@ describe("Workspace Session metadata UI", () => {
         const directory = session.executionTarget.workingDirectory;
         expect(open.closest("header")?.textContent).not.toContain(directory);
         expect(open.closest("header")?.textContent).not.toContain("Reviewer");
-        const role = view.queryByRole("img", { name: "Custom role" });
-        if (roleName) {
-          expect(role).toBeTruthy();
-          fireEvent.focus(role!);
-          expect((await view.findByRole("tooltip")).textContent).toBe(roleName);
-          fireEvent.blur(role!);
-        } else {
-          expect(role).toBeNull();
-        }
-        const copy = view.getByRole("button", { name: "Copy working directory" });
-        fireEvent.focus(copy);
-        await waitFor(() => expect(view.getByRole("tooltip").textContent).toContain(directory));
-        if (roleName) {
-          // Happy DOM has no layout. These boxes put the role inside the path tooltip's pointer travel area.
-          const trigger = copy.parentElement!;
-          const content = view
-            .getByRole("tooltip")
-            .closest<HTMLElement>('[data-slot="tooltip-content"]')!;
-          trigger.getBoundingClientRect = () => new DOMRect(332, 0, 28, 28);
-          content.getBoundingClientRect = () => new DOMRect(154, 28, 384, 48);
-          fireEvent.pointerLeave(trigger, { pointerType: "mouse", clientX: 332, clientY: 14 });
-          fireEvent.pointerMove(role!, { pointerType: "mouse", clientX: 314, clientY: 14 });
-          await waitFor(() => expect(view.getByRole("tooltip").textContent).toBe(roleName), {
-            timeout: 500,
-          });
-          fireEvent.blur(role!);
-          fireEvent.focus(copy);
-        }
-        await act(async () => {
-          fireEvent.click(copy);
-        });
-        expect(copied).toEqual([directory]);
-        fireEvent.blur(copy);
-        fireEvent.focus(copy);
-        await waitFor(() => expect(view.getByRole("tooltip").textContent).toContain("Copied"));
-        expect(view.getByRole("tooltip").textContent).toContain(directory);
+        expect(view.queryByRole("button", { name: "Copy working directory" })).toBeNull();
+        expect(view.queryByRole("img", { name: "Custom role" })).toBeNull();
+        expect(view.queryByRole("img", { name: "Built-in role" })).toBeNull();
         fireEvent.click(open);
         await waitFor(() => expect(opened).toEqual([[directory, "finder"]]), { timeout: 800 });
       } finally {
         view.unmount();
-        restoreClipboard();
       }
     },
   );
-
-  test("labels the Workflow designer role as a built-in role", async () => {
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => settingsSnapshotSchema.parse({ theme: "light" }),
-        systemListOpenInTools: async () => [],
-      },
-    });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionHeader
-          workspace={{ workspaceId: "A", workspaceName: "Workspace", repoPath: "/repo" }}
-          record={{
-            ...record(),
-            roleSnapshot: {
-              id: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
-              name: "Workflow designer",
-              systemPrompt: "Design workflows.",
-            },
-          }}
-          repoActions={null}
-          viewControls={null}
-          onArchive={() => {}}
-          isArchiving={false}
-        />
-      </QueryProvider>,
-    );
-    try {
-      const role = await view.findByRole("img", { name: "Built-in role" }, { timeout: 800 });
-      expect(view.queryByRole("img", { name: "Custom role" })).toBeNull();
-      fireEvent.focus(role);
-      expect((await view.findByRole("tooltip")).textContent).toBe("Workflow designer");
-      fireEvent.blur(role);
-    } finally {
-      view.unmount();
-    }
-  });
 
   test("Cancel discards a rename without saving and returns focus to session actions", async () => {
     const saved: string[] = [];
