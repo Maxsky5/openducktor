@@ -285,6 +285,8 @@ export type AgentSessionState = {
   goal?: import("@openducktor/contracts").AgentSessionGoal | undefined;
   /** The Allow state of denied calls that the user can allow. Live only, from the snapshot. */
   deniedActions?: readonly import("@openducktor/contracts").AgentSessionDeniedAction[] | undefined;
+  /** Non-blocking notices when saved MCP overrides could not apply on resume or fork. Live only. */
+  mcpNotices?: readonly import("@openducktor/contracts").SessionMcpNotice[] | undefined;
   /** The running background tasks of this session tree, oldest first. Live only. */
   backgroundTasks?: import("@openducktor/contracts").AgentSessionLiveSnapshot["backgroundTasks"];
   /** A background task ended, but its result has not reached the agent yet. Live only. */
@@ -312,6 +314,8 @@ export type AgentSessionState = {
   pendingApprovals: AgentApprovalRequest[];
   pendingQuestions: AgentQuestionRequest[];
   selectedModel: AgentModelSelection | null;
+  /** Stored per-session MCP server overrides, used only to prefill fork dialogs. */
+  mcpServerOverrides?: import("@openducktor/contracts").SessionMcpServerOverrides | undefined;
   /**
    * True while model changes of the session save in order. The session shows the newest change, so
    * a saved record of an earlier change does not replace it.

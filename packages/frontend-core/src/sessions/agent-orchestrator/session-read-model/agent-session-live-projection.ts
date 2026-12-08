@@ -483,6 +483,10 @@ const applyDirectSnapshot = (
       snapshot.deniedActions && snapshot.deniedActions.length > 0
         ? replaceEqualDeep(current.deniedActions, snapshot.deniedActions)
         : undefined,
+    mcpNotices:
+      snapshot.mcpNotices && snapshot.mcpNotices.length > 0
+        ? replaceEqualDeep(current.mcpNotices, snapshot.mcpNotices)
+        : undefined,
   };
   if (snapshot.model?.runtimeProfileId !== undefined) {
     nextSession.runtimeProfileId = snapshot.model.runtimeProfileId;
@@ -552,6 +556,7 @@ const settleRemovedDirectSession = (session: AgentSessionState): AgentSessionSta
     statusUnavailableReason: null,
     goal: undefined,
     deniedActions: undefined,
+    mcpNotices: undefined,
     backgroundTasks: undefined,
     backgroundResultPending: undefined,
     pendingApprovals: session.pendingApprovals.filter((request) => request.source !== undefined),
@@ -588,6 +593,7 @@ const resetSessionLiveStateForSnapshot = (
     statusUnavailableReason: null,
     goal: undefined,
     deniedActions: undefined,
+    mcpNotices: undefined,
     backgroundTasks: undefined,
     backgroundResultPending: undefined,
     pendingApprovals: [],

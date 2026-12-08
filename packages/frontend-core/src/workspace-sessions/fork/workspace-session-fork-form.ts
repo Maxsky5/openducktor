@@ -1,11 +1,13 @@
 import {
   type AgentSessionForkPoint,
+  type SessionMcpServerOverrides,
   type WorkspaceSession,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionWorktreeInput,
   workspaceSessionForkInputSchema,
 } from "@openducktor/contracts";
 import { basenameForPath } from "@openducktor/path-support";
+import { compactSessionMcpOverrides } from "../../session-mcp/session-mcp-overrides";
 import { newWorktreeBranchState } from "../create/workspace-session-worktree-rules";
 
 /** Where the forked chat works: the folder of the source chat, or a new worktree. */
@@ -59,6 +61,8 @@ export const workspaceSessionForkInput = ({
   worktree,
   branchPrefix,
   defaultsReady,
+  mcpServerOverrides,
+  supportsSessionMcp = true,
 }: {
   workspaceId: string;
   record: WorkspaceSession;
@@ -67,9 +71,14 @@ export const workspaceSessionForkInput = ({
   worktree: WorkspaceSessionWorktreeInput;
   branchPrefix: string | undefined;
   defaultsReady: boolean;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
+  supportsSessionMcp?: boolean;
 }): WorkspaceSessionForkInput | null => {
   if (destination === "new_worktree" && !defaultsReady) return null;
-  const parsed = workspaceSessionForkInputSchema.safeParse({
+  const compactedMcp = supportsSessionMcp
+    ? compactSessionMcpOverrides(mcpServerOverrides)
+    : undefined;
+  const candidate: WorkspaceSessionForkInput = {
     workspaceId,
     sessionId: record.id,
     forkPoint: point,
@@ -82,6 +91,10 @@ export const workspaceSessionForkInput = ({
             branchName:
               worktree.branchName || newWorktreeBranchState(worktree, branchPrefix).defaultBranch,
           },
-  });
+  };
+  if (compactedMcp !== undefined) {
+    candidate.mcpServerOverrides = compactedMcp;
+  }
+  const parsed = workspaceSessionForkInputSchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;
 };

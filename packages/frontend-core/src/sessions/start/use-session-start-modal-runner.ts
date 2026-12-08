@@ -36,6 +36,7 @@ import { assertRuntimeSupportsSelectedStartMode } from "./session-start-validati
 import type { SessionStartModalOpenRequest } from "./use-session-start-modal-coordinator";
 import { useSessionStartModalCoordinator } from "./use-session-start-modal-coordinator";
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
+import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useStartupAttempt } from "../startup/use-startup-attempts";
 import { startupIsPending } from "../startup/startup-navigation";
 
@@ -101,6 +102,7 @@ export function useSessionStartModalRunner({
   onBackgroundTransfer?: ((attemptId: string) => void) | undefined;
 }): SessionStartModalRunnerResult {
   const { feedback, startupAttempts } = useClientConnection();
+  const supportsSessionMcp = useSessionMcpCapability();
   const queryClient = useQueryClient();
   const scopeRef = useRef(scopeKey);
   const pendingRunRef = useRef<PendingModalRun | null>(null);
@@ -370,7 +372,7 @@ export function useSessionStartModalRunner({
       setConfirmations(confirmationsRef.current);
       try {
         const decision = buildSessionStartModalDecision({
-          input,
+          input: supportsSessionMcp ? input : { ...input, mcpServerOverrides: undefined },
           existingSessionOptions,
           requestContext: pendingRun.request,
           selectedModel: selection,
@@ -481,6 +483,7 @@ export function useSessionStartModalRunner({
       workspaceId,
       workspaceRepoPath,
       startupAttempts,
+      supportsSessionMcp,
       continueRunInBackground,
       releaseConfirmation,
     ],
@@ -506,7 +509,12 @@ export function useSessionStartModalRunner({
         if (pendingRunRef.current) delete pendingRunRef.current.startupAttemptId;
       },
       open: isOpen,
+      workspace:
+        workspaceId && workspaceRepoPath ? { workspaceId, repoPath: workspaceRepoPath } : null,
       requestId: intent.requestId,
+      taskId: intent.taskId,
+      role: intent.role,
+      targetWorkingDirectory: intent.targetWorkingDirectory ?? null,
       kickoffPrompt,
       isKickoffPromptLoading,
       kickoffPromptError,
@@ -606,6 +614,8 @@ export function useSessionStartModalRunner({
     selectedStartMode,
     showTargetBranchSelector,
     selection,
+    workspaceId,
+    workspaceRepoPath,
     initialFreshSpeed,
     isStarting,
     supportsProfiles,
@@ -666,19 +676,27 @@ export const buildSessionStartModalDecision = ({
       requestContext,
     );
 
-    return {
+    const decision: NewSessionStartDecision = {
       startMode: "fork",
       selectedModel: resolvedSelectedModel,
       sourceSession,
       ...buildLaunchFields(input),
     };
+    if (input.mcpServerOverrides !== undefined) {
+      decision.mcpServerOverrides = input.mcpServerOverrides;
+    }
+    return decision;
   }
 
-  return {
+  const decision: NewSessionStartDecision = {
     startMode: "fresh",
     selectedModel: resolvedSelectedModel,
     ...buildLaunchFields(input),
   };
+  if (input.mcpServerOverrides !== undefined) {
+    decision.mcpServerOverrides = input.mcpServerOverrides;
+  }
+  return decision;
 };
 
 export const requireSourceSessionRuntimeKind = (

@@ -35,6 +35,7 @@ import {
   customAgentRolesQueryOptions,
   workspaceSessionWorktreesQueryOptions,
 } from "../../queries/workspace-sessions";
+import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useSessionPromptInput } from "../../sessions/composer/prompt-input/use-session-prompt-input";
 import { useAgentSessionsContext } from "../../sessions/session-contexts";
 import { repoDefaultModelSelectionFor } from "../../sessions/session-start-selection";
@@ -138,6 +139,9 @@ export type WorkspaceSessionDraftOptionsModel = {
   onChangeWorktree: (worktree: WorkspaceSessionWorktreeInput) => void;
   onSelectExistingWorktree: (workingDirectory: string) => void;
   onSelectRole: (roleId: string) => void;
+  onChangeMcpServerOverrides: (
+    mcpServerOverrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
+  ) => void;
 };
 
 export type WorkspaceSessionDraftStartupState = {
@@ -247,6 +251,15 @@ function useDraftOptionsModel({
     },
     [draftId, draftStore, setPreSaveError],
   );
+  const handleChangeMcpServerOverrides = useCallback(
+    (
+      mcpServerOverrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
+    ) => {
+      setPreSaveError(null);
+      draftStore.updateOptions(draftId, { mcpServerOverrides });
+    },
+    [draftId, draftStore, setPreSaveError],
+  );
 
   const defaultTargetBranch = repoConfig.data?.defaultTargetBranch ?? null;
   const targetBranchChoices = useMemo(
@@ -306,6 +319,7 @@ function useDraftOptionsModel({
       onChangeWorktree: handleChangeWorktree,
       onSelectExistingWorktree: handleSelectExistingWorktree,
       onSelectRole: handleSelectRole,
+      onChangeMcpServerOverrides: handleChangeMcpServerOverrides,
     }),
     [
       branches,
@@ -313,6 +327,7 @@ function useDraftOptionsModel({
       effectiveTargetBranch,
       existingWorktreeChoices,
       fieldErrors,
+      handleChangeMcpServerOverrides,
       handleChangeWorktree,
       handleSelectExistingWorktree,
       handleSelectLocation,
@@ -460,6 +475,8 @@ export function useNewSessionDraftLaunch({
       : { kind: "resolving" },
   });
 
+  const supportsSessionMcp = useSessionMcpCapability();
+
   const promptInput = useSessionPromptInput({
     repoPath,
     runtimeKind: model.runtimeKind,
@@ -488,6 +505,7 @@ export function useNewSessionDraftLaunch({
     () =>
       validateWorkspaceSessionDraft({
         ...choices,
+        options,
         workspaceId,
         repoPath,
         isConnected,
@@ -501,6 +519,7 @@ export function useNewSessionDraftLaunch({
         runtimeSelectionError,
         hostValidationError,
         goals,
+        supportsSessionMcp,
       }),
     [
       choices,
@@ -513,9 +532,11 @@ export function useNewSessionDraftLaunch({
       model.selection,
       modelReadiness.available,
       modelReadiness.isLoading,
+      options,
       repoConfigState,
       repoPath,
       runtimeSelectionError,
+      supportsSessionMcp,
       workspaceId,
     ],
   );
@@ -714,7 +735,7 @@ export function useWorkspaceSessionDraftCore({
 
   const optionsModel = useDraftOptionsModel({
     draftId,
-    options,
+    options: draft.options,
     repoConfig: launch.repoConfig,
     roles,
     branches,
