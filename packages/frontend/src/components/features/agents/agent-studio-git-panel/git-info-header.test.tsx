@@ -66,6 +66,14 @@ const header = (props: GitInfoHeaderTestProps): ReactElement => (
 const renderGitInfoHeader = (props: GitInfoHeaderTestProps): ReturnType<typeof render> =>
   render(header(props));
 
+/** The utilities that decide the box of an icon button, whatever their spelling. */
+const BOX_UTILITY = /^(size|w|h|min-w|max-w|gap|p|px|py|grow|basis|flex)-/;
+const boxUtilities = (element: Element): string[] =>
+  element.className
+    .split(/\s+/)
+    .filter((token) => BOX_UTILITY.test(token) || token === "grow")
+    .sort();
+
 /** The editable target chip. Its name holds the current target. */
 const targetTrigger = (): HTMLElement =>
   screen.getByRole("button", { name: /^Target branch: .+\. Choose another target branch\.$/ });
@@ -229,6 +237,45 @@ describe("GitInfoHeader", () => {
     expect(screen.getByTestId("agent-studio-git-ahead-count").textContent).toBe("2");
     expect(screen.getByText("Push branch (2 ahead)").className).toContain("sr-only");
     expect(screen.queryByText(/Publish/u)).toBeNull();
+  });
+
+  test("keeps an action count as a corner badge that does not widen its icon button", () => {
+    rendered = renderGitInfoHeader(
+      createGitInfoHeaderProps({
+        commitsAheadBehind: { ahead: 2, behind: 14 },
+        upstreamAheadBehind: { ahead: 3, behind: 4 },
+      }),
+    );
+
+    const refresh = screen.getByTestId("agent-studio-git-refresh-button");
+
+    for (const [buttonTestId, countTestId, toneClassName] of [
+      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count", "text-destructive-muted"],
+      [
+        "agent-studio-git-pull-button",
+        "agent-studio-git-upstream-behind-count",
+        "text-destructive-muted",
+      ],
+      ["agent-studio-git-push-button", "agent-studio-git-ahead-count", "text-success-muted"],
+    ] as const) {
+      const button = screen.getByTestId(buttonTestId);
+      const count = screen.getByTestId(countTestId);
+      expect(button.contains(count)).toBe(true);
+      // A count must not change the box of the button. Compare with a button that has no count.
+      expect(boxUtilities(button)).toEqual(boxUtilities(refresh));
+      expect(button.className).toContain("relative");
+      expect(button.className).toContain("size-9");
+      expect(button.className).not.toContain("w-auto");
+      expect(button.className).not.toContain("px-2");
+      expect(count.className).toContain("pointer-events-none");
+      expect(count.className).toContain("absolute");
+      expect(count.className).toContain("top-1");
+      expect(count.className).toContain("right-1");
+      expect(count.className).toContain("text-[11px]");
+      expect(count.className).toContain("font-bold");
+      expect(count.className).toContain("tabular-nums");
+      expect(count.className).toContain(toneClassName);
+    }
   });
 
   test("labels the commit counts against the comparison target", async () => {
