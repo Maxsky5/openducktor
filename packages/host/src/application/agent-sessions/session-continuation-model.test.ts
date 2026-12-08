@@ -1,4 +1,5 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -58,6 +59,7 @@ const setup = (
   });
   const taskReader = { getTask: () => Effect.succeed(task({ status: "in_progress" })) };
   const commands = createAgentSessionCommandService({
+    sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
     canonicalizeRepoPath: Effect.succeed,

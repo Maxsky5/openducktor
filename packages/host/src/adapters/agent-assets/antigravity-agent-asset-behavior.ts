@@ -91,7 +91,7 @@ const readOnlyRecord = (input: {
     toggleReason: NO_RUNTIME_TOGGLE,
   });
 
-const pluginRecords = (configDir: string) =>
+const pluginRecords = (configDir: string, includeSkills: boolean) =>
   Effect.gen(function* () {
     const folder = join(configDir, "plugins");
     const config = yield* readJsonSettings(join(configDir, "config.json"));
@@ -114,7 +114,10 @@ const pluginRecords = (configDir: string) =>
             stateReason: enabled ? null : `The plugin ${plugin} is off.`,
           };
           const [skills, servers] = yield* Effect.all(
-            [skillsIn(join(root, "skills")), mcpServersIn(join(root, "mcp_config.json"))],
+            [
+              includeSkills ? skillsIn(join(root, "skills")) : Effect.succeed([]),
+              mcpServersIn(join(root, "mcp_config.json")),
+            ],
             { concurrency: "unbounded" },
           );
           return [
@@ -214,16 +217,16 @@ const behavior: RuntimeAssetBehavior<AntigravitySettings> = {
     }
     return record.level === "repository" ? 2 : 1;
   },
-  extras: ({ roots, homes }, _files, { catalog }) =>
-    catalog
-      ? Effect.all(
-          [builtInSkillRecords(roots.homeDir), pluginRecords(homes.antigravityConfigDir)],
-          {
-            concurrency: "unbounded",
-          },
-        ).pipe(Effect.map((lists) => lists.flat()))
-      : Effect.succeed([]),
+  extras: ({ roots, homes }, _files, { catalog, sessionMcp }) => {
+    if (!catalog) return Effect.succeed([]);
+    if (sessionMcp) return pluginRecords(homes.antigravityConfigDir, false);
+    return Effect.all(
+      [builtInSkillRecords(roots.homeDir), pluginRecords(homes.antigravityConfigDir, true)],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.map((lists) => lists.flat()));
+  },
   mcpConnections: () => Effect.succeed([]),
+  sessionMcpNote: "Antigravity does not support per-session MCP changes.",
   startMcpSignIn: () =>
     Effect.fail(
       new HostValidationError({

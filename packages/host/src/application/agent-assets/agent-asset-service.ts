@@ -3,6 +3,7 @@ import type {
   AgentAssetDefinitionKey,
   AgentAssetDeleteInput,
   AgentAssetDeleteResult,
+  AgentAssetMcpConnectionsInput,
   AgentAssetMcpSignInInput,
   AgentAssetMcpSignInResult,
   AgentAssetMcpSignInResultInput,
@@ -34,8 +35,9 @@ import type {
   AgentAssetRoots,
   RuntimeAgentAssetPort,
 } from "../../ports/runtime-agent-asset-port";
-import { GONE_DEFINITION, planAgentAssetSave } from "./agent-asset-save-plan";
+import { planAgentAssetSave, GONE_DEFINITION } from "./agent-asset-save-plan";
 import { redact, secretValues } from "./agent-asset-secrets";
+import { resolveWorkspaceSessionDirectory, type SessionMcpGitPort } from "./session-mcp-service";
 
 type Dependencies = {
   runtimeRegistry: {
@@ -50,7 +52,7 @@ type Dependencies = {
     /** The saved workspace of a scope. It fails when the workspace no longer matches the scope. */
     getLocalRepoConfig(workspace: WorkspaceRef): Effect.Effect<WorkspaceRef, HostError>;
   };
-  git: Pick<GitPort, "listTrackedPaths">;
+  git: Pick<GitPort, "listTrackedPaths"> & SessionMcpGitPort;
   homeDirectory: () => string | null;
   runInBackground: (effect: Effect.Effect<void, HostError>) => void;
 };
@@ -222,12 +224,31 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
       }),
 
     mcpConnections: (
-      input: AgentAssetRuntimeInput,
+      input: AgentAssetMcpConnectionsInput,
     ): Effect.Effect<RuntimeMcpConnections, HostError> =>
       Effect.gen(function* () {
         const roots = yield* resolveRoots(input);
-        const assets = yield* runtimeAssets(input.runtimeKind, roots);
-        const servers = yield* assets.mcpConnections(roots);
+        let effectiveRoots = roots;
+        if (input.workingDirectory !== undefined) {
+          if (!roots.repoRoot) {
+            return yield* new HostValidationError({
+              field: "workingDirectory",
+              message: "Select a workspace to inspect MCP connections for a working directory.",
+            });
+          }
+          const resolved = yield* resolveWorkspaceSessionDirectory(
+            dependencies.git,
+            roots.repoRoot,
+            input.workingDirectory,
+          );
+          effectiveRoots = {
+            homeDir: roots.homeDir,
+            repoRoot: resolved.canonicalRepoPath,
+            sessionDirectory: resolved.sessionDirectory,
+          };
+        }
+        const assets = yield* runtimeAssets(input.runtimeKind, effectiveRoots);
+        const servers = yield* assets.mcpConnections(effectiveRoots);
         return {
           runtimeKind: input.runtimeKind,
           servers: servers

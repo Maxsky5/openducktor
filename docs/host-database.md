@@ -26,6 +26,12 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 - Each row keeps the runtime and the model of its turn, so turns of several runtime sessions can form one conversation.
 - Workspace removal deletes the rows of the workspace. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
 
+### Per-session MCP overrides
+
+- `task_sessions.mcp_server_overrides` and `workspace_sessions.mcp_server_overrides` store optional per-session MCP server toggles as a nullable JSON text map from server name to boolean.
+- Empty maps compact to `NULL` on write. Runtime handoff clears the stored column to `NULL`, because MCP overrides belong to the runtime that started the session.
+- Migration `0013_session_mcp_overrides.sql` adds both nullable columns to existing databases.
+
 ### Workflow library
 
 - `workflows` stores one row for each custom workflow. The built-in workflow has no row. A delete while only closed tasks use the workflow sets `deleted_at_ms` and keeps the row and its versions, so those tasks still open. The library does not list the workflow, and its ID stays taken.

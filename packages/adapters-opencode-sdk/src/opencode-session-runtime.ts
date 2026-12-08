@@ -21,6 +21,7 @@ import type {
   ManagedMcpServerResolver,
   AgentCatalogPort,
   AgentSessionHistoryPort,
+  AgentSessionMcpStatusPort,
   AgentSessionQueryParentPort,
   AgentWorkspaceInspectionPort,
   RuntimeSessionImportPort,
@@ -35,6 +36,7 @@ import { createOpenCodeGenerationModels } from "./opencode-generation-model";
 import { createOpenCodeCatalogReadiness } from "./opencode-catalog-readiness";
 import { readCatalog } from "./opencode-catalog";
 import { createOpenCodeMcpBridge } from "./opencode-mcp-bridge";
+import { createOpenCodeMcpActivations } from "./opencode-mcp-activations";
 import {
   OpencodeSdkAdapter,
   type OpenCodeGoalControlInput,
@@ -45,7 +47,7 @@ import {
   readOpenCodeGoal,
   readOpenCodeGoalChange,
 } from "./opencode-goals";
-import { installOpenCodePolicy } from "./opencode-permissions";
+import { computeOpenCodeSessionMcpDenyRules, installOpenCodePolicy } from "./opencode-permissions";
 import { createOpenCodeBackgroundSession } from "./opencode-background-session";
 import {
   permissionDecision,
@@ -143,7 +145,8 @@ export type PreparedOpencodeSessionRuntime = {
   readonly queries: AgentCatalogPort &
     AgentSessionHistoryPort &
     AgentWorkspaceInspectionPort &
-    AgentSessionQueryParentPort;
+    AgentSessionQueryParentPort &
+    AgentSessionMcpStatusPort;
   readonly connection: OpencodeSessionRuntimeConnection;
   readonly startForwarding: (
     listener: (signal: OpencodeSessionRuntimeSignal) => void | Promise<void>,
@@ -305,6 +308,11 @@ export const createPrepareOpencodeSessionRuntime =
       serverVersion: () => info.version,
       isClosed,
     });
+    const mcpActivations = createOpenCodeMcpActivations({
+      client: () => controller.client,
+      runtimeIdentity,
+      isClosed,
+    });
     const generationModels = createOpenCodeGenerationModels({
       client: () => controller.client,
       globalConfigDirectory: input.globalConfigDirectory ?? options.globalConfigDirectory,
@@ -312,12 +320,17 @@ export const createPrepareOpencodeSessionRuntime =
     });
     abort.signal.addEventListener("abort", () => {
       mcpBridge.close();
+      mcpActivations.close();
       generationModels.close();
     });
     controller = new OpencodeSdkAdapter(runtimeConnection, options, {
       readDirectory: options.readDirectory,
       ensureMcp: mcpBridge.ensure,
       restoreMcp: mcpBridge.restore,
+      activateMcp: mcpActivations.activate,
+      restoreMcpActivations: mcpActivations.restoreForSession,
+      releaseMcpActivations: mcpActivations.releaseSessions,
+      protectedMcpServersForDirectory: mcpActivations.protectedServersForDirectory,
       awaitGenerationModel: generationModels.awaitModel,
       projectHistory: (sessionID, messages, inbox, rateEvidence) =>
         (
@@ -813,19 +826,28 @@ export const createPrepareOpencodeSessionRuntime =
               "identity_mismatch",
               "The native child parent changed.",
             );
-          await requester.request(ref, "install child session controls", () =>
-            installOpenCodePolicy({
+          await requester.request(ref, "install child session controls", async () => {
+            const hasParentOverrides = (parent.mcpOverrides?.length ?? 0) > 0;
+            const protectedServers = mcpActivations.protectedServersForDirectory(
+              ref.workingDirectory,
+            );
+            const mcpDenyRules =
+              hasParentOverrides || protectedServers.length > 0
+                ? computeOpenCodeSessionMcpDenyRules(protectedServers, parent.mcpOverrides)
+                : [];
+            await installOpenCodePolicy({
               client,
               detail,
               scope: parent.scope,
               policySessionId: controller.policySessionId(parent.detail),
               repoPath: ref.repoPath,
               resolveWorkflowRolePolicy: options.resolveWorkflowRolePolicy,
-            }),
-          );
+              mcpDenyRules,
+            });
+          });
           if (!isCurrent()) return;
           const childSource = await source(
-            controller.admit(ref, parent.scope, detail, true),
+            controller.admit(ref, parent.scope, detail, true, parent.mcpOverrides),
             parent.detail.id,
           );
           if (isCurrent()) emit({ type: "session_source", source: childSource });
@@ -870,6 +892,7 @@ export const createPrepareOpencodeSessionRuntime =
         // the session covers only work of that removed tree, so the ancestors drop it too.
         const reportRemoval = background.removeSession(externalSessionId, base.timestamp);
         controller.bindings.delete(externalSessionId);
+        void mcpActivations.releaseSessions([externalSessionId]);
         cancelRateRead(externalSessionId);
         projectors.delete(externalSessionId);
         faulted.delete(externalSessionId);
@@ -1080,9 +1103,14 @@ export const createPrepareOpencodeSessionRuntime =
     const stream = (async () => {
       try {
         for await (const event of client.event.subscribe({ signal: abort.signal })) {
-          if (event.type === "mcp.status.changed") mcpBridge.statusChanged();
-          if (event.type === "location.shutdown" && event.location)
+          if (event.type === "mcp.status.changed") {
+            mcpBridge.statusChanged();
+            mcpActivations.statusChanged();
+          }
+          if (event.type === "location.shutdown" && event.location) {
             mcpBridge.locationShutdown(event.location.directory);
+            mcpActivations.locationShutdown(event.location.directory);
+          }
           if (event.type === "model.updated" && event.location)
             generationModels.modelsChanged(event.location.directory);
           if (event.type === "plugin.updated" && event.location)
@@ -1395,6 +1423,9 @@ export const createPrepareOpencodeSessionRuntime =
         // The released bindings no longer name their parent, so read the ancestors first.
         const ancestors = background.chain(ref.externalSessionId).slice(1);
         const releasedRefs = await controller.releaseSession(ref);
+        await mcpActivations.releaseSessions(
+          releasedRefs.map((releasedRef) => releasedRef.externalSessionId),
+        );
         const observed = ancestors.filter((sessionID) => controller.bindings.has(sessionID));
         // The ancestors cannot confirm the end of the unresolved work of the released tree.
         background.release(
@@ -1526,6 +1557,7 @@ export const createPrepareOpencodeSessionRuntime =
         resolveSessionParent: (target) => controller.resolveSessionParent(target),
         loadSessionDiff: (target) => controller.loadSessionDiff(target),
         loadFileStatus: (target) => controller.loadFileStatus(target),
+        loadSessionMcpServers: (target) => controller.loadSessionMcpServers(target),
       },
       sessionImport,
       async startForwarding(target) {
@@ -1560,6 +1592,7 @@ export const createPrepareOpencodeSessionRuntime =
         seenEvents.clear();
         sequence.clear();
         mcpBridge.close();
+        mcpActivations.close();
         admittedRoots.clear();
         authorizedByRepo.clear();
       },

@@ -11,6 +11,7 @@ import {
   type CodexAssetSettings,
   codexSkillEnabled,
   readCodexAssetSettings,
+  readCodexManagedMcpLocks,
   setCodexSkillEnabled,
 } from "./codex-agent-asset-config";
 import {
@@ -42,14 +43,16 @@ const ownStores = (level: AgentAssetLevel, folder: string): StoreCandidate[] => 
 export const locateCodexStores: RuntimeAssetBehavior<CodexAssetSettings>["locate"] = (
   roots,
   homes,
-) =>
-  Effect.succeed({
+) => {
+  const sessionFolder = roots.sessionDirectory ?? roots.repoRoot;
+  return Effect.succeed({
     found: null,
     stores: [
       ...ownStores("user", homes.codexHome),
-      ...(roots.repoRoot ? ownStores("repository", join(roots.repoRoot, ".codex")) : []),
+      ...(sessionFolder ? ownStores("repository", join(sessionFolder, ".codex")) : []),
     ],
   });
+};
 
 export const createCodexAgentAssets = (input: {
   controller: CodexAssetController;
@@ -60,18 +63,20 @@ export const createCodexAgentAssets = (input: {
   const call = createCodexCall(runtimeId);
   const mcp = createCodexMcpOperations(controller, runtimeId);
 
-  const extras = (cwd: string, files: ReadonlyArray<AgentAssetRecord>) =>
+  const extras = (cwd: string, files: ReadonlyArray<AgentAssetRecord>, includeSkills: boolean) =>
     Effect.gen(function* () {
       const knownPaths = new Set(files.flatMap((record) => record.path ?? []));
       const [skills, servers] = yield* Effect.all(
         [
-          call("listSkills", () => controller.listAssetSkills(runtimeId, [cwd])),
+          includeSkills
+            ? call("listSkills", () => controller.listAssetSkills(runtimeId, [cwd]))
+            : Effect.succeed(null),
           call("listMcpServers", () => controller.listMcpServerStatuses(runtimeId, null)),
         ],
         { concurrency: "unbounded" },
       );
       const records: AgentAssetRecord[] = [];
-      for (const skill of skills.data.flatMap((entry) => entry.skills)) {
+      for (const skill of skills?.data.flatMap((entry) => entry.skills) ?? []) {
         const fromPlugin = Boolean(skill.pluginId);
         if (!fromPlugin && skill.scope !== "system" && skill.scope !== "admin") continue;
         if (knownPaths.has(skill.path)) continue;
@@ -113,11 +118,26 @@ export const createCodexAgentAssets = (input: {
   const behavior: RuntimeAssetBehavior<CodexAssetSettings> = {
     runtimeKind: "codex",
     locate: locateCodexStores,
-    readSettings: ({ roots, homes }) =>
-      readCodexAssetSettings({
-        userConfigPath: join(homes.codexHome, "config.toml"),
-        repoRoot: roots.repoRoot,
-        codexHome: homes.codexHome,
+    readSettings: ({ roots, homes }, options) =>
+      Effect.gen(function* () {
+        const readSettingsEffect = readCodexAssetSettings({
+          userConfigPath: join(homes.codexHome, "config.toml"),
+          repoRoot: roots.sessionDirectory ?? roots.repoRoot,
+          codexHome: homes.codexHome,
+        });
+        if (!options.sessionMcp) return yield* readSettingsEffect;
+        const cwd = roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir;
+        const [settings, layers] = yield* Effect.all(
+          [
+            readSettingsEffect,
+            call("readConfigLayers", () => controller.readConfigLayers(runtimeId, cwd)),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return {
+          ...settings,
+          managedMcpLocks: readCodexManagedMcpLocks(layers),
+        };
       }),
     state: ({ settings }, store, entry, base) => {
       if (store.kind === "mcp_server") {
@@ -140,10 +160,40 @@ export const createCodexAgentAssets = (input: {
       if (kind === "mcp_server" && level === "repository" && settings.untrustedReason) return null;
       return source === "repository" || source === "user" ? (level === "repository" ? 2 : 1) : 0;
     },
-    extras: ({ roots }, files, { catalog }) =>
-      catalog ? extras(roots.repoRoot ?? roots.homeDir, files) : Effect.succeed([]),
+    extras: ({ roots }, files, { catalog, sessionMcp }) =>
+      catalog
+        ? extras(roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir, files, !sessionMcp)
+        : Effect.succeed([]),
     setEnabled: ({ settings }, record, enabled) =>
       setCodexSkillEnabled(settings.userConfigPath, record, enabled),
+    sessionOverride: ({ settings }, record) => {
+      if (record.origin !== "file") {
+        return {
+          lockedReason: "Codex plugin MCP servers cannot be toggled per session.",
+          settingsAction: null,
+          definition: null,
+        };
+      }
+      if (record.level === "repository" && settings.untrustedReason) {
+        return {
+          lockedReason: settings.untrustedReason,
+          settingsAction: null,
+          definition: null,
+        };
+      }
+      if (settings.managedMcpLocks.all || settings.managedMcpLocks.servers.has(record.name)) {
+        return {
+          lockedReason: "Locked by a managed Codex configuration layer above thread overrides.",
+          settingsAction: null,
+          definition: null,
+        };
+      }
+      return {
+        lockedReason: null,
+        settingsAction: null,
+        definition: null,
+      };
+    },
     mcpConnections: (roots) => mcp.connections(roots),
     startMcpSignIn: mcp.startSignIn,
     nameRules: { mcp_server: ANY_CASE, subagent: ANY_CASE, skill: LOWER_CASE },

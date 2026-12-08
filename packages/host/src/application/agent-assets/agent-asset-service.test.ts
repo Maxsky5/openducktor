@@ -170,6 +170,13 @@ const setup = async (
         Effect.succeed(
           paths.filter((path) => options.tracked?.some((file) => join(repoPath, file) === path)),
         ),
+      canonicalizePath: (path) => Effect.succeed(path),
+      readCheckout: (path) =>
+        Effect.succeed({
+          root: path,
+          commonDirectory: join(repo, ".git"),
+        }),
+      isRegisteredWorktree: () => Effect.succeed(false),
     },
     homeDirectory: () => home,
     runInBackground: (effect) => Effect.runFork(effect),

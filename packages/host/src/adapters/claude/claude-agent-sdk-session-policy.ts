@@ -154,14 +154,14 @@ export const requireClaudeOpenDucktorMcpForScope = async (
   if (scope.kind !== "repository") {
     return;
   }
+  const serverNames = isWorkflowDesignerSessionScope(scope)
+    ? ["openducktor", ODT_WORKFLOWS_MCP_SERVER_NAME]
+    : ["openducktor"];
   const statuses = await withTimeout(
     query.mcpServerStatus(),
     INIT_TIMEOUT_MS,
     `Timed out while checking the OpenDucktor MCP server for Claude session '${input.externalSessionId}'.`,
   );
-  const serverNames = isWorkflowDesignerSessionScope(scope)
-    ? ["openducktor", ODT_WORKFLOWS_MCP_SERVER_NAME]
-    : ["openducktor"];
   for (const serverName of serverNames) {
     const status = statuses.find((entry) => entry.name === serverName);
     if (status?.status === "connected") continue;

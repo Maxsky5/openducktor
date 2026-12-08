@@ -48,6 +48,8 @@ export const REMOTE_RUNTIME_PROFILES_CAPABILITY = "runtime.profiles.v1";
  * `workflow_repository_versions`, and `workflow_repository_remove`.
  */
 export const REMOTE_SHARED_REPO_FILES_CAPABILITY = "repository.shared_files.v1";
+/** The host serves per-session MCP server options, overrides, and live session MCP inspection. */
+export const REMOTE_SESSION_MCP_CAPABILITY = "session.mcp_servers.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

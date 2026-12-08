@@ -12,6 +12,7 @@ export const unexpectedRuntimeQueries = {
   loadSessionTodos: () => Effect.die(new Error("Unexpected query: loadSessionTodos")),
   loadSessionDiff: () => Effect.die(new Error("Unexpected query: loadSessionDiff")),
   loadFileStatus: () => Effect.die(new Error("Unexpected query: loadFileStatus")),
+  loadSessionMcpServers: () => Effect.die(new Error("Unexpected query: loadSessionMcpServers")),
   readLatestUsageLimitStop: () =>
     Effect.die(new Error("Unexpected query: readLatestUsageLimitStop")),
   readUsageLimitRecovery: () => Effect.die(new Error("Unexpected query: readUsageLimitRecovery")),
@@ -38,5 +39,8 @@ export const unexpectedNativeRuntimeQueries = {
   },
   loadFileStatus: async () => {
     throw new Error("Unexpected query: loadFileStatus");
+  },
+  loadSessionMcpServers: async () => {
+    throw new Error("Unexpected query: loadSessionMcpServers");
   },
 } satisfies NativeAgentRuntimeQueries & import("@openducktor/core").AgentSessionQueryParentPort;

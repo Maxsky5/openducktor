@@ -4,6 +4,7 @@ import { type OpenCodeClient, type PermissionRule, type SessionInfo } from "@ope
 import {
   type RuntimeSessionScope,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  isManagedOdtMcpServerName,
   isWorkflowDesignerSessionScope,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   type OpenCodeCreationSettings,
@@ -29,7 +30,7 @@ const ownershipSchema = z.strictObject({
   inheritancePending: z.boolean().optional(),
   spans: z.array(
     z.strictObject({
-      layer: z.enum(["defaults", "role", "mandatory", "inherited"]),
+      layer: z.enum(["defaults", "role", "mandatory", "inherited", "mcp"]),
       context: z.string(),
       start: z.number().int().nonnegative(),
       rules: z.array(ruleSchema).min(1),
@@ -199,6 +200,90 @@ export const compileCreationSettings = async (
   };
 };
 
+export const opencodeMcpNamespace = (serverName: string): string =>
+  serverName.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+/**
+ * Returns the first other configured server whose OpenCode tool namespace would be matched by
+ * `<namespace(serverName)>_*`, or `null` when no collision exists.
+ */
+export const findOpenCodeMcpNamespaceConflict = (
+  serverName: string,
+  allServerNames: ReadonlyArray<string>,
+): string | null => {
+  const namespace = opencodeMcpNamespace(serverName);
+  for (const other of allServerNames) {
+    if (other === serverName || isManagedOdtMcpServerName(other)) continue;
+    const otherNamespace = opencodeMcpNamespace(other);
+    if (otherNamespace === namespace || otherNamespace.startsWith(`${namespace}_`)) {
+      return other;
+    }
+  }
+  return null;
+};
+
+export const formatOpenCodeMcpNamespaceConflictReason = (
+  serverName: string,
+  conflict: string,
+): string =>
+  `OpenCode cannot toggle ${serverName} per session because its deny rule (${opencodeMcpNamespace(serverName)}_*) would also hide tools from ${conflict}.`;
+
+export const buildOpenCodeMcpDenyRules = (
+  deniedServerNames: ReadonlyArray<string>,
+): OpencodePermissionRule[] =>
+  [...new Set(deniedServerNames)]
+    .filter((name) => !isManagedOdtMcpServerName(name))
+    .sort()
+    .map((name) => ({
+      permission: `${opencodeMcpNamespace(name)}_*`,
+      pattern: "*",
+      action: "deny" as const,
+    }));
+
+/**
+ * Computes which MCP servers should be denied for an OpenCode session in one folder:
+ * every folder-activated `disabled: true` server that this session did not turn on,
+ * plus every server that this session explicitly turned off.
+ */
+export const computeOpenCodeSessionMcpDenyRules = (
+  protectedFolderServers: ReadonlyArray<string>,
+  mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
+): OpencodePermissionRule[] => {
+  const denied = new Set(protectedFolderServers);
+  for (const override of mcpOverrides ?? []) {
+    if (override.enabled) denied.delete(override.name);
+    else denied.add(override.name);
+  }
+  return buildOpenCodeMcpDenyRules([...denied]);
+};
+
+const wildcardMatches = (pattern: string, value: string): boolean => {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${escaped}$`).test(value);
+};
+
+/**
+ * Checks whether a session's native OpenCode permission rules hide tools for `serverName`.
+ * OpenCode evaluates rules in order with the last matching rule winning.
+ */
+export const isOpenCodeMcpHiddenByPermissions = (
+  serverName: string,
+  permissions: ReadonlyArray<PermissionRule>,
+): boolean => {
+  const sampleTool = `${opencodeMcpNamespace(serverName)}_tool`;
+  let effect: PermissionRule["effect"] | null = null;
+  for (const rule of permissions) {
+    if (rule.resource !== "*") continue;
+    if (wildcardMatches(rule.action, sampleTool)) {
+      effect = rule.effect;
+    }
+  }
+  return effect === "deny";
+};
+
 export const installOpenCodePolicy = async (input: {
   client: OpenCodeClient;
   detail: SessionInfo;
@@ -208,9 +293,11 @@ export const installOpenCodePolicy = async (input: {
   repoPath: string;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   creationSettings?: OpenCodeCreationSettings;
+  mcpDenyRules?: ReadonlyArray<OpencodePermissionRule>;
   native?: PermissionRule[];
 }): Promise<void> => {
   const { client, detail, scope, creationSettings } = input;
+  const mcpDenyRules = input.mcpDenyRules ?? [];
   const policy = resolveOpencodeSessionPolicy(
     { sessionScope: scope },
     input.policySessionId,
@@ -228,6 +315,7 @@ export const installOpenCodePolicy = async (input: {
       ["defaults", creationSettings.defaults],
       ["role", creationSettings.role],
       ["mandatory", mandatory],
+      ["mcp", mcpDenyRules],
     ] as const) {
       const compiled = rules;
       if (compiled.length)
@@ -249,12 +337,11 @@ export const installOpenCodePolicy = async (input: {
           spans: [],
         };
     const context = ownershipContext(scope);
-    // Replace only matching app-owned controls. Keep native rules, saved creation rules,
-    // and unproven V1 markers, which still prevent an unsafe fork.
+    // Replace only matching app-owned controls (`mandatory` and `mcp`). Keep native rules, saved
+    // creation rules, and unproven V1 markers, which still prevent an unsafe fork.
     const replaced = ownership.spans.filter(
       (span) =>
-        span.layer === "mandatory" &&
-        span.context === context &&
+        ((span.layer === "mandatory" && span.context === context) || span.layer === "mcp") &&
         !span.rules.some((rule) => unsupportedPermissions.has(rule.permission)) &&
         nativeEqual(
           permissions.slice(span.start, span.start + span.rules.length),
@@ -279,6 +366,15 @@ export const installOpenCodePolicy = async (input: {
       rules: mandatory,
     });
     permissions.push(...mandatory.map(compilePermissionRule));
+    if (mcpDenyRules.length > 0) {
+      ownership.spans.push({
+        layer: "mcp",
+        context,
+        start: permissions.length,
+        rules: mcpDenyRules.map((rule) => ({ ...rule })),
+      });
+      permissions.push(...mcpDenyRules.map(compilePermissionRule));
+    }
   }
   await client.session.update({
     sessionID: detail.id,

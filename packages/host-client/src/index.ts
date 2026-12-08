@@ -159,6 +159,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       workspaceSessionClient.workspaceSessionLaunch.bind(workspaceSessionClient),
     workspaceSessionSetDraftModel:
       workspaceSessionClient.workspaceSessionSetDraftModel.bind(workspaceSessionClient),
+    workspaceSessionSetDraftMcpServers:
+      workspaceSessionClient.workspaceSessionSetDraftMcpServers.bind(workspaceSessionClient),
     workspaceSessionSetTargetBranch:
       workspaceSessionClient.workspaceSessionSetTargetBranch.bind(workspaceSessionClient),
     workspaceSessionRename:
@@ -422,8 +424,11 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentRuntimeQueryClient.agentRuntimeLoadSessionToolPart.bind(agentRuntimeQueryClient),
     agentRuntimeSearchFiles:
       agentRuntimeQueryClient.agentRuntimeSearchFiles.bind(agentRuntimeQueryClient),
+    agentRuntimeLoadSessionMcpServers:
+      agentRuntimeQueryClient.agentRuntimeLoadSessionMcpServers.bind(agentRuntimeQueryClient),
     agentAssetsList: agentAssetClient.agentAssetsList.bind(agentAssetClient),
     agentAssetsMcpConnections: agentAssetClient.agentAssetsMcpConnections.bind(agentAssetClient),
+    sessionMcpOptions: agentAssetClient.sessionMcpOptions.bind(agentAssetClient),
     agentAssetSave: agentAssetClient.agentAssetSave.bind(agentAssetClient),
     agentAssetDelete: agentAssetClient.agentAssetDelete.bind(agentAssetClient),
     agentAssetSetEnabled: agentAssetClient.agentAssetSetEnabled.bind(agentAssetClient),

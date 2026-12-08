@@ -1,4 +1,8 @@
-import { selectedModelColumns } from "./sqlite-session-model-columns";
+import {
+  parseSessionMcpServerOverrides,
+  selectedModelColumns,
+  serializeSessionMcpServerOverrides,
+} from "./sqlite-session-model-columns";
 import {
   resolveRuntimeProfileId,
   workspaceSessionSchema,
@@ -47,12 +51,14 @@ export const encodeWorkspaceSessionRecord = (
   lastActivityAt: record.lastActivityAt ?? null,
   updatedAt: record.updatedAt,
   archivedAt: record.archivedAt,
+  mcpServerOverrides: serializeSessionMcpServerOverrides(record.mcpServerOverrides),
 });
 
 export const decodeRecord = (row: WorkspaceSessionRow) =>
   Effect.try({
-    try: () =>
-      workspaceSessionSchema.parse({
+    try: () => {
+      const mcpServerOverrides = parseSessionMcpServerOverrides(row.mcpServerOverrides);
+      const baseRecord = {
         id: row.id,
         runtimeKind: row.runtimeKind,
         runtimeProfileId: row.runtimeProfileId,
@@ -99,7 +105,11 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
         lastActivityAt: row.lastActivityAt ?? undefined,
         updatedAt: row.updatedAt,
         archivedAt: row.archivedAt,
-      }),
+      };
+      return workspaceSessionSchema.parse(
+        mcpServerOverrides ? { ...baseRecord, mcpServerOverrides } : baseRecord,
+      );
+    },
     catch: (cause) =>
       new HostValidationError({
         message: `Stored workspace session ${row.id} in workspace ${row.workspaceId} is invalid.`,

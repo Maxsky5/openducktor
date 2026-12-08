@@ -23,7 +23,6 @@ import { createLocalAttachmentService } from "../../application/attachments/loca
 import { createWorkspaceFilesService } from "../../application/filesystem/workspace-files-service";
 import { createRemoteFetchService } from "../../application/git/remote-fetch-service";
 import { createRuntimeAdmissionPort } from "../../application/runtimes/host-runtime-ports";
-import { createTaskSessionStopService } from "../../application/tasks/task-session-stop-service";
 import { createTaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { createTaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
 import { createNodeSessionLaunchControls } from "./node-session-launch-controls";
@@ -79,9 +78,10 @@ export const assembleNodeEffectHostCommandRouter = (
     lifecycleLogger = defaultLifecycleLogger,
     onBackgroundFailure,
   } = input;
-  const { taskWorkflows, workspaceWorkflows } = defaultPorts;
   const workflowWiring = createNodeTaskWorkflowWiring(defaultPorts);
   const {
+    taskWorkflows,
+    workspaceWorkflows,
     git,
     configDir,
     settingsConfig: baseSettingsConfig,
@@ -128,6 +128,7 @@ export const assembleNodeEffectHostCommandRouter = (
     eventBus,
     faultLog: createLiveSessionFaultLogger(lifecycleLogger),
     updateRuntimeSessionTitle: (input) => agentSessionLiveStateService.updateSessionTitle(input),
+    sessionMcp: { resolveLenient: (req) => hostRuntime.sessionMcpService.resolveLenient(req) },
   });
   const resolveSessionProfileId = createSessionProfileIdResolver(
     () => agentSessionLiveStateService,
@@ -178,6 +179,7 @@ export const assembleNodeEffectHostCommandRouter = (
   let resolvedMcpHostBridge = input.mcpHostBridge;
   const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator();
   const hostRuntime = createNodeHostRuntimeComposition({
+    adapterRegistry: liveSessionAdapterRegistry,
     clientVersion,
     hostInstanceId: defaultPorts.hostInstanceId,
     configuredRuntimeStarter: input.runtimeStarter,
@@ -193,16 +195,12 @@ export const assembleNodeEffectHostCommandRouter = (
     runtimeProfileService,
     settingsConfig,
     taskOwnership: assets.taskOwnership,
+    taskReader: taskStore,
     taskSessionLifecycleCoordinator,
     workingDirectoryDependencies,
     workspaceSettingsService,
   });
-  const {
-    workflowsBridge,
-    hostInstanceId,
-    hostRuntimeService,
-    registry: runtimeRegistry,
-  } = hostRuntime;
+  const { hostInstanceId, hostRuntimeService, registry: runtimeRegistry } = hostRuntime;
   const taskWorktreeService = createTaskWorktreeService({
     settingsConfig,
     workspaceSettingsService,
@@ -263,6 +261,7 @@ export const assembleNodeEffectHostCommandRouter = (
     savedSessions: assets,
     claudeSessionMetadata,
     resolveSessionProfileId,
+    sessionMcp: hostRuntime.sessionMcpService,
     ...workflowWiring,
     workspaceWorkflows,
     workflowLibraryStore: defaultPorts.workflowLibraryStore,
@@ -321,7 +320,7 @@ export const assembleNodeEffectHostCommandRouter = (
     settingsConfig,
   });
   resolvedMcpHostBridge ??= createNodeMcpHostBridge({
-    workflows: { workflowLibrary: taskSessions.workflowLibrary, ...workflowsBridge },
+    workflows: { workflowLibrary: taskSessions.workflowLibrary, ...hostRuntime.workflowsBridge },
     taskWorkflows,
     workspaceWorkflows,
     browserAgentTools: browserService,
@@ -334,12 +333,6 @@ export const assembleNodeEffectHostCommandRouter = (
     eventBus,
     hostInstanceId,
     startupEnv: defaultPorts.startupEnv,
-  });
-  const taskSessionStopService = createTaskSessionStopService({
-    gitPort: git,
-    runtimeDefinitionsService,
-    runtimeRegistry,
-    taskReader: taskStore,
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
     naming,
@@ -361,6 +354,7 @@ export const assembleNodeEffectHostCommandRouter = (
     registry: liveSessionAdapterRegistry,
     eventBus,
     claudeSessionMetadata,
+    sessionMcp: hostRuntime.sessionMcpService,
   });
   const workspaceFiles = workspaceChats.scopeFiles(
     createWorkspaceFilesService(defaultPorts.filesystem, git),
@@ -422,6 +416,7 @@ export const assembleNodeEffectHostCommandRouter = (
       taskAssetStagingService,
       taskWorktreeService,
       workspaceSettingsService,
+      sessionMcp: hostRuntime.sessionMcpService,
     }),
     ...createWorkspaceFilesCommandHandlers(workspaceFiles),
     ...createNodeGitProviderCommandHandlers({
@@ -449,7 +444,7 @@ export const assembleNodeEffectHostCommandRouter = (
       toolDiscovery,
       readEnv: defaultPorts.readEnv,
     }),
-    ...createRuntimeCommandHandlers(taskSessionStopService, hostRuntimeService, () =>
+    ...createRuntimeCommandHandlers(hostRuntime.taskSessionStopService, hostRuntimeService, () =>
       resolvedMcpHostBridge.status(),
     ),
     ...createNodeLocalToolCommandHandlers({

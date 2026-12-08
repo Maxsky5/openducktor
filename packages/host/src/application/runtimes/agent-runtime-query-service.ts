@@ -252,6 +252,10 @@ export const createAgentRuntimeQueryService = (
       ),
     loadSessionTodos: (input) =>
       read("loadSessionTodos", input, (queries, request) => queries.loadSessionTodos(request)),
+    loadSessionMcpServers: (input) =>
+      read("loadSessionMcpServers", input, (queries, request) =>
+        queries.loadSessionMcpServers(request),
+      ),
     loadSessionDiff: (input) =>
       read("loadSessionDiff", input, (queries, request) => queries.loadSessionDiff(request)),
     loadFileStatus: (input) =>
@@ -358,6 +362,8 @@ const supportsQuery = (runtime: RuntimeDescriptor, method: QueryMethod): boolean
       return history.loadable;
     case "loadSessionTodos":
       return optionalSurfaces.supportsTodos;
+    case "loadSessionMcpServers":
+      return optionalSurfaces.supportsMcpStatus;
     case "loadSessionDiff":
       return optionalSurfaces.supportsDiff;
     case "loadFileStatus":

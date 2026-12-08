@@ -47,6 +47,7 @@ export type CreateClaudeLiveSessionAdapterPreparerInput = {
     | "searchFiles"
     | "loadSessionHistory"
     | "loadSessionTodos"
+    | "loadSessionMcpServers"
     | "readLatestUsageLimitStop"
     | "loadSessionDiff"
     | "loadFileStatus"

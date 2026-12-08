@@ -100,7 +100,9 @@ export const createWorkflowLaunchService = (
             ...instructionPlan,
           ]),
         );
-        const startInput: TaskWorkflowSessionStartInput = {
+        const startInput: TaskWorkflowSessionStartInput & {
+          mcpServerOverrides?: typeof decision.mcpServerOverrides;
+        } = {
           repoSettings: workspace.repoSettings,
           repoPath,
           runtimeKind: decision.selectedModel.runtimeKind,
@@ -111,6 +113,8 @@ export const createWorkflowLaunchService = (
         };
         if (decision.targetWorkingDirectory)
           startInput.targetWorkingDirectory = decision.targetWorkingDirectory;
+        if (decision.mcpServerOverrides !== undefined)
+          startInput.mcpServerOverrides = decision.mcpServerOverrides;
         ({ session, publish } = yield* deps.sessions.start(startInput, progress));
       } else if (decision.startMode === "fork") {
         yield* updateStartup((startup) =>
@@ -132,16 +136,19 @@ export const createWorkflowLaunchService = (
             ...instructionPlan,
           ]),
         );
+        const baseForkInput = {
+          repoPath,
+          ...decision.sourceSession,
+          runtimeProfileId: decision.selectedModel.runtimeProfileId,
+          parentExternalSessionId: decision.sourceSession.externalSessionId,
+          sessionScope,
+          model: decision.selectedModel,
+          systemPrompt,
+        };
         ({ session, publish } = yield* deps.sessions.fork(
-          {
-            repoPath,
-            ...decision.sourceSession,
-            runtimeProfileId: decision.selectedModel.runtimeProfileId,
-            parentExternalSessionId: decision.sourceSession.externalSessionId,
-            sessionScope,
-            model: decision.selectedModel,
-            systemPrompt,
-          },
+          decision.mcpServerOverrides !== undefined
+            ? { ...baseForkInput, mcpServerOverrides: decision.mcpServerOverrides }
+            : baseForkInput,
           progress,
         ));
       } else {

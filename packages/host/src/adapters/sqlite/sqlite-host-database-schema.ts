@@ -110,6 +110,7 @@ export const taskSessions = sqliteTable(
     runtimeProfileId: text("runtime_profile_id").notNull(),
     workingDirectory: text("working_directory").notNull(),
     ...modelFields(),
+    mcpServerOverrides: text("mcp_server_overrides"),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.taskId, table.position] }),

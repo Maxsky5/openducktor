@@ -9,6 +9,7 @@ import { agentToolDataSchema } from "./agent-session-event-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
+import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 
 type ZodSchemaFields = Parameters<typeof z.object>[0];
 
@@ -103,6 +104,7 @@ const agentSessionRecordFields = {
     (value) => (value === undefined ? null : value),
     agentSessionModelSelectionSchema.nullable(),
   ),
+  mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
 } satisfies ZodSchemaFields;
 
 export const agentSessionRecordSchema = z.object(agentSessionRecordFields);

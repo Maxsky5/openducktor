@@ -45,6 +45,7 @@ export const workspaceSessions = sqliteTable(
     lastActivityAt: integer("last_activity_at_ms"),
     updatedAt: integer("updated_at_ms").notNull(),
     archivedAt: integer("archived_at_ms"),
+    mcpServerOverrides: text("mcp_server_overrides"),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),

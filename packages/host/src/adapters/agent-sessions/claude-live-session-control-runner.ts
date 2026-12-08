@@ -1,12 +1,8 @@
-import type {
-  AgentSessionControlSummary,
-  RuntimeSessionScope,
-  AgentSessionLiveRef,
-} from "@openducktor/contracts";
+import type { RuntimeSessionScope, AgentSessionLiveRef } from "@openducktor/contracts";
 import type { AgentSessionSummary, AgentSessionTitleUpdateResult } from "@openducktor/core";
 import { Effect } from "effect";
 import {
-  toAgentSessionControlSummary,
+  toAgentSessionControlLaunchSummary,
   toStartedSessionRoot,
 } from "../../application/agent-sessions/agent-session-control-summary";
 import { baselineLiveSessionChanges } from "../../application/agent-sessions/baseline-live-session-changes";
@@ -15,6 +11,7 @@ import type { createClaudeLiveSessionEventCoordinator } from "./claude-live-sess
 import { commitTitleUpdate } from "../../application/agent-sessions/agent-session-title-update";
 import type { HostError } from "../../effect/host-errors";
 import type {
+  AgentSessionControlLaunchSummary,
   AgentSessionLiveAdapterChange,
   AgentSessionLiveAdapterMutation,
   AgentSessionTitleUpdateOutcome,
@@ -89,11 +86,11 @@ export const createClaudeControlRunner = ({
       repoPath: string,
       run: () => Effect.Effect<AgentSessionSummary, HostError>,
       options: SummaryOptions = {},
-    ): Effect.Effect<AgentSessionControlSummary, HostError> =>
+    ): Effect.Effect<AgentSessionControlLaunchSummary, HostError> =>
       runControlMutation(
         run().pipe(
           Effect.flatMap((summary) => retainSummary(operation, repoPath, summary, options)),
-          Effect.flatMap((summary) => toAgentSessionControlSummary(summary, operation)),
+          Effect.flatMap((summary) => toAgentSessionControlLaunchSummary(summary, operation)),
         ),
       ),
     runTitleUpdate: (

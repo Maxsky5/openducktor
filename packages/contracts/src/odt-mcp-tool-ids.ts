@@ -1,5 +1,9 @@
-import { ODT_MCP_SERVER_NAME } from "./odt-tool-names";
-import { ODT_WORKFLOWS_MCP_SERVER_NAME } from "./workflow-designer-schemas";
+import {
+  isManagedOdtMcpServerName,
+  ODT_MCP_SERVER_NAME,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  type OdtMcpServerName,
+} from "./odt-tool-names";
 import {
   isOdtWorkflowDesignerApprovalToolName,
   isOdtWorkflowDesignerToolName,
@@ -7,7 +11,7 @@ import {
   type OdtWorkflowDesignerToolName,
 } from "./workflow-designer-tools";
 
-export type OdtMcpServerName = typeof ODT_MCP_SERVER_NAME | typeof ODT_WORKFLOWS_MCP_SERVER_NAME;
+export { isManagedOdtMcpServerName, type OdtMcpServerName };
 
 /** The Claude tool ID of a server tool, such as `mcp__openducktor__odt_read_task`. */
 export const toClaudeOdtToolId = (server: OdtMcpServerName, tool: string): string =>

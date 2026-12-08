@@ -44,6 +44,33 @@ const MCP_CONNECT_TIMEOUT_MS = 30_000;
  * The bridge installs `openducktor_workflows` only when a Workflow designer session needs it. The
  * mandatory session rules deny its tools in every other session.
  */
+export const createChangeWaiter = (timeoutMs: number) => {
+  const waiters = new Set<() => void>();
+  let version = 0;
+  return {
+    version: () => version,
+    wake: () => {
+      version++;
+      for (const wake of waiters) wake();
+      waiters.clear();
+    },
+    wait: (seen: number, onTimeout: () => Error) =>
+      seen !== version
+        ? Promise.resolve()
+        : new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              waiters.delete(wake);
+              reject(onTimeout());
+            }, timeoutMs);
+            const wake = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            waiters.add(wake);
+          }),
+  };
+};
+
 export const createOpenCodeMcpBridge = ({
   client,
   resolveMcpServerConfig,
@@ -64,8 +91,7 @@ export const createOpenCodeMcpBridge = ({
   const installations = new Map<string, Promise<void>>();
   /** The servers and directories whose current location has the server. */
   const installed = new Set<string>();
-  const changes = new Set<() => void>();
-  let version = 0;
+  const waiter = createChangeWaiter(MCP_CONNECT_TIMEOUT_MS);
   /** Resolves the `openducktor` config of `owner` once, on the first install that needs it. */
   const lazyBaseConfig = (owner: McpOwner): BaseConfig => {
     let config: Promise<ManagedMcpServer> | undefined;
@@ -74,34 +100,18 @@ export const createOpenCodeMcpBridge = ({
   };
   const key = (server: McpServerName, directory: string) => JSON.stringify([server, directory]);
 
-  const changed = () => {
-    version++;
-    for (const wake of changes) wake();
-    changes.clear();
-  };
+  const changed = waiter.wake;
 
   const waitForChange = (seen: number, server: McpServerName) =>
-    seen !== version
-      ? Promise.resolve()
-      : new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            changes.delete(wake);
-            reject(
-              operationError(
-                runtimeIdentity,
-                `connect the '${server}' MCP server`,
-                "runtime_unavailable",
-                "The native MCP connection remained pending.",
-                "Check the workspace MCP bridge command, then restart the selected runtime.",
-              ),
-            );
-          }, MCP_CONNECT_TIMEOUT_MS);
-          const wake = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-          changes.add(wake);
-        });
+    waiter.wait(seen, () =>
+      operationError(
+        runtimeIdentity,
+        `connect the '${server}' MCP server`,
+        "runtime_unavailable",
+        "The native MCP connection remained pending.",
+        "Check the workspace MCP bridge command, then restart the selected runtime.",
+      ),
+    );
 
   const connect = async (
     server: McpServerName,
@@ -151,7 +161,7 @@ export const createOpenCodeMcpBridge = ({
       installed.add(serverKey);
     };
     while (!isClosed()) {
-      const seen = version;
+      const seen = waiter.version();
       if (!installed.has(serverKey)) await install();
       const list = await client().mcp.list({ location });
       requireCurrent();

@@ -28,6 +28,8 @@ import type {
   FileStatus,
   RuntimeApprovalReplyOutcome,
   RuntimeDescriptor,
+  SessionLiveMcpServersResponse,
+  SessionMcpNotice,
 } from "@openducktor/contracts";
 import type {
   AgentEvent,
@@ -157,12 +159,36 @@ export const markAgentWorkIssued = (input: AgentWorkStartOptions & { repoPath: s
 export const markAgentWorkAccepted = (input: AgentWorkStartOptions & { repoPath: string }) =>
   input.onWorkAccepted?.();
 
+type AgentSessionMcpNativeValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | null
+  | Date
+  | readonly AgentSessionMcpNativeValue[]
+  | { readonly [key: string]: AgentSessionMcpNativeValue };
+
+export type AgentSessionMcpDefinition = { readonly [key: string]: AgentSessionMcpNativeValue };
+
+export type AgentSessionMcpOverride = {
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly definition: AgentSessionMcpDefinition | null;
+};
+
+export type AgentSessionMcpLaunchPlan = {
+  readonly overrides: ReadonlyArray<AgentSessionMcpOverride>;
+  readonly onRuntimeFailure: "fail" | "notice";
+};
+
 /** A policy-bound session ref with the session scope that the host gives a runtime. */
 export type RuntimePolicyBoundSessionRef = WithRuntimeSessionScope<PolicyBoundSessionRef>;
 
 type PolicyBoundSessionControlRef = RuntimePolicyBoundSessionRef &
   AgentWorkStartOptions & {
     sessionScope: RuntimeSessionScope;
+    mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
   };
 
 export type StartAgentSessionInput = RuntimeWorkingDirectoryRef &
@@ -171,6 +197,7 @@ export type StartAgentSessionInput = RuntimeWorkingDirectoryRef &
     sessionScope: RuntimeSessionScope;
     systemPrompt: string;
     model?: AgentModelSelection;
+    mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
   };
 
 export type ResumeAgentSessionInput = PolicyBoundSessionControlRef;
@@ -307,6 +334,7 @@ export type AgentSessionSummary = {
   startedAt: string;
   status: "starting" | "running" | "idle" | "error" | "stopped";
   firstTurnCompleted?: boolean;
+  mcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
 };
 
 /**
@@ -375,6 +403,10 @@ export interface AgentRuntimeSessionControlPort {
 export interface AgentSessionHistoryPort {
   loadSessionHistory(input: LoadAgentSessionHistoryInput): Promise<AgentSessionHistoryMessage[]>;
   loadSessionTodos(input: LoadAgentSessionTodosInput): Promise<AgentSessionTodoItem[]>;
+}
+
+export interface AgentSessionMcpStatusPort {
+  loadSessionMcpServers(input: SessionRef): Promise<SessionLiveMcpServersResponse>;
 }
 
 /** Reads the full details of one tool part after a history read with `toolDetails: "on_demand"`. */

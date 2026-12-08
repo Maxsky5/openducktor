@@ -382,6 +382,8 @@ const createControllerHarness = ({
           sessionDiffLoads.push(input);
           return sessionDiffs;
         },
+        loadSessionMcpServers: async () => ({ availability: "not_live" as const }),
+        readConfigLayers: async () => [],
         claimDeniedAction: (locator: CodexDeniedActionLocator) => {
           deniedActions.calls.push({ method: "claim", callId: locator.callId });
           if (deniedActions.claim.kind === "claimed")

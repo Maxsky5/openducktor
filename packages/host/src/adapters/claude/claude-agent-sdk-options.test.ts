@@ -39,6 +39,7 @@ import {
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
 import type {
   ClaudeSessionContext,
+  ClaudeSessionInput,
   ClaudeToolInput,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
@@ -156,7 +157,7 @@ const createServiceInput = (events?: {
   },
 });
 
-const buildOptions = (
+const buildOptions = async (
   session: ClaudeSessionContext,
   events?: {
     resolvedBridgeRepoPaths?: string[];
@@ -186,7 +187,7 @@ const buildOptions = (
     sessionOptions,
   };
   if (claudePolicy !== undefined) request.claudePolicy = claudePolicy;
-  return buildClaudeAgentSdkOptions(request);
+  return (await buildClaudeAgentSdkOptions(request)).options;
 };
 
 const captureSdkLaunchArgs = (options: realClaudeSdk.Options): string[] => {
@@ -223,7 +224,7 @@ const captureSdkLaunchArgs = (options: realClaudeSdk.Options): string[] => {
 };
 
 const preToolUseHook = async (
-  options: Awaited<ReturnType<typeof buildClaudeAgentSdkOptions>>,
+  options: realClaudeSdk.Options,
   input: {
     permissionMode: string;
     toolInput: ClaudeToolInput;
@@ -379,7 +380,7 @@ test.each(["repository", "workflow"] as const)(
   "model-only attachment preserves native settings for %s sessions",
   async (kind) => {
     const session = kind === "repository" ? createRepositorySession() : createSession("spec");
-    const options = await buildClaudeAgentSdkOptions({
+    const { options } = await buildClaudeAgentSdkOptions({
       input: session.input,
       session,
       preserveNativeSettings: true,
@@ -414,7 +415,7 @@ test.each(["repository", "workflow"] as const)(
 test("a materialized repository fork replaces the source directory prompt without a custom role", async () => {
   const session = createRepositorySession();
   const destination = join(process.cwd(), "fork-destination");
-  const options = await buildClaudeAgentSdkOptions({
+  const { options } = await buildClaudeAgentSdkOptions({
     input: {
       ...session.input,
       parentExternalSessionId: "source-session",
@@ -904,7 +905,7 @@ describe("buildClaudeAgentSdkOptions", () => {
   test("leaves Claude persistence authoritative and observes file edits through hooks", async () => {
     const session = createSession();
 
-    const options = await buildClaudeAgentSdkOptions({
+    const { options } = await buildClaudeAgentSdkOptions({
       input: session.input,
       session,
       resolvedDependencies: {
@@ -1192,7 +1193,7 @@ describe("buildClaudeAgentSdkOptions", () => {
     let tokenDirectory: string | undefined;
 
     try {
-      const options = await buildClaudeAgentSdkOptions({
+      const { options } = await buildClaudeAgentSdkOptions({
         input: session.input,
         session,
         resolvedDependencies: {
@@ -1249,7 +1250,7 @@ describe("buildClaudeAgentSdkOptions", () => {
     let tokenDirectory: string | undefined;
 
     try {
-      const options = await buildClaudeAgentSdkOptions({
+      const { options } = await buildClaudeAgentSdkOptions({
         input: session.input,
         session,
         resolvedDependencies: {
@@ -1413,7 +1414,7 @@ describe("Workflow designer sessions", () => {
   test("keeps the current prompt on a model-only attachment that preserves native settings", async () => {
     const session = createDesignerSession();
     try {
-      const options = await buildClaudeAgentSdkOptions({
+      const { options } = await buildClaudeAgentSdkOptions({
         input: session.input,
         session,
         preserveNativeSettings: true,
@@ -1510,5 +1511,100 @@ describe("Workflow designer sessions", () => {
   test("keeps every workflows tool name inside the Claude API tool name limit", () => {
     for (const tool of ODT_WORKFLOW_DESIGNER_TOOL_NAMES)
       expect(workflowsToolId(tool)).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+  });
+});
+
+describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
+  const buildWithMcp = async (
+    mcpPlan: ClaudeSessionInput["mcpPlan"],
+    claudeVersion: string | null,
+  ) => {
+    const session = createSession();
+    session.input.mcpPlan = mcpPlan;
+    const serviceInput = {
+      ...createServiceInput(),
+      readRuntimeVersion: () => claudeVersion,
+    };
+    const result = await buildClaudeAgentSdkOptions({
+      input: session.input,
+      session,
+      resolvedDependencies: {
+        claudeExecutablePath: process.execPath,
+        mcpBridgeConnection: {
+          workspaceId: "workspace-1",
+          hostUrl: "http://127.0.0.1:1",
+          hostToken: "bridge-secret-value",
+        },
+        mcpCommand: [process.execPath],
+      },
+      serviceInput,
+      now: () => "2026-06-25T20:00:00.000Z",
+      randomId: () => "id",
+      emit: () => {},
+      sessionOptions: {},
+    });
+    session.abortController.abort();
+    return result;
+  };
+
+  test("adds flag-tier deniedMcpServers and passes soft-disabled .mcp.json servers via initialize without putting secrets in argv", async () => {
+    const { options, mcpNotices } = await buildWithMcp(
+      {
+        onRuntimeFailure: "fail",
+        overrides: [
+          { name: "github", enabled: false, definition: null },
+          {
+            name: "linear",
+            enabled: true,
+            definition: {
+              type: "http",
+              url: "https://mcp.example/linear",
+              headers: { Authorization: "Bearer super-secret-token" },
+            },
+          },
+        ],
+      },
+      "2.1.332",
+    );
+
+    expect(mcpNotices).toEqual([]);
+    expect(options.settings).toMatchObject({
+      deniedMcpServers: [{ serverName: "github" }],
+    });
+    expect(options.mcpServers?.linear).toEqual({
+      type: "http",
+      url: "https://mcp.example/linear",
+      headers: { Authorization: "Bearer super-secret-token" },
+    });
+    expect(options.mcpServers?.openducktor).toBeDefined();
+
+    // Verify secrets never appear in spawned Claude CLI argv (SDK uses initialize delivery).
+    const launchArgs = captureSdkLaunchArgs(options);
+    expect(launchArgs.join(" ")).not.toContain("super-secret-token");
+  });
+
+  test("fails strictly on Claude CLI older than 2.1.332 and returns a notice in lenient mode", async () => {
+    const plan = {
+      overrides: [
+        {
+          name: "linear",
+          enabled: true,
+          definition: { type: "http", url: "https://mcp.example/linear" },
+        },
+      ],
+    };
+
+    await expect(buildWithMcp({ ...plan, onRuntimeFailure: "fail" }, "2.1.300")).rejects.toThrow(
+      "2.1.332",
+    );
+
+    const lenient = await buildWithMcp({ ...plan, onRuntimeFailure: "notice" }, "2.1.300");
+    expect(lenient.options.mcpServers?.linear).toBeUndefined();
+    expect(lenient.mcpNotices).toEqual([
+      expect.objectContaining({
+        serverName: "linear",
+        reason: expect.stringContaining("2.1.332"),
+      }),
+    ]);
   });
 });

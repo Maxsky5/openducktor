@@ -19,6 +19,7 @@ import { getClaudeCodeCompatibilityError } from "./claude-code-compatibility";
 import { beginClaudeGoalRestore } from "./claude-agent-sdk-goals";
 import { consumeClaudeSession } from "./claude-agent-sdk-session-io";
 import { toSessionError } from "./claude-agent-sdk-session-lifecycle";
+import { verifyClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import {
   type ClaudeSessionLaunchInput,
   requireClaudeOpenDucktorMcpForScope,
@@ -130,7 +131,7 @@ export const createClaudeAgentSdkSession = async ({
     if (sessionInput.title) {
       sessionOptions.title = sessionInput.title;
     }
-    const options = await buildClaudeAgentSdkOptions({
+    const { options, mcpNotices } = await buildClaudeAgentSdkOptions({
       input,
       session: sessionContext,
       serviceInput,
@@ -143,6 +144,7 @@ export const createClaudeAgentSdkSession = async ({
       claudePolicy: sessionInput.claudePolicy ?? null,
       sessionOptions,
     });
+    if (mcpNotices.length > 0) sessionContext.summary.mcpNotices = mcpNotices;
     if (options.permissionMode) sessionContext.requestedPermissionMode = options.permissionMode;
     options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(
       sessionContext,
@@ -202,6 +204,19 @@ export const createClaudeAgentSdkSession = async ({
         externalSessionId: session.externalSessionId,
         runtimeId,
       });
+    }
+    const verificationNotices = await verifyClaudeSessionMcpOverrides({
+      mcpPlan: input.mcpPlan,
+      existingNotices: sessionContext.summary.mcpNotices ?? [],
+      query: sdkQuery,
+      externalSessionId: session.externalSessionId,
+      runtimeId,
+    });
+    if (verificationNotices.length > 0) {
+      sessionContext.summary.mcpNotices = [
+        ...(sessionContext.summary.mcpNotices ?? []),
+        ...verificationNotices,
+      ];
     }
     startupValidation.resolve(true);
     if (!isContinuation) input.onWorkAccepted?.();

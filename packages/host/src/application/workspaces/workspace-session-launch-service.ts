@@ -3,6 +3,7 @@ import {
   defaultRuntimeProfileId,
   type AgentSessionControlSendInput,
   type AgentSessionUserMessagePart,
+  type SessionMcpServerOverrides,
   type StartupStep,
   type WorkspaceSession,
   type WorkspaceSessionExecutionTarget,
@@ -10,7 +11,7 @@ import {
   type WorkspaceSessionLaunchResult,
   type WorkspaceSessionRoleSnapshot,
 } from "@openducktor/contracts";
-import { goalCommandBlockedReason } from "@openducktor/core";
+import { type AgentSessionMcpLaunchPlan, goalCommandBlockedReason } from "@openducktor/core";
 import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
@@ -40,6 +41,7 @@ import {
   type WorkspaceSessionNaming,
 } from "./workspace-session-naming";
 import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import {
   createWorkspaceSessionBind,
@@ -71,6 +73,7 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
     commands: Pick<SessionLaunchRuntimePort, "sendUserMessage">;
     live: WorkspaceSessionStartDependencies["live"] &
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
+    sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
   };
 
@@ -235,6 +238,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         const saveRecord = (
           executionTarget: WorkspaceSessionExecutionTarget,
           generatedTitle: string | null,
+          mcpServerOverrides: SessionMcpServerOverrides | undefined,
         ) =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
@@ -255,6 +259,9 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               updatedAt: now,
               archivedAt: null,
             };
+            if (mcpServerOverrides) {
+              session.mcpServerOverrides = mcpServerOverrides;
+            }
             return yield* startupStep(
               { id: "save", label: "Save workspace session" },
               deps.store
@@ -281,13 +288,28 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         if (branchNaming) {
           targetInput.branchNaming = branchNaming;
         }
+        let resolvedMcpPlan: AgentSessionMcpLaunchPlan | undefined;
         const saved = yield* withWorkspaceSessionTarget(
           deps,
           targetInput,
           (executionTarget, retainTarget, generatedTitle) =>
             Effect.gen(function* () {
               yield* attempt.checkCanceled();
-              const created = yield* saveRecord(executionTarget, generatedTitle);
+              const resolvedMcp = request.mcpServerOverrides
+                ? yield* deps.sessionMcp.resolveStrict({
+                    repoPath,
+                    runtimeKind: request.runtimeKind,
+                    runtimeProfileId: request.runtimeProfileId,
+                    sessionDirectory: executionTarget.workingDirectory,
+                    overrides: request.mcpServerOverrides,
+                  })
+                : { effectiveOverrides: undefined, plan: undefined };
+              resolvedMcpPlan = resolvedMcp.plan;
+              const created = yield* saveRecord(
+                executionTarget,
+                generatedTitle,
+                resolvedMcp.effectiveOverrides,
+              );
               rememberSavedDraftSession(draftKey, created.id);
               retainTarget();
               attempt.ownershipSaved();
@@ -312,19 +334,23 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         );
 
         yield* attempt.checkCanceled();
+        const bindOptions: Parameters<typeof bindSession>[1] = {
+          beforeBind: attempt.checkCanceled,
+          onBound: (boundRecord, summary) => {
+            attempt.setResultFields({ record: boundRecord });
+            if (boundRecord.selectedModel) {
+              attempt.setResultFields({ model: boundRecord.selectedModel });
+            }
+            return attempt.createdSession(repoPath, summary, { hold: true });
+          },
+          workStartGuard: { assertCurrent: attempt.assertCurrent },
+        };
+        if (resolvedMcpPlan) {
+          bindOptions.mcpPlan = resolvedMcpPlan;
+        }
         const started = yield* bindSession(
           { workspaceId: request.workspaceId, sessionId: saved.id },
-          {
-            beforeBind: attempt.checkCanceled,
-            onBound: (boundRecord, summary) => {
-              attempt.setResultFields({ record: boundRecord });
-              if (boundRecord.selectedModel) {
-                attempt.setResultFields({ model: boundRecord.selectedModel });
-              }
-              return attempt.createdSession(repoPath, summary, { hold: true });
-            },
-            workStartGuard: { assertCurrent: attempt.assertCurrent },
-          },
+          bindOptions,
         );
         const boundRecord = started.session;
         if (!boundRecord.externalSessionId) {

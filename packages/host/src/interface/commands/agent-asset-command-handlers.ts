@@ -1,7 +1,12 @@
-import { AGENT_ASSET_COMMAND_CONTRACTS, type SchemaCommandContract } from "@openducktor/contracts";
+import {
+  AGENT_ASSET_COMMAND_CONTRACTS,
+  SESSION_MCP_COMMAND_CONTRACTS,
+  type SchemaCommandContract,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { AgentAssetService } from "../../application/agent-assets/agent-asset-service";
+import type { SessionMcpService } from "../../application/agent-assets/session-mcp-service";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import type { HostCommandArgs } from "./command-inputs";
@@ -36,7 +41,10 @@ const handler =
       });
     });
 
-export const createAgentAssetCommandHandlers = (service: AgentAssetService) =>
+export const createAgentAssetCommandHandlers = (
+  service: AgentAssetService,
+  sessionMcp: Pick<SessionMcpService, "options">,
+) =>
   ({
     agent_assets_list: handler(AGENT_ASSET_COMMAND_CONTRACTS.list, service.list),
     agent_assets_mcp_connections: handler(
@@ -54,4 +62,5 @@ export const createAgentAssetCommandHandlers = (service: AgentAssetService) =>
       AGENT_ASSET_COMMAND_CONTRACTS.mcpSignInResult,
       service.mcpSignInResult,
     ),
+    session_mcp_options: handler(SESSION_MCP_COMMAND_CONTRACTS.options, sessionMcp.options),
   }) satisfies HostCommandHandlerDefinitions;

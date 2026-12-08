@@ -2,6 +2,7 @@ import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
+  SessionMcpNotice,
   SessionOperationObservation,
   SubmissionAcknowledgement,
   TaskCompletionObservation,
@@ -21,6 +22,7 @@ export const createLiveWorkflowObservations = () => {
     string,
     NonNullable<AgentSessionLiveSnapshot["approvalPolicyFailure"]>
   >();
+  const mcpNotices = new Map<string, SessionMcpNotice[]>();
   const operations = new Map<string, SessionOperationObservation>();
   const acknowledgements = new Map<string, SubmissionAcknowledgement>();
   const completions = new Map<string, TaskCompletionObservation>();
@@ -94,10 +96,25 @@ export const createLiveWorkflowObservations = () => {
       const key = agentSessionRefKey(snapshot.ref);
       const launch = launches.get(key);
       const approval = approvals.get(key);
+      const notices = mcpNotices.get(key);
       if (launch) result.launchFailure = launch;
       if (approval) result.approvalPolicyFailure = approval;
+      if (notices && notices.length > 0) result.mcpNotices = notices;
       return result;
     },
+    setMcpNotices: (
+      ref: AgentSessionLiveRef,
+      notices: ReadonlyArray<SessionMcpNotice>,
+    ): boolean => {
+      const key = agentSessionRefKey(ref);
+      const next = notices.length > 0 ? notices.map((notice) => ({ ...notice })) : null;
+      const previous = mcpNotices.get(key) ?? null;
+      if (JSON.stringify(previous) === JSON.stringify(next)) return false;
+      if (next === null) mcpNotices.delete(key);
+      else mcpNotices.set(key, next);
+      return true;
+    },
+    clearMcpNotices: (ref: AgentSessionLiveRef) => mcpNotices.delete(agentSessionRefKey(ref)),
     approvalFailure: (ref: AgentSessionLiveRef, message: string | null, timestamp: string) => {
       if (message === null) approvals.delete(agentSessionRefKey(ref));
       else

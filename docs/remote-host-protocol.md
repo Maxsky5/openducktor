@@ -177,6 +177,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `workflows.designer.v1` | The host has the built-in `Workflow designer` role. It reads `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. |
 | `runtime.profiles.v1` | The host supports named runtime profiles, optional `runtimeProfileId` fields on runtime and session commands, `runtimeProfiles` in settings and runtime status, and `usageSourceId` / `sources` / `bySource` on usage reports. Older clients without this capability continue on protocol 22 using the default profile projection. |
 | `repository.shared_files.v1` | The host reads and writes the shared files of a checkout: `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`, `workspace_set_shared_repo_settings_trust`, `workflow_repository_save`, `workflow_repository_versions`, and `workflow_repository_remove`. A client hides the repository controls on a host without it. |
+| `session.mcp_servers.v1` | The host serves `session_mcp_options`, `agent_runtime_load_session_mcp_servers`, and `workspace_session_set_draft_mcp_servers`, accepts optional `mcpServerOverrides` on session launch and fork commands, accepts optional `workingDirectory` on `agent_assets_mcp_connections`, and publishes optional `mcpNotices` on live session snapshots. Clients require both `agent.assets.v1` and `session.mcp_servers.v1` to show per-session MCP controls. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -196,7 +197,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1"]
+  "optionalCapabilities": ["history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1"]
 }
 ```
 

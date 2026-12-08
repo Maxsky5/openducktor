@@ -6,6 +6,7 @@ import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { type GitTargetBranch, gitTargetBranchSchema, UPSTREAM_TARGET_BRANCH } from "./git-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
+import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { agentSessionForkPointSchema } from "./agent-session-schemas";
 import {
   WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
@@ -151,6 +152,7 @@ export const workspaceSessionForkInputSchema = workspaceSessionRefInputSchema.ex
       branchName: workspaceSessionBranchNameSchema,
     }),
   ]),
+  mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
 });
 export type WorkspaceSessionForkInput = z.infer<typeof workspaceSessionForkInputSchema>;
 
@@ -165,6 +167,13 @@ export type WorkspaceSessionForkResult = z.infer<typeof workspaceSessionForkResu
 export const workspaceSessionSetDraftModelInputSchema = workspaceSessionRefInputSchema.extend({
   selectedModel: agentSessionModelSelectionSchema,
 });
+
+export const workspaceSessionSetDraftMcpServersInputSchema = workspaceSessionRefInputSchema.extend({
+  mcpServerOverrides: sessionMcpServerOverridesSchema,
+});
+export type WorkspaceSessionSetDraftMcpServersInput = z.infer<
+  typeof workspaceSessionSetDraftMcpServersInputSchema
+>;
 
 export const workspaceSessionSetTargetBranchInputSchema = workspaceSessionRefInputSchema.extend({
   targetBranch: gitTargetBranchSchema,

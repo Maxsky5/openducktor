@@ -139,27 +139,36 @@ export const loadAgentAssetLocations = (input: {
   roots: AgentAssetRoots;
   homes: RuntimeAssetHomes;
   own: ReadonlyArray<StoreCandidate>;
+  includeSkillFolders?: boolean;
 }): Effect.Effect<AgentAssetLocations, HostError> =>
   Effect.gen(function* () {
     const { roots, homes, runtimeKind } = input;
-    const antigravityEntries = yield* readAntigravitySkillEntries(
-      roots,
-      homes.antigravityConfigDir,
-    );
-    const skills = [
-      ...skillFolders(roots, homes),
-      ...antigravityEntries.map(({ level, path }): SkillFolder => ({
-        level,
-        path,
-        readers: ["antigravity"],
-      })),
-    ].map(({ level, path, readers }): StoreCandidate => ({
-      level,
-      path,
-      readers,
-      build: (real, root, storeReaders) =>
-        createSkillFolderStore({ level, source: level, path: real, readers: storeReaders, root }),
-    }));
+    const includeSkillFolders = input.includeSkillFolders ?? true;
+    const antigravityEntries = includeSkillFolders
+      ? yield* readAntigravitySkillEntries(roots, homes.antigravityConfigDir)
+      : [];
+    const skills = includeSkillFolders
+      ? [
+          ...skillFolders(roots, homes),
+          ...antigravityEntries.map(({ level, path }): SkillFolder => ({
+            level,
+            path,
+            readers: ["antigravity"],
+          })),
+        ].map(({ level, path, readers }): StoreCandidate => ({
+          level,
+          path,
+          readers,
+          build: (real, root, storeReaders) =>
+            createSkillFolderStore({
+              level,
+              source: level,
+              path: real,
+              readers: storeReaders,
+              root,
+            }),
+        }))
+      : [];
     const candidates = [...skills, ...input.own];
     const { repoRoot, resolved, antigravitySkillEntries } = yield* Effect.all(
       {

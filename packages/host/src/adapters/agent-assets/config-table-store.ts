@@ -144,6 +144,7 @@ export const createConfigTableStore = <Kind extends TableKind>(
       content: read.content,
       disabledInEntry: off !== null && value[off.key] === off.value,
       invalidReason: invalidReason(value),
+      rawEntry: value,
     };
   };
   const currentEntry = (text: string, entry: AgentAssetStoreEntry) =>

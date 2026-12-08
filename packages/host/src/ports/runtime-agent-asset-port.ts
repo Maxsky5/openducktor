@@ -14,7 +14,9 @@ import type {
   AgentAssetSource,
   RuntimeKind,
   RuntimeMcpConnection,
+  SessionMcpServerOption,
 } from "@openducktor/contracts";
+import type { AgentSessionMcpDefinition } from "@openducktor/core";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
 
@@ -22,6 +24,18 @@ import type { HostError } from "../effect/host-errors";
 export type AgentAssetRoots = {
   readonly homeDir: string;
   readonly repoRoot: string | null;
+  /** Optional session working directory (for example a Git worktree) for session-scoped reads. */
+  readonly sessionDirectory?: string | null;
+};
+
+export type SessionMcpServerEntry = {
+  readonly option: SessionMcpServerOption;
+  readonly definition: AgentSessionMcpDefinition | null;
+};
+
+export type SessionMcpRuntimeOptions = {
+  readonly servers: ReadonlyArray<SessionMcpServerEntry>;
+  readonly note: string | null;
 };
 
 export type AgentAssetSecretValue = { readonly key: string; readonly value: string };
@@ -67,6 +81,8 @@ export type AgentAssetStoreEntry = {
   readonly disabledInEntry: boolean;
   /** Why the runtime does not load the entry, or `null` when it loads it. */
   readonly invalidReason: string | null;
+  /** Raw native table object from the config file, host-internal only. */
+  readonly rawEntry?: AgentSessionMcpDefinition;
 };
 
 type AgentAssetStoreWrite = {
@@ -174,6 +190,11 @@ export type RuntimeAgentAssetPort = {
   mcpConnections(
     roots: AgentAssetRoots,
   ): Effect.Effect<ReadonlyArray<RuntimeMcpConnection>, HostError>;
+  sessionMcpServers(input: {
+    readonly roots: AgentAssetRoots;
+    readonly sessionDirectory: string;
+    readonly catalog: boolean;
+  }): Effect.Effect<SessionMcpRuntimeOptions, HostError>;
   startMcpSignIn(
     roots: AgentAssetRoots,
     serverName: string,

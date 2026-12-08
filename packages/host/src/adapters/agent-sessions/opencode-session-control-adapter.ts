@@ -4,7 +4,6 @@ import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-ope
 import type { AgentJsonGenerationInput } from "@openducktor/contracts";
 import {
   type AcceptedAgentInput,
-  type AgentSessionControlSummary,
   type AgentSessionLiveRef,
   type RuntimeSessionScope,
   type AgentSessionUserMessagePart,
@@ -19,7 +18,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import {
-  toAgentSessionControlSummary,
+  toAgentSessionControlLaunchSummary,
   toStartedSessionRoot,
 } from "../../application/agent-sessions/agent-session-control-summary";
 import { commitTitleUpdate } from "../../application/agent-sessions/agent-session-title-update";
@@ -32,6 +31,7 @@ import {
 } from "../../ports/agent-session-send-error";
 import type {
   AgentSessionControlAdapterPort,
+  AgentSessionControlLaunchSummary,
   AgentSessionLiveAdapterMutation,
   AgentSessionTitleUpdateOutcome,
 } from "../../ports/agent-session-live-adapter-port";
@@ -98,7 +98,7 @@ export const createOpenCodeSessionControlAdapter = ({
     repoPath: string,
     run: () => Promise<AgentSessionSummary>,
     sessionScope?: RuntimeSessionScope,
-  ): Effect.Effect<AgentSessionControlSummary, HostError> =>
+  ): Effect.Effect<AgentSessionControlLaunchSummary, HostError> =>
     serializeRuntime(
       Effect.tryPromise({
         try: run,
@@ -116,7 +116,7 @@ export const createOpenCodeSessionControlAdapter = ({
             changes: state.applyControlSummary(repoPath, summary),
           })),
         ),
-        Effect.flatMap((summary) => toAgentSessionControlSummary(summary, operation)),
+        Effect.flatMap((summary) => toAgentSessionControlLaunchSummary(summary, operation)),
       ),
     );
 
@@ -205,6 +205,9 @@ export const createOpenCodeSessionControlAdapter = ({
       if (input.model) {
         request.model = input.model;
       }
+      if (input.mcpPlan) {
+        request.mcpPlan = input.mcpPlan;
+      }
       return runSummary(
         "opencode-live-session.start-session",
         input.repoPath,
@@ -228,6 +231,9 @@ export const createOpenCodeSessionControlAdapter = ({
       if (input.systemPrompt) {
         request.systemPrompt = input.systemPrompt;
       }
+      if (input.mcpPlan) {
+        request.mcpPlan = input.mcpPlan;
+      }
       return runSummary("opencode-live-session.resume-session", input.repoPath, () =>
         connection.resumeSession(request),
       );
@@ -248,6 +254,9 @@ export const createOpenCodeSessionControlAdapter = ({
       }
       if (input.systemPrompt) {
         request.systemPrompt = input.systemPrompt;
+      }
+      if (input.mcpPlan) {
+        request.mcpPlan = input.mcpPlan;
       }
       return sendGate
         .run(
@@ -290,6 +299,9 @@ export const createOpenCodeSessionControlAdapter = ({
       }
       if (input.model) {
         request.model = input.model;
+      }
+      if (input.mcpPlan) {
+        request.mcpPlan = input.mcpPlan;
       }
       return withForkedSessionCleanup(input, controls, (capture) =>
         runSummary(

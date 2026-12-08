@@ -53,6 +53,7 @@ const createFakeController = (state: FakeState): CodexAssetController => ({
     state.released.push(threadId);
   },
   listMcpServerStatuses: async () => state.statuses.shift() ?? [],
+  readConfigLayers: async () => [],
   startMcpOauthLogin: async (_runtimeId, params) => {
     state.logins.push({ name: params.name, threadId: params.threadId });
     return { authorizationUrl: "https://auth.example/start", loginId: "login-1" };
@@ -434,5 +435,58 @@ describe("Codex agent assets", () => {
     expect(port.validateName("subagent", "code reviewer")).not.toBeNull();
     expect(port.validateName("skill", "Review")).not.toBeNull();
     expect(port.validateName("skill", "review-2")).toBeNull();
+  });
+
+  test("evaluates Codex project trust against sessionDirectory rather than repoRoot for worktrees", async () => {
+    const { home, repo } = await setup();
+    const worktree = join(repo, "..", "wt-1");
+    await mkdir(worktree, { recursive: true });
+    await write(
+      join(home, ".codex", "config.toml"),
+      `[projects."${repo}"]\ntrust_level = "trusted"\n`,
+    );
+    await write(
+      join(worktree, ".codex", "config.toml"),
+      `[mcp_servers.wtDocs]\nurl = "https://mcp.example/wt"\n`,
+    );
+    const port = createPort(home, newState());
+
+    const untrustedResult = await Effect.runPromise(
+      port.sessionMcpServers({
+        roots: { homeDir: home, repoRoot: repo },
+        sessionDirectory: worktree,
+        catalog: false,
+      }),
+    );
+    expect(untrustedResult.servers).toEqual([
+      expect.objectContaining({
+        option: expect.objectContaining({
+          name: "wtDocs",
+          defaultEnabled: false,
+          lockedReason: expect.stringContaining(worktree),
+        }),
+      }),
+    ]);
+
+    await write(
+      join(home, ".codex", "config.toml"),
+      `[projects."${worktree}"]\ntrust_level = "trusted"\n`,
+    );
+    const trustedResult = await Effect.runPromise(
+      port.sessionMcpServers({
+        roots: { homeDir: home, repoRoot: repo },
+        sessionDirectory: worktree,
+        catalog: false,
+      }),
+    );
+    expect(trustedResult.servers).toEqual([
+      expect.objectContaining({
+        option: expect.objectContaining({
+          name: "wtDocs",
+          defaultEnabled: true,
+          lockedReason: null,
+        }),
+      }),
+    ]);
   });
 });

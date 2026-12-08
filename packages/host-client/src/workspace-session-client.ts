@@ -13,11 +13,13 @@ import {
   type WorkspaceSessionStartInput,
   workspaceSessionStartInputSchema,
   type WorkspaceSessionRefInput,
+  type WorkspaceSessionSetDraftMcpServersInput,
   type WorkspaceSessionSetTargetBranchInput,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
   type WorkspaceSessionWorktreesListResult,
   workspaceSessionForkInputSchema,
+  workspaceSessionSetDraftMcpServersInputSchema,
 } from "@openducktor/contracts";
 import { type BackgroundOperationInvocation, type HostCommandInvoke } from "./invoke-utils";
 
@@ -73,6 +75,15 @@ export class HostWorkspaceSessionClient {
     input: WorkspaceSessionRefInput & { selectedModel: AgentSessionModelSelection },
   ): Promise<WorkspaceSession> {
     return this.invoke("workspace_session_set_draft_model", input);
+  }
+
+  workspaceSessionSetDraftMcpServers(
+    input: WorkspaceSessionSetDraftMcpServersInput,
+  ): Promise<WorkspaceSession> {
+    return this.invoke(
+      "workspace_session_set_draft_mcp_servers",
+      workspaceSessionSetDraftMcpServersInputSchema.parse(input),
+    );
   }
 
   workspaceSessionSetTargetBranch(

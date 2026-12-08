@@ -1,5 +1,6 @@
 import { createClaudeAgentAssets } from "../../adapters/agent-assets/claude-agent-asset-behavior";
 import { createClaudeTextGeneration } from "../../adapters/claude/claude-text-generation";
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import type { ClaudeLaunchPolicyPort } from "../../application/runtimes/claude-launch-policy";
 import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
@@ -35,6 +36,7 @@ export type CreateClaudeRuntimeCompositionInput = {
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
   readEnv: () => NodeJS.ProcessEnv;
+  readRuntimeVersion?: (profileId?: RuntimeProfileId) => string | null;
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeExecutableProbe: RuntimeExecutableProbePort;
@@ -55,6 +57,7 @@ export const createClaudeRuntimeComposition = ({
   liveSessionLifecycle,
   onBackgroundFailure,
   readEnv,
+  readRuntimeVersion,
   resolveMcpBridgeConnection,
   resolveWorkflowRolePolicy,
   runtimeExecutableProbe,
@@ -101,6 +104,9 @@ export const createClaudeRuntimeComposition = ({
       sessionStore,
       toolDiscovery,
     };
+    if (readRuntimeVersion) {
+      agentSdkServiceInput.readRuntimeVersion = () => readRuntimeVersion(runtime.runtimeProfileId);
+    }
     const textGenerationInput: Parameters<typeof createClaudeTextGeneration>[0] = {
       claudeExecutablePath,
       processEnv,

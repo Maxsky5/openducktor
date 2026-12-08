@@ -3,9 +3,13 @@ import {
   type AgentAssetNativeFields,
   type AgentAssetLevel,
   type AgentAssetSource,
+  isManagedOdtMcpServerName,
+  RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type RuntimeMcpConnection,
+  type SessionMcpSettingsAction,
 } from "@openducktor/contracts";
+import type { AgentSessionMcpDefinition } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type {
@@ -15,6 +19,7 @@ import type {
   AgentAssetStore,
   AgentAssetStoreEntry,
   RuntimeAgentAssetPort,
+  SessionMcpServerEntry,
 } from "../../ports/runtime-agent-asset-port";
 import {
   type AgentAssetLocations,
@@ -40,7 +45,16 @@ export type RuntimeAssetContext<Settings> = {
   readonly settings: Settings;
 };
 
-type CatalogOption = { readonly catalog: boolean };
+type CatalogOption = {
+  readonly catalog: boolean;
+  readonly sessionMcp?: boolean;
+};
+
+export type SessionMcpOverrideDecision = {
+  readonly lockedReason: string | null;
+  readonly settingsAction: SessionMcpSettingsAction | null;
+  readonly definition: AgentSessionMcpDefinition | null;
+};
 
 /** The own locations of a runtime, and what the runtime found while it looked for them. */
 type RuntimeAssetLocated<Found> = {
@@ -83,6 +97,12 @@ export type RuntimeAssetBehavior<Settings, Found = null> = {
     record: AgentAssetRecord,
     enabled: boolean,
   ): Effect.Effect<void, HostError>;
+  sessionOverride?(
+    context: RuntimeAssetContext<Settings>,
+    record: AgentAssetRecord,
+    activeServers: ReadonlyArray<AgentAssetRecord>,
+  ): SessionMcpOverrideDecision;
+  readonly sessionMcpNote?: string | null;
   mcpConnections(
     roots: AgentAssetRoots,
     context: Effect.Effect<RuntimeAssetContext<Settings>, HostError>,
@@ -131,7 +151,7 @@ export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
   env: () => NodeJS.ProcessEnv;
 }): RuntimeAgentAssetPort => {
   const { behavior } = input;
-  const loadLocations = (roots: AgentAssetRoots) =>
+  const loadLocations = (roots: AgentAssetRoots, includeSkillFolders = true) =>
     Effect.gen(function* () {
       const homes = resolveRuntimeAssetHomes(roots.homeDir, input.env());
       const own = yield* behavior.locate(roots, homes);
@@ -140,21 +160,22 @@ export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
         roots,
         homes,
         own: own.stores,
+        includeSkillFolders,
       });
       return { homes, locations, found: own.found };
     });
   const context = (roots: AgentAssetRoots, options: CatalogOption = { catalog: false }) =>
     Effect.gen(function* () {
-      const { homes, locations, found } = yield* loadLocations(roots);
+      const { homes, locations, found } = yield* loadLocations(roots, !options.sessionMcp);
       const settings = yield* behavior.readSettings({ roots, homes, locations, found }, options);
       return { roots, homes, locations, settings } satisfies RuntimeAssetContext<Settings>;
     });
 
-  const readFileRecords = (current: RuntimeAssetContext<Settings>) =>
+  const readFileRecords = (current: RuntimeAssetContext<Settings>, kind?: AgentAssetKind) =>
     Effect.gen(function* () {
       const records: AgentAssetRecord[] = [];
       const lists = yield* Effect.forEach(
-        storesOf(current.locations, behavior.runtimeKind),
+        storesOf(current.locations, behavior.runtimeKind, kind),
         (store) => store.list().pipe(Effect.map((entries) => ({ store, entries }))),
         { concurrency: "unbounded" },
       );
@@ -195,23 +216,34 @@ export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
       return records;
     });
 
+  const loadActiveRecords = (
+    roots: AgentAssetRoots,
+    readOptions: CatalogOption,
+    kind?: AgentAssetKind,
+  ) =>
+    Effect.gen(function* () {
+      const current = yield* context(roots, readOptions);
+      const files = yield* readFileRecords(current, kind);
+      const extras = yield* behavior.extras(current, files, readOptions);
+      const order = storesOf(current.locations, behavior.runtimeKind, kind).map(
+        (store) => store.id,
+      );
+      const records = markActive([...files, ...extras], (record) =>
+        behavior.rank(
+          current,
+          record,
+          record.origin === "file" ? order.indexOf(record.store.id) : record.loadOrder,
+        ),
+      );
+      return { current, records };
+    });
+
   return {
     runtimeKind: behavior.runtimeKind,
     list: (roots, options) =>
-      Effect.gen(function* () {
-        const catalog = { catalog: !options?.filesOnly };
-        const current = yield* context(roots, catalog);
-        const files = yield* readFileRecords(current);
-        const extras = yield* behavior.extras(current, files, catalog);
-        const order = storesOf(current.locations, behavior.runtimeKind).map((store) => store.id);
-        return markActive([...files, ...extras], (record) =>
-          behavior.rank(
-            current,
-            record,
-            record.origin === "file" ? order.indexOf(record.store.id) : record.loadOrder,
-          ),
-        );
-      }),
+      loadActiveRecords(roots, { catalog: !options?.filesOnly }).pipe(
+        Effect.map(({ records }) => records),
+      ),
     stores: (roots) =>
       loadLocations(roots).pipe(
         Effect.map(({ locations }) => storesOf(locations, behavior.runtimeKind)),
@@ -268,6 +300,53 @@ export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
       );
     },
     mcpConnections: (roots) => behavior.mcpConnections(roots, context(roots)),
+    sessionMcpServers: ({ roots, sessionDirectory, catalog }) =>
+      Effect.gen(function* () {
+        const effectiveRoots: AgentAssetRoots = { ...roots, sessionDirectory };
+        const { current, records: all } = yield* loadActiveRecords(
+          effectiveRoots,
+          { catalog, sessionMcp: true },
+          "mcp_server",
+        );
+        const mcpRecords = all.filter(
+          (record) => record.kind === "mcp_server" && !isManagedOdtMcpServerName(record.name),
+        );
+        const byName = new Map<string, AgentAssetRecord>();
+        for (const record of mcpRecords) {
+          if (record.active) byName.set(record.name, record);
+        }
+        // Keep unrepresented names (for example untrusted repo-only or invalid config entries) so
+        // the session UI lists them once as locked rows instead of hiding them.
+        for (const record of mcpRecords) {
+          if (!byName.has(record.name)) byName.set(record.name, record);
+        }
+        const selected = [...byName.values()].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        );
+        const runtimeLabel = RUNTIME_DESCRIPTORS_BY_KIND[behavior.runtimeKind].label;
+        const servers: SessionMcpServerEntry[] = selected.map((record) => {
+          const decision: SessionMcpOverrideDecision = behavior.sessionOverride
+            ? behavior.sessionOverride(current, record, selected)
+            : {
+                lockedReason: `${runtimeLabel} does not support per-session MCP changes.`,
+                settingsAction: null,
+                definition: null,
+              };
+          return {
+            option: {
+              name: record.name,
+              defaultEnabled: record.enabled,
+              lockedReason: decision.lockedReason,
+              settingsAction: decision.settingsAction,
+            },
+            definition: decision.definition,
+          };
+        });
+        return {
+          servers,
+          note: behavior.sessionMcpNote ?? null,
+        };
+      }),
     startMcpSignIn: behavior.startMcpSignIn,
   };
 };

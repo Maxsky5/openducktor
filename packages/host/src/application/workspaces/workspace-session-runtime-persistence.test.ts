@@ -1,4 +1,5 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -999,6 +1000,7 @@ describe("Workspace Session persistence through the shared command module", () =
       repoPath: database.repoPath,
     });
     const workspace = createWorkspaceSessionService({
+      sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },

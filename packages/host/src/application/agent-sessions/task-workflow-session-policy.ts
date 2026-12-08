@@ -21,6 +21,7 @@ import {
   type TaskLifecycle,
   type PrepareRolePolicy,
 } from "./task-session-operations";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import { readStoredWorkflowSession, storeWorkflowSession } from "./task-workflow-session-storage";
 import type {
   AgentSessionOperationPolicy,
@@ -48,6 +49,7 @@ export const createTaskWorkflowSessionPolicy = ({
   persistTaskModel,
   resolveRoot,
   prepareRolePolicy,
+  sessionMcp,
 }: {
   prepareRolePolicy: PrepareRolePolicy;
   canonicalizeRepoPath: CanonicalizeRepoPath;
@@ -61,6 +63,7 @@ export const createTaskWorkflowSessionPolicy = ({
   resolveRoot: (
     ref: AgentSessionLiveRef,
   ) => Effect.Effect<import("@openducktor/contracts").AgentSessionAuthorizedRoot, HostError>;
+  sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
 }) => {
   const progress: TaskSessionProgress = {
     checkCanceled: () => Effect.void,
@@ -77,6 +80,7 @@ export const createTaskWorkflowSessionPolicy = ({
     taskLifecycle,
     taskSessionStart,
     prepareRolePolicy,
+    sessionMcp,
     writes: {
       saveSession: (input) =>
         tasks.agentSessionUpsert(input).pipe(Effect.as({ publish: Effect.void })),
@@ -147,18 +151,27 @@ export const createTaskWorkflowSessionPolicy = ({
         prepareResume: (input) =>
           Effect.gen(function* () {
             const stored = yield* readStored(input, "read-resume");
-            return {
+            const isRoot = input.externalSessionId === stored.externalSessionId;
+            const resolvedMcp = stored.mcpServerOverrides
+              ? yield* sessionMcp.resolveLenient({
+                  repoPath: input.repoPath,
+                  runtimeKind: stored.runtimeKind,
+                  runtimeProfileId: stored.runtimeProfileId,
+                  sessionDirectory: stored.workingDirectory,
+                  overrides: stored.mcpServerOverrides,
+                })
+              : null;
+            const nextOverrides = resolvedMcp
+              ? resolvedMcp.prunedOverrides
+              : stored.mcpServerOverrides;
+            const basePrepared = {
               input: {
                 ...input,
                 runtimeKind: stored.runtimeKind,
-                workingDirectory:
-                  input.externalSessionId === stored.externalSessionId
-                    ? stored.workingDirectory
-                    : input.workingDirectory,
-                model:
-                  input.externalSessionId === stored.externalSessionId
-                    ? (stored.selectedModel ?? undefined)
-                    : undefined,
+                workingDirectory: isRoot ? stored.workingDirectory : input.workingDirectory,
+                model: isRoot ? (stored.selectedModel ?? undefined) : undefined,
+                mcpPlan: resolvedMcp?.plan,
+                preLaunchMcpNotices: resolvedMcp?.notices,
               },
               save: (summary: AgentSessionControlSummary) => {
                 if (summary.externalSessionId !== stored.externalSessionId) return Effect.void;
@@ -174,8 +187,34 @@ export const createTaskWorkflowSessionPolicy = ({
                   sessionScope: scope,
                   model: selectedModel ?? undefined,
                   selectedModel,
+                  mcpServerOverrides: nextOverrides,
                   summary,
                 }).pipe(Effect.asVoid);
+              },
+            };
+            if (!isRoot || !resolvedMcp?.changed) return basePrepared;
+            return {
+              ...basePrepared,
+              saveContinued: () => {
+                const updatedSession: AgentSessionRecord = { ...stored };
+                if (nextOverrides) {
+                  updatedSession.mcpServerOverrides = nextOverrides;
+                } else {
+                  delete updatedSession.mcpServerOverrides;
+                }
+                return tasks
+                  .agentSessionUpsert({
+                    workspaceId: scope.workspaceId,
+                    repoPath: input.repoPath,
+                    taskId: scope.taskId,
+                    session: updatedSession,
+                  })
+                  .pipe(
+                    Effect.asVoid,
+                    Effect.mapError((cause) =>
+                      toHostOperationError(cause, "task-workflow-session.prune-mcp"),
+                    ),
+                  );
               },
             };
           }),

@@ -19,6 +19,8 @@ import {
   type AgentSessionControlUpdateTitleInput,
   type AgentJsonGenerationInput,
   type AgentTextGenerationInput,
+  type SessionLiveMcpServersResponse,
+  type SessionMcpNotice,
 } from "@openducktor/contracts";
 import {
   AgentSessionMessageAcceptanceUnknownError,
@@ -65,6 +67,12 @@ import {
   installOpenCodeRootPolicy,
   putOpenCodeInstructions,
 } from "./opencode-permissions";
+import {
+  type PreparedOpenCodeSessionMcp,
+  readOpenCodeLiveMcpServers,
+  withPreparedOpenCodeSessionMcp,
+  type OpenCodeSessionMcpContext,
+} from "./opencode-session-mcp";
 import { resolveOpencodeSessionPolicy } from "./opencode-session-policy";
 import { buildOpenCodePromptText } from "./opencode-user-message-encoding";
 import { OPENCODE_GOAL_PLUGIN_OFF_MESSAGE, openCodeGoalCommandText } from "./opencode-goals";
@@ -94,6 +102,7 @@ export type OpenCodeSessionBinding = {
   scope: RuntimeSessionScope;
   detail: SessionInfo;
   prepared: boolean;
+  mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>;
 };
 export type OpenCodeControlHooks = {
   readDirectory: ReadOpencodeDirectory;
@@ -108,6 +117,20 @@ export type OpenCodeControlHooks = {
     workingDirectory: string;
     sessionScope?: RuntimeSessionScope | undefined;
   }) => Promise<void>;
+  /** Connects opted-in `disabled: true` MCP servers for a session folder. */
+  activateMcp?: (input: {
+    readonly sessionId: string;
+    readonly directory: string;
+    readonly servers: ReadonlyArray<string>;
+    readonly onRuntimeFailure: "fail" | "notice";
+    readonly identity: OperationIdentity;
+  }) => Promise<SessionMcpNotice[]>;
+  /** Re-connects opted-in MCP servers for a session after a folder shutdown. */
+  restoreMcpActivations?: (sessionId: string, identity: OperationIdentity) => Promise<void>;
+  /** Releases opted-in MCP activations for sessions that failed setup. */
+  releaseMcpActivations?: (sessionIds: ReadonlyArray<string>) => Promise<void>;
+  /** Lists globally disabled MCP servers currently activated (or stuck connected) in `directory`. */
+  protectedMcpServersForDirectory?: (directory: string) => ReadonlyArray<string>;
   /** Waits until the location of `generate.*` has loaded `model`. */
   awaitGenerationModel: (
     identity: OperationIdentity,
@@ -247,7 +270,11 @@ export class OpencodeSdkAdapter {
     });
   }
 
-  summary(binding: OpenCodeSessionBinding, running = false): AgentSessionSummary {
+  summary(
+    binding: OpenCodeSessionBinding,
+    running = false,
+    mcpNotices?: ReadonlyArray<SessionMcpNotice>,
+  ): AgentSessionSummary {
     const summary: AgentSessionSummary = {
       externalSessionId: binding.detail.id,
       runtimeKind: "opencode",
@@ -261,6 +288,7 @@ export class OpencodeSdkAdapter {
       summary.model = modelSelection(binding.detail.model);
       if (binding.detail.agent) summary.model.profileId = binding.detail.agent;
     }
+    if (mcpNotices && mcpNotices.length > 0) summary.mcpNotices = [...mcpNotices];
     return summary;
   }
 
@@ -285,6 +313,7 @@ export class OpencodeSdkAdapter {
     scope: RuntimeSessionScope,
     detail: SessionInfo,
     prepared = false,
+    mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
   ): OpenCodeSessionBinding {
     const previous = this.bindings.get(detail.id);
     if (
@@ -299,10 +328,42 @@ export class OpencodeSdkAdapter {
         "identity_mismatch",
         "The conversation already has a different OpenDucktor association.",
       );
-    const binding = { ref, scope, detail, prepared: prepared || previous?.prepared === true };
+    const effectiveMcpOverrides = mcpOverrides ?? previous?.mcpOverrides;
+    const binding: OpenCodeSessionBinding = {
+      ref,
+      scope,
+      detail,
+      prepared: prepared || previous?.prepared === true,
+    };
+    if (effectiveMcpOverrides !== undefined) {
+      binding.mcpOverrides = effectiveMcpOverrides;
+    }
     this.bindings.set(detail.id, binding);
     this.hooks.admitted(binding);
     return binding;
+  }
+
+  private mcpContext(): OpenCodeSessionMcpContext {
+    return {
+      client: this.client,
+      bindings: this.bindings,
+      hooks: this.hooks,
+      resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
+      policySessionId: (detail) => this.policySessionId(detail),
+      readSession: (ref, operation) => this.readSession(ref, operation),
+    };
+  }
+
+  private withPreparedSessionMcp<T>(
+    input: {
+      readonly sessionId: string;
+      readonly directory: string;
+      readonly mcpPlan?: StartAgentSessionInput["mcpPlan"];
+      readonly identity: OperationIdentity;
+    },
+    run: (prepared: PreparedOpenCodeSessionMcp) => Promise<T>,
+  ): Promise<T> {
+    return withPreparedOpenCodeSessionMcp(this.mcpContext(), input, run);
   }
 
   private async readBinding(
@@ -332,24 +393,56 @@ export class OpencodeSdkAdapter {
     input: ResumeAgentSessionInput,
     generation = this.generation(input.externalSessionId),
   ): Promise<OpenCodeSessionBinding> {
+    const { binding } = await this.bindWithMcpNotices(input, generation);
+    return binding;
+  }
+
+  private async bindWithMcpNotices(
+    input: ResumeAgentSessionInput,
+    generation = this.generation(input.externalSessionId),
+  ): Promise<{
+    readonly binding: OpenCodeSessionBinding;
+    readonly mcpNotices: SessionMcpNotice[];
+  }> {
     const detail = await this.readBinding(input, generation);
-    await this.request(input, "install session controls", async () => {
+    return this.request(input, "install session controls", async () => {
       await this.hooks.ensureMcp(input);
       this.assertCurrent(input, generation);
-      const install = detail.parentID ? installOpenCodePolicy : installOpenCodeRootPolicy;
-      await install({
-        client: this.client,
-        detail,
-        identity: input,
-        scope: input.sessionScope,
-        policySessionId: this.policySessionId(detail),
-        repoPath: input.repoPath,
-        resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
-        systemPrompt: input.systemPrompt,
-      });
+      return this.withPreparedSessionMcp(
+        {
+          sessionId: detail.id,
+          directory: input.workingDirectory,
+          mcpPlan: input.mcpPlan,
+          identity: input,
+        },
+        async (preparedMcp) => {
+          this.assertCurrent(input, generation);
+          const install = detail.parentID ? installOpenCodePolicy : installOpenCodeRootPolicy;
+          await install({
+            client: this.client,
+            detail,
+            identity: input,
+            scope: input.sessionScope,
+            policySessionId: this.policySessionId(detail),
+            repoPath: input.repoPath,
+            resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
+            systemPrompt: input.systemPrompt,
+            mcpDenyRules: preparedMcp.mcpDenyRules,
+          });
+          this.assertCurrent(input, generation);
+          return {
+            binding: this.admit(
+              input,
+              input.sessionScope,
+              detail,
+              true,
+              preparedMcp.effectiveOverrides,
+            ),
+            mcpNotices: preparedMcp.mcpNotices,
+          };
+        },
+      );
     });
-    this.assertCurrent(input, generation);
-    return this.admit(input, input.sessionScope, detail, true);
   }
 
   async startSession(input: StartAgentSessionInput): Promise<AgentSessionSummary> {
@@ -389,25 +482,39 @@ export class OpencodeSdkAdapter {
       };
       try {
         this.requester.verifySession(detail, input);
-        await installOpenCodeRootPolicy({
-          client: this.client,
-          detail,
-          identity: ref,
-          scope: input.sessionScope,
-          policySessionId: sessionID,
-          repoPath: ref.repoPath,
-          resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
-          systemPrompt: input.systemPrompt,
-          creationSettings: settings,
-          native: [],
-        });
-        return this.summary(
-          this.admit(
-            ref,
-            input.sessionScope,
-            await this.readSession(ref, "confirm the new conversation"),
-            true,
-          ),
+        return await this.withPreparedSessionMcp(
+          {
+            sessionId: sessionID,
+            directory: input.workingDirectory,
+            mcpPlan: input.mcpPlan,
+            identity: ref,
+          },
+          async (preparedMcp) => {
+            await installOpenCodeRootPolicy({
+              client: this.client,
+              detail,
+              identity: ref,
+              scope: input.sessionScope,
+              policySessionId: sessionID,
+              repoPath: ref.repoPath,
+              resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
+              systemPrompt: input.systemPrompt,
+              creationSettings: settings,
+              mcpDenyRules: preparedMcp.mcpDenyRules,
+              native: [],
+            });
+            return this.summary(
+              this.admit(
+                ref,
+                input.sessionScope,
+                await this.readSession(ref, "confirm the new conversation"),
+                true,
+                preparedMcp.effectiveOverrides,
+              ),
+              false,
+              preparedMcp.mcpNotices,
+            );
+          },
         );
       } catch (cause) {
         return this.cleanupNewSession(sessionID, cause);
@@ -431,19 +538,34 @@ export class OpencodeSdkAdapter {
   private async bindForResume(
     input: ResumeAgentSessionInput | ContinueInterruptedAgentTurnInput,
     generation: number,
-  ) {
-    return this.bindings.get(input.externalSessionId)?.prepared
-      ? this.admit(input, input.sessionScope, await this.readBinding(input, generation), true)
-      : this.bind(input, generation);
+  ): Promise<{
+    readonly binding: OpenCodeSessionBinding;
+    readonly mcpNotices: SessionMcpNotice[];
+  }> {
+    if (this.bindings.get(input.externalSessionId)?.prepared) {
+      return {
+        binding: this.admit(
+          input,
+          input.sessionScope,
+          await this.readBinding(input, generation),
+          true,
+        ),
+        mcpNotices: [],
+      };
+    }
+    return this.bindWithMcpNotices(input, generation);
   }
 
   async resumeSession(input: ResumeAgentSessionInput): Promise<AgentSessionSummary> {
-    const binding = await this.bindForResume(input, this.generation(input.externalSessionId));
+    const { binding, mcpNotices } = await this.bindForResume(
+      input,
+      this.generation(input.externalSessionId),
+    );
     input.onWorkAccepted?.();
     const active = await this.request(input, "read session activity", () =>
       this.client.session.active(),
     );
-    return this.summary(binding, Boolean(active[binding.detail.id]));
+    return this.summary(binding, Boolean(active[binding.detail.id]), mcpNotices);
   }
 
   /**
@@ -454,7 +576,7 @@ export class OpencodeSdkAdapter {
     input: ContinueInterruptedAgentTurnInput,
   ): Promise<AgentSessionSummary> {
     const generation = this.generation(input.externalSessionId);
-    const binding = await this.bindForResume(input, generation);
+    const { binding, mcpNotices } = await this.bindForResume(input, generation);
     const [active, latestTurn] = await this.request(input, "read the interrupted turn", () =>
       Promise.all([
         this.client.session.active().then((sessions) => Boolean(sessions[binding.detail.id])),
@@ -475,7 +597,10 @@ export class OpencodeSdkAdapter {
             : `OpenCode session '${input.externalSessionId}' has no turn to continue.`,
       });
     await this.request(input, "continue the interrupted turn", async () => {
-      await this.hooks.restoreMcp(input);
+      await Promise.all([
+        this.hooks.restoreMcp(input),
+        this.hooks.restoreMcpActivations?.(input.externalSessionId, input),
+      ]);
       await this.putRootInstructions(input, binding);
       this.assertCurrent(input, generation);
       assertAgentWorkStartCurrent(input);
@@ -488,7 +613,7 @@ export class OpencodeSdkAdapter {
       await sending;
       input.onWorkAccepted?.();
     });
-    return this.summary(binding, true);
+    return this.summary(binding, true, mcpNotices);
   }
 
   async forkSession(input: ForkAgentSessionInput): Promise<AgentSessionSummary> {
@@ -567,33 +692,49 @@ export class OpencodeSdkAdapter {
         }
         if (input.forkPoint) await this.hooks.ensureMcp(input);
         assertAgentWorkStartCurrent(input);
-        await installOpenCodeRootPolicy({
-          client: this.client,
-          detail,
-          identity: ref,
-          scope: input.sessionScope,
-          policySessionId: sessionID,
-          repoPath: ref.repoPath,
-          resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
-          systemPrompt: input.systemPrompt,
-          creationSettings: settings,
-          native,
-        });
-        const title = resolveOpencodeSessionPolicy(
-          input,
-          sessionID,
-          OPENCODE_RUNTIME_DESCRIPTOR,
-          "fork the conversation",
-          this.options.resolveWorkflowRolePolicy,
-        ).title;
-        if (title) await this.client.session.update({ sessionID: detail.id, title });
-        if (input.model) await this.updateNativeModel(ref, input.model);
-        const confirmed = await this.readSession(ref, "confirm the fork");
-        if (boundary) {
-          checkReplyForkBoundary(sourceRef, confirmed, boundary);
-          await requireIdleFork(this.client, ref);
-        }
-        return this.summary(this.admit(ref, input.sessionScope, confirmed, true));
+        return await this.withPreparedSessionMcp(
+          {
+            sessionId: sessionID,
+            directory: ref.workingDirectory,
+            mcpPlan: input.mcpPlan,
+            identity: ref,
+          },
+          async (preparedMcp) => {
+            assertAgentWorkStartCurrent(input);
+            await installOpenCodeRootPolicy({
+              client: this.client,
+              detail,
+              identity: ref,
+              scope: input.sessionScope,
+              policySessionId: sessionID,
+              repoPath: ref.repoPath,
+              resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
+              systemPrompt: input.systemPrompt,
+              creationSettings: settings,
+              mcpDenyRules: preparedMcp.mcpDenyRules,
+              native,
+            });
+            const title = resolveOpencodeSessionPolicy(
+              input,
+              sessionID,
+              OPENCODE_RUNTIME_DESCRIPTOR,
+              "fork the conversation",
+              this.options.resolveWorkflowRolePolicy,
+            ).title;
+            if (title) await this.client.session.update({ sessionID: detail.id, title });
+            if (input.model) await this.updateNativeModel(ref, input.model);
+            const confirmed = await this.readSession(ref, "confirm the fork");
+            if (boundary) {
+              checkReplyForkBoundary(sourceRef, confirmed, boundary);
+              await requireIdleFork(this.client, ref);
+            }
+            return this.summary(
+              this.admit(ref, input.sessionScope, confirmed, true, preparedMcp.effectiveOverrides),
+              false,
+              preparedMcp.mcpNotices,
+            );
+          },
+        );
       } catch (cause) {
         return this.cleanupNewSession(sessionID, cause);
       }
@@ -682,7 +823,10 @@ export class OpencodeSdkAdapter {
           );
         return { type: "command_accepted", commandName: "compact", inputId: item.id };
       }
-      await this.hooks.restoreMcp(input);
+      await Promise.all([
+        this.hooks.restoreMcp(input),
+        this.hooks.restoreMcpActivations?.(input.externalSessionId, input),
+      ]);
       if (input.delivery !== "steer") await this.putRootInstructions(input, binding);
       this.assertCurrent(input, generation);
       const parts = input.parts.filter((part) => part.kind !== "slash_command");
@@ -841,7 +985,10 @@ export class OpencodeSdkAdapter {
     const generation = this.generation(input.externalSessionId);
     await this.request(input, goalOperation(input.command), async () => {
       const binding = this.requirePreparedBinding(input);
-      await this.hooks.restoreMcp(input);
+      await Promise.all([
+        this.hooks.restoreMcp(input),
+        this.hooks.restoreMcpActivations?.(input.externalSessionId, input),
+      ]);
       // A new goal starts a turn, which needs the current instructions, as a new message does.
       if (input.command.kind === "set" && options.delivery === "queue")
         await this.putRootInstructions(input, binding);
@@ -1046,6 +1193,22 @@ export class OpencodeSdkAdapter {
       (await this.client.vcs.status({ location: { directory: input.workingDirectory } })).data.map(
         (file) => ({ path: file.file, status: file.status, staged: false }),
       ),
+    );
+  }
+  async loadSessionMcpServers(input: SessionRef): Promise<SessionLiveMcpServersResponse> {
+    if (input.runtimeKind !== "opencode")
+      throw this.requester.operationError(
+        input,
+        "read session MCP servers",
+        "identity_mismatch",
+        "The selected conversation uses a different runtime.",
+      );
+    const binding = this.bindings.get(input.externalSessionId);
+    if (!binding || !agentSessionRefsEqual(binding.ref, input)) {
+      return { availability: "not_live" };
+    }
+    return this.request(input, "read session MCP servers", () =>
+      readOpenCodeLiveMcpServers(this.mcpContext(), input),
     );
   }
 }

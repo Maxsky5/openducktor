@@ -5,6 +5,7 @@ import {
   workspaceSessionRefInputSchema,
   workspaceSessionStartInputSchema,
   workspaceSessionRenameInputSchema,
+  workspaceSessionSetDraftMcpServersInputSchema,
   workspaceSessionSetDraftModelInputSchema,
   workspaceSessionSetTargetBranchInputSchema,
 } from "@openducktor/contracts";
@@ -79,6 +80,14 @@ export const createWorkspaceSessionCommandHandlers = (
         Effect.flatMap((input) =>
           service
             .setDraftModel(input)
+            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
+        ),
+      ),
+    workspace_session_set_draft_mcp_servers: (args) =>
+      parseInput(workspaceSessionSetDraftMcpServersInputSchema, args).pipe(
+        Effect.flatMap((input) =>
+          service
+            .setDraftMcpServers(input)
             .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
         ),
       ),

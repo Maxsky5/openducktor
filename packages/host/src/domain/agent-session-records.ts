@@ -73,6 +73,13 @@ export const compactAgentSessionRecord = (
   if (!startedAt.success) return compactionFailure("startedAt", startedAt.message);
   compacted.startedAt = new Date(startedAt.milliseconds).toISOString();
 
+  if (
+    compacted.mcpServerOverrides !== undefined &&
+    Object.keys(compacted.mcpServerOverrides).length === 0
+  ) {
+    delete compacted.mcpServerOverrides;
+  }
+
   const parsed = agentSessionRecordSchema.safeParse({
     ...compacted,
   });

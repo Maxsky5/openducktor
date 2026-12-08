@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import {
   type AgentSessionLiveSnapshot,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
@@ -39,6 +40,7 @@ const setup = (rootScope: RuntimeSessionScope = designerScope) => {
     contextUsage: null,
   };
   const commands = createAgentSessionCommandService({
+    sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
     canonicalizeRepoPath: Effect.succeed,

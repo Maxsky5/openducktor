@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
+import { SESSION_MCP_COMMAND_CONTRACTS } from "./session-mcp-schemas";
 import { AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS } from "./agent-runtime-query-command-contracts";
 import type { HostCommandName } from "./host-command-contracts";
 import { agentChatHandoffResultSchema } from "./agent-chat-handoff-command-schemas";
@@ -229,6 +230,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff.responseSchema,
   agent_runtime_load_session_history:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.responseSchema,
+  agent_runtime_load_session_mcp_servers:
+    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers.responseSchema,
   agent_runtime_load_session_todos:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionTodos.responseSchema,
   agent_runtime_load_session_tool_part:
@@ -342,6 +345,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   runtime_restart_impact: runtimeLifecycleImpactSchema,
   runtime_status: hostRuntimeSnapshotSchema,
   session_html_preview_read: sessionHtmlPreviewReadResultSchema,
+  session_mcp_options: SESSION_MCP_COMMAND_CONTRACTS.options.responseSchema,
   set_theme: voidResultSchema,
   system_get_platform: appPlatformSchema,
   system_list_open_in_tools: z.array(systemOpenInToolInfoSchema),
@@ -467,6 +471,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_session_list_archived: z.array(workspaceSessionSchema),
   workspace_session_rename: workspaceSessionSchema,
   workspace_session_restore: workspaceSessionSchema,
+  workspace_session_set_draft_mcp_servers: workspaceSessionSchema,
   workspace_session_set_draft_model: workspaceSessionSchema,
   workspace_session_set_target_branch: workspaceSessionSchema,
   workspace_session_start: workspaceSessionStartResultSchema,

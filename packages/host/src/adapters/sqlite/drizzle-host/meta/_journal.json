@@ -92,6 +92,13 @@
       "when": 1796670192000,
       "tag": "0012_default_action_without_foreign_key",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796670193000,
+      "tag": "0013_session_mcp_overrides",
+      "breakpoints": true
     }
   ]
 }

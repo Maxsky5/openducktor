@@ -4,6 +4,7 @@ import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
 import { gitTargetBranchSchema } from "./git-schemas";
 import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
+import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { WORKSPACE_SESSION_GENERATED_TITLE_LIMIT } from "./workspace-session-limits";
 import { BUILTIN_WORKSPACE_ROLE_ID_PREFIX } from "./workspace-session-builtin-roles";
 
@@ -118,6 +119,7 @@ export const workspaceSessionSchema = z
     updatedAt: z.number().int(),
     archivedAt: z.number().int().nullable(),
     handoff: chatHandoffReadSchema.optional(),
+    mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
   })
   .refine(
     (session) =>

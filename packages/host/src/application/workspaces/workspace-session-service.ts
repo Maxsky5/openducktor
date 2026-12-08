@@ -21,6 +21,7 @@ import {
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
   type WorkspaceSessionRefInput,
+  type WorkspaceSessionSetDraftMcpServersInput,
   type WorkspaceSessionSetTargetBranchInput,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
   workspaceSessionAllowsTargetBranch,
@@ -144,6 +145,31 @@ export const createWorkspaceSessionService = (
             });
           }
           return yield* store.setSelectedModel({ ...ref, selectedModel: input.selectedModel });
+        }),
+      ),
+    setDraftMcpServers: (input: WorkspaceSessionSetDraftMcpServersInput) =>
+      operationGate.run(
+        input,
+        Effect.gen(function* () {
+          const { ref, session } = yield* recordFor(input);
+          if (session.externalSessionId !== null || session.archivedAt !== null) {
+            return yield* new HostValidationError({
+              field: "sessionId",
+              message: "Only an active draft can change its saved MCP servers.",
+            });
+          }
+          const { effectiveOverrides } = yield* dependencies.sessionMcp.resolveStrict({
+            repoPath: ref.repoPath,
+            runtimeKind: session.runtimeKind,
+            runtimeProfileId: session.runtimeProfileId,
+            sessionDirectory: session.executionTarget.workingDirectory,
+            overrides: input.mcpServerOverrides,
+            inheritedOverrides: session.mcpServerOverrides,
+          });
+          return yield* store.setMcpServerOverrides({
+            ...ref,
+            mcpServerOverrides: effectiveOverrides ?? null,
+          });
         }),
       ),
     setTargetBranch: (input: WorkspaceSessionSetTargetBranchInput) =>

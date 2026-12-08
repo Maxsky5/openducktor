@@ -1,4 +1,4 @@
-import type { AgentSessionControlSummary } from "@openducktor/contracts";
+import type { AgentSessionControlSummary, SessionMcpServerOverrides } from "@openducktor/contracts";
 import { Cause, Effect, Exit, type Scope } from "effect";
 import type { PreparedRolePolicy } from "./session-role-policies";
 import {
@@ -23,6 +23,8 @@ import {
 } from "./task-workflow-session-storage";
 import { TaskSessionOwnershipCommittedError } from "./task-session-ownership-error";
 import { validateTaskSessionWorkflowAvailable } from "../tasks/support/task-session-workflow-validation";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
+import type { AgentSessionLiveMcpLaunchOptions } from "./agent-session-live-state-service.types";
 import { startupStep, stopStartupSession } from "./session-startup-progress";
 import type { AgentSessionWorkflowScope } from "@openducktor/contracts";
 
@@ -50,6 +52,7 @@ export type PrepareRolePolicy = (
 export type CanonicalizeRepoPath = (repoPath: string) => Effect.Effect<string, HostError>;
 export type PreparedTaskSession = {
   session: AgentSessionControlSummary;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
   publish: Effect.Effect<void, TaskServiceError>;
 };
 export type TaskSessionProgress = {
@@ -84,6 +87,7 @@ export type TaskSessionOperationDependencies = {
   taskLifecycle: TaskLifecycle;
   taskSessionStart: Pick<TaskSessionStartPreparationService, "prepare" | "complete">;
   writes: TaskSessionWrites;
+  sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
 };
 
 /** Creates native sessions and saves ownership before returning publication work. */
@@ -97,6 +101,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
     taskLifecycle,
     writes,
     prepareRolePolicy,
+    sessionMcp,
   } = deps;
   return {
     start: createStartTaskWorkflowSession(deps),
@@ -164,6 +169,18 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             { ...input, repoPath, sessionScope: scope },
             "read-resume",
           );
+          const resolvedMcp = stored.mcpServerOverrides
+            ? yield* sessionMcp.resolveLenient({
+                repoPath,
+                runtimeKind: stored.runtimeKind,
+                runtimeProfileId: stored.runtimeProfileId,
+                sessionDirectory: stored.workingDirectory,
+                overrides: stored.mcpServerOverrides,
+              })
+            : null;
+          const nextOverrides = resolvedMcp
+            ? resolvedMcp.prunedOverrides
+            : stored.mcpServerOverrides;
           return yield* resumeAndSaveSession({
             ref: { ...input, repoPath },
             resume: runtime.resumeSession({
@@ -171,6 +188,8 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
               repoPath,
               runtimeKind: stored.runtimeKind,
               workingDirectory: stored.workingDirectory,
+              mcpPlan: resolvedMcp?.plan,
+              preLaunchMcpNotices: resolvedMcp?.notices,
             }),
             save: (session) =>
               storeWorkflowSession(writes.saveSession, {
@@ -179,14 +198,23 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                 runtimeProfileId: stored.runtimeProfileId,
                 model: input.model,
                 selectedModel: stored.selectedModel,
+                mcpServerOverrides: nextOverrides,
                 summary: session,
               }),
             release: runtime.releaseSession,
-          }).pipe(Effect.map(({ session, saved }) => ({ session, publish: saved.publish })));
+          }).pipe(
+            Effect.map(({ session, saved }) => ({
+              session,
+              mcpServerOverrides: nextOverrides,
+              publish: saved.publish,
+            })),
+          );
         }),
       ),
     fork: (
-      input: Parameters<RuntimeControl["forkSession"]>[0],
+      input: Parameters<RuntimeControl["forkSession"]>[0] & {
+        readonly mcpServerOverrides?: SessionMcpServerOverrides | undefined;
+      },
       progress: TaskSessionProgress,
     ): Effect.Effect<PreparedTaskSession, HostError> => {
       if (input.sessionScope.kind !== "workflow") {
@@ -232,12 +260,45 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             },
             "read-fork",
           );
+          let mcpOverridesToSave: SessionMcpServerOverrides | undefined;
+          let mcpLaunchOptions: AgentSessionLiveMcpLaunchOptions = {};
+          if (input.forkPoint) {
+            if (parent.mcpServerOverrides) {
+              const lenient = yield* sessionMcp.resolveLenient({
+                repoPath,
+                runtimeKind: parent.runtimeKind,
+                runtimeProfileId: parent.runtimeProfileId,
+                sessionDirectory: parent.workingDirectory,
+                overrides: parent.mcpServerOverrides,
+              });
+              mcpOverridesToSave = lenient.prunedOverrides;
+              mcpLaunchOptions = {
+                mcpPlan: lenient.plan,
+                preLaunchMcpNotices: lenient.notices,
+              };
+            }
+          } else if (input.mcpServerOverrides) {
+            const strict = yield* sessionMcp.resolveStrict({
+              repoPath,
+              runtimeKind: parent.runtimeKind,
+              runtimeProfileId: parent.runtimeProfileId,
+              sessionDirectory: parent.workingDirectory,
+              overrides: input.mcpServerOverrides,
+              inheritedOverrides: parent.mcpServerOverrides,
+            });
+            mcpOverridesToSave = strict.effectiveOverrides;
+            mcpLaunchOptions = {
+              mcpPlan: strict.plan,
+              preLaunchMcpNotices: strict.notices.length > 0 ? strict.notices : undefined,
+            };
+          }
           const runtimeInput: Parameters<typeof runtime.forkSession>[0] = {
             ...input,
             repoPath,
             runtimeKind: parent.runtimeKind,
             workingDirectory: parent.workingDirectory,
             workStartGuard: progress.workStartGuard ?? input.workStartGuard,
+            ...mcpLaunchOptions,
           };
           if (parent.runtimeProfileId) {
             runtimeInput.runtimeProfileId = parent.runtimeProfileId;
@@ -273,10 +334,15 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                     runtimeProfileId: parent.runtimeProfileId,
                     model: input.model,
                     selectedModel: undefined,
+                    mcpServerOverrides: mcpOverridesToSave,
                     summary,
                   });
                   progress.saved();
-                  return { session: summary, publish: stored.publish };
+                  return {
+                    session: summary,
+                    mcpServerOverrides: mcpOverridesToSave,
+                    publish: stored.publish,
+                  };
                 }),
               );
               if (Exit.isSuccess(saved)) return saved.value;

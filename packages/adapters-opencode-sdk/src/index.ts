@@ -46,3 +46,9 @@ export const loadOpencodeModelCatalogFromConnection = (
 
 export { createOpenCodeRuntimeProbes } from "./opencode-runtime-probes";
 export { createOpenCodeMessageId, matchesOpenCodeMessageId } from "./opencode-message-id";
+export {
+  findOpenCodeMcpNamespaceConflict,
+  formatOpenCodeMcpNamespaceConflictReason,
+  opencodeMcpNamespace,
+} from "./opencode-permissions";
+export { mapOpenCodeMcpStatus } from "./opencode-session-mcp";

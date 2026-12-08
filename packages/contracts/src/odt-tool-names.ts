@@ -7,6 +7,15 @@ import {
 /** The name under which runtimes register the managed OpenDucktor MCP server. */
 export const ODT_MCP_SERVER_NAME = "openducktor";
 
+/** The name under which runtimes register the MCP server of the Workflow designer role. */
+export const ODT_WORKFLOWS_MCP_SERVER_NAME = "openducktor_workflows" as const;
+
+export type OdtMcpServerName = typeof ODT_MCP_SERVER_NAME | typeof ODT_WORKFLOWS_MCP_SERVER_NAME;
+
+/** Whether `name` is one of OpenDucktor's own managed MCP servers. */
+export const isManagedOdtMcpServerName = (name: string): name is OdtMcpServerName =>
+  name === ODT_MCP_SERVER_NAME || name === ODT_WORKFLOWS_MCP_SERVER_NAME;
+
 export const ODT_WORKSPACE_DISCOVERY_TOOL_NAME = "odt_get_workspaces" as const;
 
 /** Publishes an HTML preview in the calling session and stores it on the host. */

@@ -1,43 +1,45 @@
 import type {
   AgentGeneratedImageSource,
   AgentSessionGoalCommand,
+  AgentSessionMcpLaunchPlan,
   AgentWorkStartOptions,
   WithRuntimeSessionScope,
 } from "@openducktor/core";
-import {
-  type AgentGeneratedImageReadInput,
-  type AgentGeneratedImageBatch,
-  type AgentGeneratedImageBatchResult,
-  type AgentGeneratedImageBatchInput,
-  type AgentGeneratedImageDescribeInput,
-  type AgentGeneratedImageDescribeResult,
-  type RuntimeOperationFailure,
-  type AcceptedAgentInput,
-  type AgentSessionBackgroundTaskStopInput,
-  type AgentSessionContextUsage,
-  type AgentSessionControlForkInput,
-  type AgentSessionControlReleaseInput,
-  type AgentSessionControlResumeInput,
-  type AgentSessionControlSendInput,
-  type AgentSessionControlStartInput,
-  type AgentSessionControlStopInput,
-  type AgentSessionControlSummary,
-  type AgentSessionControlUpdateModelInput,
-  type AgentSessionControlUpdateTitleInput,
-  type AgentSessionLiveLoadContextInput,
-  type AgentSessionLiveLoadDiffInput,
-  type AgentSessionLiveReadResult,
-  type AgentSessionLiveRef,
-  type AgentSessionAuthorizedRoot,
-  type AgentSessionLiveAllowDeniedActionInput,
-  type AgentSessionLiveReplyApprovalInput,
-  type AgentSessionLiveReplyQuestionInput,
-  type AgentSessionLiveSnapshot,
-  type AgentSessionTranscriptEvent,
-  type FileDiff,
-  type RuntimeKind,
-  type RuntimeProfileId,
-  type SlashCommandCatalog,
+import type {
+  AgentGeneratedImageReadInput,
+  AgentGeneratedImageBatch,
+  AgentGeneratedImageBatchResult,
+  AgentGeneratedImageBatchInput,
+  AgentGeneratedImageDescribeInput,
+  AgentGeneratedImageDescribeResult,
+  RuntimeOperationFailure,
+  AcceptedAgentInput,
+  AgentSessionBackgroundTaskStopInput,
+  AgentSessionContextUsage,
+  AgentSessionControlForkInput,
+  AgentSessionControlReleaseInput,
+  AgentSessionControlResumeInput,
+  AgentSessionControlSendInput,
+  AgentSessionControlStartInput,
+  AgentSessionControlStopInput,
+  AgentSessionControlSummary,
+  AgentSessionControlUpdateModelInput,
+  AgentSessionControlUpdateTitleInput,
+  AgentSessionLiveLoadContextInput,
+  AgentSessionLiveLoadDiffInput,
+  AgentSessionLiveReadResult,
+  AgentSessionLiveRef,
+  AgentSessionAuthorizedRoot,
+  AgentSessionLiveAllowDeniedActionInput,
+  AgentSessionLiveReplyApprovalInput,
+  AgentSessionLiveReplyQuestionInput,
+  AgentSessionLiveSnapshot,
+  AgentSessionTranscriptEvent,
+  FileDiff,
+  RuntimeKind,
+  RuntimeProfileId,
+  SessionMcpNotice,
+  SlashCommandCatalog,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
@@ -229,19 +231,35 @@ export type AgentSessionTitleUpdateOutcome =
   | { readonly status: "renamed" }
   | { readonly status: "not_attached" };
 
+export type AgentSessionMcpStartOptions = {
+  readonly mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
+};
+
+export type AgentSessionControlLaunchSummary = AgentSessionControlSummary & {
+  readonly mcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
+};
+
 export type AgentSessionControlAdapterPort = {
   readonly startSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlStartInput> & AgentWorkStartOptions,
-  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+    input: WithRuntimeSessionScope<AgentSessionControlStartInput> &
+      AgentWorkStartOptions &
+      AgentSessionMcpStartOptions,
+  ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly resumeSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> & AgentWorkStartOptions,
-  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> &
+      AgentWorkStartOptions &
+      AgentSessionMcpStartOptions,
+  ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly continueInterruptedTurn: (
-    input: AgentSessionControlContinueInterruptedTurnInput & AgentWorkStartOptions,
-  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+    input: AgentSessionControlContinueInterruptedTurnInput &
+      AgentWorkStartOptions &
+      AgentSessionMcpStartOptions,
+  ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly forkSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & AgentWorkStartOptions,
-  ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> &
+      AgentWorkStartOptions &
+      AgentSessionMcpStartOptions,
+  ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly sendUserMessage: (
     input: WithRuntimeSessionScope<AgentSessionControlSendInput> & AgentWorkStartOptions,
     options?: AgentSessionSendOptions,

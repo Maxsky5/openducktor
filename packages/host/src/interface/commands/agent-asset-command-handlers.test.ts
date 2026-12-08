@@ -26,7 +26,7 @@ const service: AgentAssetService = {
 };
 
 describe("agent asset command handlers", () => {
-  const handlers = createAgentAssetCommandHandlers(service);
+  const handlers = createAgentAssetCommandHandlers(service, { options: unexpected });
 
   test("returns a read result that the contract accepts", async () => {
     expect(

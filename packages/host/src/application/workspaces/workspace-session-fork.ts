@@ -8,6 +8,7 @@ import {
   type AgentSessionControlSummary,
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
+  type SessionMcpServerOverrides,
   type WorkspaceSession,
   type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionForkInput,
@@ -48,6 +49,7 @@ import type { GitPort } from "../../ports/git-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { createAgentSessionCommandService } from "../agent-sessions/agent-session-command-service";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
@@ -72,6 +74,7 @@ export type WorkspaceSessionForkDependencies = WorkspaceSessionRecordReaderDepen
       typeof createAgentSessionCommandService
     >["runForkSourceOperation"];
     live: Pick<AgentSessionLiveStateService, "forkSession" | "stopSession" | "releaseSession">;
+    sessionMcp: Pick<SessionMcpService, "resolveStrict">;
     markTitleSyncPending: (ref: AgentSessionLiveRef) => void;
   };
 
@@ -156,6 +159,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                       parentExternalSessionId,
                       model,
                       forkPoint: input.forkPoint,
+                      mcpServerOverrides: input.mcpServerOverrides,
                       retain,
                     });
                   if (input.destination.kind === "same_folder")
@@ -230,157 +234,175 @@ const forkAndSave = (
     parentExternalSessionId: string;
     model: AgentSessionModelSelection;
     forkPoint: WorkspaceSessionForkInput["forkPoint"];
+    mcpServerOverrides?: SessionMcpServerOverrides | undefined;
     retain: () => void;
   },
 ): Effect.Effect<WorkspaceSessionForkResult, HostError> =>
-  Effect.uninterruptible(
-    Effect.gen(function* () {
-      const manualTitle = forkTitle(input.source);
-      const sourceProfileId =
-        input.source.runtimeProfileId ??
-        input.model.runtimeProfileId ??
-        defaultRuntimeProfileId(input.source.runtimeKind);
-      const child = yield* startupStep(
-        { id: "prepare", label: "Fork session" },
-        deps.live.forkSession({
+  Effect.gen(function* () {
+    const resolvedMcp = input.mcpServerOverrides
+      ? yield* deps.sessionMcp.resolveStrict({
           repoPath: input.repoPath,
           runtimeKind: input.source.runtimeKind,
-          runtimeProfileId: sourceProfileId,
-          sourceWorkingDirectory: input.source.executionTarget.workingDirectory,
-          workingDirectory: input.target.workingDirectory,
-          parentExternalSessionId: input.parentExternalSessionId,
-          forkPoint: input.forkPoint,
-          sessionScope: repositoryScopeForSession(
-            input.workspaceId,
-            input.source.roleSnapshot?.id,
-            manualTitle,
-          ),
-          systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
-          model: { ...input.model, runtimeProfileId: sourceProfileId },
-        }),
-      );
-      const saved = yield* Effect.exit(
-        Effect.gen(function* () {
-          if (
-            child.externalSessionId === input.parentExternalSessionId ||
-            child.runtimeKind !== input.source.runtimeKind ||
-            child.workingDirectory !== input.target.workingDirectory ||
-            child.status !== "idle"
-          )
-            return yield* new HostValidationError({
-              field: "runtimeSession",
-              message:
-                "The runtime did not return a distinct idle fork in the selected folder. Reopen the source session and retry.",
-            });
-          const now = yield* Clock.currentTimeMillis;
-          const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, input);
-          const record: WorkspaceSession = {
-            id: input.id,
+          runtimeProfileId: input.source.runtimeProfileId,
+          sessionDirectory: input.target.workingDirectory,
+          overrides: input.mcpServerOverrides,
+          inheritedOverrides: input.source.mcpServerOverrides,
+        })
+      : { effectiveOverrides: undefined, notices: [], plan: undefined };
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const manualTitle = forkTitle(input.source);
+        const sourceProfileId =
+          input.source.runtimeProfileId ??
+          input.model.runtimeProfileId ??
+          defaultRuntimeProfileId(input.source.runtimeKind);
+        const child = yield* startupStep(
+          { id: "prepare", label: "Fork session" },
+          deps.live.forkSession({
+            repoPath: input.repoPath,
             runtimeKind: input.source.runtimeKind,
             runtimeProfileId: sourceProfileId,
-            externalSessionId: child.externalSessionId,
-            executionTarget: input.target,
-            roleSnapshot: input.source.roleSnapshot,
-            selectedModel: { ...input.model, runtimeProfileId: sourceProfileId },
-            generatedTitle: null,
-            manualTitle,
-            targetBranch: input.targetBranch,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-          };
-          return yield* startupStep(
-            { id: "save", label: "Save forked workspace session" },
-            deps.store
-              .create({
-                workspaceId: input.workspaceId,
-                repoPath: input.repoPath,
-                ownershipScope,
-                session: record,
-              })
-              .pipe(
-                Effect.mapError((cause) =>
-                  toHostOperationError(cause, "workspaceSession.fork.persist"),
+            sourceWorkingDirectory: input.source.executionTarget.workingDirectory,
+            workingDirectory: input.target.workingDirectory,
+            parentExternalSessionId: input.parentExternalSessionId,
+            forkPoint: input.forkPoint,
+            sessionScope: repositoryScopeForSession(
+              input.workspaceId,
+              input.source.roleSnapshot?.id,
+              manualTitle,
+            ),
+            systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
+            model: { ...input.model, runtimeProfileId: sourceProfileId },
+            mcpPlan: resolvedMcp.plan,
+            preLaunchMcpNotices: resolvedMcp.notices.length > 0 ? resolvedMcp.notices : undefined,
+          }),
+        );
+        const saved = yield* Effect.exit(
+          Effect.gen(function* () {
+            if (
+              child.externalSessionId === input.parentExternalSessionId ||
+              child.runtimeKind !== input.source.runtimeKind ||
+              child.workingDirectory !== input.target.workingDirectory ||
+              child.status !== "idle"
+            )
+              return yield* new HostValidationError({
+                field: "runtimeSession",
+                message:
+                  "The runtime did not return a distinct idle fork in the selected folder. Reopen the source session and retry.",
+              });
+            const now = yield* Clock.currentTimeMillis;
+            const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, input);
+            const record: WorkspaceSession = {
+              id: input.id,
+              runtimeKind: input.source.runtimeKind,
+              runtimeProfileId: sourceProfileId,
+              externalSessionId: child.externalSessionId,
+              executionTarget: input.target,
+              roleSnapshot: input.source.roleSnapshot,
+              selectedModel: { ...input.model, runtimeProfileId: sourceProfileId },
+              generatedTitle: null,
+              manualTitle,
+              targetBranch: input.targetBranch,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+            };
+            if (resolvedMcp.effectiveOverrides) {
+              record.mcpServerOverrides = resolvedMcp.effectiveOverrides;
+            }
+            return yield* startupStep(
+              { id: "save", label: "Save forked workspace session" },
+              deps.store
+                .create({
+                  workspaceId: input.workspaceId,
+                  repoPath: input.repoPath,
+                  ownershipScope,
+                  session: record,
+                })
+                .pipe(
+                  Effect.mapError((cause) =>
+                    toHostOperationError(cause, "workspaceSession.fork.persist"),
+                  ),
                 ),
-              ),
+            );
+          }),
+        );
+        if (Exit.isSuccess(saved)) {
+          input.retain();
+          yield* updateStartup((progress) =>
+            progress.ownership({
+              state: "saved",
+              target: { kind: "workspace", record: saved.value, runtimeSession: child },
+            }),
           );
-        }),
-      );
-      if (Exit.isSuccess(saved)) {
-        input.retain();
-        yield* updateStartup((progress) =>
-          progress.ownership({
-            state: "saved",
-            target: { kind: "workspace", record: saved.value, runtimeSession: child },
-          }),
-        );
-        if (syncsTitleAfterTurn(input.source.runtimeKind))
-          deps.markTitleSyncPending(toRef(input.repoPath, child));
-        return { record: saved.value, runtimeSession: child };
-      }
-      if (child.externalSessionId === input.parentExternalSessionId)
-        return yield* Effect.failCause(saved.cause);
-      yield* updateStartup((progress) => {
-        progress.phase("settling");
-        progress.ownership({ state: "unknown" });
-        progress.step({
-          id: "cleanup",
-          label: "Stop unused native fork",
-          state: "running",
-          details: [child.externalSessionId],
+          if (syncsTitleAfterTurn(input.source.runtimeKind))
+            deps.markTitleSyncPending(toRef(input.repoPath, child));
+          return { record: saved.value, runtimeSession: child };
+        }
+        if (child.externalSessionId === input.parentExternalSessionId)
+          return yield* Effect.failCause(saved.cause);
+        yield* updateStartup((progress) => {
+          progress.phase("settling");
+          progress.ownership({ state: "unknown" });
+          progress.step({
+            id: "cleanup",
+            label: "Stop unused native fork",
+            state: "running",
+            details: [child.externalSessionId],
+          });
         });
-      });
-      const childRef = toRef(input.repoPath, child);
-      const stopped = yield* Effect.exit(
-        stopStartupSession(childRef, deps.live.stopSession(childRef)),
-      );
-      if (Exit.isFailure(stopped)) {
-        input.retain();
-        yield* updateStartup((progress) =>
-          progress.step({
-            id: "cleanup",
-            label: "Stop unused native fork",
-            state: "failed",
-            details: [
-              "The native fork did not confirm Stop. Keep its checkout until Stop succeeds.",
-            ],
-            resources: [
-              {
-                kind: "worktree",
-                value: input.target.workingDirectory,
-                state: "retained",
-                nextAction: `Stop native session ${child.externalSessionId} before removing this checkout.`,
-              },
-            ],
-          }),
+        const childRef = toRef(input.repoPath, child);
+        const stopped = yield* Effect.exit(
+          stopStartupSession(childRef, deps.live.stopSession(childRef)),
         );
-      }
-      const released = yield* Effect.exit(deps.live.releaseSession(childRef));
-      const failures = [stopped, released].flatMap((result) =>
-        Exit.isFailure(result) ? [result.cause] : [],
-      );
-      if (failures.length === 0)
-        yield* updateStartup((progress) =>
-          progress.step({
-            id: "cleanup",
-            label: "Stop unused native fork",
-            state: "completed",
-            details: ["The unused fork was stopped and released. Native history can remain."],
-          }),
+        if (Exit.isFailure(stopped)) {
+          input.retain();
+          yield* updateStartup((progress) =>
+            progress.step({
+              id: "cleanup",
+              label: "Stop unused native fork",
+              state: "failed",
+              details: [
+                "The native fork did not confirm Stop. Keep its checkout until Stop succeeds.",
+              ],
+              resources: [
+                {
+                  kind: "worktree",
+                  value: input.target.workingDirectory,
+                  state: "retained",
+                  nextAction: `Stop native session ${child.externalSessionId} before removing this checkout.`,
+                },
+              ],
+            }),
+          );
+        }
+        const released = yield* Effect.exit(deps.live.releaseSession(childRef));
+        const failures = [stopped, released].flatMap((result) =>
+          Exit.isFailure(result) ? [result.cause] : [],
         );
-      let message = `Could not save the fork: ${Cause.pretty(saved.cause)}`;
-      if (failures.length > 0)
-        message += ` Cleanup of runtime session ${child.externalSessionId} also failed: ${failures.map(Cause.pretty).join("; ")}.`;
-      else message += " The unused fork was stopped and released.";
-      message += ` Native history for runtime session '${child.externalSessionId}' can remain. Inspect that conversation before retrying.`;
-      return yield* new HostOperationError({
-        operation: "workspaceSession.fork.persist",
-        message,
-        cause: { creation: saved.cause, cleanup: failures },
-        details: { childRef },
-      });
-    }),
-  );
+        if (failures.length === 0)
+          yield* updateStartup((progress) =>
+            progress.step({
+              id: "cleanup",
+              label: "Stop unused native fork",
+              state: "completed",
+              details: ["The unused fork was stopped and released. Native history can remain."],
+            }),
+          );
+        let message = `Could not save the fork: ${Cause.pretty(saved.cause)}`;
+        if (failures.length > 0)
+          message += ` Cleanup of runtime session ${child.externalSessionId} also failed: ${failures.map(Cause.pretty).join("; ")}.`;
+        else message += " The unused fork was stopped and released.";
+        message += ` Native history for runtime session '${child.externalSessionId}' can remain. Inspect that conversation before retrying.`;
+        return yield* new HostOperationError({
+          operation: "workspaceSession.fork.persist",
+          message,
+          cause: { creation: saved.cause, cleanup: failures },
+          details: { childRef },
+        });
+      }),
+    );
+  });
 
 const forkTitle = (source: WorkspaceSession): string | null => {
   const title = runtimeTitle(source);

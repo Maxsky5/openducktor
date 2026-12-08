@@ -1,11 +1,14 @@
 import {
   AGENT_ASSET_COMMAND_CONTRACTS,
+  SESSION_MCP_COMMAND_CONTRACTS,
   type AgentAssetDeleteInput,
+  type AgentAssetMcpConnectionsInput,
   type AgentAssetMcpSignInInput,
   type AgentAssetMcpSignInResultInput,
   type AgentAssetRuntimeInput,
   type AgentAssetSaveInput,
   type AgentAssetSetEnabledInput,
+  type SessionMcpOptionsInput,
 } from "@openducktor/contracts";
 import type { HostCommandInvoke } from "./invoke-utils";
 
@@ -17,8 +20,13 @@ export class HostAgentAssetClient {
     return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
   }
 
-  agentAssetsMcpConnections(input: AgentAssetRuntimeInput) {
+  agentAssetsMcpConnections(input: AgentAssetMcpConnectionsInput) {
     const contract = AGENT_ASSET_COMMAND_CONTRACTS.mcpConnections;
+    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+  }
+
+  sessionMcpOptions(input: SessionMcpOptionsInput) {
+    const contract = SESSION_MCP_COMMAND_CONTRACTS.options;
     return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
   }
 

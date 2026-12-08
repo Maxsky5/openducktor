@@ -1,7 +1,10 @@
 import { OPENCODE_NATIVE_FIELDS } from "./opencode-native-fields";
-import type {
-  OpenCodeAgentAssets,
-  OpenCodeAssetMcpServer,
+import {
+  findOpenCodeMcpNamespaceConflict,
+  formatOpenCodeMcpNamespaceConflictReason,
+  mapOpenCodeMcpStatus,
+  type OpenCodeAgentAssets,
+  type OpenCodeAssetMcpServer,
 } from "@openducktor/adapters-opencode-sdk";
 import type { AgentAssetMcpSignInResult, RuntimeMcpConnection } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -53,32 +56,23 @@ const nativeCall = <A>(operation: string, run: () => Promise<A>) =>
     catch: (cause) => toHostOperationError(cause, `opencodeAgentAssets.${operation}`),
   });
 
-const scopeDirectory = (roots: AgentAssetRoots) => roots.repoRoot ?? roots.homeDir;
+const scopeDirectory = (roots: AgentAssetRoots) =>
+  roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir;
 
 const toConnection = (server: OpenCodeAssetMcpServer): RuntimeMcpConnection => {
-  const { status } = server;
-  switch (status.status) {
-    case "connected":
-      return { name: server.name, state: "connected", error: null, signIn: null };
-    case "pending":
-      return { name: server.name, state: "connecting", error: null, signIn: null };
-    case "disabled":
-      return { name: server.name, state: "disabled", error: null, signIn: null };
-    case "failed":
-      return { name: server.name, state: "failed", error: status.error, signIn: null };
-    case "needs_auth":
-      return {
-        name: server.name,
-        state: "needs_sign_in",
-        error: status.error,
-        signIn: server.integrationId
-          ? { via: "runtime" }
-          : {
-              via: "cli",
-              instructions: `Run \`opencode mcp auth ${server.name}\` in a terminal.`,
-            },
-      };
+  const mapped = mapOpenCodeMcpStatus(server.status);
+  let signIn: RuntimeMcpConnection["signIn"] = null;
+  if (mapped.state === "needs_sign_in") {
+    signIn = server.integrationId
+      ? { via: "runtime" }
+      : { via: "cli", instructions: `Run \`opencode mcp auth ${server.name}\` in a terminal.` };
   }
+  return {
+    name: server.name,
+    state: mapped.state,
+    error: mapped.error,
+    signIn,
+  };
 };
 
 const OPENCODE_SUBAGENT_NAME: NameRule = {
@@ -136,7 +130,7 @@ export const locateOpenCodeStores: RuntimeAssetBehavior<
   FoundConfigs
 >["locate"] = (roots, homes) =>
   Effect.gen(function* () {
-    const repo = roots.repoRoot;
+    const repo = roots.sessionDirectory ?? roots.repoRoot;
     const [user, repository] = yield* Effect.all(
       [
         findConfigFiles(configsIn(homes.openCodeConfigDir)),
@@ -174,23 +168,24 @@ const createOpenCodeAssetBehavior = (
 
   const readSettings: RuntimeAssetBehavior<OpenCodeAssetSettings, FoundConfigs>["readSettings"] = (
     { locations, roots, homes, found },
-    { catalog },
+    { catalog, sessionMcp },
   ) =>
     Effect.gen(function* () {
-      const directory = roots.repoRoot ?? roots.homeDir;
+      const repo = roots.sessionDirectory ?? roots.repoRoot;
+      const directory = scopeDirectory(roots);
       const sources = yield* nativeCall("listConfigSources", () =>
         assets.listConfigSources(directory),
       );
       const [repoRealPath, configDirRealPath, systemDir] = yield* Effect.all(
         [
-          roots.repoRoot === null ? Effect.succeed(null) : realAssetPath(roots.repoRoot),
+          repo === null ? Effect.succeed(null) : realAssetPath(repo),
           realAssetPath(homes.openCodeConfigDir),
           realAssetPath(SYSTEM_CONFIG_DIR),
         ],
         { concurrency: "unbounded" },
       );
       const levelRoots = {
-        repoRoot: roots.repoRoot,
+        repoRoot: repo,
         repoRealPath,
         configDir: homes.openCodeConfigDir,
         configDirRealPath,
@@ -227,13 +222,14 @@ const createOpenCodeAssetBehavior = (
         toggleTargets: { user: userTarget, repository: repositoryTarget },
         levelRoots,
       });
+      const loadCatalogAssets = catalog && !sessionMcp;
       const [agents, skills, skillRealPaths] = yield* Effect.all(
         [
-          catalog
+          loadCatalogAssets
             ? nativeCall("listAgents", () => assets.listAgents(directory))
             : Effect.succeed(null),
-          catalog ? readSkillCatalog(directory) : Effect.succeed(null),
-          catalog
+          loadCatalogAssets ? readSkillCatalog(directory) : Effect.succeed(null),
+          loadCatalogAssets
             ? readSkillRealPaths(storesOf(locations, "opencode", "skill"))
             : Effect.succeed(new Map<string, string>()),
         ],
@@ -296,12 +292,16 @@ const createOpenCodeAssetBehavior = (
       const { path } = record.store;
       return context.settings.sources.findLastIndex((item) => item.realPath === path);
     },
-    extras: (context, fileRecords) =>
-      Effect.succeed([
-        ...configMcpRecords(context),
-        ...catalogAgentRecords(context, fileRecords),
-        ...catalogSkillRecords(context, fileRecords),
-      ]),
+    extras: (context, fileRecords, { sessionMcp }) =>
+      Effect.succeed(
+        sessionMcp
+          ? configMcpRecords(context)
+          : [
+              ...configMcpRecords(context),
+              ...catalogAgentRecords(context, fileRecords),
+              ...catalogSkillRecords(context, fileRecords),
+            ],
+      ),
     setEnabled: (context, record, enabled) =>
       Effect.gen(function* () {
         if (record.kind === "skill" && record.origin === "file") {
@@ -312,6 +312,41 @@ const createOpenCodeAssetBehavior = (
           message: `OpenCode has no setting to turn off ${record.name}.`,
         });
       }),
+    sessionOverride: (context, record, activeServers) => {
+      if (record.origin === "file" && record.entry.invalidReason) {
+        return {
+          lockedReason:
+            record.stateReason ??
+            `OpenCode does not load this entry. ${record.entry.invalidReason}`,
+          settingsAction: "agent_assets",
+          definition: null,
+        };
+      }
+      const denied = mcpPolicyDenial(context, record.name);
+      if (denied) {
+        return {
+          lockedReason: denied,
+          settingsAction: null,
+          definition: null,
+        };
+      }
+      const conflict = findOpenCodeMcpNamespaceConflict(
+        record.name,
+        activeServers.map((other) => other.name),
+      );
+      if (conflict) {
+        return {
+          lockedReason: formatOpenCodeMcpNamespaceConflictReason(record.name, conflict),
+          settingsAction: null,
+          definition: null,
+        };
+      }
+      return {
+        lockedReason: null,
+        settingsAction: null,
+        definition: null,
+      };
+    },
     mcpConnections: (roots, readContext) =>
       Effect.gen(function* () {
         const [servers, context] = yield* Effect.all(

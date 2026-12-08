@@ -1,8 +1,19 @@
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
-import { Effect } from "effect";
+import type {
+  AgentSessionControlSummary,
+  AgentSessionLiveEnvelope,
+  RuntimeProfileId,
+  SessionMcpNotice,
+} from "@openducktor/contracts";
+import type { SessionRef } from "@openducktor/core";
+import { Clock, Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
+import type {
+  AgentSessionControlLaunchSummary,
+  AgentSessionLiveAdapterChange,
+} from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveEnvelopeDraft } from "./agent-session-live-envelope";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
+import type { createLiveSessionStartAdmission } from "./live-session-start-admission";
 import type { createLiveWorkflowObservations } from "./live-workflow-observations";
 import type { LiveStateCoordinator } from "./live-state-coordinator";
 
@@ -10,12 +21,16 @@ import type { LiveStateCoordinator } from "./live-state-coordinator";
 export const createLiveObservationPublications = ({
   coordinator,
   observations,
+  publishChanges,
   publishEnvelope,
   readSession,
 }: {
   coordinator: LiveStateCoordinator;
   observations: ReturnType<typeof createLiveWorkflowObservations>;
   readSession: AgentSessionLiveStateService["read"];
+  publishChanges: (
+    changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
+  ) => Effect.Effect<void, HostError>;
   publishEnvelope: (draft: AgentSessionLiveEnvelopeDraft) => Effect.Effect<void, HostError>;
 }): Pick<
   AgentSessionLiveStateService,
@@ -23,7 +38,39 @@ export const createLiveObservationPublications = ({
   | "retainOperation"
   | "publishUsageLimitAutoResume"
   | "publishTaskSessionRecords"
+  | "reportApprovalPolicyFailure"
+  | "reportLaunchFailure"
 > => ({
+  reportApprovalPolicyFailure: (ref, message) =>
+    coordinator.run(
+      Effect.gen(function* () {
+        observations.approvalFailure(
+          ref,
+          message,
+          new Date(yield* Clock.currentTimeMillis).toISOString(),
+        );
+        const observed = yield* readSession(ref);
+        if (observed.type === "live")
+          yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
+      }),
+    ),
+  reportLaunchFailure: (ref, message) =>
+    coordinator.run(
+      Effect.gen(function* () {
+        // Without a live session nothing shows the failure, so the caller must report it.
+        const observed = yield* readSession(ref);
+        if (observed.type !== "live") return null;
+        const failure = {
+          messageId: `launch-failure:${crypto.randomUUID()}`,
+          message,
+          timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(),
+        };
+        observations.launchFailure(ref, failure);
+        // A launch failure is host state, not a runtime event, so it must not end the turn.
+        yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
+        return failure.messageId;
+      }),
+    ),
   publishTaskSessionRecords: (ref, records) =>
     coordinator.run(
       Effect.gen(function* () {
@@ -61,3 +108,65 @@ export const createLiveObservationPublications = ({
       ),
     ),
 });
+
+export const createLaunchMcpNoticeWrapper = ({
+  coordinator,
+  observations,
+  publishChanges,
+  readSession,
+  withStartAdmission,
+}: {
+  coordinator: LiveStateCoordinator;
+  observations: ReturnType<typeof createLiveWorkflowObservations>;
+  readSession: AgentSessionLiveStateService["read"];
+  publishChanges: (
+    changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
+  ) => Effect.Effect<void, HostError>;
+  withStartAdmission: ReturnType<typeof createLiveSessionStartAdmission>;
+}) => {
+  const finalize = (
+    repoPath: string,
+    summary: AgentSessionControlLaunchSummary,
+    preLaunchNotices?: ReadonlyArray<SessionMcpNotice>,
+  ): Effect.Effect<AgentSessionControlSummary, HostError> =>
+    Effect.gen(function* () {
+      const combined = [...(preLaunchNotices ?? []), ...(summary.mcpNotices ?? [])];
+      const ref: SessionRef = {
+        repoPath,
+        runtimeKind: summary.runtimeKind,
+        workingDirectory: summary.workingDirectory,
+        externalSessionId: summary.externalSessionId,
+      };
+      yield* coordinator.run(
+        Effect.gen(function* () {
+          if (!observations.setMcpNotices(ref, combined)) return;
+          const observed = yield* readSession(ref);
+          if (observed.type === "live") {
+            yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
+          }
+        }),
+      );
+      const { mcpNotices: _mcpNotices, ...controlSummary } = summary;
+      return controlSummary;
+    });
+
+  return <
+    Input extends {
+      repoPath: string;
+      runtimeKind: SessionRef["runtimeKind"];
+      runtimeProfileId?: RuntimeProfileId | undefined;
+      externalSessionId?: string | undefined;
+      preLaunchMcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
+    },
+  >(
+    run: (
+      input: Input,
+      runtimeProfileId: RuntimeProfileId,
+    ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>,
+  ) =>
+    withStartAdmission((input: Input, runtimeProfileId: RuntimeProfileId) =>
+      run(input, runtimeProfileId).pipe(
+        Effect.flatMap((summary) => finalize(input.repoPath, summary, input.preLaunchMcpNotices)),
+      ),
+    );
+};

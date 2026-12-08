@@ -1,6 +1,7 @@
 import { requireShared } from "./shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { workspaces } from "../../adapters/sqlite/sqlite-host-settings-schema";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -81,6 +82,9 @@ import {
   createWorkspaceSessionService,
   type WorkspaceSessionServiceDependencies,
 } from "./workspace-session-service";
+import { createSessionMcpService } from "../agent-assets/session-mcp-service";
+import type { AgentSessionLiveMcpLaunchOptions } from "../agent-sessions/agent-session-live-state-service.types";
+import type { RuntimeAgentAssetPort } from "../../ports/runtime-agent-asset-port";
 import {
   withWorkspaceSessionTarget,
   type WorkspaceSessionDestination,
@@ -247,9 +251,10 @@ describe("host-owned Workspace Session lifecycle", () => {
     await database.cleanup();
   });
 
-  const setup = () => {
+  const setup = (options?: { sessionMcp?: WorkspaceSessionServiceDependencies["sessionMcp"] }) => {
     const calls: string[] = [];
-    const starts: AgentSessionControlStartInput[] = [];
+    const starts: Array<AgentSessionControlStartInput & AgentSessionLiveMcpLaunchOptions> = [];
+    const forks: Array<AgentSessionControlForkInput & AgentSessionLiveMcpLaunchOptions> = [];
     const actionRuns: Array<WorktreeActionRunInput & { worktreePath: string }> = [];
     const titles: string[] = [];
     const paths = new Set<string>();
@@ -315,6 +320,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const failure = (message: string) =>
       Effect.fail(new HostOperationError({ operation: "test", message }));
     const dependencies: WorkspaceSessionServiceDependencies = {
+      sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
       runForkSourceOperation: (_target, work) => work,
@@ -499,7 +505,18 @@ describe("host-owned Workspace Session lifecycle", () => {
           }),
       },
       live: {
-        forkSession: () => Effect.die(new Error("unexpected fork")),
+        forkSession: (request) =>
+          Effect.suspend(() => {
+            calls.push("fork");
+            forks.push(request);
+            return Effect.succeed({
+              externalSessionId: `forked-${forks.length}`,
+              runtimeKind: request.runtimeKind,
+              workingDirectory: request.workingDirectory,
+              startedAt: "2026-09-07T10:00:00Z",
+              status: "idle" as const,
+            });
+          }),
         resumeSession: (request) =>
           Effect.succeed({
             externalSessionId: request.externalSessionId,
@@ -566,6 +583,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       dependencies,
       calls,
       starts,
+      forks,
       actionRuns,
       config,
       titles,
@@ -3117,5 +3135,144 @@ describe("host-owned Workspace Session lifecycle", () => {
       /Worktree action "Setup" exited with code 1\.[\s\S]*worktree removal failed/,
     );
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
+  });
+
+  test("wires SessionMcpService through start, setDraftMcpServers, and fork", async () => {
+    const currentServers: Array<{
+      option: {
+        name: string;
+        defaultEnabled: boolean;
+        lockedReason: string | null;
+        settingsAction: null;
+      };
+      definition: null;
+    }> = [
+      {
+        option: { name: "github", defaultEnabled: true, lockedReason: null, settingsAction: null },
+        definition: null,
+      },
+      {
+        option: {
+          name: "lockedServer",
+          defaultEnabled: true,
+          lockedReason: "Denied by policy",
+          settingsAction: null,
+        },
+        definition: null,
+      },
+    ];
+    const agentAssets: Pick<RuntimeAgentAssetPort, "sessionMcpServers"> = {
+      sessionMcpServers: () => Effect.succeed({ servers: currentServers, note: null }),
+    };
+    const sessionMcp = createSessionMcpService({
+      homeDirectory: () => database.configDir,
+      settings: {
+        getLocalRepoConfig: () =>
+          Effect.succeed(
+            repoConfigFixture({
+              workspaceId: "fairnest",
+              workspaceName: "Fairnest",
+              repoPath: database.repoPath,
+            }),
+          ),
+      },
+      settingsConfig: createSettingsConfigTestDouble({
+        readConfig: () => Effect.succeed(createDefaultGlobalConfig()),
+        pathExists: () => Effect.succeed(true),
+      }),
+      git: createGitPortTestDouble({ canonicalizePath: (value) => Effect.succeed(value) }),
+      runtimeRegistry: { requireReady: () => Effect.succeed({}) },
+      adapterRegistry: {
+        resolveForScope: () =>
+          Effect.succeed({
+            // SAFETY: test double only exercises sessionMcpServers via createSessionMcpService.
+            agentAssets: agentAssets as RuntimeAgentAssetPort,
+          }),
+      },
+    });
+    const h = setup({ sessionMcp });
+    const draftStore = createSqliteWorkspaceSessionStore(database);
+    const scope = { workspaceId: "fairnest", repoPath: database.repoPath };
+    const baseSession: WorkspaceSession = {
+      id: "mixed-overrides",
+      runtimeKind: "opencode",
+      externalSessionId: null,
+      executionTarget: { kind: "local_repo_root", workingDirectory: database.repoPath },
+      targetBranch: null,
+      selectedModel: null,
+      roleSnapshot: null,
+      generatedTitle: null,
+      manualTitle: null,
+      mcpServerOverrides: { removedServer: false, github: false },
+      createdAt: 100,
+      updatedAt: 100,
+      archivedAt: null,
+    };
+
+    // Start reconciles stale saved overrides while keeping fail-mode runtime plan for valid ones.
+    await Effect.runPromise(draftStore.create({ ...scope, session: baseSession }));
+    const started = await Effect.runPromise(
+      h.service.start({ workspaceId: "fairnest", sessionId: baseSession.id }),
+    );
+    expect(started.session.mcpServerOverrides).toEqual({ github: false });
+    expect(h.starts[0]?.mcpPlan).toEqual({
+      overrides: [{ name: "github", enabled: false, definition: null }],
+      onRuntimeFailure: "fail",
+    });
+    expect(h.starts[0]?.preLaunchMcpNotices).toEqual([
+      expect.objectContaining({ serverName: "removedServer" }),
+    ]);
+
+    // setDraftMcpServers passes inherited overrides so an unchanged locked entry doesn't block edits.
+    const withLocked: WorkspaceSession = {
+      ...baseSession,
+      id: "with-locked-saved",
+      mcpServerOverrides: { lockedServer: false },
+    };
+    await Effect.runPromise(draftStore.create({ ...scope, session: withLocked }));
+    const edited = await Effect.runPromise(
+      h.service.setDraftMcpServers({
+        workspaceId: "fairnest",
+        sessionId: withLocked.id,
+        mcpServerOverrides: { lockedServer: false, github: false },
+      }),
+    );
+    expect(edited.mcpServerOverrides).toEqual({ lockedServer: false, github: false });
+
+    // Fork passes inherited overrides and forwards pre-launch notices.
+    currentServers.length = 0;
+    const forkSource: WorkspaceSession = {
+      ...baseSession,
+      id: "fork-source",
+      externalSessionId: "native-source",
+      selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+      mcpServerOverrides: { removedServer: false },
+    };
+    await Effect.runPromise(
+      draftStore.create({
+        ...scope,
+        ownershipScope: workspaceSessionOwnership(
+          repoConfigFixture({
+            workspaceId: "fairnest",
+            workspaceName: "Fairnest",
+            repoPath: database.repoPath,
+          }),
+        ),
+        session: forkSource,
+      }),
+    );
+    const forked = await Effect.runPromise(
+      h.service.fork({
+        workspaceId: "fairnest",
+        sessionId: forkSource.id,
+        destination: { kind: "same_folder" },
+        forkPoint: { messageId: "msg-1" },
+        mcpServerOverrides: { removedServer: false },
+      }),
+    );
+    expect(forked.record.mcpServerOverrides).toBeUndefined();
+    expect(h.forks[0]?.preLaunchMcpNotices).toEqual([
+      expect.objectContaining({ serverName: "removedServer" }),
+    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
@@ -264,6 +265,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
   });
 
   const service = createWorkspaceSessionLaunchService({
+    sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),
       getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),
@@ -447,6 +449,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
 
   let createdDir = "";
   const service = createWorkspaceSessionLaunchService({
+    sessionMcp: passthroughSessionMcpService(),
     settings: {
       ...savedRepoSettingsReads(config),
       getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(config)),

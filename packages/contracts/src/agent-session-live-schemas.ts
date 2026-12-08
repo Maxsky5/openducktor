@@ -27,6 +27,7 @@ import { slashCommandCatalogSchema } from "./slash-command-schemas";
 import { fileDiffSchema } from "./git-schemas";
 import { runtimeOperationFailureSchema } from "./runtime-operation-failure-schemas";
 import { taskAgentSessionsSchema } from "./session-schemas";
+import { sessionMcpNoticeSchema } from "./session-mcp-schemas";
 import {
   sessionOperationObservationSchema,
   submissionAcknowledgementSchema,
@@ -185,6 +186,8 @@ export const agentSessionLiveSnapshotSchema = z
     backgroundTasks: z.array(agentSessionBackgroundTaskSchema).min(1).optional(),
     /** A background task ended, but its result has not reached the agent yet. */
     backgroundResultPending: z.literal(true).optional(),
+    /** Non-blocking notices when saved per-session MCP overrides could not apply on resume or fork. */
+    mcpNotices: z.array(sessionMcpNoticeSchema).min(1).optional(),
   })
   .strict();
 export type AgentSessionLiveSnapshot = z.infer<typeof agentSessionLiveSnapshotSchema>;

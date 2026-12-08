@@ -314,7 +314,7 @@ export const CLAUDE_RUNTIME_CAPABILITIES = {
     supportsTodos: true,
     supportsDiff: false,
     supportsFileStatus: false,
-    supportsMcpStatus: false,
+    supportsMcpStatus: true,
     supportsImageGeneration: false,
     supportsRunningCommandOutput: false,
     supportsSubagents: true,

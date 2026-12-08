@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
+import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { agentSessionLiveRefSchema } from "./agent-session-schemas";
 import { sessionLaunchResultSchema } from "./session-launch-schemas";
 import { agentRoleSchema, agentSessionStartModeSchema } from "./agent-workflow-schemas";
@@ -21,6 +22,7 @@ export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
        * The fresh session must start in this directory. The host accepts only the task worktree.
        */
       targetWorkingDirectory: z.string().min(1).optional(),
+      mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
     })
     .strict(),
   z
@@ -36,6 +38,7 @@ export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
       startMode: z.literal("fork"),
       selectedModel: agentSessionModelSelectionSchema,
       sourceSession: agentSessionLiveRefSchema.omit({ repoPath: true }),
+      mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
     })
     .strict(),
 ]);

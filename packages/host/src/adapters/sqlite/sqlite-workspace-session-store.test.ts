@@ -1012,4 +1012,45 @@ describe("SQLite Workspace Session store", () => {
       "Stored workspace session one in workspace fairnest is invalid",
     );
   });
+
+  test("persists, compacts, and clears mcpServerOverrides on runtime handoff", async () => {
+    const repository = store();
+    const handoffs = createSqliteRuntimeHandoffStore(harness.contextProvider);
+    const session = {
+      ...makeSession("mcp-1"),
+      runtimeKind: "codex" as const,
+      externalSessionId: "runtime-mcp-1",
+      selectedModel: { runtimeKind: "codex" as const, providerId: "openai", modelId: "gpt-5" },
+      mcpServerOverrides: { github: false },
+    };
+    const created = await Effect.runPromise(repository.create({ ...scope(), session }));
+    expect(created.mcpServerOverrides).toEqual({ github: false });
+
+    const cleared = await Effect.runPromise(
+      repository.setMcpServerOverrides({ ...ref("mcp-1"), mcpServerOverrides: {} }),
+    );
+    expect(cleared.mcpServerOverrides).toBeUndefined();
+
+    await Effect.runPromise(
+      repository.setMcpServerOverrides({ ...ref("mcp-1"), mcpServerOverrides: { linear: true } }),
+    );
+    const workingDirectory = session.executionTarget.workingDirectory;
+    await Effect.runPromise(
+      handoffs.commit({
+        chat: { ...harness.scope, kind: "workspace_session", sessionId: "mcp-1" },
+        link: {
+          from: { runtimeKind: "codex", externalSessionId: "runtime-mcp-1", workingDirectory },
+          to: { runtimeKind: "claude", externalSessionId: "claude-handoff-1", workingDirectory },
+          firstMessageId: "handoff-msg-1",
+          partialHistory: false,
+        },
+        model: { runtimeKind: "claude", providerId: "anthropic", modelId: "claude-sonnet" },
+        acceptedAt: 200,
+        contextPrefix: null,
+      }),
+    );
+    expect(
+      (await Effect.runPromise(repository.get(ref("mcp-1")))).mcpServerOverrides,
+    ).toBeUndefined();
+  });
 });

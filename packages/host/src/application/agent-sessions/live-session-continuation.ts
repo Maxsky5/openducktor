@@ -1,7 +1,10 @@
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
-import type { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
+import type {
+  AgentSessionControlLaunchSummary,
+  AgentSessionLiveAdapterRegistryPort,
+  AgentSessionLiveRegistration,
+} from "../../ports/agent-session-live-adapter-port";
 import type { HostError } from "../../effect/host-errors";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import type { createRuntimeSessionEngagement } from "./agent-session-runtime-engagement";
@@ -15,7 +18,7 @@ export const createLiveContinuation = (
 ): ((
   input: Parameters<AgentSessionLiveStateService["continueInterruptedTurn"]>[0],
   runtimeProfileId: RuntimeProfileId,
-) => ReturnType<AgentSessionLiveStateService["continueInterruptedTurn"]>) => {
+) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>) => {
   const continuationsInFlight = new Set<string>();
   return (input, runtimeProfileId) =>
     Effect.gen(function* () {

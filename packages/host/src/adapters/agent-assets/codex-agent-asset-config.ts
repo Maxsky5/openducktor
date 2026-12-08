@@ -1,3 +1,4 @@
+import type { CodexAppServerConfigReadResponse } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import {
@@ -42,10 +43,39 @@ type CodexSkillToggle = {
   readonly enabled: boolean;
 };
 
+export type CodexManagedMcpLocks = {
+  readonly all: boolean;
+  readonly servers: ReadonlySet<string>;
+};
+
 export type CodexAssetSettings = {
   readonly userConfigPath: string;
   readonly skillConfig: ReadonlyArray<CodexSkillToggle>;
   readonly untrustedReason: string | null;
+  readonly managedMcpLocks: CodexManagedMcpLocks;
+};
+
+const CODEX_LAYERS_ABOVE_THREAD_OVERRIDES = new Set([
+  "legacyManagedConfigTomlFromFile",
+  "legacyManagedConfigTomlFromMdm",
+]);
+
+const managedMcpLayerConfigSchema = z.object({
+  mcp_servers: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const readCodexManagedMcpLocks = (
+  layers: NonNullable<CodexAppServerConfigReadResponse["layers"]>,
+): CodexManagedMcpLocks => {
+  const servers = new Set<string>();
+  for (const layer of layers) {
+    if (!CODEX_LAYERS_ABOVE_THREAD_OVERRIDES.has(layer.name.type) || layer.disabledReason) continue;
+    const parsed = managedMcpLayerConfigSchema.safeParse(layer.config);
+    if (!parsed.success) return { all: true, servers };
+    if (parsed.data.mcp_servers === undefined) continue;
+    for (const name of Object.keys(parsed.data.mcp_servers)) servers.add(name);
+  }
+  return { all: false, servers };
 };
 
 const parseConfigText = <A>(path: string, text: string, schema: z.ZodType<A>) => {
@@ -104,6 +134,7 @@ export const readCodexAssetSettings = (input: {
       untrustedReason: repoRealPath
         ? trustReason(parsed.projects, repoRealPath, input.codexHome)
         : null,
+      managedMcpLocks: { all: false, servers: new Set<string>() },
     };
   });
 

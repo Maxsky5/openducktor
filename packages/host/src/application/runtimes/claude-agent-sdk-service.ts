@@ -5,6 +5,7 @@ import type {
   AgentSessionControlUpdateTitleInput,
   FileDiff,
   FileStatus,
+  SessionLiveMcpServersResponse,
 } from "@openducktor/contracts";
 import type {
   AcceptedAgentUserMessage,
@@ -99,6 +100,9 @@ export type ClaudeAgentSdkService = {
   loadSessionTodos(
     input: LoadAgentSessionTodosInput,
   ): Effect.Effect<AgentSessionTodoItem[], ClaudeAgentSdkServiceError>;
+  loadSessionMcpServers(
+    input: SessionRef,
+  ): Effect.Effect<SessionLiveMcpServersResponse, ClaudeAgentSdkServiceError>;
   /** Reads the usage-limit stop of the latest turn of a root session from its transcript. */
   readLatestUsageLimitStop(
     input: SessionRef,

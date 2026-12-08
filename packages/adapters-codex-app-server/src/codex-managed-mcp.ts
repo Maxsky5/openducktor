@@ -1,4 +1,7 @@
 import {
+  type AgentAssetMcpConnectionState,
+  type CodexAppServerMcpServerStatus,
+  isManagedOdtMcpServerName,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   type OdtWorkflowDesignerApprovalToolName,
@@ -9,6 +12,11 @@ import {
   toWorkflowsMcpEnvironment,
 } from "@openducktor/core";
 
+export type CodexSessionMcpOverride = {
+  readonly name: string;
+  readonly enabled: boolean;
+};
+
 type OpenDucktorThreadConfig = {
   "mcp_servers.openducktor.command": string;
   "mcp_servers.openducktor.args": string[];
@@ -17,6 +25,7 @@ type OpenDucktorThreadConfig = {
   "mcp_servers.openducktor.required": true;
   "mcp_servers.openducktor.default_tools_approval_mode": "approve";
   "mcp_servers.openducktor.enabled_tools": string[];
+  mcp_servers?: Record<string, { enabled: boolean }>;
 };
 
 type WorkflowsApprovalModeKey =
@@ -34,8 +43,9 @@ type OpenDucktorWorkflowsThreadConfig = {
 } & Record<WorkflowsApprovalModeKey, "prompt">;
 
 /**
- * Per-thread config overrides. Codex applies the map in no fixed order, so every key is an
- * independent leaf. Do not add a parent table such as `mcp_servers.openducktor` next to them.
+ * Per-thread config overrides. Codex applies the map in no fixed order, so managed servers use
+ * independent leaf keys. User server overrides use a nested `mcp_servers` table (which supports
+ * server names containing dots) and never name `openducktor` or `openducktor_workflows`.
  */
 export type CodexThreadConfig = OpenDucktorThreadConfig & Partial<OpenDucktorWorkflowsThreadConfig>;
 
@@ -58,9 +68,13 @@ const resolveServer = async (
 const openDucktorThreadConfig = (
   server: ManagedMcpServer,
   enabledTools: readonly string[],
+  mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
 ): OpenDucktorThreadConfig => {
   const [command, ...args] = server.command;
-  return {
+  const userOverrides = (mcpOverrides ?? []).filter(
+    (entry) => !isManagedOdtMcpServerName(entry.name),
+  );
+  const config: OpenDucktorThreadConfig = {
     "mcp_servers.openducktor.command": command,
     "mcp_servers.openducktor.args": args,
     "mcp_servers.openducktor.env": { ...server.environment },
@@ -71,6 +85,12 @@ const openDucktorThreadConfig = (
     "mcp_servers.openducktor.default_tools_approval_mode": "approve",
     "mcp_servers.openducktor.enabled_tools": [...enabledTools],
   };
+  if (userOverrides.length > 0) {
+    config.mcp_servers = Object.fromEntries(
+      userOverrides.map((entry) => [entry.name, { enabled: entry.enabled }]),
+    );
+  }
+  return config;
 };
 
 /**
@@ -111,8 +131,39 @@ export const resolveCodexThreadConfig = async (
   enabledTools: readonly string[],
   workspaceId: string | undefined,
   workflowDesigner: boolean,
+  mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
 ): Promise<CodexThreadConfig> => {
   const server = await resolveServer(resolveManagedMcpServer, repoPath, workspaceId);
-  const config = openDucktorThreadConfig(server, enabledTools);
+  const config = openDucktorThreadConfig(server, enabledTools, mcpOverrides);
   return workflowDesigner ? { ...config, ...openDucktorWorkflowsThreadConfig(server) } : config;
+};
+
+export type MappedMcpStatus = {
+  readonly state: AgentAssetMcpConnectionState;
+  readonly error: string | null;
+};
+
+export const mapCodexMcpRuntimeStatus = (
+  status: Pick<CodexAppServerMcpServerStatus, "runtimeStatus" | "toolsError">,
+): MappedMcpStatus | null => {
+  switch (status.runtimeStatus) {
+    case null:
+      return null;
+    case "connected":
+      return { state: "connected", error: null };
+    case "starting":
+      return { state: "connecting", error: null };
+    case "notStarted":
+      return { state: "not_started", error: null };
+    case "authenticationRequired":
+      return { state: "needs_sign_in", error: status.toolsError ?? null };
+    case "failed":
+    case "cancelled":
+      return {
+        state: "failed",
+        error: status.toolsError ?? `Codex reported the server as ${status.runtimeStatus}.`,
+      };
+    case "disabled":
+      return { state: "disabled", error: null };
+  }
 };

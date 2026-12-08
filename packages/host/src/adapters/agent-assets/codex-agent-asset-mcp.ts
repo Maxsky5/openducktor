@@ -1,6 +1,7 @@
-import type {
-  CodexAppServerAdapter,
-  CodexMcpNotification,
+import {
+  type CodexAppServerAdapter,
+  type CodexMcpNotification,
+  mapCodexMcpRuntimeStatus,
 } from "@openducktor/adapters-codex-app-server";
 import {
   type AgentAssetMcpSignInResult,
@@ -17,6 +18,7 @@ import type {
 export type CodexAssetController = Pick<
   CodexAppServerAdapter,
   | "listAssetSkills"
+  | "readConfigLayers"
   | "startAssetThread"
   | "releaseAssetThread"
   | "listMcpServerStatuses"
@@ -37,37 +39,16 @@ export const createCodexCall =
     });
 
 const toConnections = (status: CodexAppServerMcpServerStatus): RuntimeMcpConnection[] => {
-  const base = { name: status.name, error: null, signIn: null };
-  switch (status.runtimeStatus) {
-    case null:
-      return [];
-    case "connected":
-      return [{ ...base, state: "connected" }];
-    case "starting":
-      return [{ ...base, state: "connecting" }];
-    case "notStarted":
-      return [{ ...base, state: "not_started" }];
-    case "authenticationRequired":
-      return [
-        {
-          ...base,
-          state: "needs_sign_in",
-          error: status.toolsError ?? null,
-          signIn: { via: "runtime" },
-        },
-      ];
-    case "failed":
-    case "cancelled":
-      return [
-        {
-          ...base,
-          state: "failed",
-          error: status.toolsError ?? `Codex reported the server as ${status.runtimeStatus}.`,
-        },
-      ];
-    case "disabled":
-      return [{ ...base, state: "disabled" }];
-  }
+  const mapped = mapCodexMcpRuntimeStatus(status);
+  if (mapped === null) return [];
+  return [
+    {
+      name: status.name,
+      state: mapped.state,
+      error: mapped.error,
+      signIn: mapped.state === "needs_sign_in" ? { via: "runtime" } : null,
+    },
+  ];
 };
 
 const isStarting = (status: CodexAppServerMcpServerStatus) => status.runtimeStatus === "starting";
@@ -107,7 +88,10 @@ export const createCodexMcpOperations = (controller: CodexAssetController, runti
         const unsubscribe = yield* call("subscribe", () =>
           controller.subscribeMcpNotifications(runtimeId, listener),
         );
-        const threadId = yield* startThread(roots.repoRoot ?? roots.homeDir, unsubscribe);
+        const threadId = yield* startThread(
+          roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir,
+          unsubscribe,
+        );
         return { threadId, unsubscribe };
       }),
       ({ threadId }) =>

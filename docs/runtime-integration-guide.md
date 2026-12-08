@@ -507,7 +507,7 @@ The Agent assets page lists and edits the skills, subagents, and MCP servers of 
 
 | Runtime | Skill toggle | Subagent toggle | MCP toggle | MCP sign-in |
 |---|---|---|---|---|
-| Claude | `skillOverrides.<name>: "off"` | `permissions.deny` with `Agent(<name>)` | `deniedMcpServers` | CLI instructions: `claude mcp login <name>` |
+| Claude | `skillOverrides.<name>: "off"` | `permissions.deny` with `Agent(<name>)` | `disabledMcpjsonServers` for standalone `.mcp.json` entries; `deniedMcpServers` when a user or local copy exists | CLI instructions: `claude mcp login <name>` |
 | Codex | `[[skills.config]]` in the user `config.toml`; none for repository skills | None | `enabled = false` in the entry | `mcpServer/oauth/login` |
 | OpenCode | `policies` deny rule with `skill.use` | `disabled: true` in the front matter | `disabled: true` in the entry | `integration.oauth.connect` |
 | Antigravity | None | None | `"disabled": true` in the entry | None |
@@ -526,6 +526,16 @@ The Agent assets page lists and edits the skills, subagents, and MCP servers of 
 - Antigravity MCP servers come from `~/.gemini/config/mcp_config.json`. A save writes `url` and removes the legacy `serverUrl`. The host keeps `disabled` and `oauth` as they are on a save.
 - The skills and MCP servers of the plugins in `~/.gemini/config/plugins` are read-only. A plugin MCP server name is `<plugin>_<server>`. A plugin is on when `plugins.<plugin>.enabled` in `~/.gemini/config/config.json` says so. Without that entry, a plugin is on unless its `plugin.json` has `"disabled": true`.
 - OpenDucktor does not support these Antigravity parts: repository MCP servers, `inherits` in `skills.json`, the `.agent`, `_agents`, and `_agent` roots, workspace and built-in plugins, and `plugins.json`. Antigravity has no setting that turns off one skill or one subagent. ACP gives no MCP connection state and no MCP sign-in.
+
+#### Per-session MCP servers
+
+Users can turn configured MCP servers on or off before a session starts or when they fork a session. Started sessions show read-only live MCP status from `agent_runtime_load_session_mcp_servers` instead of stored overrides. `SessionMcpService` in `packages/host/src/application/agent-assets/session-mcp-service.ts` resolves the target working directory, reads worktree-scoped definitions, locks entries that the runtime cannot override for one session, and rejects the reserved `openducktor` name.
+
+- Fresh starts and dialog forks validate overrides strictly and fail when an override targets an unknown or locked server. Quick forks at a message and session resumes resolve overrides leniently, drop removed servers, and report skipped overrides in transient `mcpNotices` on live session snapshots.
+- Claude applies per-session disables through flag-tier `settings.deniedMcpServers` and per-session enables of soft-disabled `.mcp.json` servers through SDK `mcpServers` over the `initialize` control channel, which requires Claude CLI 2.1.332 or newer so secrets never appear in CLI arguments. Enabling a server in Agent assets clears both `disabledMcpjsonServers` and legacy `deniedMcpServers`.
+- Codex merges per-session overrides into the nested `mcp_servers` table of thread `config` on `thread/start` and `thread/resume`, preserving dotted server names and the managed `openducktor` entry. Managed policy layers, untrusted projects, and plugin entries stay locked.
+- OpenCode installs per-session deny rules in a dedicated `"mcp"` permission span so disabled servers hide their tools for that session while keeping sibling servers visible. Enabling a globally disabled server connects it for that folder through a reference-counted activation registry in `packages/adapters-opencode-sdk/src/opencode-mcp-activations.ts` and disconnects it when the last activating session ends or releases.
+- Antigravity exposes no ACP option to override MCP servers per session, so all entries stay locked and `supportsMcpStatus` stays `false`. OpenDucktor never edits `~/.gemini/config/mcp_config.json` during session start or inspection.
 
 ### Workflow prompts
 
