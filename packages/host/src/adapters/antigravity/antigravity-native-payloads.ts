@@ -11,8 +11,8 @@ import {
   ODT_MCP_SERVER_NAME,
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
+  type OdtMcpServerName,
   parseOdtRuntimeToolId,
-  parseOdtWorkflowsToolId,
 } from "@openducktor/contracts";
 import { z } from "zod";
 
@@ -33,8 +33,10 @@ type NativeToolCall = {
 
 export type AntigravityMcpCall = {
   /**
-   * True only for a tool of an OpenDucktor MCP server that the session request sends:
-   * `openducktor`, or `openducktor_workflows` of a Workflow designer session.
+   * True for a tool of a managed OpenDucktor MCP server name, `openducktor` or
+   * `openducktor_workflows`, when the tool is in the tool list of that server. The check uses
+   * names only: a global server with a managed name reads as managed, so users must not give a
+   * global server these names.
    */
   readonly managed: boolean;
   readonly serverName: string;
@@ -98,20 +100,22 @@ export const readAntigravityCommandOutput = (
 
 const SESSION_SERVER_TOOL_NAMES: ReadonlySet<string> = new Set(ODT_MCP_TOOL_NAMES);
 
+const MANAGED_SERVER_NAMES: readonly OdtMcpServerName[] = [
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  ODT_MCP_SERVER_NAME,
+];
+
 /**
- * The managed OpenDucktor MCP server and tool of a native tool name, or null for another tool.
- * Antigravity names a tool of an MCP server from `session/new` or `session/load`
- * `mcp_<server>_<tool>`, sometimes with a hex hash after the server name. A tool must be in the
- * tool list of its own server.
+ * The managed OpenDucktor MCP server and tool part of a native tool name, or null for another
+ * name. Antigravity names a tool of an MCP server from `session/new` or `session/load`
+ * `mcp_<server>_<tool>`, sometimes with a hex hash after the server name.
  */
-const readManagedTool = (name: string): { serverName: string; toolName: string } | null => {
-  const workflowsTool = parseOdtWorkflowsToolId(name);
-  if (workflowsTool !== null)
-    return { serverName: ODT_WORKFLOWS_MCP_SERVER_NAME, toolName: workflowsTool };
-  const sessionTool = parseOdtRuntimeToolId(ODT_MCP_SERVER_NAME, name);
-  return sessionTool !== null && SESSION_SERVER_TOOL_NAMES.has(sessionTool)
-    ? { serverName: ODT_MCP_SERVER_NAME, toolName: sessionTool }
-    : null;
+const readManagedToolName = (name: string): { serverName: string; toolName: string } | null => {
+  for (const serverName of MANAGED_SERVER_NAMES) {
+    const toolName = parseOdtRuntimeToolId(serverName, name);
+    if (toolName !== null) return { serverName, toolName };
+  }
+  return null;
 };
 
 /** True when a tool is in the tool list of its managed OpenDucktor MCP server. */
@@ -141,14 +145,15 @@ const toManagedMcpCall = (
 /**
  * The server, tool, and arguments of an MCP tool call, or null for another tool. The model can
  * call a managed OpenDucktor tool by its native name or through `call_mcp_tool` with the managed
- * server name (Antigravity 1.5.27). Every other `call_mcp_tool` call is a call of a global server.
+ * server name (Antigravity 1.5.27). A `call_mcp_tool` call with a managed server name reads as a
+ * managed call. Every other `call_mcp_tool` call is a call of a global server.
  */
 export const readAntigravityMcpCall = (
   toolCall: Pick<NativeToolCall, "name" | "rawInput">,
 ): AntigravityMcpCall | null => {
   if (toolCall.name !== "call_mcp_tool") {
-    const tool = readManagedTool(toolCall.name ?? "");
-    if (tool === null) return null;
+    const tool = readManagedToolName(toolCall.name ?? "");
+    if (tool === null || !isManagedServerTool(tool.serverName, tool.toolName)) return null;
     return toManagedMcpCall(tool, agentToolDataSchema.safeParse(toolCall.rawInput).data);
   }
   const parsed = mcpCallInputSchema.safeParse(toolCall.rawInput);
