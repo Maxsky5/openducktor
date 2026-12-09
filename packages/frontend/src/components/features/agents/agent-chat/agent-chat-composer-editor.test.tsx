@@ -18,6 +18,7 @@ import {
   createSubagentReferenceSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
 import { buildFileSearchResult, createComposerDraft } from "./agent-chat-test-fixtures";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -27,7 +28,6 @@ import type { PullRequestPickerSource } from "@openducktor/frontend-core/session
 import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
-let AgentChatComposerEditor: typeof import("./agent-chat-composer-editor").AgentChatComposerEditor;
 const actualComposerSelectionModule = await import("./agent-chat-composer-selection");
 type RestorableSpy = { mockRestore(): void };
 let selectionSpies: RestorableSpy[] = [];
@@ -103,7 +103,7 @@ const getCaretOffsetWithinElementMock = mock(
     (element.textContent ?? "").replace(/\u200B/g, "").length,
 );
 
-beforeEach(async () => {
+beforeEach(() => {
   selectionSpies = [
     spyOn(actualComposerSelectionModule, "readEditableTextContent").mockImplementation(
       readMockEditableTextContent,
@@ -118,8 +118,6 @@ beforeEach(async () => {
       setCaretOffsetWithinElementMock,
     ),
   ];
-
-  ({ AgentChatComposerEditor } = await import("./agent-chat-composer-editor"));
 });
 
 afterEach(() => {
