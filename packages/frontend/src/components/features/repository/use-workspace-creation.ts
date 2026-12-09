@@ -122,23 +122,14 @@ export function useWorkspaceCreation({
       const completed = await runChange(async () => {
         // A lost acknowledgement can remove the host setup before its reply arrives.
         if (state.commitStatus === "complete") return;
-        const details: Pick<
-          WorkspaceProviderSetupCommit,
-          "workspaceId" | "workspaceName" | "abbreviation" | "tileColor"
-        > = {
-          workspaceId: state.workspaceId.trim(),
-          workspaceName: state.workspaceName.trim(),
-        };
-        const abbreviation = state.abbreviation.trim();
-        if (abbreviation) details.abbreviation = abbreviation;
-        if (state.tileColor) details.tileColor = state.tileColor;
         const modelDraftToSave =
           !state.defaultModelTouched && !state.modelDraft.defaultModel && fallbackDefaultModel
             ? { ...state.modelDraft, defaultModel: { ...fallbackDefaultModel } }
             : state.modelDraft;
         const namingModel = normalizeNamingModelForSave(modelDraftToSave.namingModel);
         const commitInput: Omit<WorkspaceProviderSetupCommit, "setupId" | "revision"> = {
-          ...details,
+          workspaceId: state.workspaceId.trim(),
+          workspaceName: state.workspaceName.trim(),
           defaultTargetBranch: targetBranch,
           ...prepareModelDefaultsForSave(modelDraftToSave),
         };
@@ -213,8 +204,6 @@ export function useWorkspaceCreation({
     repoPath: state.repoPath,
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
-    abbreviation: state.abbreviation,
-    tileColor: state.tileColor,
     defaultTargetBranch,
     targetBranches,
     defaultModelTouched: state.defaultModelTouched,
@@ -261,8 +250,6 @@ export function useWorkspaceCreation({
           ? state.workspaceId
           : uniquifyWorkspaceId(proposeWorkspaceId(workspaceName), existingIds),
       }),
-    updateAbbreviation: (abbreviation) => dispatch({ type: "abbreviation", abbreviation }),
-    updateTileColor: (tileColor) => dispatch({ type: "tileColor", tileColor }),
     updateDefaultTargetBranch: (targetBranch) =>
       dispatch({ type: "defaultTargetBranch", targetBranch }),
     updateModelDraft: (updater) => dispatch({ type: "models", updater }),
@@ -323,8 +310,6 @@ type State = {
   repoPath: string;
   workspaceName: string;
   workspaceId: string;
-  abbreviation: string;
-  tileColor: string | null;
   /**
    * The branch that the user chose, or the effective branch that Continue saved. Null shows the
    * repository default.
@@ -347,8 +332,6 @@ type Action =
   | { type: "stage"; stage: WorkspaceCreationStage; pickerOpen?: boolean }
   | { type: "name"; workspaceName: string; workspaceId: string }
   | { type: "id"; workspaceId: string }
-  | { type: "abbreviation"; abbreviation: string }
-  | { type: "tileColor"; tileColor: string | null }
   | { type: "defaultTargetBranch"; targetBranch: GitTargetBranch }
   | {
       type: "models";
@@ -367,8 +350,6 @@ const initialState: State = {
   repoPath: "",
   workspaceName: "",
   workspaceId: "",
-  abbreviation: "",
-  tileColor: null,
   defaultTargetBranch: null,
   editedId: false,
   defaultModelTouched: false,
@@ -399,8 +380,6 @@ const reducer = (state: State, action: Action): State => {
         ...action,
         stage: "provider",
         pickerOpen: false,
-        abbreviation: "",
-        tileColor: null,
         defaultTargetBranch: null,
         editedId: false,
         defaultModelTouched: false,
@@ -414,10 +393,6 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, workspaceName: action.workspaceName, workspaceId: action.workspaceId };
     case "id":
       return { ...state, workspaceId: action.workspaceId, editedId: true };
-    case "abbreviation":
-      return { ...state, abbreviation: action.abbreviation };
-    case "tileColor":
-      return { ...state, tileColor: action.tileColor };
     case "defaultTargetBranch":
       return { ...state, defaultTargetBranch: action.targetBranch };
     case "models": {
@@ -474,8 +449,6 @@ export type WorkspaceCreationController = {
   repoPath: string;
   workspaceName: string;
   workspaceId: string;
-  abbreviation: string;
-  tileColor: string | null;
   defaultTargetBranch: GitTargetBranch | null;
   targetBranches: WorkspaceCreationTargetBranches;
   defaultModelTouched: boolean;
@@ -500,8 +473,6 @@ export type WorkspaceCreationController = {
   next: () => void;
   updateWorkspaceId: (workspaceId: string) => void;
   updateWorkspaceName: (workspaceName: string) => void;
-  updateAbbreviation: (abbreviation: string) => void;
-  updateTileColor: (tileColor: string | null) => void;
   updateDefaultTargetBranch: (targetBranch: GitTargetBranch) => void;
   updateModelDraft: (
     updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,

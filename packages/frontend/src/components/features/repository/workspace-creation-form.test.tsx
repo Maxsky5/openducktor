@@ -200,7 +200,7 @@ const chooseRepo = async () => {
 };
 const skipProvider = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
-  await screen.findByLabelText("Workspace ID");
+  await screen.findByLabelText("Workspace name");
   // The repository default branch loads after the details stage opens.
   await screen.findByText("main");
 };
@@ -724,8 +724,31 @@ describe("workspace creation", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Workspace name").value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await skipProvider();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("renamed");
     expect(commit).not.toHaveBeenCalled();
+  });
+  test("asks only for the name and branch, and keeps the ID under Advanced", async () => {
+    renderHarness({ commit: mock(async (input) => outcome(input)) });
+    await chooseRepo();
+    await skipProvider();
+    expect(screen.queryByLabelText("Abbreviation")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: /color/i })).toBeNull();
+    expect(screen.queryByLabelText("Workspace ID")).toBeNull();
+
+    const advanced = screen.getByRole("button", { name: "Advanced" });
+    fireEvent.click(advanced);
+    fireEvent.change(screen.getByLabelText("Workspace ID"), { target: { value: "Bad ID" } });
+    // An invalid ID keeps its field in view, so the error never points at a hidden field.
+    fireEvent.click(advanced);
+    expect(screen.getByLabelText("Workspace ID").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toContain("Workspace ID must contain");
+
+    // A fixed ID stays in view until the user closes the section.
+    fireEvent.change(screen.getByLabelText("Workspace ID"), { target: { value: "good-id" } });
+    expect(screen.getByLabelText("Workspace ID").getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(advanced);
+    expect(screen.queryByLabelText("Workspace ID")).toBeNull();
   });
   test("keeps provider selection on its step until Continue", async () => {
     const commit = mock(async (input) => outcome(input));
@@ -766,6 +789,9 @@ describe("workspace creation", () => {
       defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "o3", variant: "low" },
     });
     expect(commit.mock.calls[0]?.[0].defaultModel).not.toHaveProperty("profileId");
+    // The tile look is a Settings choice, so a new workspace starts with the automatic tile.
+    expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("abbreviation");
+    expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("tileColor");
   });
 
   test("proposes the latest Claude Opus in high effort on creation and preserves an explicit Clear across Back and Next", async () => {

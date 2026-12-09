@@ -1,0 +1,299 @@
+import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import { Pipette } from "lucide-react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  type ReactElement,
+  useRef,
+  useState,
+} from "react";
+import { Label } from "@/components/ui/label";
+import { OptionCardMark } from "@/components/ui/option-card";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { RadioGroup } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
+import {
+  WORKSPACE_TILE_PALETTE,
+  normalizeHexInput,
+} from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
+import {
+  noColorTileClasses,
+  tileColorFaceStyle,
+  tileLabelSizeClass,
+} from "@/lib/workspace-tile-styles";
+
+const HEX_ERROR_MESSAGE = "Enter a 6-digit RGB hex value, such as f08c00.";
+const AUTOMATIC_VALUE = "automatic";
+const CUSTOM_VALUE = "custom";
+const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+/** The face of a swatch without a color: the neutral tile, with an edge on the card surface. */
+const NEUTRAL_FACE_CLASS_NAME = cn(noColorTileClasses(false), "border border-control-border");
+
+const stripHash = (hex: string): string => hex.replace(/^#/, "");
+
+const paletteEntryOf = (hex: string | null) =>
+  hex === null ? undefined : WORKSPACE_TILE_PALETTE.find((entry) => entry.hex === hex);
+
+const radioValueOf = (pickedColor: string | null): string => {
+  if (pickedColor === null) return AUTOMATIC_VALUE;
+  return paletteEntryOf(pickedColor)?.id ?? CUSTOM_VALUE;
+};
+
+type TileColorSwatchProps = ComponentProps<typeof RadioGroupPrimitive.Item> & {
+  label: string;
+  faceStyle?: CSSProperties | undefined;
+  faceClassName?: string | undefined;
+};
+
+/**
+ * One swatch of the row. The border and the filled check mark the selection and the ring marks
+ * the focus, as on an `OptionCard`, so a focused swatch never reads as a selected one.
+ */
+function TileColorSwatch({
+  label,
+  faceStyle,
+  faceClassName,
+  children,
+  ...props
+}: TileColorSwatchProps): ReactElement {
+  return (
+    <RadioGroupPrimitive.Item
+      aria-label={label}
+      title={label}
+      className={cn(
+        "group relative rounded-[0.5625rem] border-2 border-transparent p-0.5 outline-none transition-colors",
+        "data-[state=unchecked]:hover:border-muted-foreground/70 dark:data-[state=unchecked]:hover:border-foreground/40",
+        "data-[state=checked]:border-primary-emphasis focus-visible:ring-2 focus-visible:ring-ring",
+        "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-transparent",
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden="true"
+        style={faceStyle}
+        className={cn(
+          "flex size-6 items-center justify-center rounded-md shadow-sm",
+          faceClassName,
+        )}
+      >
+        {children}
+      </span>
+      <OptionCardMark className="absolute -top-1.5 -right-1.5 z-10 hidden ring-2 ring-card group-data-[state=checked]:flex" />
+    </RadioGroupPrimitive.Item>
+  );
+}
+
+type WorkspaceTileColorPickerProps = {
+  idPrefix: string;
+  /** The color the user picked, or `null` for the automatic neutral tile. */
+  pickedColor: string | null;
+  /** The text that the tile shows, for the face of the Automatic swatch. */
+  tileLabel: string;
+  isDisabled: boolean;
+  "aria-labelledby": string;
+  "aria-describedby": string;
+  onChangeTileColor: (nextTileColor: string | null) => void;
+};
+
+/**
+ * The tile color control: Automatic, the curated hues, and a Custom swatch that opens a hex field.
+ * One radio group, so arrow keys move between the swatches and the row has one tab stop.
+ */
+export function WorkspaceTileColorPicker({
+  idPrefix,
+  pickedColor,
+  tileLabel,
+  isDisabled,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
+  onChangeTileColor,
+}: WorkspaceTileColorPickerProps): ReactElement {
+  // The last color outside the palette. It stays on the Custom swatch after the user picks a hue,
+  // so a press on Custom brings it back.
+  const [customColor, setCustomColor] = useState<string | null>(() =>
+    pickedColor !== null && paletteEntryOf(pickedColor) === undefined ? pickedColor : null,
+  );
+  const [isCustomOpen, setIsCustomOpen] = useState(false);
+  const [hexInput, setHexInput] = useState("");
+  const [hexError, setHexError] = useState<string | null>(null);
+  const customSwatchRef = useRef<HTMLButtonElement>(null);
+  // Radix checks a radio that the arrow keys focus with a synthetic click. That click must not open
+  // the popover, so only a press, Space, or Enter on the Custom swatch opens it.
+  const isArrowNavigation = useRef(false);
+
+  const hexFieldId = `${idPrefix}-tile-color-hex`;
+  const hexErrorId = `${hexFieldId}-error`;
+  const typedColor = normalizeHexInput(hexInput);
+
+  const openCustom = (): void => {
+    setHexInput(stripHash(customColor ?? ""));
+    setHexError(null);
+    setIsCustomOpen(true);
+  };
+
+  const applyHexInput = (
+    raw: string,
+    { reportIncomplete }: { reportIncomplete: boolean },
+  ): void => {
+    setHexInput(raw);
+    const candidateLength = stripHash(raw.trim()).length;
+    if (candidateLength === 0) {
+      setHexError(null);
+      return;
+    }
+    const normalized = normalizeHexInput(raw);
+    if (normalized) {
+      setHexError(null);
+      if (paletteEntryOf(normalized) === undefined) setCustomColor(normalized);
+      onChangeTileColor(normalized);
+      return;
+    }
+    setHexError(reportIncomplete || candidateLength >= 6 ? HEX_ERROR_MESSAGE : null);
+  };
+
+  // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
+  const portalContainer = isCustomOpen
+    ? (customSwatchRef.current?.closest<HTMLElement>("[data-slot='dialog-content']") ?? null)
+    : null;
+
+  return (
+    <Popover open={isCustomOpen} onOpenChange={setIsCustomOpen}>
+      <RadioGroup
+        className="flex flex-wrap items-center gap-1"
+        value={radioValueOf(pickedColor)}
+        disabled={isDisabled}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        onKeyDown={(event) => {
+          isArrowNavigation.current = ARROW_KEYS.has(event.key);
+        }}
+        onKeyUp={() => {
+          isArrowNavigation.current = false;
+        }}
+        onValueChange={(value) => {
+          if (value === AUTOMATIC_VALUE) onChangeTileColor(null);
+          else if (value === CUSTOM_VALUE) {
+            if (customColor) onChangeTileColor(customColor);
+          } else {
+            const entry = WORKSPACE_TILE_PALETTE.find((candidate) => candidate.id === value);
+            if (entry) onChangeTileColor(entry.hex);
+          }
+        }}
+      >
+        <TileColorSwatch
+          value={AUTOMATIC_VALUE}
+          label="Automatic"
+          faceClassName={cn(NEUTRAL_FACE_CLASS_NAME, "text-foreground")}
+        >
+          <span className={cn("font-semibold leading-none", tileLabelSizeClass(tileLabel))}>
+            {tileLabel}
+          </span>
+        </TileColorSwatch>
+
+        {WORKSPACE_TILE_PALETTE.map((entry) => (
+          <TileColorSwatch
+            key={entry.id}
+            value={entry.id}
+            label={entry.label}
+            faceStyle={tileColorFaceStyle(entry.hex)}
+          />
+        ))}
+
+        <PopoverAnchor asChild>
+          <TileColorSwatch
+            ref={customSwatchRef}
+            value={CUSTOM_VALUE}
+            label={customColor ? `Custom (${customColor})` : "Custom"}
+            aria-haspopup="dialog"
+            aria-expanded={isCustomOpen}
+            faceStyle={customColor ? tileColorFaceStyle(customColor) : undefined}
+            faceClassName={
+              customColor ? undefined : cn(NEUTRAL_FACE_CLASS_NAME, "text-muted-foreground")
+            }
+            onClick={() => {
+              if (isArrowNavigation.current) return;
+              if (isCustomOpen) setIsCustomOpen(false);
+              else openCustom();
+            }}
+            onKeyDown={(event) => {
+              // A radio ignores Enter, so Enter opens the hex field here.
+              if (event.key === "Enter") openCustom();
+            }}
+          >
+            <Pipette className="size-3" aria-hidden="true" />
+          </TileColorSwatch>
+        </PopoverAnchor>
+      </RadioGroup>
+
+      <PopoverContent
+        portalContainer={portalContainer}
+        align="end"
+        aria-label="Custom tile color"
+        className="w-64 p-3"
+        onInteractOutside={(event) => {
+          // A press on the Custom swatch toggles the popover in its own click handler.
+          if (event.target instanceof Node && customSwatchRef.current?.contains(event.target)) {
+            event.preventDefault();
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          customSwatchRef.current?.focus();
+        }}
+      >
+        <div className="grid gap-2">
+          <Label htmlFor={hexFieldId}>Hex color</Label>
+          <div className="flex items-center gap-2">
+            <div
+              className={cn(
+                "flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring",
+                hexError && "border-destructive has-[input:focus-visible]:border-destructive",
+              )}
+            >
+              <span aria-hidden="true" className="pl-3 font-mono text-sm text-muted-foreground">
+                #
+              </span>
+              <input
+                id={hexFieldId}
+                className="h-full w-full min-w-0 bg-transparent pr-3 pl-1 font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                value={hexInput}
+                placeholder="f08c00"
+                spellCheck={false}
+                autoComplete="off"
+                maxLength={7}
+                aria-invalid={hexError !== null}
+                aria-describedby={hexError ? hexErrorId : undefined}
+                onChange={(event) => {
+                  applyHexInput(event.currentTarget.value, { reportIncomplete: false });
+                }}
+                onBlur={(event) => {
+                  applyHexInput(event.currentTarget.value, { reportIncomplete: true });
+                }}
+                onKeyDown={(event) => {
+                  // Tab stays in the popover, so Enter confirms the value and closes it.
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (normalizeHexInput(event.currentTarget.value)) setIsCustomOpen(false);
+                  else applyHexInput(event.currentTarget.value, { reportIncomplete: true });
+                }}
+              />
+            </div>
+            <span
+              aria-hidden="true"
+              style={typedColor ? tileColorFaceStyle(typedColor) : undefined}
+              className={cn(
+                "size-9 shrink-0 rounded-md shadow-sm",
+                !typedColor && NEUTRAL_FACE_CLASS_NAME,
+              )}
+            />
+          </div>
+          {hexError ? (
+            <p id={hexErrorId} role="alert" className="text-xs text-destructive">
+              {hexError}
+            </p>
+          ) : null}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

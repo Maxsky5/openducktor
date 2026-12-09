@@ -4,7 +4,6 @@ import {
   deriveWorkspaceInitials,
   normalizeHexInput,
   tileForegroundColor,
-  tileShadeRamp,
 } from "./workspace-tile-appearance";
 
 describe("deriveWorkspaceInitials", () => {
@@ -47,29 +46,6 @@ describe("normalizeHexInput", () => {
 
   test.each(["f08c0", "f08c000", "gggggg", "", "#"])("rejects %p", (raw) => {
     expect(normalizeHexInput(raw)).toBeNull();
-  });
-});
-
-describe("tileShadeRamp", () => {
-  test("returns five variants from the lightest to the darkest", () => {
-    const shades = tileShadeRamp("#3b82f6");
-    expect(shades).toHaveLength(5);
-    expect(shades.map((shade) => shade.level)).toEqual([1, 2, 3, 4, 5]);
-    expect(shades.map((shade) => shade.lightnessPercent)).toEqual([88, 72, 56, 40, 26]);
-    expect(shades.every((shade) => /^#[0-9a-f]{6}$/.test(shade.hex))).toBe(true);
-  });
-
-  test("keeps every shade inside its own ramp so a picked shade stays marked", () => {
-    for (const shade of tileShadeRamp("#3b82f6")) {
-      expect(tileShadeRamp(shade.hex).map((entry) => entry.hex)).toContain(shade.hex);
-    }
-  });
-
-  test("keeps a neutral color neutral", () => {
-    for (const shade of tileShadeRamp("#808080")) {
-      expect(shade.hex.slice(1, 3)).toBe(shade.hex.slice(3, 5));
-      expect(shade.hex.slice(3, 5)).toBe(shade.hex.slice(5, 7));
-    }
   });
 });
 

@@ -296,6 +296,7 @@ export function SettingsRepositoryContent({
             <RepositoryConfigurationSection
               selectedRepoConfig={selectedRepoConfig}
               selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
+              selectedWorkspace={selectedWorkspace}
               selectedRepoBranches={selectedRepoBranches}
               selectedRepoBranchesError={selectedRepoBranchesError}
               loadingState={{

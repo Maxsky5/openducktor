@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* RepositoryConfigurationSection: grid gap-4 p-4, then the card: grid gap-3 rounded-md border
+    /* RepositoryConfigurationSection: grid gap-4 p-4, then each card: grid gap-4 rounded-md border
        border-border bg-well-30 p-4. */
     .repo-cfg-section {
       display: grid;
@@ -9,7 +9,7 @@
     }
     .repo-cfg-card {
       display: grid;
-      gap: calc(12 * var(--u));
+      gap: calc(16 * var(--u));
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(10 * var(--u));
@@ -23,6 +23,7 @@
     .repo-cfg-card-head {
       display: grid;
       gap: calc(4 * var(--u));
+      min-width: 0;
     }
     .repo-cfg-card-head b,
     .repo-cfg-field > b {
@@ -36,15 +37,16 @@
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    /* Workspace ID and Workspace name: grid gap-3 md:grid-cols-2. */
+    /* Workspace name and Workspace ID: grid gap-4 md:grid-cols-2. */
     .repo-cfg-pair {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: calc(12 * var(--u));
+      gap: calc(16 * var(--u));
     }
     /* A field: grid gap-2, with the Label over its control. */
     .repo-cfg-field {
       display: grid;
+      align-content: start;
       gap: calc(8 * var(--u));
       min-width: 0;
     }
@@ -54,9 +56,6 @@
       border-color: var(--field-read-only-border);
       background: var(--field-read-only);
       color: var(--muted-foreground);
-    }
-    .repo-cfg-abbreviation {
-      max-width: calc(96 * var(--u));
     }
     .repo-cfg-row {
       display: flex;
@@ -69,41 +68,104 @@
     .repo-cfg-row > .ui-button {
       flex: none;
     }
-    /* The # before the Hex code field: font-mono text-sm text-muted-foreground. The field has
-       max-w-40 font-mono. */
-    .repo-cfg-hash {
+    /* CopyIconButton with size-9 and text-muted-foreground. */
+    .repo-cfg-copy {
       color: var(--muted-foreground);
-      font-family: var(--mono);
-      font-size: calc(14 * var(--u));
     }
-    .repo-cfg-hex {
-      flex: 1;
-      max-width: calc(160 * var(--u));
+    .repo-cfg-copy svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
     }
-    /* The swatches: flex flex-wrap items-center gap-2 of size-8 rounded-md border-border/60 buttons.
-       The selected Default swatch has ring-2 ring-ring ring-offset-2 ring-offset-background. */
+    /* The tile card head: flex items-center gap-3, with the WorkspaceTile of size lg (size-10
+       rounded-lg shadow-sm) in the automatic face, bg-workspace-rail-tile. */
+    .repo-cfg-tile-head {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--u));
+    }
+    .repo-cfg-tile {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(40 * var(--u));
+      height: calc(40 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: var(--workspace-rail-tile);
+      box-shadow: var(--shadow-sm);
+      font-size: calc(12 * var(--u));
+      font-weight: 600;
+    }
+    /* A setting row: grid gap-6 border-t border-border pt-4 md:grid-cols-[minmax(0,1fr)_auto]. */
+    .repo-cfg-tile-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: calc(24 * var(--u));
+      padding-top: calc(16 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    /* The abbreviation Input has w-24. */
+    .repo-cfg-abbreviation {
+      width: calc(96 * var(--u));
+    }
+    /* The swatch row: flex flex-wrap items-center gap-1. Each swatch is a radio with border-2
+       border-transparent p-0.5 around a size-6 rounded-md shadow-sm face. The selected swatch has
+       border-primary-emphasis and the filled OptionCardMark at its corner. */
     .repo-cfg-swatches {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: calc(8 * var(--u));
+      gap: calc(4 * var(--u));
     }
     .repo-cfg-swatch {
-      display: grid;
-      place-items: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
-      border: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 60%, transparent);
-      border-radius: calc(10 * var(--u));
-    }
-    .repo-cfg-default {
-      background: var(--card);
-      color: var(--muted-foreground);
+      position: relative;
+      padding: calc(2 * var(--u));
+      border: calc(2 * var(--u)) solid transparent;
+      border-radius: calc(9 * var(--u));
     }
     .repo-cfg-swatch[data-selected] {
-      box-shadow:
-        0 0 0 calc(2 * var(--u)) var(--background),
-        0 0 0 calc(4 * var(--u)) var(--ring);
+      border-color: var(--primary-emphasis);
+    }
+    .repo-cfg-face {
+      display: grid;
+      place-items: center;
+      width: calc(24 * var(--u));
+      height: calc(24 * var(--u));
+      border-radius: calc(6 * var(--u));
+      box-shadow: var(--shadow-sm);
+      font-size: calc(12 * var(--u));
+      font-weight: 600;
+      line-height: 1;
+    }
+    /* A face without a color: the neutral tile with border border-control-border. */
+    .repo-cfg-neutral {
+      border: calc(1 * var(--u)) solid var(--control-border);
+      background: var(--workspace-rail-tile);
+    }
+    .repo-cfg-custom {
+      color: var(--muted-foreground);
+    }
+    .repo-cfg-custom svg {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+    }
+    /* OptionCardMark: a size-4 circle, filled with primary-emphasis, with a size-3 check. */
+    .repo-cfg-mark {
+      position: absolute;
+      top: calc(-6 * var(--u));
+      right: calc(-6 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      border-radius: 999px;
+      background: var(--primary-emphasis);
+      color: var(--primary-foreground);
+    }
+    .repo-cfg-mark svg {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+      stroke-width: 3;
     }
   }
 }

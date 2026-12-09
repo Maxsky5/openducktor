@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 export type StepperStep<Id extends string> = {
@@ -25,6 +25,12 @@ export function Stepper<Id extends string>({
   onStepChange,
 }: StepperProps<Id>): ReactElement {
   const activeIndex = steps.findIndex((item) => item.id === step);
+  const activeStepRef = useRef<HTMLLIElement>(null);
+
+  // A narrow window scrolls the steps, so the current step scrolls into view before the paint.
+  useLayoutEffect(() => {
+    activeStepRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeIndex]);
 
   return (
     <ol
@@ -83,8 +89,9 @@ export function Stepper<Id extends string>({
         return (
           <li
             key={item.id}
+            ref={isActive ? activeStepRef : undefined}
             aria-current={isActive ? "step" : undefined}
-            className={cn("flex min-w-0 items-stretch gap-1 sm:gap-3", fill && "flex-1")}
+            className={cn("flex items-stretch gap-1 sm:gap-3", fill && "flex-1")}
           >
             {onStepChange ? (
               <button

@@ -1,13 +1,20 @@
-import { ArrowLeft, ArrowRight, FolderGit2, FolderOpen, LoaderCircle } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  FolderGit2,
+  FolderOpen,
+  LoaderCircle,
+} from "lucide-react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { DefaultTargetBranchField } from "./default-target-branch-field";
 import {
   applyRepoAgentDefaultField,
   ensureDraftAgentDefault,
 } from "@/components/features/repository/model-defaults/model-defaults-model";
 import { RepositoryModelDefaultsFields } from "@/components/features/repository/model-defaults/repository-model-defaults-fields";
-import { WorkspaceIdentityFields } from "@/components/features/workspace-identity/workspace-identity-fields";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Stepper, type StepperStep } from "@/components/ui/stepper";
@@ -28,7 +35,7 @@ const STAGES: readonly StepperStep<WorkspaceCreationStage>[] = [
     id: "information",
     title: "Workspace details",
     shortTitle: "Details",
-    description: "Name, branch, and color",
+    description: "Name and branch",
   },
   { id: "models", title: "Models", description: "Set your defaults" },
 ];
@@ -203,49 +210,78 @@ function WorkspaceRepositoryChooser({
   );
 }
 
+/** The chosen repository folder as one muted line, with the full path in its title. */
+function WorkspaceRepositoryCaption({ repoPath }: { repoPath: string }): ReactElement {
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="shrink-0 font-medium text-foreground">Repository</span>
+      <span className="min-w-0 truncate font-mono" title={repoPath}>
+        {repoPath}
+      </span>
+    </div>
+  );
+}
+
 function WorkspaceRepositoryFields({
   controller,
 }: {
   controller: WorkspaceCreationController;
 }): ReactElement {
   const invalidWorkspaceId = controller.validationError?.startsWith("Workspace ID") ?? false;
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  // An invalid ID keeps the section open, so its field is never hidden behind the error.
+  const showAdvanced = isAdvancedOpen || invalidWorkspaceId;
+  const changeAdvancedOpen = (open: boolean): void => {
+    setIsAdvancedOpen(open || invalidWorkspaceId);
+  };
+  const isCommitted = controller.createdWorkspaceId !== null;
   return (
     <div className="grid gap-5 rounded-xl border border-border bg-card p-5 sm:p-6">
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="workspace-repo-path">Repository path</Label>
-        <Input id="workspace-repo-path" value={controller.repoPath} readOnly />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="workspace-name">Workspace name</Label>
-          <Input
-            id="workspace-name"
-            disabled={controller.createdWorkspaceId !== null}
-            value={controller.workspaceName}
-            onChange={(event) => controller.updateWorkspaceName(event.currentTarget.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="workspace-id">Workspace ID</Label>
-          <Input
-            id="workspace-id"
-            disabled={controller.createdWorkspaceId !== null}
-            value={controller.workspaceId}
-            aria-invalid={invalidWorkspaceId}
-            onChange={(event) => controller.updateWorkspaceId(event.currentTarget.value)}
-          />
-        </div>
+      <WorkspaceRepositoryCaption repoPath={controller.repoPath} />
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="workspace-name">Workspace name</Label>
+        <Input
+          id="workspace-name"
+          disabled={isCommitted}
+          value={controller.workspaceName}
+          onChange={(event) => controller.updateWorkspaceName(event.currentTarget.value)}
+        />
       </div>
       <WorkspaceDefaultTargetBranchField controller={controller} />
-      <WorkspaceIdentityFields
-        idPrefix="workspace-create"
-        workspaceName={controller.workspaceName}
-        abbreviation={controller.abbreviation || null}
-        tileColor={controller.tileColor}
-        isDisabled={controller.busy || controller.createdWorkspaceId !== null}
-        onChangeAbbreviation={controller.updateAbbreviation}
-        onChangeTileColor={controller.updateTileColor}
-      />
+      <Collapsible open={showAdvanced} onOpenChange={changeAdvancedOpen}>
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-ml-2 justify-start px-2 text-muted-foreground"
+          >
+            <ChevronDown
+              data-icon="inline-start"
+              className={showAdvanced ? "rotate-180" : undefined}
+            />
+            Advanced
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="workspace-id">Workspace ID</Label>
+            <Input
+              id="workspace-id"
+              className="font-mono"
+              disabled={isCommitted}
+              value={controller.workspaceId}
+              aria-invalid={invalidWorkspaceId}
+              aria-describedby="workspace-id-hint"
+              onChange={(event) => controller.updateWorkspaceId(event.currentTarget.value)}
+            />
+            <p id="workspace-id-hint" className="text-xs text-muted-foreground">
+              Agents and MCP clients use this ID. You cannot change it later.
+            </p>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
@@ -286,16 +322,7 @@ function WorkspaceModelsFields({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <div className="flex min-w-0 items-center gap-2">
-          <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="shrink-0 font-medium text-foreground">Repository</span>
-          <span
-            className="min-w-0 truncate font-mono text-muted-foreground"
-            title={controller.repoPath}
-          >
-            {controller.repoPath}
-          </span>
-        </div>
+        <WorkspaceRepositoryCaption repoPath={controller.repoPath} />
         <span>Choose defaults for this workspace. You can leave every choice blank.</span>
       </div>
       <RepositoryModelDefaultsFields
