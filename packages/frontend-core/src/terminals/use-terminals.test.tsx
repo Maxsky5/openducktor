@@ -1,5 +1,5 @@
 import "../test-support/dom-environment";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, jest, mock, test } from "bun:test";
 import {
   encodeTerminalProtocolFrame,
   encodeTerminalListSummary,
@@ -280,6 +280,76 @@ describe("useTerminals", () => {
       expect(view.terminalCreate).toHaveBeenCalledTimes(1);
     } finally {
       creating.resolve(creation(existingTerminal()));
+      view.unmount();
+    }
+  });
+
+  test("shows one tab for a new terminal while its live list event waits for the create reply", async () => {
+    const view = renderModel(
+      mock(async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] })),
+    );
+    const creating = Promise.withResolvers<TerminalCreateResponse>();
+    view.terminalCreate.mockImplementation(() => creating.promise);
+    const terminal: TerminalSummary = { ...existingTerminal(), lifecycle: "starting" };
+    try {
+      await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
+      const { emit, subscriptionId } = await observeList(view);
+      act(() => {
+        emit({
+          version: TERMINAL_PROTOCOL_VERSION,
+          type: "list_snapshot_start",
+          subscriptionId,
+          hostInstanceId: "host-1",
+          revision: 1,
+        });
+        emit({ version: TERMINAL_PROTOCOL_VERSION, type: "list_snapshot_end", subscriptionId });
+      });
+      const started: StartedTerminal = { tabId: null };
+      act(() => {
+        started.tabId = view.result.current.createTerminal();
+      });
+      // The host lists a new terminal before its PTY starts, so this event comes before the reply.
+      act(() =>
+        emit(
+          { version: TERMINAL_PROTOCOL_VERSION, type: "list_updated", subscriptionId, revision: 2 },
+          terminal,
+        ),
+      );
+      await act(async () => jest.advanceTimersByTime(0));
+
+      expect(started.tabId).not.toBeNull();
+      expect(view.result.current.tabs.map((tab) => tab.tabId)).toEqual([started.tabId ?? ""]);
+
+      await act(async () => {
+        creating.resolve(creation(terminal));
+        await creating.promise;
+      });
+      expect(view.result.current.tabs).toMatchObject([
+        { tabId: started.tabId ?? "", terminalId: terminal.terminalId },
+      ]);
+    } finally {
+      creating.resolve(creation(existingTerminal()));
+      view.unmount();
+    }
+  });
+
+  test("keeps the tab list when a viewport reports the title and lifecycle that its tab shows", async () => {
+    const terminal = existingTerminal();
+    const view = renderModel(
+      mock(async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [terminal] })),
+    );
+    try {
+      await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
+      const tabs = view.result.current.tabs;
+
+      // Each attach snapshot reports the current title and lifecycle again.
+      act(() => {
+        view.result.current.onTitleChange("/repo:task-1", terminal.terminalId, terminal.label);
+        view.result.current.onLifecycle("/repo:task-1", terminal.terminalId, terminal.lifecycle);
+      });
+
+      expect(view.result.current.tabs).toBe(tabs);
+    } finally {
       view.unmount();
     }
   });
