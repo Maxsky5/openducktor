@@ -146,8 +146,8 @@ export function AgentStudioHeader({
           {model.pullRequest ? (
             <TaskPullRequestLink pullRequest={model.pullRequest} className="shrink-0" />
           ) : null}
-          {repoActions}
           {mcpControl}
+          {repoActions}
           <SessionHistoryMenu
             selector={model.sessionSelector}
             agentStudioReady={model.agentStudioReady}

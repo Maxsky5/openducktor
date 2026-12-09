@@ -121,8 +121,8 @@ export function WorkspaceSessionHeader({
         title={<HeaderTitle title={title} />}
         actions={
           <div className={chromeRevealClass(chromeReveal)}>
-            {repoActions}
             {mcpControl}
+            {repoActions}
             <div className="flex items-center">
               <Tooltip>
                 <TooltipTrigger asChild>

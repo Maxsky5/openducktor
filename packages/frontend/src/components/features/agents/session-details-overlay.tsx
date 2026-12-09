@@ -27,7 +27,6 @@ import {
   FolderGit2,
   GitBranch,
   Hash,
-  Info,
 } from "lucide-react";
 import { type ReactElement, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -617,6 +616,27 @@ function ContextWindowMeter({
   );
 }
 
+function SessionDetailsInspectorIcon({ className }: { className?: string }): ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="8" cy="9.5" r="1.15" fill="currentColor" stroke="none" />
+      <line x1="11.5" y1="9.5" x2="16.5" y2="9.5" />
+      <circle cx="8" cy="14.5" r="1.15" fill="currentColor" stroke="none" />
+      <line x1="11.5" y1="14.5" x2="15" y2="14.5" />
+    </svg>
+  );
+}
+
 /**
  * Floating session details overlay anchored in the top-right header of a created session,
  * consolidating workspace Git branch/diff stats, role, subagents, live MCP servers,
@@ -666,15 +686,15 @@ export function SessionDetailsOverlay({
                 data-testid="session-details-trigger"
                 aria-label="Session details"
                 className={cn(
-                  "relative size-7 rounded-md text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.96] data-[state=open]:bg-muted data-[state=open]:text-foreground",
+                  "relative size-7 rounded-md text-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted active:scale-[0.96] data-[state=open]:bg-muted",
                   className,
                 )}
               >
-                <Info className="size-3.5" aria-hidden="true" />
+                <SessionDetailsInspectorIcon className="size-4" />
                 {hasNotices ? (
                   <span
                     data-testid="session-mcp-notice-indicator"
-                    className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-500"
+                    className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-amber-500"
                   />
                 ) : null}
               </Button>
