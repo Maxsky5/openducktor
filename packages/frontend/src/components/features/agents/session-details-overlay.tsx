@@ -67,34 +67,34 @@ const MAX_VISIBLE_SUBAGENTS = 3;
 
 const CONTEXT_SEVERITY_STYLES = {
   normal: {
-    bar: "bg-emerald-500 dark:bg-emerald-400",
+    bar: "bg-success-accent",
     percent: "text-foreground",
   },
   warning: {
-    bar: "bg-amber-500",
-    percent: "text-amber-600 dark:text-amber-400",
+    bar: "bg-warning-accent",
+    percent: "text-warning-muted",
   },
   critical: {
-    bar: "bg-destructive",
-    percent: "text-destructive",
+    bar: "bg-destructive-accent",
+    percent: "text-destructive-muted",
   },
 } as const satisfies Record<ContextUsageSeverity, { bar: string; percent: string }>;
 
 const SUBAGENT_STATUS_META = {
   running: {
-    dot: "bg-emerald-500 ring-[3px] ring-emerald-500/15 motion-safe:animate-pulse",
+    dot: "bg-success-accent ring-[3px] ring-success-ring/20 motion-safe:animate-pulse",
     label: "Running",
-    textClass: "text-emerald-600 dark:text-emerald-400",
+    textClass: "text-success-muted",
   },
   completed: {
-    dot: "bg-emerald-500/75",
+    dot: "bg-success-accent/75",
     label: "Done",
     textClass: "text-muted-foreground",
   },
   error: {
-    dot: "bg-destructive ring-[3px] ring-destructive/15",
+    dot: "bg-destructive-accent ring-[3px] ring-destructive/15",
     label: "Failed",
-    textClass: "text-destructive",
+    textClass: "text-destructive-muted",
   },
 } as const;
 
@@ -223,22 +223,19 @@ function BranchSyncBadge({
 }): ReactElement | null {
   if (ahead <= 0 && behind <= 0) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium leading-none tabular-nums">
+    <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] leading-none tabular-nums">
       {ahead > 0 ? (
-        <span
-          className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400"
-          title={`${ahead} ahead`}
-        >
-          <ArrowUp className="size-2.5" aria-hidden="true" />
+        <span className="inline-flex items-center text-success-muted" title={`${ahead} ahead`}>
+          <ArrowUp className="size-3" aria-hidden="true" />
           {ahead}
         </span>
       ) : null}
       {behind > 0 ? (
         <span
-          className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400"
+          className="inline-flex items-center text-destructive-muted"
           title={`${behind} behind`}
         >
-          <ArrowDown className="size-2.5" aria-hidden="true" />
+          <ArrowDown className="size-3" aria-hidden="true" />
           {behind}
         </span>
       ) : null}
@@ -310,16 +307,12 @@ function GitDiffStatsBadges({
   return (
     <>
       {hasLineCounts ? (
-        <span className="flex items-center gap-1 font-mono text-[11.5px] font-semibold leading-none tabular-nums">
+        <span className="inline-flex items-center gap-1.5 font-mono text-xs leading-none whitespace-nowrap tabular-nums">
           {gitSummary.additions > 0 ? (
-            <span className="text-emerald-600 dark:text-emerald-400">
-              +{gitSummary.additions.toLocaleString()}
-            </span>
+            <span className="text-success-muted">+{gitSummary.additions}</span>
           ) : null}
           {gitSummary.deletions > 0 ? (
-            <span className="text-rose-600 dark:text-rose-400">
-              -{gitSummary.deletions.toLocaleString()}
-            </span>
+            <span className="text-destructive-muted">-{gitSummary.deletions}</span>
           ) : null}
         </span>
       ) : null}
@@ -694,7 +687,7 @@ export function SessionDetailsOverlay({
                 {hasNotices ? (
                   <span
                     data-testid="session-mcp-notice-indicator"
-                    className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-amber-500"
+                    className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning-accent"
                   />
                 ) : null}
               </Button>

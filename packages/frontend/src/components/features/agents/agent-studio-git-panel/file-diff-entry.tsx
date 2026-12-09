@@ -471,7 +471,7 @@ function FileDiffEntryHeader({
               {isExpanded ? (
                 <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
               ) : (
-                <ChevronRight className="size-3 shrink-0 text-muted-foreground dark:text-foreground" />
+                <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
               )}
               {diff.type === "submodule" ? (
                 <FolderGit2 className={cn("size-3.5 shrink-0", statusColor)} />
