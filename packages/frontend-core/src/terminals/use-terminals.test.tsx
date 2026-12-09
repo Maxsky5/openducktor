@@ -333,6 +333,67 @@ describe("useTerminals", () => {
     }
   });
 
+  test("shows other terminals that the host lists while a start waits for its reply", async () => {
+    const view = renderModel(
+      mock(async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] })),
+    );
+    const creating = Promise.withResolvers<TerminalCreateResponse>();
+    view.terminalCreate.mockImplementation(() => creating.promise);
+    const hostAction: TerminalSummary = {
+      ...existingTerminal(),
+      terminalId: "worktree-action",
+      startedBy: "host",
+    };
+    const otherShell: TerminalSummary = { ...existingTerminal(), terminalId: "other-shell" };
+    try {
+      await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
+      const { emit, subscriptionId } = await observeList(view);
+      act(() => {
+        emit({
+          version: TERMINAL_PROTOCOL_VERSION,
+          type: "list_snapshot_start",
+          subscriptionId,
+          hostInstanceId: "host-1",
+          revision: 1,
+        });
+        emit({ version: TERMINAL_PROTOCOL_VERSION, type: "list_snapshot_end", subscriptionId });
+      });
+      const started: StartedTerminal = { tabId: null };
+      act(() => {
+        started.tabId = view.result.current.createTerminal();
+        emit(
+          { version: TERMINAL_PROTOCOL_VERSION, type: "list_updated", subscriptionId, revision: 2 },
+          hostAction,
+        );
+        emit(
+          { version: TERMINAL_PROTOCOL_VERSION, type: "list_updated", subscriptionId, revision: 3 },
+          otherShell,
+        );
+      });
+
+      // A host action is not the terminal of this start, so it gets its tab at once.
+      expect(view.result.current.tabs.map((tab) => tab.tabId)).toEqual([
+        "tab:worktree-action",
+        started.tabId ?? "",
+      ]);
+      expect(view.result.current.isSynced).toBe(true);
+
+      await act(async () => {
+        creating.reject(new Error("The shell did not start."));
+        await creating.promise.catch(() => undefined);
+      });
+
+      expect(view.result.current.tabs.map((tab) => tab.tabId)).toEqual([
+        "tab:worktree-action",
+        "tab:other-shell",
+        started.tabId ?? "",
+      ]);
+      expect(view.result.current.isSynced).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("keeps the tab list when a viewport reports the title and lifecycle that its tab shows", async () => {
     const terminal = existingTerminal();
     const view = renderModel(
