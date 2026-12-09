@@ -192,6 +192,7 @@ const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 const NO_UNAVAILABLE_KINDS: ReadonlySet<ToolTabKind> = new Set();
 const EMPTY_LAYOUT_SNAPSHOT = (): SessionPanelLayout => EMPTY_LAYOUT;
 const NO_LAYOUTS: ReadonlyMap<string, SessionPanelLayout> = new Map();
+const NO_LAYOUTS_SNAPSHOT = (): ReadonlyMap<string, SessionPanelLayout> => NO_LAYOUTS;
 
 /** Why the launcher cannot open a tab of each host-tab kind now, and how to remove that cause. */
 type LauncherBlocks = Record<HostTabKind, Pick<PanelLauncherEntry, "disabledReason" | "recovery">>;
@@ -724,11 +725,10 @@ export function useSessionPanels({
   const hasOtherOwnerMounts = terminals.mountedTabs.some(
     (mounted) => mounted.scopeKey !== ownerKey,
   );
-  const readOtherLayouts = useCallback(
-    () => (hasOtherOwnerMounts ? layoutStore.snapshot() : NO_LAYOUTS),
-    [hasOtherOwnerMounts, layoutStore],
+  const otherLayouts = useSyncExternalStore(
+    layoutStore.subscribe,
+    hasOtherOwnerMounts ? layoutStore.snapshot : NO_LAYOUTS_SNAPSHOT,
   );
-  const otherLayouts = useSyncExternalStore(layoutStore.subscribe, readOtherLayouts);
   const terminalMounts = useMemo(
     () => placeMountedTerminals(terminals.mountedTabs, ownerKey, layout, otherLayouts),
     [layout, otherLayouts, ownerKey, terminals.mountedTabs],

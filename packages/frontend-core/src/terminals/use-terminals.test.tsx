@@ -22,6 +22,11 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useLayoutEffect } from "react";
 import { ClientConnectionProvider } from "../connection/client-connection-react";
 import { createTestClientConnection } from "../test-support/test-client-connection";
+import {
+  createTerminalBridgeFake,
+  observeTerminalList,
+  terminalCreation,
+} from "../test-support/terminal-bridge-fake";
 import { setupTestingLibraryFakeTimers } from "../test-support/testing-library-fake-timers";
 import { useTerminals, type TerminalDependencies, type TerminalScope } from "./use-terminals";
 
@@ -211,7 +216,7 @@ describe("useTerminals", () => {
         );
       });
       await act(async () => {
-        creating.resolve(creation(terminal));
+        creating.resolve(terminalCreation(terminal));
         await creating.promise;
       });
       expect(view.result.current.tabs).toMatchObject([{ tabId, terminalId: terminal.terminalId }]);
@@ -279,7 +284,7 @@ describe("useTerminals", () => {
       expect(terminalList).toHaveBeenCalledTimes(1);
       expect(view.terminalCreate).toHaveBeenCalledTimes(1);
     } finally {
-      creating.resolve(creation(existingTerminal()));
+      creating.resolve(terminalCreation(existingTerminal()));
       view.unmount();
     }
   });
@@ -293,17 +298,8 @@ describe("useTerminals", () => {
     const terminal: TerminalSummary = { ...existingTerminal(), lifecycle: "starting" };
     try {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-      const { emit, subscriptionId } = await observeList(view);
-      act(() => {
-        emit({
-          version: TERMINAL_PROTOCOL_VERSION,
-          type: "list_snapshot_start",
-          subscriptionId,
-          hostInstanceId: "host-1",
-          revision: 1,
-        });
-        emit({ version: TERMINAL_PROTOCOL_VERSION, type: "list_snapshot_end", subscriptionId });
-      });
+      const { emit, emitEmptySnapshot, subscriptionId } = await observeList(view);
+      act(() => emitEmptySnapshot("host-1"));
       const started: StartedTerminal = { tabId: null };
       act(() => {
         started.tabId = view.result.current.createTerminal();
@@ -321,14 +317,14 @@ describe("useTerminals", () => {
       expect(view.result.current.tabs.map((tab) => tab.tabId)).toEqual([started.tabId ?? ""]);
 
       await act(async () => {
-        creating.resolve(creation(terminal));
+        creating.resolve(terminalCreation(terminal));
         await creating.promise;
       });
       expect(view.result.current.tabs).toMatchObject([
         { tabId: started.tabId ?? "", terminalId: terminal.terminalId },
       ]);
     } finally {
-      creating.resolve(creation(existingTerminal()));
+      creating.resolve(terminalCreation(existingTerminal()));
       view.unmount();
     }
   });
@@ -347,17 +343,8 @@ describe("useTerminals", () => {
     const otherShell: TerminalSummary = { ...existingTerminal(), terminalId: "other-shell" };
     try {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-      const { emit, subscriptionId } = await observeList(view);
-      act(() => {
-        emit({
-          version: TERMINAL_PROTOCOL_VERSION,
-          type: "list_snapshot_start",
-          subscriptionId,
-          hostInstanceId: "host-1",
-          revision: 1,
-        });
-        emit({ version: TERMINAL_PROTOCOL_VERSION, type: "list_snapshot_end", subscriptionId });
-      });
+      const { emit, emitEmptySnapshot, subscriptionId } = await observeList(view);
+      act(() => emitEmptySnapshot("host-1"));
       const started: StartedTerminal = { tabId: null };
       act(() => {
         started.tabId = view.result.current.createTerminal();
@@ -461,7 +448,7 @@ describe("useTerminals", () => {
           }
         });
         await act(async () => {
-          creating.resolve(creation(terminal));
+          creating.resolve(terminalCreation(terminal));
           await creating.promise;
         });
         if (ordering === "older snapshot") {
@@ -488,7 +475,7 @@ describe("useTerminals", () => {
         } else expect(view.result.current.tabs).toEqual([]);
         expect(view.terminalCreate).toHaveBeenCalledTimes(1);
       } finally {
-        creating.resolve(creation(terminal));
+        creating.resolve(terminalCreation(terminal));
         view.unmount();
       }
     },
@@ -521,7 +508,7 @@ describe("useTerminals", () => {
       expect(view.terminalCreate).toHaveBeenCalledTimes(1);
 
       await act(async () => {
-        create.resolve(creation(terminal));
+        create.resolve(terminalCreation(terminal));
         await create.promise;
       });
       await waitFor(
@@ -603,7 +590,7 @@ describe("useTerminals", () => {
       terminals: [],
     });
     const view = renderModel(terminalList);
-    const created = creation(terminal);
+    const created = terminalCreation(terminal);
     view.terminalCreate.mockResolvedValue(created);
     let terminalView: ReturnType<typeof view.mountConsumer> | undefined;
     try {
@@ -786,7 +773,7 @@ describe("useTerminals", () => {
             startedBy: "user",
           };
           terminals.push(summary);
-          return creation(
+          return terminalCreation(
             summary,
             terminals.filter(
               (known) => JSON.stringify(known.context) === JSON.stringify(summary.context),
@@ -941,7 +928,7 @@ describe("useTerminals", () => {
 
       await act(async () => {
         terminals = [terminal];
-        run.resolve(creation(terminal));
+        run.resolve(terminalCreation(terminal));
         await run.promise;
       });
       await waitFor(() => expect(view.result.current.tabs[0]?.terminalId).toBe("action-terminal"), {
@@ -969,7 +956,7 @@ describe("useTerminals", () => {
         );
       })
       .mockImplementationOnce(async () => ({
-        ...creation(terminal),
+        ...terminalCreation(terminal),
       }));
     try {
       await waitFor(() => expect(view.result.current.isLoading).toBe(false), { timeout: 500 });
@@ -1178,13 +1165,11 @@ function renderModel(
     retryScope: () => {},
   },
 ) {
-  const transport =
-    Promise.withResolvers<Parameters<TerminalDependencies["terminalBridge"]["connect"]>>();
   const unavailable = createUnavailableHost();
   const terminalCreate = mock(unavailable.client.terminalCreate);
   const terminalRunAction = mock(unavailable.client.terminalRunAction);
   const terminalClose = mock(unavailable.client.terminalClose);
-  const sentFrames: Uint8Array[] = [];
+  const bridge = createTerminalBridgeFake();
   const connection = createTestClientConnection({
     client: { systemGetPlatform: async () => "darwin", terminalList },
   });
@@ -1195,18 +1180,7 @@ function renderModel(
       terminalRunAction,
       terminalClose,
     },
-    terminalBridge: {
-      connect: async (onFrame, onStateChange, onFailure) => {
-        transport.resolve([onFrame, onStateChange, onFailure]);
-        onStateChange("connected");
-        return {
-          send: async (frame) => {
-            sentFrames.push(frame);
-          },
-          close: () => undefined,
-        };
-      },
-    },
+    terminalBridge: bridge.terminalBridge,
   };
   const view = renderHook(
     ({ scope, isScopeLoading }: { scope: TerminalScope; isScopeLoading: boolean }) =>
@@ -1253,9 +1227,9 @@ function renderModel(
     terminalCreate,
     terminalRunAction,
     terminalClose,
-    transport: transport.promise,
+    transport: bridge.connected,
     mountConsumer,
-    sentFrames,
+    sentFrames: bridge.sentFrames,
   };
 }
 
@@ -1280,39 +1254,6 @@ function createUnavailableHost() {
   };
 }
 
-function creation(
-  summary: TerminalSummary,
-  terminals = [summary],
-  revision = 2,
-): TerminalCreateResponse {
-  return {
-    ref: { terminalId: summary.terminalId },
-    summary,
-    list: { hostInstanceId: "host-1", revision, terminals },
-  };
-}
-
-async function observeList(view: ReturnType<typeof renderModel>) {
-  await waitFor(
-    () =>
-      expect(
-        view.sentFrames.map((frame) => decodeTerminalProtocolFrame(frame).message.type),
-      ).toContain("observe_list"),
-    { timeout: 500 },
-  );
-  const request = view.sentFrames
-    .map((frame) => decodeTerminalProtocolFrame(frame).message)
-    .find((message) => message.type === "observe_list");
-  if (request?.type !== "observe_list") throw new Error("The terminal list did not subscribe.");
-  const [onFrame] = await view.transport;
-  return {
-    subscriptionId: request.subscriptionId,
-    emit: (message: TerminalListMessage, summary?: TerminalSummary) =>
-      onFrame(
-        encodeTerminalProtocolFrame({
-          message,
-          payload: summary ? encodeTerminalListSummary(summary) : new Uint8Array(),
-        }),
-      ),
-  };
+function observeList(view: ReturnType<typeof renderModel>) {
+  return observeTerminalList({ sentFrames: view.sentFrames, connected: view.transport });
 }

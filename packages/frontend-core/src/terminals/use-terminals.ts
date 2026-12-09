@@ -28,8 +28,9 @@ import {
   type TerminalActivityState,
 } from "./terminal-activity-store";
 import {
-  awaitsStartReply,
   canRetryTerminalCreation,
+  hasPendingStart,
+  summariesWithoutTab,
   type TerminalTab,
 } from "./terminal-presentation-state";
 import type { TerminalTransportController } from "./terminal-transport-controller";
@@ -166,7 +167,7 @@ export const useTerminals = (
     });
   }, [controller, dispatch, listFilter, queryClient, readState, scopeKey]);
 
-  const isStarting = visibleState.tabs.some((tab) => tab.requestState === "creating");
+  const isStarting = hasPendingStart(visibleState.tabs);
   // A settled start syncs again, so the new user terminals that its pending tab held back get tabs.
   useEffect(() => {
     if (!scopeKey || !terminalQuery.data) return;
@@ -189,15 +190,7 @@ export const useTerminals = (
   const isSynced = useMemo(() => {
     const list = terminalQuery.data;
     if (!list || visibleState.hostInstanceId !== list.hostInstanceId) return false;
-    const knownTerminalIds = new Set(
-      visibleState.tabs.map((tab) =>
-        tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId,
-      ),
-    );
-    return list.terminals.every(
-      (summary) =>
-        knownTerminalIds.has(summary.terminalId) || awaitsStartReply(visibleState.tabs, summary),
-    );
+    return summariesWithoutTab(visibleState.tabs, list.terminals).length === 0;
   }, [terminalQuery.data, visibleState.hostInstanceId, visibleState.tabs]);
 
   const startTerminal = useCallback(
