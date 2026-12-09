@@ -292,6 +292,82 @@ describe("SessionMcpControl", () => {
     });
   });
 
+  test("SessionDetailsOverlay shows Changes row with No changes and expandable ANSI-cleaned MCP error details", async () => {
+    const onOpenDiffs = mock(() => {});
+    const view = renderWithProviders(
+      createElement(SessionDetailsOverlay, {
+        workingDirectory: "/repo/worktrees/clean-task",
+        isWorktree: true,
+        gitSummary: {
+          branch: "feat/clean",
+          targetBranch: "origin/main",
+          ahead: 0,
+          behind: 0,
+          additions: 0,
+          deletions: 0,
+          fileCount: 0,
+          scopeLabel: "vs origin/main",
+          hasDiffStats: true,
+        },
+        onOpenDiffs,
+        mcp: {
+          mode: "readonly",
+          workspace,
+          session: {
+            repoPath: "/repo",
+            runtimeKind: "opencode",
+            workingDirectory: "/repo/worktrees/clean-task",
+            externalSessionId: "ses_err_1",
+          },
+        },
+      }),
+      {
+        loadLiveMcpServers: async () => ({
+          availability: "live",
+          note: null,
+          servers: [
+            {
+              name: "vibe_kanban",
+              state: "failed",
+              hiddenForSession: false,
+              error:
+                "Connection closed: MCP server process exited with code 1:\n\u001b[2m2026-12-09T21:58:05Z\u001b[0m \u001b[34mDEBUG\u001b[0m [vibe-kanban-mcp] Starting server",
+            },
+          ],
+        }),
+      },
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Session details" }));
+    await waitFor(() => {
+      expect(view.getByText("No changes")).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByTestId("session-mcp-section-toggle"));
+    await waitFor(() => {
+      expect(view.getByText("vibe_kanban")).toBeTruthy();
+      expect(view.getByText("Failed")).toBeTruthy();
+    });
+
+    expect(view.queryByTestId("session-mcp-error-details")).toBeNull();
+    const errorToggle = view.getByTestId("session-mcp-error-toggle");
+    expect(errorToggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(errorToggle);
+    expect(errorToggle.getAttribute("aria-expanded")).toBe("true");
+    const details = view.getByTestId("session-mcp-error-details");
+    expect(details.textContent).toContain(
+      "Connection closed: MCP server process exited with code 1",
+    );
+    expect(details.textContent).toContain(
+      "2026-12-09T21:58:05Z DEBUG [vibe-kanban-mcp] Starting server",
+    );
+    expect(details.textContent).not.toContain("[34m");
+
+    fireEvent.click(view.getByTestId("session-details-changes"));
+    expect(onOpenDiffs).toHaveBeenCalledTimes(1);
+  });
+
   test("startWorkspaceSessionRuntime waits for pending draft MCP override saves before starting", async () => {
     const events: string[] = [];
     let resolveFirstSave!: () => void;

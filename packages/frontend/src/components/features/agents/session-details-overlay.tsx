@@ -304,6 +304,11 @@ function GitDiffStatsBadges({
   gitSummary: SessionDetailsGitSummary;
 }): ReactElement {
   const hasLineCounts = gitSummary.additions > 0 || gitSummary.deletions > 0;
+  if (!hasLineCounts && gitSummary.fileCount === 0) {
+    return (
+      <span className="text-[11px] font-medium leading-none text-muted-foreground">No changes</span>
+    );
+  }
   return (
     <>
       {hasLineCounts ? (
@@ -461,10 +466,7 @@ const buildWorkspaceGitRows = ({
       />,
     );
   }
-  if (
-    gitSummary?.hasDiffStats &&
-    (gitSummary.fileCount > 0 || gitSummary.additions > 0 || gitSummary.deletions > 0)
-  ) {
+  if (gitSummary?.hasDiffStats) {
     rows.push(<GitChangesRow key="changes" gitSummary={gitSummary} onOpenDiffs={onOpenDiffs} />);
   }
   if (roleLabel && roleKindLabel) {

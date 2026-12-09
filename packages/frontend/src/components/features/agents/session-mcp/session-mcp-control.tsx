@@ -1,4 +1,5 @@
 import type {
+  AgentAssetMcpConnectionState,
   RuntimeKind,
   RuntimeProfileId,
   SessionLiveMcpServer,
@@ -21,11 +22,15 @@ import {
   useReadOnlySessionMcp,
   useSessionMcpOptions,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
+import { readTerminalText } from "@openducktor/frontend-core/sessions/messages/terminal-text";
 import {
   AlertCircle,
   ArrowUpRight,
+  Check,
   ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
+  Copy,
   Plug,
   RotateCcw,
 } from "lucide-react";
@@ -33,6 +38,7 @@ import { type ReactElement, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 import { AGENT_ASSETS_PATH } from "@/pages";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "../agent-chat/agent-chat-composer-surface";
@@ -86,17 +92,82 @@ export function SessionMcpControl(props: SessionMcpControlProps): ReactElement |
   );
 }
 
+const BARE_ANSI_SGR_PATTERN = /\[(?:\d{1,3}(?:;\d{1,3})*)m/g;
+const EXITED_WITH_CODE_SPLIT = /^(.+?exited with code \d+):\s+(.+)$/i;
+
+const cleanMcpErrorText = (raw: string): string => {
+  const stripped = readTerminalText(raw);
+  const withoutBareAnsi = stripped.includes("[0m")
+    ? stripped.replace(BARE_ANSI_SGR_PATTERN, "")
+    : stripped;
+  return withoutBareAnsi.replace(/[ \t]{2,}/g, " ").trim();
+};
+
+const splitMcpError = (cleaned: string) => {
+  const newlineIndex = cleaned.indexOf("\n");
+  if (newlineIndex >= 0) {
+    const firstLine = cleaned.slice(0, newlineIndex).trim().replace(/:$/, "");
+    const rest = cleaned.slice(newlineIndex + 1).trim();
+    if (firstLine && rest) {
+      return { summary: firstLine, details: rest };
+    }
+  }
+  const exitMatch = EXITED_WITH_CODE_SPLIT.exec(cleaned);
+  if (exitMatch?.[1] && exitMatch[2]) {
+    return { summary: exitMatch[1].trim(), details: exitMatch[2].trim() };
+  }
+  return { summary: cleaned, details: null };
+};
+
+function McpServerErrorPanel({ error }: { error: string }): ReactElement {
+  const { copied, copyToClipboard } = useCopyToClipboard();
+  const cleaned = cleanMcpErrorText(error);
+  const { summary, details } = splitMcpError(cleaned);
+
+  return (
+    <div
+      data-testid="session-mcp-error-details"
+      className="mt-1.5 overflow-hidden rounded-lg border border-destructive-border bg-destructive-surface text-destructive-surface-foreground"
+    >
+      <div className="flex items-start justify-between gap-2 px-2.5 py-2">
+        <p className="min-w-0 break-words text-[11px] font-medium leading-snug">{summary}</p>
+        <button
+          type="button"
+          onClick={() => void copyToClipboard(cleaned)}
+          aria-label={copied ? "Error copied" : "Copy error details"}
+          title={copied ? "Copied" : "Copy error details"}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-destructive-muted transition-colors hover:bg-destructive-hover hover:text-destructive-surface-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          {copied ? (
+            <Check className="size-3 text-success-muted" aria-hidden="true" />
+          ) : (
+            <Copy className="size-3" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+      {details ? (
+        <pre className="max-h-36 overflow-auto border-t border-destructive-border/60 bg-background/50 px-2.5 py-2 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
+          {details}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
 const editableInlineStatus = (
   overridden: boolean,
   connectionState: string | undefined,
 ): { label: string; className: string } | null => {
   if (connectionState === "failed") {
-    return { label: SESSION_MCP_CONNECTION_STATE_LABEL.failed, className: "text-destructive" };
+    return {
+      label: SESSION_MCP_CONNECTION_STATE_LABEL.failed,
+      className: "text-destructive-muted",
+    };
   }
   if (connectionState === "needs_sign_in") {
     return {
       label: SESSION_MCP_CONNECTION_STATE_LABEL.needs_sign_in,
-      className: "text-amber-600 dark:text-amber-400",
+      className: "text-warning-muted",
     };
   }
   if (overridden) {
@@ -104,6 +175,87 @@ const editableInlineStatus = (
   }
   return null;
 };
+
+function EditableServerSummary({
+  name,
+  enabled,
+  connectionState,
+  status,
+  hasError,
+  errorExpanded,
+}: {
+  name: string;
+  enabled: boolean;
+  connectionState: AgentAssetMcpConnectionState | undefined;
+  status: { label: string; className: string } | null;
+  hasError: boolean;
+  errorExpanded: boolean;
+}): ReactElement {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <McpStatusDot state={connectionState} active={enabled} />
+        <span
+          className={cn(
+            "truncate text-[13px] font-medium leading-tight",
+            enabled ? "text-foreground" : "text-muted-foreground",
+          )}
+          title={name}
+        >
+          {name}
+        </span>
+      </div>
+      {status ? (
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium",
+            status.className,
+          )}
+        >
+          <span>{status.label}</span>
+          {hasError ? (
+            <ChevronRight
+              className={cn(
+                "size-3 transition-transform duration-150",
+                errorExpanded && "rotate-90",
+              )}
+              aria-hidden="true"
+            />
+          ) : null}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function EditableServerLockedDetails({
+  option,
+  runtimeNote,
+  onOpenAgentAssets,
+}: {
+  option: SessionMcpServerOption;
+  runtimeNote: string | null | undefined;
+  onOpenAgentAssets: () => void;
+}): ReactElement | null {
+  if (option.lockedReason === null) return null;
+  const redundantReason =
+    runtimeNote != null && runtimeNote.includes(option.lockedReason.replace(/\.$/, ""));
+  if (redundantReason && option.settingsAction !== "agent_assets") return null;
+  return (
+    <div className="mt-1.5 space-y-1 pl-4 text-[11px] leading-snug text-muted-foreground">
+      {!redundantReason ? <p>{option.lockedReason}</p> : null}
+      {option.settingsAction === "agent_assets" ? (
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2 hover:opacity-80"
+          onClick={onOpenAgentAssets}
+        >
+          Open Agent assets
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 function EditableServerRow({
   option,
@@ -129,61 +281,50 @@ function EditableServerRow({
   onToggle: (nextEnabled: boolean) => void;
   onOpenAgentAssets: () => void;
 }): ReactElement {
-  const locked = option.lockedReason !== null;
-  const redundantReason =
-    option.lockedReason !== null &&
-    runtimeNote != null &&
-    runtimeNote.includes(option.lockedReason.replace(/\.$/, ""));
-  const showLockedDetails =
-    locked && (!redundantReason || option.settingsAction === "agent_assets");
+  const [errorExpanded, setErrorExpanded] = useState(false);
   const status = editableInlineStatus(overridden, connection?.state);
+  const errorText = connection?.error ?? null;
+  const summary = (
+    <EditableServerSummary
+      name={option.name}
+      enabled={enabled}
+      connectionState={connection?.state}
+      status={status}
+      hasError={errorText !== null}
+      errorExpanded={errorExpanded}
+    />
+  );
+
   return (
     <li className="rounded-lg px-2.5 py-2 transition-colors hover:bg-accent/50">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <McpStatusDot state={connection?.state} active={enabled} />
-          <span
-            className={cn(
-              "truncate text-[13px] font-medium leading-tight",
-              enabled ? "text-foreground" : "text-muted-foreground",
-            )}
-            title={option.name}
+      <div className="flex items-center justify-between gap-2.5">
+        {errorText ? (
+          <button
+            type="button"
+            aria-expanded={errorExpanded}
+            data-testid="session-mcp-error-toggle"
+            onClick={() => setErrorExpanded((previous) => !previous)}
+            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            {option.name}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2.5">
-          {status ? (
-            <span className={cn("text-[11px] font-medium", status.className)}>{status.label}</span>
-          ) : null}
-          <Switch
-            aria-label={`Toggle MCP server ${option.name}`}
-            checked={enabled}
-            disabled={disabled || locked}
-            onCheckedChange={onToggle}
-            className="shrink-0"
-          />
-        </div>
+            {summary}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-2">{summary}</div>
+        )}
+        <Switch
+          aria-label={`Toggle MCP server ${option.name}`}
+          checked={enabled}
+          disabled={disabled || option.lockedReason !== null}
+          onCheckedChange={onToggle}
+          className="shrink-0"
+        />
       </div>
-      {connection?.error ? (
-        <p className="mt-1.5 break-words pl-4 text-[11px] leading-snug text-destructive">
-          {connection.error}
-        </p>
-      ) : null}
-      {showLockedDetails ? (
-        <div className="mt-1.5 space-y-1 pl-4 text-[11px] leading-snug text-muted-foreground">
-          {!redundantReason ? <p>{option.lockedReason}</p> : null}
-          {option.settingsAction === "agent_assets" ? (
-            <button
-              type="button"
-              className="font-medium text-foreground underline underline-offset-2 hover:opacity-80"
-              onClick={onOpenAgentAssets}
-            >
-              Open Agent assets
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {errorText && errorExpanded ? <McpServerErrorPanel error={errorText} /> : null}
+      <EditableServerLockedDetails
+        option={option}
+        runtimeNote={runtimeNote}
+        onOpenAgentAssets={onOpenAgentAssets}
+      />
     </li>
   );
 }
@@ -372,30 +513,64 @@ function EditableSessionMcpControl({
 }
 
 function LiveServerRow({ server }: { server: SessionLiveMcpServer }): ReactElement {
+  const [errorExpanded, setErrorExpanded] = useState(false);
   const effectiveState = server.hiddenForSession ? "disabled" : server.state;
   const muted = effectiveState === "disabled";
+  const errorText = server.error && !server.hiddenForSession ? server.error : null;
+
+  const rowContent = (
+    <>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <McpStatusDot state={effectiveState} />
+        <span
+          className={cn(
+            "truncate text-[13px] font-medium leading-tight",
+            muted ? "text-muted-foreground" : "text-foreground",
+          )}
+          title={server.name}
+        >
+          {server.name}
+        </span>
+      </div>
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <McpStatusText state={effectiveState} />
+        {errorText ? (
+          <ChevronRight
+            className={cn(
+              "size-3 text-destructive-muted transition-transform duration-150",
+              errorExpanded && "rotate-90",
+            )}
+            aria-hidden="true"
+          />
+        ) : null}
+      </span>
+    </>
+  );
+
+  if (errorText) {
+    return (
+      <li>
+        <button
+          type="button"
+          aria-expanded={errorExpanded}
+          data-testid="session-mcp-error-toggle"
+          onClick={() => setErrorExpanded((previous) => !previous)}
+          className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent/55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+        >
+          {rowContent}
+        </button>
+        {errorExpanded ? (
+          <div className="px-2.5 pb-1.5">
+            <McpServerErrorPanel error={errorText} />
+          </div>
+        ) : null}
+      </li>
+    );
+  }
+
   return (
     <li className="rounded-lg px-2.5 py-2 transition-colors hover:bg-accent/40">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <McpStatusDot state={effectiveState} />
-          <span
-            className={cn(
-              "truncate text-[13px] font-medium leading-tight",
-              muted ? "text-muted-foreground" : "text-foreground",
-            )}
-            title={server.name}
-          >
-            {server.name}
-          </span>
-        </div>
-        <McpStatusText state={effectiveState} />
-      </div>
-      {server.error && !server.hiddenForSession ? (
-        <p className="mt-1.5 break-words pl-4 text-[11px] leading-snug text-destructive">
-          {server.error}
-        </p>
-      ) : null}
+      <div className="flex items-center justify-between gap-3">{rowContent}</div>
     </li>
   );
 }
@@ -471,9 +646,7 @@ function ReadOnlySessionMcpBody({
               <span
                 className={cn(
                   "shrink-0 text-[11px] font-medium",
-                  option.defaultEnabled
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-muted-foreground",
+                  option.defaultEnabled ? "text-success-muted" : "text-muted-foreground",
                 )}
               >
                 {option.defaultEnabled ? "Enabled" : "Disabled"}
@@ -517,7 +690,7 @@ function SessionMcpNoticesBanner({
   return (
     <div
       data-testid="session-mcp-notices"
-      className="mx-1.5 mb-1.5 space-y-1 rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-900 dark:text-amber-200"
+      className="mx-1.5 mb-1.5 space-y-1 rounded-lg border border-warning-border bg-warning-surface px-2.5 py-2 text-[11px] leading-snug text-warning-surface-foreground"
     >
       {notices.map((notice) => (
         <p key={`${notice.serverName}:${notice.reason}`}>
@@ -585,7 +758,10 @@ function InlineMcpSectionHeader({
           </span>
         ) : null}
         {hasNotices && !expanded ? (
-          <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-label="MCP notices" />
+          <span
+            className="size-1.5 shrink-0 rounded-full bg-warning-accent"
+            aria-label="MCP notices"
+          />
         ) : null}
       </button>
       {action}
@@ -755,7 +931,7 @@ function ReadOnlySessionMcpInlineSection({
       {expanded ? (
         <>
           <SessionMcpNoticesBanner notices={notices} />
-          <div className="max-h-52 overflow-y-auto px-1.5">
+          <div className="max-h-72 overflow-y-auto px-1.5">
             <ReadOnlySessionMcpBody
               supportsMcpStatus={supportsMcpStatus}
               liveQuery={liveQuery}
@@ -806,7 +982,7 @@ const renderReadOnlyMcpTrigger = ({
       <span className={cn(isHeader && "@max-[640px]/session-header:hidden")}>MCP</span>
       {hasNotices ? (
         <AlertCircle
-          className="size-3 text-amber-600 dark:text-amber-400"
+          className="size-3 text-warning-muted"
           aria-hidden="true"
           data-testid="session-mcp-notice-indicator"
         />

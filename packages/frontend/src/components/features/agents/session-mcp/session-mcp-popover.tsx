@@ -10,20 +10,20 @@ import { PopoverTrigger } from "@/components/ui/popover-trigger";
 import { cn } from "@/lib/utils";
 
 const STATUS_DOT_CLASS = {
-  connected: "bg-emerald-500 ring-[3px] ring-emerald-500/15",
-  connecting: "bg-amber-500 ring-[3px] ring-amber-500/15 motion-safe:animate-pulse",
+  connected: "bg-success-accent ring-[3px] ring-success-ring/20",
+  connecting: "bg-warning-accent ring-[3px] ring-warning-ring/20 motion-safe:animate-pulse",
   disabled: "bg-muted-foreground/35",
-  failed: "bg-destructive ring-[3px] ring-destructive/15",
-  needs_sign_in: "bg-amber-500 ring-[3px] ring-amber-500/15",
+  failed: "bg-destructive-accent ring-[3px] ring-destructive/15",
+  needs_sign_in: "bg-warning-accent ring-[3px] ring-warning-ring/20",
   not_started: "bg-muted-foreground/35",
 } as const satisfies Record<AgentAssetMcpConnectionState, string>;
 
 const STATUS_TEXT_CLASS = {
-  connected: "text-emerald-600 dark:text-emerald-400",
+  connected: "text-success-muted",
   connecting: "text-muted-foreground",
   disabled: "text-muted-foreground",
-  failed: "text-destructive",
-  needs_sign_in: "text-amber-600 dark:text-amber-400",
+  failed: "text-destructive-muted",
+  needs_sign_in: "text-warning-muted",
   not_started: "text-muted-foreground",
 } as const satisfies Record<AgentAssetMcpConnectionState, string>;
 
@@ -38,7 +38,7 @@ export function McpStatusDot({
     state !== undefined
       ? STATUS_DOT_CLASS[state]
       : active
-        ? "bg-emerald-500/85"
+        ? "bg-success-accent/85"
         : "bg-muted-foreground/35";
   const label =
     state !== undefined
