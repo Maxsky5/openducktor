@@ -191,6 +191,7 @@ const EMPTY_BROWSER_TABS: readonly BrowserTabSummary[] = [];
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 const NO_UNAVAILABLE_KINDS: ReadonlySet<ToolTabKind> = new Set();
 const EMPTY_LAYOUT_SNAPSHOT = (): SessionPanelLayout => EMPTY_LAYOUT;
+const NO_LAYOUTS: ReadonlyMap<string, SessionPanelLayout> = new Map();
 
 /** Why the launcher cannot open a tab of each host-tab kind now, and how to remove that cause. */
 type LauncherBlocks = Record<HostTabKind, Pick<PanelLauncherEntry, "disabledReason" | "recovery">>;
@@ -368,7 +369,6 @@ const useOwnerLayout = (owner: SessionPanelOwner | null, context: SessionPanelCo
     [layoutStore, owner],
   );
   const storedLayout = useSyncExternalStore(layoutStore.subscribe, readOwnerLayout);
-  const layouts = useSyncExternalStore(layoutStore.subscribe, layoutStore.snapshot);
   const layout = useMemo(
     () => (owner ? reconcileSessionPanelLayout(storedLayout, context) : EMPTY_LAYOUT),
     [context, owner, storedLayout],
@@ -396,7 +396,7 @@ const useOwnerLayout = (owner: SessionPanelOwner | null, context: SessionPanelCo
     }
   }, [layoutStore, ownerKey]);
 
-  return { layout, layouts };
+  return layout;
 };
 
 /**
@@ -466,7 +466,7 @@ export function useSessionPanels({
       terminals.tabs,
     ],
   );
-  const { layout, layouts } = useOwnerLayout(owner, context);
+  const layout = useOwnerLayout(owner, context);
   const rightTabs = useMemo(() => shownPanelTabs(layout, "right", context), [context, layout]);
   const bottomResolution = useMemo(
     () => resolvePanelTabs(layout, "bottom", context),
@@ -719,9 +719,19 @@ export function useSessionPanels({
     [requestFocus, setBottomOpen, update],
   );
 
+  // Read the layouts of other owners only for their terminals, so a layout write of any owner does
+  // not place the terminals of this owner again.
+  const hasOtherOwnerMounts = terminals.mountedTabs.some(
+    (mounted) => mounted.scopeKey !== ownerKey,
+  );
+  const readOtherLayouts = useCallback(
+    () => (hasOtherOwnerMounts ? layoutStore.snapshot() : NO_LAYOUTS),
+    [hasOtherOwnerMounts, layoutStore],
+  );
+  const otherLayouts = useSyncExternalStore(layoutStore.subscribe, readOtherLayouts);
   const terminalMounts = useMemo(
-    () => placeMountedTerminals(terminals.mountedTabs, ownerKey, layout, layouts),
-    [layout, layouts, ownerKey, terminals.mountedTabs],
+    () => placeMountedTerminals(terminals.mountedTabs, ownerKey, layout, otherLayouts),
+    [layout, otherLayouts, ownerKey, terminals.mountedTabs],
   );
   const actions: PanelActions = {
     selectTab,
