@@ -49,7 +49,7 @@ import {
   SessionMcpQueryState,
 } from "./session-mcp-popover";
 
-type SessionMcpTriggerVariant = "bar" | "header" | "field";
+type SessionMcpTriggerVariant = "bar" | "header";
 
 type EditableSessionMcpControlProps = {
   mode: "editable";
@@ -257,7 +257,7 @@ function EditableServerLockedDetails({
   );
 }
 
-function EditableServerRow({
+export function EditableServerRow({
   option,
   runtimeNote,
   enabled,
@@ -344,29 +344,6 @@ const renderEditableMcpTrigger = ({
   onPrefetch: () => void;
   className?: string | undefined;
 }): ReactElement => {
-  if (variant === "field") {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        onPointerEnter={onPrefetch}
-        onFocus={onPrefetch}
-        data-testid="session-mcp-trigger"
-        aria-label={overrideCount > 0 ? `MCP servers (${overrideCount} changed)` : "MCP servers"}
-        className={cn("h-8 gap-2 rounded-lg px-2.5 text-xs font-medium", className)}
-      >
-        <Plug className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        {overrideCount > 0 ? (
-          <span className="text-foreground tabular-nums">{overrideCount} changed</span>
-        ) : (
-          <span className="font-normal text-muted-foreground">Defaults</span>
-        )}
-        <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-      </Button>
-    );
-  }
   const isHeader = variant === "header";
   return (
     <Button
@@ -961,7 +938,7 @@ const renderReadOnlyMcpTrigger = ({
   return (
     <Button
       type="button"
-      variant={variant === "field" ? "outline" : "ghost"}
+      variant="ghost"
       size="sm"
       onPointerEnter={onPrefetch}
       onFocus={onPrefetch}
@@ -974,7 +951,6 @@ const renderReadOnlyMcpTrigger = ({
           COMPOSER_QUIET_CONTROL_CLASS_NAME,
           "h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2 text-xs font-medium hover:bg-muted/70 data-[state=open]:bg-muted/70",
         ],
-        variant === "field" && "h-8 gap-2 rounded-lg px-2.5 text-xs font-medium",
         className,
       )}
     >

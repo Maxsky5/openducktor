@@ -7,7 +7,7 @@ import type {
 } from "@openducktor/contracts";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import { compactSessionMcpOverrides } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
-import { SessionMcpControl } from "@/components/features/agents/session-mcp/session-mcp-control";
+import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
 import {
   FORK_CHAT_TEXT,
   forkSourceFolder,
@@ -251,25 +251,19 @@ export function WorkspaceSessionForkDialog({
                 error={worktreeError}
               />
               {supportsSessionMcp ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-foreground">MCP servers</span>
-                  <SessionMcpControl
-                    mode="editable"
-                    variant="field"
-                    popoverSide="top"
-                    workspace={workspace}
-                    runtimeKind={record.runtimeKind}
-                    runtimeProfileId={record.runtimeProfileId}
-                    target={mcpTarget}
-                    overrides={mcpServerOverrides}
-                    onChangeOverrides={(next) => {
-                      setFailure(null);
-                      setMcpServerOverrides(next);
-                    }}
-                    disabled={starting}
-                    onNavigateAway={close}
-                  />
-                </div>
+                <SessionMcpAccordionField
+                  workspace={workspace}
+                  runtimeKind={record.runtimeKind}
+                  runtimeProfileId={record.runtimeProfileId}
+                  target={mcpTarget}
+                  overrides={mcpServerOverrides}
+                  onChangeOverrides={(next) => {
+                    setFailure(null);
+                    setMcpServerOverrides(next);
+                  }}
+                  disabled={starting}
+                  onNavigateAway={close}
+                />
               ) : null}
             </DialogBody>
             <ForkFooter

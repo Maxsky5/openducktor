@@ -18,6 +18,7 @@ import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspa
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { act, createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
+import { SessionMcpAccordionField } from "./session-mcp-accordion-field";
 import { SessionMcpControl } from "./session-mcp-control";
 import { SessionDetailsOverlay } from "../session-details-overlay";
 
@@ -122,6 +123,53 @@ describe("SessionMcpControl", () => {
     });
     expect(view.getByText("Blocked by deniedMcpServers.")).toBeTruthy();
     expect(view.getByRole("button", { name: /Agent assets/i })).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: /Reset/i }));
+    expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
+  });
+
+  test("SessionMcpAccordionField starts collapsed with enabled summary, expands inline, toggles servers, and resets", async () => {
+    const onChangeOverrides = mock(() => {});
+    const view = renderWithProviders(
+      createElement(SessionMcpAccordionField, {
+        workspace,
+        runtimeKind: "claude",
+        target: { workingDirectory: "/repo" },
+        overrides: { github: false },
+        onChangeOverrides,
+      }),
+      {
+        sessionMcpOptions: async () => ({
+          runtimeKind: "claude",
+          workingDirectory: "/repo",
+          note: null,
+          servers: [
+            { name: "semble", defaultEnabled: true, lockedReason: null, settingsAction: null },
+            { name: "github", defaultEnabled: true, lockedReason: null, settingsAction: null },
+            { name: "sentry", defaultEnabled: false, lockedReason: null, settingsAction: null },
+          ],
+        }),
+      },
+    );
+
+    const trigger = view.getByTestId("session-mcp-trigger");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => {
+      expect(trigger.textContent).toContain("1 of 3 enabled");
+      expect(trigger.textContent).toContain("semble");
+      expect(view.getByTestId("session-mcp-override-count").textContent).toBe("1 changed");
+    });
+    expect(view.queryByRole("switch", { name: "Toggle MCP server semble" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => {
+      expect(view.getByRole("switch", { name: "Toggle MCP server semble" })).toBeTruthy();
+      expect(view.getByRole("switch", { name: "Toggle MCP server github" })).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByRole("switch", { name: "Toggle MCP server sentry" }));
+    expect(onChangeOverrides).toHaveBeenCalledWith({ github: false, sentry: true });
 
     fireEvent.click(view.getByRole("button", { name: /Reset/i }));
     expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
