@@ -5,7 +5,7 @@ import { taskId, WORKSPACE } from "../../sample/workspace";
 
 /** The server entry of the client config, with the sample workspace as the default workspace. */
 export const SERVER_ENTRY = {
-  openducktor: {
+  openducktor_external: {
     command: "bunx",
     args: ["@openducktor/mcp", "--workspace-id", WORKSPACE],
   },

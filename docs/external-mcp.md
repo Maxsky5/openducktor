@@ -6,12 +6,14 @@ The host owns task-store readiness, task rules, and artifact writes. Desktop-man
 
 ## Configure a client
 
+Do not name the server `openducktor`. Each managed session gets a server with that name, and a global server with the same name collides with it.
+
 Set a default workspace when one client will use one workspace:
 
 ```json
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
       "args": ["@openducktor/mcp", "--workspace-id", "my-workspace"]
     }
@@ -24,7 +26,7 @@ Omit `--workspace-id` when each tool call will supply `workspaceId`:
 ```json
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
       "args": ["@openducktor/mcp"]
     }

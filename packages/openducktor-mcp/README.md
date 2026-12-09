@@ -19,7 +19,7 @@ With a startup default workspace:
 ```json
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
         "args": [
           "@openducktor/mcp",
@@ -35,7 +35,7 @@ Without a startup default workspace:
 ```json
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
       "args": [
         "@openducktor/mcp"

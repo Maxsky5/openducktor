@@ -14,20 +14,20 @@ Run OpenDucktor on the same computer as the client. Install [Bun](https://bun.sh
 
 <Steps>
 <Step>
-Add the server to your client.
+Add the server to your client. Do not name it `openducktor`: OpenDucktor gives that name to the server of its own agent sessions.
 
 <Tabs items={["Claude Code", "Codex", "Other clients"]}>
 <Tab value="Claude Code">
 
 ```sh
-claude mcp add openducktor -- bunx @openducktor/mcp
+claude mcp add openducktor_external -- bunx @openducktor/mcp
 ```
 
 </Tab>
 <Tab value="Codex">
 
 ```toml title="~/.codex/config.toml"
-[mcp_servers.openducktor]
+[mcp_servers.openducktor_external]
 command = "bunx"
 args = ["@openducktor/mcp"]
 ```
@@ -40,7 +40,7 @@ Add this entry to the MCP config file of your client. Some clients use another t
 ```json title="MCP config of your client"
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
       "args": ["@openducktor/mcp"]
     }
@@ -70,7 +70,7 @@ In OpenDucktor, open **Settings**, then **Repositories**. Select your repository
 Add `--workspace-id` and the ID after `@openducktor/mcp`. For example, in the repository folder:
 
 ```sh
-claude mcp add openducktor -- bunx @openducktor/mcp --workspace-id fieldnotes
+claude mcp add openducktor_external -- bunx @openducktor/mcp --workspace-id fieldnotes
 ```
 </Step>
 </Steps>
@@ -92,7 +92,7 @@ For example, this entry keeps a client in the workspace `fieldnotes`:
 ```json title="MCP config of your client"
 {
   "mcpServers": {
-    "openducktor": {
+    "openducktor_external": {
       "command": "bunx",
       "args": ["@openducktor/mcp"],
       "env": {
