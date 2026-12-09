@@ -8,8 +8,10 @@ import {
   agentToolDataSchema,
   isOdtWorkflowDesignerApprovalToolName,
   isOdtWorkflowDesignerToolName,
+  ODT_MCP_SERVER_NAME,
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
+  parseOdtRuntimeToolId,
   parseOdtWorkflowsToolId,
 } from "@openducktor/contracts";
 import { z } from "zod";
@@ -32,7 +34,7 @@ type NativeToolCall = {
 export type AntigravityMcpCall = {
   /**
    * True only for a tool of an OpenDucktor MCP server that the session request sends:
-   * `openducktor_session`, or `openducktor_workflows` of a Workflow designer session.
+   * `openducktor`, or `openducktor_workflows` of a Workflow designer session.
    */
   readonly managed: boolean;
   readonly serverName: string;
@@ -94,39 +96,27 @@ export const readAntigravityCommandOutput = (
   return markerIndex < 0 ? output : output.slice(markerIndex + COMMAND_OUTPUT_MARKER.length);
 };
 
-/**
- * The name of the managed OpenDucktor MCP server of each session. It differs from `openducktor`,
- * the name that a user can give a global server, so the two never collide.
- */
-export const ANTIGRAVITY_MANAGED_MCP_SERVER_NAME = "openducktor_session";
-
-/**
- * Antigravity names a tool of an MCP server from `session/new` or `session/load`
- * `mcp_<server>_<tool>` (`mcp_%s_%s` in Antigravity 1.5.22), sometimes with a hex hash after the
- * server name.
- */
-const SESSION_SERVER_TOOL_NAME = new RegExp(
-  `^mcp_${ANTIGRAVITY_MANAGED_MCP_SERVER_NAME}_(?:[0-9a-f]+_)?(odt_[a-z_]+)$`,
-);
 const SESSION_SERVER_TOOL_NAMES: ReadonlySet<string> = new Set(ODT_MCP_TOOL_NAMES);
 
 /**
- * The managed OpenDucktor MCP server and tool of a native tool name, or null for another tool. A
- * tool must be in the tool list of its own server.
+ * The managed OpenDucktor MCP server and tool of a native tool name, or null for another tool.
+ * Antigravity names a tool of an MCP server from `session/new` or `session/load`
+ * `mcp_<server>_<tool>`, sometimes with a hex hash after the server name. A tool must be in the
+ * tool list of its own server.
  */
 const readManagedTool = (name: string): { serverName: string; toolName: string } | null => {
   const workflowsTool = parseOdtWorkflowsToolId(name);
   if (workflowsTool !== null)
     return { serverName: ODT_WORKFLOWS_MCP_SERVER_NAME, toolName: workflowsTool };
-  const sessionTool = SESSION_SERVER_TOOL_NAME.exec(name)?.[1];
-  return sessionTool !== undefined && SESSION_SERVER_TOOL_NAMES.has(sessionTool)
-    ? { serverName: ANTIGRAVITY_MANAGED_MCP_SERVER_NAME, toolName: sessionTool }
+  const sessionTool = parseOdtRuntimeToolId(ODT_MCP_SERVER_NAME, name);
+  return sessionTool !== null && SESSION_SERVER_TOOL_NAMES.has(sessionTool)
+    ? { serverName: ODT_MCP_SERVER_NAME, toolName: sessionTool }
     : null;
 };
 
 /** True when a tool is in the tool list of its managed OpenDucktor MCP server. */
 const isManagedServerTool = (serverName: string, toolName: string): boolean =>
-  serverName === ANTIGRAVITY_MANAGED_MCP_SERVER_NAME
+  serverName === ODT_MCP_SERVER_NAME
     ? SESSION_SERVER_TOOL_NAMES.has(toolName)
     : serverName === ODT_WORKFLOWS_MCP_SERVER_NAME && isOdtWorkflowDesignerToolName(toolName);
 

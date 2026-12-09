@@ -156,7 +156,6 @@ The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP
 | `claude` | `ODT_RUNTIME_SESSION_ID` of the MCP process. Claude starts one MCP process for each session and sends no session ID with a call. |
 | `antigravity` | `ODT_RUNTIME_CALLER_BINDING_ID` of the MCP process. Antigravity starts one MCP process for each session activation before it returns the session ID, so the host gives the process a binding ID and resolves it to the session that holds it. An unknown binding fails as an unmanaged caller. |
 
-- Antigravity sessions name their managed server `openducktor_session`, so a global server named `openducktor` in the user's Antigravity settings never collides with it.
 - A call without a calling session fails with an error that says that browser tools need a managed OpenDucktor session.
 - The host follows the live parent links of a subagent session to its root session.
 - The root session must belong to a task or to an active Workspace Session of the call workspace, with the same runtime kind. Otherwise the call fails with `browser_unmanaged_caller`.

@@ -453,8 +453,8 @@ describe("AntigravityTranscript", () => {
       {
         sessionUpdate: "tool_call",
         toolCallId: "mcp-2",
-        title: "Run mcp_openducktor_session_c324d862_odt_read_task",
-        name: "mcp_openducktor_session_c324d862_odt_read_task",
+        title: "Run mcp_openducktor_c324d862_odt_read_task",
+        name: "mcp_openducktor_c324d862_odt_read_task",
         kind: "other",
         status: "completed",
         rawInput: { taskId: "task-1", toolSummary: "Read task task-1" },
@@ -495,8 +495,8 @@ describe("AntigravityTranscript", () => {
       {
         sessionUpdate: "tool_call",
         toolCallId: "mcp-3",
-        title: "Run mcp_openducktor_session_odt_unknown",
-        name: "mcp_openducktor_session_odt_unknown",
+        title: "Run mcp_openducktor_odt_unknown",
+        name: "mcp_openducktor_odt_unknown",
         kind: "other",
         status: "completed",
       },
@@ -504,7 +504,7 @@ describe("AntigravityTranscript", () => {
     );
 
     expect(event?.type === "assistant_part" ? event.part : null).toMatchObject({
-      tool: "mcp_openducktor_session_odt_unknown",
+      tool: "mcp_openducktor_odt_unknown",
       toolType: "generic",
     });
   });
@@ -519,7 +519,7 @@ describe("AntigravityTranscript", () => {
         name: "call_mcp_tool",
         status: "completed",
         rawInput: {
-          ServerName: "openducktor_session",
+          ServerName: "openducktor",
           ToolName: "odt_publish_html",
           Arguments: { html: "<p>Hi</p>", title: "Hi", toolSummary: "Publish a preview" },
         },
@@ -546,13 +546,13 @@ describe("AntigravityTranscript", () => {
         title: "odt_unknown",
         name: "call_mcp_tool",
         status: "completed",
-        rawInput: { ServerName: "openducktor_session", ToolName: "odt_unknown", Arguments: {} },
+        rawInput: { ServerName: "openducktor", ToolName: "odt_unknown", Arguments: {} },
       },
       "live",
     );
 
     expect(event?.type === "assistant_part" ? event.part : null).toMatchObject({
-      tool: "openducktor_session.odt_unknown",
+      tool: "openducktor.odt_unknown",
       toolType: "generic",
     });
   });

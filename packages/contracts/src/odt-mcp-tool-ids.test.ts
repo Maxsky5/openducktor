@@ -33,7 +33,7 @@ describe("OpenDucktor MCP tool IDs", () => {
   });
 
   test("reads no workflows tool from another server or an unknown tool", () => {
-    expect(parseOdtWorkflowsToolId("mcp_openducktor_session_odt_read_workflow")).toBeNull();
+    expect(parseOdtWorkflowsToolId("mcp_openducktor_odt_read_workflow")).toBeNull();
     expect(parseOdtWorkflowsToolId("odt_read_workflow")).toBeNull();
     expect(parseOdtWorkflowsToolId("openducktor_workflows_odt_unknown")).toBeNull();
     expect(

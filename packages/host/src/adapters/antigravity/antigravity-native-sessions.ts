@@ -4,6 +4,7 @@ import {
   type AgentSessionLiveRef,
   type RuntimeSessionScope,
   isWorkflowDesignerSessionScope,
+  ODT_MCP_SERVER_NAME,
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
@@ -13,7 +14,6 @@ import {
   type OpenDucktorMcpBridgeEnvironment,
 } from "../mcp/openducktor-mcp-environment";
 import type { AntigravityAgentConnection } from "./antigravity-agent-connection";
-import { ANTIGRAVITY_MANAGED_MCP_SERVER_NAME } from "./antigravity-native-payloads";
 import type { AntigravitySessionRegistry } from "./antigravity-session-registry";
 import type { AntigravityTranscript } from "./antigravity-transcript";
 
@@ -40,7 +40,7 @@ const toStdioMcpServer = (
 /**
  * The OpenDucktor MCP servers of one session activation. Each server binds the workspace of the
  * session and names the caller binding of the activation, so the host maps the calls of every
- * server to the live session. `openducktor_session` allows only the tools of the session role. A
+ * server to the live session. `openducktor` allows only the tools of the session role. A
  * Workflow designer session also gets `openducktor_workflows`.
  */
 export const antigravityManagedMcpServers = (
@@ -56,7 +56,7 @@ export const antigravityManagedMcpServers = (
       ? resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools
       : ODT_MCP_TOOL_NAMES;
   const servers = [
-    toStdioMcpServer(ANTIGRAVITY_MANAGED_MCP_SERVER_NAME, server.command, {
+    toStdioMcpServer(ODT_MCP_SERVER_NAME, server.command, {
       ...server.environment,
       ODT_ALLOWED_TOOLS: tools.join(","),
       [OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV]: callerBindingId,

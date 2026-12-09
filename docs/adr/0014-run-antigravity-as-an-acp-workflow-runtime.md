@@ -20,7 +20,7 @@ Add Antigravity as the runtime kind `antigravity`. It is an exception to ADR 000
 - The host starts one shared `agy acp` process in the user home directory, with no flags, so the native sandbox and permission settings apply.
 - The adapter uses the official `@agentclientprotocol/sdk`. It needs the `/unstable` entrypoint for `elicitation/create`.
 - The runtime start requires version 1.5.14 or later, `session/load`, `session/list`, `session/close`, and the system prompt extension. A missing fact fails the start with "Run `agy update`."
-- Each `session/new` and `session/load` sends the saved worktree, the role or workspace instructions, and a managed OpenDucktor MCP server named `openducktor_session`. That server allows only the tools of the session role and carries a host-issued caller binding ID.
+- Each `session/new` and `session/load` sends the saved worktree, the role or workspace instructions, and a managed OpenDucktor MCP server named `openducktor`. That server allows only the tools of the session role and carries a host-issued caller binding ID.
 - The model list comes from `agy models`, because ACP 1.5.14 has no session-free model read. It keeps every model of the account, because the ACP server offers the same models to the session. One adapter module groups the lines into models with thinking levels as variants.
 - The adapter keeps the live transcript of each session. History of a session that the runtime does not hold comes from `session/load` with no MCP servers, followed by `session/close`.
 - OpenDucktor uses the `fff` file finder of [ADR 0008](./0008-use-fff-native-file-finder-for-claude-file-references.md) for file references, because ACP has no file search.

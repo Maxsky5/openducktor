@@ -697,8 +697,8 @@ describe("AntigravitySessionController", () => {
 
     // Antigravity names a tool of an MCP server from session/new mcp_<server>[_<hash>]_<tool>.
     for (const name of [
-      "mcp_openducktor_session_odt_read_task",
-      "mcp_openducktor_session_c324d862_odt_read_task",
+      "mcp_openducktor_odt_read_task",
+      "mcp_openducktor_c324d862_odt_read_task",
     ]) {
       const managed = await prompt.client.request(methods.client.session.requestPermission, {
         sessionId: ref.externalSessionId,
@@ -747,7 +747,7 @@ describe("AntigravitySessionController", () => {
     });
     const [session, workflows, ...others] = mcpServerEnvs(request?.mcpServers);
     expect(others).toEqual([]);
-    expect(session?.name).toBe("openducktor_session");
+    expect(session?.name).toBe("openducktor");
     expect(workflows?.name).toBe("openducktor_workflows");
     expect(workflows?.command).toBe("/bin/odt-mcp");
     expect(workflows?.env).toEqual({
@@ -776,7 +776,7 @@ describe("AntigravitySessionController", () => {
       harness.fake.created.map((request) =>
         mcpServerEnvs(request.mcpServers).map(({ name }) => name),
       ),
-    ).toEqual([["openducktor_session"], ["openducktor_session"]]);
+    ).toEqual([["openducktor"], ["openducktor"]]);
     // Both start without a wait for a workflows server.
     expect(harness.controller.listSnapshots()).toHaveLength(2);
   });
@@ -798,10 +798,7 @@ describe("AntigravitySessionController", () => {
       antigravity: { systemPrompt: { append: "Current designer instructions." } },
     });
     const servers = mcpServerEnvs(harness.fake.loaded[0]?.mcpServers);
-    expect(servers.map(({ name }) => name)).toEqual([
-      "openducktor_session",
-      "openducktor_workflows",
-    ]);
+    expect(servers.map(({ name }) => name)).toEqual(["openducktor", "openducktor_workflows"]);
     expect(servers[1]?.env.ODT_RUNTIME_CALLER_BINDING_ID).toBe(
       servers[0]?.env.ODT_RUNTIME_CALLER_BINDING_ID,
     );
