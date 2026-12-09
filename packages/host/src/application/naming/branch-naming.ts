@@ -24,16 +24,9 @@ export type BranchNamingRequest = {
   withTitle: boolean;
 };
 
-export type NamedBranch = {
+type NamedBranch = {
   /** The model branch, or the fallback. No local or remote branch has it. */
   branch: string;
-  /** `branch` comes from the naming model. */
-  generated: boolean;
-  /**
-   * The fallback, free of the existing branches and of `branch`, or null when a branch blocks it as
-   * a folder. A caller whose Git change of a generated `branch` fails uses it.
-   */
-  fallback: string | null;
   /** The model title, or null when the request asked for none or the model gave none. */
   title: string | null;
   /** Why the branch is not the model branch, for the user, or null. A time-out shows none. */
@@ -78,8 +71,6 @@ export const nameBranch = (
       freeBranchName(taken, request.fallback).pipe(
         Effect.map((branch): NamedBranch => ({
           branch,
-          generated: false,
-          fallback: branch,
           title: null,
           notice:
             failure === null
@@ -99,14 +90,8 @@ export const nameBranch = (
       case "generated": {
         const generated = yield* Effect.result(freeBranchName(taken, outcome.answer.branch));
         if (generated._tag === "Failure") return yield* fallback(generated.failure.message);
-        const branch = generated.success;
-        const freeFallback = yield* Effect.result(
-          freeBranchName(new Set([...taken, branch]), request.fallback),
-        );
         return {
-          branch,
-          generated: true,
-          fallback: freeFallback._tag === "Success" ? freeFallback.success : null,
+          branch: generated.success,
           title: "title" in outcome.answer ? outcome.answer.title : null,
           notice: null,
         };

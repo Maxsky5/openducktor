@@ -46,11 +46,9 @@ const name = (
 };
 
 describe("branch naming", () => {
-  test("uses the model branch, and keeps a free fallback for a failed Git change", async () => {
+  test("uses the model branch without a notice", async () => {
     expect(await name(Effect.succeed({ branch: "fix/login" })).named).toEqual({
       branch: "fix/login",
-      generated: true,
-      fallback: "odt/task-1-fix-login-redirect",
       title: null,
       notice: null,
     });
@@ -90,14 +88,14 @@ describe("branch naming", () => {
   test("keeps a free model branch when a branch blocks the unused fallback", async () => {
     expect(
       await name(Effect.succeed({ branch: "fix/login" }), { refs: ["refs/heads/odt"] }).named,
-    ).toEqual({ branch: "fix/login", generated: true, fallback: null, title: null, notice: null });
+    ).toMatchObject({ branch: "fix/login", notice: null });
   });
 
   test("uses the free fallback when a branch is a folder of the model branch", async () => {
     const named = await name(Effect.succeed({ branch: "fix/login" }), {
       refs: ["refs/heads/fix", "refs/heads/odt/task-1-fix-login-redirect"],
     }).named;
-    expect(named).toMatchObject({ branch: "odt/task-1-fix-login-redirect-2", generated: false });
+    expect(named.branch).toBe("odt/task-1-fix-login-redirect-2");
     expect(named.notice).toContain(
       "Git cannot create branch fix/login, because the branch fix exists.",
     );
@@ -110,7 +108,7 @@ describe("branch naming", () => {
     const { named, requests } = name(Effect.succeed({ branch: "fix/login" }), { model: false });
     expect(await named).toMatchObject({
       branch: "odt/task-1-fix-login-redirect",
-      generated: false,
+      notice: null,
     });
     expect(requests).toEqual([]);
   });
