@@ -173,16 +173,41 @@ describe("readAntigravityMcpCall", () => {
       args: { taskId: "t" },
       requiresApproval: false,
     });
-    // A global server can have the managed server name, but it is not the session server.
+    // Each server has only its own tools.
+    expect(managedCall("mcp_openducktor_session_odt_publish_workflow")).toBeNull();
+    expect(managedCall("mcp_openducktor_workflows_odt_read_task")).toBeNull();
+  });
+
+  test("reads a call_mcp_tool call of a managed server as a managed call", () => {
+    expect(
+      managedCall("call_mcp_tool", {
+        ServerName: "openducktor_session",
+        ToolName: "odt_publish_html",
+        Arguments: { html: "<p>Hi</p>", title: "Hi", toolSummary: "Publish a preview" },
+      }),
+    ).toEqual({
+      managed: true,
+      serverName: "openducktor_session",
+      toolName: "odt_publish_html",
+      args: { html: "<p>Hi</p>", title: "Hi" },
+      requiresApproval: false,
+    });
     expect(
       managedCall("call_mcp_tool", {
         ServerName: "openducktor_workflows",
         ToolName: "odt_publish_workflow",
         Arguments: {},
       }),
-    ).toBeNull();
+    ).toMatchObject({ managed: true, requiresApproval: true });
     // Each server has only its own tools.
-    expect(managedCall("mcp_openducktor_session_odt_publish_workflow")).toBeNull();
-    expect(managedCall("mcp_openducktor_workflows_odt_read_task")).toBeNull();
+    expect(
+      managedCall("call_mcp_tool", { ServerName: "openducktor_session", ToolName: "odt_unknown" }),
+    ).toBeNull();
+    expect(
+      managedCall("call_mcp_tool", {
+        ServerName: "openducktor_workflows",
+        ToolName: "odt_read_task",
+      }),
+    ).toBeNull();
   });
 });

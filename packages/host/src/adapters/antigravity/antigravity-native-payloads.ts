@@ -7,6 +7,7 @@ import {
   type AgentToolData,
   agentToolDataSchema,
   isOdtWorkflowDesignerApprovalToolName,
+  isOdtWorkflowDesignerToolName,
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   parseOdtWorkflowsToolId,
@@ -123,45 +124,50 @@ const readManagedTool = (name: string): { serverName: string; toolName: string }
     : null;
 };
 
-/** The managed call of a native tool name, or null for another tool. */
-const readManagedMcpCall = (
-  toolCall: Pick<NativeToolCall, "name" | "rawInput">,
-): AntigravityMcpCall | null => {
-  const tool = readManagedTool(toolCall.name ?? "");
-  if (tool === null) return null;
-  const args = agentToolDataSchema.safeParse(toolCall.rawInput);
-  return {
-    managed: true,
-    ...tool,
-    args: args.success
-      ? Object.fromEntries(Object.entries(args.data).filter(([name]) => name !== "toolSummary"))
-      : undefined,
-    requiresApproval:
-      tool.serverName === ODT_WORKFLOWS_MCP_SERVER_NAME &&
-      isOdtWorkflowDesignerApprovalToolName(tool.toolName),
-  };
-};
+/** True when a tool is in the tool list of its managed OpenDucktor MCP server. */
+const isManagedServerTool = (serverName: string, toolName: string): boolean =>
+  serverName === ANTIGRAVITY_MANAGED_MCP_SERVER_NAME
+    ? SESSION_SERVER_TOOL_NAMES.has(toolName)
+    : serverName === ODT_WORKFLOWS_MCP_SERVER_NAME && isOdtWorkflowDesignerToolName(toolName);
 
 /**
- * The server, tool, and arguments of an MCP tool call: a `call_mcp_tool` call of a global server,
- * or a call of a managed OpenDucktor tool. Antigravity adds `toolSummary` to the arguments of a
- * managed tool, so the arguments leave it out. A `call_mcp_tool` call is never managed, even when
- * a global server has the name of a managed server.
+ * The managed call of a tool and its arguments. Antigravity adds `toolSummary` to the arguments
+ * of a managed tool, so the arguments leave it out.
+ */
+const toManagedMcpCall = (
+  tool: { serverName: string; toolName: string },
+  args: AgentToolData | undefined,
+): AntigravityMcpCall => ({
+  managed: true,
+  ...tool,
+  args: args
+    ? Object.fromEntries(Object.entries(args).filter(([name]) => name !== "toolSummary"))
+    : undefined,
+  requiresApproval:
+    tool.serverName === ODT_WORKFLOWS_MCP_SERVER_NAME &&
+    isOdtWorkflowDesignerApprovalToolName(tool.toolName),
+});
+
+/**
+ * The server, tool, and arguments of an MCP tool call, or null for another tool. The model can
+ * call a managed OpenDucktor tool by its native name or through `call_mcp_tool` with the managed
+ * server name (Antigravity 1.5.27). Every other `call_mcp_tool` call is a call of a global server.
  */
 export const readAntigravityMcpCall = (
   toolCall: Pick<NativeToolCall, "name" | "rawInput">,
 ): AntigravityMcpCall | null => {
-  if (toolCall.name !== "call_mcp_tool") return readManagedMcpCall(toolCall);
+  if (toolCall.name !== "call_mcp_tool") {
+    const tool = readManagedTool(toolCall.name ?? "");
+    if (tool === null) return null;
+    return toManagedMcpCall(tool, agentToolDataSchema.safeParse(toolCall.rawInput).data);
+  }
   const parsed = mcpCallInputSchema.safeParse(toolCall.rawInput);
   if (!parsed.success) return null;
-  const args = agentToolDataSchema.safeParse(parsed.data.Arguments);
-  return {
-    managed: false,
-    serverName: parsed.data.ServerName,
-    toolName: parsed.data.ToolName,
-    args: args.success ? args.data : undefined,
-    requiresApproval: false,
-  };
+  const { ServerName: serverName, ToolName: toolName } = parsed.data;
+  const args = agentToolDataSchema.safeParse(parsed.data.Arguments).data;
+  if (isManagedServerTool(serverName, toolName))
+    return toManagedMcpCall({ serverName, toolName }, args);
+  return { managed: false, serverName, toolName, args, requiresApproval: false };
 };
 
 /** The command line of a `run_command` call. */
