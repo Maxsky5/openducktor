@@ -68,7 +68,7 @@ A shared process must not give every workspace the same workspace ID. Bind the m
 | OpenCode | Before a session uses workflow tools, `mcp.add` for the session directory with the bridge environment of its workspace. A directory keeps one binding, and a conflicting workspace fails the operation. |
 | Codex | Each `thread/start`, `thread/resume`, and `thread/fork` request sends `mcp_servers.openducktor.*` overrides with the bridge environment of the session workspace. |
 | Claude | Each session resolves the bridge from its own repository. |
-| Antigravity | Each `session/new` and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. |
+| Antigravity | Each `session/new` and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
 
 ### Calling session of browser tools
 

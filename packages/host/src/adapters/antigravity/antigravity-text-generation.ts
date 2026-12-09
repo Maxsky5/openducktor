@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { methods } from "@agentclientprotocol/sdk/unstable";
 import type { AgentTextGenerationInput } from "@openducktor/contracts";
 import type { AntigravityAgentConnection } from "./antigravity-agent-connection";
-import { antigravitySystemPromptMeta } from "./antigravity-native-contract";
+import { antigravitySessionMeta } from "./antigravity-native-contract";
 import type {
   AntigravitySessionRegistry,
   AntigravitySideSession,
@@ -37,7 +37,7 @@ export const generateAntigravityText = async (
       agent.request(methods.agent.session.new, {
         cwd: directory,
         mcpServers: [],
-        _meta: antigravitySystemPromptMeta(input.instructions),
+        _meta: antigravitySessionMeta(input.instructions, []),
       }),
     );
     const id = session.sessionId;

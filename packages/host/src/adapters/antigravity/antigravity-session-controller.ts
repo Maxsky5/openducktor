@@ -33,7 +33,7 @@ import {
   AntigravityLiveSession,
   type AntigravityLiveSessionInput,
 } from "./antigravity-live-session";
-import { antigravitySystemPromptMeta } from "./antigravity-native-contract";
+import { antigravitySessionMeta } from "./antigravity-native-contract";
 import {
   type AntigravityMcpServerConfig,
   antigravityManagedMcpServers,
@@ -223,13 +223,14 @@ export class AntigravitySessionController {
   startSession(input: AntigravityStartInput): Promise<AgentSessionSummary> {
     return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
       const agent = this.connection.agent();
+      const mcpServers = this.mcpServers(input, callerBindingId, null);
       const { result: response, earlyUpdates } = await this.sessions.openNativeSession(
         () =>
           this.connection.request(() =>
             agent.request(methods.agent.session.new, {
               cwd: input.workingDirectory,
-              mcpServers: this.mcpServers(input, callerBindingId, null),
-              _meta: antigravitySystemPromptMeta(input.systemPrompt),
+              mcpServers,
+              _meta: antigravitySessionMeta(input.systemPrompt, mcpServers),
             }),
           ),
         (result) => result.sessionId,
@@ -274,13 +275,14 @@ export class AntigravitySessionController {
       if (existing && !existing.loading) return existing.summary();
       return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
         const entry = input.nativeSession;
+        const mcpServers = this.mcpServers(input, callerBindingId, input.externalSessionId);
+        const systemPrompt = input.systemPrompt ?? "";
         const loadRequest: LoadSessionRequest = {
           sessionId: input.externalSessionId,
           cwd: input.workingDirectory,
-          mcpServers: this.mcpServers(input, callerBindingId, input.externalSessionId),
+          mcpServers,
+          _meta: antigravitySessionMeta(systemPrompt, mcpServers),
         };
-        const systemPrompt = input.systemPrompt ?? "";
-        if (systemPrompt.trim()) loadRequest._meta = antigravitySystemPromptMeta(systemPrompt);
         const session = this.createSession({
           ref: {
             repoPath: input.repoPath,

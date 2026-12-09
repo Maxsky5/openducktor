@@ -1,6 +1,7 @@
 import {
   type ClientCapabilities,
   type InitializeResponse,
+  type McpServer,
   PROTOCOL_VERSION,
 } from "@agentclientprotocol/sdk/unstable";
 import { compareRuntimeVersion } from "@openducktor/core";
@@ -51,10 +52,23 @@ export const checkAntigravityAgentContract = (result: InitializeResponse): strin
   return null;
 };
 
-/** The `_meta` that appends the role or workspace instructions to the native system prompt. */
-export const antigravitySystemPromptMeta = (systemPrompt: string) => ({
-  antigravity: { systemPrompt: { append: systemPrompt } },
-});
+/**
+ * The `_meta` of a session request. It appends the role or workspace instructions to the native
+ * system prompt. Since Antigravity 1.5.26, the model reaches the tools of a client MCP server only
+ * through `call_mcp_tool`, unless `eagerMcpServers` names the server. The request names each server
+ * that it sends, so the model gets every OpenDucktor tool schema, as with `alwaysLoad` in Claude.
+ */
+export const antigravitySessionMeta = (systemPrompt: string, mcpServers: readonly McpServer[]) => {
+  const antigravity: AntigravitySessionMeta = {};
+  if (systemPrompt.trim()) antigravity.systemPrompt = { append: systemPrompt };
+  if (mcpServers.length > 0) antigravity.eagerMcpServers = mcpServers.map(({ name }) => name);
+  return { antigravity };
+};
+
+type AntigravitySessionMeta = {
+  systemPrompt?: { append: string };
+  eagerMcpServers?: string[];
+};
 
 /** The message of a failed ACP request, with the sign-in action when the runtime needs one. */
 export const describeAntigravityRequestError = (cause: unknown): string =>
