@@ -892,7 +892,12 @@ export const createPrepareOpencodeSessionRuntime =
         // the session covers only work of that removed tree, so the ancestors drop it too.
         const reportRemoval = background.removeSession(externalSessionId, base.timestamp);
         controller.bindings.delete(externalSessionId);
-        void mcpActivations.releaseSessions([externalSessionId]);
+        void mcpActivations.releaseSessions([externalSessionId]).catch((cause) => {
+          console.warn(
+            `[opencode-mcp] Failed to release MCP activations for deleted session '${externalSessionId}':`,
+            cause,
+          );
+        });
         cancelRateRead(externalSessionId);
         projectors.delete(externalSessionId);
         faulted.delete(externalSessionId);
@@ -1423,9 +1428,6 @@ export const createPrepareOpencodeSessionRuntime =
         // The released bindings no longer name their parent, so read the ancestors first.
         const ancestors = background.chain(ref.externalSessionId).slice(1);
         const releasedRefs = await controller.releaseSession(ref);
-        await mcpActivations.releaseSessions(
-          releasedRefs.map((releasedRef) => releasedRef.externalSessionId),
-        );
         const observed = ancestors.filter((sessionID) => controller.bindings.has(sessionID));
         // The ancestors cannot confirm the end of the unresolved work of the released tree.
         background.release(
@@ -1447,6 +1449,9 @@ export const createPrepareOpencodeSessionRuntime =
               roots.filter((root) => root.externalSessionId !== releasedRef.externalSessionId),
             );
         }
+        await mcpActivations.releaseSessions(
+          releasedRefs.map((releasedRef) => releasedRef.externalSessionId),
+        );
       },
       readSessionSources,
       loadContextUsage: (ref) =>

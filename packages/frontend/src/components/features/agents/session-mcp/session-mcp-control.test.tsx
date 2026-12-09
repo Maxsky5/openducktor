@@ -4,14 +4,19 @@ import {
   REMOTE_SESSION_MCP_CAPABILITY,
   type SessionLiveMcpServersResponse,
   type SessionMcpOptionsResponse,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
+import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
+import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { SessionMcpControl } from "./session-mcp-control";
 import { SessionDetailsOverlay } from "../session-details-overlay";
@@ -285,5 +290,72 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("Workflow designer")).toBeTruthy();
       expect(view.getByText("Built-in role")).toBeTruthy();
     });
+  });
+
+  test("startWorkspaceSessionRuntime waits for pending draft MCP override saves before starting", async () => {
+    const events: string[] = [];
+    let resolveFirstSave!: () => void;
+    const baseRecord: WorkspaceSession = {
+      id: "ws-draft-1",
+      runtimeKind: "codex",
+      externalSessionId: null,
+      executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+      roleSnapshot: null,
+      selectedModel: null,
+      generatedTitle: null,
+      manualTitle: null,
+      targetBranch: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      archivedAt: null,
+    };
+    const connection = createTestClientConnection({
+      client: {
+        workspaceSessionSetDraftMcpServers: async (input) => {
+          events.push(`save:start:${JSON.stringify(input.mcpServerOverrides)}`);
+          await new Promise<void>((resolve) => {
+            resolveFirstSave = resolve;
+          });
+          events.push("save:done");
+          return { ...baseRecord, mcpServerOverrides: input.mcpServerOverrides };
+        },
+        workspaceSessionStart: async () => {
+          events.push("runtime:start");
+          return {
+            session: { ...baseRecord, externalSessionId: "ses_1" },
+            runtimeSession: null,
+          };
+        },
+      },
+    });
+    const store = createAgentSessionsStore();
+    let triggerSave!: () => Promise<void>;
+    function Probe() {
+      const draftMcp = useSavedDraftMcpOverrides({ workspace, record: baseRecord });
+      triggerSave = () => draftMcp.saveDraftMcpServers({ github: false });
+      return null;
+    }
+
+    render(createElement(ClientConnectionProvider, { connection }, createElement(Probe)));
+    let savePromise!: Promise<void>;
+    act(() => {
+      savePromise = triggerSave();
+    });
+    const startPromise = startWorkspaceSessionRuntime({
+      host: connectionHost(connection.queryClient),
+      store,
+      queryClient: connection.queryClient,
+      workspace,
+      sessionId: baseRecord.id,
+    });
+    await waitFor(() => {
+      expect(events).toEqual(['save:start:{"github":false}']);
+    });
+    await act(async () => {
+      resolveFirstSave();
+      await Promise.all([savePromise, startPromise]);
+    });
+    expect(events).toEqual(['save:start:{"github":false}', "save:done", "runtime:start"]);
+    connection.dispose();
   });
 });

@@ -393,6 +393,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
               workspace={workspace}
               workspaces={ui.workspaces}
               runtimeKind={model.runtimeKind}
+              runtimeProfileId={model.runtimeProfileId ?? undefined}
               optionsModel={optionsModel}
               disabled={startup.isStarting}
               onSwitchWorkspace={actions.switchWorkspace}

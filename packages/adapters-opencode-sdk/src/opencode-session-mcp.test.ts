@@ -54,6 +54,7 @@ describe("createOpenCodeMcpActivations", () => {
   const createStubClient = (options?: {
     servers?: string[];
     failConnect?: Set<string>;
+    failDisconnect?: Set<string>;
     statusAfterConnect?: McpStatus;
   }) => {
     const connects: string[] = [];
@@ -79,6 +80,9 @@ describe("createOpenCodeMcpActivations", () => {
           },
           disconnect: async ({ server }) => {
             disconnects.push(server);
+            if (options?.failDisconnect?.has(server)) {
+              throw new Error(`disconnect failed for ${server}`);
+            }
             statusMap[server] = { status: "disabled" };
           },
         },
@@ -165,6 +169,33 @@ describe("createOpenCodeMcpActivations", () => {
     });
     expect(notices).toEqual([{ serverName: "broken", reason: "connect failed for broken" }]);
     expect(noticeActivations.protectedServersForDirectory("/repo/wt-1")).toEqual(["healthy"]);
+  });
+
+  test("preserves folder protection and propagates an actionable error when disconnect fails", async () => {
+    const stub = createStubClient({
+      servers: ["linear"],
+      failDisconnect: new Set(["linear"]),
+    });
+    const activations = createOpenCodeMcpActivations({
+      client: () => stub.client,
+      runtimeIdentity: identity,
+      isClosed: () => false,
+    });
+
+    await activations.activate({
+      sessionId: "s1",
+      directory: "/repo/wt-1",
+      servers: ["linear"],
+      onRuntimeFailure: "fail",
+      identity,
+    });
+    await expect(activations.releaseSessions(["s1"])).rejects.toThrow(
+      "Could not disconnect MCP server 'linear' in '/repo/wt-1': disconnect failed for linear",
+    );
+    expect(activations.protectedServersForDirectory("/repo/wt-1")).toEqual(["linear"]);
+
+    activations.locationShutdown("/repo/wt-1");
+    expect(activations.protectedServersForDirectory("/repo/wt-1")).toEqual([]);
   });
 });
 

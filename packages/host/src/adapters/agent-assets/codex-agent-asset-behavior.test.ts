@@ -443,7 +443,8 @@ describe("Codex agent assets", () => {
     await mkdir(worktree, { recursive: true });
     await write(
       join(home, ".codex", "config.toml"),
-      `[projects."${repo}"]\ntrust_level = "trusted"\n`,
+      // A literal key keeps the backslashes of a Windows path.
+      `[projects.'${repo}']\ntrust_level = "trusted"\n`,
     );
     await write(
       join(worktree, ".codex", "config.toml"),
@@ -470,7 +471,8 @@ describe("Codex agent assets", () => {
 
     await write(
       join(home, ".codex", "config.toml"),
-      `[projects."${worktree}"]\ntrust_level = "trusted"\n`,
+      // A literal key keeps the backslashes of a Windows path.
+      `[projects.'${worktree}']\ntrust_level = "trusted"\n`,
     );
     const trustedResult = await Effect.runPromise(
       port.sessionMcpServers({

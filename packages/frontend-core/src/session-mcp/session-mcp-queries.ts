@@ -3,7 +3,9 @@ import {
   type RuntimeKind,
   type RuntimeMcpConnection,
   type RuntimeMcpConnections,
+  type RuntimeProfileId,
   type SessionLiveMcpServersResponse,
+  type SessionMcpOptionsInput,
   type SessionMcpOptionsResponse,
   type SessionMcpOptionsTarget,
   type SessionMcpServerOverrides,
@@ -49,21 +51,31 @@ const toWorkspaceRef = (workspace: WorkspaceRef): WorkspaceRef => ({
 export const sessionMcpOptionsQueryOptions = ({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
 }: {
   workspace: WorkspaceRef;
   runtimeKind: RuntimeKind;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget;
 }) => {
   const workspaceRef = toWorkspaceRef(workspace);
   return queryOptions<SessionMcpOptionsResponse, Error>({
-    queryKey: agentAssetQueryKeys.sessionMcpOptions(runtimeKind, workspaceRef, target),
-    queryFn: ({ client }) =>
-      connectionHost(client).sessionMcpOptions({
+    queryKey: agentAssetQueryKeys.sessionMcpOptions(
+      runtimeKind,
+      workspaceRef,
+      target,
+      runtimeProfileId,
+    ),
+    queryFn: ({ client }) => {
+      const input: SessionMcpOptionsInput = {
         workspace: workspaceRef,
         runtimeKind,
         target,
-      }),
+      };
+      if (runtimeProfileId) input.runtimeProfileId = runtimeProfileId;
+      return connectionHost(client).sessionMcpOptions(input);
+    },
     staleTime: SESSION_MCP_OPTIONS_STALE_TIME_MS,
     placeholderData: keepPreviousData,
     retry: false,
@@ -106,12 +118,14 @@ const supportsFastPreSessionMcpStatus = (runtimeKind: RuntimeKind | null): boole
 export const useSessionMcpOptions = ({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   enabled = true,
   loadConnections = true,
 }: {
   workspace: WorkspaceRef | null;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
   enabled?: boolean;
   loadConnections?: boolean;
@@ -121,7 +135,10 @@ export const useSessionMcpOptions = ({
 
   const optionsQuery = useQuery(
     workspace !== null && runtimeKind !== null && target !== null
-      ? { ...sessionMcpOptionsQueryOptions({ workspace, runtimeKind, target }), enabled: canQuery }
+      ? {
+          ...sessionMcpOptionsQueryOptions({ workspace, runtimeKind, runtimeProfileId, target }),
+          enabled: canQuery,
+        }
       : {
           queryKey: ["session-mcp", "options-disabled"] as const,
           queryFn: skipToken,
@@ -199,6 +216,7 @@ export const useReadOnlySessionMcp = ({
   const staticOptions = useSessionMcpOptions({
     workspace,
     runtimeKind: session.runtimeKind,
+    runtimeProfileId: session.runtimeProfileId,
     target: staticTarget,
     enabled: enabled && !live.supportsMcpStatus,
     loadConnections: false,
@@ -212,6 +230,7 @@ export const useReadOnlySessionMcp = ({
         sessionMcpOptionsQueryOptions({
           workspace,
           runtimeKind: session.runtimeKind,
+          runtimeProfileId: session.runtimeProfileId,
           target: staticTarget,
         }),
       );
@@ -249,6 +268,7 @@ export type SessionStartMcpModelInput = Pick<
   | "selectedStartMode"
   | "selectedSourceSessionValue"
   | "selectedRuntimeKind"
+  | "selectedModelSelection"
   | "targetWorkingDirectory"
   | "taskId"
   | "role"
@@ -262,8 +282,8 @@ export type SessionStartMcpModelInput = Pick<
 
 /**
  * Shared local MCP override state for Task Start (`Start fresh` / `Fork existing`) forms across
- * desktop, web, and mobile. Resets on mode, source session, runtime, or request changes and
- * prefills inherited overrides when forking.
+ * desktop, web, and mobile. Resets on mode, source session, runtime, profile, or request changes
+ * and prefills inherited overrides when forking.
  */
 export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
   const supportsSessionMcp = useSessionMcpCapability();
@@ -274,10 +294,11 @@ export function useSessionStartMcpState(model: SessionStartMcpModelInput) {
       ) ?? null,
     [model.existingSessionOptions, model.selectedSourceSessionValue],
   );
+  const selectedProfileId = model.selectedModelSelection?.runtimeProfileId ?? "";
   const resetKey =
     model.selectedStartMode === "fork"
-      ? `${model.requestId ?? ""}:fork:${model.selectedSourceSessionValue}:${model.selectedRuntimeKind ?? ""}:${supportsSessionMcp ? "1" : "0"}`
-      : `${model.requestId ?? ""}:${model.selectedStartMode}:${model.selectedRuntimeKind ?? ""}:${supportsSessionMcp ? "1" : "0"}`;
+      ? `${model.requestId ?? ""}:fork:${model.selectedSourceSessionValue}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`
+      : `${model.requestId ?? ""}:${model.selectedStartMode}:${model.selectedRuntimeKind ?? ""}:${selectedProfileId}:${supportsSessionMcp ? "1" : "0"}`;
   const defaultOverrides = useMemo(
     () =>
       supportsSessionMcp && model.selectedStartMode === "fork"

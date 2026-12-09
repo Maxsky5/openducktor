@@ -3,6 +3,7 @@ import { agentAssetMcpConnectionStateSchema } from "./agent-asset-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { isManagedOdtMcpServerName } from "./odt-tool-names";
+import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import type { SchemaCommandContract } from "./schema-command-contract";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 
@@ -44,6 +45,7 @@ export type SessionMcpOptionsTarget = z.infer<typeof sessionMcpOptionsTargetSche
 export const sessionMcpOptionsInputSchema = z.strictObject({
   workspace: workspaceRefSchema,
   runtimeKind: runtimeKindSchema,
+  runtimeProfileId: runtimeProfileIdSchema.optional(),
   target: sessionMcpOptionsTargetSchema,
 });
 export type SessionMcpOptionsInput = z.infer<typeof sessionMcpOptionsInputSchema>;

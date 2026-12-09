@@ -236,4 +236,22 @@ describe("SessionMcpService", () => {
       ),
     ).rejects.toBeInstanceOf(HostValidationError);
   });
+
+  test("options resolves against the requested named runtimeProfileId instead of the default profile", async () => {
+    const { service, readyProfiles, resolvedScopes } = createHarness(baseOptions);
+
+    await Effect.runPromise(
+      service.options({
+        workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+        runtimeKind: "codex",
+        runtimeProfileId: "codex-work",
+        target: { workingDirectory: null },
+      }),
+    );
+
+    expect(readyProfiles).toEqual(["codex-work"]);
+    expect(resolvedScopes).toEqual([
+      { repoPath: "/repo", runtimeKind: "codex", runtimeProfileId: "codex-work" },
+    ]);
+  });
 });

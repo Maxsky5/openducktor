@@ -1,5 +1,6 @@
 import type {
   RuntimeKind,
+  RuntimeProfileId,
   SessionMcpOptionsTarget,
   SessionMcpServerOverrides,
   WorkspaceRef,
@@ -40,6 +41,7 @@ export type EditableSessionMcpSheetProps = {
   onClose: () => void;
   workspace: WorkspaceRef | null;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
   overrides: SessionMcpServerOverrides | undefined;
   onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
@@ -52,6 +54,7 @@ export function EditableSessionMcpSheet({
   onClose,
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   overrides,
   onChangeOverrides,
@@ -61,6 +64,7 @@ export function EditableSessionMcpSheet({
   const { optionsQuery, connectionsByName } = useSessionMcpOptions({
     workspace,
     runtimeKind,
+    runtimeProfileId,
     target,
     enabled: visible && gate.open,
   });
@@ -180,6 +184,7 @@ export function EditableSessionMcpSheet({
 export function SessionMcpFormField({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   overrides,
   onChangeOverrides,
@@ -188,6 +193,7 @@ export function SessionMcpFormField({
 }: {
   workspace: WorkspaceRef | null;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
   overrides: SessionMcpServerOverrides | undefined;
   onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
@@ -223,6 +229,7 @@ export function SessionMcpFormField({
         onClose={() => setOpen(false)}
         workspace={workspace}
         runtimeKind={runtimeKind}
+        runtimeProfileId={runtimeProfileId}
         target={target}
         overrides={overrides}
         onChangeOverrides={onChangeOverrides}
@@ -256,6 +263,7 @@ export function SavedUnboundSessionMcpSection({
       <SessionMcpFormField
         workspace={workspace}
         runtimeKind={record.runtimeKind}
+        runtimeProfileId={record.runtimeProfileId}
         target={{ workingDirectory: record.executionTarget.workingDirectory }}
         overrides={draftMcp.overrides}
         onChangeOverrides={(next) => {

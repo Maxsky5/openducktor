@@ -223,7 +223,8 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
       Effect.gen(function* () {
         const homeDir = yield* requireHomeDir();
         const { canonicalRepoPath, sessionDirectory } = yield* resolveTargetDirectory(input);
-        const runtimeProfileId = defaultRuntimeProfileId(input.runtimeKind);
+        const runtimeProfileId =
+          input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
         yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
         const { agentAssets } = yield* dependencies.adapterRegistry.resolveForScope({
           repoPath: canonicalRepoPath,

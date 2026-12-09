@@ -231,6 +231,7 @@ function ForkChatForm({
             <SessionMcpFormField
               workspace={workspace}
               runtimeKind={record.runtimeKind}
+              runtimeProfileId={record.runtimeProfileId}
               target={mcpTarget}
               overrides={mcpServerOverrides}
               onChangeOverrides={(next) => {

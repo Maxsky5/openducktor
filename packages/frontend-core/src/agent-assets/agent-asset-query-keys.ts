@@ -1,4 +1,9 @@
-import type { RuntimeKind, SessionMcpOptionsTarget, WorkspaceRef } from "@openducktor/contracts";
+import type {
+  RuntimeKind,
+  RuntimeProfileId,
+  SessionMcpOptionsTarget,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import type { QueryKey } from "@tanstack/react-query";
 
 const AGENT_ASSETS_KEY = "agent-assets";
@@ -35,14 +40,24 @@ export const agentAssetQueryKeys = {
     runtimeKind: RuntimeKind,
     workspace: WorkspaceRef | null,
     target: SessionMcpOptionsTarget,
+    runtimeProfileId?: RuntimeProfileId | undefined,
   ) =>
-    [
-      AGENT_ASSETS_KEY,
-      "session-mcp-options",
-      runtimeKind,
-      scopeKey(workspace),
-      targetKey(target),
-    ] as const,
+    runtimeProfileId
+      ? ([
+          AGENT_ASSETS_KEY,
+          "session-mcp-options",
+          runtimeKind,
+          scopeKey(workspace),
+          targetKey(target),
+          runtimeProfileId,
+        ] as const)
+      : ([
+          AGENT_ASSETS_KEY,
+          "session-mcp-options",
+          runtimeKind,
+          scopeKey(workspace),
+          targetKey(target),
+        ] as const),
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === AGENT_ASSETS_KEY && key[2] === runtimeKind,
 };

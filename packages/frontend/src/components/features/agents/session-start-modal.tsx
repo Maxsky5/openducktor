@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils";
 function SessionStartMcpRow({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   overrides,
   onChangeOverrides,
@@ -66,6 +67,9 @@ function SessionStartMcpRow({
 }: {
   workspace: NonNullable<SessionStartModalModel["workspace"]>;
   runtimeKind: SessionStartModalModel["selectedRuntimeKind"];
+  runtimeProfileId?: NonNullable<
+    SessionStartModalModel["selectedModelSelection"]
+  >["runtimeProfileId"];
   target: SessionMcpOptionsTarget;
   overrides: SessionMcpServerOverrides | undefined;
   onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
@@ -83,6 +87,7 @@ function SessionStartMcpRow({
         popoverSide="top"
         workspace={workspace}
         runtimeKind={runtimeKind}
+        runtimeProfileId={runtimeProfileId}
         target={target}
         overrides={overrides}
         onChangeOverrides={onChangeOverrides}
@@ -283,6 +288,7 @@ function SessionStartForm({
             <SessionStartMcpRow
               workspace={model.workspace}
               runtimeKind={model.selectedRuntimeKind}
+              runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
               target={mcpTarget}
               overrides={mcpServerOverrides}
               onChangeOverrides={setMcpServerOverrides}

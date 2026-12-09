@@ -1,6 +1,7 @@
 import {
   type GitTargetBranch,
   type RuntimeKind,
+  type RuntimeProfileId,
   UPSTREAM_TARGET_BRANCH,
   type WorkspaceRecord,
   type WorkspaceSessionLocation,
@@ -124,6 +125,7 @@ export function NewChatOptionChips({
   workspace,
   workspaces,
   runtimeKind,
+  runtimeProfileId,
   optionsModel,
   disabled,
   onSwitchWorkspace,
@@ -131,6 +133,7 @@ export function NewChatOptionChips({
   workspace: WorkspaceRecord;
   workspaces: readonly WorkspaceRecord[];
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   optionsModel: WorkspaceSessionDraftOptionsModel;
   disabled: boolean;
   onSwitchWorkspace: (workspaceId: string) => void;
@@ -281,6 +284,7 @@ export function NewChatOptionChips({
           onClose={closeSheet}
           workspace={workspace}
           runtimeKind={runtimeKind}
+          runtimeProfileId={runtimeProfileId}
           target={mcpTarget}
           overrides={options.mcpServerOverrides}
           onChangeOverrides={onChangeMcpServerOverrides}

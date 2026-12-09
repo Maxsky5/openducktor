@@ -149,6 +149,7 @@ export function useAgentStudioPageModels({
   const selectedSessionIdentity = selectedSession.selectedSession.identity;
   const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
   const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;
+  const runtimeProfileId = modelSelection.selectedModelSelection?.runtimeProfileId;
   const sessionMcpControl = useMemo<SessionMcpControlProps | null>(() => {
     if (selectedSessionIdentity && activeWorkspaceRepoPath) {
       return {
@@ -168,6 +169,7 @@ export function useAgentStudioPageModels({
         mode: "editable",
         workspace: mcpWorkspaceRef,
         runtimeKind,
+        runtimeProfileId,
         target: { taskId: selectedSession.taskId, role: selectedSession.role },
         overrides: sessionActions.draftMcpOverrides,
         onChangeOverrides: sessionActions.onChangeDraftMcpOverrides,
@@ -180,6 +182,7 @@ export function useAgentStudioPageModels({
     mcpNotices,
     mcpWorkspaceRef,
     runtimeKind,
+    runtimeProfileId,
     selectedSession.role,
     selectedSession.taskId,
     selectedSessionIdentity,

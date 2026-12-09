@@ -589,6 +589,7 @@ function WorkspaceSessionDetails({
           mode: "editable",
           workspace,
           runtimeKind: record.runtimeKind,
+          runtimeProfileId: record.runtimeProfileId,
           target: { workingDirectory: record.executionTarget.workingDirectory },
           overrides: draftMcp.overrides,
           onChangeOverrides: (next) => {

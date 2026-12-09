@@ -313,6 +313,7 @@ export function SessionStartForm({
         <SessionMcpFormField
           workspace={selectedWorkspace}
           runtimeKind={model.selectedRuntimeKind}
+          runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
           target={mcpTarget}
           overrides={mcpServerOverrides}
           onChangeOverrides={(next) => {

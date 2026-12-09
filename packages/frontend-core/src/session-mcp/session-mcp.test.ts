@@ -146,6 +146,26 @@ describe("session MCP frontend-core model", () => {
         target: { workingDirectory: null },
       },
     ]);
+
+    const defaultKey = sessionMcpOptionsQueryOptions({
+      workspace: workspaceWithExtras,
+      runtimeKind: "codex",
+      target: { workingDirectory: "/repo" },
+    }).queryKey;
+    const namedOptions = sessionMcpOptionsQueryOptions({
+      workspace: workspaceWithExtras,
+      runtimeKind: "codex",
+      runtimeProfileId: "codex-work",
+      target: { workingDirectory: "/repo" },
+    });
+    expect(namedOptions.queryKey).not.toEqual(defaultKey);
+    await connection.queryClient.fetchQuery(namedOptions);
+    expect(received[1]).toEqual({
+      workspace: { workspaceId: "ws-1", repoPath: "/repo" },
+      runtimeKind: "codex",
+      runtimeProfileId: "codex-work",
+      target: { workingDirectory: "/repo" },
+    });
     connection.dispose();
   });
 });

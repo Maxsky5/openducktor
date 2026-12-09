@@ -228,7 +228,7 @@ export const formatOpenCodeMcpNamespaceConflictReason = (
 ): string =>
   `OpenCode cannot toggle ${serverName} per session because its deny rule (${opencodeMcpNamespace(serverName)}_*) would also hide tools from ${conflict}.`;
 
-export const buildOpenCodeMcpDenyRules = (
+const buildOpenCodeMcpDenyRules = (
   deniedServerNames: ReadonlyArray<string>,
 ): OpencodePermissionRule[] =>
   [...new Set(deniedServerNames)]

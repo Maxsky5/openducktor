@@ -43,7 +43,7 @@ import {
   SessionMcpInlineSection,
 } from "./session-mcp/session-mcp-control";
 
-export type SessionDetailsContextUsage = {
+type SessionDetailsContextUsage = {
   readonly totalTokens: number;
   readonly contextWindow?: number | undefined;
   readonly outputLimit?: number | undefined;
@@ -128,6 +128,7 @@ const prefetchSessionMcp = (
         sessionMcpOptionsQueryOptions({
           workspace: mcp.workspace,
           runtimeKind: session.runtimeKind,
+          runtimeProfileId: session.runtimeProfileId,
           target: { workingDirectory: session.workingDirectory },
         }),
       );
@@ -139,7 +140,12 @@ const prefetchSessionMcp = (
   const target: SessionMcpOptionsTarget | null = mcp.target;
   if (workspace && runtimeKind && target) {
     void queryClient.prefetchQuery(
-      sessionMcpOptionsQueryOptions({ workspace, runtimeKind, target }),
+      sessionMcpOptionsQueryOptions({
+        workspace,
+        runtimeKind,
+        runtimeProfileId: mcp.runtimeProfileId,
+        target,
+      }),
     );
   }
 };

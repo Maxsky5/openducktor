@@ -83,7 +83,7 @@ async function reconcileSiblingSessionMcp(
   });
 }
 
-export async function rollbackOpenCodeSessionMcpSetup(
+async function rollbackOpenCodeSessionMcpSetup(
   context: OpenCodeSessionMcpContext,
   input: {
     readonly sessionId: string;
@@ -100,7 +100,7 @@ export async function rollbackOpenCodeSessionMcpSetup(
   }
 }
 
-export async function prepareOpenCodeSessionMcp(
+async function prepareOpenCodeSessionMcp(
   context: OpenCodeSessionMcpContext,
   input: {
     readonly sessionId: string;

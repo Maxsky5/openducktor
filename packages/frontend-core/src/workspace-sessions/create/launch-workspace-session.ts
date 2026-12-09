@@ -15,6 +15,7 @@ import {
 import { getAgentSession, replaceAgentSession } from "../../sessions/agent-session-collection";
 import { upsertUserSessionMessage } from "../../sessions/agent-orchestrator/support/messages";
 import { toUserChatMessage } from "../../sessions/agent-orchestrator/support/user-message-event";
+import { pendingDraftMcpOverridesWrite } from "../../session-mcp/use-saved-draft-mcp-overrides";
 
 /**
  * Starts or reuses the runtime session of a saved chat. The result goes into the chat reads and
@@ -33,6 +34,12 @@ export const startWorkspaceSessionRuntime = async ({
   workspace: { workspaceId: string; repoPath: string };
   sessionId: string;
 }): Promise<WorkspaceSessionStartResult> => {
+  const pendingDraftMcpWrite = pendingDraftMcpOverridesWrite(
+    queryClient,
+    workspace.workspaceId,
+    sessionId,
+  );
+  if (pendingDraftMcpWrite) await pendingDraftMcpWrite.catch(() => undefined);
   const result = await host.workspaceSessionStart({
     workspaceId: workspace.workspaceId,
     sessionId,

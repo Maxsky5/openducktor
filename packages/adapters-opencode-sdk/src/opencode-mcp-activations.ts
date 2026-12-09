@@ -146,9 +146,13 @@ export const createOpenCodeMcpActivations = ({
             location: { directory: entry.directory },
           });
         } catch (cause) {
-          console.warn(
-            `[opencode-mcp] Failed to disconnect MCP server '${entry.server}' in '${entry.directory}':`,
-            cause,
+          const detail = cause instanceof Error ? cause.message : String(cause);
+          throw operationError(
+            runtimeIdentity,
+            `disconnect MCP server '${entry.server}'`,
+            "runtime_unavailable",
+            `Could not disconnect MCP server '${entry.server}' in '${entry.directory}': ${detail}`,
+            "The server remains isolated for other sessions until it disconnects or the runtime restarts.",
           );
         }
       }
@@ -169,7 +173,25 @@ export const createOpenCodeMcpActivations = ({
         if (entry.sessions.size === 0) affected.push(entry);
       }
     }
-    await Promise.all(affected.map(disconnectIfUnused));
+    const outcomes = await Promise.allSettled(affected.map(disconnectIfUnused));
+    const failures = outcomes.filter(
+      (outcome): outcome is PromiseRejectedResult => outcome.status === "rejected",
+    );
+    if (failures.length === 1) throw failures[0]!.reason;
+    if (failures.length > 1) {
+      const reasons = failures
+        .map((failure) =>
+          failure.reason instanceof Error ? failure.reason.message : String(failure.reason),
+        )
+        .join("; ");
+      throw operationError(
+        runtimeIdentity,
+        "disconnect unused MCP servers",
+        "runtime_unavailable",
+        `Could not disconnect ${failures.length} MCP servers: ${reasons}`,
+        "Those servers remain isolated for other sessions until they disconnect or the runtime restarts.",
+      );
+    }
   };
 
   const activate = async (input: {
@@ -222,7 +244,7 @@ export const createOpenCodeMcpActivations = ({
     }
     if (sessionRecord.servers.size === 0) bySession.delete(input.sessionId);
     if (firstRejection && input.onRuntimeFailure === "fail") {
-      if (activatedCount > 0) await releaseSessions([input.sessionId]);
+      if (activatedCount > 0) await releaseSessions([input.sessionId]).catch(() => undefined);
       throw firstRejection.reason;
     }
     return notices;
@@ -244,7 +266,7 @@ export const createOpenCodeMcpActivations = ({
 
   const protectedServersForDirectory = (directory: string): string[] =>
     [...activations.values()]
-      .filter((entry) => entry.directory === directory && entry.sessions.size > 0)
+      .filter((entry) => entry.directory === directory && (entry.sessions.size > 0 || entry.active))
       .map((entry) => entry.server)
       .sort();
 

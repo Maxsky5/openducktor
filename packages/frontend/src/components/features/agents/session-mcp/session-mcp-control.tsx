@@ -1,5 +1,6 @@
 import type {
   RuntimeKind,
+  RuntimeProfileId,
   SessionLiveMcpServer,
   SessionMcpNotice,
   SessionMcpOptionsTarget,
@@ -42,12 +43,13 @@ import {
   SessionMcpQueryState,
 } from "./session-mcp-popover";
 
-export type SessionMcpTriggerVariant = "bar" | "header" | "field";
+type SessionMcpTriggerVariant = "bar" | "header" | "field";
 
-export type EditableSessionMcpControlProps = {
+type EditableSessionMcpControlProps = {
   mode: "editable";
   workspace: WorkspaceRef | null;
   runtimeKind: RuntimeKind | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
   overrides: SessionMcpServerOverrides | undefined;
   onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
@@ -59,7 +61,7 @@ export type EditableSessionMcpControlProps = {
   className?: string;
 };
 
-export type ReadOnlySessionMcpControlProps = {
+type ReadOnlySessionMcpControlProps = {
   mode: "readonly";
   workspace: WorkspaceRef | null;
   session: SessionRef;
@@ -266,6 +268,7 @@ const renderEditableMcpTrigger = ({
 function EditableSessionMcpControl({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   overrides,
   onChangeOverrides,
@@ -282,6 +285,7 @@ function EditableSessionMcpControl({
   const { optionsQuery, connectionsByName } = useSessionMcpOptions({
     workspace,
     runtimeKind,
+    runtimeProfileId,
     target,
     enabled: true,
     loadConnections: open || prefetched,
@@ -592,6 +596,7 @@ function InlineMcpSectionHeader({
 function EditableSessionMcpInlineSection({
   workspace,
   runtimeKind,
+  runtimeProfileId,
   target,
   overrides,
   onChangeOverrides,
@@ -607,6 +612,7 @@ function EditableSessionMcpInlineSection({
   const { optionsQuery, connectionsByName } = useSessionMcpOptions({
     workspace,
     runtimeKind,
+    runtimeProfileId,
     target,
     enabled: true,
     loadConnections: open,
