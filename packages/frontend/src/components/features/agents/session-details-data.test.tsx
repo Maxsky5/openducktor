@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, render } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { useCachedSessionGitSummary } from "./session-details-data";
+
+function Summary(): ReactElement {
+  const summary = useCachedSessionGitSummary({ repoPath: "/repo", workingDirectory: "/repo" });
+  return <span>{summary?.branch ?? "no branch"}</span>;
+}
+
+/** A component that adds a Git query to the cache while it renders, as a session tools panel does. */
+function GitReader(): ReactElement {
+  useQuery({
+    queryKey: gitQueryKeys.currentBranch("/repo"),
+    queryFn: () => new Promise<never>(() => {}),
+    initialData: { name: "main", detached: false },
+  });
+  return <span>reader</span>;
+}
+
+const errors = spyOn(console, "error");
+
+afterEach(() => {
+  errors.mockClear();
+});
+
+describe("useCachedSessionGitSummary", () => {
+  test("reads a Git query that another component adds while it renders, after that render", async () => {
+    // The cache notifies its listeners while the other component renders. A state update then
+    // would update this component during the render of another one.
+    const queryClient = new QueryClient();
+    const tree = (withReader: boolean): ReactElement => (
+      <QueryClientProvider client={queryClient}>
+        <Summary />
+        {withReader ? <GitReader /> : null}
+      </QueryClientProvider>
+    );
+    const rendered = render(tree(false));
+
+    try {
+      await act(async () => {
+        rendered.rerender(tree(true));
+      });
+
+      const messages = errors.mock.calls.map((call) => String(call[0]));
+      expect(messages.filter((message) => message.includes("Cannot update a component"))).toEqual(
+        [],
+      );
+      expect(await rendered.findByText("main")).toBeTruthy();
+    } finally {
+      rendered.unmount();
+      queryClient.clear();
+    }
+  });
+});

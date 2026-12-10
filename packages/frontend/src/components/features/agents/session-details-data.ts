@@ -16,7 +16,7 @@ import {
   runtimeCatalogQueryKeys,
 } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { SessionPanelsModel } from "@/features/session-panels";
 
@@ -319,11 +319,15 @@ export const useCachedSessionGitSummary = ({
     };
     sync();
     if (!workingDirectory) return;
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryKey[0] === gitQueryKeys.all[0]) {
-        sync();
-      }
-    });
+    // A query that another component adds while it renders notifies the cache at once. The batched
+    // call runs after that render, as the listeners of `useQuery` do.
+    return queryClient.getQueryCache().subscribe(
+      notifyManager.batchCalls((event) => {
+        if (event.query.queryKey[0] === gitQueryKeys.all[0]) {
+          sync();
+        }
+      }),
+    );
   }, [fallbackBranch, queryClient, repoPath, workingDirectory]);
 
   return summary;
