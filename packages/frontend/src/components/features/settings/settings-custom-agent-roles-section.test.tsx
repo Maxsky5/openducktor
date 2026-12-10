@@ -32,17 +32,11 @@ test("adds local drafts, focuses the name, keeps edits across selection, and del
     fireEvent.click(view.getByRole("button", { name: "Add custom agent role" }));
     expect(document.activeElement).toBe(view.getByLabelText("Name"));
     expect(view.getByText("Role name is required.")).toBeTruthy();
-    fireEvent.change(view.getByLabelText("Name"), {
-      target: { value: "Reviewer" },
-    });
-    fireEvent.change(view.getByLabelText("System prompt"), {
-      target: { value: "Review code.\n" },
-    });
+    fireEvent.change(view.getByLabelText("Name"), { target: { value: "Reviewer" } });
+    fireEvent.change(view.getByLabelText("System prompt"), { target: { value: "Review code.\n" } });
     fireEvent.click(view.getByRole("button", { name: "Add role" }));
     expect(document.activeElement).toBe(view.getByLabelText("Name"));
-    fireEvent.change(view.getByLabelText("Name"), {
-      target: { value: "Researcher" },
-    });
+    fireEvent.change(view.getByLabelText("Name"), { target: { value: "Researcher" } });
     fireEvent.click(view.getByRole("button", { name: "Reviewer" }));
     expect(view.container.querySelector("textarea")?.value).toBe("Review code.\n");
     fireEvent.click(view.getByRole("button", { name: "Delete" }));

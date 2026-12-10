@@ -1,16 +1,16 @@
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check } from "lucide-react";
 import { type ReactElement, useId, useRef, useState } from "react";
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
-import { Button } from "@/components/ui/button";
-import { COMBOBOX_TRIGGER_CLASS_NAME } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { SelectFieldTrigger } from "@/components/ui/select-field-trigger";
 import { cn } from "@/lib/utils";
 import {
   WORKSPACE_TILE_PALETTE,
-  normalizeHexInput,
+  parseHexInput,
+  tileColorChoiceOf,
   tileForegroundColor,
 } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 
@@ -23,21 +23,32 @@ const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const RAINBOW_CLASS_NAME =
   "bg-[conic-gradient(from_180deg,#ef4444,#f59e0b,#22c55e,#14b8a6,#3b82f6,#7c3aed,#d946ef,#ef4444)]";
 
-const paletteLabelOf = (hex: string): string | undefined =>
-  WORKSPACE_TILE_PALETTE.find((entry) => entry.hex === hex)?.label;
+/** The checked radio of the popover and the name on the field. */
+type ChoiceView = { radioValue: string; name: string };
 
-const isCustomColor = (hex: string | null): hex is string =>
-  hex !== null && paletteLabelOf(hex) === undefined;
-
-const radioValueOf = (pickedColor: string | null): string => {
-  if (pickedColor === null) return NO_COLOR_VALUE;
-  return isCustomColor(pickedColor) ? CUSTOM_VALUE : pickedColor;
+/** The view of each kind of color. */
+const choiceView = (pickedColor: string | null): ChoiceView => {
+  const choice = tileColorChoiceOf(pickedColor);
+  switch (choice.kind) {
+    case "none":
+      return { radioValue: NO_COLOR_VALUE, name: "No color" };
+    case "palette":
+      return { radioValue: choice.entry.hex, name: choice.entry.label };
+    case "custom":
+      return { radioValue: CUSTOM_VALUE, name: choice.hex };
+  }
 };
 
-/** No color, the name of a palette color, or the hex value of a custom color. */
-const colorNameOf = (pickedColor: string | null): string => {
-  if (pickedColor === null) return "No color";
-  return paletteLabelOf(pickedColor) ?? pickedColor;
+/** The hex value of a custom color, or null for no color and a palette color. */
+const customColorOf = (pickedColor: string | null): string | null => {
+  const choice = tileColorChoiceOf(pickedColor);
+  return choice.kind === "custom" ? choice.hex : null;
+};
+
+/** The hex value that a draft sets, or null when the draft is not a full value. */
+const hexOfDraft = (draft: string): string | null => {
+  const input = parseHexInput(draft);
+  return input.kind === "valid" ? input.hex : null;
 };
 
 /** A square of a tile color. */
@@ -96,21 +107,19 @@ function HexField({
   onChangeTileColor: (nextTileColor: string) => void;
 }): ReactElement {
   const errorId = useId();
-  const customColor = isCustomColor(pickedColor) ? pickedColor : "";
+  const customColor = customColorOf(pickedColor) ?? "";
   const [draft, setDraft] = useState(customColor);
   // A color from the system picker replaces the text, but the text that set the color stays.
   const [shownColor, setShownColor] = useState(customColor);
   if (customColor !== shownColor) {
     setShownColor(customColor);
-    if (normalizeHexInput(draft) !== customColor) setDraft(customColor);
+    if (hexOfDraft(draft) !== customColor) setDraft(customColor);
   }
   // A wrong character or a seventh digit is wrong at once. A short value is wrong only after the
   // user leaves the field, so the error does not show while the user types.
   const [hasLeftField, setHasLeftField] = useState(false);
-  const digits = draft.trim().replace(/^#/, "");
-  const hasWrongCharacter = /[^0-9a-f]/i.test(digits) || digits.length > 6;
-  const isInvalid =
-    digits !== "" && normalizeHexInput(draft) === null && (hasWrongCharacter || hasLeftField);
+  const input = parseHexInput(draft);
+  const isInvalid = input.kind === "invalid" || (input.kind === "partial" && hasLeftField);
 
   return (
     <div className="grid min-w-0 flex-1 gap-1">
@@ -129,7 +138,7 @@ function HexField({
           const nextDraft = event.currentTarget.value;
           setHasLeftField(false);
           setDraft(nextDraft);
-          const color = normalizeHexInput(nextDraft);
+          const color = hexOfDraft(nextDraft);
           if (color) onChangeTileColor(color);
         }}
       />
@@ -150,7 +159,7 @@ function CustomColorFields({
   pickedColor: string | null;
   onChangeTileColor: (nextTileColor: string) => void;
 }): ReactElement {
-  const customColor = isCustomColor(pickedColor) ? pickedColor : null;
+  const customColor = customColorOf(pickedColor);
   return (
     <div className="grid gap-2 border-t border-border pt-3">
       <p className="text-xs font-medium text-muted-foreground">Custom color</p>
@@ -179,7 +188,7 @@ function CustomColorFields({
             className="absolute inset-0 size-full cursor-pointer opacity-0"
             value={customColor ?? CUSTOM_START_COLOR}
             onChange={(event) => {
-              const color = normalizeHexInput(event.currentTarget.value);
+              const color = hexOfDraft(event.currentTarget.value);
               if (color) onChangeTileColor(color);
             }}
           />
@@ -193,8 +202,8 @@ function CustomColorFields({
 type WorkspaceTileColorPickerProps = {
   /** The color the user picked, or `null` for the neutral tile. */
   pickedColor: string | null;
-  /** The workspace, for the neutral tile of No color. */
-  workspace: Omit<WorkspaceTileSource, "tileColor">;
+  /** The workspace whose letters the tiles of the field and of No color show. */
+  workspace: Pick<WorkspaceTileSource, "workspaceName" | "abbreviation">;
   isDisabled: boolean;
   "aria-labelledby": string;
   "aria-describedby"?: string;
@@ -218,35 +227,34 @@ export function WorkspaceTileColorPicker({
   // Arrow keys check each swatch they reach, so the tile previews it. Only a click, Space, or Enter
   // closes the popover.
   const isArrowNavigation = useRef(false);
-  const neutralTile = <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: null }} />;
+  const view = choiceView(pickedColor);
+  // These small tiles show the letters, not the repository image, so the color stays visible.
+  const tile = { ...workspace, iconDataUrl: null };
+  const neutralTile = <WorkspaceTile size="xs" workspace={{ ...tile, tileColor: null }} />;
 
   return (
     // Modal keeps the focus in the popover, so Tab and Shift+Tab stay on its controls and Escape
     // returns the focus to the field.
     <Popover modal open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
+        <SelectFieldTrigger
           disabled={isDisabled}
           aria-labelledby={`${ariaLabelledBy} ${valueId}`}
           aria-describedby={ariaDescribedBy}
-          className={COMBOBOX_TRIGGER_CLASS_NAME}
         >
           <span className="flex min-w-0 items-center gap-2">
-            <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: pickedColor }} />
+            <WorkspaceTile size="xs" workspace={{ ...tile, tileColor: pickedColor }} />
             <span id={valueId} className="truncate">
-              {colorNameOf(pickedColor)}
+              {view.name}
             </span>
           </span>
-          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
-        </Button>
+        </SelectFieldTrigger>
       </PopoverTrigger>
       <PopoverContent aria-labelledby={ariaLabelledBy} className="grid w-auto gap-3 p-3">
         <RadioGroup
           className="grid grid-cols-[repeat(5,2.25rem)] gap-2"
           aria-labelledby={ariaLabelledBy}
-          value={radioValueOf(pickedColor)}
+          value={view.radioValue}
           onKeyDown={(event) => {
             isArrowNavigation.current = ARROW_KEYS.has(event.key);
             if (event.key === "Enter") setIsOpen(false);

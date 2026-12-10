@@ -30,10 +30,7 @@ test("reads the selected native catalog only when tool availability is open", as
     client: { agentRuntimeClaudeToolCatalog: load },
   });
   const runtimeStatus = createHostRuntimeStatusContextValue();
-  const config = claudeRuntimeConfigSchema.parse({
-    enabled: true,
-    executablePath: "",
-  });
+  const config = claudeRuntimeConfigSchema.parse({ enabled: true, executablePath: "" });
   try {
     render(
       <QueryProvider connection={connection}>
@@ -91,22 +88,15 @@ function renderPolicy(initial: ClaudeRuntimeConfig) {
 test("excluded command validation clears after editing without duplicate error keys", () => {
   renderPolicy(claudeRuntimeConfigSchema.parse({ enabled: true, executablePath: "" }));
   fireEvent.click(screen.getByRole("button", { name: "Command options" }));
-  const excludedCommands = screen.getByRole("region", {
-    name: "Excluded commands",
-  });
+  const excludedCommands = screen.getByRole("region", { name: "Excluded commands" });
   const consoleError = spyOn(console, "error").mockImplementation(() => {});
   try {
     choose("Default excluded commands", "Use this list");
     fireEvent.click(within(excludedCommands).getByRole("button", { name: "Add entry" }));
     expect(within(excludedCommands).getAllByRole("alert")).toHaveLength(2);
-    fireEvent.change(
-      screen.getByRole("textbox", {
-        name: "Default excluded commands entry 1",
-      }),
-      {
-        target: { value: "git status" },
-      },
-    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Default excluded commands entry 1" }), {
+      target: { value: "git status" },
+    });
     expect(within(excludedCommands).queryAllByRole("alert")).toHaveLength(0);
     expect(
       consoleError.mock.calls.filter(([message]) => String(message).includes("same key")),
@@ -139,11 +129,7 @@ test("edits grouped native rules, retains invalid text, and restores default lis
   expect(screen.queryByRole("option", { name: /plan/i })).toBeNull();
   fireEvent.click(screen.getByRole("option", { name: /^Automatic approvals/ }));
   const rules = screen.getByRole("region", { name: "Ask rules" });
-  fireEvent.click(
-    within(rules).getByRole("switch", {
-      name: "Enable Ask rules role overrides",
-    }),
-  );
+  fireEvent.click(within(rules).getByRole("switch", { name: "Enable Ask rules role overrides" }));
   choose("QA ask rules", "Use this list");
   expect(current().roleOverrides.qa?.permissions?.ask).toEqual([]);
   fireEvent.click(within(rules).getAllByRole("button", { name: "Add entry" }).at(-1)!);
@@ -197,10 +183,7 @@ test("role controls inherit defaults and disabling overrides clears only that se
 });
 
 test("advanced validation reveals the group and role with invalid entries", () => {
-  const config = claudeRuntimeConfigSchema.parse({
-    enabled: true,
-    executablePath: "",
-  });
+  const config = claudeRuntimeConfigSchema.parse({ enabled: true, executablePath: "" });
   config.roleOverrides.qa = { sandbox: { network: { allowedDomains: [""] } } };
   render(
     <ClaudePolicySection
@@ -246,10 +229,7 @@ test("acknowledgement resets when the scope changes and on cancel, and identifie
   expect(h.result.current.claudeSettingsSaveError).toContain("acknowledgement");
   act(() => h.result.current.setClaudeDangerAcknowledged(true));
   expect(h.result.current.claudeSettingsSaveError).toBeNull();
-  draft = {
-    ...draft,
-    roleOverrides: { build: { sandbox: { enabled: false } } },
-  };
+  draft = { ...draft, roleOverrides: { build: { sandbox: { enabled: false } } } };
   h.rerender({ open: true, draft });
   expect(h.result.current.isClaudeDangerAcknowledged).toBe(false);
   act(() => h.result.current.setClaudeDangerAcknowledged(true));

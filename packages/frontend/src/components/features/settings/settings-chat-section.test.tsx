@@ -42,9 +42,7 @@ const expectSegmentedOptions = (name: string, labels: string[]): void => {
 
 const clickSegmentedOption = (name: string, label: string): void => {
   fireEvent.click(
-    within(screen.getByRole("radiogroup", { name })).getByRole("radio", {
-      name: label,
-    }),
+    within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: label }),
   );
 };
 
@@ -66,10 +64,7 @@ describe("settings chat section", () => {
     const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
     expectSwitchChecked("Auto-resume after usage limits", true);
     fireEvent.click(screen.getByRole("switch", { name: "Auto-resume after usage limits" }));
-    expect(getLatestChat()).toEqual({
-      ...chat,
-      autoResumeAfterUsageLimits: false,
-    });
+    expect(getLatestChat()).toEqual({ ...chat, autoResumeAfterUsageLimits: false });
   });
   test("renders chat settings with thinking messages hidden by default", () => {
     const chatSettings = createChatSettings();
@@ -121,14 +116,9 @@ describe("settings chat section", () => {
     ).toBeDefined();
     expectSwitchChecked("Show conversation minimap beside session transcripts", true);
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Show conversation minimap beside session transcripts",
-      }),
+      screen.getByRole("switch", { name: "Show conversation minimap beside session transcripts" }),
     );
-    expect(getLatestChat()).toEqual({
-      ...chat,
-      showConversationMinimap: false,
-    });
+    expect(getLatestChat()).toEqual({ ...chat, showConversationMinimap: false });
   });
 
   test("edits the tool call grouping switch in the draft", () => {
@@ -138,9 +128,7 @@ describe("settings chat section", () => {
     expect(screen.getByText("Group tool calls")).toBeDefined();
     expectSwitchChecked("Group tool calls in session transcripts", true);
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Group tool calls in session transcripts",
-      }),
+      screen.getByRole("switch", { name: "Group tool calls in session transcripts" }),
     );
     expect(getLatestChat()).toEqual({ ...chat, groupToolCalls: false });
   });
@@ -152,10 +140,7 @@ describe("settings chat section", () => {
     const name = "Collapse finished tool call groups in session transcripts";
     expectSwitchChecked(name, true);
     fireEvent.click(screen.getByRole("switch", { name }));
-    expect(getLatestChat()).toEqual({
-      ...chat,
-      collapseFinishedToolCalls: false,
-    });
+    expect(getLatestChat()).toEqual({ ...chat, collapseFinishedToolCalls: false });
 
     renderSettingsChatSection(createChatSettings({ groupToolCalls: false }));
     expect(screen.getAllByRole("switch", { name }).at(-1)?.hasAttribute("disabled")).toBe(true);
@@ -170,9 +155,7 @@ describe("settings chat section", () => {
   });
 
   test("renders file diff switch as unchecked when diffs start collapsed", () => {
-    const chatSettings = createChatSettings({
-      expandFileDiffsByDefault: false,
-    });
+    const chatSettings = createChatSettings({ expandFileDiffsByDefault: false });
 
     renderSettingsChatSection(chatSettings);
 

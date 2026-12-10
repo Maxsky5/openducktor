@@ -128,9 +128,7 @@ const createHookHarness = (
     runtimeExecutablesCheck?: HostClient["runtimeExecutablesCheck"];
   },
 ) => {
-  const client: Partial<HostClient> = {
-    workspaceGetSettingsSnapshot: loadSettingsSnapshot,
-  };
+  const client: Partial<HostClient> = { workspaceGetSettingsSnapshot: loadSettingsSnapshot };
   if (options?.runtimeExecutablesCheck) {
     client.runtimeExecutablesCheck = options.runtimeExecutablesCheck;
   }
@@ -473,10 +471,7 @@ describe("useSettingsModalController", () => {
       await harness.run((state) => {
         state.updateAgentRuntimes((current) => ({
           ...current,
-          opencode: {
-            ...current.opencode,
-            executablePath: "/tools/opencode-next",
-          },
+          opencode: { ...current.opencode, executablePath: "/tools/opencode-next" },
         }));
       });
       await harness.waitFor(() => requests.length > 0);
@@ -742,11 +737,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("saves unrelated settings while retaining defaults for a disabled runtime", async () => {
-    const defaultModel = {
-      runtimeKind: "codex" as const,
-      providerId: "openai",
-      modelId: "o3",
-    };
+    const defaultModel = { runtimeKind: "codex" as const, providerId: "openai", modelId: "o3" };
     settingsSnapshotFactory = () => {
       const snapshot = createSettingsSnapshot();
       snapshot.agentRuntimes.codex.enabled = false;
@@ -880,9 +871,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("selects the exact required repository instead of the active workspace", async () => {
-    const harness = createHookHarness(true, false, {
-      requiredRepoPath: "/repo-two",
-    });
+    const harness = createHookHarness(true, false, { requiredRepoPath: "/repo-two" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
@@ -909,9 +898,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("clears stale selection on close and reapplies the required repository on reopen", async () => {
-    const harness = createHookHarness(true, false, {
-      requiredRepoPath: "/repo-two",
-    });
+    const harness = createHookHarness(true, false, { requiredRepoPath: "/repo-two" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
@@ -932,9 +919,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("does not fall back when the required repository is missing", async () => {
-    const harness = createHookHarness(true, false, {
-      requiredRepoPath: "/missing",
-    });
+    const harness = createHookHarness(true, false, { requiredRepoPath: "/missing" });
     await harness.mount();
     await harness.waitFor((state) => state.snapshotDraft !== null);
 
@@ -977,12 +962,7 @@ describe("useSettingsModalController", () => {
                   repository,
                   settings: {
                     remoteMappings: [
-                      {
-                        remoteName: "origin",
-                        fetchUrl: "",
-                        pushUrls: [],
-                        repository,
-                      },
+                      { remoteName: "origin", fetchUrl: "", pushUrls: [], repository },
                     ],
                   },
                 },
@@ -1259,11 +1239,7 @@ describe("useSettingsModalController", () => {
   test("keeps role edits local until Save Settings and discards them on Cancel", async () => {
     saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(true);
-    const role = {
-      id: "review",
-      name: "Reviewer",
-      systemPrompt: "Review code.",
-    };
+    const role = { id: "review", name: "Reviewer", systemPrompt: "Review code." };
     try {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
@@ -1291,15 +1267,8 @@ describe("useSettingsModalController", () => {
   });
 
   test("discards a confirmed role deletion on Cancel", async () => {
-    const role = {
-      id: "review",
-      name: "Reviewer",
-      systemPrompt: "Review code.",
-    };
-    settingsSnapshotFactory = () => ({
-      ...createSettingsSnapshot(),
-      customAgentRoles: [role],
-    });
+    const role = { id: "review", name: "Reviewer", systemPrompt: "Review code." };
+    settingsSnapshotFactory = () => ({ ...createSettingsSnapshot(), customAgentRoles: [role] });
     saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(true);
     try {
@@ -1423,21 +1392,12 @@ describe("useSettingsModalController", () => {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
       await harness.run((state) => {
-        state.updateSelectedRepoConfig((repo) => ({
-          ...repo,
-          worktreeBasePath: "",
-        }));
-        state.updateGlobalChatSettings((chat) => ({
-          ...chat,
-          showThinkingMessages: true,
-        }));
+        state.updateSelectedRepoConfig((repo) => ({ ...repo, worktreeBasePath: "" }));
+        state.updateGlobalChatSettings((chat) => ({ ...chat, showThinkingMessages: true }));
       });
       await harness.run(async (state) => expect(await state.submit()).toBe(false));
       expect(saveSettingsSnapshot.mock.calls[0]?.[0]?.workspaces).toEqual({
-        repo: {
-          expectedRepoPath: "/repo",
-          worktreeBasePath: { type: "clear" },
-        },
+        repo: { expectedRepoPath: "/repo", worktreeBasePath: { type: "clear" } },
       });
       expect(harness.getLatest().saveError).toBeNull();
       expect(harness.getLatest().snapshotDraft?.workspaces.repo?.worktreeBasePath).toBeUndefined();
@@ -1556,10 +1516,7 @@ describe("useSettingsModalController", () => {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
       await harness.run((state) => {
-        state.updateSelectedRepoConfig((repoConfig) => ({
-          ...repoConfig,
-          actions,
-        }));
+        state.updateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, actions }));
       });
       expect(harness.getLatest().selectedRepoConfig?.actions).toEqual(actions);
       expect(saveSettingsSnapshot).not.toHaveBeenCalled();
@@ -1574,10 +1531,7 @@ describe("useSettingsModalController", () => {
       });
 
       await harness.run((state) => {
-        state.updateSelectedRepoConfig((repoConfig) => ({
-          ...repoConfig,
-          actions,
-        }));
+        state.updateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, actions }));
       });
       let saved = false;
       await harness.run(async (state) => {

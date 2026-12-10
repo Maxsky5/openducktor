@@ -211,9 +211,7 @@ describe("AgentRuntimesSection", () => {
       expect(renderer.container.innerHTML).not.toContain("Supports workspace, task, build");
       expect(
         screen
-          .getByRole("switch", {
-            name: "Enable OpenCode permissions role overrides",
-          })
+          .getByRole("switch", { name: "Enable OpenCode permissions role overrides" })
           .getAttribute("aria-checked"),
       ).toBe("false");
       expect(renderer.container.innerHTML).not.toContain("Sandbox mode");
@@ -227,10 +225,7 @@ describe("AgentRuntimesSection", () => {
   });
 
   test("selects and focuses the requested invalid runtime", async () => {
-    const focusRequest = {
-      kind: "runtime-executable" as const,
-      runtimeKind: "codex" as const,
-    };
+    const focusRequest = { kind: "runtime-executable" as const, runtimeKind: "codex" as const };
     const onFocusRequestHandled = mock(() => {});
     const props = {
       ...runtimeDefinitionRequestProps,
@@ -299,9 +294,7 @@ describe("AgentRuntimesSection", () => {
         false,
       );
       expect(
-        screen.getByRole<HTMLInputElement>("textbox", {
-          name: "Executable path",
-        }).disabled,
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Executable path" }).disabled,
       ).toBe(false);
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Browse" }).disabled).toBe(
         false,
@@ -491,11 +484,7 @@ describe("AgentRuntimesSection", () => {
 
     try {
       fireEvent.click(screen.getByRole("tab", { name: /Codex/i }));
-      fireEvent.click(
-        screen.getByRole("switch", {
-          name: "Enable Sandbox mode role overrides",
-        }),
-      );
+      fireEvent.click(screen.getByRole("switch", { name: "Enable Sandbox mode role overrides" }));
 
       expect(updates).toHaveLength(0);
       expect(screen.getByRole("button", { name: "Spec" }).textContent).toContain("Inherited");
@@ -532,11 +521,7 @@ describe("AgentRuntimesSection", () => {
       expect(screen.getByRole("region", { name: "Session mode" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Default mode" }).textContent).toContain("Auto");
 
-      fireEvent.click(
-        screen.getByRole("switch", {
-          name: "Enable Session mode role overrides",
-        }),
-      );
+      fireEvent.click(screen.getByRole("switch", { name: "Enable Session mode role overrides" }));
       expect(updates).toHaveLength(0);
       // A read-only role can choose a mode: its file edits stay refused in every mode.
       const spec = screen.getByRole("button", { name: "Spec" });
@@ -564,9 +549,7 @@ describe("AgentRuntimesSection", () => {
       ).toContain("Off");
       expect(screen.queryByRole("switch", { name: "Command network access" })).toBeNull();
       expect(
-        screen.getByRole("switch", {
-          name: "Enable Command network access role overrides",
-        }),
+        screen.getByRole("switch", { name: "Enable Command network access role overrides" }),
       ).toBeTruthy();
       expect(renderer.container.innerHTML).toContain(
         "Keep command network blocked in sandboxed Codex turns.",
@@ -582,10 +565,7 @@ describe("AgentRuntimesSection", () => {
         ...DEFAULT_AGENT_RUNTIMES,
         codex: {
           ...DEFAULT_AGENT_RUNTIMES.codex,
-          defaults: {
-            ...DEFAULT_AGENT_RUNTIMES.codex.defaults,
-            sandboxMode: "read-only",
-          },
+          defaults: { ...DEFAULT_AGENT_RUNTIMES.codex.defaults, sandboxMode: "read-only" },
         },
       }),
     );
@@ -852,9 +832,7 @@ describe("AgentRuntimesSection", () => {
     const renderer = render(renderWithProfiles());
 
     try {
-      const claudeProfilesGroup = screen.getByRole("group", {
-        name: "Claude profiles",
-      });
+      const claudeProfilesGroup = screen.getByRole("group", { name: "Claude profiles" });
       const workButton = screen.getByRole("button", { name: "Work" });
       expect(claudeProfilesGroup.contains(workButton)).toBe(true);
       expect(screen.getByRole("tab", { name: /Claude/i }).textContent).toContain("2 enabled");

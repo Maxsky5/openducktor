@@ -78,9 +78,7 @@ const createHookHarness = (
       ),
     );
 
-  return createSharedHookHarness(useSettingsModalCatalogState, initialProps, {
-    wrapper,
-  });
+  return createSharedHookHarness(useSettingsModalCatalogState, initialProps, { wrapper });
 };
 
 describe("useSettingsModalCatalogState", () => {

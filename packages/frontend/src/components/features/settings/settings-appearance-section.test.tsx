@@ -13,10 +13,7 @@ import { SettingsAppearanceSection } from "./settings-appearance-section";
 
 const createSettingsConnection = (client: Partial<HostClient> = {}): ClientConnection => {
   const connection = createTestClientConnection({
-    client: {
-      systemListOpenInTools: async () => [{ toolId: "finder" }],
-      ...client,
-    },
+    client: { systemListOpenInTools: async () => [{ toolId: "finder" }], ...client },
   });
   connection.queryClient.setQueryData(
     settingsSnapshotQueryOptions().queryKey,
@@ -64,9 +61,7 @@ const renderAppearanceSection = (
       onUpdateAppearance={onUpdateAppearance}
     />
   );
-  const rendered = render(section(), {
-    wrapper: createTestProvider(connection),
-  });
+  const rendered = render(section(), { wrapper: createTestProvider(connection) });
 
   return {
     onUpdateAppearance,
@@ -156,9 +151,7 @@ describe("settings appearance section", () => {
   test("starts with the saved scrollbar mode and offers every visibility choice", async () => {
     renderAppearanceSection(createAppearanceSettings({ horizontalScrollbarVisibility: "show" }));
 
-    const trigger = screen.getByRole("button", {
-      name: "Horizontal scrollbars",
-    });
+    const trigger = screen.getByRole("button", { name: "Horizontal scrollbars" });
     expect(trigger.textContent).toBe("Show");
 
     await act(async () => fireEvent.click(trigger));

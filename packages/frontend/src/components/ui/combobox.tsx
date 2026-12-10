@@ -1,5 +1,5 @@
 import { cva } from "class-variance-authority";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check } from "lucide-react";
 import {
   type ComponentProps,
   type ReactElement,
@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
@@ -18,6 +17,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SelectFieldTrigger } from "@/components/ui/select-field-trigger";
 import { cn } from "@/lib/utils";
 
 export type ComboboxOption = {
@@ -95,10 +95,6 @@ type ComboboxOptionItemProps = {
 type ComboboxGroupsProps = Omit<ComboboxOptionItemProps, "option"> & {
   groups: RenderGroup[];
 };
-
-/** The field look of a select trigger, for a custom select that sits next to a Combobox. */
-export const COMBOBOX_TRIGGER_CLASS_NAME =
-  "h-9 w-full min-w-0 justify-between border-field-border bg-card px-3 font-normal text-foreground hover:bg-accent focus-visible:ring-0 focus-visible:border-ring disabled:bg-field-read-only";
 
 const comboboxTriggerValueVariants = cva("min-w-0 flex-1 pr-2 text-left", {
   variants: {
@@ -388,14 +384,11 @@ export function Combobox({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         {trigger ?? (
-          <Button
-            type="button"
-            variant="outline"
+          <SelectFieldTrigger
             disabled={disabled}
             aria-labelledby={triggerAriaLabelledBy}
             aria-describedby={triggerAriaDescribedBy}
             className={cn(
-              COMBOBOX_TRIGGER_CLASS_NAME,
               // A wrapped value needs its full height, or it covers the content around the field.
               shouldWrapTriggerLabel && "h-auto min-h-9 py-2",
               triggerClassName,
@@ -408,8 +401,7 @@ export function Combobox({
                 placeholder
               )}
             </span>
-            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
-          </Button>
+          </SelectFieldTrigger>
         )}
       </PopoverTrigger>
       <PopoverContent

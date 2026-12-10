@@ -1,3 +1,5 @@
+import { WORKSPACE_TILE_COLOR_PATTERN } from "@openducktor/contracts";
+
 export type WorkspaceTilePaletteEntry = {
   id: string;
   label: string;
@@ -29,7 +31,7 @@ const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "graphem
  * Counts what a reader sees rather than UTF-16 code units, so a decomposed accent stays one
  * character and a letter outside the basic plane is never cut in half.
  */
-export const graphemesOf = (text: string): string[] =>
+const graphemesOf = (text: string): string[] =>
   [...GRAPHEME_SEGMENTER.segment(text)].map(({ segment }) => segment);
 
 const firstGraphemes = (text: string, count: number): string =>
@@ -68,16 +70,42 @@ export const workspaceTileLabel = (
   workspaceName: string,
 ): string => abbreviation?.trim() || deriveWorkspaceInitials(workspaceName);
 
+/** A tile label of 3 characters needs a smaller text to fit the tile. */
+export const isLongTileLabel = (label: string): boolean => graphemesOf(label).length >= 3;
+
 /**
- * Accepts a 6-digit RGB hex value with an optional leading `#` in any letter case. Every other
- * input is rejected, so a typo never resolves to a nearest or default color.
+ * What a user typed as a tile color:
+ * - `empty`: nothing yet.
+ * - `partial`: only hex digits, but fewer than 6, so the user may still be typing.
+ * - `invalid`: a character that is not a hex digit, or more than 6 digits.
+ * - `valid`: a full value, in the lowercase `#rrggbb` form that the contracts accept.
+ *
+ * A leading `#` and surrounding spaces are optional. A typo never resolves to a nearest color.
  */
-export const normalizeHexInput = (raw: string): string | null => {
-  const candidate = raw.trim().replace(/^#/, "");
-  if (!/^[0-9a-fA-F]{6}$/.test(candidate)) {
-    return null;
-  }
-  return `#${candidate.toLowerCase()}`;
+export type HexInput =
+  | { kind: "empty" }
+  | { kind: "partial" }
+  | { kind: "invalid" }
+  | { kind: "valid"; hex: string };
+
+export const parseHexInput = (raw: string): HexInput => {
+  const digits = raw.trim().replace(/^#/, "");
+  if (digits === "") return { kind: "empty" };
+  const hex = `#${digits.toLowerCase()}`;
+  if (WORKSPACE_TILE_COLOR_PATTERN.test(hex)) return { kind: "valid", hex };
+  return /^[0-9a-f]{1,5}$/i.test(digits) ? { kind: "partial" } : { kind: "invalid" };
+};
+
+/** The kind of a tile color: no color, a palette entry, or a custom hex value. */
+export type TileColorChoice =
+  | { kind: "none" }
+  | { kind: "palette"; entry: WorkspaceTilePaletteEntry }
+  | { kind: "custom"; hex: string };
+
+export const tileColorChoiceOf = (hex: string | null): TileColorChoice => {
+  if (hex === null) return { kind: "none" };
+  const entry = WORKSPACE_TILE_PALETTE.find((candidate) => candidate.hex === hex);
+  return entry ? { kind: "palette", entry } : { kind: "custom", hex };
 };
 
 type RgbChannels = { red: number; green: number; blue: number };

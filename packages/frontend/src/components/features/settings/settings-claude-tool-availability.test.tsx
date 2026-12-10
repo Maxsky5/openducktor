@@ -14,11 +14,7 @@ const catalog: ClaudeToolCatalog = {
   runtimeId: "r",
   tools: [
     { name: "Read", canDisable: true },
-    {
-      name: "EndConversation",
-      canDisable: false,
-      limitation: "Claude reserves this tool.",
-    },
+    { name: "EndConversation", canDisable: false, limitation: "Claude reserves this tool." },
   ],
 };
 const chooseTools = (role: string, option: string) => {
@@ -28,11 +24,7 @@ const chooseTools = (role: string, option: string) => {
 
 function renderEditor(
   initial: ClaudeRuntimeConfig,
-  read: {
-    catalog: ClaudeToolCatalog | undefined;
-    error: string | null;
-    loading: boolean;
-  } = {
+  read: { catalog: ClaudeToolCatalog | undefined; error: string | null; loading: boolean } = {
     catalog,
     error: null,
     loading: false,
@@ -100,10 +92,7 @@ test("role lists copy defaults, preserve sibling policy, and return to inheritan
       enabled: true,
       executablePath: "",
       defaults: { permissions: { ask: ["Read"] } },
-      roleOverrides: {
-        qa: { sandbox: { enabled: true } },
-        build: { toolAvailability: {} },
-      },
+      roleOverrides: { qa: { sandbox: { enabled: true } }, build: { toolAvailability: {} } },
     }),
   );
   expect(
@@ -157,22 +146,14 @@ test("role controls are opt in and turning them off clears only tool overrides",
   });
   const form = renderEditor(initial);
   expect(screen.queryByRole("button", { name: "QA tool availability" })).toBeNull();
-  fireEvent.click(
-    screen.getByRole("switch", {
-      name: "Enable Tool availability role overrides",
-    }),
-  );
+  fireEvent.click(screen.getByRole("switch", { name: "Enable Tool availability role overrides" }));
   expect(form.current()).toEqual(initial);
   chooseTools("QA", "Use this list");
   fireEvent.click(screen.getByRole("switch", { name: "QA Read" }));
   chooseTools("Planner", "Use this list");
   expect(form.current().roleOverrides.qa?.toolAvailability?.Read).toBe(true);
   expect(form.current().roleOverrides.planner?.toolAvailability?.Read).toBe(false);
-  fireEvent.click(
-    screen.getByRole("switch", {
-      name: "Enable Tool availability role overrides",
-    }),
-  );
+  fireEvent.click(screen.getByRole("switch", { name: "Enable Tool availability role overrides" }));
   expect(screen.queryByRole("button", { name: "QA tool availability" })).toBeNull();
   expect(form.current()).toEqual(initial);
 });
@@ -194,15 +175,9 @@ test("edits a saved Task exclusion through the current Agent switch", () => {
     "false",
   );
   expect(screen.queryByRole("switch", { name: "Default Task" })).toBeNull();
-  expect(form.current().defaults.toolAvailability).toEqual({
-    Task: false,
-    RetiredTool: false,
-  });
+  expect(form.current().defaults.toolAvailability).toEqual({ Task: false, RetiredTool: false });
   fireEvent.click(screen.getByRole("switch", { name: "Default Agent" }));
-  expect(form.current().defaults.toolAvailability).toEqual({
-    Agent: true,
-    RetiredTool: false,
-  });
+  expect(form.current().defaults.toolAvailability).toEqual({ Agent: true, RetiredTool: false });
   const saved = claudeRuntimeConfigSchema.parse(form.current());
   cleanup();
   renderEditor(saved, {
@@ -225,19 +200,10 @@ test("clears a reserved-tool exclusion without offering a disable switch", () =>
   );
   expect(screen.queryByRole("switch", { name: "Default EndConversation" })).toBeNull();
   expect(screen.getByText("Claude reserves this tool.")).toBeDefined();
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: "Remove Default EndConversation exclusion",
-    }),
-  );
-  expect(form.current().defaults.toolAvailability).toEqual({
-    EndConversation: true,
-    Read: false,
-  });
+  fireEvent.click(screen.getByRole("button", { name: "Remove Default EndConversation exclusion" }));
+  expect(form.current().defaults.toolAvailability).toEqual({ EndConversation: true, Read: false });
   expect(
-    screen.queryByRole("button", {
-      name: "Remove Default EndConversation exclusion",
-    }),
+    screen.queryByRole("button", { name: "Remove Default EndConversation exclusion" }),
   ).toBeNull();
 });
 
@@ -256,9 +222,7 @@ test.each(
     claudeRuntimeConfigSchema.parse({
       enabled: true,
       executablePath: "",
-      defaults: {
-        toolAvailability: { EndConversation: enabled, RetiredTool: false },
-      },
+      defaults: { toolAvailability: { EndConversation: enabled, RetiredTool: false } },
     }),
     read,
   );
@@ -271,9 +235,7 @@ test.each(
   });
   if (!enabled) {
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "Remove Default EndConversation exclusion",
-      }),
+      screen.getByRole("button", { name: "Remove Default EndConversation exclusion" }),
     );
     expect(form.current().defaults.toolAvailability).toEqual({
       EndConversation: true,
@@ -281,9 +243,7 @@ test.each(
     });
   }
   expect(
-    screen.queryByRole("button", {
-      name: "Remove Default EndConversation exclusion",
-    }),
+    screen.queryByRole("button", { name: "Remove Default EndConversation exclusion" }),
   ).toBeNull();
 });
 

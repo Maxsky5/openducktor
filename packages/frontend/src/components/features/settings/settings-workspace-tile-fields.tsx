@@ -54,7 +54,6 @@ export function WorkspaceTileFields({
           workspace={{
             workspaceName: selectedRepoConfig.workspaceName,
             abbreviation: selectedRepoConfig.abbreviation ?? null,
-            iconDataUrl: null,
           }}
           isDisabled={isDisabled}
           aria-labelledby="repo-tile-color-label"

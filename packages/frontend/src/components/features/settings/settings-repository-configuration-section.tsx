@@ -20,7 +20,7 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { resolveFolderPickerInitialPath } from "./settings-repository-configuration-section-model";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
-import { WorkspaceTileFields } from "./settings-workspace-tile-card";
+import { WorkspaceTileFields } from "./settings-workspace-tile-fields";
 
 const BRANCH_PREFIX = { name: "branchPrefix" } as const;
 const TARGET_BRANCH = { name: "defaultTargetBranch" } as const;

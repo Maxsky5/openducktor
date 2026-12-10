@@ -25,15 +25,24 @@ export function Stepper<Id extends string>({
   onStepChange,
 }: StepperProps<Id>): ReactElement {
   const activeIndex = steps.findIndex((item) => item.id === step);
+  const listRef = useRef<HTMLOListElement>(null);
   const activeStepRef = useRef<HTMLLIElement>(null);
 
-  // A narrow window scrolls the steps, so the current step scrolls into view before the paint.
+  // A narrow window scrolls the steps, so the current step scrolls into view before the paint. Only
+  // the list scrolls: scrollIntoView would also scroll the dialog around it.
   useLayoutEffect(() => {
-    activeStepRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const list = listRef.current;
+    const item = activeStepRef.current;
+    if (!list || !item) return;
+    const listBox = list.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    if (itemBox.left < listBox.left) list.scrollLeft -= listBox.left - itemBox.left;
+    else if (itemBox.right > listBox.right) list.scrollLeft += itemBox.right - listBox.right;
   }, [activeIndex]);
 
   return (
     <ol
+      ref={listRef}
       aria-label={label}
       className={cn(
         "flex items-stretch gap-1 overflow-x-auto p-1 sm:gap-3",

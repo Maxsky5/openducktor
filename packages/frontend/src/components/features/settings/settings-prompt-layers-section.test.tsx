@@ -127,11 +127,7 @@ test("each workflow has its own page and its own prompts", () => {
       descriptor,
       {
         ...descriptor,
-        definition: {
-          ...descriptor.definition,
-          id: "bug-triage",
-          label: "Bug Triage",
-        },
+        definition: { ...descriptor.definition, id: "bug-triage", label: "Bug Triage" },
       },
     ],
   });
@@ -243,13 +239,7 @@ test("the override shows only after Replace built-in prompt and starts from the 
 
 test("an outdated override offers the built-in text, keep, and remove", () => {
   const view = renderPrompts({
-    overrides: {
-      [specStartKey]: {
-        template: "Old {{task.id}}",
-        baseVersion: 1,
-        enabled: true,
-      },
-    },
+    overrides: { [specStartKey]: { template: "Old {{task.id}}", baseVersion: 1, enabled: true } },
     appends: {},
   });
   try {
@@ -335,9 +325,7 @@ test("a click on the collapsed built-in text shows all of it, and Show less fold
   try {
     fireEvent.click(row(view, "Spec"));
     expect(view.getByRole("button", { name: "Back to System prompts" })).toBeDefined();
-    const preview = view.getByRole("button", {
-      name: "Show all of the Built-in text",
-    });
+    const preview = view.getByRole("button", { name: "Show all of the Built-in text" });
     fireEvent.click(preview);
     expect(view.queryByRole("button", { name: "Show all of the Built-in text" })).toBeNull();
     // The full text takes the focus from the preview, which unmounts.

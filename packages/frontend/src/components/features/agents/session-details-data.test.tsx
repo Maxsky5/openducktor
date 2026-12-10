@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -24,6 +24,10 @@ const errors = spyOn(console, "error");
 
 afterEach(() => {
   errors.mockClear();
+});
+
+afterAll(() => {
+  errors.mockRestore();
 });
 
 describe("useCachedSessionGitSummary", () => {

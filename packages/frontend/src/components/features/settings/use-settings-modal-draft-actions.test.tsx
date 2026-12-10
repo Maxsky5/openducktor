@@ -80,10 +80,7 @@ describe("useSettingsModalDraftActions", () => {
       }));
       state.updateGlobalPromptLayers((layers) => ({
         ...layers,
-        appends: {
-          ...layers.appends,
-          [rolePromptKey("spec")]: { text: "more", enabled: true },
-        },
+        appends: { ...layers.appends, [rolePromptKey("spec")]: { text: "more", enabled: true } },
       }));
     });
 

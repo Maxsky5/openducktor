@@ -127,14 +127,8 @@ describe("useSettingsModalSaveOrchestration", () => {
     const harness = createHookHarness(
       createArgs(
         {
-          snapshotDraft: {
-            ...createSnapshot(),
-            system: { preferredOpenInToolId: "zed" },
-          },
-          sharedFiles: {
-            dirty: true,
-            save: async () => void order.push("shared"),
-          },
+          snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+          sharedFiles: { dirty: true, save: async () => void order.push("shared") },
           saveSettingsSnapshot: mock(async () => {
             order.push("local");
             return savedSettingsResult();
@@ -156,10 +150,7 @@ describe("useSettingsModalSaveOrchestration", () => {
     const sharedSave = mock(async () => {});
     const args = createArgs(
       {
-        snapshotDraft: {
-          ...createSnapshot(),
-          system: { preferredOpenInToolId: "zed" },
-        },
+        snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
         sharedFiles: { dirty: true, save: sharedSave },
         previewSettingsSnapshotRuntime: mock(async () => {
           throw new Error('qa cannot use the append of prompt "Kickoff" of workflow "Flow".');
@@ -259,9 +250,7 @@ describe("useSettingsModalSaveOrchestration", () => {
     const saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(
       createArgs({
-        validation: createValidation({
-          prompt: { hasErrors: true, errorCount: 2 },
-        }),
+        validation: createValidation({ prompt: { hasErrors: true, errorCount: 2 } }),
         saveSettingsSnapshot,
       }),
     );
@@ -281,9 +270,7 @@ describe("useSettingsModalSaveOrchestration", () => {
   });
 
   test("clears the save error when the modal closes", async () => {
-    const validation = createValidation({
-      prompt: { hasErrors: true, errorCount: 2 },
-    });
+    const validation = createValidation({ prompt: { hasErrors: true, errorCount: 2 } });
     const harness = createHookHarness(createArgs({ validation }));
 
     try {
@@ -327,10 +314,7 @@ describe("useSettingsModalSaveOrchestration", () => {
 
   test("sends only edited fields and leaves independently saved values to their owners", async () => {
     const baseline = createSnapshot();
-    const snapshotDraft = {
-      ...baseline,
-      chat: { ...baseline.chat, showThinkingMessages: true },
-    };
+    const snapshotDraft = { ...baseline, chat: { ...baseline.chat, showThinkingMessages: true } };
     const save = mock(async (_input: SettingsSnapshotSaveInput, _confirmation?: string) =>
       savedSettingsResult(),
     );
@@ -357,11 +341,7 @@ describe("useSettingsModalSaveOrchestration", () => {
     const harness = createHookHarness(
       createArgs({
         validation: createValidation({
-          runtimeAvailability: {
-            hasErrors: true,
-            errorCount: 2,
-            invalidKind: null,
-          },
+          runtimeAvailability: { hasErrors: true, errorCount: 2, invalidKind: null },
         }),
         saveSettingsSnapshot,
       }),
@@ -386,11 +366,7 @@ describe("useSettingsModalSaveOrchestration", () => {
     const harness = createHookHarness(
       createArgs({
         validation: createValidation({
-          runtimeAvailability: {
-            hasErrors: true,
-            errorCount: 1,
-            invalidKind: "codex",
-          },
+          runtimeAvailability: { hasErrors: true, errorCount: 1, invalidKind: "codex" },
         }),
         onRuntimeAvailabilityError,
       }),
@@ -411,9 +387,7 @@ describe("useSettingsModalSaveOrchestration", () => {
     const saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(
       createArgs({
-        validation: createValidation({
-          hasUnacknowledgedCodexDangerousSettings: true,
-        }),
+        validation: createValidation({ hasUnacknowledgedCodexDangerousSettings: true }),
         saveSettingsSnapshot,
       }),
     );
@@ -711,9 +685,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     );
     const harness = createHookHarness(
       runtimeArgs({
-        previewSettingsSnapshotRuntime: mock(async () => ({
-          impact: impactWith("token-1", 1),
-        })),
+        previewSettingsSnapshotRuntime: mock(async () => ({ impact: impactWith("token-1", 1) })),
         saveSettingsSnapshot: save,
       }),
     );
@@ -744,10 +716,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     );
     const events = startHostRuntimeEventsHarness();
     const harness = createHookHarness(
-      runtimeArgs({
-        previewSettingsSnapshotRuntime: preview,
-        saveSettingsSnapshot: save,
-      }),
+      runtimeArgs({ previewSettingsSnapshotRuntime: preview, saveSettingsSnapshot: save }),
       createHostRuntimeStatusContextValue({ runtimeEvents: events.owner }),
     );
     try {
@@ -761,10 +730,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
 
       previewToken = "token-2";
       await harness.run(() => {
-        events.emit({
-          type: "runtime_impact_changed",
-          runtimeKinds: ["opencode"],
-        });
+        events.emit({ type: "runtime_impact_changed", runtimeKinds: ["opencode"] });
       });
       await harness.waitFor(
         (state) =>
@@ -786,9 +752,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     const save = mock(async () => savedSettingsResult());
     const harness = createHookHarness(
       runtimeArgs({
-        previewSettingsSnapshotRuntime: mock(async () => ({
-          impact: impactWith("token-1", 2),
-        })),
+        previewSettingsSnapshotRuntime: mock(async () => ({ impact: impactWith("token-1", 2) })),
         saveSettingsSnapshot: save,
       }),
     );
@@ -824,9 +788,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     );
     const harness = createHookHarness(
       runtimeArgs({
-        previewSettingsSnapshotRuntime: mock(async () => ({
-          impact: impactWith("token-1", 1),
-        })),
+        previewSettingsSnapshotRuntime: mock(async () => ({ impact: impactWith("token-1", 1) })),
         saveSettingsSnapshot: save,
       }),
     );
@@ -857,9 +819,7 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     );
     const harness = createHookHarness(
       runtimeArgs({
-        previewSettingsSnapshotRuntime: mock(async () => ({
-          impact: impactWith("token-1", 0),
-        })),
+        previewSettingsSnapshotRuntime: mock(async () => ({ impact: impactWith("token-1", 0) })),
         saveSettingsSnapshot: save,
       }),
     );

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   WORKSPACE_TILE_PALETTE,
   deriveWorkspaceInitials,
-  normalizeHexInput,
+  isLongTileLabel,
+  parseHexInput,
+  tileColorChoiceOf,
   tileForegroundColor,
   workspaceTileLabel,
 } from "./workspace-tile-appearance";
@@ -50,14 +52,41 @@ describe("workspaceTileLabel", () => {
   });
 });
 
-describe("normalizeHexInput", () => {
+describe("parseHexInput", () => {
   test("accepts a 6-digit value with an optional hash in any case", () => {
-    expect(normalizeHexInput("F08C00")).toBe("#f08c00");
-    expect(normalizeHexInput(" #f08c00 ")).toBe("#f08c00");
+    expect(parseHexInput("F08C00")).toEqual({ kind: "valid", hex: "#f08c00" });
+    expect(parseHexInput(" #f08c00 ")).toEqual({ kind: "valid", hex: "#f08c00" });
   });
 
-  test.each(["f08c0", "f08c000", "gggggg", "", "#"])("rejects %p", (raw) => {
-    expect(normalizeHexInput(raw)).toBeNull();
+  test.each(["", " ", "#"])("treats %p as empty", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "empty" });
+  });
+
+  test.each(["f", "#f08", "F08c0"])("treats %p as a value that the user is still typing", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "partial" });
+  });
+
+  test.each(["f0x", "gggggg", "f08c000", "##f08c00"])("rejects %p", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "invalid" });
+  });
+});
+
+describe("tileColorChoiceOf", () => {
+  test("tells no color, a palette color, and a custom color apart", () => {
+    expect(tileColorChoiceOf(null)).toEqual({ kind: "none" });
+    expect(tileColorChoiceOf("#3b82f6")).toEqual({
+      kind: "palette",
+      entry: { id: "blue", label: "Blue", hex: "#3b82f6" },
+    });
+    expect(tileColorChoiceOf("#0f766e")).toEqual({ kind: "custom", hex: "#0f766e" });
+  });
+});
+
+describe("isLongTileLabel", () => {
+  test("counts what a reader sees", () => {
+    expect(isLongTileLabel("iOS")).toBe(true);
+    expect(isLongTileLabel("AB")).toBe(false);
+    expect(isLongTileLabel("E\u0301M")).toBe(false);
   });
 });
 

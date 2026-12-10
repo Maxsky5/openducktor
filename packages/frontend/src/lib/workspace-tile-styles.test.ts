@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  noColorTileClasses,
-  tileColorFaceStyle,
-  tileLabelSizeClass,
-} from "./workspace-tile-styles";
+import { noColorTileClasses, tileColorFaceStyle } from "./workspace-tile-styles";
 
 describe("tileColorFaceStyle", () => {
   test("returns the opaque color with a label color picked by contrast", () => {
@@ -27,19 +23,5 @@ describe("noColorTileClasses", () => {
 
   test("keeps every other tile on the neutral tile surface", () => {
     expect(noColorTileClasses(false)).toBe("bg-workspace-rail-tile hover:bg-workspace-rail-tile");
-  });
-});
-
-describe("tileLabelSizeClass", () => {
-  test("shrinks the label for a 3 character abbreviation", () => {
-    expect(tileLabelSizeClass("AB")).toBe("text-xs");
-    expect(tileLabelSizeClass("iOS")).toBe("text-[0.625rem]");
-    expect(tileLabelSizeClass("WWW", true)).toBe("text-[0.4375rem]");
-    expect(tileLabelSizeClass("WW", true)).toBe("text-[0.5625rem]");
-  });
-
-  test("counts a decomposed accent as one character", () => {
-    // Three UTF-16 units, two tile columns.
-    expect(tileLabelSizeClass("E\u0301M")).toBe("text-xs");
   });
 });

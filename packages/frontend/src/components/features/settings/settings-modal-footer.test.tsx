@@ -22,11 +22,7 @@ const renderFooter = (overrides: Partial<Parameters<typeof SettingsModalFooter>[
         runtimeAvailabilityErrorCount: 0,
         hasUnacknowledgedCodexDangerousSettings: false,
       },
-      errors: {
-        saveError: null,
-        catalogError: null,
-        runtimeExecutablesError: null,
-      },
+      errors: { saveError: null, catalogError: null, runtimeExecutablesError: null },
       location: { section: "repositories", repositorySection: "configuration" },
       onCancel: () => {},
       onSave: () => {},
@@ -73,10 +69,7 @@ describe("SettingsModalFooter", () => {
     const close = mock(() => {});
     const save = mock(() => {});
     const view = renderFooter({
-      location: {
-        section: "remote-access",
-        repositorySection: "configuration",
-      },
+      location: { section: "remote-access", repositorySection: "configuration" },
       onCancel: close,
       onSave: save,
     });
@@ -169,10 +162,7 @@ describe("SettingsModalFooter", () => {
 
   test("uses the same save and cancel controls for custom roles", () => {
     const renderer = renderFooter({
-      location: {
-        section: "custom-agent-roles",
-        repositorySection: "configuration",
-      },
+      location: { section: "custom-agent-roles", repositorySection: "configuration" },
     });
     try {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();

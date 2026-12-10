@@ -1,19 +1,5 @@
 import type { CSSProperties } from "react";
-import {
-  graphemesOf,
-  tileForegroundColor,
-} from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
-
-/**
- * Keeps a 3 character abbreviation inside the tile without a cut. The count is in graphemes,
- * because a decomposed accent takes two UTF-16 units but only one tile column. The compact 20 px
- * tile needs a smaller text for each length.
- */
-export const tileLabelSizeClass = (label: string, isCompact = false): string => {
-  const isLong = graphemesOf(label).length >= 3;
-  if (isCompact) return isLong ? "text-[0.4375rem]" : "text-[0.5625rem]";
-  return isLong ? "text-[0.625rem]" : "text-xs";
-};
+import { tileForegroundColor } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 
 /** The opaque color face, with a label color picked by contrast. Carries no active marker. */
 export const tileColorFaceStyle = (hex: string): CSSProperties => ({

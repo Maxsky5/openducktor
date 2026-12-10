@@ -1,7 +1,7 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import {
-  deriveWorkspaceInitials,
   tileForegroundColor,
+  workspaceTileLabel,
 } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 
 export type WorkspaceTileSource = Pick<
@@ -19,7 +19,7 @@ export type WorkspaceTileFace = {
 
 /** The same workspace face as the desktop rail: image, or abbreviation on the picked color. */
 export const workspaceTileFace = (workspace: WorkspaceTileSource): WorkspaceTileFace => ({
-  label: workspace.abbreviation ?? deriveWorkspaceInitials(workspace.workspaceName),
+  label: workspaceTileLabel(workspace.abbreviation, workspace.workspaceName),
   colors: workspace.tileColor
     ? { background: workspace.tileColor, foreground: tileForegroundColor(workspace.tileColor) }
     : null,

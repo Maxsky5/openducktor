@@ -63,9 +63,7 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
     await waitFor(
       () => {
         expect(
-          content.getByRole<HTMLButtonElement>("button", {
-            name: "Repositories",
-          }).disabled,
+          content.getByRole<HTMLButtonElement>("button", { name: "Repositories" }).disabled,
         ).toBe(false);
       },
       { timeout: 800 },
@@ -73,9 +71,7 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
     return content;
   };
   const thinkingSwitch = (content: SettingsContent) =>
-    content.getByRole("switch", {
-      name: "Show thinking messages in session transcripts",
-    });
+    content.getByRole("switch", { name: "Show thinking messages in session transcripts" });
   try {
     let content = await openCached();
     expect(content.getByRole("button", { name: "Save settings" })).toBeDefined();
@@ -125,9 +121,7 @@ test("Settings keeps the ready form visible during executable checks", async () 
     const content = await settings.open();
     fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
     fireEvent.click(content.getByRole("switch", { name: "Enabled" }));
-    const input = content.getByRole<HTMLInputElement>("textbox", {
-      name: "Executable path",
-    });
+    const input = content.getByRole<HTMLInputElement>("textbox", { name: "Executable path" });
     const result = (path: string): RuntimeExecutableCheck => ({
       runtimes: [{ kind: "opencode", path, ok: true, version: "2.0.0", error: null }],
     });
@@ -176,10 +170,7 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
     writing.resolve();
     return write.promise;
   });
-  const saved = {
-    version: 1,
-    overrides: { sidebar: null },
-  } satisfies ShortcutPreferences;
+  const saved = { version: 1, overrides: { sidebar: null } } satisfies ShortcutPreferences;
   const settings = renderSettings(false, undefined, { saveKeyboardShortcuts });
   const sidebarRow = (content: SettingsContent) =>
     within(content.getByText("Toggle sidebar").closest("li")!);
@@ -193,11 +184,7 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
   try {
     const content = await settings.open();
     const sidebar = openShortcuts(content);
-    fireEvent.click(
-      sidebar.getByRole("button", {
-        name: "Remove shortcut for Toggle sidebar",
-      }),
-    );
+    fireEvent.click(sidebar.getByRole("button", { name: "Remove shortcut for Toggle sidebar" }));
     await act(async () => {
       fireEvent.click(content.getByRole("button", { name: "Save settings" }));
       await writing.promise;
@@ -207,14 +194,11 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
       true,
     );
     expect(
-      sidebar.getByRole<HTMLButtonElement>("button", {
-        name: /^Toggle sidebar, .*Add keys$/,
-      }).disabled,
+      sidebar.getByRole<HTMLButtonElement>("button", { name: /^Toggle sidebar, .*Add keys$/ })
+        .disabled,
     ).toBe(true);
     expect(content.getByRole("button", { name: "Reset all" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.keyDown(within(document.body).getByRole("dialog"), {
-      key: "Escape",
-    });
+    fireEvent.keyDown(within(document.body).getByRole("dialog"), { key: "Escape" });
     expect(within(document.body).queryByRole("dialog")).not.toBeNull();
     await act(async () => {
       write.resolve(saved);
@@ -240,9 +224,7 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
 test("Show tour hands the focus from Settings to the tour and back to the opener", async () => {
   const settings = renderSettings(true, undefined, { featureTour: "dialog" });
   try {
-    const trigger = within(document.body).getByRole("button", {
-      name: "Open settings",
-    });
+    const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
     const content = await settings.open();
     // The tour traps the focus, so only a focus event shows a move to the trigger behind it.
@@ -282,9 +264,7 @@ test("Show tour leaves the focus return to the tour, also before the tour shows"
   // Without the tour dialog, only the tour state shows the handoff.
   const settings = renderSettings(true, undefined, { featureTour: "state" });
   try {
-    const trigger = within(document.body).getByRole("button", {
-      name: "Open settings",
-    });
+    const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
     const content = await settings.open();
     const triggerFocus = mock(() => {});
@@ -315,9 +295,7 @@ test("cached local Settings opens immediately and remembers General after Cancel
     const dialog = body.getByRole("dialog");
     expect(dialog.hasAttribute("aria-busy")).toBe(false);
     const content = within(dialog);
-    const general = content.getByRole<HTMLButtonElement>("button", {
-      name: "General",
-    });
+    const general = content.getByRole<HTMLButtonElement>("button", { name: "General" });
     await waitFor(() => expect(general.disabled).toBe(false), { timeout: 800 });
     fireEvent.click(general);
     expect(content.getByRole("heading", { name: "General settings" })).toBeDefined();
@@ -333,10 +311,7 @@ test("cached local Settings opens immediately and remembers General after Cancel
 test("cached settings stays visible while executable validation runs", async () => {
   const pending = Promise.withResolvers<RuntimeExecutableCheck>();
   const check = mock(async () => pending.promise);
-  const settings = renderSettings(true, check, {
-    cacheExecutables: false,
-    enabledRuntime: true,
-  });
+  const settings = renderSettings(true, check, { cacheExecutables: false, enabledRuntime: true });
   try {
     await act(async () => {
       fireEvent.click(within(document.body).getByRole("button", { name: "Open settings" }));
@@ -358,10 +333,7 @@ test("missing settings shows preparation, then a read error that stays during re
   const first = Promise.withResolvers<SettingsSnapshot>();
   const retry = Promise.withResolvers<SettingsSnapshot>();
   const read = mock().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
-  const settings = renderSettings(true, undefined, {
-    cacheSnapshot: false,
-    readSnapshot: read,
-  });
+  const settings = renderSettings(true, undefined, { cacheSnapshot: false, readSnapshot: read });
   jest.useFakeTimers();
   try {
     fireEvent.click(within(document.body).getByRole("button", { name: "Open settings" }));
@@ -372,9 +344,7 @@ test("missing settings shows preparation, then a read error that stays during re
     await act(async () => {
       jest.advanceTimersByTime(MINIMUM_LOADER_MS);
     });
-    const button = within(dialog).getByRole("button", {
-      name: "Retry settings",
-    });
+    const button = within(dialog).getByRole("button", { name: "Retry settings" });
     fireEvent.click(button);
     expect(within(dialog).getByRole("alert").textContent).toContain(
       "Failed to load settings: Settings read failed",
@@ -403,17 +373,13 @@ test("missing settings shows preparation, then a read error that stays during re
 test("a client without a local host keeps settings controls and returns focus", async () => {
   const settings = renderSettings(true);
   try {
-    const trigger = within(document.body).getByRole("button", {
-      name: "Open settings",
-    });
+    const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
     const content = await settings.open();
     expect(content.queryByRole("button", { name: "Remote control" })).toBeNull();
     expect(content.getByRole("button", { name: "Save settings" })).toBeDefined();
     await settings.close(content);
-    await waitFor(() => expect(document.activeElement === trigger).toBe(true), {
-      timeout: 800,
-    });
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true), { timeout: 800 });
     expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
   } finally {
     settings.unmount();
@@ -468,15 +434,11 @@ test("shared Settings clears a missing repository target and remembers the selec
 });
 
 test("issue import opens repository configuration after browsing scripts and sessions", async () => {
-  const settings = renderSettings(true, undefined, {
-    extraTrigger: <ImportTrigger />,
-  });
+  const settings = renderSettings(true, undefined, { extraTrigger: <ImportTrigger /> });
   try {
     let content = await settings.open();
     fireEvent.click(content.getByRole("button", { name: "Repositories" }));
-    const configuration = content.getByRole("button", {
-      name: "Configuration",
-    });
+    const configuration = content.getByRole("button", { name: "Configuration" });
     const scripts = content.getByRole("button", { name: "Scripts" });
     const buttons = content.getAllByRole("button");
     expect(buttons[buttons.indexOf(configuration) + 1]).toBe(scripts);
@@ -551,10 +513,7 @@ function renderSettings(
     client.workspaceSaveKeyboardShortcuts = options.saveKeyboardShortcuts;
   const connection = createTestClientConnection({ client });
   const { queryClient } = connection;
-  queryClient.setQueryData(keyboardShortcutsQueryOptions().queryKey, {
-    version: 1,
-    overrides: {},
-  });
+  queryClient.setQueryData(keyboardShortcutsQueryOptions().queryKey, { version: 1, overrides: {} });
   if (options.cacheSnapshot !== false) {
     queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, snapshot);
   }
@@ -684,11 +643,7 @@ function renderSettings(
   };
   const close = async (content: Awaited<ReturnType<typeof open>>, save = false) => {
     await act(async () => {
-      fireEvent.click(
-        content.getByRole("button", {
-          name: save ? "Save settings" : "Cancel",
-        }),
-      );
+      fireEvent.click(content.getByRole("button", { name: save ? "Save settings" : "Cancel" }));
     });
     await waitFor(() => expect(within(document.body).queryByRole("dialog")).toBeNull(), {
       timeout: 500,
