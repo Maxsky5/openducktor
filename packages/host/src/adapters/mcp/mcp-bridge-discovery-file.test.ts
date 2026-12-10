@@ -25,9 +25,9 @@ const discovery = (input: Partial<McpBridgeDiscoveryFile> = {}): McpBridgeDiscov
 });
 
 describe("MCP bridge discovery file", () => {
-  test("defaults discovery to the home OpenDucktor config root", () => {
-    expect(resolveMcpBridgeDiscoveryPath("production", {})).toBe(
-      path.join(homedir(), ".openducktor", "runtime", "mcp-bridge.json"),
+  test("refuses the home production config root outside an admitted app entry point", () => {
+    expect(() => resolveMcpBridgeDiscoveryPath("production", {})).toThrow(
+      "Refused the production config directory",
     );
   });
 

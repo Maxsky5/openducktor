@@ -24,7 +24,7 @@ import {
 import { OPEN_DUCKTOR_STARTUP_BACKGROUND } from "@openducktor/frontend/startup-splash/theme";
 import {
   ALLOW_PRODUCTION_CONFIG_FLAG,
-  assertDevelopmentConfigAllowed,
+  admitConfigDirScope,
   createFilesystemRemoteApprovalStore,
   remoteHostOwnerFromEnvironment,
   resolveOpenDucktorBaseDir,
@@ -198,10 +198,7 @@ const reportElectronMainFailure = (cause: unknown): void => {
 };
 const configDirScope = app.isPackaged ? "production" : "dev";
 try {
-  assertDevelopmentConfigAllowed(
-    configDirScope,
-    process.argv.includes(ALLOW_PRODUCTION_CONFIG_FLAG, 2),
-  );
+  admitConfigDirScope(configDirScope, process.argv.includes(ALLOW_PRODUCTION_CONFIG_FLAG, 2));
 } catch (cause) {
   reportElectronMainFailure(cause);
   process.exit(1);

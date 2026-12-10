@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ALLOW_PRODUCTION_CONFIG_FLAG,
-  assertDevelopmentConfigAllowed,
+  admitConfigDirScope,
   validateDevelopmentInstanceId,
 } from "@openducktor/host";
 import { Effect } from "effect";
@@ -253,7 +253,7 @@ const runCli = async (): Promise<void> => {
   try {
     const options = invocation._tag === "Launch" ? invocation.options : undefined;
     const configDirScope = resolveWebConfigDirScope(options?.workspaceMode === true);
-    assertDevelopmentConfigAllowed(configDirScope, options?.allowProductionConfig === true);
+    admitConfigDirScope(configDirScope, options?.allowProductionConfig === true);
     logger = await runWebBoundary(createWebLogger({ configDirScope }));
   } catch (error) {
     console.error(errorMessage(error));

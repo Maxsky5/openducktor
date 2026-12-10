@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { HostValidationError } from "../effect/host-errors";
 import { runFixtureProcess } from "../test-support/fixture-process";
 import {
+  defaultOpenDucktorConfigDir,
   displayUserPath,
   resolveOpenDucktorBaseDir,
   resolveUserPath,
@@ -16,7 +17,7 @@ const PRELOAD_CONFIG_DIR = process.env[OPENDUCKTOR_CONFIG_DIR_ENV];
 
 describe("OpenDucktor config directory resolution", () => {
   test("uses a separate default directory for each scope", () => {
-    expect(resolveOpenDucktorBaseDir("production", {})).toBe(path.join(homedir(), ".openducktor"));
+    expect(defaultOpenDucktorConfigDir("production")).toBe(path.join(homedir(), ".openducktor"));
     expect(resolveOpenDucktorBaseDir("dev", {})).toBe(path.join(homedir(), ".openducktor-dev"));
     const expectedTestDirectory =
       PRELOAD_CONFIG_DIR ?? path.join(tmpdir(), `openducktor-test-${process.pid}`);
@@ -35,13 +36,19 @@ describe("OpenDucktor config directory resolution", () => {
     },
   );
 
-  test("uses an explicit production path in test scope before file safety checks", () => {
-    expect(
-      resolveOpenDucktorBaseDir("test", {
-        [OPENDUCKTOR_CONFIG_DIR_ENV]: "~/.openducktor",
-      }),
-    ).toBe(path.join(homedir(), ".openducktor"));
-  });
+  test.each([
+    ["production", {}],
+    ["production", { [OPENDUCKTOR_CONFIG_DIR_ENV]: "~/.openducktor" }],
+    ["dev", { [OPENDUCKTOR_CONFIG_DIR_ENV]: "~/.openducktor" }],
+    ["test", { [OPENDUCKTOR_CONFIG_DIR_ENV]: "~/.openducktor" }],
+  ] as const)(
+    "refuses the production directory in the %s scope without an app entry point",
+    (scope, env) => {
+      expect(() => resolveOpenDucktorBaseDir(scope, env)).toThrow(
+        "Refused the production config directory",
+      );
+    },
+  );
 
   test("returns a test directory when the preload override is absent", () => {
     expect(resolveOpenDucktorBaseDir("test", {})).toBe(
@@ -195,3 +202,29 @@ test.skipIf(process.platform !== "darwin")(
     }
   },
 );
+
+const productionAdmissionFixture = new URL(
+  "./test-support/production-config-admission-fixture.ts",
+  import.meta.url,
+);
+
+test("only an admitted app entry point opens the production config directory", async () => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "odt-production-admission-"));
+  try {
+    const stdout = await runFixtureProcess({
+      fixtureUrl: productionAdmissionFixture,
+      args: [],
+      homeDir,
+    });
+    const productionRoot = path.join(homeDir, ".openducktor");
+    expect(JSON.parse(stdout)).toEqual({
+      beforeAdmission: expect.stringContaining("Refused the production config directory"),
+      developmentAdmission: null,
+      afterDevelopmentAdmission: expect.stringContaining("Refused the production config directory"),
+      productionAdmission: null,
+      afterProductionAdmission: productionRoot,
+    });
+  } finally {
+    await rm(homeDir, { recursive: true, force: true });
+  }
+});

@@ -70,9 +70,27 @@ export const displayUserPath = (absolutePath: string, homeDir: string = homedir(
   return `~/${normalizePathSeparators(relative)}`;
 };
 
-export const resolveOpenDucktorBaseDir = (
+/** The default directory of a scope when OPENDUCKTOR_CONFIG_DIR is not set. */
+export const defaultOpenDucktorConfigDir = (scope: "dev" | "production"): string =>
+  path.join(resolveHomeDirectory(), OPENDUCKTOR_CONFIG_DIR_NAMES[scope]);
+
+// Only the entry point of the installed app or CLI sets it, in its own process. Tests, scripts,
+// and child processes do not run that entry point, so they cannot open the production directory.
+let productionConfigDirAllowed = false;
+
+const assertProductionConfigDirAllowed = (root: string): void => {
+  if (productionConfigDirAllowed) return;
+  const productionRoot = defaultOpenDucktorConfigDir("production");
+  if (!isSameConfigDirectory(root, productionRoot)) return;
+  throw new HostValidationError({
+    field: OPENDUCKTOR_CONFIG_DIR_ENV,
+    message: `Refused the production config directory ${productionRoot}. Only the installed OpenDucktor app and CLI can open it. Set ${OPENDUCKTOR_CONFIG_DIR_ENV} to a separate directory. Run bun test from a folder that has a bunfig.toml, so that the test preload sets it.`,
+  });
+};
+
+const resolveSelectedBaseDir = (
   scope: OpenDucktorConfigDirScope,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv,
 ): string => {
   const envDir = env[OPENDUCKTOR_CONFIG_DIR_ENV];
   if (envDir !== undefined) {
@@ -86,7 +104,16 @@ export const resolveOpenDucktorBaseDir = (
     return path.join(tmpdir(), `openducktor-test-${process.pid}`);
   }
 
-  return path.join(resolveHomeDirectory(), OPENDUCKTOR_CONFIG_DIR_NAMES[scope]);
+  return defaultOpenDucktorConfigDir(scope);
+};
+
+export const resolveOpenDucktorBaseDir = (
+  scope: OpenDucktorConfigDirScope,
+  env: NodeJS.ProcessEnv = process.env,
+): string => {
+  const root = resolveSelectedBaseDir(scope, env);
+  assertProductionConfigDirAllowed(root);
+  return root;
 };
 
 export const assertDevelopmentConfigAllowed = (
@@ -95,12 +122,25 @@ export const assertDevelopmentConfigAllowed = (
   env: NodeJS.ProcessEnv = process.env,
 ): void => {
   if (scope !== "dev" || allowProductionConfig) return;
-  const productionRoot = resolveOpenDucktorBaseDir("production", {});
-  const selectedRoot = resolveOpenDucktorBaseDir(scope, env);
+  const productionRoot = defaultOpenDucktorConfigDir("production");
+  const selectedRoot = resolveSelectedBaseDir(scope, env);
   if (isSameConfigDirectory(selectedRoot, productionRoot)) {
     throw new HostValidationError({
       field: OPENDUCKTOR_CONFIG_DIR_ENV,
       message: `Development startup refused the production config directory ${productionRoot}. Set ${OPENDUCKTOR_CONFIG_DIR_ENV} to a separate directory or stop the production host and rerun with ${ALLOW_PRODUCTION_CONFIG_FLAG}.`,
     });
   }
+};
+
+/**
+ * Checks the config directory of an app or CLI entry point. The production scope, or an
+ * acknowledged development start, lets this process open the production directory.
+ */
+export const admitConfigDirScope = (
+  scope: OpenDucktorConfigDirScope,
+  allowProductionConfig: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): void => {
+  assertDevelopmentConfigAllowed(scope, allowProductionConfig, env);
+  if (scope === "production" || allowProductionConfig) productionConfigDirAllowed = true;
 };

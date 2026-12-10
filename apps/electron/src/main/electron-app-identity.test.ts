@@ -256,35 +256,30 @@ describe("configureElectronAppIdentity", () => {
     ]);
   });
 
-  test("uses the default OpenDucktor config profile when the config env is unset", () => {
+  test("refuses the default production profile outside an admitted app entry point", () => {
     const calls: Array<[string, string]> = [];
-    const expectedProfilePath = path.join(homedir(), ".openducktor", "electron-profile");
 
-    configureElectronAppIdentity(
-      {
-        setName(name) {
-          calls.push(["name", name]);
+    expect(() =>
+      configureElectronAppIdentity(
+        {
+          setName(name) {
+            calls.push(["name", name]);
+          },
+          setPath(name, value) {
+            calls.push([name, value]);
+          },
         },
-        setPath(name, value) {
-          calls.push([name, value]);
+        {
+          appName: customAppName,
+          profileKind: "production",
+          processEnv: {},
+          createDirectory(profilePath) {
+            calls.push(["mkdir", profilePath]);
+          },
         },
-      },
-      {
-        appName: customAppName,
-        profileKind: "production",
-        processEnv: {},
-        createDirectory(profilePath) {
-          calls.push(["mkdir", profilePath]);
-        },
-      },
-    );
-
-    expect(calls).toEqual([
-      ["name", customAppName],
-      ["mkdir", expectedProfilePath],
-      ["userData", expectedProfilePath],
-      ["sessionData", expectedProfilePath],
-    ]);
+      ),
+    ).toThrow("Refused the production config directory");
+    expect(calls.some(([name]) => name === "mkdir")).toBe(false);
   });
 
   test("pins relative configured profile paths to absolute storage paths", () => {

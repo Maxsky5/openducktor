@@ -2,8 +2,8 @@ import { constants } from "node:fs";
 import { copyFile, link, mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  defaultOpenDucktorConfigDir,
   type OpenDucktorConfigDirScope,
-  resolveOpenDucktorBaseDir,
 } from "../../config/openducktor-config-dir";
 import { resolvePathSymlinks } from "../../infrastructure/resolve-path-symlinks";
 
@@ -18,7 +18,7 @@ export const createTaskAssetFileSafety = ({
     configDirScope === "test"
       ? (["production", "dev"] as const).map((scope) => ({
           label: scope === "dev" ? "development" : scope,
-          path: resolvePathSymlinks(resolveOpenDucktorBaseDir(scope, {})),
+          path: resolvePathSymlinks(defaultOpenDucktorConfigDir(scope)),
         }))
       : [];
   const assertPathAllowed = (target: string): void => {

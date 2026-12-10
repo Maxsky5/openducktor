@@ -3,11 +3,11 @@ import path from "node:path";
 import { errorMessage } from "../../effect/host-errors";
 import {
   assertDevelopmentConfigAllowed,
-  resolveOpenDucktorBaseDir,
+  defaultOpenDucktorConfigDir,
   type OpenDucktorConfigDirScope,
 } from "../openducktor-config-dir";
 
-const productionRoot = resolveOpenDucktorBaseDir("production", {});
+const productionRoot = defaultOpenDucktorConfigDir("production");
 const homeDir = path.dirname(productionRoot);
 const alias = path.join(homeDir, "production-alias");
 const isolatedRoot = path.join(homeDir, ".openducktor-local");
