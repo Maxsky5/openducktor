@@ -61,6 +61,33 @@ export const canRetryTerminalCreation = (tab: TerminalTab): tab is FailedTermina
 export const isUserStartedTab = (tab: TerminalTab): boolean =>
   tab.requestState !== "ready" || tab.summary.startedBy === "user";
 
+/** The terminal that a tab stands for: its own, or the source terminal of a lost tab. */
+export const tabTerminalId = (tab: TerminalTab): string | null =>
+  tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId;
+
+/** True while a terminal start of the scope waits for its host reply. */
+export const hasPendingStart = (tabs: readonly TerminalTab[]): boolean =>
+  tabs.some((tab) => tab.requestState === "creating");
+
+/**
+ * The listed terminals that need a tab of their own. The host lists a new terminal before it
+ * answers the start of that terminal, so while a start waits, its pending tab stands for each new
+ * user terminal. The reply binds the tab, and a user terminal of another start gets its own tab
+ * when no start waits.
+ */
+export const summariesWithoutTab = (
+  tabs: readonly TerminalTab[],
+  summaries: readonly TerminalSummary[],
+): TerminalSummary[] => {
+  const knownTerminalIds = new Set(tabs.map(tabTerminalId));
+  const holdsUserTerminals = hasPendingStart(tabs);
+  return summaries.filter(
+    (summary) =>
+      !knownTerminalIds.has(summary.terminalId) &&
+      !(holdsUserTerminals && summary.startedBy === "user"),
+  );
+};
+
 export const terminalTabLabel = (tab: TerminalTab): string =>
   tab.requestState === "ready" ? tab.summary.label : tab.label;
 
@@ -239,6 +266,18 @@ const updateScope = (
   };
 };
 
+/** Keeps the scope when the update returns each ready tab of the terminal as it is. */
+const updateReadyTab = (
+  scope: TerminalScopePresentation,
+  terminalId: string,
+  update: (tab: ReadyTerminalTab) => ReadyTerminalTab,
+): TerminalScopePresentation => {
+  const tabs = scope.tabs.map((tab) =>
+    tab.terminalId === terminalId && tab.requestState === "ready" ? update(tab) : tab,
+  );
+  return arraysEqualByIdentity(scope.tabs, tabs) ? scope : { ...scope, tabs };
+};
+
 const reconcileHostTabs = (
   scope: TerminalScopePresentation,
   hostInstanceId: string,
@@ -251,16 +290,9 @@ const reconcileHostTabs = (
         ? toLostTab(tab, previousHostInstanceId, "The terminal host restarted.")
         : tab,
     );
-    const previousTerminalIds = new Set(
-      previousHostTabs.flatMap((tab) =>
-        tab.requestState === "lost" ? [tab.sourceTerminalId] : [],
-      ),
-    );
     const tabs = [
       ...previousHostTabs,
-      ...summaries.flatMap((summary) =>
-        previousTerminalIds.has(summary.terminalId) ? [] : [toHostTab(summary)],
-      ),
+      ...summariesWithoutTab(previousHostTabs, summaries).map((summary) => toHostTab(summary)),
     ];
     const closingTabIds = scope.closingTabIds.filter((tabId) =>
       tabs.some((tab) => tab.tabId === tabId),
@@ -282,18 +314,11 @@ const reconcileHostTabs = (
     const summary = summariesByTerminalId.get(tab.terminalId);
     return summary ? [toHostTab(summary, tab)] : [];
   });
-  const knownTerminalIds = new Set(hostTabs.map((tab) => tab.terminalId));
-  for (const tab of localTabs) {
-    if (tab.requestState === "lost") {
-      knownTerminalIds.add(tab.sourceTerminalId);
-    }
-  }
-  for (const summary of summaries) {
-    if (!knownTerminalIds.has(summary.terminalId)) {
-      hostTabs.push(toHostTab(summary));
-    }
-  }
-  const tabs = [...hostTabs, ...localTabs];
+  const tabs = [
+    ...hostTabs,
+    ...summariesWithoutTab(scope.tabs, summaries).map((summary) => toHostTab(summary)),
+    ...localTabs,
+  ];
   const closingTabIds = scope.closingTabIds.filter((tabId) =>
     tabs.some((tab) => tab.tabId === tabId),
   );
@@ -383,28 +408,22 @@ export const terminalPresentationReducer = (
       };
     }
     if (event.type === "titleChanged") {
-      return {
-        ...scope,
-        tabs: scope.tabs.map((tab) =>
-          tab.terminalId === event.terminalId && tab.requestState === "ready"
-            ? { ...tab, summary: { ...tab.summary, label: event.title } }
-            : tab,
-        ),
-      };
+      return updateReadyTab(scope, event.terminalId, (tab) =>
+        tab.summary.label === event.title
+          ? tab
+          : { ...tab, summary: { ...tab.summary, label: event.title } },
+      );
     }
     if (event.type === "lifecycleChanged") {
-      return {
-        ...scope,
-        tabs: scope.tabs.map((tab) =>
-          tab.terminalId === event.terminalId && tab.requestState === "ready"
-            ? {
-                ...tab,
-                summary: { ...tab.summary, lifecycle: event.lifecycle },
-                awaitingLifecycleSync: true,
-              }
-            : tab,
-        ),
-      };
+      return updateReadyTab(scope, event.terminalId, (tab) =>
+        tab.summary.lifecycle === event.lifecycle
+          ? tab
+          : {
+              ...tab,
+              summary: { ...tab.summary, lifecycle: event.lifecycle },
+              awaitingLifecycleSync: true,
+            },
+      );
     }
     const forgottenTab = scope.tabs.find((tab) => tab.terminalId === event.terminalId);
     if (!forgottenTab) return scope;

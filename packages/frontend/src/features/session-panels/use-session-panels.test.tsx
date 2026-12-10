@@ -95,6 +95,28 @@ describe("useSessionPanels", () => {
     ]);
   });
 
+  test("keeps the panel models of an owner when the layout of another owner changes", () => {
+    const owner = newTaskOwner();
+    const tab = terminalTab("terminal-1");
+    const view = renderPanels(owner, {
+      tabs: [tab],
+      mountedTabs: [{ scopeKey: sessionPanelOwnerKey(owner), tab }],
+    });
+    const { right, bottom } = view.result.current;
+    const store = layoutStore();
+    const other = newTaskOwner();
+
+    act(() =>
+      store.update(other, (layout) => ({
+        ...layout,
+        closedKinds: [...layout.closedKinds, "files"],
+      })),
+    );
+
+    expect(view.result.current.right).toBe(right);
+    expect(view.result.current.bottom).toBe(bottom);
+  });
+
   test("reveals and reuses the bottom New tab chooser without starting a tool", () => {
     const view = renderPanels(newTaskOwner(), {});
     act(() => view.result.current.bottom.onAddTab());

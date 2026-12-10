@@ -27,7 +27,13 @@ import {
   terminalActivityOwnerKey,
   type TerminalActivityState,
 } from "./terminal-activity-store";
-import { canRetryTerminalCreation, type TerminalTab } from "./terminal-presentation-state";
+import {
+  canRetryTerminalCreation,
+  hasPendingStart,
+  summariesWithoutTab,
+  tabTerminalId,
+  type TerminalTab,
+} from "./terminal-presentation-state";
 import type { TerminalTransportController } from "./terminal-transport-controller";
 import type { TerminalBridge } from "./terminal-bridge";
 import { useTerminalTransport } from "./use-terminal-transport";
@@ -156,12 +162,14 @@ export const useTerminals = (
     if (scopeKey === null || controller === null) return;
     return watchTerminalList(queryClient, controller, listFilter, (terminalId) => {
       for (const tab of readState().tabs) {
-        const id = tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId;
-        if (id === terminalId) dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
+        if (tabTerminalId(tab) === terminalId)
+          dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
       }
     });
   }, [controller, dispatch, listFilter, queryClient, readState, scopeKey]);
 
+  const isStarting = hasPendingStart(visibleState.tabs);
+  // A settled start syncs again, so the new user terminals that its pending tab held back get tabs.
   useEffect(() => {
     if (!scopeKey || !terminalQuery.data) return;
     dispatch({
@@ -170,7 +178,7 @@ export const useTerminals = (
       hostInstanceId: terminalQuery.data.hostInstanceId,
       summaries: terminalQuery.data.terminals,
     });
-  }, [dispatch, scopeKey, terminalQuery.data]);
+  }, [dispatch, isStarting, scopeKey, terminalQuery.data]);
 
   const closingTabIds = useMemo(
     () => new Set(visibleState.closingTabIds),
@@ -183,12 +191,7 @@ export const useTerminals = (
   const isSynced = useMemo(() => {
     const list = terminalQuery.data;
     if (!list || visibleState.hostInstanceId !== list.hostInstanceId) return false;
-    const knownTerminalIds = new Set(
-      visibleState.tabs.map((tab) =>
-        tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId,
-      ),
-    );
-    return list.terminals.every((summary) => knownTerminalIds.has(summary.terminalId));
+    return summariesWithoutTab(visibleState.tabs, list.terminals).length === 0;
   }, [terminalQuery.data, visibleState.hostInstanceId, visibleState.tabs]);
 
   const startTerminal = useCallback(

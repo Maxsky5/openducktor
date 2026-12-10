@@ -256,4 +256,33 @@ describe("terminalPresentationReducer", () => {
     expect(state.scopes[scopeKey]?.tabs).toEqual([]);
     expect(state.scopes[scopeKey]?.closingTabIds).toEqual([]);
   });
+
+  test("gives no second tab to a new user terminal that a restarted host lists during a start", () => {
+    const scopeKey = "/repo:task-1";
+    let state = terminalPresentationReducer(createTerminalPresentationState(), {
+      type: "hostSynced",
+      scopeKey,
+      hostInstanceId: "host-1",
+      summaries: [],
+    });
+    state = terminalPresentationReducer(state, {
+      type: "creationStarted",
+      scopeKey,
+      tabId: "creating:1",
+      label: "/repo",
+      actionId: null,
+      retry: false,
+    });
+    state = terminalPresentationReducer(state, {
+      type: "hostSynced",
+      scopeKey,
+      hostInstanceId: "host-2",
+      summaries: [summary("new-shell"), { ...summary("worktree-action"), startedBy: "host" }],
+    });
+
+    expect(state.scopes[scopeKey]?.tabs.map((tab) => tab.tabId)).toEqual([
+      "creating:1",
+      "tab:worktree-action",
+    ]);
+  });
 });
