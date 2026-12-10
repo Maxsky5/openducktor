@@ -239,7 +239,9 @@ describe("settings modal content", () => {
       });
       await act(async () => {
         fireEvent.click(
-          screen.getByRole("option", { name: "Removed repository (unavailable draft)" }),
+          screen.getByRole("option", {
+            name: "Removed repository (unavailable draft)",
+          }),
         );
       });
 
@@ -312,14 +314,20 @@ describe("settings modal content", () => {
       createElement(
         QueryProvider,
         null,
-        createElement(SettingsModalContent, { ...baseProps, repositorySection: "scripts" }),
+        createElement(SettingsModalContent, {
+          ...baseProps,
+          repositorySection: "scripts",
+        }),
       ),
     );
     const configurationHtml = renderToStaticMarkup(
       createElement(
         QueryProvider,
         null,
-        createElement(SettingsModalContent, { ...baseProps, repositorySection: "configuration" }),
+        createElement(SettingsModalContent, {
+          ...baseProps,
+          repositorySection: "configuration",
+        }),
       ),
     );
 
@@ -382,7 +390,10 @@ describe("settings modal content", () => {
     const { queryClient } = connection;
     queryClient.setQueryData(settingsSnapshotQueryOptions().queryKey, savedSnapshot);
     queryClient.setQueryData(
-      repositoryGitProviderContextQueryKeys.repo({ workspaceId: "repo", repoPath: "/repo" }),
+      repositoryGitProviderContextQueryKeys.repo({
+        workspaceId: "repo",
+        repoPath: "/repo",
+      }),
       (): RepositoryGitProviderContext => ({
         descriptor: GITHUB_PROVIDER_DESCRIPTOR,
         config: savedSnapshot.workspaces.repo!.git.provider!,
@@ -488,7 +499,10 @@ describe("settings modal content", () => {
 
   test("renders appearance section when section is appearance", () => {
     const snapshot = createMockSnapshot({
-      appearance: { horizontalScrollbarVisibility: "hide", sidebarSessionGrouping: "task" },
+      appearance: {
+        horizontalScrollbarVisibility: "hide",
+        sidebarSessionGrouping: "task",
+      },
     });
     const controller = createMockController(snapshot);
 
@@ -603,7 +617,11 @@ describe("settings modal content", () => {
 
   test("renders kanban section when section is kanban", () => {
     const snapshot = createMockSnapshot({
-      kanban: { doneVisibleDays: 7, emptyColumnDisplay: "collapsed", taskCardView: "compact" },
+      kanban: {
+        doneVisibleDays: 7,
+        emptyColumnDisplay: "collapsed",
+        taskCardView: "compact",
+      },
     });
     const controller = createMockController(snapshot);
 

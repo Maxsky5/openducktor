@@ -1,163 +1,166 @@
 @layer replica {
   :where(.stage) {
-    /* RepositoryConfigurationSection: grid gap-4 p-4, and RepositoryWorkspaceSection: grid gap-4. */
+    /* RepositoryConfigurationSection: grid gap-4 p-4. */
     .repo-cfg-section {
       display: grid;
       align-content: start;
       gap: calc(16 * var(--u));
       padding: calc(16 * var(--u));
     }
-    /* A field: grid gap-2, with the Label (text-sm font-medium) over its control. */
-    .repo-cfg-field {
+    /* SettingsCard: grid gap-2, an h3 in text-sm font-semibold, and a card with divide-y
+       divide-border rounded-md border border-border bg-card. */
+    .repo-cfg-group {
       display: grid;
-      align-content: start;
       gap: calc(8 * var(--u));
+    }
+    .repo-cfg-heading {
+      font-size: calc(14 * var(--u));
+      font-weight: 600;
+      line-height: calc(20 * var(--u));
+    }
+    .repo-cfg-card {
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+    }
+    /* SettingsCardRow: grid gap-6 p-4 md:grid-cols-[minmax(0,1fr)_16rem] md:items-center. */
+    .repo-cfg-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) calc(256 * var(--u));
+      align-items: center;
+      gap: calc(24 * var(--u));
+      padding: calc(16 * var(--u));
+    }
+    .repo-cfg-row + .repo-cfg-row {
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    /* The label is text-sm font-medium, and the description is text-xs text-muted-foreground. */
+    .repo-cfg-text {
+      display: grid;
+      gap: calc(4 * var(--u));
       min-width: 0;
     }
-    .repo-cfg-field > b,
-    .repo-cfg-tile-row > b {
+    .repo-cfg-text b {
       font-size: calc(14 * var(--u));
       font-weight: 500;
       line-height: calc(20 * var(--u));
     }
-    /* A hint: text-xs text-muted-foreground. */
-    .repo-cfg-hint,
-    .repo-cfg-id {
+    .repo-cfg-text p {
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    .repo-cfg-row {
+    .repo-cfg-control {
+      display: grid;
+      min-width: 0;
+    }
+    /* A field with a square button: flex items-center gap-2. */
+    .repo-cfg-inline {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
+      min-width: 0;
     }
     .repo-cfg-grow {
       flex: 1;
+      min-width: 0;
     }
-    .repo-cfg-row > .ui-button {
+    /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
+       read-only:text-muted-foreground, with font-mono. */
+    .repo-cfg-read-only {
+      border-color: var(--field-read-only-border);
+      background: var(--field-read-only);
+      color: var(--muted-foreground);
+    }
+    .repo-cfg-mono {
+      font-family: var(--mono);
+    }
+    /* RepositoryPathField: a read-only field, h-9 rounded-md border px-3 font-mono text-sm, that
+       loses the start of a long path behind an ellipsis, so the folder name stays. */
+    .repo-cfg-path {
+      flex: 1;
+      min-width: 0;
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--field-read-only-border);
+      border-radius: calc(10 * var(--u));
+      background: var(--field-read-only);
+      box-shadow: var(--shadow-sm);
+      color: var(--muted-foreground);
+      font-family: var(--mono);
+      font-size: calc(14 * var(--u));
+      line-height: calc(34 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* The copy and folder buttons: size-9. */
+    .repo-cfg-square.ui-button {
       flex: none;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
     }
-    /* The name row: flex items-center gap-3, with the WorkspaceTile of size md (size-9 rounded-lg
-       shadow-sm) in the automatic face, bg-workspace-rail-tile. */
-    .repo-cfg-name-row {
-      gap: calc(12 * var(--u));
+    .repo-cfg-square svg {
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
     }
+    /* The preview: flex items-center gap-2.5 rounded-md border border-border bg-well-30 px-2.5
+       py-2, with the WorkspaceTile of size sm and the name in text-sm font-medium. */
+    .repo-cfg-preview {
+      display: flex;
+      align-items: center;
+      gap: calc(10 * var(--u));
+      padding: calc(8 * var(--u)) calc(10 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(10 * var(--u));
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
+        transparent
+      );
+      font-size: calc(14 * var(--u));
+    }
+    .repo-cfg-preview b {
+      font-weight: 500;
+    }
+    /* WorkspaceTile: rounded-lg shadow-sm in the neutral face, bg-workspace-rail-tile. */
     .repo-cfg-tile {
       display: grid;
       flex: none;
       place-items: center;
-      width: calc(36 * var(--u));
-      height: calc(36 * var(--u));
+      width: calc(32 * var(--u));
+      height: calc(32 * var(--u));
       border-radius: calc(10 * var(--u));
       background: var(--workspace-rail-tile);
       box-shadow: var(--shadow-sm);
       font-size: calc(12 * var(--u));
       font-weight: 600;
     }
-    /* The ID line: flex flex-wrap items-center gap-x-2, with the ID in font-mono text-foreground. */
-    .repo-cfg-id {
+    /* The xs tile: size-5 rounded-md with text-[0.5625rem]. */
+    .repo-cfg-tile-xs {
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: calc(6 * var(--u));
+      font-size: calc(9 * var(--u));
+    }
+    /* The Color field: the Combobox trigger, h-9 rounded-md border border-field-border bg-card px-3,
+       with the value and ChevronsUpDown. */
+    .repo-cfg-select {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: calc(8 * var(--u));
-    }
-    .repo-cfg-id code {
-      color: var(--foreground);
-      font-family: var(--mono);
-    }
-    /* CopyIconButton with size-6 and text-muted-foreground. */
-    .repo-cfg-copy.ui-button {
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
-      color: var(--muted-foreground);
-    }
-    .repo-cfg-copy svg {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
-    }
-    /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
-       read-only:text-muted-foreground. */
-    .repo-cfg-read-only {
-      border-color: var(--field-read-only-border);
-      background: var(--field-read-only);
-      color: var(--muted-foreground);
-    }
-    /* WorkspaceTileFields: grid gap-3, each row sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-center
-       sm:gap-4. */
-    .repo-cfg-tile-fields {
-      display: grid;
-      gap: calc(12 * var(--u));
-    }
-    .repo-cfg-tile-row {
-      display: grid;
-      grid-template-columns: calc(96 * var(--u)) minmax(0, 1fr);
-      align-items: center;
-      gap: calc(16 * var(--u));
-    }
-    .repo-cfg-letters-row {
-      gap: calc(12 * var(--u));
-    }
-    /* The letters Input has w-16 text-center. */
-    .repo-cfg-letters.ui-input {
-      flex: none;
-      justify-content: center;
-      width: calc(64 * var(--u));
-    }
-    /* The color radio group: flex flex-wrap items-center gap-2.5. */
-    .repo-cfg-colors {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: calc(10 * var(--u));
-    }
-    /* A selected choice: ring-2 ring-primary-emphasis ring-offset-2 ring-offset-card. */
-    .repo-cfg-colors [data-selected] {
-      box-shadow:
-        0 0 0 calc(2 * var(--u)) var(--card),
-        0 0 0 calc(4 * var(--u)) var(--primary-emphasis);
-    }
-    /* A palette dot: size-6 rounded-full shadow-sm. */
-    .repo-cfg-dot {
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
-      border-radius: 999px;
-      box-shadow: var(--shadow-sm);
-    }
-    /* A word choice: h-6 gap-1.5 rounded-full border border-control-border bg-card px-2.5 text-xs
-       font-medium. */
-    .repo-cfg-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: calc(6 * var(--u));
-      height: calc(24 * var(--u));
-      padding: 0 calc(10 * var(--u));
-      border: calc(1 * var(--u)) solid var(--control-border);
-      border-radius: 999px;
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--field-border);
+      border-radius: calc(10 * var(--u));
       background: var(--card);
-      font-size: calc(12 * var(--u));
-      font-weight: 500;
+      box-shadow: var(--shadow-sm);
+      font-size: calc(14 * var(--u));
     }
-    .repo-cfg-custom {
-      padding-left: calc(4 * var(--u));
-    }
-    /* The Custom face before it has a color: size-4 rounded-full with the hue circle. */
-    .repo-cfg-spectrum {
+    .repo-cfg-select > svg {
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
-      border-radius: 999px;
-      background: conic-gradient(
-        from 180deg,
-        #ef4444,
-        #f59e0b,
-        #22c55e,
-        #14b8a6,
-        #3b82f6,
-        #7c3aed,
-        #d946ef,
-        #ef4444
-      );
-      box-shadow: var(--shadow-sm);
+      color: var(--muted-foreground);
     }
   }
 }

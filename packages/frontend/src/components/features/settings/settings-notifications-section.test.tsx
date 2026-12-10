@@ -119,7 +119,9 @@ describe("SettingsNotificationsSection", () => {
       fireEvent.click(within(menu).getByRole("button", { name: label }));
     }
     expect(onUpdate).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Volume" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Volume" }), {
+      key: "ArrowRight",
+    });
     const updated = onUpdate.mock.calls[0]?.[0](notifications);
     expect(updated?.globalCue).toBe("chime");
     expect(updated?.kinds["agent.permission_requested"].sound).toBe("whisper");
@@ -173,7 +175,9 @@ describe("SettingsNotificationsSection", () => {
       render(
         <NotificationsHarness context={createNotificationContext({ requestPermission, testOs })} />,
       );
-      const button = await screen.findByRole("button", { name: "Allow notifications" });
+      const button = await screen.findByRole("button", {
+        name: "Allow notifications",
+      });
       expect(requestPermission).not.toHaveBeenCalled();
       fireEvent.click(button);
       expect(requestPermission).toHaveBeenCalledTimes(1);
@@ -345,7 +349,9 @@ describe("SettingsNotificationsSection", () => {
     expect(within(delivery).getByRole("radio", { name: "System" }).getAttribute("data-state")).toBe(
       "checked",
     );
-    const idleSwitch = screen.getByRole("switch", { name: "Enable Session idle" });
+    const idleSwitch = screen.getByRole("switch", {
+      name: "Enable Session idle",
+    });
     expect(idleSwitch.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(idleSwitch);
     expect(idleSwitch.getAttribute("aria-checked")).toBe("true");
@@ -372,7 +378,11 @@ describe("SettingsNotificationsSection", () => {
     const testOs = mock(async () => ({ status: "shown" as const }));
     render(
       <NotificationsHarness
-        context={createNotificationContext({ getCapability, testInApp, testOs })}
+        context={createNotificationContext({
+          getCapability,
+          testInApp,
+          testOs,
+        })}
       />,
     );
 
@@ -381,7 +391,9 @@ describe("SettingsNotificationsSection", () => {
     await waitFor(() => expect(getCapability).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Test in-app notification" }));
     await waitFor(() => expect(testInApp).toHaveBeenCalledTimes(1));
-    const testOsButton = screen.getByRole("button", { name: "Test system notification" });
+    const testOsButton = screen.getByRole("button", {
+      name: "Test system notification",
+    });
     expect(testOsButton.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByRole("button", { name: "Test in-app notification" }).hasAttribute("disabled"),
@@ -429,7 +441,9 @@ describe("SettingsNotificationsSection", () => {
     expect(permissionAlert).not.toBeNull();
     expect(permissionAlert?.className).toContain("bg-warning-surface");
     expect(permissionAlert?.textContent).toContain("System notifications are off");
-    const testOsButton = screen.getByRole("button", { name: "Test system notification" });
+    const testOsButton = screen.getByRole("button", {
+      name: "Test system notification",
+    });
     expect(testOsButton.hasAttribute("disabled")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Open system settings" }));
     await waitFor(() => expect(openSystemSettings).toHaveBeenCalledTimes(1));
@@ -465,13 +479,17 @@ describe("SettingsNotificationsSection", () => {
     render(<NotificationsHarness context={createNotificationContext({ previewCue })} />);
 
     await screen.findByText("Allow notifications to receive alerts outside the app.");
-    const soundPicker = screen.getByRole("button", { name: "Sound for Permission request" });
+    const soundPicker = screen.getByRole("button", {
+      name: "Sound for Permission request",
+    });
     expect(soundPicker.textContent).toBe("Open");
 
     await act(async () => {
       fireEvent.click(soundPicker);
     });
-    const menu = screen.getByRole("dialog", { name: "Sound for Permission request menu" });
+    const menu = screen.getByRole("dialog", {
+      name: "Sound for Permission request menu",
+    });
     const previews = within(menu).getAllByRole("button", { name: /^Preview / });
     expect(previews.filter((button) => !button.hasAttribute("disabled"))).toHaveLength(11);
     for (const button of previews) {

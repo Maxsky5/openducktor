@@ -83,9 +83,11 @@ test("RepositoryConfigurationSection applies the confirmed worktree base path", 
 
   try {
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /pick worktree base path/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Choose worktree folder" }));
     });
-    const confirm = await screen.findByRole("button", { name: /use this folder/i });
+    const confirm = await screen.findByRole("button", {
+      name: /use this folder/i,
+    });
 
     await act(async () => {
       fireEvent.click(confirm);
@@ -133,7 +135,7 @@ test("RepositoryConfigurationSection applies the confirmed repository rebind pat
 
   try {
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /change folder/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Change repository folder" }));
     });
 
     const loadPath = await screen.findByRole("button", { name: /load path/i });
@@ -152,7 +154,9 @@ test("RepositoryConfigurationSection applies the confirmed repository rebind pat
     });
 
     await waitFor(() => {
-      expect(screen.getByDisplayValue("/tmp/rebound-repo")).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Repository folder" }).textContent).toBe(
+        "/tmp/rebound-repo",
+      );
     });
   } finally {
     await act(async () => {

@@ -60,14 +60,14 @@ describe("the Settings dialog copied from the app", () => {
   test("the Configuration section shows the words and the swatches of the app", async () => {
     const source = await readProductWords([
       `${SETTINGS}/settings-repository-configuration-section.tsx`,
-      `${SETTINGS}/settings-workspace-tile-fields.tsx`,
+      `${SETTINGS}/settings-workspace-tile-card.tsx`,
       `${SETTINGS}/settings-workspace-tile-color-picker.tsx`,
     ]);
-    const { tileLettersHint, ...inMarkup } = IDENTITY_TEXT;
+    const { lettersHint, ...inMarkup } = IDENTITY_TEXT;
     for (const text of Object.values(inMarkup)) expect(source).toContain(text);
-    const lengthHint = "Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH}.";
+    const lengthHint = "Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH} characters.";
     expect(source).toContain(
-      tileLettersHint.replace(`Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH}.`, lengthHint),
+      lettersHint.replace(`Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH} characters.`, lengthHint),
     );
     expect(tiles.WORKSPACE_TILE_PALETTE.map(({ hex }) => hex)).toEqual([...TILE_PALETTE]);
     expect(tiles.deriveWorkspaceInitials(WORKSPACE)).toBe(WORKSPACES[0].tile);

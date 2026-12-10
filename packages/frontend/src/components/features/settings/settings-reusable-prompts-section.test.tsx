@@ -99,7 +99,9 @@ describe("SettingsReusablePromptsSection", () => {
     );
 
     try {
-      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "summarize" } });
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "summarize" },
+      });
       const deleteButton = screen.getByRole("button", { name: /delete/i });
       expect(deleteButton.querySelector("svg")).not.toBeNull();
       fireEvent.click(deleteButton);
@@ -125,7 +127,9 @@ describe("SettingsReusablePromptsSection", () => {
       createElement(SettingsReusablePromptsSection, {
         reusablePrompts: REUSABLE_PROMPTS,
         selectedReusablePromptId: "prompt-1",
-        validationErrors: { "prompt-1": { content: "Prompt content is required." } },
+        validationErrors: {
+          "prompt-1": { content: "Prompt content is required." },
+        },
         disabled: false,
         onSelectedReusablePromptIdChange,
         onUpdateReusablePrompts,

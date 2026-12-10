@@ -69,7 +69,12 @@ test.each(["partial", "failed"] as const)(
       git: { ...original.git, removeWorktreeOnClose: false },
       system: { preferredOpenInToolId: "zed" as const },
       reusablePrompts: [
-        { id: "snippet", name: "Review", description: "", content: "Review this." },
+        {
+          id: "snippet",
+          name: "Review",
+          description: "",
+          content: "Review this.",
+        },
       ],
       chat: { ...original.chat, showThinkingMessages: true },
       workspaces: {
@@ -100,8 +105,13 @@ test.each(["partial", "failed"] as const)(
       const saved: SettingsSnapshot = {
         ...original,
         git: outcome === "partial" ? draft.git : original.git,
-        appearance: { ...original.appearance, horizontalScrollbarVisibility: "hide" },
-        workspaces: { alpha: { ...original.workspaces.alpha!, branchPrefix: "foreign" } },
+        appearance: {
+          ...original.appearance,
+          horizontalScrollbarVisibility: "hide",
+        },
+        workspaces: {
+          alpha: { ...original.workspaces.alpha!, branchPrefix: "foreign" },
+        },
       };
       await first.update({ ...props, open: false });
       await first.unmount();
@@ -136,7 +146,10 @@ test.each(["partial", "failed"] as const)(
               ...state.snapshotDraft!,
               workspaces: {
                 ...state.snapshotDraft!.workspaces,
-                alpha: { ...state.snapshotDraft!.workspaces.alpha!, workspaceName: "alpha" },
+                alpha: {
+                  ...state.snapshotDraft!.workspaces.alpha!,
+                  workspaceName: "alpha",
+                },
               },
             },
             state.draftBaseline!,
@@ -156,7 +169,9 @@ test.each([false, true])(
   "an open settings view refreshes clean fields and preserves edits: dirty=%s",
   async (dirty) => {
     const original = createSettingsSnapshotFixture({
-      workspaces: { alpha: createRepoSettingsConfigFixture("alpha", "/repos/alpha") },
+      workspaces: {
+        alpha: createRepoSettingsConfigFixture("alpha", "/repos/alpha"),
+      },
     });
     const connection = createTestClientConnection();
     connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), original);
@@ -171,7 +186,10 @@ test.each([false, true])(
         await harness.run((state) =>
           state.setSnapshotDraft(
             (current) =>
-              current && { ...current, chat: { ...current.chat, showThinkingMessages: true } },
+              current && {
+                ...current,
+                chat: { ...current.chat, showThinkingMessages: true },
+              },
           ),
         );
       const saved: SettingsSnapshot = {
@@ -204,7 +222,9 @@ test.each(["role", "workspace"] as const)(
   async (target) => {
     const original = createSettingsSnapshotFixture({
       customAgentRoles: [{ id: "review", name: "Reviewer", systemPrompt: "Original" }],
-      workspaces: { alpha: createRepoSettingsConfigFixture("alpha", "/repos/shared") },
+      workspaces: {
+        alpha: createRepoSettingsConfigFixture("alpha", "/repos/shared"),
+      },
     });
     const connection = createTestClientConnection();
     connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), original);
@@ -225,13 +245,19 @@ test.each(["role", "workspace"] as const)(
               ? {
                   ...current,
                   customAgentRoles: [
-                    { ...current.customAgentRoles[0]!, systemPrompt: "UNSAVED role prompt" },
+                    {
+                      ...current.customAgentRoles[0]!,
+                      systemPrompt: "UNSAVED role prompt",
+                    },
                   ],
                 }
               : {
                   ...current,
                   workspaces: {
-                    alpha: { ...current.workspaces.alpha!, branchPrefix: "UNSAVED-prefix" },
+                    alpha: {
+                      ...current.workspaces.alpha!,
+                      branchPrefix: "UNSAVED-prefix",
+                    },
                   },
                 }),
         ),
@@ -268,7 +294,10 @@ test.each(["role", "workspace"] as const)(
         expect(state.snapshotDraft?.workspaces.alpha?.branchPrefix).toBe("UNSAVED-prefix");
         expect(state.loadedSnapshot?.workspaces.alpha).toBeUndefined();
         expect(request.workspaces).toEqual({
-          alpha: { expectedRepoPath: "/repos/shared", branchPrefix: "UNSAVED-prefix" },
+          alpha: {
+            expectedRepoPath: "/repos/shared",
+            branchPrefix: "UNSAVED-prefix",
+          },
         });
         expect(connection.drafts.settings.retained?.draft.workspaces.alpha?.branchPrefix).toBe(
           "UNSAVED-prefix",

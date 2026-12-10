@@ -141,7 +141,10 @@ describe("useSettingsModalPromptValidation", () => {
   test("names the place of the first error: global first, then the open repository", async () => {
     const snapshot = createSnapshot();
     const builderKey = specPlanBuildPromptKey("messages.build_start");
-    const harness = createHookHarness({ snapshotDraft: snapshot, selectedWorkspaceId: "repo-b" });
+    const harness = createHookHarness({
+      snapshotDraft: snapshot,
+      selectedWorkspaceId: "repo-b",
+    });
     await harness.mount();
     expect(harness.getLatest().promptValidationState.firstErrorPlace).toBe(
       "Spec Instructions (System prompts)",
@@ -157,7 +160,12 @@ describe("useSettingsModalPromptValidation", () => {
         ...snapshot.workspaces,
         "repo-b": {
           ...snapshot.workspaces["repo-b"]!,
-          promptAppends: { [builderKey]: { text: "Rebase {{git.currentBranch}}.", enabled: true } },
+          promptAppends: {
+            [builderKey]: {
+              text: "Rebase {{git.currentBranch}}.",
+              enabled: true,
+            },
+          },
         },
       },
     };

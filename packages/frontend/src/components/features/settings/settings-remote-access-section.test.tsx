@@ -63,7 +63,10 @@ test("enables a detected network on the default port without typing it, and stop
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByRole("switch", { name: "Enable Remote Control" }));
   await waitFor(() =>
-    expect(enable).toHaveBeenCalledWith({ listenHost: "192.168.1.9", listenPort: 14328 }),
+    expect(enable).toHaveBeenCalledWith({
+      listenHost: "192.168.1.9",
+      listenPort: 14328,
+    }),
   );
   expect(await screen.findByText(configuration.publicEndpoint)).toBeDefined();
   expect(screen.getByRole("button", { name: "Add device" })).toBeDefined();
@@ -103,7 +106,10 @@ test("requires a choice when the computer has more than one network", async () =
   fireEvent.click(await screen.findByRole("radio", { name: /192.168.1.9/ }));
   fireEvent.click(screen.getByRole("switch", { name: "Enable Remote Control" }));
   await waitFor(() =>
-    expect(enable).toHaveBeenCalledWith({ listenHost: "192.168.1.9", listenPort: 14328 }),
+    expect(enable).toHaveBeenCalledWith({
+      listenHost: "192.168.1.9",
+      listenPort: 14328,
+    }),
   );
 });
 
@@ -213,7 +219,10 @@ test("enables the saved network and port again while remote control is off", asy
   await screen.findByRole("radiogroup", { name: "Network" });
   fireEvent.click(screen.getByRole("switch", { name: "Enable Remote Control" }));
   await waitFor(() =>
-    expect(enable).toHaveBeenCalledWith({ listenHost: "100.64.0.1", listenPort: 51541 }),
+    expect(enable).toHaveBeenCalledWith({
+      listenHost: "100.64.0.1",
+      listenPort: 51541,
+    }),
   );
 });
 
@@ -238,7 +247,10 @@ test("offers another port when the saved port is in use", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Use another port" }));
   await waitFor(() =>
-    expect(enable).toHaveBeenCalledWith({ listenHost: "192.168.1.9", listenPort: 0 }),
+    expect(enable).toHaveBeenCalledWith({
+      listenHost: "192.168.1.9",
+      listenPort: 0,
+    }),
   );
 });
 

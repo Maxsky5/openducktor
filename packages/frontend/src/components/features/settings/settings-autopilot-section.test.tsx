@@ -69,9 +69,13 @@ describe("settings Autopilot section", () => {
   test("groups the rules under the workflow that owns them", async () => {
     renderSection(createDefaultAutopilotSettings());
 
-    const workflow = await screen.findByRole("region", { name: "Spec, Plan, Build" });
+    const workflow = await screen.findByRole("region", {
+      name: "Spec, Plan, Build",
+    });
     expect(
-      within(workflow).getByRole("button", { name: "When a task progresses to Human Review" }),
+      within(workflow).getByRole("button", {
+        name: "When a task progresses to Human Review",
+      }),
     ).toBeDefined();
   });
 
@@ -91,7 +95,9 @@ describe("settings Autopilot section", () => {
     ).toBeDefined();
     expect(
       screen
-        .getByRole("switch", { name: "Always start QA reviews in a fresh session" })
+        .getByRole("switch", {
+          name: "Always start QA reviews in a fresh session",
+        })
         .getAttribute("aria-checked"),
     ).toBe("true");
   });
@@ -101,7 +107,9 @@ describe("settings Autopilot section", () => {
 
     expect(
       screen
-        .getByRole("switch", { name: "Always start QA reviews in a fresh session" })
+        .getByRole("switch", {
+          name: "Always start QA reviews in a fresh session",
+        })
         .hasAttribute("disabled"),
     ).toBe(true);
   });
@@ -111,7 +119,9 @@ describe("settings Autopilot section", () => {
     const { getLatestAutopilot, onUpdateAutopilot } = renderSection(autopilot);
 
     fireEvent.click(
-      screen.getByRole("switch", { name: "Always start QA reviews in a fresh session" }),
+      screen.getByRole("switch", {
+        name: "Always start QA reviews in a fresh session",
+      }),
     );
 
     expect(onUpdateAutopilot).toHaveBeenCalledTimes(1);
@@ -126,7 +136,9 @@ describe("settings Autopilot section", () => {
 
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "When a task progresses to Human Review" }),
+        screen.getByRole("button", {
+          name: "When a task progresses to Human Review",
+        }),
       );
     });
     expect(
@@ -144,11 +156,15 @@ describe("settings Autopilot section", () => {
     renderSection(autopilot);
 
     expect(
-      screen.getByRole("button", { name: "When a task progresses to Human Review" }).textContent,
+      screen.getByRole("button", {
+        name: "When a task progresses to Human Review",
+      }).textContent,
     ).toContain("Generate Pull Request");
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "When a task progresses to Human Review" }),
+        screen.getByRole("button", {
+          name: "When a task progresses to Human Review",
+        }),
       );
     });
     expect(

@@ -40,7 +40,9 @@ const initialConfig = () =>
 test("edits and moves overlapping rules without losing the row or its input focus", async () => {
   await withAnimationFrameTestDriver(async (driver) => {
     render(<Editor initial={initialConfig()} />);
-    const inputs = screen.getAllByRole<HTMLInputElement>("textbox", { name: "Command pattern" });
+    const inputs = screen.getAllByRole<HTMLInputElement>("textbox", {
+      name: "Command pattern",
+    });
     const exception = inputs[1]!;
     fireEvent.change(exception, { target: { value: "git status*" } });
     fireEvent.click(screen.getByRole("button", { name: "Move Defaults rule 2 earlier" }));
@@ -120,14 +122,18 @@ test("offers whole web actions and free native MCP selectors with field validati
       initial={openCodeRuntimeConfigSchema.parse({
         enabled: true,
         executablePath: "",
-        defaults: { rules: [{ permission: "webfetch", pattern: "*", action: "deny" }] },
+        defaults: {
+          rules: [{ permission: "webfetch", pattern: "*", action: "deny" }],
+        },
       })}
     />,
   );
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Target" }));
   fireEvent.click(screen.getByRole("option", { name: /Tools and MCP tools/ }));
-  const selector = screen.getByRole("textbox", { name: "Tool or MCP selector" });
+  const selector = screen.getByRole("textbox", {
+    name: "Tool or MCP selector",
+  });
   fireEvent.change(selector, { target: { value: "myserver_*" } });
   expect(readConfig().defaults.rules[0]?.permission).toBe("myserver_*");
   fireEvent.change(selector, { target: { value: " " } });
@@ -186,11 +192,15 @@ test("replacing a discarded draft resets custom mode to the saved target", () =>
 
 test("disables every permission control during saving", () => {
   const config = initialConfig();
-  config.roleOverrides.qa = { rules: [{ permission: "webfetch", pattern: "*", action: "deny" }] };
+  config.roleOverrides.qa = {
+    rules: [{ permission: "webfetch", pattern: "*", action: "deny" }],
+  };
   const view = render(<Editor initial={config} disabled />);
   expect(
     screen
-      .getByRole("switch", { name: "Enable OpenCode permissions role overrides" })
+      .getByRole("switch", {
+        name: "Enable OpenCode permissions role overrides",
+      })
       .getAttribute("aria-checked"),
   ).toBe("true");
   expect(screen.getByRole("button", { name: "QA permission rules" }).textContent).toContain(

@@ -23,7 +23,9 @@ const runtimes: AgentRuntimes = {
 };
 
 const createHarness = (runtimeExecutablesCheck: HostClient["runtimeExecutablesCheck"]) => {
-  const connection = createTestClientConnection({ client: { runtimeExecutablesCheck } });
+  const connection = createTestClientConnection({
+    client: { runtimeExecutablesCheck },
+  });
   const { queryClient } = connection;
   for (const kind of knownRuntimeKindValues) {
     const path = runtimes[kind].executablePath;

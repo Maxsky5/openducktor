@@ -188,7 +188,7 @@ export function RepositorySharingScope({
   else if (sharing?.readError) banner = <ReadError sharing={sharing} />;
   return (
     <RepositorySharingContext value={context}>
-      {banner ? <div className="px-4 pt-4">{banner}</div> : null}
+      {banner ? <div className="px-4 pt-4 empty:hidden">{banner}</div> : null}
       {children}
       {sharing && review ? (
         <TrustReviewDialog

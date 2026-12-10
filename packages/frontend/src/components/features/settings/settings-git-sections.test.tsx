@@ -84,9 +84,15 @@ describe("settings git sections", () => {
   test("renders global Git defaults without provider details", () => {
     const html = renderToStaticMarkup(
       createElement(SettingsGitSection, {
-        git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+        git: {
+          defaultMergeMethod: "merge_commit",
+          removeWorktreeOnClose: true,
+        },
         disabled: false,
-        onUpdateGit: () => ({ defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true }),
+        onUpdateGit: () => ({
+          defaultMergeMethod: "merge_commit",
+          removeWorktreeOnClose: true,
+        }),
       }),
     );
 
@@ -95,7 +101,10 @@ describe("settings git sections", () => {
   });
 
   test("turns off the worktree removal on close", () => {
-    let git: GlobalGitConfig = { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true };
+    let git: GlobalGitConfig = {
+      defaultMergeMethod: "merge_commit",
+      removeWorktreeOnClose: true,
+    };
     const view = render(
       createElement(SettingsGitSection, {
         git,
@@ -804,7 +813,9 @@ describe("settings git sections", () => {
           })
         : Promise.resolve([]),
     );
-    const connection = createTestClientConnection({ client: { gitlabAccountsList: listAccounts } });
+    const connection = createTestClientConnection({
+      client: { gitlabAccountsList: listAccounts },
+    });
     const rendered = render(
       createElement(
         QueryProvider,
@@ -823,7 +834,9 @@ describe("settings git sections", () => {
     );
 
     try {
-      fireEvent.change(screen.getByLabelText("Project path"), { target: { value: "group/app" } });
+      fireEvent.change(screen.getByLabelText("Project path"), {
+        target: { value: "group/app" },
+      });
       await waitFor(() => expect(listAccounts).toHaveBeenCalled());
       fireEvent.change(screen.getByLabelText("Instance URL"), {
         target: { value: "https://code.corp" },
@@ -876,7 +889,9 @@ describe("settings git sections", () => {
     });
 
     try {
-      fireEvent.change(screen.getByLabelText("Project path"), { target: { value: "group/app" } });
+      fireEvent.change(screen.getByLabelText("Project path"), {
+        target: { value: "group/app" },
+      });
       fireEvent.click(screen.getByRole("switch", { name: "Enable GitLab provider" }));
       expect(state.repoConfig.git.provider?.enabled).toBe(false);
       await act(async () => {
@@ -930,7 +945,9 @@ describe("settings git sections", () => {
           resolveAccounts = resolve;
         }),
     );
-    const connection = createTestClientConnection({ client: { gitlabAccountsList: listAccounts } });
+    const connection = createTestClientConnection({
+      client: { gitlabAccountsList: listAccounts },
+    });
     const renderSection = () =>
       createElement(
         QueryProvider,
@@ -950,7 +967,9 @@ describe("settings git sections", () => {
     const rendered = render(renderSection());
 
     try {
-      fireEvent.change(screen.getByLabelText("Project path"), { target: { value: "group/app" } });
+      fireEvent.change(screen.getByLabelText("Project path"), {
+        target: { value: "group/app" },
+      });
       await waitFor(() => expect(listAccounts).toHaveBeenCalled());
       fireEvent.click(screen.getByRole("radio", { name: "No provider" }));
       expect(repoConfig.git.provider).toBeUndefined();
@@ -1045,7 +1064,10 @@ describe("settings git sections", () => {
       projectWebUrl: "https://gitlab.com/group/app",
     }));
     const connection = createTestClientConnection({
-      client: { gitlabAccountsList: listAccounts, gitlabConnectionStatus: status },
+      client: {
+        gitlabAccountsList: listAccounts,
+        gitlabConnectionStatus: status,
+      },
     });
     const update = mock((updater: (current: SettingsRepoConfig) => SettingsRepoConfig) => {
       repoConfig = updater(repoConfig);
@@ -1070,9 +1092,13 @@ describe("settings git sections", () => {
         target: { value: "group/sub/app" },
       });
       await waitFor(() =>
-        expect(repoConfig.git.provider?.settings).toEqual({ accountId: account.accountId }),
+        expect(repoConfig.git.provider?.settings).toEqual({
+          accountId: account.accountId,
+        }),
       );
-      expect(listAccounts).toHaveBeenCalledWith({ instanceUrl: "https://gitlab.com" });
+      expect(listAccounts).toHaveBeenCalledWith({
+        instanceUrl: "https://gitlab.com",
+      });
       await waitFor(() =>
         expect(screen.getByText("Connected as @alice on gitlab.com")).toBeTruthy(),
       );
@@ -1102,7 +1128,9 @@ describe("settings git sections", () => {
         },
       },
     };
-    const getConnection = mock(async () => ({ status: "disconnected" as const }));
+    const getConnection = mock(async () => ({
+      status: "disconnected" as const,
+    }));
     const saveSettings = mock(async () => true);
     const connection = createTestClientConnection({
       client: { workspaceGetAzureDevOpsConnection: getConnection },
@@ -1170,7 +1198,10 @@ describe("settings git sections", () => {
         },
       },
     };
-    const getConnection = mock(async () => ({ status: "connected" as const, account: null }));
+    const getConnection = mock(async () => ({
+      status: "connected" as const,
+      account: null,
+    }));
     const connection = createTestClientConnection({
       client: { workspaceGetAzureDevOpsConnection: getConnection },
     });
@@ -1242,7 +1273,10 @@ describe("settings git sections", () => {
         },
       },
     };
-    const azureConnection = Promise.withResolvers<{ status: "connected"; account: null }>();
+    const azureConnection = Promise.withResolvers<{
+      status: "connected";
+      account: null;
+    }>();
     const getConnection = mock(() => azureConnection.promise);
     const listAreas = mock(async () => ["Desktop", "Desktop\\Team"]);
     const connection = createTestClientConnection({
@@ -1644,10 +1678,15 @@ describe("settings git sections", () => {
       },
     };
     const savedProvider = { ...repoConfig.git.provider!, settings: undefined };
-    const replacePat = mock(async () => ({ status: "connected" as const, account: null }));
+    const replacePat = mock(async () => ({
+      status: "connected" as const,
+      account: null,
+    }));
     const connection = createTestClientConnection({
       client: {
-        workspaceGetAzureDevOpsConnection: async () => ({ status: "disconnected" }),
+        workspaceGetAzureDevOpsConnection: async () => ({
+          status: "disconnected",
+        }),
         workspaceReplaceAzureDevOpsPat: replacePat,
       },
     });
@@ -1686,7 +1725,9 @@ describe("settings git sections", () => {
     try {
       const patInput = screen.getByLabelText("Personal access token");
       fireEvent.change(patInput, { target: { value: "secret" } });
-      const button = screen.getByRole("button", { name: "Save and validate PAT" });
+      const button = screen.getByRole("button", {
+        name: "Save and validate PAT",
+      });
       expect(button.hasAttribute("disabled")).toBe(true);
       fireEvent.click(button);
       expect(replacePat).not.toHaveBeenCalled();
@@ -1803,7 +1844,10 @@ describe("settings git sections", () => {
         },
       },
     };
-    const slowRefresh = Promise.withResolvers<{ status: "connected"; account: null }>();
+    const slowRefresh = Promise.withResolvers<{
+      status: "connected";
+      account: null;
+    }>();
     let patSaved = false;
     const replacePat = mock(async () => {
       patSaved = true;
@@ -1850,7 +1894,9 @@ describe("settings git sections", () => {
 
     try {
       const patInput = await screen.findByLabelText("Personal access token");
-      const setupCard = screen.getByRole("region", { name: "Azure DevOps setup" });
+      const setupCard = screen.getByRole("region", {
+        name: "Azure DevOps setup",
+      });
       fireEvent.change(patInput, { target: { value: "valid-pat" } });
       fireEvent.click(screen.getByRole("button", { name: "Save and validate PAT" }));
       await waitFor(() => expect(replacePat).toHaveBeenCalledTimes(1));

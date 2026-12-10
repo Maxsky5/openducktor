@@ -1,6 +1,10 @@
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { Check } from "lucide-react";
-import { type ComponentProps, type ReactElement, type ReactNode, useRef, useState } from "react";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { type ReactElement, useId, useRef, useState } from "react";
+import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import {
@@ -9,179 +13,272 @@ import {
   tileForegroundColor,
 } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 
-const AUTOMATIC_VALUE = "automatic";
+const NO_COLOR_VALUE = "none";
+/** The radio value of a color outside the palette: no swatch is checked. */
 const CUSTOM_VALUE = "custom";
-const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-/** The start color of the system picker when the workspace has no custom color yet. */
+/** The start color of the system picker when the tile has no custom color. */
 const CUSTOM_START_COLOR = "#808080";
-/** The face of the Custom choice before it has a color: the hue circle of a color picker. */
-const SPECTRUM_BACKGROUND =
-  "conic-gradient(from 180deg, #ef4444, #f59e0b, #22c55e, #14b8a6, #3b82f6, #7c3aed, #d946ef, #ef4444)";
+const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const RAINBOW_CLASS_NAME =
+  "bg-[conic-gradient(from_180deg,#ef4444,#f59e0b,#22c55e,#14b8a6,#3b82f6,#7c3aed,#d946ef,#ef4444)]";
 
-const PALETTE_HEX_VALUES = new Set(WORKSPACE_TILE_PALETTE.map((entry) => entry.hex));
+const paletteLabelOf = (hex: string): string | undefined =>
+  WORKSPACE_TILE_PALETTE.find((entry) => entry.hex === hex)?.label;
 
 const isCustomColor = (hex: string | null): hex is string =>
-  hex !== null && !PALETTE_HEX_VALUES.has(hex);
+  hex !== null && paletteLabelOf(hex) === undefined;
 
-/** A palette dot takes its hex as its radio value. */
 const radioValueOf = (pickedColor: string | null): string => {
-  if (pickedColor === null) return AUTOMATIC_VALUE;
+  if (pickedColor === null) return NO_COLOR_VALUE;
   return isCustomColor(pickedColor) ? CUSTOM_VALUE : pickedColor;
 };
 
-/**
- * The ring marks the selection and the outline marks the focus, so a focused choice never reads as
- * a selected one.
- */
-const CHOICE_CLASS_NAME = cn(
-  "group relative inline-flex shrink-0 items-center outline-none transition-shadow",
-  "data-[state=checked]:ring-2 data-[state=checked]:ring-primary-emphasis data-[state=checked]:ring-offset-2 data-[state=checked]:ring-offset-card",
-  "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-ring",
-  "disabled:cursor-not-allowed disabled:opacity-50",
-);
+/** No color, the name of a palette color, or the hex value of a custom color. */
+const colorNameOf = (pickedColor: string | null): string => {
+  if (pickedColor === null) return "No color";
+  return paletteLabelOf(pickedColor) ?? pickedColor;
+};
 
-/** A color dot of the palette, with a check in the color of a readable label when it is picked. */
-function ColorDot({ hex, label }: { hex: string; label: string }): ReactElement {
+/** A square of a tile color. */
+function ColorSwatch({ hex, className }: { hex: string; className: string }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "shrink-0 shadow-xs ring-1 ring-inset ring-black/10 dark:ring-white/15",
+        className,
+      )}
+      style={{ backgroundColor: hex }}
+    />
+  );
+}
+
+/** The check of the picked swatch, in a color that reads on the swatch. */
+function SwatchCheck({ hex, className }: { hex: string; className?: string }): ReactElement {
+  return (
+    <Check
+      aria-hidden="true"
+      strokeWidth={3}
+      className={cn("pointer-events-none col-start-1 row-start-1 size-3.5", className)}
+      style={{ color: tileForegroundColor(hex) }}
+    />
+  );
+}
+
+/** A swatch of the palette grid. */
+function SwatchItem({ label, hex }: { label: string; hex: string }): ReactElement {
   return (
     <RadioGroupPrimitive.Item
       value={hex}
       aria-label={label}
       title={label}
-      className={cn(CHOICE_CLASS_NAME, "size-6 justify-center rounded-full shadow-sm")}
-      style={{ backgroundColor: hex, color: tileForegroundColor(hex) }}
+      className={cn(
+        "group grid size-8 place-items-center rounded-md outline-none",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
+      )}
     >
-      <Check
-        aria-hidden="true"
-        strokeWidth={3}
-        className="size-3.5 opacity-0 group-data-[state=checked]:opacity-100"
+      <ColorSwatch
+        hex={hex}
+        className="col-start-1 row-start-1 size-8 rounded-md group-hover:ring-2 group-hover:ring-black/25 dark:group-hover:ring-white/40"
       />
+      <SwatchCheck hex={hex} className="opacity-0 group-data-[state=checked]:opacity-100" />
     </RadioGroupPrimitive.Item>
   );
 }
 
-/** A choice with a word, such as Automatic and Custom. */
-function TextChoice({
-  children,
-  className,
-  ...props
-}: ComponentProps<typeof RadioGroupPrimitive.Item> & { children: ReactNode }): ReactElement {
+/** The hex field of a custom color. A full value applies at once. */
+function HexField({
+  pickedColor,
+  onChangeTileColor,
+}: {
+  pickedColor: string | null;
+  onChangeTileColor: (nextTileColor: string) => void;
+}): ReactElement {
+  const errorId = useId();
+  const customColor = isCustomColor(pickedColor) ? pickedColor : "";
+  const [draft, setDraft] = useState(customColor);
+  // A color from the system picker replaces the text, but the text that set the color stays.
+  const [shownColor, setShownColor] = useState(customColor);
+  if (customColor !== shownColor) {
+    setShownColor(customColor);
+    if (normalizeHexInput(draft) !== customColor) setDraft(customColor);
+  }
+  // A wrong character or a seventh digit is wrong at once. A short value is wrong only after the
+  // user leaves the field, so the error does not show while the user types.
+  const [hasLeftField, setHasLeftField] = useState(false);
+  const digits = draft.trim().replace(/^#/, "");
+  const hasWrongCharacter = /[^0-9a-f]/i.test(digits) || digits.length > 6;
+  const isInvalid =
+    digits !== "" && normalizeHexInput(draft) === null && (hasWrongCharacter || hasLeftField);
+
   return (
-    <RadioGroupPrimitive.Item
-      className={cn(
-        CHOICE_CLASS_NAME,
-        "h-6 gap-1.5 rounded-full border border-control-border bg-card px-2.5 text-xs font-medium text-foreground",
-        "data-[state=unchecked]:hover:border-option-hover-border",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </RadioGroupPrimitive.Item>
+    <div className="grid min-w-0 flex-1 gap-1">
+      <Input
+        aria-label="Hex color"
+        aria-invalid={isInvalid}
+        aria-describedby={isInvalid ? errorId : undefined}
+        className="h-8 font-mono text-xs aria-invalid:border-destructive-border"
+        placeholder="#RRGGBB"
+        maxLength={8}
+        spellCheck={false}
+        value={draft}
+        onBlur={() => setHasLeftField(true)}
+        onChange={(event) => {
+          const nextDraft = event.currentTarget.value;
+          setHasLeftField(false);
+          setDraft(nextDraft);
+          const color = normalizeHexInput(nextDraft);
+          if (color) onChangeTileColor(color);
+        }}
+      />
+      {isInvalid ? (
+        <p id={errorId} className="text-xs text-destructive-muted">
+          Type 6 hex digits, such as #f08c00.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The system color picker behind a swatch, and the hex field. */
+function CustomColorFields({
+  pickedColor,
+  onChangeTileColor,
+}: {
+  pickedColor: string | null;
+  onChangeTileColor: (nextTileColor: string) => void;
+}): ReactElement {
+  const customColor = isCustomColor(pickedColor) ? pickedColor : null;
+  return (
+    <div className="grid gap-2 border-t border-border pt-3">
+      <p className="text-xs font-medium text-muted-foreground">Custom color</p>
+      <div className="flex items-start gap-2">
+        {/* The rainbow marks the color picker of the system. The color input covers the swatch,
+            so a click on the swatch opens that picker. */}
+        <span
+          className={cn(
+            "group relative grid size-8 shrink-0 place-items-center rounded-md",
+            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-popover",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "col-start-1 row-start-1 size-8 rounded-md shadow-xs ring-1 ring-inset ring-black/10 group-hover:ring-2 group-hover:ring-black/25 dark:ring-white/15 dark:group-hover:ring-white/40",
+              customColor === null && RAINBOW_CLASS_NAME,
+            )}
+            style={customColor === null ? undefined : { backgroundColor: customColor }}
+          />
+          {customColor === null ? null : <SwatchCheck hex={customColor} />}
+          <input
+            type="color"
+            aria-label="Pick a custom color"
+            title="Pick a custom color"
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+            value={customColor ?? CUSTOM_START_COLOR}
+            onChange={(event) => {
+              const color = normalizeHexInput(event.currentTarget.value);
+              if (color) onChangeTileColor(color);
+            }}
+          />
+        </span>
+        <HexField pickedColor={pickedColor} onChangeTileColor={onChangeTileColor} />
+      </div>
+    </div>
   );
 }
 
 type WorkspaceTileColorPickerProps = {
-  /** The color the user picked, or `null` for the automatic neutral tile. */
+  /** The color the user picked, or `null` for the neutral tile. */
   pickedColor: string | null;
-  /** The saved color of the workspace. A saved color outside the palette stays on Custom. */
-  savedColor: string | null;
+  /** The workspace, for the neutral tile of No color. */
+  workspace: Omit<WorkspaceTileSource, "tileColor">;
   isDisabled: boolean;
   "aria-labelledby": string;
+  "aria-describedby": string;
   onChangeTileColor: (nextTileColor: string | null) => void;
 };
 
 /**
- * The tile color control: Automatic, the palette, and Custom, which opens the color picker of the
- * system. One radio group, so arrow keys move between the choices and the row has one tab stop.
+ * The tile color select: a field that shows the color, and a popover with No color, the palette,
+ * and a custom color from the system picker or a hex value.
  */
 export function WorkspaceTileColorPicker({
   pickedColor,
-  savedColor,
+  workspace,
   isDisabled,
   "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
   onChangeTileColor,
 }: WorkspaceTileColorPickerProps): ReactElement {
-  // The last color outside the palette. It stays on Custom after the user picks a palette color,
-  // so Custom brings it back. The section mounts again when the user comes back to it, so a saved
-  // custom color is the start value.
-  const [customColor, setCustomColor] = useState<string | null>(
-    () => [pickedColor, savedColor].find(isCustomColor) ?? null,
-  );
-  const colorInputRef = useRef<HTMLInputElement>(null);
-  // Radix checks a radio that the arrow keys focus with a synthetic click. That click must not open
-  // the picker, so only a press, Space, or Enter on Custom opens it.
+  const valueId = useId();
+  const [isOpen, setIsOpen] = useState(false);
+  // Arrow keys check each swatch they reach, so the tile previews it. Only a click, Space, or Enter
+  // closes the popover.
   const isArrowNavigation = useRef(false);
-
-  const openSystemPicker = (): void => {
-    const input = colorInputRef.current;
-    if (!input) return;
-    input.value = customColor ?? CUSTOM_START_COLOR;
-    input.showPicker();
-  };
+  const neutralTile = <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: null }} />;
 
   return (
-    <RadioGroup
-      className="flex flex-wrap items-center gap-2.5"
-      value={radioValueOf(pickedColor)}
-      disabled={isDisabled}
-      aria-labelledby={ariaLabelledBy}
-      onKeyDown={(event) => {
-        isArrowNavigation.current = ARROW_KEYS.has(event.key);
-      }}
-      onKeyUp={() => {
-        isArrowNavigation.current = false;
-      }}
-      onValueChange={(value) => {
-        // Custom applies the remembered color. Without one, the picker sets it.
-        if (value === CUSTOM_VALUE) {
-          if (customColor) onChangeTileColor(customColor);
-          return;
-        }
-        onChangeTileColor(value === AUTOMATIC_VALUE ? null : value);
-      }}
-    >
-      <TextChoice value={AUTOMATIC_VALUE}>Automatic</TextChoice>
-
-      {WORKSPACE_TILE_PALETTE.map((entry) => (
-        <ColorDot key={entry.id} hex={entry.hex} label={entry.label} />
-      ))}
-
-      <span className="relative inline-flex">
-        <TextChoice
-          value={CUSTOM_VALUE}
-          aria-label={customColor ? `Custom color ${customColor}` : "Custom color"}
-          aria-haspopup="dialog"
-          className="pl-1"
-          onClick={() => {
-            if (!isArrowNavigation.current) openSystemPicker();
-          }}
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isDisabled}
+          aria-labelledby={`${ariaLabelledBy} ${valueId}`}
+          aria-describedby={ariaDescribedBy}
+          className="h-9 w-full min-w-0 justify-between border-field-border bg-card px-3 font-normal text-foreground hover:bg-accent focus-visible:border-ring focus-visible:ring-0"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: pickedColor }} />
+            <span
+              id={valueId}
+              className={cn("truncate", isCustomColor(pickedColor) && "font-mono")}
+            >
+              {colorNameOf(pickedColor)}
+            </span>
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-labelledby={ariaLabelledBy} align="end" className="grid w-64 gap-3 p-3">
+        <RadioGroup
+          className="grid grid-cols-[repeat(5,2rem)] justify-between gap-y-2"
+          aria-labelledby={ariaLabelledBy}
+          value={radioValueOf(pickedColor)}
           onKeyDown={(event) => {
-            // A radio ignores Enter, so Enter opens the picker here.
-            if (event.key === "Enter") openSystemPicker();
+            isArrowNavigation.current = ARROW_KEYS.has(event.key);
+            if (event.key === "Enter") setIsOpen(false);
+          }}
+          onKeyUp={() => {
+            isArrowNavigation.current = false;
+          }}
+          onValueChange={(value) => {
+            onChangeTileColor(value === NO_COLOR_VALUE ? null : value);
+            if (!isArrowNavigation.current) setIsOpen(false);
           }}
         >
-          <span
-            aria-hidden="true"
-            className="size-4 rounded-full shadow-sm ring-1 ring-inset ring-border"
-            style={{ background: customColor ?? SPECTRUM_BACKGROUND }}
-          />
-          Custom
-        </TextChoice>
-        {/* The system picker opens under its input, so the input sits under the Custom choice. */}
-        <input
-          ref={colorInputRef}
-          type="color"
-          tabIndex={-1}
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
-          onChange={(event) => {
-            const color = normalizeHexInput(event.currentTarget.value);
-            if (!color) return;
-            if (isCustomColor(color)) setCustomColor(color);
-            onChangeTileColor(color);
-          }}
-        />
-      </span>
-    </RadioGroup>
+          <RadioGroupPrimitive.Item
+            value={NO_COLOR_VALUE}
+            aria-label="No color"
+            className={cn(
+              "group col-span-5 -mx-1.5 flex h-8 items-center gap-2 justify-self-stretch rounded-md px-1.5 text-sm text-foreground outline-none hover:bg-accent",
+              "focus-visible:ring-2 focus-visible:ring-ring",
+            )}
+          >
+            {neutralTile}
+            No color
+            <Check
+              aria-hidden="true"
+              className="ml-auto size-4 text-primary-emphasis opacity-0 group-data-[state=checked]:opacity-100"
+            />
+          </RadioGroupPrimitive.Item>
+          {WORKSPACE_TILE_PALETTE.map((entry) => (
+            <SwatchItem key={entry.id} label={entry.label} hex={entry.hex} />
+          ))}
+        </RadioGroup>
+        <CustomColorFields pickedColor={pickedColor} onChangeTileColor={onChangeTileColor} />
+      </PopoverContent>
+    </Popover>
   );
 }

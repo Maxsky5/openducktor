@@ -51,7 +51,10 @@ const renderSection = (overrides: ShortcutPreferences["overrides"] = {}) => {
   const connection = createTestClientConnection({
     client: { workspaceSaveKeyboardShortcuts: write },
   });
-  connection.queryClient.setQueryData(["keyboard-shortcuts"], { version: 1, overrides });
+  connection.queryClient.setQueryData(["keyboard-shortcuts"], {
+    version: 1,
+    overrides,
+  });
   render(
     <ShortcutTestProviders connection={connection}>
       <SettingsForm />
@@ -77,7 +80,12 @@ const saveSettings = async () => {
 
 test("puts recorded keys in the draft, which only Save settings writes", async () => {
   const write = renderSection();
-  await record("Open diagnostics", { key: "F9", code: "F9", ctrlKey: true, shiftKey: true });
+  await record("Open diagnostics", {
+    key: "F9",
+    code: "F9",
+    ctrlKey: true,
+    shiftKey: true,
+  });
   // No per-row Save: the keys go into the form, and focus returns to them.
   await waitFor(() => expect(field("Open diagnostics").textContent).toContain("Ctrl Shift F9"));
   await waitFor(() => expect(document.activeElement === field("Open diagnostics")).toBe(true));
@@ -128,7 +136,11 @@ test("Escape cancels recording and a conflict without changing the draft or clos
   await waitFor(() => expect(field("Open diagnostics").getAttribute("aria-pressed")).toBe("false"));
   await record("Open diagnostics", { key: "b", code: "KeyB", ctrlKey: true });
   expect(screen.getByRole("alert")).toBeTruthy();
-  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  const escape = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
   act(() => {
     window.dispatchEvent(escape);
   });
@@ -144,18 +156,30 @@ test("Remove and Reset to change the draft, and discarding restores the saved ke
     diagnostics: keys("f8", { mod: true }),
     sidebar: keys("f9", { mod: true }),
   });
-  fireEvent.click(screen.getByRole("button", { name: "Remove shortcut for Open diagnostics" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Remove shortcut for Open diagnostics",
+    }),
+  );
   expect(field("Open diagnostics").textContent).toContain("Add keys");
   expect(document.activeElement).toBe(field("Open diagnostics"));
   fireEvent.click(
-    screen.getByRole("button", { name: /^Reset shortcut for Toggle sidebar to its default/ }),
+    screen.getByRole("button", {
+      name: /^Reset shortcut for Toggle sidebar to its default/,
+    }),
   );
   expect(field("Toggle sidebar").textContent).toContain("Ctrl B");
   fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(field("Open diagnostics").textContent).toContain("Ctrl F8");
-  fireEvent.click(screen.getByRole("button", { name: "Remove shortcut for Open diagnostics" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Remove shortcut for Open diagnostics",
+    }),
+  );
   await saveSettings();
-  expect(write.mock.calls[0]![0].overrides).toEqual({ sidebar: keys("f9", { mod: true }) });
+  expect(write.mock.calls[0]![0].overrides).toEqual({
+    sidebar: keys("f9", { mod: true }),
+  });
 });
 
 test("Reset all puts every default in the draft", async () => {
@@ -197,7 +221,9 @@ test("puts a When choice in the draft, and rejects a choice its keys cannot supp
   fireEvent.click(sidebar.getByRole("button", { name: "When Toggle sidebar runs: Always" }));
   fireEvent.click(await screen.findByRole("option", { name: /^Not while typing/ }));
   expect(
-    await sidebar.findByRole("button", { name: "When Toggle sidebar runs: Not while typing" }),
+    await sidebar.findByRole("button", {
+      name: "When Toggle sidebar runs: Not while typing",
+    }),
   ).toBeTruthy();
   fireEvent.click(
     commandRow("Open diagnostics").getByRole("button", {
@@ -236,7 +262,11 @@ test("explains a key pressed without a modifier and keeps recording", async () =
   const write = renderSection();
   await record("Open diagnostics", { key: "d", code: "KeyD" });
   expect(screen.getByText("Add Ctrl or Alt. D alone types text.")).toBeTruthy();
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.keyDown(window, {
+    key: "Control",
+    code: "ControlLeft",
+    ctrlKey: true,
+  });
   expect(field("Open diagnostics").textContent).toContain("Ctrl …");
   fireEvent.keyDown(window, { key: "F7", code: "F7", ctrlKey: true });
   await waitFor(() => expect(field("Open diagnostics").textContent).toContain("Ctrl F7"));
@@ -269,7 +299,9 @@ test("offers Reset all when the saved shortcuts are invalid, and saves the defau
   const alert = await screen.findByText(/keyboardShortcuts is invalid\./);
   expect(field("Toggle sidebar").hasAttribute("disabled")).toBe(true);
   fireEvent.click(
-    within(alert.closest('[role="alert"]')!).getByRole("button", { name: "Reset all" }),
+    within(alert.closest('[role="alert"]')!).getByRole("button", {
+      name: "Reset all",
+    }),
   );
   expect(field("Toggle sidebar").hasAttribute("disabled")).toBe(false);
   await saveSettings();

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type { GitBranch, SettingsRepoConfig } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
@@ -32,13 +32,12 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
 const sectionElement = (
   overrides: Partial<SettingsRepoConfig>,
   onUpdateSelectedRepoConfig: (updater: RepoConfigUpdater) => void = () => {},
-  savedTileColor: string | null = null,
   iconDataUrl: string | null = null,
 ) =>
   createElement(RepositoryConfigurationSection, {
     selectedRepoConfig: { ...repoConfig, ...overrides },
     selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
-    selectedWorkspace: { iconDataUrl, tileColor: savedTileColor },
+    selectedWorkspace: { iconDataUrl },
     selectedRepoBranches: [] satisfies GitBranch[],
     selectedRepoBranchesError: null,
     loadingState: {
@@ -98,7 +97,7 @@ describe("RepositoryConfigurationSection", () => {
       });
 
       expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
-      expect(screen.getByLabelText("Repository folder")).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Repository folder" }).textContent).toBe("/repo");
       expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
       expect(
         screen.queryByText("Before worktree removal script (one command per line)"),
@@ -114,7 +113,7 @@ describe("RepositoryConfigurationSection", () => {
     const { rendered, updaters } = renderSection();
 
     try {
-      const lettersInput = screen.getByLabelText("Tile letters");
+      const lettersInput = screen.getByLabelText("Letters");
       expect(lettersInput.getAttribute("placeholder")).toBe("RE");
       expect(lettersInput.getAttribute("maxlength")).toBe("3");
 
@@ -127,22 +126,25 @@ describe("RepositoryConfigurationSection", () => {
   });
 
   test("tells the user that the repository image shows in place of the letters", () => {
-    const rendered = render(sectionElement({}, () => {}, null, "data:image/png;base64,AAAA"));
+    const rendered = render(sectionElement({}, () => {}, "data:image/png;base64,AAAA"));
 
     try {
-      expect(screen.getByText("The repository image shows in place of the letters.")).toBeTruthy();
+      expect(
+        screen.getByText("The tile shows the repository image in place of the letters."),
+      ).toBeTruthy();
     } finally {
       rendered.unmount();
     }
   });
 
-  test("shows the workspace ID as text with a copy button", () => {
+  test("shows the workspace ID read-only with a copy button", () => {
     const { rendered } = renderSection();
 
     try {
-      expect(screen.getByText("repo").tagName).toBe("CODE");
+      const idInput = screen.getByLabelText<HTMLInputElement>("Workspace ID");
+      expect(idInput.value).toBe("repo");
+      expect(idInput.readOnly).toBe(true);
       expect(screen.getByRole("button", { name: "Copy workspace ID" })).toBeTruthy();
-      expect(screen.queryByRole("textbox", { name: "Workspace ID" })).toBeNull();
     } finally {
       rendered.unmount();
     }
@@ -152,183 +154,143 @@ describe("RepositoryConfigurationSection", () => {
     const rendered = render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }));
 
     try {
-      const preview = screen.getByText("iOS").closest("span[style]");
+      const tileCard = within(screen.getByRole("region", { name: "Workspace tile" }));
+      const preview = tileCard.getAllByText("iOS")[0]?.closest("span[style]");
       expect(preview?.getAttribute("style")).toContain("background-color: #3b82f6");
     } finally {
       rendered.unmount();
     }
   });
 
-  test("offers Automatic, the curated hues, and Custom in one radio group", () => {
-    const { rendered, updaters } = renderSection();
-
-    try {
-      const colors = within(screen.getByRole("radiogroup", { name: "Tile color" }));
-      expect(
-        colors
-          .getAllByRole("radio")
-          .map((radio) => radio.textContent || radio.getAttribute("aria-label")),
-      ).toEqual([
-        "Automatic",
-        "Red",
-        "Orange",
-        "Amber",
-        "Green",
-        "Teal",
-        "Sky",
-        "Blue",
-        "Violet",
-        "Fuchsia",
-        "Slate",
-        "Custom",
-      ]);
-      expect(colors.getByRole("radio", { name: "Automatic" }).getAttribute("aria-checked")).toBe(
-        "true",
-      );
-
-      fireEvent.click(colors.getByRole("radio", { name: "Blue" }));
-      expect(updaters[0]?.(repoConfig).tileColor).toBe("#3b82f6");
-    } finally {
-      rendered.unmount();
-    }
-  });
-
-  test("clears the color when the user picks Automatic", () => {
-    const { rendered, updaters } = renderSection({ tileColor: "#3b82f6" });
-
-    try {
-      fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
-      expect(updaters[0]?.({ ...repoConfig, tileColor: "#3b82f6" }).tileColor).toBeUndefined();
-    } finally {
-      rendered.unmount();
-    }
-  });
-
-  test("shows a saved color outside the palette as the Custom choice", () => {
-    const rendered = render(sectionElement({ tileColor: "#ffffff" }));
-
-    try {
-      const custom = screen.getByRole("radio", {
-        name: "Custom color #ffffff",
-      });
-      expect(custom.getAttribute("aria-checked")).toBe("true");
-    } finally {
-      rendered.unmount();
-    }
-  });
-
-  describe("system color picker", () => {
-    const showPicker = mock(() => {});
-    const originalShowPicker = HTMLInputElement.prototype.showPicker;
-
-    beforeEach(() => {
-      showPicker.mockClear();
-      HTMLInputElement.prototype.showPicker = showPicker;
-    });
-
-    afterEach(() => {
-      HTMLInputElement.prototype.showPicker = originalShowPicker;
-    });
-
-    const colorInput = (): HTMLInputElement => {
-      const input = document.querySelector<HTMLInputElement>('input[type="color"]');
-      if (!input) throw new Error("The color input is missing.");
-      return input;
+  describe("tile color", () => {
+    const openColors = () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Color/ }));
+      return within(screen.getByRole("radiogroup", { name: "Color" }));
     };
 
-    test("opens the system picker from Custom and applies the picked color", () => {
+    test("names the picked color on the field and to screen readers", () => {
+      const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
+
+      try {
+        expect(screen.getByRole("button", { name: "Color Blue" })).toBeTruthy();
+        rendered.rerender(sectionElement({ tileColor: "#0f766e" }));
+        expect(screen.getByRole("button", { name: "Color #0f766e" })).toBeTruthy();
+        rendered.rerender(sectionElement({}));
+        expect(screen.getByRole("button", { name: "Color No color" })).toBeTruthy();
+      } finally {
+        rendered.unmount();
+      }
+    });
+
+    test("offers No color and the palette, and closes after a pick", async () => {
       const { rendered, updaters } = renderSection();
 
       try {
-        fireEvent.click(screen.getByRole("radio", { name: "Custom color" }));
-        expect(showPicker).toHaveBeenCalledTimes(1);
-        expect(updaters).toHaveLength(0);
-
-        fireEvent.change(colorInput(), { target: { value: "#F08C00" } });
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f08c00");
-      } finally {
-        rendered.unmount();
-      }
-    });
-
-    test("opens the system picker with Enter", () => {
-      const rendered = render(sectionElement({}));
-
-      try {
-        fireEvent.keyDown(screen.getByRole("radio", { name: "Custom color" }), {
-          key: "Enter",
-        });
-        expect(showPicker).toHaveBeenCalledTimes(1);
-      } finally {
-        rendered.unmount();
-      }
-    });
-
-    test("starts the system picker on the remembered custom color", () => {
-      const rendered = render(sectionElement({ tileColor: "#3b82f6" }, () => {}, "#0f766e"));
-
-      try {
-        fireEvent.click(screen.getByRole("radio", { name: "Custom color #0f766e" }));
-        expect(colorInput().value).toBe("#0f766e");
-      } finally {
-        rendered.unmount();
-      }
-    });
-
-    test("brings back the saved custom color after the user picks a hue", () => {
-      const updaters: RepoConfigUpdater[] = [];
-      // The fields mount again with the draft hue when the user comes back to the section.
-      const rendered = render(
-        sectionElement({ tileColor: "#3b82f6" }, (updater) => updaters.push(updater), "#0f766e"),
-      );
-
-      try {
-        expect(screen.getByRole("radio", { name: "Blue" }).getAttribute("aria-checked")).toBe(
+        const colors = openColors();
+        expect(
+          colors
+            .getAllByRole("radio")
+            .map((radio) => radio.getAttribute("aria-label") ?? radio.textContent?.trim()),
+        ).toEqual([
+          "No color",
+          "Red",
+          "Orange",
+          "Amber",
+          "Green",
+          "Teal",
+          "Sky",
+          "Blue",
+          "Violet",
+          "Fuchsia",
+          "Slate",
+        ]);
+        expect(colors.getByRole("radio", { name: "No color" }).getAttribute("aria-checked")).toBe(
           "true",
         );
-        fireEvent.click(screen.getByRole("radio", { name: "Custom color #0f766e" }));
-        expect(updaters[0]?.(repoConfig).tileColor).toBe("#0f766e");
+
+        fireEvent.click(colors.getByRole("radio", { name: "Blue" }));
+
+        expect(updaters[0]?.(repoConfig).tileColor).toBe("#3b82f6");
+        await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Color" })).toBeNull());
       } finally {
         rendered.unmount();
       }
     });
 
-    test("applies the custom color but keeps the picker closed when arrow keys reach Custom", async () => {
+    test("clears the color when the user picks No color", () => {
+      const { rendered, updaters } = renderSection({ tileColor: "#3b82f6" });
+
+      try {
+        fireEvent.click(openColors().getByRole("radio", { name: "No color" }));
+        expect(updaters[0]?.({ ...repoConfig, tileColor: "#3b82f6" }).tileColor).toBeUndefined();
+      } finally {
+        rendered.unmount();
+      }
+    });
+
+    test("applies a full hex value at once, and marks a short one only after the field loses focus", () => {
+      const { rendered, updaters } = renderSection();
+
+      try {
+        openColors();
+        const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
+        fireEvent.change(hexInput, { target: { value: "F08C00" } });
+        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f08c00");
+
+        const updateCount = updaters.length;
+        fireEvent.change(hexInput, { target: { value: "f0x" } });
+        expect(hexInput.getAttribute("aria-invalid")).toBe("true");
+        expect(screen.getByText("Type 6 hex digits, such as #f08c00.")).toBeTruthy();
+
+        fireEvent.change(hexInput, { target: { value: "#f0" } });
+        expect(hexInput.getAttribute("aria-invalid")).toBe("false");
+        fireEvent.blur(hexInput);
+        expect(hexInput.getAttribute("aria-invalid")).toBe("true");
+        expect(updaters).toHaveLength(updateCount);
+      } finally {
+        rendered.unmount();
+      }
+    });
+
+    test("applies the color of the system picker and shows it in the hex field", () => {
+      const updaters: RepoConfigUpdater[] = [];
+      const rendered = render(sectionElement({}, (updater) => updaters.push(updater)));
+
+      try {
+        openColors();
+        fireEvent.change(screen.getByLabelText("Pick a custom color"), {
+          target: { value: "#0f766e" },
+        });
+        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#0f766e");
+
+        rendered.rerender(
+          sectionElement({ tileColor: "#0f766e" }, (updater) => updaters.push(updater)),
+        );
+        expect(screen.getByLabelText<HTMLInputElement>("Hex color").value).toBe("#0f766e");
+      } finally {
+        rendered.unmount();
+      }
+    });
+
+    test("previews colors with the arrow keys and keeps the popover open", async () => {
       const updaters: RepoConfigUpdater[] = [];
       const rendered = render(
-        sectionElement({ tileColor: "#64748b" }, (updater) => updaters.push(updater), "#0f766e"),
+        sectionElement({ tileColor: "#ef4444" }, (updater) => updaters.push(updater)),
       );
 
       try {
-        const slate = screen.getByRole("radio", { name: "Slate" });
-        act(() => slate.focus());
-        fireEvent.keyDown(slate, { key: "ArrowRight" });
-        const custom = screen.getByRole("radio", {
-          name: "Custom color #0f766e",
-        });
-        await waitFor(() => expect(document.activeElement === custom).toBe(true));
-        fireEvent.keyUp(custom, { key: "ArrowRight" });
+        const red = openColors().getByRole("radio", { name: "Red" });
+        act(() => red.focus());
+        fireEvent.keyDown(red, { key: "ArrowRight" });
+        const orange = screen.getByRole("radio", { name: "Orange" });
+        await waitFor(() => expect(document.activeElement === orange).toBe(true));
+        fireEvent.keyUp(orange, { key: "ArrowRight" });
 
-        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#0f766e");
-        expect(showPicker).not.toHaveBeenCalled();
+        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f97316");
+        expect(screen.queryByRole("radiogroup", { name: "Color" }) === null).toBe(false);
       } finally {
         rendered.unmount();
       }
     });
-  });
-
-  test("drops the custom color of a workspace when the user switches to another one", () => {
-    const rendered = render(sectionElement({ workspaceId: "repo", tileColor: "#f08c00" }));
-
-    try {
-      expect(screen.getByRole("radio", { name: "Custom color #f08c00" })).toBeTruthy();
-
-      rendered.rerender(sectionElement({ workspaceId: "other-repo", tileColor: "#3b82f6" }));
-
-      expect(screen.getByRole("radio", { name: "Custom color" })).toBeTruthy();
-      expect(screen.getByRole("radio", { name: "Blue" }).getAttribute("aria-checked")).toBe("true");
-    } finally {
-      rendered.unmount();
-    }
   });
 });

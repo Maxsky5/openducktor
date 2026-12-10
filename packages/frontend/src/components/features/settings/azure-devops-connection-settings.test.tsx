@@ -66,7 +66,9 @@ describe("AzureDevOpsConnectionSettings", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Sign in with Microsoft" });
+    const button = screen.getByRole("button", {
+      name: "Sign in with Microsoft",
+    });
     expect(button.hasAttribute("disabled")).toBe(true);
     fireEvent.click(button);
     expect(startSignIn).not.toHaveBeenCalled();
@@ -95,7 +97,9 @@ describe("AzureDevOpsConnectionSettings", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Save and validate PAT" });
+    const button = screen.getByRole("button", {
+      name: "Save and validate PAT",
+    });
     expect(button.hasAttribute("disabled")).toBe(true);
     fireEvent.click(button);
     expect(savePat).not.toHaveBeenCalled();
@@ -226,7 +230,9 @@ describe("AzureDevOpsConnectionSettings", () => {
     const openExternalUrl = mock(async () => {});
     const writeText = mock(async () => {});
     const restoreClipboard = replaceNavigatorClipboard(writeText);
-    const shellPlatform = createShellBridgeFixture({ bridge: { openExternalUrl } });
+    const shellPlatform = createShellBridgeFixture({
+      bridge: { openExternalUrl },
+    });
 
     try {
       render(
@@ -246,7 +252,9 @@ describe("AzureDevOpsConnectionSettings", () => {
       expect(
         screen.getByText("Microsoft sign-in accepts work or school accounts only."),
       ).toBeTruthy();
-      const signInLink = screen.getByRole("link", { name: "Open Microsoft sign-in" });
+      const signInLink = screen.getByRole("link", {
+        name: "Open Microsoft sign-in",
+      });
       expect(signInLink.getAttribute("href")).toBe("https://microsoft.com/devicelogin");
       expect(signInLink.closest(".bg-info-surface")).toBeNull();
 

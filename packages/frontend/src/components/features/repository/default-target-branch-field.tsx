@@ -25,38 +25,39 @@ type DefaultTargetBranchFieldProps = {
   onChange: (targetBranch: GitTargetBranch) => void;
 };
 
+type TargetBranchSelectProps = Pick<
+  DefaultTargetBranchFieldProps,
+  "value" | "branches" | "isLoading" | "error" | "disabled" | "note" | "onRetry" | "onChange"
+> & {
+  /** The id of the label of the select. */
+  labelId: string;
+  /** The id of the text that describes the select. */
+  descriptionId?: string;
+};
+
 /**
- * The Default target branch field of a workspace. The saved branch stays a choice when the branch
- * list does not have it.
+ * The branch select of the Default target branch, with its note and its load error. The saved
+ * branch stays a choice when the branch list does not have it.
  */
-export function DefaultTargetBranchField({
+export function TargetBranchSelect({
   value,
   branches,
   isLoading,
   error,
   disabled,
   note,
-  labelAction,
-  hint,
+  labelId,
+  descriptionId,
   onRetry,
   onChange,
-}: DefaultTargetBranchFieldProps): ReactElement {
-  const labelId = useId();
+}: TargetBranchSelectProps): ReactElement {
   const options = useMemo(() => targetBranchOptions(branches, value), [branches, value]);
   let placeholder = "Select a branch";
   if (isLoading) placeholder = "Loading branches…";
   else if (error) placeholder = "Branches unavailable";
 
   return (
-    <div className="grid content-start gap-2">
-      {labelAction === undefined ? (
-        <Label id={labelId}>Default target branch</Label>
-      ) : (
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          <Label id={labelId}>Default target branch</Label>
-          {labelAction}
-        </div>
-      )}
+    <div className="grid gap-2">
       <BranchSelector
         value={targetBranchSelectionValueOrEmpty(value)}
         options={options}
@@ -64,9 +65,9 @@ export function DefaultTargetBranchField({
         placeholder={placeholder}
         searchPlaceholder="Search branches…"
         triggerAriaLabelledBy={labelId}
+        {...(descriptionId ? { triggerAriaDescribedBy: descriptionId } : {})}
         onValueChange={(next) => onChange(targetBranchFromSelection(next))}
       />
-      {hint}
       {note ? <p className="text-xs text-warning-muted">{note}</p> : null}
       {error ? (
         <div className="flex items-center gap-2">
@@ -85,6 +86,47 @@ export function DefaultTargetBranchField({
           </Button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** The Default target branch field of a workspace: its label over the branch select. */
+export function DefaultTargetBranchField({
+  value,
+  branches,
+  isLoading,
+  error,
+  disabled,
+  note,
+  labelAction,
+  hint,
+  onRetry,
+  onChange,
+}: DefaultTargetBranchFieldProps): ReactElement {
+  const labelId = useId();
+
+  return (
+    <div className="grid content-start gap-2">
+      {labelAction === undefined ? (
+        <Label id={labelId}>Default target branch</Label>
+      ) : (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <Label id={labelId}>Default target branch</Label>
+          {labelAction}
+        </div>
+      )}
+      <TargetBranchSelect
+        value={value}
+        branches={branches}
+        isLoading={isLoading}
+        error={error}
+        disabled={disabled}
+        note={note ?? null}
+        labelId={labelId}
+        onRetry={onRetry}
+        onChange={onChange}
+      />
+      {hint}
     </div>
   );
 }

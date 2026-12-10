@@ -63,9 +63,13 @@ describe("useSettingsModalDirtyDraftActions", () => {
     await harness.mount();
     const { updateGlobalSystemSettings, updateSelectedRepoAgentDefault } = harness.getLatest();
     await harness.run((state) =>
-      state.updateGlobalSystemSettings(() => ({ preferredOpenInToolId: "zed" })),
+      state.updateGlobalSystemSettings(() => ({
+        preferredOpenInToolId: "zed",
+      })),
     );
-    expect(harness.getLatest().snapshotDraft?.system).toEqual({ preferredOpenInToolId: "zed" });
+    expect(harness.getLatest().snapshotDraft?.system).toEqual({
+      preferredOpenInToolId: "zed",
+    });
     expect(harness.getLatest().updateGlobalSystemSettings).toBe(updateGlobalSystemSettings);
     expect(harness.getLatest().updateSelectedRepoAgentDefault).toBe(updateSelectedRepoAgentDefault);
     await harness.unmount();
@@ -80,7 +84,10 @@ describe("useSettingsModalDirtyDraftActions", () => {
         selectedWorkspaceId: "repo",
         setSnapshotDraft,
       });
-      return useSettingsModalDirtyDraftActions({ clearSaveError, draftActions });
+      return useSettingsModalDirtyDraftActions({
+        clearSaveError,
+        draftActions,
+      });
     }, undefined);
 
     await harness.mount();
@@ -154,7 +161,10 @@ describe("useSettingsModalDirtyDraftActions", () => {
         },
         appends: {
           ...layers.appends,
-          [specPlanBuildPromptKey("messages.spec_start")]: { text: "extra", enabled: true },
+          [specPlanBuildPromptKey("messages.spec_start")]: {
+            text: "extra",
+            enabled: true,
+          },
         },
       }));
       state.updateSelectedRepoAgentDefault("build", "profileId", "builder");

@@ -55,7 +55,9 @@ const getActionDialog = (name: "Add action" | "Edit action") =>
   within(screen.getByRole("dialog", { name }));
 
 const waitForDialogToClose = async (): Promise<void> => {
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 500 });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+    timeout: 500,
+  });
 };
 
 describe("RepositoryScriptsSection", () => {
@@ -87,7 +89,9 @@ describe("RepositoryScriptsSection", () => {
     const { rendered } = renderStatefulSection(createRepoConfig());
     try {
       const field = screen.getByLabelText("Files copied to worktrees (one path per line)");
-      fireEvent.change(field, { target: { value: ".env\n\n../evil\n.git/config" } });
+      fireEvent.change(field, {
+        target: { value: ".env\n\n../evil\n.git/config" },
+      });
       expect(field.getAttribute("aria-invalid")).toBe("true");
       const errors = screen.getByRole("list");
       expect(field.getAttribute("aria-describedby")).toBe(errors.id);
@@ -118,7 +122,9 @@ describe("RepositoryScriptsSection", () => {
       fireEvent.click(dialog.getByRole("button", { name: "Icon: Play" }));
       fireEvent.click(screen.getByRole("button", { name: "Build" }));
       expect(dialog.getByRole("button", { name: "Icon: Build" })).toBeTruthy();
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "  Build  " } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "  Build  " },
+      });
       fireEvent.change(dialog.getByLabelText("Command"), {
         target: { value: "  bun install\nbun run build \n" },
       });
@@ -143,7 +149,9 @@ describe("RepositoryScriptsSection", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
       const secondDialog = getActionDialog("Add action");
-      fireEvent.change(secondDialog.getByLabelText("Name"), { target: { value: "Lint" } });
+      fireEvent.change(secondDialog.getByLabelText("Name"), {
+        target: { value: "Lint" },
+      });
       fireEvent.change(secondDialog.getByLabelText("Command"), {
         target: { value: "bun run lint" },
       });
@@ -166,7 +174,9 @@ describe("RepositoryScriptsSection", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
       const dialog = getActionDialog("Add action");
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "   " } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "   " },
+      });
       fireEvent.click(dialog.getByRole("button", { name: "Save action" }));
 
       expect(screen.getByRole("dialog", { name: "Add action" })).toBeTruthy();
@@ -176,7 +186,9 @@ describe("RepositoryScriptsSection", () => {
       expect(dialog.getByLabelText("Command").getAttribute("aria-invalid")).toBe("true");
       expect(getLatestRepoConfig().actions.items).toEqual([]);
 
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Test" } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "Test" },
+      });
 
       expect(dialog.queryByText("Enter an action name.")).toBeNull();
       expect(dialog.getByLabelText("Name").getAttribute("aria-invalid")).toBeNull();
@@ -229,7 +241,11 @@ describe("RepositoryScriptsSection", () => {
       createRepoConfig({
         actions: {
           items: [
-            createAction({ id: "dev", name: "Dev", command: "bun install\nbun run dev" }),
+            createAction({
+              id: "dev",
+              name: "Dev",
+              command: "bun install\nbun run dev",
+            }),
             createAction({
               id: "setup",
               name: "Setup",
@@ -238,7 +254,12 @@ describe("RepositoryScriptsSection", () => {
               runOnWorktreeCreate: true,
               waitBeforeAgentStart: true,
             }),
-            createAction({ id: "lint", name: "Lint", icon: "lint", command: "bun run lint" }),
+            createAction({
+              id: "lint",
+              name: "Lint",
+              icon: "lint",
+              command: "bun run lint",
+            }),
           ],
           defaultActionId: "dev",
         },
@@ -276,8 +297,12 @@ describe("RepositoryScriptsSection", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
       const dialog = getActionDialog("Add action");
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Test" } });
-      fireEvent.change(dialog.getByLabelText("Command"), { target: { value: "bun test" } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "Test" },
+      });
+      fireEvent.change(dialog.getByLabelText("Command"), {
+        target: { value: "bun test" },
+      });
       fireEvent.click(dialog.getByRole("button", { name: "Save action" }));
       await waitForDialogToClose();
       expect(getLatestRepoConfig().actions.defaultActionId).toBe("lint");
@@ -292,7 +317,10 @@ describe("RepositoryScriptsSection", () => {
       expect(itemIds()).toEqual(["dev"]);
 
       fireEvent.click(screen.getByRole("button", { name: "Delete Dev" }));
-      expect(getLatestRepoConfig().actions).toEqual({ items: [], defaultActionId: null });
+      expect(getLatestRepoConfig().actions).toEqual({
+        items: [],
+        defaultActionId: null,
+      });
       expect(screen.getByText("No actions yet.")).toBeTruthy();
     } finally {
       rendered.unmount();
@@ -305,7 +333,12 @@ describe("RepositoryScriptsSection", () => {
         actions: {
           items: [
             createAction({ id: "dev", name: "Dev" }),
-            createAction({ id: "test", name: "Test", icon: "test", command: "bun test" }),
+            createAction({
+              id: "test",
+              name: "Test",
+              icon: "test",
+              command: "bun test",
+            }),
           ],
           defaultActionId: "dev",
         },
@@ -319,15 +352,21 @@ describe("RepositoryScriptsSection", () => {
       expect(dialog.getByLabelText<HTMLTextAreaElement>("Command").value).toBe("bun test");
       expect(dialog.getByRole("button", { name: "Icon: Test" })).toBeTruthy();
 
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Unit tests" } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "Unit tests" },
+      });
       fireEvent.change(dialog.getByLabelText("Command"), {
         target: { value: "bun test --watch" },
       });
       fireEvent.click(
-        dialog.getByRole("switch", { name: "Run automatically on worktree creation" }),
+        dialog.getByRole("switch", {
+          name: "Run automatically on worktree creation",
+        }),
       );
       fireEvent.click(
-        dialog.getByRole("switch", { name: "Wait for it to finish before the agent starts" }),
+        dialog.getByRole("switch", {
+          name: "Wait for it to finish before the agent starts",
+        }),
       );
       fireEvent.click(dialog.getByRole("button", { name: "Save action" }));
       await waitForDialogToClose();
@@ -353,14 +392,19 @@ describe("RepositoryScriptsSection", () => {
 
   test("discards dialog edits when the user cancels", async () => {
     const initialRepoConfig = createRepoConfig({
-      actions: { items: [createAction({ id: "dev", name: "Dev" })], defaultActionId: "dev" },
+      actions: {
+        items: [createAction({ id: "dev", name: "Dev" })],
+        defaultActionId: "dev",
+      },
     });
     const { rendered, getLatestRepoConfig } = renderStatefulSection(initialRepoConfig);
 
     try {
       fireEvent.click(screen.getByRole("button", { name: "Edit Dev" }));
       const dialog = getActionDialog("Edit action");
-      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Renamed" } });
+      fireEvent.change(dialog.getByLabelText("Name"), {
+        target: { value: "Renamed" },
+      });
       fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
       await waitForDialogToClose();
 
@@ -374,7 +418,10 @@ describe("RepositoryScriptsSection", () => {
     const rendered = render(
       createElement(RepositoryScriptsSection, {
         selectedRepoConfig: createRepoConfig({
-          actions: { items: [createAction({ id: "dev", name: "Dev" })], defaultActionId: "dev" },
+          actions: {
+            items: [createAction({ id: "dev", name: "Dev" })],
+            defaultActionId: "dev",
+          },
         }),
         loadingState: { isLoadingSettings: false, isSaving: true },
         onUpdateSelectedRepoConfig: () => {},
@@ -398,7 +445,9 @@ describe("RepositoryScriptsSection", () => {
   test("handles one semantic focus request exactly once", () => {
     const scrollIntoView = mock(() => {});
     const onFocusRequestHandled = mock(() => {});
-    const focusRequest: SettingsContentFocusRequest = { kind: "repository-actions" };
+    const focusRequest: SettingsContentFocusRequest = {
+      kind: "repository-actions",
+    };
     const props = {
       selectedRepoConfig: createRepoConfig(),
       loadingState: { isLoadingSettings: false, isSaving: false },

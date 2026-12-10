@@ -20,13 +20,18 @@ function Harness({
 }) {
   const [system, setSystem] = useState(initial);
   const [connection] = useState(() =>
-    createTestClientConnection({ client: { systemListOpenInTools: listOpenInTools } }),
+    createTestClientConnection({
+      client: { systemListOpenInTools: listOpenInTools },
+    }),
   );
   return (
     <QueryProvider connection={connection}>
       <ThemeProvider>
         <SettingsAppearanceSection
-          appearance={{ horizontalScrollbarVisibility: "system", sidebarSessionGrouping: "task" }}
+          appearance={{
+            horizontalScrollbarVisibility: "system",
+            sidebarSessionGrouping: "task",
+          }}
           onUpdateAppearance={() => {}}
           system={system}
           disabled={disabled}
@@ -48,7 +53,9 @@ describe("Open In settings", () => {
     expect(screen.queryByText("Looking for supported apps…") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "Preferred Open In tool" }) === null).toBe(true);
     await act(async () => discovery.resolve([{ toolId: "finder" }]));
-    const trigger = await screen.findByRole("button", { name: "Preferred Open In tool" });
+    const trigger = await screen.findByRole("button", {
+      name: "Preferred Open In tool",
+    });
     expect(trigger.textContent).toContain("Finder");
     expect(screen.queryByRole("status", { name: "Loading supported apps" }) === null).toBe(true);
     expect(screen.getByRole("status").textContent).toBe("{}");
@@ -133,8 +140,11 @@ describe("Open In settings", () => {
       { timeout: 700 },
     );
     expect(
-      (await screen.findByRole<HTMLButtonElement>("button", { name: "Preferred Open In tool" }))
-        .disabled,
+      (
+        await screen.findByRole<HTMLButtonElement>("button", {
+          name: "Preferred Open In tool",
+        })
+      ).disabled,
     ).toBe(true);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     await waitFor(
@@ -157,8 +167,11 @@ describe("Open In settings", () => {
       />,
     );
     expect(
-      (await screen.findByRole<HTMLButtonElement>("button", { name: "Preferred Open In tool" }))
-        .disabled,
+      (
+        await screen.findByRole<HTMLButtonElement>("button", {
+          name: "Preferred Open In tool",
+        })
+      ).disabled,
     ).toBe(true);
   });
 });

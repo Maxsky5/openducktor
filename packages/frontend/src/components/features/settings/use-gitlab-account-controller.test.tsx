@@ -16,7 +16,10 @@ const account = {
   authKind: "token" as const,
   tokenExpiresAt: null,
 };
-const unlinkedProject = { ...gitlabDraftFromConfig(undefined), projectPath: "group/app" };
+const unlinkedProject = {
+  ...gitlabDraftFromConfig(undefined),
+  projectPath: "group/app",
+};
 
 const deviceCode = {
   attemptId: "attempt-1",
