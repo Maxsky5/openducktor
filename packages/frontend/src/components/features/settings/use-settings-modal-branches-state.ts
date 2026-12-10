@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import type { GitBranch } from "@openducktor/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
@@ -30,7 +31,8 @@ export const useSettingsModalBranchesState = ({
     enabled: open && Boolean(selectedRepoPath),
   });
 
-  const retrySelectedRepoBranchesLoad = (): void => {
+  // Stable, so the memoized branch fields of Settings skip the renders of other edits.
+  const retrySelectedRepoBranchesLoad = useCallback((): void => {
     if (!selectedRepoPath) {
       return;
     }
@@ -38,7 +40,7 @@ export const useSettingsModalBranchesState = ({
     void queryClient.invalidateQueries({
       queryKey: repoBranchesQueryOptions(selectedRepoPath).queryKey,
     });
-  };
+  }, [queryClient, selectedRepoPath]);
 
   return {
     selectedRepoBranches: open && selectedRepoPath ? selectedRepoBranches : [],

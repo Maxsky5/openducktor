@@ -1,9 +1,16 @@
-import type { GitBranch, SettingsRepoConfig, WorkspaceRecord } from "@openducktor/contracts";
+import type {
+  GitBranch,
+  GitTargetBranch,
+  SettingsRepoConfig,
+  WorkspaceRecord,
+} from "@openducktor/contracts";
 import { FolderOpen } from "lucide-react";
 import {
   type ComponentProps,
+  memo,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useId,
   useLayoutEffect,
   useRef,
@@ -61,6 +68,9 @@ export function RepositoryConfigurationSection({
   const [isRepoPathPickerOpen, setIsRepoPathPickerOpen] = useState(false);
   const { isLoadingSettings, isSaving, isLoadingSelectedRepoBranches } = loadingState;
   const isDisabled = isLoadingSettings || isSaving;
+  // Stable, so the memoized fields below skip the renders of the edits of other fields.
+  const openWorktreePicker = useCallback(() => setIsFolderPickerOpen(true), []);
+  const openRepoPathPicker = useCallback(() => setIsRepoPathPickerOpen(true), []);
 
   if (!selectedRepoConfig) {
     return (
@@ -70,6 +80,7 @@ export function RepositoryConfigurationSection({
     );
   }
 
+  const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
   const folderPickerInitialPath = resolveFolderPickerInitialPath(
     selectedRepoConfig,
     selectedRepoEffectiveWorktreeBasePath,
@@ -80,14 +91,18 @@ export function RepositoryConfigurationSection({
       <div className="grid gap-5 p-4">
         <ConfigurationGroup title="Workspace">
           <WorkspaceNameField
+            workspaceName={selectedRepoConfig.workspaceName}
+            abbreviation={selectedRepoConfig.abbreviation ?? null}
+            tileColor={selectedRepoConfig.tileColor ?? null}
+            iconDataUrl={iconDataUrl}
             isDisabled={isDisabled}
-            selectedRepoConfig={selectedRepoConfig}
-            iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
             onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
           />
           <WorkspaceTileFields
-            selectedRepoConfig={selectedRepoConfig}
-            hasImage={(selectedWorkspace?.iconDataUrl ?? null) !== null}
+            workspaceName={selectedRepoConfig.workspaceName}
+            abbreviation={selectedRepoConfig.abbreviation ?? null}
+            tileColor={selectedRepoConfig.tileColor ?? null}
+            hasImage={iconDataUrl !== null}
             isDisabled={isDisabled}
             onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
           />
@@ -95,29 +110,24 @@ export function RepositoryConfigurationSection({
         </ConfigurationGroup>
 
         <ConfigurationGroup title="Folders">
-          <div className="grid gap-2">
-            <Label htmlFor="repo-path">Repository folder</Label>
-            <div className={PATH_ROW_CLASS_NAME}>
-              <PathInput id="repo-path" value={selectedRepoConfig.repoPath} readOnly />
-              <FolderButton
-                label="Change folder"
-                isDisabled={isDisabled}
-                onClick={() => setIsRepoPathPickerOpen(true)}
-              />
-            </div>
-          </div>
-          <RepositoryWorktreeBasePathSection
+          <RepositoryFolderField
+            repoPath={selectedRepoConfig.repoPath}
             isDisabled={isDisabled}
-            selectedRepoConfig={selectedRepoConfig}
-            selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
-            onPickWorktreeBasePath={() => setIsFolderPickerOpen(true)}
+            onPick={openRepoPathPicker}
+          />
+          <WorktreeFolderField
+            worktreeBasePath={selectedRepoConfig.worktreeBasePath ?? ""}
+            effectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
+            isDisabled={isDisabled}
+            onPick={openWorktreePicker}
             onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
           />
         </ConfigurationGroup>
 
         <ConfigurationGroup title="Branches">
-          <RepositoryBranchSettingsSection
-            selectedRepoConfig={selectedRepoConfig}
+          <BranchFields
+            branchPrefix={selectedRepoConfig.branchPrefix}
+            defaultTargetBranch={selectedRepoConfig.defaultTargetBranch}
             branches={selectedRepoBranches}
             branchesError={selectedRepoBranchesError}
             isLoadingBranches={isLoadingSelectedRepoBranches}
@@ -192,23 +202,26 @@ function ConfigurationGroup({
   );
 }
 
+const scrollToEndUnlessFocused = (input: HTMLInputElement): void => {
+  if (document.activeElement !== input) input.scrollLeft = input.scrollWidth;
+};
+
 /**
  * A path field that shows the end of a long path, where the folder name is. It scrolls to the end
  * when the path or the width changes, and when the field loses the focus.
  */
 function PathInput({ value, onBlur, ...props }: ComponentProps<typeof Input>): ReactElement {
   const inputRef = useRef<HTMLInputElement>(null);
+  // A new width, such as a narrower window, shows the start again, so the field scrolls back.
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if (!input || value === undefined) return;
-    const scrollToEnd = (): void => {
-      if (document.activeElement !== input) input.scrollLeft = input.scrollWidth;
-    };
-    scrollToEnd();
-    // A new width, such as a narrower window, shows the start again, so the field scrolls back.
-    const observer = new ResizeObserver(scrollToEnd);
+    if (!input) return;
+    const observer = new ResizeObserver(() => scrollToEndUnlessFocused(input));
     observer.observe(input);
     return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (inputRef.current) scrollToEndUnlessFocused(inputRef.current);
   }, [value]);
 
   return (
@@ -256,15 +269,19 @@ function FolderButton({
 }
 
 /** The workspace name, with the tile that marks the workspace in the app before it. */
-function WorkspaceNameField({
-  isDisabled,
-  selectedRepoConfig,
+const WorkspaceNameField = memo(function WorkspaceNameField({
+  workspaceName,
+  abbreviation,
+  tileColor,
   iconDataUrl,
+  isDisabled,
   onUpdateSelectedRepoConfig,
 }: {
-  isDisabled: boolean;
-  selectedRepoConfig: SettingsRepoConfig;
+  workspaceName: string;
+  abbreviation: string | null;
+  tileColor: string | null;
   iconDataUrl: string | null;
+  isDisabled: boolean;
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
   return (
@@ -273,32 +290,31 @@ function WorkspaceNameField({
       <div className="flex items-center gap-2">
         <WorkspaceTile
           size="md"
-          workspace={{
-            workspaceName: selectedRepoConfig.workspaceName,
-            abbreviation: selectedRepoConfig.abbreviation ?? null,
-            tileColor: selectedRepoConfig.tileColor ?? null,
-            iconDataUrl,
-          }}
+          workspace={{ workspaceName, abbreviation, tileColor, iconDataUrl }}
         />
         <Input
           id="repo-workspace-name"
           className="flex-1"
-          value={selectedRepoConfig.workspaceName}
+          value={workspaceName}
           disabled={isDisabled}
           onChange={(event) => {
-            const workspaceName = event.currentTarget.value;
+            const nextWorkspaceName = event.currentTarget.value;
             onUpdateSelectedRepoConfig((repoConfig) => ({
               ...repoConfig,
-              workspaceName,
+              workspaceName: nextWorkspaceName,
             }));
           }}
         />
       </div>
     </div>
   );
-}
+});
 
-function WorkspaceIdField({ workspaceId }: { workspaceId: string }): ReactElement {
+const WorkspaceIdField = memo(function WorkspaceIdField({
+  workspaceId,
+}: {
+  workspaceId: string;
+}): ReactElement {
   const { copied, copyToClipboard } = useCopyToClipboard({
     getSuccessDescription: (copiedId) => copiedId,
     errorLogContext: "WorkspaceIdField",
@@ -329,19 +345,40 @@ function WorkspaceIdField({ workspaceId }: { workspaceId: string }): ReactElemen
       </p>
     </div>
   );
-}
+});
 
-function RepositoryWorktreeBasePathSection({
+const RepositoryFolderField = memo(function RepositoryFolderField({
+  repoPath,
   isDisabled,
-  selectedRepoConfig,
-  selectedRepoEffectiveWorktreeBasePath,
-  onPickWorktreeBasePath,
+  onPick,
+}: {
+  repoPath: string;
+  isDisabled: boolean;
+  onPick: () => void;
+}): ReactElement {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="repo-path">Repository folder</Label>
+      <div className={PATH_ROW_CLASS_NAME}>
+        <PathInput id="repo-path" value={repoPath} readOnly />
+        <FolderButton label="Change folder" isDisabled={isDisabled} onClick={onPick} />
+      </div>
+    </div>
+  );
+});
+
+const WorktreeFolderField = memo(function WorktreeFolderField({
+  worktreeBasePath,
+  effectiveWorktreeBasePath,
+  isDisabled,
+  onPick,
   onUpdateSelectedRepoConfig,
 }: {
+  worktreeBasePath: string;
+  /** The folder in use, which the empty field shows as its placeholder. */
+  effectiveWorktreeBasePath: string | null;
   isDisabled: boolean;
-  selectedRepoConfig: SettingsRepoConfig;
-  selectedRepoEffectiveWorktreeBasePath: string | null;
-  onPickWorktreeBasePath: () => void;
+  onPick: () => void;
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
   return (
@@ -350,33 +387,30 @@ function RepositoryWorktreeBasePathSection({
       <div className={PATH_ROW_CLASS_NAME}>
         <PathInput
           id="repo-worktree-path"
-          placeholder={selectedRepoEffectiveWorktreeBasePath ?? "/absolute/path/outside/repo"}
-          value={selectedRepoConfig.worktreeBasePath ?? ""}
+          placeholder={effectiveWorktreeBasePath ?? "/absolute/path/outside/repo"}
+          value={worktreeBasePath}
           disabled={isDisabled}
           aria-describedby="repo-worktree-path-hint"
           onChange={(event) => {
-            const worktreeBasePath = event.currentTarget.value;
+            const nextWorktreeBasePath = event.currentTarget.value;
             onUpdateSelectedRepoConfig((repoConfig) => ({
               ...repoConfig,
-              worktreeBasePath,
+              worktreeBasePath: nextWorktreeBasePath,
             }));
           }}
         />
-        <FolderButton
-          label="Choose folder"
-          isDisabled={isDisabled}
-          onClick={onPickWorktreeBasePath}
-        />
+        <FolderButton label="Choose folder" isDisabled={isDisabled} onClick={onPick} />
       </div>
       <p id="repo-worktree-path-hint" className="text-xs text-muted-foreground">
         Leave it blank to use the default folder.
       </p>
     </div>
   );
-}
+});
 
-function RepositoryBranchSettingsSection({
-  selectedRepoConfig,
+const BranchFields = memo(function BranchFields({
+  branchPrefix,
+  defaultTargetBranch,
   branches,
   branchesError,
   isLoadingBranches,
@@ -384,7 +418,8 @@ function RepositoryBranchSettingsSection({
   onRetryBranchesLoad,
   onUpdateSelectedRepoConfig,
 }: {
-  selectedRepoConfig: SettingsRepoConfig;
+  branchPrefix: string;
+  defaultTargetBranch: GitTargetBranch | null;
   branches: GitBranch[];
   branchesError: string | null;
   isLoadingBranches: boolean;
@@ -401,7 +436,7 @@ function RepositoryBranchSettingsSection({
         </div>
         <Input
           id="repo-branch-prefix"
-          value={selectedRepoConfig.branchPrefix}
+          value={branchPrefix}
           disabled={isDisabled}
           onChange={(event) => {
             const nextBranchPrefix = event.currentTarget.value;
@@ -415,7 +450,7 @@ function RepositoryBranchSettingsSection({
       </div>
 
       <DefaultTargetBranchField
-        value={selectedRepoConfig.defaultTargetBranch}
+        value={defaultTargetBranch}
         branches={branches}
         isLoading={isLoadingBranches}
         error={branchesError}
@@ -423,10 +458,13 @@ function RepositoryBranchSettingsSection({
         labelAction={<SharingControl target={TARGET_BRANCH} label="Default target branch" />}
         hint={<SharingHint target={TARGET_BRANCH} />}
         onRetry={onRetryBranchesLoad}
-        onChange={(defaultTargetBranch) =>
-          onUpdateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, defaultTargetBranch }))
+        onChange={(nextTargetBranch) =>
+          onUpdateSelectedRepoConfig((repoConfig) => ({
+            ...repoConfig,
+            defaultTargetBranch: nextTargetBranch,
+          }))
         }
       />
     </div>
   );
-}
+});

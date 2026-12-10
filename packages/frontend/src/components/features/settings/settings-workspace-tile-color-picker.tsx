@@ -1,7 +1,7 @@
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { Check } from "lucide-react";
 import { type ReactElement, useId, useRef, useState } from "react";
-import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
+import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -202,8 +202,9 @@ function CustomColorFields({
 type WorkspaceTileColorPickerProps = {
   /** The color the user picked, or `null` for the neutral tile. */
   pickedColor: string | null;
-  /** The workspace whose letters the tiles of the field and of No color show. */
-  workspace: Pick<WorkspaceTileSource, "workspaceName" | "abbreviation">;
+  /** The workspace name and letters, which the tiles of the field and of No color show. */
+  workspaceName: string;
+  abbreviation: string | null;
   isDisabled: boolean;
   "aria-labelledby": string;
   "aria-describedby"?: string;
@@ -216,7 +217,8 @@ type WorkspaceTileColorPickerProps = {
  */
 export function WorkspaceTileColorPicker({
   pickedColor,
-  workspace,
+  workspaceName,
+  abbreviation,
   isDisabled,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
@@ -229,7 +231,7 @@ export function WorkspaceTileColorPicker({
   const isArrowNavigation = useRef(false);
   const view = choiceView(pickedColor);
   // These small tiles show the letters, not the repository image, so the color stays visible.
-  const tile = { ...workspace, iconDataUrl: null };
+  const tile = { workspaceName, abbreviation, iconDataUrl: null };
   const neutralTile = <WorkspaceTile size="xs" workspace={{ ...tile, tileColor: null }} />;
 
   return (
