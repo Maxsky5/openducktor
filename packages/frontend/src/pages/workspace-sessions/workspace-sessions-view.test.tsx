@@ -737,6 +737,7 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
     const frames = createAnimationFrameTestDriver();
     frames.install();
     try {
+      await settleReads(view.queryClient);
       const heading = records.length ? "First" : "Workspace session";
       await view.findByRole("heading", { name: heading });
       const draft = records.length ? await view.findByLabelText("Chat draft") : null;
@@ -831,6 +832,7 @@ test("returning after background archive and toast dismissal leaves the archived
     },
   );
   try {
+    await settleReads(view.queryClient);
     await view.findByRole("heading", { name: "First" });
     const back = view.getByRole("button", { name: "Back" });
     await openArchive(view, "First", "primary");
@@ -1048,6 +1050,7 @@ test.each([true, false])(
       { viaSessionsPage: true },
     );
     try {
+      await settleReads(view.queryClient);
       const draft = await view.findByTestId("First draft");
       await waitFor(() =>
         expect(view.container.querySelectorAll("[data-terminal-viewport]")).toHaveLength(1),

@@ -436,18 +436,20 @@ const completeTurn = async (
 ): Promise<void> => {
   const ref = { repoPath: "/repo", ...source };
   h.live.get(agentSessionRefKey(ref))!.activity = "idle";
-  h.messageDelivery.observeChanges([
-    {
-      type: "transcript_event",
-      event: {
-        type: "session_idle",
-        sessionRef: ref,
-        externalSessionId: source.externalSessionId,
-        timestamp,
-        turnOutcome: "completed",
+  Effect.runSync(
+    h.messageDelivery.observeChanges([
+      {
+        type: "transcript_event",
+        event: {
+          type: "session_idle",
+          sessionRef: ref,
+          externalSessionId: source.externalSessionId,
+          timestamp,
+          turnOutcome: "completed",
+        },
       },
-    },
-  ]);
+    ]),
+  );
   await h.runBackground();
 };
 

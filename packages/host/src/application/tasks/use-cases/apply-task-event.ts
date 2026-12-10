@@ -111,6 +111,7 @@ export const createTaskEventUseCase = (
             taskStore,
             request,
             commitDecision(workflow, taskWorkflows, current, admitted, request),
+            request.enqueueMessage,
           ).pipe(
             Effect.map((updated) => enrichTask(taskWorkflows.forTask(updated), updated)),
             mapTaskMutationProgressErrors,

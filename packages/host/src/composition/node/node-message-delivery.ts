@@ -25,6 +25,7 @@ export const createNodeMessageDelivery = ({
   runtimeRegistry,
   runtimeDefinitions,
   resolveSessionProfileId,
+  liveSequence,
   ...dependencies
 }: Pick<
   AgentMessageDeliveryDependencies,
@@ -34,7 +35,11 @@ export const createNodeMessageDelivery = ({
   | "runOperation"
   | "prepareQueueResume"
   | "commitQueueResume"
+  | "isWorkspaceBlocked"
+  | "persistence"
+  | "runQueueMaintenance"
 > & {
+  readonly liveSequence?: { value: number };
   readonly eventBus: HostEventBusPort | undefined;
   readonly onBackgroundFailure: (
     failure: HostOperationErrorAggregate,
@@ -79,6 +84,7 @@ export const createNodeMessageDelivery = ({
       ),
     );
   };
+  const publish = createLiveSessionPublisher(eventBus);
   const service = createAgentMessageDeliveryService({
     ...dependencies,
     submissionFingerprint: (input) =>
@@ -97,7 +103,13 @@ export const createNodeMessageDelivery = ({
         ]);
         return resolveRuntimeSteeringAvailability(descriptor, status?.version ?? null);
       }),
-    publish: createLiveSessionPublisher(eventBus),
+    publish: (envelope) =>
+      publish(
+        envelope.type === "message_queue_updated" && liveSequence
+          ? { ...envelope, sequence: ++liveSequence.value }
+          : envelope,
+      ),
+    isClosing: () => closing,
     runInBackground: runBackground,
     now: () => new Date().toISOString(),
   });
@@ -108,9 +120,13 @@ export const createNodeMessageDelivery = ({
     manage: (input: Parameters<typeof service.manage>[0]) => supervise(service.manage(input)),
     /** Stops background deliveries before the runtimes that they send to stop. */
     shutdown: () =>
-      Effect.suspend(() => {
-        closing = true;
-        return Scope.close(deliveriesScope, Exit.void);
-      }),
+      service.pauseInterruptedTurns().pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            closing = true;
+            return Scope.close(deliveriesScope, Exit.void);
+          }),
+        ),
+      ),
   };
 };

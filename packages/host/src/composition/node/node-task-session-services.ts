@@ -76,6 +76,7 @@ export const createNodeTaskSessionServices = ({
   naming,
   workflowLaunch,
   pauseForStop,
+  queueHoldsSubmission,
   savedSessions,
   claudeSessionMetadata,
   prepareRolePolicy,
@@ -118,6 +119,9 @@ export const createNodeTaskSessionServices = ({
     deniedToolParts: AgentRuntimeQueryDependencies["deniedToolParts"];
   };
   pauseForStop: Parameters<typeof createAgentSessionCommandService>[0]["pauseForStop"];
+  queueHoldsSubmission: NonNullable<
+    Parameters<typeof createAgentSessionCommandService>[0]["queueHoldsSubmission"]
+  >;
   /** The saved chats and tasks that own sessions and worktrees. */
   savedSessions: Pick<
     NodeTaskAssetServices,
@@ -275,6 +279,7 @@ export const createNodeTaskSessionServices = ({
     canonicalizeRepoPath,
     repositoryPolicy,
     pauseForStop,
+    queueHoldsSubmission,
     readSessionRootRefs,
     turnPreparation,
     approvalPolicy,

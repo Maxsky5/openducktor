@@ -1,3 +1,4 @@
+import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { memoryApprovalStore } from "./remote-approval.test-support";
 import { afterAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Server } from "node:net";
@@ -62,6 +63,7 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
       terminalService: terminal.service,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: createNotificationStream(),
+      localAttachments: createLocalAttachmentAdapter(),
       taskAssetReadService: {
         read: () => Effect.succeed(null),
         readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),

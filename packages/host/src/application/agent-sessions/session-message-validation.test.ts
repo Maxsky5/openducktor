@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
@@ -69,7 +70,7 @@ const setup = (
   let stored = true;
   let nativeModel = savedModel;
   const order: string[] = [];
-  const background: Effect.Effect<void>[] = [];
+  const background: Effect.Effect<void, import("../../effect/host-errors").HostError>[] = [];
   let activity: AgentSessionLiveSnapshot["activity"] = "idle";
   let foregroundTurnActive: boolean | undefined;
   let statusUnavailableReason: string | undefined;
@@ -242,6 +243,7 @@ const setup = (
     },
   });
   const delivery = createAgentMessageDeliveryService({
+    persistence: inMemoryQueuePersistence(),
     canonicalizeRepoPath: Effect.succeed,
     submissionFingerprint: JSON.stringify,
     prepare: commands.prepareUserMessage,
@@ -323,20 +325,22 @@ describe("message delivery uses prepared session settings", () => {
   test("editing a queued message needs no catalog and stores no model", async () => {
     const h = setup("opencode");
     h.setActivity("running");
-    h.delivery.observeChanges([
-      {
-        type: "session_upsert",
-        session: {
-          ref: h.target,
-          title: "Session",
-          activity: "running",
-          startedAt: "2026-10-13T12:00:00Z",
-          pendingApprovals: [],
-          pendingQuestions: [],
-          contextUsage: null,
+    Effect.runSync(
+      h.delivery.observeChanges([
+        {
+          type: "session_upsert",
+          session: {
+            ref: h.target,
+            title: "Session",
+            activity: "running",
+            startedAt: "2026-10-13T12:00:00Z",
+            pendingApprovals: [],
+            pendingQuestions: [],
+            contextUsage: null,
+          },
         },
-      },
-    ]);
+      ]),
+    );
     try {
       await Effect.runPromise(
         h.delivery.submit({
@@ -439,7 +443,7 @@ describe("explicit settings ordering", () => {
     const publish = async () => {
       const pending = changes.splice(0);
       for (const change of pending) await Effect.runPromise(h.commands.observeOperation(change));
-      h.delivery.observeChanges(pending);
+      Effect.runSync(h.delivery.observeChanges(pending));
     };
     try {
       send(
@@ -519,7 +523,7 @@ describe("explicit settings ordering", () => {
     const h = setup("opencode", Effect.succeed(settingsCatalog));
     h.setActivity("running");
     h.setForeground(true);
-    h.delivery.observeChanges([{ type: "session_upsert", session: h.live() }]);
+    Effect.runSync(h.delivery.observeChanges([{ type: "session_upsert", session: h.live() }]));
     try {
       await Effect.runPromise(
         h.delivery.submit({
@@ -536,21 +540,23 @@ describe("explicit settings ordering", () => {
       h.setForeground(false);
       const free = { type: "session_upsert" as const, session: h.live() };
       await Effect.runPromise(h.commands.observeOperation(free));
-      h.delivery.observeChanges([
-        {
-          type: "transcript_event",
-          event: {
-            type: "session_turn_finished",
-            sessionRef: h.target,
-            externalSessionId: h.target.externalSessionId,
-            timestamp: "2026-10-13T12:01:00Z",
-            completionId: "automatic-result",
-            messageIds: [],
-            turnOutcome: "completed",
+      Effect.runSync(
+        h.delivery.observeChanges([
+          {
+            type: "transcript_event",
+            event: {
+              type: "session_turn_finished",
+              sessionRef: h.target,
+              externalSessionId: h.target.externalSessionId,
+              timestamp: "2026-10-13T12:01:00Z",
+              completionId: "automatic-result",
+              messageIds: [],
+              turnOutcome: "completed",
+            },
           },
-        },
-        free,
-      ]);
+          free,
+        ]),
+      );
       await Promise.all([
         updating,
         ...h.background.splice(0).map((effect) => Effect.runPromise(effect)),
@@ -651,7 +657,7 @@ describe("explicit settings ordering", () => {
   test("applies settings before an idle event drains a queued message", async () => {
     const h = setup("opencode", Effect.succeed(settingsCatalog));
     h.setActivity("running");
-    h.delivery.observeChanges([{ type: "session_upsert", session: h.live() }]);
+    Effect.runSync(h.delivery.observeChanges([{ type: "session_upsert", session: h.live() }]));
     try {
       await Effect.runPromise(
         h.delivery.submit({
@@ -668,19 +674,21 @@ describe("explicit settings ordering", () => {
       h.setActivity("idle");
       const idle = { type: "session_upsert" as const, session: h.live() };
       await Effect.runPromise(h.commands.observeOperation(idle));
-      h.delivery.observeChanges([
-        idle,
-        {
-          type: "transcript_event",
-          event: {
-            type: "session_idle",
-            sessionRef: h.target,
-            externalSessionId: h.target.externalSessionId,
-            timestamp: "2026-10-13T12:01:00Z",
-            turnOutcome: "completed",
+      Effect.runSync(
+        h.delivery.observeChanges([
+          idle,
+          {
+            type: "transcript_event",
+            event: {
+              type: "session_idle",
+              sessionRef: h.target,
+              externalSessionId: h.target.externalSessionId,
+              timestamp: "2026-10-13T12:01:00Z",
+              turnOutcome: "completed",
+            },
           },
-        },
-      ]);
+        ]),
+      );
       await Promise.all([
         updating,
         ...h.background.splice(0).map((effect) => Effect.runPromise(effect)),

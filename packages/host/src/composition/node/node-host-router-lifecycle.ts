@@ -42,6 +42,7 @@ export const createNodeHostRouterLifecycle = ({
   assets,
   shutdownWorkspaceFiles,
   initializeAdmission,
+  initializeMessageQueues,
   shutdownWorkspaceImports,
   shutdownWorkspaceSessionPersistence,
   shutdownMessageDeliveries,
@@ -65,6 +66,7 @@ export const createNodeHostRouterLifecycle = ({
   browserService,
 }: {
   shutdownWorkspaceFiles: () => Effect.Effect<void>;
+  initializeMessageQueues: () => Effect.Effect<void, HostOperationErrorAggregate>;
   initializeAdmission: () => Effect.Effect<void, WorkspaceSettingsError>;
   shutdownWorkspaceImports: () => Effect.Effect<void, HostOperationErrorAggregate>;
   shutdownWorkspaceSessionPersistence: () => Effect.Effect<void>;
@@ -97,6 +99,7 @@ export const createNodeHostRouterLifecycle = ({
 }): NodeHostRouterLifecycle => {
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
   let taskAssetStagingSwept = false;
+  let queuesInitialized = false;
   let runtimesInitialized = false;
   const stopTaskSyncLoop = () =>
     Effect.gen(function* () {
@@ -116,6 +119,10 @@ export const createNodeHostRouterLifecycle = ({
         if (!taskAssetStagingSwept) {
           yield* startupSweep();
           taskAssetStagingSwept = true;
+        }
+        if (!queuesInitialized) {
+          yield* initializeMessageQueues();
+          queuesInitialized = true;
         }
         // Coverage starts before any runtime, so no agent can commit a change before it.
         yield* autopilot.initialize();

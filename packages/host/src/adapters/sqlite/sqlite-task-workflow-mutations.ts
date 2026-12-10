@@ -1,4 +1,6 @@
-import { workflowArtifactId } from "@openducktor/contracts";
+import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
+import { clearMessageQueues, saveQueue, taskQueuesFilter } from "./sqlite-session-message-queues";
+import { TASK_CLOSED_STATE, workflowArtifactId } from "@openducktor/contracts";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -47,9 +49,11 @@ const readTransitionMetadata = (session: HostDatabaseSession, workspaceId: strin
 export const createSqliteTaskWorkflowMutations = ({
   contextProvider: withDatabase,
   now,
+  onQueuesCleared,
 }: {
   contextProvider: SqliteTaskRepositoryContextProvider;
   now: () => Date;
+  onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
 }): Pick<TaskStorePort, "saveWorkflowArtifact" | "transitionTask"> => {
   return {
     saveWorkflowArtifact<E>(input: AtomicWorkflowArtifactWrite<E>) {
@@ -83,6 +87,12 @@ export const createSqliteTaskWorkflowMutations = ({
                   status: decision.success.status,
                   updatedAt,
                 });
+              if (decision.success.status === TASK_CLOSED_STATE)
+                yield* clearMessageQueues(
+                  session,
+                  taskQueuesFilter(context.workspaceId, input.taskId),
+                  onQueuesCleared,
+                );
               const artifact = yield* insertWorkflowArtifact(session, context.workspaceId, {
                 ...input,
                 name: declared.label,
@@ -142,6 +152,26 @@ export const createSqliteTaskWorkflowMutations = ({
               );
               const decision = input.decide(current);
               if (decision._tag === "Failure") return { value: Result.fail(decision.failure) };
+              if (input.enqueueMessage) {
+                const scope = input.enqueueMessage.target.sessionScope;
+                if (
+                  scope.kind !== "workflow" ||
+                  scope.workspaceId !== context.workspaceId ||
+                  scope.taskId !== input.taskId ||
+                  decision.success.status === TASK_CLOSED_STATE
+                )
+                  return yield* new HostValidationError({
+                    field: "session",
+                    message: "Queued feedback requires a saved session of an open task.",
+                  });
+                yield* saveQueue(session, input.enqueueMessage);
+              }
+              if (decision.success.status === TASK_CLOSED_STATE)
+                yield* clearMessageQueues(
+                  session,
+                  taskQueuesFilter(context.workspaceId, input.taskId),
+                  onQueuesCleared,
+                );
               if (decision.success.status === current.status)
                 return { value: Result.succeed<TaskRecord>(current) };
               yield* updateTaskStatus(session, context.workspaceId, {

@@ -169,9 +169,10 @@ describe("agent message delivery: queue actions and steering", () => {
     expect(harness.pause()).toContain("You stopped the agent");
 
     harness.upsertSession({ activity: "running" });
-    harness.service.observeChanges([{ type: "session_removed", ref }]);
+    Effect.runSync(harness.service.observeChanges([{ type: "session_removed", ref }]));
     const removedResume = await failureOf(harness.manage({ kind: "resume" }));
-    expect(removedResume).toBeNull();
+    expect(removedResume?.message).toContain("Reopen it");
+    expect(harness.pause()).toContain("You stopped the agent");
 
     harness.upsertSession({ activity: "idle" });
     await harness.manage({ kind: "resume" });
@@ -206,6 +207,28 @@ describe("agent message delivery: queue actions and steering", () => {
 
     await harness.manage({ kind: "steer", submissionId: "submission-first" });
 
+    expect(harness.service.listQueues("/repo")).toEqual([]);
+  });
+
+  test("keeps the failure pause after live confirmation clears the only queued steer", async () => {
+    const harness = createHarness();
+    harness.outcomes.push("busy", acceptedThenFailed("first", "steer"));
+    await harness.submit("first");
+    harness.upsertSession({ activity: "running" });
+    harness.setOnSend(() => {
+      harness.userMessage("message-first", "submission-first");
+      expect(harness.queueTexts()).toEqual([]);
+    });
+
+    const failure = await failureOf(
+      harness.manage({ kind: "steer", submissionId: "submission-first" }),
+    );
+    expect(failure).not.toBeNull();
+    expect(harness.queueTexts()).toEqual([]);
+    expect(harness.pause() ?? "").toContain(
+      "The agent received the message, but a later update failed",
+    );
+    await harness.manage({ kind: "resume" });
     expect(harness.service.listQueues("/repo")).toEqual([]);
   });
 
@@ -304,9 +327,7 @@ describe("agent message delivery: queue actions and steering", () => {
     await harness.runBackground();
 
     expect(failure).toMatchObject({ message: "Turn ended." });
-    expect(harness.pause()).toBe(
-      "Steering failed: Turn ended. Resume the queue to send the next message.",
-    );
+    expect(harness.pause()).toBe("Steering failed: Turn ended.");
     expect(harness.queueTexts()).toEqual(["first:queued"]);
     expect(harness.sentTexts()).toEqual(["first:new_turn", "now:steer"]);
   });
@@ -320,7 +341,9 @@ describe("agent message delivery: queue actions and steering", () => {
     harness.upsertSession({ activity: "running" });
     await failureOf(harness.submit("now", "steer"));
 
-    expect(harness.pause()).toContain("The agent received the message, but a later update failed");
+    expect(harness.pause() ?? "").toContain(
+      "The agent received the message, but a later update failed",
+    );
     expect(harness.sentTexts()).toEqual(["first:new_turn", "now:steer"]);
   });
 
@@ -372,9 +395,9 @@ describe("agent message delivery: unknown acceptance", () => {
       const failure = await failureOf(harness.manage(action));
       expect(failure?.message).toContain("cannot tell if the agent received this message");
     }
-    expect(harness.pause()).toContain("cannot tell if the agent received a message");
+    expect(harness.pause()).toContain("Check the conversation");
     const resumeFailure = await failureOf(harness.manage({ kind: "resume" }));
-    expect(resumeFailure?.message).toContain("cannot tell if the agent received a message");
+    expect(resumeFailure?.message).toContain("Check the conversation");
     harness.idle();
     await harness.runBackground();
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
@@ -385,7 +408,7 @@ describe("agent message delivery: unknown acceptance", () => {
 
     // The remaining message waits for Resume after the unknown result resolves.
     expect(harness.queueTexts()).toEqual(["second:queued"]);
-    expect(harness.pause()).toContain("Resume the queue to send the next message");
+    expect(harness.pause()).toBe("The agent received the message whose delivery was unknown.");
     await harness.manage({ kind: "resume" });
     await harness.runBackground();
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn", "second:new_turn"]);
@@ -442,7 +465,7 @@ describe("agent message delivery: unknown acceptance", () => {
     expect(steered).toMatchObject({ kind: "queued" });
     expect(harness.queueTexts()).toEqual(["now:acceptance_unknown"]);
     const resumeFailure = await failureOf(harness.manage({ kind: "resume" }));
-    expect(resumeFailure?.message).toContain("cannot tell if the agent received a message");
+    expect(resumeFailure?.message).toContain("Check the conversation");
   });
 
   test("keeps the unknown-delivery pause when another message reaches the agent", async () => {
@@ -460,7 +483,7 @@ describe("agent message delivery: unknown acceptance", () => {
     await harness.manage({ kind: "steer", submissionId: "submission-second" });
 
     expect(harness.queueTexts()).toEqual(["first:acceptance_unknown"]);
-    expect(harness.pause()).toContain("cannot tell if the agent received a message");
+    expect(harness.pause()).toContain("Check the conversation");
   });
 
   test.each([

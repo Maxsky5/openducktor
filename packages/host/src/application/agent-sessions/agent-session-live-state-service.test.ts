@@ -1183,8 +1183,12 @@ describe("createAgentSessionLiveStateService", () => {
       faultLog: () => Effect.void,
       publish: (event) => events.push(event),
       messageQueues: {
+        observeAttached: () => {},
         listQueues: (repoPath) => (repoPath === "/repo" ? [queue] : []),
-        observeChanges: (envelopes) => observed.push([...envelopes]),
+        observeChanges: (envelopes) =>
+          Effect.sync(() => {
+            observed.push([...envelopes]);
+          }),
       },
     });
     await Effect.runPromise(
@@ -1246,9 +1250,12 @@ describe("createAgentSessionLiveStateService", () => {
         }
       },
       messageQueues: {
+        observeAttached: () => {},
         listQueues: () => [],
         observeChanges: (envelopes) =>
-          observedBatches.push(envelopes.map((envelope) => envelope.type)),
+          Effect.sync(() => {
+            observedBatches.push(envelopes.map((envelope) => envelope.type));
+          }),
       },
     });
     await Effect.runPromise(

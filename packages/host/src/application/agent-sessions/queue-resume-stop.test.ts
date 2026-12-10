@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
@@ -33,11 +34,12 @@ test("Stop during queue Resume preparation retains the pause and prevents post-S
   });
   const entered = Deferred.makeUnsafe<void>();
   const finish = Deferred.makeUnsafe<void>();
-  const background: Effect.Effect<void>[] = [];
+  const background: Effect.Effect<void, import("../../effect/host-errors").HostError>[] = [];
   let first = true;
   let stopped = false;
   let sentAfterStop = 0;
   const delivery = createAgentMessageDeliveryService({
+    persistence: inMemoryQueuePersistence(),
     submissionFingerprint: JSON.stringify,
     canonicalizeRepoPath: Effect.succeed,
     runOperation: (ref, work, id) => owner.run(ref, "submission", work, id),
@@ -109,7 +111,7 @@ test("Stop during queue Resume preparation retains the pause and prevents post-S
     expect(sentAfterStop).toBe(0);
     expect(delivery.listQueues("/repo")).toMatchObject([
       {
-        pause: { message: "You stopped the agent. Resume the queue to send the next message." },
+        pause: { message: "You stopped the agent." },
         entries: [
           { submissionId: "one", state: "queued", parts: [{ kind: "text", text: "hello" }] },
         ],

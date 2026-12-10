@@ -7,7 +7,11 @@ import type { LocalAttachmentEntry, LocalAttachmentPort } from "../../ports/loca
 
 const localAttachmentStageDirName = "openducktor-local-attachments";
 
-export const createLocalAttachmentAdapter = (): LocalAttachmentPort => ({
+export const queueAttachmentDirectory = (configRoot: string) =>
+  path.join(configRoot, "message-queue-attachments");
+
+export const createLocalAttachmentAdapter = (configRoot?: string): LocalAttachmentPort => ({
+  ...(configRoot && { queueDirectory: () => queueAttachmentDirectory(configRoot) }),
   stageDirectory() {
     return path.join(os.tmpdir(), localAttachmentStageDirName);
   },

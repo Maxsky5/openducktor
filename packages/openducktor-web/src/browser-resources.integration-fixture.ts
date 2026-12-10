@@ -74,6 +74,7 @@ const work = createRemoteWorkInterface(
     notificationStream: notifications,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     terminalService: terminal.service,
+    localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       readBatch: () => Effect.die("Unexpected task asset batch read."),
       read: () =>

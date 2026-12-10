@@ -1,3 +1,5 @@
+import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
+import { clearMessageQueues, taskQueuesFilter } from "./sqlite-session-message-queues";
 import { resolveTaskWorkflow } from "./sqlite-task-workflow-versions";
 import { searchTasksInDatabase } from "./sqlite-task-search";
 import { latestWorkflowArtifactRows } from "./sqlite-task-workflow-artifact-queries";
@@ -67,12 +69,14 @@ const blockingTaskStoreHealth = (detail: string) => ({
 });
 
 export type CreateSqliteTaskRepositoryInput = {
+  onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
   contextProvider: SqliteTaskRepositoryContextProvider;
   now?: () => Date;
 };
 
 export const createSqliteTaskRepository = ({
   contextProvider: withDatabase,
+  onQueuesCleared,
   now = () => new Date(),
 }: CreateSqliteTaskRepositoryInput): TaskStorePort => {
   const withReadDatabase = <A>(
@@ -179,15 +183,19 @@ export const createSqliteTaskRepository = ({
     clearAgentSessionsByRoles: (input) =>
       withDatabase(input, "sqliteTaskRepository.clearAgentSessionsByRoles", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.clearAgentSessionsByRoles", (session) =>
-          clearAgentSessionsByRoles(session, context.workspaceId, input, now()).pipe(
-            Effect.map((value) => ({ value, taskId: input.taskId })),
-          ),
+          clearAgentSessionsByRoles(
+            session,
+            context.workspaceId,
+            input,
+            now(),
+            onQueuesCleared,
+          ).pipe(Effect.map((value) => ({ value, taskId: input.taskId }))),
         ),
       ),
     deleteAgentSession: (input) =>
       withDatabase(input, "sqliteTaskRepository.deleteAgentSession", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.deleteAgentSession", (session) =>
-          deleteAgentSession(session, context.workspaceId, input, now()).pipe(
+          deleteAgentSession(session, context.workspaceId, input, now(), onQueuesCleared).pipe(
             Effect.map((value) => ({ value, taskId: input.taskId })),
           ),
         ),
@@ -254,6 +262,11 @@ export const createSqliteTaskRepository = ({
         commitTaskMutation(context, "sqliteTaskRepository.deleteTask", (session) =>
           Effect.gen(function* () {
             yield* requireTaskRow(session, context.workspaceId, input.taskId, input.repoPath);
+            yield* clearMessageQueues(
+              session,
+              taskQueuesFilter(context.workspaceId, input.taskId),
+              onQueuesCleared,
+            );
             yield* deleteTasks(session, context.workspaceId, [input.taskId]);
             return { value: true, taskId: input.taskId, removed: true };
           }),
@@ -423,7 +436,7 @@ export const createSqliteTaskRepository = ({
           }),
         ),
       ),
-    ...createSqliteTaskWorkflowMutations({ contextProvider: withDatabase, now }),
+    ...createSqliteTaskWorkflowMutations({ contextProvider: withDatabase, now, onQueuesCleared }),
     updateTask: (input) =>
       withDatabase(input, "sqliteTaskRepository.updateTask", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.updateTask", (session) =>
@@ -456,7 +469,7 @@ export const createSqliteTaskRepository = ({
     upsertAgentSession: (input) =>
       withDatabase(input, "sqliteTaskRepository.upsertAgentSession", (context) =>
         commitTaskMutation(context, "sqliteTaskRepository.upsertAgentSession", (session) =>
-          upsertAgentSession(session, context.workspaceId, input, now()).pipe(
+          upsertAgentSession(session, context.workspaceId, input, now(), onQueuesCleared).pipe(
             Effect.map((value) => ({ value, taskId: input.taskId })),
           ),
         ),

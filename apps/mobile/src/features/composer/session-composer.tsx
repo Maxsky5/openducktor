@@ -106,7 +106,7 @@ function resolveAttachmentCapabilities(composer: SessionComposerModel) {
 
 function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): ReactElement {
   const theme = useAppTheme();
-  const { target, delivery } = composer;
+  const { target } = composer;
   return (
     <>
       {composer.isWorking && !composer.isWaitingInput ? (
@@ -119,7 +119,6 @@ function ComposerCardHeader({ composer }: { composer: SessionComposerModel }): R
         commentOwnerKey={toInlineCommentDraftOwnerKey(composer.commentOwner)}
         workOwner={target.workOwner}
       />
-      {delivery.messageQueue ? <QueuePauseNotice model={delivery.messageQueue} /> : null}
       {pendingSendWarnings(composer.pendingSendItems).map(({ key, warning }) => (
         <PendingCommentsWarning key={key} warning={warning} />
       ))}
@@ -226,15 +225,19 @@ function SessionComposerView({
       />
       {/* The queue stack tucks its front card under the composer card, so no gap parts them. */}
       <View style={styles.queueAndCard}>
-        {delivery.messageQueue ? (
-          <MemoMessageQueuePanel
-            model={delivery.messageQueue}
-            steerContext={steerContext}
-            commandsOpen={commandsOpen}
-            pickers={queuePickers}
-            attachmentSupport={attachments.sourceSupport}
-            pullRequestSource={pullRequestSource}
-          />
+        {delivery.messageQueue && !composer.readOnly ? (
+          <>
+            <MemoMessageQueuePanel
+              model={delivery.messageQueue}
+              steerContext={steerContext}
+              commandsOpen={commandsOpen}
+              maintenanceOpen={gateOpen}
+              pickers={queuePickers}
+              attachmentSupport={attachments.sourceSupport}
+              pullRequestSource={pullRequestSource}
+            />
+            <QueuePauseNotice model={delivery.messageQueue} />
+          </>
         ) : null}
         <BackgroundTaskBar model={composer.backgroundTasks} commandsOpen={commandsOpen} />
         {composer.goalRow ? <GoalRow model={composer.goalRow} commandsOpen={commandsOpen} /> : null}

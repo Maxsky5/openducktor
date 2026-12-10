@@ -303,6 +303,7 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("message_queue_updated"),
+      sequence: liveStateSequenceSchema.optional(),
       queue: agentMessageQueueSnapshotSchema,
     })
     .strict(),
@@ -358,6 +359,7 @@ export type AgentSessionLiveStateEnvelope = Extract<
       | "session_operation_updated"
       | "submission_acknowledged"
       | "task_completion_updated"
+      | "message_queue_updated"
       | "usage_limit_auto_resume_updated";
   }
 >;
@@ -373,6 +375,7 @@ export const isAgentSessionLiveStateEnvelope = (
   envelope.type === "session_operation_updated" ||
   envelope.type === "submission_acknowledged" ||
   envelope.type === "task_completion_updated" ||
+  envelope.type === "message_queue_updated" ||
   envelope.type === "usage_limit_auto_resume_updated";
 
 export const agentSessionLiveListInputSchema = z

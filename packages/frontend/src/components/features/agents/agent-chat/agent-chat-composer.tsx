@@ -59,10 +59,7 @@ import {
   AgentChatComposerEditor,
   type AgentChatComposerEditorCatalog,
 } from "./agent-chat-composer-editor";
-import {
-  AgentChatMessageQueue,
-  AgentChatMessageQueuePauseNotice,
-} from "./agent-chat-message-queue";
+import { AgentChatMessageQueue } from "./agent-chat-message-queue";
 import {
   ACTIVE_COMPOSER_CARD_CLASS_NAME,
   COMPOSER_CARD_CLASS_NAME,
@@ -736,7 +733,7 @@ function AgentChatComposerFormView({
         }}
       />
       {/* Queue controls stay available while the runtime cannot receive messages. */}
-      {model.messageQueue && !model.isReadOnly ? (
+      {model.messageQueue ? (
         <AgentChatMessageQueue model={model.messageQueue} composer={model} />
       ) : null}
       <AgentChatBackgroundTaskBar
@@ -771,9 +768,6 @@ function AgentChatComposerFormView({
             citationOwnerKey={model.citationOwnerKey}
             commentOwnerKey={model.commentOwnerKey}
           />
-          {model.messageQueue && !model.isReadOnly ? (
-            <AgentChatMessageQueuePauseNotice model={model.messageQueue} />
-          ) : null}
           <AgentChatComposerPendingNotices
             pendingSendItems={pendingSendItems}
             pendingSendBlockedReason={pendingSendBlockedReason}

@@ -1,3 +1,4 @@
+import { createSqliteSessionMessageQueueStore } from "../../adapters/sqlite/sqlite-session-message-queue-store";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
@@ -375,6 +376,110 @@ describe("createNodeEffectHostCommandRouter", () => {
       expect(await readFile(`${configPath}.backup`, "utf8")).toBe(original);
     } finally {
       await Promise.all(routers.map((router) => Effect.runPromise(router.dispose())));
+    }
+  });
+
+  test("starts with a saved queue whose workspace checkout is missing", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "odt-queue-checkout-")));
+    routerDirectories.push(root);
+    const configRoot = path.join(root, "config");
+    const healthy = { workspaceId: "healthy", repoPath: path.join(root, "healthy") };
+    const missing = { workspaceId: "missing", repoPath: path.join(root, "missing") };
+    await mkdir(healthy.repoPath);
+    const config = createDefaultGlobalConfig();
+    config.workspaces[healthy.workspaceId] = repoConfigFixture(healthy);
+    config.workspaces[missing.workspaceId] = repoConfigFixture(missing);
+    const fixture = await createSharedSettingsFixture({
+      configPath: path.join(configRoot, "config.json"),
+      config,
+    });
+    await fixture.cleanup();
+
+    const manager = createSqliteHostDatabaseManager({
+      configDir: configRoot,
+      taskWorkflows: builtinTaskWorkflows,
+      openConnection: openHostDatabaseTestConnection,
+    });
+    const target = {
+      repoPath: missing.repoPath,
+      runtimeKind: "codex" as const,
+      workingDirectory: missing.repoPath,
+      externalSessionId: "missing-chat",
+      sessionScope: { kind: "repository" as const, workspaceId: missing.workspaceId },
+    };
+    try {
+      await Effect.runPromise(
+        createSqliteWorkspaceSessionStore({
+          contextProvider: manager.withDatabase,
+          workspacesProvider: manager.readWorkspaces,
+        }).create({
+          ...missing,
+          ownershipScope: workspaceSessionOwnership(missing),
+          session: {
+            id: "chat",
+            runtimeKind: target.runtimeKind,
+            externalSessionId: target.externalSessionId,
+            executionTarget: { kind: "local_repo_root", workingDirectory: missing.repoPath },
+            roleSnapshot: null,
+            selectedModel: null,
+            generatedTitle: null,
+            manualTitle: null,
+            targetBranch: null,
+            createdAt: 1,
+            updatedAt: 1,
+            archivedAt: null,
+          },
+        }),
+      );
+      await Effect.runPromise(
+        createSqliteSessionMessageQueueStore(manager).write({
+          target,
+          before: { entries: [], pause: null },
+          after: {
+            entries: [
+              {
+                submissionId: "pending",
+                queuedAt: "2026-10-03T10:00:00.000Z",
+                parts: [{ kind: "text", text: "Wait for the checkout." }],
+                state: "queued",
+                error: null,
+                unknownMessageId: null,
+              },
+            ],
+            pause: null,
+          },
+        }),
+      );
+    } finally {
+      await Effect.runPromise(manager.dispose());
+    }
+
+    const router = await createRouter({
+      configRoot,
+      logger: createLogger().logger,
+      eventBus: createEventBus(),
+    });
+    try {
+      await Effect.runPromise(router.initialize());
+      expect(
+        await Effect.runPromise(
+          router.invoke("agent_session_live_attach", { repoPath: healthy.repoPath }),
+        ),
+      ).toMatchObject({ repoPath: healthy.repoPath, messageQueues: [] });
+
+      await mkdir(missing.repoPath);
+      expect(
+        await Effect.runPromise(
+          router.invoke("agent_session_live_attach", { repoPath: missing.repoPath }),
+        ),
+      ).toMatchObject({
+        sessions: [],
+        messageQueues: [
+          { target, entries: [{ submissionId: "pending", state: "queued" }], pause: null },
+        ],
+      });
+    } finally {
+      await Effect.runPromise(router.dispose());
     }
   });
 

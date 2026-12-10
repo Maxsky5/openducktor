@@ -217,6 +217,7 @@ export type CreateAgentSessionLiveStateServiceInput = {
   ) => Effect.Effect<AgentSessionLiveEnvelope, HostError>;
   readonly coordinator?: LiveStateCoordinator;
   readonly messageQueues: AgentMessageQueueObserver;
+  readonly liveSequence?: { value: number };
   /** Runs after a runtime adapter registers and restores its sessions. It must not block. */
   readonly onRuntimeRegistered?: (adapter: AgentSessionLiveAdapterPort) => void;
 };

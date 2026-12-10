@@ -38,9 +38,9 @@ export const createLiveChangePublisher =
   (changes: ReadonlyArray<AgentSessionLiveAdapterChange>): Effect.Effect<void, HostError> =>
     Effect.suspend(() => {
       const published: AgentSessionLiveEnvelope[] = [];
-      const observeQueues = Effect.sync(() => messageQueues.observeChanges(published));
+      const observeQueues = Effect.suspend(() => messageQueues.observeChanges(published));
       return Effect.gen(function* () {
-        let faultLogFailure: HostError | null = null;
+        let failure: HostError | null = null;
         // Release holds on removal even if an earlier publication fails.
         for (const change of changes) {
           if (change.type === "session_removed") workflowLaunchHold.release(change.ref);
@@ -59,14 +59,24 @@ export const createLiveChangePublisher =
             envelope.event.turnOutcome !== "completed";
           if (pausesQueue) {
             // Native failure must pause delivery even when publishing that outcome fails.
-            messageQueues.observeChanges([...published, envelope]);
+            const observations = [...published, envelope];
             published.length = 0;
+            yield* messageQueues.observeChanges(observations);
           }
           observeNotificationInput?.(envelope, change.provenance ?? "live");
           const result = yield* publishEnvelopeResult(envelope, change.provenance);
           if (!pausesQueue) published.push(envelope);
-          if (faultLogFailure === null && result) faultLogFailure = result;
+          failure ??= result;
         }
-        if (faultLogFailure) return yield* Effect.fail(faultLogFailure);
-      }).pipe(Effect.ensuring(observeQueues));
+        if (failure) return yield* Effect.fail(failure);
+      }).pipe(
+        Effect.exit,
+        Effect.flatMap((result) =>
+          observeQueues.pipe(
+            Effect.andThen(
+              result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
+            ),
+          ),
+        ),
+      );
     });

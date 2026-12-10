@@ -244,7 +244,7 @@ export const createNodeHostDefaultPorts = (
             }),
           generatedImageFiles:
             input.generatedImageFiles ?? createGeneratedImageFileAdapter(imageWorkers),
-          localAttachments: input.localAttachments ?? createLocalAttachmentAdapter(),
+          localAttachments: input.localAttachments ?? createLocalAttachmentAdapter(configDir.root),
           openInTools:
             input.openInTools ??
             createOpenInToolsAdapter({

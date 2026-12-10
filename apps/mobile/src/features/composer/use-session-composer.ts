@@ -339,6 +339,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     target,
     gateOpen: gate.open,
     canInteract: canInteract && !handoff.blocked,
+    readOnly,
     blockedReason: interaction.blockedReason,
     draft: draftState.draft,
     editor,

@@ -1,8 +1,11 @@
+import { sessionMessageQueues } from "./sqlite-session-message-queue-schema";
+import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
+import { clearMessageQueues } from "./sqlite-session-message-queues";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import { type AgentSessionRecord, type TaskAgentSessions } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { sqliteValues } from "./sqlite-parameters";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
@@ -179,6 +182,7 @@ export const clearAgentSessionsByRoles = (
   workspaceId: string,
   input: Parameters<TaskStorePort["clearAgentSessionsByRoles"]>[0],
   updatedAt: Date,
+  onQueuesCleared?: (result: ClearedQueues) => void,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
@@ -188,6 +192,15 @@ export const clearAgentSessionsByRoles = (
     }
     const sessions = yield* readTaskSessionsWithPositions(session, workspaceId, row.id);
     const matches = sessions.filter(({ record }) => roleSet.has(record.role.trim()));
+    yield* clearMessageQueues(
+      session,
+      and(
+        eq(sessionMessageQueues.workspaceId, workspaceId),
+        eq(sessionMessageQueues.taskId, input.taskId),
+        inArray(sessionMessageQueues.taskRole, sqliteValues([...roleSet])),
+      ),
+      onQueuesCleared,
+    );
     yield* session.execute(
       (db) =>
         db
@@ -227,11 +240,39 @@ export const clearAgentSessionsByRoles = (
     return true;
   });
 
+const clearQueuesForTaskSessions = (
+  session: HostDatabaseSession,
+  workspaceId: string,
+  taskId: string,
+  records: readonly AgentSessionRecord[],
+  onQueuesCleared?: (result: ClearedQueues) => void,
+) =>
+  records.length === 0
+    ? Effect.void
+    : clearMessageQueues(
+        session,
+        and(
+          eq(sessionMessageQueues.workspaceId, workspaceId),
+          eq(sessionMessageQueues.taskId, taskId),
+          or(
+            ...records.map((record) =>
+              and(
+                eq(sessionMessageQueues.runtimeKind, record.runtimeKind),
+                eq(sessionMessageQueues.externalSessionId, record.externalSessionId),
+                eq(sessionMessageQueues.workingDirectory, record.workingDirectory),
+              ),
+            ),
+          ),
+        ),
+        onQueuesCleared,
+      );
+
 export const upsertAgentSession = (
   session: HostDatabaseSession,
   workspaceId: string,
   input: Parameters<TaskStorePort["upsertAgentSession"]>[0],
   updatedAt: Date,
+  onQueuesCleared?: (result: ClearedQueues) => void,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const compactSession = yield* compactAgentSessionForStorage(input.session);
@@ -283,12 +324,15 @@ export const upsertAgentSession = (
     } else {
       sessions.push(compactSession);
     }
-    const nextSessions = sessions
-      .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
-      .filter(
-        (record, index) =>
-          index < 100 || linked.has(agentSessionRefKey({ ...record, repoPath: input.repoPath })),
-      );
+    sessions.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+    const pruned: AgentSessionRecord[] = [];
+    const nextSessions = sessions.filter((record, index) => {
+      if (index < 100 || linked.has(agentSessionRefKey({ ...record, repoPath: input.repoPath })))
+        return true;
+      pruned.push(record);
+      return false;
+    });
+    yield* clearQueuesForTaskSessions(session, workspaceId, input.taskId, pruned, onQueuesCleared);
     yield* replaceTaskSessions(session, workspaceId, input.taskId, nextSessions);
     yield* session.execute(
       (db) =>
@@ -362,6 +406,7 @@ export const deleteAgentSession = (
   workspaceId: string,
   input: Parameters<TaskStorePort["deleteAgentSession"]>[0],
   updatedAt: Date,
+  onQueuesCleared?: (result: ClearedQueues) => void,
 ): Effect.Effect<boolean, SqliteTaskStoreWriteError> =>
   Effect.gen(function* () {
     const row = yield* requireTaskRow(session, workspaceId, input.taskId, input.repoPath);
@@ -383,6 +428,13 @@ export const deleteAgentSession = (
         message:
           "This runtime session belongs to a handoff chat. Clear the role's sessions to remove its full history.",
       });
+    yield* clearQueuesForTaskSessions(
+      session,
+      workspaceId,
+      input.taskId,
+      matches.map(({ record }) => record),
+      onQueuesCleared,
+    );
     yield* session.execute(
       (db) =>
         db

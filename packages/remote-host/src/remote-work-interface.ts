@@ -1,3 +1,4 @@
+import path from "node:path";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
   HOST_COMMAND_NAMES,
@@ -9,6 +10,7 @@ import {
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
+  REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_BROWSER_VIEWPORT_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
@@ -30,7 +32,7 @@ import {
   readBearerToken,
   remoteConnectionTokenSchema,
 } from "@openducktor/contracts";
-import { createLocalAttachmentAdapter, type EffectNodeHostCommandRouter } from "@openducktor/host";
+import { type EffectNodeHostCommandRouter } from "@openducktor/host";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import type { RemoteAdmissionPort } from "./remote-admission";
@@ -62,7 +64,10 @@ export type RemoteHostServices = Pick<
   | "notificationStream"
   | "terminalService"
   | "taskAssetReadService"
-> & { eventBus: BufferedHostEventBus };
+  | "localAttachments"
+> & {
+  eventBus: BufferedHostEventBus;
+};
 type Connection = {
   clientId: string;
   token: string;
@@ -136,6 +141,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
+  REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);
@@ -540,24 +546,19 @@ export const createRemoteWorkInterface = (
             );
       }
       if (route === "/local-attachment-preview" && request.method === "GET") {
-        let path: string;
-        try {
-          const resolved = await Effect.runPromise(
-            services.invoke("workspace_resolve_local_attachment_path", {
-              path: url.searchParams.get("path") ?? "",
-            }),
-          );
-          path = resolved.path;
-        } catch (cause) {
-          return hostFailureResponse(cause, cors);
+        const requested = url.searchParams.get("path");
+        if (requested && !path.isAbsolute(requested)) {
+          try {
+            const resolved = await Effect.runPromise(
+              services.invoke("workspace_resolve_local_attachment_path", { path: requested }),
+            );
+            url.searchParams.set("path", resolved.path);
+          } catch (cause) {
+            return remoteJson(hostErrorResponse(cause), 500, cors);
+          }
         }
-        url.searchParams.set("path", path);
         return await Effect.runPromise(
-          localAttachmentPreviewResponse(
-            new Request(url, scoped),
-            createLocalAttachmentAdapter(),
-            cors,
-          ),
+          localAttachmentPreviewResponse(new Request(url, scoped), services.localAttachments, cors),
         );
       }
       const resource = await Effect.runPromise(
@@ -633,9 +634,6 @@ const remoteFailureResponse = (failure: RemoteFailure, headers: HeadersInit = {}
   else if (failure.code === "remote_disabled" || failure.code === "unavailable") status = 503;
   return remoteJson({ status: "rejected", failure }, status, headers);
 };
-
-const hostFailureResponse = (cause: unknown, headers: HeadersInit): Response =>
-  remoteJson(hostErrorResponse(cause), 500, headers);
 
 // Local browser clients use OS-assigned ports; packaged Electron sends an opaque origin.
 function isLocalClientOrigin(origin: string): boolean {

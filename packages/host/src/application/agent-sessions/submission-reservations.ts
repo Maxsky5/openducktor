@@ -50,15 +50,21 @@ export const createSubmissionReservations = (
 ) => {
   const submissions = new Map<
     string,
-    { fingerprint: string; result: Effect.Effect<AgentMessageSubmitResult, HostError> }
+    { fingerprint: string; result: Effect.Effect<AgentMessageSubmitResult, HostError> } | null
   >();
-  return (
+  const reserve = (
     input: AgentMessageSubmitInput,
     work: Effect.Effect<AgentMessageSubmitResult, HostError>,
   ) =>
     Effect.suspend(() => {
-      const identity = fingerprint(input);
       const prior = submissions.get(input.submissionId);
+      if (prior === null)
+        return Effect.fail(
+          actionError(
+            "This submission ID belongs to a saved message queue. Check that queue before starting a new submission.",
+          ),
+        );
+      const identity = fingerprint(input);
       if (prior)
         return prior.fingerprint === identity
           ? prior.result
@@ -83,4 +89,10 @@ export const createSubmissionReservations = (
         ),
       );
     });
+  return {
+    reserve,
+    reserveRecovered: (submissionId: string): void => {
+      submissions.set(submissionId, null);
+    },
+  };
 };

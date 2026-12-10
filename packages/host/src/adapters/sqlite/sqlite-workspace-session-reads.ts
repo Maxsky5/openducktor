@@ -21,6 +21,25 @@ export const workspaceSessionScope = (workspaceId: string, sessionId?: string) =
     sessionId === undefined ? undefined : eq(workspaceSessions.id, sessionId),
   );
 
+/** Parses a record and fills its runtime profile from the selected model. */
+export const validateWorkspaceSessionRecord = (value: WorkspaceSession) =>
+  Effect.try({
+    try: () => {
+      const parsed = workspaceSessionSchema.parse(value);
+      const runtimeProfileId = resolveRuntimeProfileId(
+        parsed.runtimeKind,
+        parsed.runtimeProfileId ?? parsed.selectedModel?.runtimeProfileId,
+      );
+      return {
+        ...parsed,
+        runtimeProfileId,
+        selectedModel: parsed.selectedModel ? { ...parsed.selectedModel, runtimeProfileId } : null,
+      };
+    },
+    catch: (cause) =>
+      new HostValidationError({ message: "Invalid Workspace Session record.", cause }),
+  });
+
 export const encodeWorkspaceSessionRecord = (
   workspaceId: string,
   record: WorkspaceSession,

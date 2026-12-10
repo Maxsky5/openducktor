@@ -1,0 +1,66 @@
+import type { AgentMessageTarget, AgentSessionUserMessagePart } from "@openducktor/contracts";
+import type { Effect } from "effect";
+import type { HostError } from "../effect/host-errors";
+
+export type QueuePause =
+  | { readonly cause: "stopped" | "turn_interrupted" | "turn_failed" | "left_runtime" }
+  | { readonly cause: "acceptance_unknown" | "acceptance_confirmed" | "acceptance_dismissed" }
+  | {
+      readonly cause: "agent_error" | "delivery_failed" | "steer_failed" | "accepted_then_failed";
+      readonly detail: string;
+    }
+  | {
+      readonly cause: "usage_limit";
+      readonly detail: string;
+      readonly stopId: string | undefined;
+      readonly turnEnded: boolean;
+    };
+
+export const ACCEPTANCE_UNKNOWN_ERROR =
+  "OpenDucktor cannot tell if the agent received this message. Check the conversation, then dismiss it.";
+
+export type PersistedQueueKey = Pick<
+  AgentMessageTarget,
+  "runtimeKind" | "workingDirectory" | "externalSessionId"
+> & { workspaceId: string };
+
+export type PersistedQueueEntry = {
+  submissionId: string;
+  queuedAt: string;
+  parts: AgentSessionUserMessagePart[];
+  state: "queued" | "sending" | "steering" | "acceptance_unknown";
+  error: string | null;
+  unknownMessageId: string | null;
+};
+
+export type PersistedQueueState = {
+  entries: PersistedQueueEntry[];
+  pause: QueuePause | null;
+};
+
+/** A queue change that commits with another write, such as a task transition. */
+export type QueueWrite = {
+  target: AgentMessageTarget;
+  before: PersistedQueueState;
+  after: PersistedQueueState;
+};
+
+/** An entry whose saved queue was deleted with its owner. */
+export type ClearedQueueEntry = { workspaceId: string; submissionId: string };
+
+type RecoveredQueue = PersistedQueueState & {
+  target: AgentMessageTarget;
+  closed: boolean;
+};
+
+export type ClearedQueues = {
+  keys: PersistedQueueKey[];
+  entries: ClearedQueueEntry[];
+};
+
+export type SessionMessageQueueStorePort = {
+  /** Loads every saved queue. A dispatch that a stopped host left becomes `acceptance_unknown`. */
+  loadAndRecoverAll(): Effect.Effect<RecoveredQueue[], HostError>;
+  /** Saves `after` when the saved queue still equals `before`. */
+  write(write: QueueWrite): Effect.Effect<void, HostError>;
+};

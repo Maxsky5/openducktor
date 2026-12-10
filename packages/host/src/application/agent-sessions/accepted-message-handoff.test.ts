@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -43,6 +44,7 @@ test.each(["default", "steer"] as const)(
     });
     let nativeSends = 0;
     const delivery = createAgentMessageDeliveryService({
+      persistence: inMemoryQueuePersistence(),
       submissionFingerprint: JSON.stringify,
       canonicalizeRepoPath: Effect.succeed,
       runOperation: (ref, work, id) => owner.run(ref, "submission", work, id),
@@ -85,7 +87,7 @@ test.each(["default", "steer"] as const)(
                     },
                   };
                   owner.observe(accepted);
-                  delivery.observeChanges([accepted]);
+                  Effect.runSync(delivery.observeChanges([accepted]));
                 }),
               ),
             );
@@ -108,20 +110,22 @@ test.each(["default", "steer"] as const)(
         await Effect.runPromise(
           delivery.submit({ ...intent, mode: "default", submissionId: "later" }),
         );
-        delivery.observeChanges([
-          {
-            type: "session_upsert",
-            session: {
-              ref: target,
-              activity: "running",
-              title: "Chat",
-              startedAt: "2026-10-14T00:00:00Z",
-              pendingApprovals: [],
-              pendingQuestions: [],
-              contextUsage: null,
+        Effect.runSync(
+          delivery.observeChanges([
+            {
+              type: "session_upsert",
+              session: {
+                ref: target,
+                activity: "running",
+                title: "Chat",
+                startedAt: "2026-10-14T00:00:00Z",
+                pendingApprovals: [],
+                pendingQuestions: [],
+                contextUsage: null,
+              },
             },
-          },
-        ]);
+          ]),
+        );
       }
       const result = await Effect.runPromise(Effect.result(delivery.submit(intent)));
       expect(result).toMatchObject({

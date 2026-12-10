@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "../../application/agent-sessions/test-support/in-memory-queue-persistence";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { expect, test } from "bun:test";
 import type {
@@ -40,6 +41,7 @@ test("interrupts a background delivery at shutdown", async () => {
   let backgroundSendInterrupted = false;
   let sends = 0;
   const messageDelivery = createNodeMessageDelivery({
+    persistence: inMemoryQueuePersistence(),
     eventBus: createHostEventBus({ report: () => {} }),
     onBackgroundFailure: () => Effect.void,
     runOperation: (_target, effect) => effect,
@@ -69,18 +71,20 @@ test("interrupts a background delivery at shutdown", async () => {
     Deferred.succeed(firstSend, accepted({ ...submission("first"), delivery: "new_turn" })),
   );
   await first;
-  messageDelivery.observeChanges([
-    {
-      type: "transcript_event",
-      event: {
-        type: "session_idle",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-10-08T10:00:01.000Z",
-        sessionRef: ref,
-        turnOutcome: "completed",
+  Effect.runSync(
+    messageDelivery.observeChanges([
+      {
+        type: "transcript_event",
+        event: {
+          type: "session_idle",
+          externalSessionId: ref.externalSessionId,
+          timestamp: "2026-10-08T10:00:01.000Z",
+          sessionRef: ref,
+          turnOutcome: "completed",
+        },
       },
-    },
-  ]);
+    ]),
+  );
   await Effect.runPromise(Deferred.await(backgroundSendStarted));
 
   await Effect.runPromise(messageDelivery.shutdown());
@@ -94,6 +98,7 @@ test("owns attachment preparation after disconnection and returns compact receip
   const delivered = Deferred.makeUnsafe<void>();
   let sends = 0;
   const delivery = createNodeMessageDelivery({
+    persistence: inMemoryQueuePersistence(),
     eventBus: createHostEventBus({ report: () => {} }),
     onBackgroundFailure: () => Effect.void,
     runOperation: (_target, work) => work,

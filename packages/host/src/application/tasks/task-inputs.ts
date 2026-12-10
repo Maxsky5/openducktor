@@ -1,3 +1,4 @@
+import type { QueueWrite } from "../../ports/session-message-queue-store-port";
 import type {
   WorkspaceRef,
   AgentSessionIdentity,
@@ -76,6 +77,7 @@ export type UpdateTaskInput = TaskIdInput & {
 
 /** A workflow event that an event action sends. A host effect event has its own command. */
 export type ApplyTaskEventInput = TaskIdInput & {
+  enqueueMessage?: QueueWrite;
   eventId: string;
 };
 

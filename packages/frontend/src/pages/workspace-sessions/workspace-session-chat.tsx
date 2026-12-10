@@ -386,6 +386,7 @@ function useWorkspaceSessionChatSurface({
     composer: buildWorkspaceSessionComposer({
       state: chatState,
       identity,
+      archived: record.archivedAt !== null,
       isStartupPending,
       actions,
       delivery: messageDelivery,

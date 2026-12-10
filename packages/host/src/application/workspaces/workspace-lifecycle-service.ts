@@ -48,6 +48,7 @@ type WorkspaceLifecycleError =
   | WorkspaceWorktreeInventoryError;
 
 export type WorkspaceStoragePort = {
+  removeWorkspaceMessageQueues?(workspaceId: string): Effect.Effect<void>;
   removeWorkspaceTaskAssets(workspaceId: string): Effect.Effect<void, TaskAssetError>;
   removeWorkspaceCredentials(repoConfig: LocalRepoConfig): Effect.Effect<void, HostOperationError>;
   /** Closes the browser tabs of the workspace and deletes its browser profile. Idempotent. */
@@ -301,6 +302,7 @@ export const createWorkspaceLifecycleService = ({
         input.workspaceId,
         input.expectedRepoPath,
       );
+      yield* storage.removeWorkspaceMessageQueues?.(input.workspaceId) ?? Effect.void;
       yield* storage.releaseWorkspaceAccounts(repoConfig);
       admission.forgetWorkspace(input.workspaceId);
       return { catalog, result: { removedWorktrees } };

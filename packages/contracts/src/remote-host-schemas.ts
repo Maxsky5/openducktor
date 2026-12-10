@@ -8,6 +8,8 @@ export const REMOTE_BASELINE_CAPABILITIES = [
   "terminal.v3",
   "work.resources.v1",
 ] as const;
+export const REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY = "agent.queue_dismiss.v1";
+
 /**
  * The optional capability of a host that reads `toolDetails: "on_demand"` in a session history
  * read and serves `agent_runtime_load_session_tool_part`. A remote client asks for compact history

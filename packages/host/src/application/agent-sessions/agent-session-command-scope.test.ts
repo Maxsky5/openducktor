@@ -6,6 +6,7 @@ import {
   type RuntimeSessionScope,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { HostOperationError } from "../../effect/host-errors";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
@@ -27,7 +28,13 @@ const designerScope = {
 /** The scope that the chat sends. It never has the built-in role of the session. */
 const clientScope = { kind: "repository" as const, workspaceId: "fairnest", title: "Designer" };
 
-const setup = (rootScope: RuntimeSessionScope = designerScope) => {
+const setup = (
+  rootScope: RuntimeSessionScope = designerScope,
+  stop: {
+    pauseForStop?: () => Effect.Effect<void, HostOperationError>;
+    nativeStop?: () => void;
+  } = {},
+) => {
   const unexpected = () => Effect.die(new Error("Unexpected runtime or store call"));
   const received: Array<{ operation: string; sessionScope: RuntimeSessionScope | undefined }> = [];
   const snapshot: AgentSessionLiveSnapshot = {
@@ -48,7 +55,7 @@ const setup = (rootScope: RuntimeSessionScope = designerScope) => {
     taskLifecycle: createTaskSessionLifecycleCoordinator(),
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: unexpected,
-    pauseForStop: () => Effect.void,
+    pauseForStop: stop.pauseForStop ?? (() => Effect.void),
     approvalPolicy: { reply: unexpected },
     readSessionRootRefs: () => Effect.succeed([{ ...ref, sessionScope: rootScope }]),
     turnPreparation: commandPreparationFixture,
@@ -82,7 +89,7 @@ const setup = (rootScope: RuntimeSessionScope = designerScope) => {
       continueInterruptedTurn: unexpected,
       releaseSession: unexpected,
       stopBackgroundTask: unexpected,
-      stopSession: unexpected,
+      stopSession: () => (stop.nativeStop ? Effect.sync(stop.nativeStop) : unexpected()),
       sendUserMessage: unexpected,
       loadContext: (input) =>
         Effect.sync(() => {
@@ -136,6 +143,26 @@ const run = async <A, E>(
 };
 
 describe("agent session commands take the session scope from the saved root", () => {
+  test("Stop reaches the runtime when the durable queue pause fails", async () => {
+    let stopped = false;
+    const h = setup(designerScope, {
+      pauseForStop: () =>
+        Effect.fail(
+          new HostOperationError({
+            operation: "sessionMessageQueue",
+            message: "The queue pause could not be saved.",
+          }),
+        ),
+      nativeStop: () => {
+        stopped = true;
+      },
+    });
+    await expect(run(h, (commands) => commands.stopSession(ref))).rejects.toThrow(
+      "The queue pause could not be saved.",
+    );
+    expect(stopped).toBe(true);
+  });
+
   test("a background question reply keeps the designer role that the chat does not send", async () => {
     const h = setup();
     await run(h, (commands) =>

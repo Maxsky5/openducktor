@@ -53,6 +53,7 @@ const agentQueuedMessageFields = {
   queuedAt: isoTimestampSchema,
   /** The last delivery failure of this message. */
   error: nonEmptyStringSchema.optional(),
+  unavailableAttachmentIds: z.array(nonEmptyStringSchema).optional(),
 };
 
 export const agentQueuedMessageSchema = z.discriminatedUnion("state", [
@@ -138,6 +139,7 @@ export const agentMessageQueueActionSchema = z.discriminatedUnion("kind", [
       editId: nonEmptyStringSchema.optional(),
     })
     .strict(),
+  z.object({ kind: z.literal("dismiss"), submissionId: nonEmptyStringSchema }).strict(),
   z.object({ kind: z.literal("steer"), submissionId: nonEmptyStringSchema }).strict(),
   z.object({ kind: z.literal("resume") }).strict(),
 ]);

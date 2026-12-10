@@ -26,10 +26,7 @@ import { createRuntimeAdmissionPort } from "../../application/runtimes/host-runt
 import { createTaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { createTaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
 import { createNodeSessionLaunchControls } from "./node-session-launch-controls";
-import {
-  resolveSessionMessageParts,
-  resolvePreparedSessionAttachments,
-} from "../../application/attachments/resolve-session-message-parts";
+import { resolveSessionMessageParts } from "../../application/attachments/resolve-session-message-parts";
 import type { GitProviderResolver } from "../../application/git/git-provider-resolver";
 import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connection-port";
 import type { AzureAreaPathsPort } from "../../ports/azure-area-paths-port";
@@ -44,7 +41,7 @@ import type {
   EffectNodeHostCommandRouter,
 } from "./node-host-command-router-types";
 import { createNodeAgentSessionLiveState } from "./node-agent-session-live-state";
-import { createNodeMessageDelivery } from "./node-message-delivery";
+import { createNodeSessionMessageQueues } from "./node-session-message-queues";
 import { createLiveSessionFaultLogger, defaultLifecycleLogger } from "./node-host-lifecycle-logger";
 import { createNodeRuntimeExecutableCommandHandlers } from "./node-runtime-executable-command-handlers";
 import { stagedHandoffOwners } from "./node-runtime-handoff";
@@ -105,11 +102,13 @@ export const assembleNodeEffectHostCommandRouter = (
   );
   const { workspaceSettingsService, workspaceProviderSetup, workspaceAdmissionService } = setup;
   const claudeSessionMetadata = createClaudeSessionMetadataAdapter(defaultPorts.readEnv);
+  const liveSequence = { value: 0 };
   const assets = createNodeTaskAssetServices({
     configDir,
     contextManager: defaultPorts.taskDatabase,
     resolveTaskStoreAccess: workspaceAdmissionService.resolveTaskStoreAccess,
     configuredTaskStore: input.taskStore,
+    onQueuesCleared: (result) => messageDelivery.evict(result),
     isWorkspaceBlocked: workspaceAdmissionService.isWorkspaceBlocked,
     onBackgroundFailure,
     workspaceSettingsService,
@@ -134,25 +133,21 @@ export const assembleNodeEffectHostCommandRouter = (
     () => agentSessionLiveStateService,
   );
   const runtimeDefinitionsService = createHostRuntimeDefinitionsService();
-  const messageDelivery = createNodeMessageDelivery({
+  const runtimeAdmissionGate = createRuntimeAdmissionGate();
+  const messageDelivery = createNodeSessionMessageQueues({
+    defaultPorts,
+    lifecycleLogger,
+    liveSequence,
+    workspaceAdmissionService,
     eventBus,
     onBackgroundFailure,
-    canonicalizeRepoPath: (repoPath) => git.canonicalizePath(repoPath),
-    prepare: (content) =>
-      resolvePreparedSessionAttachments(
-        agentSessionCommandService.prepareUserMessage(content),
-        localAttachmentService,
-      ),
-    runOperation: (target, work, submissionId) =>
-      agentSessionCommandService.runMessageOperation(target, work, submissionId),
-    commitQueueResume: (commit) => agentSessionCommandService.commitQueueResume(commit),
-    prepareQueueResume: (content) => agentSessionCommandService.prepareQueueResume(content),
+    commands: () => agentSessionCommandService,
+    attachments: () => localAttachmentService,
     send: (input, options) => launchControls.commands.sendUserMessage(input, options),
     runtimeRegistry: { status: (profileId) => runtimeRegistry.status(profileId) },
     runtimeDefinitions: runtimeDefinitionsService,
     resolveSessionProfileId,
   });
-  const runtimeAdmissionGate = createRuntimeAdmissionGate();
   const runtimeAdmission = createRuntimeAdmissionPort(runtimeAdmissionGate);
   const { liveSessionAdapterRegistry, agentSessionLiveStateService, runtimeQueryInputs } =
     createNodeAgentSessionLiveState({
@@ -165,6 +160,7 @@ export const assembleNodeEffectHostCommandRouter = (
       ),
       onRuntimeRegistered: automation.runtimeRegistered,
       messageQueues: messageDelivery,
+      liveSequence,
       persistence: workspaceSessions.persistence,
       withProcessStartAdmission: workspaceAdmissionService.withProcessStartAdmission,
       store: workspaceSessions.store,
@@ -258,6 +254,7 @@ export const assembleNodeEffectHostCommandRouter = (
     agentSessionLiveStateService,
     workspaceSessions,
     pauseForStop: messageDelivery.pauseForStop,
+    queueHoldsSubmission: messageDelivery.holdsSubmission,
     savedSessions: assets,
     claudeSessionMetadata,
     resolveSessionProfileId,
@@ -280,7 +277,8 @@ export const assembleNodeEffectHostCommandRouter = (
   const { taskEventStream, taskService, taskSyncService, agentSessionCommandService } =
     taskSessions;
   const workspaceLifecycleService = createNodeWorkspaceLifecycle({
-    onWorkspaceReopened: observeWorkflowWorkspace,
+    onWorkspaceReopened: (repoPath) =>
+      messageDelivery.onWorkspaceReopened(repoPath, observeWorkflowWorkspace),
     agentSessionLiveStateService,
     terminalService,
     hasUnresolvedHandoff: (workspaceId) =>
@@ -293,6 +291,7 @@ export const assembleNodeEffectHostCommandRouter = (
     gitlab,
     browserService,
     htmlPreviews,
+    removeWorkspaceMessageQueues: messageDelivery.removeWorkspace,
     taskSessionLifecycleCoordinator,
     workspaceSettingsService,
     worktreeFiles,
@@ -372,6 +371,7 @@ export const assembleNodeEffectHostCommandRouter = (
     shutdownWorkspaceImports: workspaceChats.workspaceSessionImports.shutdown,
     shutdownWorkspaceSessionPersistence: workspaceSessions.persistence.shutdown,
     shutdownMessageDeliveries: messageDelivery.shutdown,
+    initializeMessageQueues: messageDelivery.initialize,
     unsubscribeImportCatalogs: workspaceChats.unsubscribeImportCatalogs,
     notifications: notificationService,
     ...automationServices.lifecycle,
@@ -486,6 +486,7 @@ export const assembleNodeEffectHostCommandRouter = (
     hostInstanceId,
     hostSettings: workspaceSettingsService,
     taskAssetReadService,
+    localAttachments: defaultPorts.localAttachments,
     taskEventStream,
     notificationStream: notificationService.stream,
     terminalService,

@@ -18,24 +18,51 @@ import {
 export const createQueueRegistry = ({
   publishSnapshot,
   now,
+  isWorkspaceBlocked,
 }: {
   readonly publishSnapshot: (snapshot: AgentMessageQueueSnapshot) => void;
   readonly now: () => string;
+  readonly isWorkspaceBlocked?: ((workspaceId: string) => boolean) | undefined;
 }) => {
   const queues = new Map<string, MessageQueue>();
-  // One sequence for every queue, so a removed and re-created queue still moves forward.
-  let revisionSequence = 0;
-  let editSequence = 0;
+  // One sequence for every queue, so a removed and re-created queue still moves forward. It starts
+  // at the start time, so a late reply from an earlier host run has a lower revision.
+  let revisionSequence = Date.parse(now());
 
   /**
    * Forgets a queue that has nothing to keep. Use it only with the current queue of a session,
    * because a newer queue can have the same key.
    */
   const forgetIfUnused = (queue: MessageQueue): void => {
-    if (isUnusedQueue(queue)) queues.delete(queue.key);
+    if (queues.get(queue.key) === queue && isUnusedQueue(queue)) queues.delete(queue.key);
   };
 
   return {
+    all: () => [...queues.values()],
+    hydrate: (target: AgentMessageTarget): MessageQueue => {
+      const key = agentSessionRefKey(target);
+      const queue = createQueue(key, target);
+      queue.durable = true;
+      queue.revision = ++revisionSequence;
+      queues.set(key, queue);
+      return queue;
+    },
+    rekey: (queue: MessageQueue, repoPath: string) => {
+      const target = { ...queue.target, repoPath };
+      const key = agentSessionRefKey(target);
+      const updated = {
+        ...queue,
+        key,
+        target,
+        entries: queue.entries.map((entry) => ({
+          ...entry,
+          content: { ...entry.content, repoPath },
+        })),
+      };
+      queues.delete(queue.key);
+      queues.set(key, updated);
+      return updated;
+    },
     find: (key: string): MessageQueue | undefined => queues.get(key),
     findFor: (ref: AgentSessionLiveRef): MessageQueue | undefined =>
       queues.get(agentSessionRefKey(ref)),
@@ -75,14 +102,16 @@ export const createQueueRegistry = ({
       queue.entries = position === "first" ? [entry, ...queue.entries] : [...queue.entries, entry];
       return entry;
     },
-    nextEditId: (): string => {
-      editSequence += 1;
-      return `edit-${editSequence}`;
-    },
+    nextEditId: (): string => crypto.randomUUID(),
     /** Lists the queues of one repository that still keep messages or a pause. */
     list: (repoPath: string): AgentMessageQueueSnapshot[] =>
       [...queues.values()]
-        .filter((queue) => queue.target.repoPath === repoPath && !isUnusedQueue(queue))
+        .filter(
+          (queue) =>
+            queue.target.repoPath === repoPath &&
+            !isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId) &&
+            hasQueueState(queue),
+        )
         .map(snapshotOf),
   };
 };
@@ -108,8 +137,11 @@ const createQueue = (key: string, target: AgentMessageTarget): MessageQueue => (
   entries: [],
   pause: null,
   sendingNewTurn: false,
+  queuedSteerInFlight: false,
   completedTurns: 0,
 });
 
-const isUnusedQueue = (queue: MessageQueue) =>
-  queue.entries.length === 0 && queue.pause === null && !queue.sendingNewTurn;
+const hasQueueState = (queue: MessageQueue) =>
+  queue.entries.length > 0 || queue.pause !== null || queue.sendingNewTurn;
+
+const isUnusedQueue = (queue: MessageQueue) => !hasQueueState(queue) && !queue.queuedSteerInFlight;

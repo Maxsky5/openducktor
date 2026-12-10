@@ -254,7 +254,7 @@ export const createWorkflowLaunchService = (
         const commitFeedback: QueuedSubmissionCommit | undefined =
           queuedFeedbackEvent === undefined
             ? undefined
-            : (onCommitted) =>
+            : (enqueueMessage, onCommitted) =>
                 deps.tasks
                   .applyTaskEvent(
                     {
@@ -262,6 +262,7 @@ export const createWorkflowLaunchService = (
                       repoPath,
                       taskId: request.taskId,
                       eventId: queuedFeedbackEvent,
+                      enqueueMessage,
                     },
                     onCommitted,
                   )

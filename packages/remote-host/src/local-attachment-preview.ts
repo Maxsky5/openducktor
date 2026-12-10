@@ -1,16 +1,22 @@
 import { createReadStream, type Stats } from "node:fs";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { createLocalAttachmentAdapter } from "@openducktor/host";
+import {
+  LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
+  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
+} from "@openducktor/contracts";
+import { z } from "zod";
+import type { createLocalAttachmentAdapter } from "@openducktor/host";
 import { Effect } from "effect";
 import { lookup as lookupMimeType } from "mime-types";
 import { errorMessage, WebHostRequestError } from "./effect/web-errors";
 import { nodeReadableStream } from "./node-readable-stream";
+const missingPathError = z.object({ code: z.enum(["ENOENT", "ENOTDIR"]) });
 const rejectWebHostRequest = (message: string, status: number) =>
   Effect.fail(new WebHostRequestError({ message, status }));
 const isWithinDirectory = (directory: string, candidate: string): boolean => {
   const relative = path.relative(directory, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 };
 
 const statLocalAttachmentPreview = (
@@ -18,11 +24,15 @@ const statLocalAttachmentPreview = (
 ): Effect.Effect<Stats, WebHostRequestError> =>
   Effect.tryPromise({
     try: () => stat(requestedPath),
-    catch: (error) =>
-      new WebHostRequestError({
-        message: `Failed to stat local attachment preview: ${errorMessage(error)}`,
-        status: 404,
-      }),
+    catch: (error) => {
+      const missing = missingPathError.safeParse(error).success;
+      return new WebHostRequestError({
+        message: missing
+          ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE
+          : `Failed to stat local attachment preview: ${errorMessage(error)}`,
+        status: missing ? 404 : 500,
+      });
+    },
   });
 
 export const localAttachmentPreviewResponse = (
@@ -37,31 +47,41 @@ export const localAttachmentPreviewResponse = (
       return yield* rejectWebHostRequest("Local attachment preview path is required.", 400);
     }
 
-    const canonicalDirectory = yield* localAttachmentPort
-      .canonicalizePath(localAttachmentPort.stageDirectory())
-      .pipe(
-        Effect.mapError(
-          (error) =>
-            new WebHostRequestError({
-              message: `Failed to resolve local attachment preview directory: ${errorMessage(error)}`,
-              status: 500,
-            }),
+    if (!path.isAbsolute(requestedPath))
+      return yield* rejectWebHostRequest("Local attachment preview needs an absolute path.", 400);
+    const resolve = (file: string) =>
+      Effect.tryPromise({
+        try: () => realpath(file),
+        catch: (error) => {
+          const missing = missingPathError.safeParse(error).success;
+          return new WebHostRequestError({
+            message: missing
+              ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE
+              : `Failed to resolve local attachment preview path: ${errorMessage(error)}`,
+            status: missing ? 404 : 500,
+          });
+        },
+      });
+    const canonicalPath = yield* resolve(requestedPath);
+    let authorized = false;
+    for (const root of [
+      localAttachmentPort.stageDirectory(),
+      localAttachmentPort.queueDirectory?.(),
+    ]) {
+      if (!root) continue;
+      const canonicalDirectory = yield* resolve(root).pipe(
+        Effect.catchIf(
+          (error) => error.status === 404,
+          () => Effect.succeed(null),
         ),
       );
-    const canonicalPath = yield* localAttachmentPort.canonicalizePath(requestedPath).pipe(
-      Effect.mapError(
-        (error) =>
-          new WebHostRequestError({
-            message: `Failed to resolve local attachment preview path: ${errorMessage(error)}`,
-            status: 500,
-          }),
-      ),
-    );
-    if (!isWithinDirectory(canonicalDirectory, canonicalPath)) {
-      return yield* rejectWebHostRequest(
-        "Local attachment preview is only available for staged attachment files.",
-        403,
-      );
+      if (canonicalDirectory && isWithinDirectory(canonicalDirectory, canonicalPath)) {
+        authorized = true;
+        break;
+      }
+    }
+    if (!authorized) {
+      return yield* rejectWebHostRequest(LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE, 403);
     }
 
     const metadata = yield* statLocalAttachmentPreview(canonicalPath);

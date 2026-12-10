@@ -330,6 +330,49 @@ describe("session execution ownership", () => {
     }
   });
 
+  test("an uncertain submission that the queue holds does not block later operations", async () => {
+    const { owner } = setup({
+      queueHoldsSubmission: (_ref, submissionId) => submissionId === "queued-submission",
+    });
+    const sendUncertain = (submissionId: string) =>
+      Effect.runPromise(
+        Effect.result(
+          owner.run(
+            target,
+            "submission",
+            Effect.gen(function* () {
+              const options = yield* owner.options();
+              options.onSent();
+              return yield* new HostOperationError({ operation: "send", message: "lost" });
+            }),
+            submissionId,
+          ),
+        ),
+      );
+    let runs = 0;
+    const next = () =>
+      Effect.runPromise(
+        Effect.result(
+          owner.run(
+            target,
+            "model",
+            Effect.sync(() => (runs += 1)),
+          ),
+        ),
+      );
+    try {
+      await sendUncertain("queued-submission");
+      await next();
+      expect(runs).toBe(1);
+
+      await sendUncertain("direct-submission");
+      await next();
+      expect(runs).toBe(1);
+    } finally {
+      await Effect.runPromise(owner.shutdown());
+    }
+  });
+
   test("unknown issued work blocks a second operation until matching native acceptance", async () => {
     const { owner } = setup();
     try {

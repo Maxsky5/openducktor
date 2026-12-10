@@ -46,7 +46,7 @@ import {
 const DEMO_STEP_MS = 1300;
 const TOOL_RUN_MS = 700;
 const CONTEXT_WINDOW = 200_000;
-const QUEUE_STOPPED = "The run stopped. Resume the queue to send the next message.";
+const QUEUE_STOPPED = "You stopped the agent.";
 
 type UserMessagePart = Parameters<HostClient["agentSessionMessageSubmit"]>[0]["parts"][number];
 type DemoQueuedMessage = AgentQueuedMessage & { buildScript?: () => DemoRunScript };
@@ -925,6 +925,12 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
           entries[at] = { ...edited, state: "queued" };
           break;
         }
+        case "dismiss":
+          if (entry?.state !== "acceptance_unknown")
+            throw new Error("This message is no longer in the queue.");
+          session.queue.entries = entries.filter((_, index) => index !== at);
+          if (!session.queue.entries.length) session.queue.pause = null;
+          break;
         case "remove":
           session.queue.entries = entries.filter((_, index) => index !== at);
           break;

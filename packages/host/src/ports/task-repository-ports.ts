@@ -1,3 +1,4 @@
+import type { QueueWrite } from "./session-message-queue-store-port";
 import type {
   AgentSessionIdentity,
   AgentSessionRecord,
@@ -128,6 +129,7 @@ export type AtomicTaskTransition<E> = {
   repoPath: string;
   taskId: string;
   decide: DecideTaskTransition<E>;
+  enqueueMessage?: QueueWrite;
 };
 export type AtomicWorkflowArtifactWrite<E> = WorkflowArtifactWrite & {
   decide: DecideTaskTransition<E>;
