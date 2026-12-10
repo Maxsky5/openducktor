@@ -114,7 +114,7 @@ export function RepositoryConfiguration({
               <Input
                 placeholder=""
                 value={workspaceId}
-                className="repo-cfg-read-only repo-cfg-grow"
+                className="repo-cfg-read-only repo-cfg-grow repo-cfg-mono"
               />
               <Button variant="outline" size="icon" className="repo-cfg-copy">
                 <Copy />
@@ -151,7 +151,7 @@ export function RepositoryConfiguration({
         <TileRow label={IDENTITY_TEXT.color} hint={IDENTITY_TEXT.colorHint}>
           <span className="repo-cfg-swatches">
             <span className="repo-cfg-swatch" data-selected="">
-              <span className="repo-cfg-face repo-cfg-neutral">{initials}</span>
+              <span className="repo-cfg-face repo-cfg-neutral">{initials.charAt(0)}</span>
               <span className="repo-cfg-mark">
                 <Check />
               </span>

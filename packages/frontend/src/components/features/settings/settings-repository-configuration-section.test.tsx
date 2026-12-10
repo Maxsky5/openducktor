@@ -166,6 +166,31 @@ describe("RepositoryConfigurationSection", () => {
     }
   });
 
+  test("shows only the first character of the label on the Automatic swatch", () => {
+    const rendered = render(sectionElement({ abbreviation: "WEB" }));
+
+    try {
+      expect(screen.getByRole("radio", { name: "Automatic" }).textContent).toBe("W");
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("reports a character that is not hex at once", async () => {
+    const { rendered, updaters } = renderSection();
+
+    try {
+      fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+      const hexInput = await screen.findByLabelText<HTMLInputElement>("Hex color");
+      fireEvent.change(hexInput, { target: { value: "f0x" } });
+      expect(screen.getByRole("alert").textContent).toContain("Enter a 6-digit RGB hex value");
+      expect(hexInput.getAttribute("aria-invalid")).toBe("true");
+      expect(updaters).toHaveLength(0);
+    } finally {
+      rendered.unmount();
+    }
+  });
+
   test("clears the color when the user picks Automatic", () => {
     const { rendered, updaters } = renderSection({ tileColor: "#3b82f6" });
 

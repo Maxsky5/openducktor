@@ -269,7 +269,7 @@ function WorkspaceRepositoryFields({
             <Label htmlFor="workspace-id">Workspace ID</Label>
             <Input
               id="workspace-id"
-              className="font-mono"
+              className="font-mono aria-invalid:border-destructive-border"
               disabled={isCommitted}
               value={controller.workspaceId}
               aria-invalid={invalidWorkspaceId}

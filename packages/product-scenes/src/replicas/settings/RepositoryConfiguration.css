@@ -57,6 +57,10 @@
       background: var(--field-read-only);
       color: var(--muted-foreground);
     }
+    /* The workspace ID Input has font-mono. */
+    .repo-cfg-mono {
+      font-family: var(--mono);
+    }
     .repo-cfg-row {
       display: flex;
       align-items: center;

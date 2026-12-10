@@ -14,13 +14,10 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import {
   WORKSPACE_TILE_PALETTE,
+  graphemesOf,
   normalizeHexInput,
 } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
-import {
-  noColorTileClasses,
-  tileColorFaceStyle,
-  tileLabelSizeClass,
-} from "@/lib/workspace-tile-styles";
+import { noColorTileClasses, tileColorFaceStyle } from "@/lib/workspace-tile-styles";
 
 const HEX_ERROR_MESSAGE = "Enter a 6-digit RGB hex value, such as f08c00.";
 const AUTOMATIC_VALUE = "automatic";
@@ -148,7 +145,11 @@ export function WorkspaceTileColorPicker({
       onChangeTileColor(normalized);
       return;
     }
-    setHexError(reportIncomplete || candidateLength >= 6 ? HEX_ERROR_MESSAGE : null);
+    // A character that is not hex can never become valid, so its error shows at once.
+    const hasInvalidCharacter = /[^0-9a-f]/i.test(stripHash(raw.trim()));
+    setHexError(
+      reportIncomplete || hasInvalidCharacter || candidateLength >= 6 ? HEX_ERROR_MESSAGE : null,
+    );
   };
 
   // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
@@ -185,9 +186,9 @@ export function WorkspaceTileColorPicker({
           label="Automatic"
           faceClassName={cn(NEUTRAL_FACE_CLASS_NAME, "text-foreground")}
         >
-          <span className={cn("font-semibold leading-none", tileLabelSizeClass(tileLabel))}>
-            {tileLabel}
-          </span>
+          {/* The face is too small for 3 characters, so it shows the first one. The preview tile
+              above the row shows the full label. */}
+          <span className="text-xs font-semibold leading-none">{graphemesOf(tileLabel)[0]}</span>
         </TileColorSwatch>
 
         {WORKSPACE_TILE_PALETTE.map((entry) => (
@@ -247,7 +248,8 @@ export function WorkspaceTileColorPicker({
             <div
               className={cn(
                 "flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring",
-                hexError && "border-destructive has-[input:focus-visible]:border-destructive",
+                hexError &&
+                  "border-destructive-border has-[input:focus-visible]:border-destructive-border",
               )}
             >
               <span aria-hidden="true" className="pl-3 font-mono text-sm text-muted-foreground">
