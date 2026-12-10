@@ -137,6 +137,31 @@ describe("live change publication and queue pauses", () => {
     expect(h.pause()).toBeNull();
   });
 
+  test("offers Resume after the pause write of Stop fails", async () => {
+    const failure = new HostOperationError({
+      operation: "sessionMessageQueue",
+      message: "The stop pause could not be saved.",
+    });
+    let canWrite = true;
+    const h = createPublisherHarness(() => (canWrite ? Effect.void : Effect.fail(failure)));
+    h.outcomes.push("busy");
+    await h.submit("queued");
+    h.upsertSession({ activity: "running", foregroundTurnActive: true });
+
+    canWrite = false;
+    const stopped = await Effect.runPromise(Effect.result(h.service.pauseForStop(ref)));
+    expect(stopped._tag).toBe("Failure");
+    expect(h.pause()).toContain("could not save the queue");
+    h.upsertSession({ activity: "idle" });
+    await h.runBackground();
+    expect(h.sentTexts()).toEqual(["queued:new_turn"]);
+
+    canWrite = true;
+    await h.manage({ kind: "resume" });
+    await h.runBackground();
+    expect(h.sentTexts()).toEqual(["queued:new_turn", "queued:new_turn"]);
+  });
+
   test.each(["sending", "steering"] as const)(
     "keeps delivery blocked and gives restart instructions if saving the %s result fails",
     async (state) => {

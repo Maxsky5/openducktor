@@ -40,6 +40,7 @@ export const createQueuePauses = ({
   registry,
   mutate,
   mutateObserved,
+  holdAfterWriteFailure,
   commitQueueResume,
   ignorePause,
   canonicalizeRepoPath,
@@ -48,6 +49,7 @@ export const createQueuePauses = ({
   registry: ReturnType<typeof createQueueRegistry>;
   mutate: ReturnType<typeof createQueuePersistence>["mutate"];
   mutateObserved: ReturnType<typeof createQueuePersistence>["mutateObserved"];
+  holdAfterWriteFailure: ReturnType<typeof createQueuePersistence>["holdAfterWriteFailure"];
   commitQueueResume: <A>(commit: () => A) => Effect.Effect<A, HostError>;
   ignorePause: (queue: MessageQueue) => boolean;
   canonicalizeRepoPath: (repoPath: string) => Effect.Effect<string, HostError>;
@@ -88,7 +90,13 @@ export const createQueuePauses = ({
       if (changed) registry.publish(queue);
     });
 
-  const pause = (ref: AgentSessionLiveRef, cause: QueuePause) => writePause(ref, cause, mutate);
+  // A failed write keeps delivery held and shows the storage notice, so the user can resume later.
+  const pause = (ref: AgentSessionLiveRef, cause: QueuePause) =>
+    writePause(ref, cause, (queue, apply) =>
+      mutate(queue, apply).pipe(
+        Effect.tapError((failure) => holdAfterWriteFailure(queue, failure)),
+      ),
+    );
   return {
     pause,
     observePause: (ref: AgentSessionLiveRef, cause: QueuePause) =>

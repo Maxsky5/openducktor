@@ -142,13 +142,14 @@ export const createAgentMessageDeliveryService = (
   const { publish, forgetIfUnused, queueFor } = registry;
   const conditions = createSessionConditions();
   const persistence = createQueuePersistence(registry, dependencies.persistence);
-  const { mutate, mutateObserved } = persistence;
+  const { mutate, mutateObserved, holdAfterWriteFailure } = persistence;
   const { pause, observePause, pauseForStop, resume, releaseAfterCompletedTurn } =
     createQueuePauses({
       isBlockedOnInput: conditions.isBlockedOnInput,
       registry,
       mutate,
       mutateObserved,
+      holdAfterWriteFailure,
       commitQueueResume: dependencies.commitQueueResume,
       canonicalizeRepoPath: dependencies.canonicalizeRepoPath,
       ignorePause: (queue) =>
