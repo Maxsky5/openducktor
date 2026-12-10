@@ -1,6 +1,10 @@
+import { REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { ConfirmDialog } from "@/components/features/confirm/confirm-dialog";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import type { AgentMessageQueueAction, AgentMessageTarget } from "@openducktor/contracts";
-import { LoaderCircle, Pause, Play } from "lucide-react";
+import { LoaderCircle, Pause, Play, Trash2 } from "lucide-react";
+import { isQueuedDeliveryStarted } from "@openducktor/core";
 import { type ReactElement, useRef, useState } from "react";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
@@ -45,6 +49,17 @@ export function AgentChatMessageQueue({
 }): ReactElement {
   const { running, track } = useQueuedMessageActionRuns();
   const { queue, onAction, onSaveEdit } = model;
+  const dismissAvailable = useHostCapability(REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY);
+  const [dismissTarget, setDismissTarget] = useState<{
+    submissionId: string;
+    sessionKey: string | null;
+  } | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const section = useRef<HTMLElement | null>(null);
+  const [dismissError, setDismissError] = useState<string | null>(null);
+  const dismissId =
+    dismissTarget?.sessionKey === composer.displayedSessionKey ? dismissTarget.submissionId : null;
+  const isDismissing = dismissId !== null && running.has(dismissId);
 
   const run = (
     submissionId: string,
@@ -72,14 +87,59 @@ export function AgentChatMessageQueue({
       {/* Another chat shows its queue at once. Only later changes animate. */}
       <section
         key={composer.displayedSessionKey ?? "none"}
-        aria-label={entries.length > 0 ? "Message queue" : undefined}
+        ref={section}
+        tabIndex={-1}
+        aria-label={entries.length > 0 || queue?.pause ? "Message queue" : undefined}
       >
         <QueuedMessageStack
           entries={stacked}
           isPaused={Boolean(queue?.pause)}
           steerContext={composer}
           runningActions={running}
-          onAction={(action) => run(action.submissionId, action.kind, () => onAction(action))}
+          dismissAvailable={dismissAvailable}
+          onAction={(action) => {
+            if (action.kind === "dismiss") {
+              returnFocus.current =
+                document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              setDismissError(null);
+              setDismissTarget({
+                submissionId: action.submissionId,
+                sessionKey: composer.displayedSessionKey,
+              });
+            } else run(action.submissionId, action.kind, () => onAction(action));
+          }}
+        />
+        <AgentChatMessageQueuePauseNotice model={model} />
+        <ConfirmDialog
+          open={dismissId !== null}
+          onOpenChange={(open) => {
+            if (!open) setDismissTarget(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const trigger = returnFocus.current;
+            (trigger?.isConnected ? trigger : section.current)?.focus();
+          }}
+          title="Dismiss unconfirmed message?"
+          description="Confirm to remove this message from the queue without sending it."
+          icon={Trash2}
+          impact={{
+            changes: [],
+            warning:
+              "OpenDucktor cannot confirm whether the agent received this message. Check the conversation before sending it again.",
+          }}
+          confirmLabel="Dismiss"
+          variant="destructive"
+          pending={isDismissing}
+          error={dismissError}
+          confirmDisabled={!dismissAvailable}
+          onConfirm={() => {
+            if (!dismissId || !dismissAvailable) return;
+            void track(dismissId, "dismiss", async () => {
+              await onAction({ kind: "dismiss", submissionId: dismissId });
+              setDismissTarget(null);
+            }).catch((failure: Error) => setDismissError(errorMessage(failure)));
+          }}
         />
         <CssPresenceList>
           {queue
@@ -198,7 +258,11 @@ export function AgentChatMessageQueuePauseNotice({
   const [isResuming, setResuming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const active = useSessionViewActive();
-  const pause = model.queue?.pause;
+  const { queue } = model;
+  const pause = queue?.pause;
+  const canResume = !queue?.entries.some(
+    (entry) => entry.state === "acceptance_unknown" || isQueuedDeliveryStarted(entry),
+  );
   const resume = (): void => {
     setResuming(true);
     void model
@@ -209,12 +273,12 @@ export function AgentChatMessageQueuePauseNotice({
       .finally(() => setResuming(false));
   };
   useCommandPalettePageCommand(
-    active && pause && model.queue
+    active && pause && queue && canResume
       ? {
           id: "session-resume-queue" as const,
           icon: Play,
           keywords: ["resume", "queue", "paused"],
-          target: { kind: "session", key: model.queue.target.externalSessionId },
+          target: { kind: "session", key: queue.target.externalSessionId },
           isVisible: () => Boolean(button.current?.getClientRects().length),
           disabledReason: () => (isResuming ? "The queue is resuming." : null),
           run: resume,
@@ -223,31 +287,34 @@ export function AgentChatMessageQueuePauseNotice({
   );
   if (!pause) return null;
   return (
-    <div
-      className="mx-2 mt-2 flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-xs text-muted-foreground"
-      role="status"
-    >
-      <Pause className="size-3.5 shrink-0" aria-hidden="true" />
-      <p className="min-w-0 flex-1">
-        <span className="font-medium text-foreground">Queue paused.</span>{" "}
-        <span>{pause.message}</span>
-      </p>
-      <ShortcutButton
-        shortcutId="session-resume-queue"
-        ref={button}
-        type="button"
-        size="xs"
-        variant="outline"
-        disabled={isResuming}
-        onClick={resume}
-      >
-        {isResuming ? (
-          <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-        ) : (
-          <Play className="size-3" aria-hidden="true" />
-        )}
-        Resume queue
-      </ShortcutButton>
+    // It has the layout and button of the interrupted-turn notice above it.
+    <div className="mx-(--queue-stack-inset) mt-1.5 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-chat-surface px-3 py-2">
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3" role="status">
+        <Pause className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="min-w-0 text-sm">
+          <p className="font-medium text-foreground">Message queue paused</p>
+          <p className="text-xs wrap-break-word text-muted-foreground">{pause.message}</p>
+        </div>
+      </div>
+      {canResume ? (
+        <ShortcutButton
+          shortcutId="session-resume-queue"
+          ref={button}
+          type="button"
+          size="sm"
+          variant="outline"
+          className="ml-auto h-8 gap-1.5"
+          disabled={isResuming}
+          onClick={resume}
+        >
+          {isResuming ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Play className="size-3.5" aria-hidden="true" />
+          )}
+          Resume queue
+        </ShortcutButton>
+      ) : null}
     </div>
   );
 }

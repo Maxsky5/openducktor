@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE } from "@openducktor/contracts";
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import {
@@ -11,6 +13,7 @@ import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import {
   AlertCircle,
   AlertTriangle,
+  ChevronDown,
   Clock3,
   LoaderCircle,
   Paperclip,
@@ -90,6 +93,7 @@ export function QueuedMessageStack({
   isPaused,
   steerContext,
   runningActions,
+  dismissAvailable,
   onAction,
 }: {
   /** In delivery order: the first entry goes out first. */
@@ -98,12 +102,17 @@ export function QueuedMessageStack({
   steerContext: QueuedMessageSteerContext;
   /** The action that runs now for each message, by submission ID. */
   runningActions: ReadonlyMap<string, QueuedMessageActionRun>;
+  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
   const hover = useDelayedFlag(OPEN_DELAY_MS, CLOSE_DELAY_MS);
   const [hasKeyboardFocus, setKeyboardFocus] = useState(false);
+  const [isDisclosed, setDisclosed] = useState(false);
+  const listId = useId();
   const count = entries.length;
-  const isSpread = hover.value || hasKeyboardFocus;
+  const hasUnconfirmed = entries.some((entry) => entry.state === "acceptance_unknown");
+  if (count === 0 && isDisclosed) setDisclosed(false);
+  const isSpread = isDisclosed || hover.value || hasKeyboardFocus;
   const showsFull = useLingeringFlag(isSpread, SHRINK_MS);
   const onFocus = (event: FocusEvent<HTMLOListElement>): void => {
     if (event.target.matches(":focus-visible")) setKeyboardFocus(true);
@@ -113,42 +122,67 @@ export function QueuedMessageStack({
       setKeyboardFocus(false);
   };
   return (
-    <div
-      className="queued-message-stack mx-(--queue-stack-inset)"
-      data-count={count}
-      data-spread={isSpread}
-      style={stackStyle(count)}
-    >
-      {/*
-       * The list grows upward over the transcript. Its box also covers the gaps between cards.
-       * An empty list stays mounted, so the last card can shrink out.
-       */}
-      <ol
-        aria-label="Queued messages"
-        aria-hidden={count === 0 ? true : undefined}
-        className="queued-message-stack-list"
-        onPointerEnter={hover.raise}
-        onPointerLeave={hover.lower}
-        onFocus={onFocus}
-        onBlur={onBlur}
+    <>
+      {count > 0 ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="mx-(--queue-stack-inset) hidden min-h-11 text-muted-foreground [@media(any-pointer:coarse)]:inline-flex"
+          aria-controls={listId}
+          aria-expanded={isSpread}
+          onClick={() => setDisclosed((open) => !open)}
+        >
+          {count} queued
+          <ChevronDown className={cn("size-3.5", isSpread && "rotate-180")} aria-hidden="true" />
+        </Button>
+      ) : null}
+      <div
+        className="queued-message-stack mx-(--queue-stack-inset)"
+        data-count={count}
+        data-spread={isSpread}
+        data-paused={isPaused}
+        style={stackStyle(count)}
       >
-        <CssPresenceList>
-          {entries.map((entry, index) => (
-            <QueuedMessageCard
-              key={entry.submissionId}
-              entry={entry}
-              depth={count - 1 - index}
-              count={count}
-              isPaused={isPaused}
-              showsFull={showsFull}
-              steerContext={steerContext}
-              isPending={runningActions.has(entry.submissionId)}
-              onAction={onAction}
-            />
-          ))}
-        </CssPresenceList>
-      </ol>
-    </div>
+        {/*
+         * The list grows upward over the transcript. Its box also covers the gaps between cards.
+         * An empty list stays mounted, so the last card can shrink out.
+         */}
+        <ol
+          id={listId}
+          aria-label="Queued messages"
+          aria-hidden={count === 0 ? true : undefined}
+          className="queued-message-stack-list"
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "touch") hover.raise();
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== "touch") hover.lower();
+          }}
+          onFocus={onFocus}
+          onBlur={onBlur}
+        >
+          <CssPresenceList>
+            {entries.map((entry, index) => (
+              <QueuedMessageCard
+                key={entry.submissionId}
+                entry={entry}
+                depth={count - 1 - index}
+                count={count}
+                isPaused={isPaused}
+                showsFull={showsFull}
+                // A closed stack shows only its newest message, so that card warns about an older one.
+                warnsUnconfirmed={hasUnconfirmed && !showsFull && index === count - 1}
+                steerContext={steerContext}
+                isPending={runningActions.has(entry.submissionId)}
+                dismissAvailable={dismissAvailable}
+                onAction={onAction}
+              />
+            ))}
+          </CssPresenceList>
+        </ol>
+      </div>
+    </>
   );
 }
 
@@ -194,8 +228,10 @@ function QueuedMessageCard({
   count,
   isPaused,
   showsFull,
+  warnsUnconfirmed,
   steerContext,
   isPending,
+  dismissAvailable,
   onAction,
 }: {
   entry: StackedQueuedMessage;
@@ -205,8 +241,11 @@ function QueuedMessageCard({
   isPaused: boolean;
   /** The stack is open, or closes: the card shows its whole message. */
   showsFull: boolean;
+  /** The card shows the warning of an unconfirmed message that the closed stack hides. */
+  warnsUnconfirmed: boolean;
   steerContext: QueuedMessageSteerContext;
   isPending: boolean;
+  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
   const { presenceProps } = useCssPresence();
@@ -218,16 +257,23 @@ function QueuedMessageCard({
       className="queued-message-card"
       data-depth={depth}
       data-buried={depth > 2}
-      aria-busy={isPending || entry.state !== "queued" ? true : undefined}
+      data-unconfirmed={entry.state === "acceptance_unknown"}
+      aria-busy={
+        isPending || entry.state === "sending" || entry.state === "steering" ? true : undefined
+      }
       style={cardStyle(depth)}
     >
       {/* A dashed outline and muted text mark a message that the agent has not received yet. */}
       <div className="queued-message-card-surface flex items-start gap-2 rounded-xl border border-dashed border-input bg-chat-surface px-3 py-2 text-[13px] leading-5 text-muted-foreground shadow-xs">
         <div className="queued-message-card-content flex min-w-0 flex-1 items-start gap-2">
           <span className="flex h-5 shrink-0 items-center">
-            <QueuedMessageGlyph entry={entry} isPaused={isPaused} />
+            <QueuedMessageGlyph entry={entry} isPaused={isPaused} warns={warnsUnconfirmed} />
           </span>
-          <QueuedMessageBody message={message} showsFull={showsFull} />
+          <QueuedMessageBody
+            message={message}
+            showsFull={showsFull}
+            unavailableAttachmentIds={entry.unavailableAttachmentIds}
+          />
           {attachmentCount > 0 && !showsFull ? (
             <span
               className="inline-flex h-5 shrink-0 items-center gap-0.5 text-[11px]"
@@ -244,6 +290,7 @@ function QueuedMessageCard({
           isFront={depth === 0}
           steerBlockedReason={queuedMessageSteerBlockedReason(entry, steerContext)}
           isPending={isPending}
+          dismissAvailable={dismissAvailable}
           onAction={onAction}
         />
       </div>
@@ -255,12 +302,14 @@ function QueuedMessageCard({
 function QueuedMessageGlyph({
   entry,
   isPaused,
+  warns,
 }: {
   entry: AgentQueuedMessage;
   isPaused: boolean;
+  warns: boolean;
 }): ReactElement {
-  const glyph = glyphFor(entry, isPaused);
-  if (!entry.error) return glyph;
+  const glyph = glyphFor(entry, isPaused, warns);
+  if (!entry.error || entry.state === "acceptance_unknown") return glyph;
   // One line has no room for the error, so the glyph shows it on hover. Screen readers hear it.
   return (
     <>
@@ -279,11 +328,11 @@ function QueuedMessageGlyph({
   );
 }
 
-const glyphFor = (entry: AgentQueuedMessage, isPaused: boolean): ReactElement => {
+const glyphFor = (entry: AgentQueuedMessage, isPaused: boolean, warns: boolean): ReactElement => {
   const className = "size-3.5 shrink-0";
   if (entry.state === "sending" || entry.state === "steering")
     return <LoaderCircle className={cn(className, "animate-spin")} aria-hidden="true" />;
-  if (entry.state === "acceptance_unknown")
+  if (entry.state === "acceptance_unknown" || warns)
     return (
       <AlertTriangle
         className={cn(className, "text-amber-600 dark:text-amber-400")}
@@ -344,14 +393,17 @@ const renderInlinePart = (
 function QueuedMessageBody({
   message,
   showsFull,
+  unavailableAttachmentIds,
 }: {
   message: QueuedMessage;
   showsFull: boolean;
+  unavailableAttachmentIds?: string[] | undefined;
 }): ReactElement {
   const inline: ReactNode[] = [];
   const attachments: ReactElement[] = [];
   const attachmentNames: string[] = [];
   const { parts: messageParts, citations } = message;
+  const unavailable = new Set(unavailableAttachmentIds);
   let previousInline: AgentSessionUserMessagePart | null = null;
   for (const { key, part } of keyedParts(messageParts)) {
     if (part.kind !== "attachment") {
@@ -373,6 +425,7 @@ function QueuedMessageBody({
         key={key}
         variant="transcript"
         attachment={toTranscriptAttachment(part.attachment)}
+        error={unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null}
         className="w-32"
       />,
     );
@@ -413,6 +466,7 @@ function QueuedMessageTrailing({
   isFront,
   steerBlockedReason,
   isPending,
+  dismissAvailable,
   onAction,
 }: {
   entry: StackedQueuedMessage;
@@ -420,8 +474,29 @@ function QueuedMessageTrailing({
   isFront: boolean;
   steerBlockedReason: string | null;
   isPending: boolean;
+  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
+  if (entry.state === "acceptance_unknown") {
+    return (
+      <div className="queued-message-unconfirmed flex shrink-0 items-center gap-1">
+        <span className="text-[11px] font-medium">{DELIVERY_LABELS.acceptance_unknown}</span>
+        {dismissAvailable ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={isPending}
+            onClick={() => onAction({ kind: "dismiss", submissionId: entry.submissionId })}
+          >
+            Dismiss
+          </Button>
+        ) : (
+          <span className="text-[11px]">Update the host to dismiss</span>
+        )}
+      </div>
+    );
+  }
   if (entry.state !== "queued") {
     return (
       <span className="queued-message-card-trailing h-5 shrink-0 text-[11px] font-medium">

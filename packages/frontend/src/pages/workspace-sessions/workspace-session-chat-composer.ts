@@ -242,6 +242,7 @@ type WorkspaceSessionComposerInput = {
   state: ReturnType<typeof projectWorkspaceSessionChatState>;
   identity: AgentSessionIdentity | null;
   isStartupPending: boolean;
+  archived?: boolean;
   actions: Pick<
     ReturnType<typeof useWorkspaceSessionChatActions>,
     "isStarting" | "isResumingSession"
@@ -265,6 +266,7 @@ export function buildWorkspaceSessionComposer({
   state,
   identity,
   isStartupPending,
+  archived,
   actions,
   delivery,
   goalRow,
@@ -280,6 +282,7 @@ export function buildWorkspaceSessionComposer({
 }: WorkspaceSessionComposerInput): AgentChatComposerConfig {
   return {
     ...delivery,
+    messageQueue: archived || identity === null ? null : delivery.messageQueue,
     goalRow,
     goalRowScope,
     backgroundTasks,

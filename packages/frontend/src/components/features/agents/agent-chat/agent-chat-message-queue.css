@@ -44,6 +44,21 @@
   margin-bottom: 0;
 }
 
+.queued-message-stack[data-paused="true"] {
+  --queue-card-tuck: 0rem;
+  container-type: inline-size;
+  height: auto;
+}
+
+.queued-message-stack[data-paused="true"] .queued-message-stack-list {
+  position: relative;
+}
+
+.queued-message-stack[data-paused="true"][data-spread="true"] .queued-message-stack-list {
+  max-height: min(35dvh, 18rem);
+  overflow: auto;
+}
+
 /*
  * A block list, not a flex column: Chrome does not animate `height: auto` on a flex item, so the
  * cards would jump to their full height. The list is absolute, so card margins stay inside it.
@@ -95,6 +110,20 @@
   padding-bottom: calc(0.5rem + var(--queue-card-tuck));
 }
 
+@container (max-width: 22rem) {
+  .queued-message-card[data-unconfirmed="true"][data-depth="0"]:not([data-presence="exiting"]) {
+    height: auto;
+  }
+
+  .queued-message-card[data-unconfirmed="true"] .queued-message-card-surface {
+    flex-wrap: wrap;
+  }
+
+  .queued-message-card[data-unconfirmed="true"] .queued-message-card-content {
+    flex-basis: 100%;
+  }
+}
+
 /* Cards behind the third one wait out of sight until the stack fans out. */
 .queued-message-card[data-buried="true"] {
   margin-bottom: calc(var(--queue-card-height) * -1);
@@ -136,12 +165,13 @@
  * events, but it stays in the tab order and the accessibility tree: keyboard focus opens the stack.
  */
 .queued-message-card-content,
-.queued-message-card-trailing {
+.queued-message-card-trailing,
+.queued-message-unconfirmed {
   transition: opacity var(--queue-fade) var(--queue-ease);
 }
 
 .queued-message-card:not([data-depth="0"])
-  :is(.queued-message-card-content, .queued-message-card-trailing) {
+  :is(.queued-message-card-content, .queued-message-card-trailing, .queued-message-unconfirmed) {
   opacity: 0;
   pointer-events: none;
 }
@@ -149,7 +179,7 @@
 /* Older cards show their text once they start to move apart, so no two lines cross. */
 .queued-message-stack[data-spread="true"]
   .queued-message-card
-  :is(.queued-message-card-content, .queued-message-card-trailing) {
+  :is(.queued-message-card-content, .queued-message-card-trailing, .queued-message-unconfirmed) {
   opacity: 1;
   pointer-events: auto;
   transition-delay: var(--queue-content-delay);
@@ -192,6 +222,46 @@
 .queued-message-stack[data-spread="true"] .queued-message-card-count {
   opacity: 0;
   transition-duration: 0s;
+}
+
+@media (any-pointer: coarse) {
+  .queued-message-stack {
+    --queue-card-tuck: 0rem;
+    container-type: inline-size;
+    height: auto;
+  }
+
+  .queued-message-stack-list {
+    position: relative;
+  }
+
+  .queued-message-stack[data-spread="true"] .queued-message-stack-list {
+    max-height: min(35dvh, 18rem);
+    overflow: auto;
+  }
+
+  .queued-message-card-count {
+    display: none;
+  }
+
+  .queued-message-stack[data-spread="true"] .queued-message-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @container (max-width: 22rem) {
+    .queued-message-stack[data-spread="true"] .queued-message-card-surface {
+      flex-wrap: wrap;
+    }
+
+    .queued-message-stack[data-spread="true"] .queued-message-card-content {
+      flex-basis: 100%;
+    }
+
+    .queued-message-stack[data-spread="true"] .queued-message-card-trailing {
+      margin-inline-start: auto;
+    }
+  }
 }
 
 /* The edit of a queued message opens and closes like an accordion. */

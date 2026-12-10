@@ -1,4 +1,8 @@
-import type { AgentQueuedMessage, AgentSessionUserMessagePart } from "@openducktor/contracts";
+import {
+  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
+  type AgentQueuedMessage,
+  type AgentSessionUserMessagePart,
+} from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { validateComposerAttachments } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import {
@@ -35,6 +39,8 @@ export type QueueItemView = {
   steerBlockedReason: string | null;
   canEdit: boolean;
   canRemove: boolean;
+  canDismiss: boolean;
+  unavailableAttachmentIds: readonly string[];
   /** The last delivery failure of the message. */
   error: string | null;
 };
@@ -48,19 +54,21 @@ const STATUS_LABELS = {
 } satisfies Record<AgentQueuedMessage["state"], string>;
 
 export const DELIVERY_UNKNOWN_NOTE =
-  "The runtime did not confirm this message. It cannot be sent again or removed until the runtime shows it.";
+  "OpenDucktor cannot tell if the agent received this message. Check the conversation, then dismiss it.";
 
 export const resolveQueuedMessageEditState = (
   draft: AgentChatComposerDraft,
   {
     attachmentSupport,
     attachmentUnavailableReason,
+    unavailableAttachmentIds,
     commandsOpen,
     isPending,
     hasCitations,
   }: {
     attachmentSupport: AgentModelAttachmentSupport | undefined;
     attachmentUnavailableReason: string | null;
+    unavailableAttachmentIds?: readonly string[] | undefined;
     commandsOpen: boolean;
     isPending: boolean;
     /** The message keeps cited passages, so it can be saved without text. */
@@ -71,6 +79,10 @@ export const resolveQueuedMessageEditState = (
   const attachmentErrors = attachmentUnavailableReason
     ? Object.fromEntries(attachments.map(({ id }) => [id, attachmentUnavailableReason] as const))
     : validateComposerAttachments(attachments, attachmentSupport);
+  const unavailable = new Set(unavailableAttachmentIds);
+  for (const { id } of attachments) {
+    if (unavailable.has(id)) attachmentErrors[id] = LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE;
+  }
   return {
     attachmentErrors,
     canSave:
@@ -91,12 +103,16 @@ export const buildQueueItemView = (
     steerContext,
     actionRuns,
     commandsOpen,
+    maintenanceOpen = commandsOpen,
+    dismissAvailable = true,
   }: {
     steerContext: QueuedMessageSteerContext;
     /** True while a queue action of this message runs. */
     actionRuns: boolean;
     /** False while the host connection cannot take commands. */
     commandsOpen: boolean;
+    maintenanceOpen?: boolean;
+    dismissAvailable?: boolean;
   },
 ): QueueItemView => {
   const { parts, citations } = readQueuedMessage(entry.parts);
@@ -117,7 +133,10 @@ export const buildQueueItemView = (
     canSteer: idle && steerBlockedReason === null,
     steerBlockedReason,
     canEdit: idle,
-    canRemove: idle,
+    canRemove: isQueued && maintenanceOpen && !actionRuns,
+    canDismiss:
+      entry.state === "acceptance_unknown" && dismissAvailable && maintenanceOpen && !actionRuns,
+    unavailableAttachmentIds: entry.unavailableAttachmentIds ?? [],
     error: entry.error ?? null,
   };
 };

@@ -20,6 +20,7 @@ export type QueueActions = {
     kind: AgentMessageQueueAction["kind"],
     operation: () => Promise<void>,
     onSuccess?: () => void,
+    attachmentNames?: readonly string[],
   ) => void;
 };
 
@@ -31,7 +32,7 @@ export function useQueueActions(): QueueActions {
   const { running, track } = useQueuedMessageActionRuns();
   const [failures, setFailures] = useState<ReadonlyMap<string, ComposerFailure>>(new Map());
   const run = useCallback<QueueActions["run"]>(
-    (submissionId, kind, operation, onSuccess) => {
+    (submissionId, kind, operation, onSuccess, attachmentNames = []) => {
       setFailures((current) => {
         if (!current.has(submissionId)) return current;
         const next = new Map(current);
@@ -47,7 +48,7 @@ export function useQueueActions(): QueueActions {
             submissionId,
             describeComposerFailure(cause, {
               title: "Queued message action failed",
-              attachmentNames: [],
+              attachmentNames,
             }),
           ),
         );

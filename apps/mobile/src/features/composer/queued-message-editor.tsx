@@ -165,6 +165,7 @@ function QueuedMessageEditor({
   });
   const { canSave, attachmentErrors } = resolveQueuedMessageEditState(draft, {
     attachmentSupport,
+    unavailableAttachmentIds: entry.unavailableAttachmentIds,
     attachmentUnavailableReason: pickers.unavailableReason,
     commandsOpen,
     isPending,

@@ -1,3 +1,6 @@
+import { REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { ConfirmDialogHost, useConfirm } from "@/ui/confirm-dialog";
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { SentFeedback } from "@/features/feedback/sent-feedback";
 import {
@@ -6,7 +9,11 @@ import {
   type AgentSessionUserMessagePart,
   isGoalSlashCommand,
 } from "@openducktor/contracts";
-import type { AgentModelAttachmentSupport } from "@openducktor/core";
+import {
+  agentSessionRefKey,
+  isQueuedDeliveryStarted,
+  type AgentModelAttachmentSupport,
+} from "@openducktor/core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
@@ -46,7 +53,10 @@ import { buildTextContentNodes } from "@openducktor/frontend-core/sessions/messa
 import { type QueueItemView, buildQueueItemView, queueCardLabel } from "./queue-item-state";
 import { useQueueActions } from "./use-queue-actions";
 
-type RowAction = Extract<AgentMessageQueueAction, { kind: "steer" | "begin_edit" | "remove" }>;
+type RowAction = Extract<
+  AgentMessageQueueAction,
+  { kind: "steer" | "begin_edit" | "remove" | "dismiss" }
+>;
 
 const EMPTY_ENTRIES: readonly AgentQueuedMessage[] = [];
 
@@ -70,18 +80,11 @@ const STACK_ENTERING = FadeIn.duration(motion.base).reduceMotion(ReduceMotion.Sy
 const isEditingEntry = (entry: AgentQueuedMessage): entry is EditingEntry =>
   entry.state === "editing";
 
-/**
- * The Message Queue on the top edge of the composer, as the desktop queued message stack: the
- * newest message in front, with up to two older cards peeking behind it. A press opens the stack
- * and shows every message in full with Steer now, Edit, and Remove; another press closes it. A
- * message that the user edits leaves the stack for its edit card, and the edit opens in a sheet.
- * A message whose delivery is unknown shows that state and offers no action, so the app never
- * sends it twice.
- */
 export function MessageQueuePanel({
   model,
   steerContext,
   commandsOpen,
+  maintenanceOpen,
   pickers,
   attachmentSupport,
   pullRequestSource,
@@ -89,6 +92,7 @@ export function MessageQueuePanel({
   model: AgentChatMessageQueueModel;
   steerContext: QueuedMessageSteerContext;
   commandsOpen: boolean;
+  maintenanceOpen: boolean;
   /** The attachment pickers that an edit of a queued message offers. */
   pickers: AttachmentPickers;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
@@ -102,16 +106,24 @@ export function MessageQueuePanel({
   const [openSubmissionId, setOpenSubmissionId] = useState<string | null>(null);
 
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
-  const runRowAction = useCallback(
-    (action: RowAction) => {
-      if (action.kind === "begin_edit") setOpenSubmissionId(action.submissionId);
-      run(action.submissionId, action.kind, () => onAction(action));
-    },
-    [onAction, run],
-  );
+  const dismissAvailable = useHostCapability(REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY);
+  const entries = queue?.entries ?? EMPTY_ENTRIES;
+  const attachmentNames = (submissionId: string) =>
+    entries
+      .find((entry) => entry.submissionId === submissionId)
+      ?.parts.flatMap((part) => (part.kind === "attachment" ? [part.attachment.name] : [])) ?? [];
+  const runRowAction = (action: RowAction) => {
+    if (action.kind === "begin_edit") setOpenSubmissionId(action.submissionId);
+    run(
+      action.submissionId,
+      action.kind,
+      () => onAction(action),
+      undefined,
+      attachmentNames(action.submissionId),
+    );
+  };
   const toggleSpread = useCallback(() => setSpread((current) => !current), []);
 
-  const entries = queue?.entries ?? EMPTY_ENTRIES;
   const views = useMemo(
     () =>
       entries.map((entry) =>
@@ -119,9 +131,11 @@ export function MessageQueuePanel({
           steerContext,
           actionRuns: running.has(entry.submissionId),
           commandsOpen,
+          maintenanceOpen,
+          dismissAvailable,
         }),
       ),
-    [commandsOpen, entries, running, steerContext],
+    [commandsOpen, dismissAvailable, entries, maintenanceOpen, running, steerContext],
   );
   if (!queue || entries.length === 0) return null;
 
@@ -156,13 +170,16 @@ export function MessageQueuePanel({
         <EditingCard key={view.submissionId} view={view} onContinue={setOpenSubmissionId} />
       ))}
       {stacked.length > 0 ? (
-        <QueueStack
-          views={stacked}
-          isPaused={queue.pause !== null}
-          spread={spread}
-          onToggle={toggleSpread}
-          onAction={runRowAction}
-        />
+        <ConfirmDialogHost key={agentSessionRefKey(queue.target)}>
+          <QueueStack
+            views={stacked}
+            isPaused={queue.pause !== null}
+            spread={spread}
+            onToggle={toggleSpread}
+            onAction={runRowAction}
+            dismissAvailable={dismissAvailable}
+          />
+        </ConfirmDialogHost>
       ) : null}
       <QueuedMessageEditorSheet
         target={queue.target}
@@ -183,6 +200,7 @@ export function MessageQueuePanel({
             () =>
               onSaveEdit({ submissionId: openEntry.submissionId, editId: openEntry.editId }, draft),
             endEdit(openEntry),
+            attachmentNames(openEntry.submissionId),
           );
         }}
         onCancel={() => {
@@ -197,6 +215,7 @@ export function MessageQueuePanel({
                 editId: openEntry.editId,
               }),
             endEdit(openEntry),
+            attachmentNames(openEntry.submissionId),
           );
         }}
         onRemove={() => {
@@ -211,6 +230,7 @@ export function MessageQueuePanel({
                 editId: openEntry.editId,
               }),
             endEdit(openEntry),
+            attachmentNames(openEntry.submissionId),
           );
         }}
       />
@@ -228,19 +248,22 @@ function QueueStack({
   spread,
   onToggle,
   onAction,
+  dismissAvailable,
 }: {
   views: readonly QueueItemView[];
+  dismissAvailable: boolean;
   isPaused: boolean;
   spread: boolean;
   onToggle: () => void;
   onAction: (action: RowAction) => void;
 }): ReactElement {
   const count = views.length;
+  const hasUnconfirmed = views.some((view) => view.state === "acceptance_unknown");
   // A closed stack shows only the front card, the last message, with older cards peeking behind.
   const shown = spread ? views : views.slice(-1);
   const peeking = spread ? 0 : Math.min(count - 1, MAX_PEEKING);
   return (
-    <View style={styles.stack}>
+    <View style={[styles.stack, !isPaused && styles.stackTucked]}>
       {Array.from({ length: peeking }, (_, index) => {
         // The oldest shown card is the deepest one.
         const depth = peeking - index;
@@ -275,8 +298,11 @@ function QueueStack({
               isFront={view === views[count - 1]}
               isPaused={isPaused}
               spread={spread}
+              // The closed stack hides older messages, so its front card warns about one.
+              warnsUnconfirmed={hasUnconfirmed && !spread}
               onToggle={onToggle}
               onAction={onAction}
+              dismissAvailable={dismissAvailable}
             />
           </Animated.View>
         ))}
@@ -290,10 +316,11 @@ const glyphFor = (
   theme: AppTheme,
   view: QueueItemView,
   isPaused: boolean,
+  warnsUnconfirmed: boolean,
 ): { icon: IconName; color: string } | "spinner" => {
   if (view.state === "sending" || view.state === "steering") return "spinner";
   const dark = theme.scheme === "dark";
-  if (view.state === "acceptance_unknown") {
+  if (view.state === "acceptance_unknown" || warnsUnconfirmed) {
     return {
       icon: "triangle-alert",
       color: dark ? theme.palette.amber400 : theme.palette.amber600,
@@ -316,24 +343,26 @@ const QueueCard = memo(function QueueCard({
   isFront,
   isPaused,
   spread,
+  warnsUnconfirmed,
   onToggle,
   onAction,
+  dismissAvailable,
 }: {
   view: QueueItemView;
+  dismissAvailable: boolean;
   count: number;
   isFront: boolean;
   isPaused: boolean;
   spread: boolean;
+  warnsUnconfirmed: boolean;
   onToggle: () => void;
   onAction: (action: RowAction) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  styles.useVariants({ front: isFront });
-  const glyph = glyphFor(theme, view, isPaused);
+  styles.useVariants({ front: isFront && !isPaused });
+  const glyph = glyphFor(theme, view, isPaused, warnsUnconfirmed);
   const attachmentNames = view.attachmentNames;
   const label = queueCardLabel(view, { spread, count });
-  // A message on its way, or with an unknown delivery, shows its state instead of the actions.
-  const delivery = view.state === "queued" || view.state === "editing" ? null : view.statusLabel;
   return (
     <View style={styles.card}>
       <View style={styles.cardRow}>
@@ -345,7 +374,10 @@ const QueueCard = memo(function QueueCard({
           accessibilityHint={
             spread ? "Hides the queued messages." : "Shows each queued message and its actions."
           }
-          accessibilityState={{ expanded: spread, busy: view.state !== "queued" }}
+          accessibilityState={{
+            expanded: spread,
+            busy: view.state === "sending" || view.state === "steering",
+          }}
           containerStyle={styles.grow}
           style={styles.cardContent}
         >
@@ -374,13 +406,13 @@ const QueueCard = memo(function QueueCard({
             </View>
           ) : null}
         </Touchable>
-        {delivery || !spread ? (
-          <Text variant="caption2" style={[styles.trailingText, styles.trailing]}>
-            {delivery || (count > 1 ? `${count} queued` : "Queued")}
-          </Text>
-        ) : (
-          <QueueCardActions view={view} onAction={onAction} />
-        )}
+        <QueueCardTrailing
+          view={view}
+          count={count}
+          spread={spread}
+          dismissAvailable={dismissAvailable}
+          onAction={onAction}
+        />
       </View>
       {/* The passages sit outside the toggle, so a screen reader reaches each one and its action. */}
       {spread ? <QueuedCitations citations={view.citations} /> : null}
@@ -398,8 +430,73 @@ function QueuedCitations({
   return <SentFeedback citations={citations} style={styles.citations} />;
 }
 
+function QueueCardTrailing({
+  view,
+  count,
+  spread,
+  dismissAvailable,
+  onAction,
+}: {
+  view: QueueItemView;
+  count: number;
+  spread: boolean;
+  dismissAvailable: boolean;
+  onAction: (action: RowAction) => void;
+}): ReactElement {
+  if (spread && view.state === "acceptance_unknown") {
+    return <DismissQueuedMessage available={dismissAvailable} view={view} onAction={onAction} />;
+  }
+  const delivery = view.state === "queued" || view.state === "editing" ? null : view.statusLabel;
+  if (delivery || !spread) {
+    return (
+      <Text variant="caption2" style={[styles.trailingText, styles.trailing]}>
+        {delivery || (count > 1 ? `${count} queued` : "Queued")}
+      </Text>
+    );
+  }
+  return <QueueCardActions view={view} onAction={onAction} />;
+}
+
+function DismissQueuedMessage({
+  available,
+  view,
+  onAction,
+}: {
+  available: boolean;
+  view: QueueItemView;
+  onAction: (action: RowAction) => void;
+}): ReactElement {
+  const confirm = useConfirm();
+  if (!available)
+    return (
+      <Text variant="caption2" style={styles.trailingText}>
+        Update the host to dismiss
+      </Text>
+    );
+  return (
+    <ComposerTextButton
+      label="Dismiss"
+      variant="ghost"
+      disabled={!view.canDismiss}
+      onPress={() => {
+        void confirm({
+          title: "Dismiss unconfirmed message?",
+          message:
+            "OpenDucktor cannot confirm whether the agent received this message. Check the conversation before sending it again. Confirm to remove the message from the queue without sending it.",
+          confirmLabel: "Dismiss",
+          icon: "trash-2",
+          destructive: true,
+        }).then((confirmed) => {
+          if (confirmed) onAction({ kind: "dismiss", submissionId: view.submissionId });
+        });
+      }}
+    />
+  );
+}
+
 /** The rest of an open card: its attachments, its note, and its error. */
 function QueueCardDetails({ view }: { view: QueueItemView }): ReactElement {
+  const unavailable = new Set(view.unavailableAttachmentIds);
   return (
     <>
       {view.attachmentNames.length > 0 ? (
@@ -411,6 +508,7 @@ function QueueCardDetails({ view }: { view: QueueItemView }): ReactElement {
                 // react-doctor-disable-next-line react-doctor/no-array-index-as-key
                 key={index}
                 part={part}
+                unavailable={unavailable.has(part.attachment.id)}
               />
             ) : null,
           )}
@@ -525,8 +623,10 @@ function InlineChip(props: Omit<ReferenceChipProps, "size">): ReactElement {
 /** A sent attachment of a queued message, as the desktop transcript attachment chip. */
 function QueuedAttachmentChip({
   part,
+  unavailable,
 }: {
   part: Extract<AgentSessionUserMessagePart, { kind: "attachment" }>;
+  unavailable: boolean;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -540,9 +640,10 @@ function QueuedAttachmentChip({
         variant="footnote"
         numberOfLines={1}
         ellipsizeMode="middle"
-        style={styles.attachmentName}
+        style={[styles.attachmentName, unavailable && styles.error]}
       >
         {part.attachment.name}
+        {unavailable ? " (unavailable)" : ""}
       </Text>
     </View>
   );
@@ -602,8 +703,12 @@ export function QueuePauseNotice({
   const [failure, setFailure] = useState<ComposerFailure | null>(null);
   // A double tap must not send Resume twice before the pending state renders.
   const flight = useSingleFlight();
-  const pause = model.queue?.pause;
+  const { queue } = model;
+  const pause = queue?.pause;
   if (!pause) return null;
+  const canResume = !queue.entries.some(
+    (entry) => entry.state === "acceptance_unknown" || isQueuedDeliveryStarted(entry),
+  );
   const resume = (): void => {
     void flight.start(async () => {
       setResuming(true);
@@ -623,22 +728,28 @@ export function QueuePauseNotice({
   };
   return (
     <View style={styles.pauseHolder}>
-      <View style={styles.pause} accessibilityRole="summary">
-        <Icon name="pause" size={14} colorValue={theme.desktop.mutedForeground} />
-        <Text variant="footnote" style={[styles.grow, styles.pauseText]}>
-          <Text variant="footnote" weight="medium" style={styles.pauseTitle}>
-            Queue paused.
-          </Text>{" "}
-          {pause.message}
-        </Text>
-        <ComposerTextButton
-          label="Resume queue"
-          icon="play"
-          variant="outline"
-          command
-          busy={resuming}
-          onPress={resume}
-        />
+      <View style={styles.pause}>
+        <View style={styles.pauseBody} accessibilityRole="summary">
+          <Icon name="pause" size={14} colorValue={theme.desktop.mutedForeground} />
+          <View style={styles.grow}>
+            <Text variant="footnote" weight="medium" style={styles.pauseTitle}>
+              Message queue paused
+            </Text>
+            <Text variant="footnote" style={styles.pauseText}>
+              {pause.message}
+            </Text>
+          </View>
+        </View>
+        {canResume ? (
+          <ComposerTextButton
+            label="Resume queue"
+            icon="play"
+            variant="outline"
+            command
+            busy={resuming}
+            onPress={resume}
+          />
+        ) : null}
       </View>
       {failure ? <FailureNotice failure={failure} /> : null}
     </View>
@@ -652,7 +763,8 @@ const styles = StyleSheet.create((theme, rt) => ({
   failure: { paddingBottom: theme.space.sm },
   // The desktop stack sits 12 points inside the composer edges, and the front card tucks under
   // the composer card.
-  stack: { flexShrink: 1, marginHorizontal: theme.space.md, marginBottom: -TUCK },
+  stack: { flexShrink: 1, marginHorizontal: theme.space.md },
+  stackTucked: { marginBottom: -TUCK },
   cards: { flexShrink: 1 },
   spreadList: { gap: 6 },
   peek: {
@@ -754,22 +866,29 @@ const styles = StyleSheet.create((theme, rt) => ({
     lineHeight: 20,
     color: theme.desktop.foreground,
   },
-  // The desktop notice: `mx-2 mt-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-xs`.
   pauseHolder: {
     gap: theme.space.sm,
-    marginHorizontal: theme.space.sm,
-    marginTop: theme.space.sm,
+    marginHorizontal: theme.space.md,
+    marginVertical: theme.space.sm,
   },
   pause: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: theme.space.sm,
-    paddingVertical: 4,
-    paddingLeft: 10,
-    paddingRight: 4,
+    padding: theme.space.sm,
     borderRadius: theme.radius.lg,
     borderCurve: "continuous",
-    backgroundColor: theme.desktop.muted,
+    borderWidth: 1,
+    borderColor: theme.desktop.border,
+    backgroundColor: theme.desktop.chatSurface,
+  },
+  pauseBody: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    flexGrow: 1,
+    flexBasis: 170,
   },
   pauseText: { color: theme.desktop.mutedForeground },
   pauseTitle: { color: theme.desktop.foreground },

@@ -74,6 +74,7 @@ type DraftAttachmentChipProps = {
 type TranscriptAttachmentChipProps = {
   variant: "transcript";
   attachment: AgentAttachmentReference;
+  error?: string | null;
   className?: string;
 };
 
@@ -96,7 +97,7 @@ export function AgentChatAttachmentChip(
     markPreviewUnavailable,
   } = useAgentChatAttachmentPreview({
     attachment,
-    externalError: draftProps?.error ?? null,
+    externalError: props.error ?? null,
   });
   const removable = variant === "draft";
   const onRemove = draftProps?.onRemove ?? null;

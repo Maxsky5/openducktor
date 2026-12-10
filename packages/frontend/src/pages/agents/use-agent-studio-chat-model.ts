@@ -10,7 +10,11 @@ import { sessionForkDisabledReason } from "@openducktor/frontend-core/sessions/s
 import { useTaskSessionFork } from "./use-task-session-fork";
 import { taskWaitsForMergePublication } from "@openducktor/workflows";
 import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import type { ChatSettings, RuntimeDescriptor } from "@openducktor/contracts";
+import {
+  TASK_CLOSED_STATE,
+  type ChatSettings,
+  type RuntimeDescriptor,
+} from "@openducktor/contracts";
 import type { AgentModelSelection, AgentRole } from "@openducktor/core";
 import { useMemo } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -515,6 +519,7 @@ export function useAgentStudioChatModel({
     [repoPath, selectedTaskId, workspaceId],
   );
 
+  const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
     const readOnlyState = resolveComposerReadOnlyState({
       historicalRuntimeReason,
@@ -525,6 +530,8 @@ export function useAgentStudioChatModel({
     });
     const config: AgentChatComposerConfig = {
       ...messageDelivery,
+      messageQueue:
+        taskClosed || historicalRuntimeReason !== null ? null : messageDelivery.messageQueue,
       goalRow,
       goalRowScope,
       backgroundTasks,
@@ -585,6 +592,7 @@ export function useAgentStudioChatModel({
     chatContextUsage,
     composerDraftScope,
     historicalRuntimeReason,
+    taskClosed,
     selectedSessionState.preparation.error,
     selectedSessionState.loadedSession?.foregroundTurnActive,
     selectedSessionState.loadedSession?.statusUnavailableReason,

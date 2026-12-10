@@ -236,6 +236,48 @@ describe("AgentChatMessageQueue", () => {
     );
   });
 
+  test("opens the queue from its disclosure without a hover", async () => {
+    const { rerenderQueue } = renderQueue(
+      queueOf([
+        entry("s-1", "First", {
+          parts: [
+            { kind: "text", text: "First" },
+            {
+              kind: "attachment",
+              attachment: { id: "a-1", path: "/tmp/brief.pdf", name: "brief.pdf", kind: "pdf" },
+            },
+          ],
+        }),
+        entry("s-2", "Second"),
+      ]),
+    );
+
+    const list = screen.getByRole("list", { name: "Queued messages" });
+    const disclosure = screen.getByRole("button", { name: "2 queued" });
+    expect(disclosure.getAttribute("aria-controls")).toBe(list.id);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(within(list).queryByTitle("brief.pdf")).toBeNull();
+
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(within(list).getByTitle("brief.pdf")).toBeTruthy();
+
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(disclosure);
+    // The empty queue runs its exit animation, which ends after the rerender.
+    await act(async () => {
+      rerenderQueue(queueOf([]));
+    });
+    await act(async () => {
+      rerenderQueue(queueOf([entry("s-3", "New message")]));
+    });
+    expect(screen.getByRole("button", { name: "1 queued" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+  });
+
   test("shows a workflow editor chat message without its open workflow", () => {
     const text = appendWorkflowEditorContext("Add a QA state", {
       workflowId: "bug-fix",
@@ -312,7 +354,7 @@ describe("AgentChatMessageQueue", () => {
       />,
     );
 
-    expect(screen.getByText("Queue paused.")).toBeTruthy();
+    expect(screen.getByText("Message queue paused")).toBeTruthy();
     expect(screen.getByText("You stopped the agent.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Resume queue/ }));
 
@@ -514,20 +556,43 @@ describe("AgentChatMessageQueue", () => {
     expect(card.getAttribute("data-open")).toBe("true");
   });
 
-  test("shows a message with an unknown delivery result without any action", () => {
-    renderQueue(
-      queueOf([
-        entry("s-1", "First", {
-          state: "acceptance_unknown",
-          error: "OpenDucktor cannot tell if the agent received this message.",
-        }),
-      ]),
+  test("asks for confirmation before dismissing an unconfirmed message", async () => {
+    const { onAction } = renderQueue(
+      queueOf([entry("s-1", "First", { state: "acceptance_unknown" })], {
+        message: "Check the conversation and dismiss the unconfirmed message.",
+      }),
     );
-
     expect(screen.getByText("Delivery unknown")).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("cannot tell");
-    const item = screen.getByRole("listitem");
-    expect(within(item).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Message queue paused");
+    expect(screen.queryByRole("button", { name: /Resume queue/ })).toBeNull();
+    const card = within(screen.getByRole("listitem"));
+    expect(card.queryByRole("button", { name: /edit|steer|remove/i })).toBeNull();
+
+    fireEvent.click(card.getByRole("button", { name: "Dismiss" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/check the conversation/i)).toBeTruthy();
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(card.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(onAction).toHaveBeenCalledWith({ kind: "dismiss", submissionId: "s-1" }),
+    );
+  });
+
+  test("warns on the closed stack when an older message is unconfirmed", () => {
+    renderQueue(
+      queueOf([entry("s-1", "First", { state: "acceptance_unknown" }), entry("s-2", "Second")], {
+        message: "Check the conversation and dismiss the unconfirmed message.",
+      }),
+    );
+    const warns = (text: string) =>
+      screen.getByText(text).closest("li")?.querySelector('[class*="triangle"]') !== null;
+
+    expect(warns("Second")).toBe(true);
+    expect(warns("First")).toBe(true);
   });
 
   test("shows the save spinner only while Save runs", async () => {

@@ -1,4 +1,8 @@
-import type { AgentMessageTarget, AgentQueuedMessage } from "@openducktor/contracts";
+import {
+  LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
+  type AgentMessageTarget,
+  type AgentQueuedMessage,
+} from "@openducktor/contracts";
 import { Check, LoaderCircle, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -79,7 +83,11 @@ export function QueuedMessageEditor({
     const added = buildComposerAttachmentsFromFiles(files);
     if (added.length > 0) changeDraft(appendAttachmentsToDraft(draft, added));
   };
-  const canSave = !isPending && (draftHasMeaningfulContent(draft) || edit.citations.length > 0);
+  const unavailable = new Set(entry.unavailableAttachmentIds);
+  const canSave =
+    !isPending &&
+    (draftHasMeaningfulContent(draft) || edit.citations.length > 0) &&
+    !attachments.some(({ id }) => unavailable.has(id));
   const save = (): void => {
     if (canSave) onSave(withQueuedMessageCitationsBeforeAnnotations(draft, edit.citations));
   };
@@ -117,7 +125,7 @@ export function QueuedMessageEditor({
               key={attachment.id}
               variant="draft"
               attachment={attachment}
-              error={null}
+              error={unavailable.has(attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null}
               onRemove={() => changeDraft(removeAttachmentFromDraft(draft, attachment.id))}
             />
           ))}
