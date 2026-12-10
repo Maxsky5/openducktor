@@ -1,6 +1,6 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { type ReactElement, useReducer } from "react";
-import { deriveWorkspaceInitials } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
+import { workspaceTileLabel } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 import {
   noColorTileClasses,
   tileColorFaceStyle,
@@ -50,7 +50,7 @@ function WorkspaceTileContent({
     );
   }
 
-  const label = workspace.abbreviation ?? deriveWorkspaceInitials(workspace.workspaceName);
+  const label = workspaceTileLabel(workspace.abbreviation, workspace.workspaceName);
 
   return (
     <span className={cn("font-semibold leading-none", labelClassName ?? tileLabelSizeClass(label))}>

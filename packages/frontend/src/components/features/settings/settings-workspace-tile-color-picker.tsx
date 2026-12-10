@@ -88,6 +88,103 @@ function TileColorSwatch({
   );
 }
 
+type CustomHexFormProps = {
+  id: string;
+  /** The remembered custom color, which the field shows when it opens. */
+  initialColor: string | null;
+  isDisabled: boolean;
+  onApply: (color: string) => void;
+  onDone: () => void;
+};
+
+/**
+ * The hex field of the Custom popover. The popover unmounts it when it closes, so it starts from
+ * the remembered color each time it opens.
+ */
+function CustomHexForm({
+  id,
+  initialColor,
+  isDisabled,
+  onApply,
+  onDone,
+}: CustomHexFormProps): ReactElement {
+  const [hexInput, setHexInput] = useState(() => stripHash(initialColor ?? ""));
+  const [hexError, setHexError] = useState<string | null>(null);
+  const errorId = `${id}-error`;
+  const typedFace = faceAppearance(normalizeHexInput(hexInput));
+
+  const applyHexInput = (
+    raw: string,
+    { reportIncomplete }: { reportIncomplete: boolean },
+  ): void => {
+    setHexInput(raw);
+    const candidate = stripHash(raw.trim());
+    if (candidate.length === 0) {
+      setHexError(null);
+      return;
+    }
+    const normalized = normalizeHexInput(raw);
+    if (normalized) {
+      setHexError(null);
+      onApply(normalized);
+      return;
+    }
+    // A character that is not hex, or a value longer than 6 digits, can never become valid, so its
+    // error shows at once. An incomplete value shows its error only when the user leaves it.
+    const cannotBecomeValid = /[^0-9a-f]/i.test(candidate) || candidate.length >= 6;
+    setHexError(reportIncomplete || cannotBecomeValid ? HEX_ERROR_MESSAGE : null);
+  };
+
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>Hex color</Label>
+      <div className="flex items-center gap-2">
+        <div className="flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring has-[input[aria-invalid=true]]:border-destructive-border">
+          <span aria-hidden="true" className="pl-3 font-mono text-sm text-muted-foreground">
+            #
+          </span>
+          <Input
+            embedded
+            id={id}
+            className="h-full min-w-0 pr-3 pl-1 font-mono"
+            value={hexInput}
+            placeholder="f08c00"
+            spellCheck={false}
+            autoComplete="off"
+            maxLength={7}
+            disabled={isDisabled}
+            aria-invalid={hexError !== null}
+            aria-describedby={hexError ? errorId : undefined}
+            onChange={(event) => {
+              applyHexInput(event.currentTarget.value, { reportIncomplete: false });
+            }}
+            onBlur={(event) => {
+              applyHexInput(event.currentTarget.value, { reportIncomplete: true });
+            }}
+            onKeyDown={(event) => {
+              // Tab stays in the popover, so Enter confirms the value and closes it.
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (normalizeHexInput(event.currentTarget.value)) onDone();
+              else applyHexInput(event.currentTarget.value, { reportIncomplete: true });
+            }}
+          />
+        </div>
+        <span
+          aria-hidden="true"
+          style={typedFace.style}
+          className={cn("size-9 shrink-0 rounded-md shadow-sm", typedFace.className)}
+        />
+      </div>
+      {hexError ? (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          {hexError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 type WorkspaceTileColorPickerProps = {
   idPrefix: string;
   /** The color the user picked, or `null` for the automatic neutral tile. */
@@ -124,48 +221,22 @@ export function WorkspaceTileColorPicker({
   );
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [isCustomOpen, setIsCustomOpen] = useState(false);
-  const [hexInput, setHexInput] = useState("");
-  const [hexError, setHexError] = useState<string | null>(null);
   const customSwatchRef = useRef<HTMLButtonElement>(null);
   // Radix checks a radio that the arrow keys focus with a synthetic click. That click must not open
   // the popover, so only a press, Space, or Enter on the Custom swatch opens it.
   const isArrowNavigation = useRef(false);
-
-  const hexFieldId = `${idPrefix}-tile-color-hex`;
-  const hexErrorId = `${hexFieldId}-error`;
-  const typedFace = faceAppearance(normalizeHexInput(hexInput));
 
   const openCustom = (): void => {
     // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
     setPortalContainer(
       customSwatchRef.current?.closest<HTMLElement>("[data-slot='dialog-content']") ?? null,
     );
-    setHexInput(stripHash(customColor ?? ""));
-    setHexError(null);
     setIsCustomOpen(true);
   };
 
-  const applyHexInput = (
-    raw: string,
-    { reportIncomplete }: { reportIncomplete: boolean },
-  ): void => {
-    setHexInput(raw);
-    const candidate = stripHash(raw.trim());
-    if (candidate.length === 0) {
-      setHexError(null);
-      return;
-    }
-    const normalized = normalizeHexInput(raw);
-    if (normalized) {
-      setHexError(null);
-      if (isCustomColor(normalized)) setCustomColor(normalized);
-      onChangeTileColor(normalized);
-      return;
-    }
-    // A character that is not hex, or a value longer than 6 digits, can never become valid, so its
-    // error shows at once. An incomplete value shows its error only when the user leaves it.
-    const cannotBecomeValid = /[^0-9a-f]/i.test(candidate) || candidate.length >= 6;
-    setHexError(reportIncomplete || cannotBecomeValid ? HEX_ERROR_MESSAGE : null);
+  const applyCustomColor = (color: string): void => {
+    if (isCustomColor(color)) setCustomColor(color);
+    onChangeTileColor(color);
   };
 
   return (
@@ -251,51 +322,13 @@ export function WorkspaceTileColorPicker({
           customSwatchRef.current?.focus();
         }}
       >
-        <div className="grid gap-2">
-          <Label htmlFor={hexFieldId}>Hex color</Label>
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring has-[input[aria-invalid=true]]:border-destructive-border">
-              <span aria-hidden="true" className="pl-3 font-mono text-sm text-muted-foreground">
-                #
-              </span>
-              <Input
-                embedded
-                id={hexFieldId}
-                className="h-full min-w-0 pr-3 pl-1 font-mono"
-                value={hexInput}
-                placeholder="f08c00"
-                spellCheck={false}
-                autoComplete="off"
-                maxLength={7}
-                aria-invalid={hexError !== null}
-                aria-describedby={hexError ? hexErrorId : undefined}
-                onChange={(event) => {
-                  applyHexInput(event.currentTarget.value, { reportIncomplete: false });
-                }}
-                onBlur={(event) => {
-                  applyHexInput(event.currentTarget.value, { reportIncomplete: true });
-                }}
-                onKeyDown={(event) => {
-                  // Tab stays in the popover, so Enter confirms the value and closes it.
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  if (normalizeHexInput(event.currentTarget.value)) setIsCustomOpen(false);
-                  else applyHexInput(event.currentTarget.value, { reportIncomplete: true });
-                }}
-              />
-            </div>
-            <span
-              aria-hidden="true"
-              style={typedFace.style}
-              className={cn("size-9 shrink-0 rounded-md shadow-sm", typedFace.className)}
-            />
-          </div>
-          {hexError ? (
-            <p id={hexErrorId} role="alert" className="text-xs text-destructive">
-              {hexError}
-            </p>
-          ) : null}
-        </div>
+        <CustomHexForm
+          id={`${idPrefix}-tile-color-hex`}
+          initialColor={customColor}
+          isDisabled={isDisabled}
+          onApply={applyCustomColor}
+          onDone={() => setIsCustomOpen(false)}
+        />
       </PopoverContent>
     </Popover>
   );

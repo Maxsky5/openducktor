@@ -4,6 +4,7 @@ import {
   deriveWorkspaceInitials,
   normalizeHexInput,
   tileForegroundColor,
+  workspaceTileLabel,
 } from "./workspace-tile-appearance";
 
 describe("deriveWorkspaceInitials", () => {
@@ -35,6 +36,17 @@ describe("deriveWorkspaceInitials", () => {
   test("never splits a letter outside the basic plane", () => {
     expect(deriveWorkspaceInitials("\u{1D49C}lpha Beta")).toBe("\u{1D49C}B");
     expect(deriveWorkspaceInitials("\u{1D49C}lpha")).toBe("\u{1D49C}L");
+  });
+});
+
+describe("workspaceTileLabel", () => {
+  test("uses the abbreviation without its outer spaces", () => {
+    expect(workspaceTileLabel(" iOS ", "Mobile app")).toBe("iOS");
+    expect(workspaceTileLabel("🚀", "Mobile app")).toBe("🚀");
+  });
+
+  test.each([null, undefined, "", "   "])("uses the initials for the abbreviation %p", (value) => {
+    expect(workspaceTileLabel(value, "Mobile app")).toBe("MA");
   });
 });
 

@@ -3,7 +3,10 @@ import type { ReactElement, ReactNode } from "react";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { deriveWorkspaceInitials } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
+import {
+  deriveWorkspaceInitials,
+  workspaceTileLabel,
+} from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 import { WorkspaceTileColorPicker } from "./settings-workspace-tile-color-picker";
 
 type UpdateSelectedRepoConfig = (
@@ -55,7 +58,7 @@ export function WorkspaceTileCard({
 }: WorkspaceTileCardProps): ReactElement {
   const abbreviation = selectedRepoConfig.abbreviation ?? "";
   const initials = deriveWorkspaceInitials(selectedRepoConfig.workspaceName);
-  const tileLabel = abbreviation.trim() || initials;
+  const tileLabel = workspaceTileLabel(abbreviation, selectedRepoConfig.workspaceName);
   const tileColor = selectedRepoConfig.tileColor ?? null;
 
   return (
@@ -68,7 +71,7 @@ export function WorkspaceTileCard({
           size="lg"
           workspace={{
             workspaceName: selectedRepoConfig.workspaceName,
-            abbreviation: tileLabel,
+            abbreviation,
             tileColor,
             iconDataUrl,
           }}

@@ -62,6 +62,12 @@ export const deriveWorkspaceInitials = (workspaceName: string): string => {
   return firstGraphemes(segments[0] ?? trimmedName, 2).toUpperCase();
 };
 
+/** The text of a tile: the abbreviation, or the initials of the name when it is blank or unset. */
+export const workspaceTileLabel = (
+  abbreviation: string | null | undefined,
+  workspaceName: string,
+): string => abbreviation?.trim() || deriveWorkspaceInitials(workspaceName);
+
 /**
  * Accepts a 6-digit RGB hex value with an optional leading `#` in any letter case. Every other
  * input is rejected, so a typo never resolves to a nearest or default color.
