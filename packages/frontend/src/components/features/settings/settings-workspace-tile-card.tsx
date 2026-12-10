@@ -25,7 +25,7 @@ export function WorkspaceTileFields({
   const initials = deriveWorkspaceInitials(selectedRepoConfig.workspaceName);
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       <div className="grid content-start gap-2">
         <Label htmlFor="repo-tile-letters">Tile letters</Label>
         <Input

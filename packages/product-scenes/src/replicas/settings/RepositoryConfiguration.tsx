@@ -1,27 +1,28 @@
-// The top of the Configuration section of a repository in Settings: the Workspace name with its
-// tile, the Repository folder, the Worktree folder, and the branch fields of
-// settings-repository-configuration-section.tsx in packages/frontend/src/components/features/
-// settings, with the RepositoryControl of repository-control.tsx and DefaultTargetBranchField of
-// default-target-branch-field.tsx in packages/frontend/src/components/features/repository. The
-// fields below them stay under the bottom edge of the scene. The workspace has no letters of its own and no color, so the
-// tile is neutral.
-import { ChevronsUpDown, FolderGit2, FolderOpen, GitBranch } from "lucide-react";
+// The Workspace and Folders groups at the top of the Configuration section of a repository in
+// Settings, from settings-repository-configuration-section.tsx, settings-workspace-tile-card.tsx,
+// and settings-workspace-tile-color-picker.tsx in packages/frontend/src/components/features/
+// settings. The Branches group stays under the bottom edge of the scene. The workspace has no letters of its own and no color, so the tile is neutral.
+import { ChevronsUpDown, Copy, FolderOpen } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import "./RepositoryConfiguration.css";
 
-/** The words of the fields. */
+/** The words of the groups and the fields. */
 export const IDENTITY_TEXT = {
-  workspaceName: "Workspace name",
+  workspaceGroup: "Workspace",
+  name: "Name",
+  tileLetters: "Tile letters",
+  tileColor: "Tile color",
+  noColor: "No color",
+  id: "ID",
+  idHint: "Agents and MCP clients use this ID. You cannot change it.",
+  foldersGroup: "Folders",
   repositoryFolder: "Repository folder",
   changeFolder: "Change folder",
   worktreeFolder: "Worktree folder",
-  worktreeFolderHint: "Leave it blank to use the default folder.",
   chooseFolder: "Choose folder",
-  branchPrefix: "Branch prefix",
-  targetBranch: "Default target branch",
-  saveInRepository: "Save in repository",
+  worktreeFolderHint: "Leave it blank to use the default folder.",
 } as const;
 
 /** The swatches of WORKSPACE_TILE_PALETTE in workspace-tile-appearance.ts, in their order. */
@@ -39,95 +40,102 @@ export const TILE_PALETTE = [
 ] as const;
 
 type RepositoryConfigurationProps = {
+  workspaceId: string;
   workspaceName: string;
   /** The letters that the tile shows. */
   initials: string;
   repositoryPath: string;
   /** The default worktree folder, which the Worktree folder field shows as its placeholder. */
   defaultWorktreePath: string;
-  /** The default target branch, such as origin/main. */
-  targetBranch: string;
 };
 
-/** A label row with the RepositoryControl of a setting that is only on this host. */
-function SharedLabel({ label }: { label: string }): ReactElement {
+/** ConfigurationGroup: an h3 in text-sm font-semibold over its fields, with a line above it. */
+function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
-    <span className="repo-cfg-label-row">
-      <b>{label}</b>
-      <span className="repo-cfg-save">
-        <FolderGit2 />
-        {IDENTITY_TEXT.saveInRepository}
-      </span>
-    </span>
+    <section className="repo-cfg-group">
+      <h3>{title}</h3>
+      {children}
+    </section>
   );
 }
 
-/** A field: grid gap-2, with the Label over its control. */
-function Field({ label, children }: { label: string; children: ReactNode }): ReactElement {
+/** A field: grid gap-2, with the Label over its control and the hint under it. */
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}): ReactElement {
   return (
     <div className="repo-cfg-field">
       <b>{label}</b>
       {children}
+      {hint ? <p className="repo-cfg-hint">{hint}</p> : null}
     </div>
   );
 }
 
-/** A path field with its folder button: grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]. */
-function PathRow({ children }: { children: ReactNode }): ReactElement {
-  return <span className="repo-cfg-path-row">{children}</span>;
-}
-
 export function RepositoryConfiguration({
+  workspaceId,
   workspaceName,
   initials,
   repositoryPath,
   defaultWorktreePath,
-  targetBranch,
 }: RepositoryConfigurationProps): ReactElement {
   return (
     <div className="repo-cfg-section">
-      <Field label={IDENTITY_TEXT.workspaceName}>
-        <span className="repo-cfg-name-row">
-          <span className="repo-cfg-tile">{initials}</span>
-          <Input placeholder="" value={workspaceName} />
-        </span>
-      </Field>
-
-      <Field label={IDENTITY_TEXT.repositoryFolder}>
-        <PathRow>
-          <Input placeholder="" value={repositoryPath} className="repo-cfg-read-only" />
-          <Button variant="outline">
-            <FolderOpen />
-            {IDENTITY_TEXT.changeFolder}
-          </Button>
-        </PathRow>
-      </Field>
-
-      <Field label={IDENTITY_TEXT.worktreeFolder}>
-        <p className="repo-cfg-hint">{IDENTITY_TEXT.worktreeFolderHint}</p>
-        <PathRow>
-          <Input placeholder={defaultWorktreePath} />
-          <Button variant="outline">
-            <FolderOpen />
-            {IDENTITY_TEXT.chooseFolder}
-          </Button>
-        </PathRow>
-      </Field>
-
-      <div className="repo-cfg-pair">
-        <div className="repo-cfg-field">
-          <SharedLabel label={IDENTITY_TEXT.branchPrefix} />
-          <Input placeholder="" value="odt" />
-        </div>
-        <div className="repo-cfg-field">
-          <SharedLabel label={IDENTITY_TEXT.targetBranch} />
-          <span className="repo-cfg-select">
-            <GitBranch />
-            <span>{targetBranch}</span>
-            <ChevronsUpDown />
+      <Group title={IDENTITY_TEXT.workspaceGroup}>
+        <Field label={IDENTITY_TEXT.name}>
+          <span className="repo-cfg-row">
+            <span className="repo-cfg-tile">{initials}</span>
+            <Input placeholder="" value={workspaceName} />
           </span>
+        </Field>
+        <div className="repo-cfg-pair">
+          <Field label={IDENTITY_TEXT.tileLetters}>
+            <Input placeholder={initials} />
+          </Field>
+          <Field label={IDENTITY_TEXT.tileColor}>
+            <span className="repo-cfg-select">
+              <span className="repo-cfg-tile repo-cfg-tile-xs">{initials}</span>
+              <span>{IDENTITY_TEXT.noColor}</span>
+              <ChevronsUpDown />
+            </span>
+          </Field>
         </div>
-      </div>
+        <Field label={IDENTITY_TEXT.id} hint={IDENTITY_TEXT.idHint}>
+          <span className="repo-cfg-row">
+            <Input placeholder="" value={workspaceId} className="repo-cfg-read-only" />
+            <Button variant="outline" size="icon" className="repo-cfg-square">
+              <Copy />
+            </Button>
+          </span>
+        </Field>
+      </Group>
+
+      <Group title={IDENTITY_TEXT.foldersGroup}>
+        <Field label={IDENTITY_TEXT.repositoryFolder}>
+          <span className="repo-cfg-row">
+            <Input placeholder="" value={repositoryPath} className="repo-cfg-read-only" />
+            <Button variant="outline" className="repo-cfg-folder">
+              <FolderOpen />
+              {IDENTITY_TEXT.changeFolder}
+            </Button>
+          </span>
+        </Field>
+        <Field label={IDENTITY_TEXT.worktreeFolder} hint={IDENTITY_TEXT.worktreeFolderHint}>
+          <span className="repo-cfg-row">
+            <Input placeholder={defaultWorktreePath} />
+            <Button variant="outline" className="repo-cfg-folder">
+              <FolderOpen />
+              {IDENTITY_TEXT.chooseFolder}
+            </Button>
+          </span>
+        </Field>
+      </Group>
     </div>
   );
 }

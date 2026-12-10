@@ -56,8 +56,8 @@ describe("the Settings dialog copied from the app", () => {
   test("the Configuration section shows the words and the swatches of the app", async () => {
     const source = await readProductWords([
       `${SETTINGS}/settings-repository-configuration-section.tsx`,
-      "packages/frontend/src/components/features/repository/default-target-branch-field.tsx",
-      "packages/frontend/src/components/features/repository/repository-control.tsx",
+      `${SETTINGS}/settings-workspace-tile-card.tsx`,
+      `${SETTINGS}/settings-workspace-tile-color-picker.tsx`,
     ]);
     for (const text of Object.values(IDENTITY_TEXT)) expect(source).toContain(text);
     expect(tiles.WORKSPACE_TILE_PALETTE.map(({ hex }) => hex)).toEqual([...TILE_PALETTE]);

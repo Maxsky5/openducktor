@@ -96,11 +96,11 @@ export function KeyboardShortcutsView(props: SceneViewProps): ReactElement {
               [FIRST_SECTION]: (
                 <RepositoriesPane repository={WORKSPACE} section={FIRST_REPOSITORY_SECTION}>
                   <RepositoryConfiguration
+                    workspaceId={WORKSPACE}
                     workspaceName={WORKSPACE}
                     initials={WORKSPACES[0].tile}
                     repositoryPath={REPOSITORY_PATH}
                     defaultWorktreePath={DEFAULT_WORKTREE_PATH}
-                    targetBranch="origin/main"
                   />
                 </RepositoriesPane>
               ),

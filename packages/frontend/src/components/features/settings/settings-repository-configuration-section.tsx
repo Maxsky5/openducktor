@@ -1,6 +1,14 @@
 import type { GitBranch, SettingsRepoConfig, WorkspaceRecord } from "@openducktor/contracts";
 import { FolderOpen } from "lucide-react";
-import { type ComponentProps, type ReactElement, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { DefaultTargetBranchField } from "@/components/features/repository/default-target-branch-field";
 import { FolderPickerDialog } from "@/components/features/repository/folder-picker-dialog";
 import { Button } from "@/components/ui/button";
@@ -69,52 +77,55 @@ export function RepositoryConfigurationSection({
 
   return (
     <>
-      <div className="grid gap-4 p-4">
-        <WorkspaceNameField
-          isDisabled={isDisabled}
-          selectedRepoConfig={selectedRepoConfig}
-          iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
-          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-        />
+      <div className="grid gap-5 p-4">
+        <ConfigurationGroup title="Workspace">
+          <WorkspaceNameField
+            isDisabled={isDisabled}
+            selectedRepoConfig={selectedRepoConfig}
+            iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
+          <WorkspaceTileFields
+            selectedRepoConfig={selectedRepoConfig}
+            hasImage={(selectedWorkspace?.iconDataUrl ?? null) !== null}
+            isDisabled={isDisabled}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
+          <WorkspaceIdField workspaceId={selectedRepoConfig.workspaceId} />
+        </ConfigurationGroup>
 
-        <div className="grid gap-2">
-          <Label htmlFor="repo-path">Repository folder</Label>
-          <div className={PATH_ROW_CLASS_NAME}>
-            <PathInput id="repo-path" value={selectedRepoConfig.repoPath} readOnly />
-            <FolderButton
-              label="Change folder"
-              isDisabled={isDisabled}
-              onClick={() => setIsRepoPathPickerOpen(true)}
-            />
+        <ConfigurationGroup title="Folders">
+          <div className="grid gap-2">
+            <Label htmlFor="repo-path">Repository folder</Label>
+            <div className={PATH_ROW_CLASS_NAME}>
+              <PathInput id="repo-path" value={selectedRepoConfig.repoPath} readOnly />
+              <FolderButton
+                label="Change folder"
+                isDisabled={isDisabled}
+                onClick={() => setIsRepoPathPickerOpen(true)}
+              />
+            </div>
           </div>
-        </div>
+          <RepositoryWorktreeBasePathSection
+            isDisabled={isDisabled}
+            selectedRepoConfig={selectedRepoConfig}
+            selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
+            onPickWorktreeBasePath={() => setIsFolderPickerOpen(true)}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
+        </ConfigurationGroup>
 
-        <RepositoryWorktreeBasePathSection
-          isDisabled={isDisabled}
-          selectedRepoConfig={selectedRepoConfig}
-          selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
-          onPickWorktreeBasePath={() => setIsFolderPickerOpen(true)}
-          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-        />
-
-        <RepositoryBranchSettingsSection
-          selectedRepoConfig={selectedRepoConfig}
-          branches={selectedRepoBranches}
-          branchesError={selectedRepoBranchesError}
-          isLoadingBranches={isLoadingSelectedRepoBranches}
-          isDisabled={isDisabled}
-          onRetryBranchesLoad={onRetrySelectedRepoBranchesLoad}
-          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-        />
-
-        <WorkspaceTileFields
-          selectedRepoConfig={selectedRepoConfig}
-          hasImage={(selectedWorkspace?.iconDataUrl ?? null) !== null}
-          isDisabled={isDisabled}
-          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-        />
-
-        <WorkspaceIdField workspaceId={selectedRepoConfig.workspaceId} />
+        <ConfigurationGroup title="Branches">
+          <RepositoryBranchSettingsSection
+            selectedRepoConfig={selectedRepoConfig}
+            branches={selectedRepoBranches}
+            branchesError={selectedRepoBranchesError}
+            isLoadingBranches={isLoadingSelectedRepoBranches}
+            isDisabled={isDisabled}
+            onRetryBranchesLoad={onRetrySelectedRepoBranchesLoad}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
+        </ConfigurationGroup>
       </div>
 
       {isFolderPickerOpen ? (
@@ -156,6 +167,28 @@ export function RepositoryConfigurationSection({
         />
       ) : null}
     </>
+  );
+}
+
+/** A titled group of fields. A line separates it from the group above it. */
+function ConfigurationGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}): ReactElement {
+  const titleId = useId();
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="grid min-w-0 gap-3 border-t border-border pt-5 first:border-t-0 first:pt-0"
+    >
+      <h3 id={titleId} className="text-sm font-semibold text-foreground">
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }
 
@@ -236,7 +269,7 @@ function WorkspaceNameField({
 }): ReactElement {
   return (
     <div className="grid gap-2">
-      <Label htmlFor="repo-workspace-name">Workspace name</Label>
+      <Label htmlFor="repo-workspace-name">Name</Label>
       <div className="flex items-center gap-2">
         <WorkspaceTile
           size="md"
@@ -273,10 +306,7 @@ function WorkspaceIdField({ workspaceId }: { workspaceId: string }): ReactElemen
 
   return (
     <div className="grid gap-2">
-      <Label htmlFor="repo-workspace-id">Workspace ID</Label>
-      <p id="repo-workspace-id-hint" className="text-xs text-muted-foreground">
-        Agents and MCP clients use this ID. You cannot change it.
-      </p>
+      <Label htmlFor="repo-workspace-id">ID</Label>
       <div className="flex items-center gap-2">
         <Input
           id="repo-workspace-id"
@@ -294,6 +324,9 @@ function WorkspaceIdField({ workspaceId }: { workspaceId: string }): ReactElemen
           onClick={() => void copyToClipboard(workspaceId)}
         />
       </div>
+      <p id="repo-workspace-id-hint" className="text-xs text-muted-foreground">
+        Agents and MCP clients use this ID. You cannot change it.
+      </p>
     </div>
   );
 }
@@ -314,9 +347,6 @@ function RepositoryWorktreeBasePathSection({
   return (
     <div className="grid gap-2">
       <Label htmlFor="repo-worktree-path">Worktree folder</Label>
-      <p id="repo-worktree-path-hint" className="text-xs text-muted-foreground">
-        Leave it blank to use the default folder.
-      </p>
       <div className={PATH_ROW_CLASS_NAME}>
         <PathInput
           id="repo-worktree-path"
@@ -338,6 +368,9 @@ function RepositoryWorktreeBasePathSection({
           onClick={onPickWorktreeBasePath}
         />
       </div>
+      <p id="repo-worktree-path-hint" className="text-xs text-muted-foreground">
+        Leave it blank to use the default folder.
+      </p>
     </div>
   );
 }
@@ -360,7 +393,7 @@ function RepositoryBranchSettingsSection({
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       <div className="grid content-start gap-2">
         <div className="flex min-h-6 items-center justify-between gap-2">
           <Label htmlFor="repo-branch-prefix">Branch prefix</Label>

@@ -453,12 +453,27 @@ This section holds the settings of one workspace. Select the workspace in the **
 
 ### Configuration [#repository-configuration]
 
-The fields come in this order: **Workspace name**, **Repository folder**, **Worktree folder**, **Branch prefix**, **Default target branch**, **Tile letters**, **Tile color**, and **Workspace ID**.
+The section has three groups: **Workspace** (name, tile, and ID), **Folders**, and **Branches**.
 
-#### Workspace name [#repository-configuration-workspace-name]
+#### Name [#repository-configuration-workspace-name]
 
-- The tile in front of the field shows the workspace tile with your changes before you save them.
+- Sets the name of the workspace. The tile in front of the field shows the workspace tile with your changes before you save them.
 - A blank name fails the save with `Workspace name cannot be blank.`
+
+#### Tile letters and tile color [#repository-configuration-abbreviation]
+
+The tile marks the workspace in the workspace rail, the sidebar, and session lists.
+
+- **Tile letters** sets the text on the tile, up to 3 characters. The default is blank, which uses letters from the workspace name. The placeholder shows them. When the repository has an image, the tile shows the image and not the letters.
+- **Tile color** opens a list: **No color**, 10 colors, and **Custom color**. The default is **No color**, which keeps the tile neutral.
+- Under **Custom color**, select the rainbow swatch to open the color picker of your system, or type a 6-digit hex value, such as `#f08c00`. A full value applies at once.
+- The arrow keys move through the colors and preview each one. Press Enter or select a color to close the list.
+
+#### ID [#repository-configuration-workspace-id]
+
+- Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
+- To copy the ID, select the copy button next to it.
+- To choose another ID, open **Advanced** when you add the repository.
 
 #### Repository folder [#repository-configuration-repository-path]
 
@@ -486,21 +501,6 @@ The fields come in this order: **Workspace name**, **Repository folder**, **Work
 - If Git does not tell the default branch, the field stays empty and you choose the branch.
 - A task or workspace session with its own target branch uses that branch.
 - If the branch list does not load, `Failed to load branches for repository:` shows with **Retry**.
-
-#### Tile letters and tile color [#repository-configuration-abbreviation]
-
-The tile marks the workspace in the workspace rail, the sidebar, and session lists.
-
-- **Tile letters** sets the text on the tile, up to 3 characters. The default is blank, which uses letters from the workspace name. The placeholder shows them. When the repository has an image, the tile shows the image and not the letters.
-- **Tile color** opens a list: **No color**, 10 colors, and **Custom color**. The default is **No color**, which keeps the tile neutral.
-- Under **Custom color**, select the rainbow swatch to open the color picker of your system, or type a 6-digit hex value, such as `#f08c00`. A full value applies at once.
-- The arrow keys move through the colors and preview each one. Press Enter or select a color to close the list.
-
-#### Workspace ID [#repository-configuration-workspace-id]
-
-- Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
-- To copy the ID, select the copy button next to it.
-- To choose another ID, open **Advanced** when you add the repository.
 
 ### Scripts [#repository-scripts]
 

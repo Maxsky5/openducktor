@@ -91,7 +91,7 @@ describe("RepositoryConfigurationSection", () => {
     );
 
     try {
-      const workspaceNameInput = screen.getByLabelText("Workspace name");
+      const workspaceNameInput = screen.getByLabelText("Name");
       fireEvent.change(workspaceNameInput, {
         target: { value: "Renamed Repo" },
       });
@@ -104,6 +104,21 @@ describe("RepositoryConfigurationSection", () => {
       ).toBeNull();
       expect(screen.queryByText("Actions")).toBeNull();
       expect(screen.queryByText("Files copied to worktrees (one path per line)")).toBeNull();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("groups the fields under Workspace, Folders, and Branches", () => {
+    const { rendered } = renderSection();
+
+    try {
+      expect(
+        screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
+      ).toEqual(["Workspace", "Folders", "Branches"]);
+      const workspaceGroup = within(screen.getByRole("region", { name: "Workspace" }));
+      expect(workspaceGroup.getByLabelText("Tile letters")).toBeTruthy();
+      expect(workspaceGroup.getByLabelText("ID")).toBeTruthy();
     } finally {
       rendered.unmount();
     }
@@ -139,7 +154,7 @@ describe("RepositoryConfigurationSection", () => {
     const { rendered } = renderSection();
 
     try {
-      const idInput = screen.getByLabelText<HTMLInputElement>("Workspace ID");
+      const idInput = screen.getByLabelText<HTMLInputElement>("ID");
       expect(idInput.value).toBe("repo");
       expect(idInput.readOnly).toBe(true);
       expect(screen.getByRole("button", { name: "Copy workspace ID" })).toBeTruthy();

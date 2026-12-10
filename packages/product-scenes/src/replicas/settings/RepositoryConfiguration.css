@@ -1,11 +1,27 @@
 @layer replica {
   :where(.stage) {
-    /* RepositoryConfigurationSection: grid gap-4 p-4. */
+    /* RepositoryConfigurationSection: grid gap-5 p-4. */
     .repo-cfg-section {
       display: grid;
       align-content: start;
-      gap: calc(16 * var(--u));
+      gap: calc(20 * var(--u));
       padding: calc(16 * var(--u));
+    }
+    /* ConfigurationGroup: grid gap-3 border-t border-border pt-5, without the line on the first
+       group, and an h3 in text-sm font-semibold. */
+    .repo-cfg-group {
+      display: grid;
+      gap: calc(12 * var(--u));
+      min-width: 0;
+    }
+    .repo-cfg-group + .repo-cfg-group {
+      padding-top: calc(20 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    .repo-cfg-group > h3 {
+      font-size: calc(14 * var(--u));
+      font-weight: 600;
+      line-height: calc(20 * var(--u));
     }
     /* A field: grid gap-2, with the Label (text-sm font-medium) over its control. */
     .repo-cfg-field {
@@ -18,22 +34,23 @@
       font-weight: 500;
       line-height: calc(20 * var(--u));
     }
-    /* A hint under a label: text-xs text-muted-foreground. */
+    /* A hint under a field: text-xs text-muted-foreground. */
     .repo-cfg-hint {
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    /* The name row: flex items-center gap-2, with the WorkspaceTile of size md (size-9 rounded-lg
-       shadow-sm) in the neutral face, bg-workspace-rail-tile. */
-    .repo-cfg-name-row {
+    /* A control with a tile or a button: flex items-center gap-2. */
+    .repo-cfg-row {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
     }
-    .repo-cfg-name-row > .ui-input {
+    .repo-cfg-row > .ui-input {
       flex: 1;
     }
+    /* WorkspaceTile: rounded-lg shadow-sm in the neutral face, bg-workspace-rail-tile. Size md is
+       size-9. */
     .repo-cfg-tile {
       display: grid;
       flex: none;
@@ -46,75 +63,61 @@
       font-size: calc(12 * var(--u));
       font-weight: 600;
     }
-    /* The branch fields: grid gap-4 md:grid-cols-2. The pane of the scene is narrow, so they
-       stack as in a narrow window. */
-    .repo-cfg-pair {
-      display: grid;
-      gap: calc(16 * var(--u));
-    }
-    /* A label row: flex min-h-6 items-center justify-between gap-2. */
-    .repo-cfg-label-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: calc(8 * var(--u));
-      min-height: calc(24 * var(--u));
-      white-space: nowrap;
-    }
-    .repo-cfg-label-row > b {
-      font-size: calc(14 * var(--u));
-      font-weight: 500;
-      line-height: calc(20 * var(--u));
-    }
-    /* RepositoryControl, local: a ghost xs button with FolderGit2, text-xs text-muted-foreground. */
-    .repo-cfg-save {
-      display: inline-flex;
-      align-items: center;
-      gap: calc(4 * var(--u));
-      color: var(--muted-foreground);
-      font-size: calc(12 * var(--u));
-      font-weight: 500;
-    }
-    .repo-cfg-save svg {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
-    }
-    /* The BranchSelector trigger: h-9 rounded-md border bg-card pl-8 pr-3, with GitBranch on the
-       left and ChevronsUpDown on the right. */
-    .repo-cfg-select {
-      display: flex;
-      align-items: center;
-      gap: calc(10 * var(--u));
-      height: calc(36 * var(--u));
-      padding: 0 calc(12 * var(--u)) 0 calc(8 * var(--u));
-      border: calc(1 * var(--u)) solid var(--field-border);
-      border-radius: calc(10 * var(--u));
-      background: var(--card);
-      box-shadow: var(--shadow-sm);
-      font-size: calc(14 * var(--u));
-    }
-    .repo-cfg-select > span {
-      flex: 1;
-    }
-    .repo-cfg-select svg {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
-      color: var(--muted-foreground);
-    }
-    .repo-cfg-select svg:last-child {
-      width: calc(16 * var(--u));
-      height: calc(16 * var(--u));
-    }
-    .repo-cfg-path-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: calc(8 * var(--u));
+    /* Size xs: size-5 rounded-md with text-[0.5625rem]. */
+    .repo-cfg-tile-xs {
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: calc(6 * var(--u));
+      font-size: calc(9 * var(--u));
     }
     /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
        read-only:text-muted-foreground. */
     .repo-cfg-read-only {
       border-color: var(--field-read-only-border);
       background: var(--field-read-only);
+      color: var(--muted-foreground);
+    }
+    /* The folder buttons have sm:w-40. */
+    .repo-cfg-folder.ui-button {
+      flex: none;
+      width: calc(160 * var(--u));
+    }
+    /* CopyIconButton: size-9. */
+    .repo-cfg-square.ui-button {
+      flex: none;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+    }
+    .repo-cfg-square svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The tile fields: grid gap-3 md:grid-cols-2. */
+    .repo-cfg-pair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: calc(12 * var(--u));
+    }
+    /* COMBOBOX_TRIGGER_CLASS_NAME: h-9 justify-between rounded-md border border-field-border bg-card
+       px-3, with the value and ChevronsUpDown. */
+    .repo-cfg-select {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--field-border);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      box-shadow: var(--shadow-sm);
+      font-size: calc(14 * var(--u));
+    }
+    .repo-cfg-select > span:nth-child(2) {
+      flex: 1;
+    }
+    .repo-cfg-select > svg {
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
       color: var(--muted-foreground);
     }
   }
