@@ -31,6 +31,16 @@ function TileSettingRow({
   );
 }
 
+type WorkspaceTileCardProps = {
+  selectedRepoConfig: SettingsRepoConfig;
+  /** The repository image, which the tile shows in place of its label. */
+  iconDataUrl: string | null;
+  /** The saved tile color, which the Custom swatch keeps after the user picks a hue. */
+  savedTileColor: string | null;
+  isDisabled: boolean;
+  onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
+};
+
 /**
  * The look of the workspace tile: a live preview, the abbreviation, and the color. The parent
  * remounts the card for each workspace, so the custom color of one workspace never shows on
@@ -42,13 +52,7 @@ export function WorkspaceTileCard({
   savedTileColor,
   isDisabled,
   onUpdateSelectedRepoConfig,
-}: {
-  selectedRepoConfig: SettingsRepoConfig;
-  iconDataUrl: string | null;
-  savedTileColor: string | null;
-  isDisabled: boolean;
-  onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
-}): ReactElement {
+}: WorkspaceTileCardProps): ReactElement {
   const abbreviation = selectedRepoConfig.abbreviation ?? "";
   const initials = deriveWorkspaceInitials(selectedRepoConfig.workspaceName);
   const tileLabel = abbreviation.trim() || initials;

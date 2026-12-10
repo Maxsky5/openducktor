@@ -1,5 +1,11 @@
 import { Pipette } from "lucide-react";
-import { type ComponentProps, type ReactElement, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  type ReactElement,
+  useRef,
+  useState,
+} from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
@@ -33,8 +39,10 @@ const radioValueOf = (pickedColor: string | null): string => {
   return isCustomColor(pickedColor) ? CUSTOM_VALUE : pickedColor;
 };
 
+type FaceAppearance = { style?: CSSProperties; className?: string };
+
 /** The look of a color face: the color with a readable label, or the neutral tile. */
-const faceAppearance = (color: string | null) =>
+const faceAppearance = (color: string | null): FaceAppearance =>
   color ? { style: tileColorFaceStyle(color) } : { className: NEUTRAL_FACE_CLASS_NAME };
 
 type TileColorSwatchProps = ComponentProps<typeof OptionCard> & {
@@ -154,11 +162,10 @@ export function WorkspaceTileColorPicker({
       onChangeTileColor(normalized);
       return;
     }
-    // A character that is not hex can never become valid, so its error shows at once.
-    const hasInvalidCharacter = /[^0-9a-f]/i.test(candidate);
-    setHexError(
-      reportIncomplete || hasInvalidCharacter || candidate.length >= 6 ? HEX_ERROR_MESSAGE : null,
-    );
+    // A character that is not hex, or a value longer than 6 digits, can never become valid, so its
+    // error shows at once. An incomplete value shows its error only when the user leaves it.
+    const cannotBecomeValid = /[^0-9a-f]/i.test(candidate) || candidate.length >= 6;
+    setHexError(reportIncomplete || cannotBecomeValid ? HEX_ERROR_MESSAGE : null);
   };
 
   return (
@@ -176,9 +183,12 @@ export function WorkspaceTileColorPicker({
           isArrowNavigation.current = false;
         }}
         onValueChange={(value) => {
-          if (value === AUTOMATIC_VALUE) onChangeTileColor(null);
-          else if (value !== CUSTOM_VALUE) onChangeTileColor(value);
-          else if (customColor) onChangeTileColor(customColor);
+          // Custom applies the remembered color. Without one, the hex field sets it.
+          if (value === CUSTOM_VALUE) {
+            if (customColor) onChangeTileColor(customColor);
+            return;
+          }
+          onChangeTileColor(value === AUTOMATIC_VALUE ? null : value);
         }}
       >
         <TileColorSwatch

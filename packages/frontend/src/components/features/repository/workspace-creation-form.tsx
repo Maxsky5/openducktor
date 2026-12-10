@@ -228,6 +228,7 @@ function WorkspaceRepositoryFields({
 }: {
   controller: WorkspaceCreationController;
 }): ReactElement {
+  const invalidWorkspaceName = controller.invalidField === "workspaceName";
   const invalidWorkspaceId = controller.invalidField === "workspaceId";
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   // An invalid ID keeps the section open, so its field is never hidden behind the error.
@@ -246,7 +247,7 @@ function WorkspaceRepositoryFields({
           className="aria-invalid:border-destructive-border"
           disabled={isCommitted}
           value={controller.workspaceName}
-          aria-invalid={controller.invalidField === "workspaceName"}
+          aria-invalid={invalidWorkspaceName}
           onChange={(event) => controller.updateWorkspaceName(event.currentTarget.value)}
         />
       </div>
