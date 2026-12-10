@@ -286,6 +286,19 @@ describe("RepositoryConfigurationSection", () => {
       }
     });
 
+    test("closes when the user picks the color that is already checked", async () => {
+      const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
+
+      try {
+        fireEvent.click(openColors().getByRole("radio", { name: "Blue" }));
+        await waitFor(() =>
+          expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(true),
+        );
+      } finally {
+        rendered.unmount();
+      }
+    });
+
     test("previews colors with the arrow keys and keeps the popover open", async () => {
       const updaters: RepoConfigUpdater[] = [];
       const rendered = render(

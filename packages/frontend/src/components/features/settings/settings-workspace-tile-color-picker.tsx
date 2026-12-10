@@ -56,10 +56,7 @@ function ColorSwatch({ hex, className }: { hex: string; className: string }): Re
   return (
     <span
       aria-hidden="true"
-      className={cn(
-        "shrink-0 shadow-xs ring-1 ring-inset ring-black/10 dark:ring-white/15",
-        className,
-      )}
+      className={cn("shrink-0 shadow-xs ring-1 ring-inset ring-foreground/10", className)}
       style={{ backgroundColor: hex }}
     />
   );
@@ -91,7 +88,7 @@ function SwatchItem({ label, hex }: { label: string; hex: string }): ReactElemen
     >
       <ColorSwatch
         hex={hex}
-        className="col-start-1 row-start-1 size-9 rounded-md group-hover:ring-2 group-hover:ring-black/25 dark:group-hover:ring-white/40"
+        className="col-start-1 row-start-1 size-9 rounded-md group-hover:ring-2 group-hover:ring-option-hover-border"
       />
       <SwatchCheck hex={hex} className="opacity-0 group-data-[state=checked]:opacity-100" />
     </RadioGroupPrimitive.Item>
@@ -175,7 +172,7 @@ function CustomColorFields({
           <span
             aria-hidden="true"
             className={cn(
-              "col-start-1 row-start-1 size-9 rounded-md shadow-xs ring-1 ring-inset ring-black/10 group-hover:ring-2 group-hover:ring-black/25 dark:ring-white/15 dark:group-hover:ring-white/40",
+              "col-start-1 row-start-1 size-9 rounded-md shadow-xs ring-1 ring-inset ring-foreground/10 group-hover:ring-2 group-hover:ring-option-hover-border",
               customColor === null && RAINBOW_CLASS_NAME,
             )}
             style={customColor === null ? undefined : { backgroundColor: customColor }}
@@ -266,7 +263,13 @@ export function WorkspaceTileColorPicker({
           }}
           onValueChange={(value) => {
             onChangeTileColor(value === NO_COLOR_VALUE ? null : value);
-            if (!isArrowNavigation.current) setIsOpen(false);
+          }}
+          onClick={(event) => {
+            // A click or Space confirms the color, also the checked one, which changes no value.
+            // The arrow keys check a swatch with a click too, and that click keeps the popover open.
+            const isChoice =
+              event.target instanceof Element && event.target.closest('[role="radio"]');
+            if (isChoice && !isArrowNavigation.current) setIsOpen(false);
           }}
         >
           <RadioGroupPrimitive.Item

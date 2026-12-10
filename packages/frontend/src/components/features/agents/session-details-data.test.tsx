@@ -1,8 +1,10 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { useQuery } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { useCachedSessionGitSummary } from "./session-details-data";
 
 function Summary(): ReactElement {
@@ -34,12 +36,12 @@ describe("useCachedSessionGitSummary", () => {
   test("reads a Git query that another component adds while it renders, after that render", async () => {
     // The cache notifies its listeners while the other component renders. A state update then
     // would update this component during the render of another one.
-    const queryClient = new QueryClient();
+    const connection = createTestClientConnection();
     const tree = (withReader: boolean): ReactElement => (
-      <QueryClientProvider client={queryClient}>
+      <QueryProvider connection={connection}>
         <Summary />
         {withReader ? <GitReader /> : null}
-      </QueryClientProvider>
+      </QueryProvider>
     );
     const rendered = render(tree(false));
 
@@ -55,7 +57,7 @@ describe("useCachedSessionGitSummary", () => {
       expect(await rendered.findByText("main")).toBeTruthy();
     } finally {
       rendered.unmount();
-      queryClient.clear();
+      connection.queryClient.clear();
     }
   });
 });
