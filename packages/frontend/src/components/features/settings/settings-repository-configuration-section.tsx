@@ -18,10 +18,11 @@ const TARGET_BRANCH = { name: "defaultTargetBranch" } as const;
 type RepositoryConfigurationSectionProps = {
   selectedRepoConfig: SettingsRepoConfig | null;
   selectedRepoEffectiveWorktreeBasePath: string | null;
-  /** The live workspace, whose repository image the tile shows in place of its label. */
-  selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl"> | null;
-  /** The tile color that the selected workspace has saved, before the edits of the draft. */
-  savedTileColor: string | null;
+  /**
+   * The live workspace: its repository image shows in place of the tile label, and its saved tile
+   * color stays on the Custom swatch.
+   */
+  selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl" | "tileColor"> | null;
   selectedRepoBranches: GitBranch[];
   selectedRepoBranchesError: string | null;
   loadingState: {
@@ -41,7 +42,6 @@ export function RepositoryConfigurationSection({
   selectedRepoConfig,
   selectedRepoEffectiveWorktreeBasePath,
   selectedWorkspace,
-  savedTileColor,
   selectedRepoBranches,
   selectedRepoBranchesError,
   loadingState,
@@ -51,6 +51,7 @@ export function RepositoryConfigurationSection({
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
   const [isRepoPathPickerOpen, setIsRepoPathPickerOpen] = useState(false);
   const { isLoadingSettings, isSaving, isLoadingSelectedRepoBranches } = loadingState;
+  const isDisabled = isLoadingSettings || isSaving;
 
   if (!selectedRepoConfig) {
     return (
@@ -69,7 +70,7 @@ export function RepositoryConfigurationSection({
     <>
       <div className="grid gap-4 p-4">
         <RepositoryWorkspaceSection
-          isDisabled={isLoadingSettings || isSaving}
+          isDisabled={isDisabled}
           selectedRepoConfig={selectedRepoConfig}
           onPickRepoPath={() => setIsRepoPathPickerOpen(true)}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
@@ -81,13 +82,13 @@ export function RepositoryConfigurationSection({
           key={selectedRepoConfig.workspaceId}
           selectedRepoConfig={selectedRepoConfig}
           iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
-          savedTileColor={savedTileColor}
-          isDisabled={isLoadingSettings || isSaving}
+          savedTileColor={selectedWorkspace?.tileColor ?? null}
+          isDisabled={isDisabled}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />
 
         <RepositoryWorktreeBasePathSection
-          isDisabled={isLoadingSettings || isSaving}
+          isDisabled={isDisabled}
           selectedRepoConfig={selectedRepoConfig}
           selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
           onPickWorktreeBasePath={() => setIsFolderPickerOpen(true)}
@@ -99,7 +100,7 @@ export function RepositoryConfigurationSection({
           branches={selectedRepoBranches}
           branchesError={selectedRepoBranchesError}
           isLoadingBranches={isLoadingSelectedRepoBranches}
-          isDisabled={isLoadingSettings || isSaving}
+          isDisabled={isDisabled}
           onRetryBranchesLoad={onRetrySelectedRepoBranchesLoad}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />

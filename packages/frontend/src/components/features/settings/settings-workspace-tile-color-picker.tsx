@@ -1,14 +1,8 @@
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { Pipette } from "lucide-react";
-import {
-  type ComponentProps,
-  type CSSProperties,
-  type ReactElement,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentProps, type ReactElement, useRef, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { OptionCardMark } from "@/components/ui/option-card";
+import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
@@ -28,58 +22,61 @@ const NEUTRAL_FACE_CLASS_NAME = cn(noColorTileClasses(false), "border border-con
 
 const stripHash = (hex: string): string => hex.replace(/^#/, "");
 
-const paletteEntryOf = (hex: string | null) =>
-  hex === null ? undefined : WORKSPACE_TILE_PALETTE.find((entry) => entry.hex === hex);
+const PALETTE_HEX_VALUES = new Set(WORKSPACE_TILE_PALETTE.map((entry) => entry.hex));
 
 const isCustomColor = (hex: string | null): hex is string =>
-  hex !== null && paletteEntryOf(hex) === undefined;
+  hex !== null && !PALETTE_HEX_VALUES.has(hex);
 
+/** A palette swatch takes its hex as its radio value. */
 const radioValueOf = (pickedColor: string | null): string => {
   if (pickedColor === null) return AUTOMATIC_VALUE;
-  return paletteEntryOf(pickedColor)?.id ?? CUSTOM_VALUE;
+  return isCustomColor(pickedColor) ? CUSTOM_VALUE : pickedColor;
 };
 
-type TileColorSwatchProps = ComponentProps<typeof RadioGroupPrimitive.Item> & {
+/** The look of a color face: the color with a readable label, or the neutral tile. */
+const faceAppearance = (color: string | null) =>
+  color ? { style: tileColorFaceStyle(color) } : { className: NEUTRAL_FACE_CLASS_NAME };
+
+type TileColorSwatchProps = ComponentProps<typeof OptionCard> & {
   label: string;
-  faceStyle?: CSSProperties | undefined;
-  faceClassName?: string | undefined;
+  /** The color of the face, or `null` for the neutral tile. */
+  faceColor: string | null;
+  /** The text color of a neutral face. */
+  faceClassName?: string;
 };
 
 /**
- * One swatch of the row. The border and the filled check mark the selection and the ring marks
- * the focus, as on an `OptionCard`, so a focused swatch never reads as a selected one.
+ * One swatch of the row: an `OptionCard`, so the border and the filled check mark the selection
+ * and the ring marks the focus.
  */
 function TileColorSwatch({
   label,
-  faceStyle,
+  faceColor,
   faceClassName,
   children,
   ...props
 }: TileColorSwatchProps): ReactElement {
+  const face = faceAppearance(faceColor);
   return (
-    <RadioGroupPrimitive.Item
+    <OptionCard
       aria-label={label}
       title={label}
-      className={cn(
-        "group relative rounded-[0.5625rem] border-2 border-transparent p-0.5 outline-none transition-colors",
-        "data-[state=unchecked]:hover:border-option-hover-border",
-        "data-[state=checked]:border-primary-emphasis focus-visible:ring-2 focus-visible:ring-ring",
-        "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-transparent",
-      )}
+      className="relative rounded-[0.5625rem] border-2 border-transparent p-0.5 disabled:opacity-50 disabled:hover:border-transparent"
       {...props}
     >
       <span
         aria-hidden="true"
-        style={faceStyle}
+        style={face.style}
         className={cn(
           "flex size-6 items-center justify-center rounded-md shadow-sm",
+          face.className,
           faceClassName,
         )}
       >
         {children}
       </span>
       <OptionCardMark className="absolute -top-1.5 -right-1.5 z-10 hidden ring-2 ring-card group-data-[state=checked]:flex" />
-    </RadioGroupPrimitive.Item>
+    </OptionCard>
   );
 }
 
@@ -128,7 +125,7 @@ export function WorkspaceTileColorPicker({
 
   const hexFieldId = `${idPrefix}-tile-color-hex`;
   const hexErrorId = `${hexFieldId}-error`;
-  const typedColor = normalizeHexInput(hexInput);
+  const typedFace = faceAppearance(normalizeHexInput(hexInput));
 
   const openCustom = (): void => {
     // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
@@ -145,8 +142,8 @@ export function WorkspaceTileColorPicker({
     { reportIncomplete }: { reportIncomplete: boolean },
   ): void => {
     setHexInput(raw);
-    const candidateLength = stripHash(raw.trim()).length;
-    if (candidateLength === 0) {
+    const candidate = stripHash(raw.trim());
+    if (candidate.length === 0) {
       setHexError(null);
       return;
     }
@@ -158,9 +155,9 @@ export function WorkspaceTileColorPicker({
       return;
     }
     // A character that is not hex can never become valid, so its error shows at once.
-    const hasInvalidCharacter = /[^0-9a-f]/i.test(stripHash(raw.trim()));
+    const hasInvalidCharacter = /[^0-9a-f]/i.test(candidate);
     setHexError(
-      reportIncomplete || hasInvalidCharacter || candidateLength >= 6 ? HEX_ERROR_MESSAGE : null,
+      reportIncomplete || hasInvalidCharacter || candidate.length >= 6 ? HEX_ERROR_MESSAGE : null,
     );
   };
 
@@ -180,18 +177,15 @@ export function WorkspaceTileColorPicker({
         }}
         onValueChange={(value) => {
           if (value === AUTOMATIC_VALUE) onChangeTileColor(null);
-          else if (value === CUSTOM_VALUE) {
-            if (customColor) onChangeTileColor(customColor);
-          } else {
-            const entry = WORKSPACE_TILE_PALETTE.find((candidate) => candidate.id === value);
-            if (entry) onChangeTileColor(entry.hex);
-          }
+          else if (value !== CUSTOM_VALUE) onChangeTileColor(value);
+          else if (customColor) onChangeTileColor(customColor);
         }}
       >
         <TileColorSwatch
           value={AUTOMATIC_VALUE}
           label="Automatic"
-          faceClassName={cn(NEUTRAL_FACE_CLASS_NAME, "text-foreground")}
+          faceColor={null}
+          faceClassName="text-foreground"
         >
           {/* The face is too small for 3 characters, so it shows the first one. The preview tile
               above the row shows the full label. */}
@@ -201,9 +195,9 @@ export function WorkspaceTileColorPicker({
         {WORKSPACE_TILE_PALETTE.map((entry) => (
           <TileColorSwatch
             key={entry.id}
-            value={entry.id}
+            value={entry.hex}
             label={entry.label}
-            faceStyle={tileColorFaceStyle(entry.hex)}
+            faceColor={entry.hex}
           />
         ))}
 
@@ -214,10 +208,8 @@ export function WorkspaceTileColorPicker({
             label={customColor ? `Custom (${customColor})` : "Custom"}
             aria-haspopup="dialog"
             aria-expanded={isCustomOpen}
-            faceStyle={customColor ? tileColorFaceStyle(customColor) : undefined}
-            faceClassName={
-              customColor ? undefined : cn(NEUTRAL_FACE_CLASS_NAME, "text-muted-foreground")
-            }
+            faceColor={customColor}
+            faceClassName="text-muted-foreground"
             onClick={() => {
               if (isArrowNavigation.current) return;
               if (isCustomOpen) setIsCustomOpen(false);
@@ -252,19 +244,14 @@ export function WorkspaceTileColorPicker({
         <div className="grid gap-2">
           <Label htmlFor={hexFieldId}>Hex color</Label>
           <div className="flex items-center gap-2">
-            <div
-              className={cn(
-                "flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring",
-                hexError &&
-                  "border-destructive-border has-[input:focus-visible]:border-destructive-border",
-              )}
-            >
+            <div className="flex h-9 min-w-0 flex-1 items-center rounded-md border border-field-border bg-card shadow-sm transition-colors has-[input:focus-visible]:border-ring has-[input[aria-invalid=true]]:border-destructive-border">
               <span aria-hidden="true" className="pl-3 font-mono text-sm text-muted-foreground">
                 #
               </span>
-              <input
+              <Input
+                embedded
                 id={hexFieldId}
-                className="h-full w-full min-w-0 bg-transparent pr-3 pl-1 font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                className="h-full min-w-0 pr-3 pl-1 font-mono"
                 value={hexInput}
                 placeholder="f08c00"
                 spellCheck={false}
@@ -289,11 +276,8 @@ export function WorkspaceTileColorPicker({
             </div>
             <span
               aria-hidden="true"
-              style={typedColor ? tileColorFaceStyle(typedColor) : undefined}
-              className={cn(
-                "size-9 shrink-0 rounded-md shadow-sm",
-                !typedColor && NEUTRAL_FACE_CLASS_NAME,
-              )}
+              style={typedFace.style}
+              className={cn("size-9 shrink-0 rounded-md shadow-sm", typedFace.className)}
             />
           </div>
           {hexError ? (

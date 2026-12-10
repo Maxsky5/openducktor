@@ -262,10 +262,11 @@ export function useWorkspaceCreation({
 
 const WORKSPACE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** The details field that blocks the save. `repository` names the chosen folder. */
-type WorkspaceDetailsField = "repository" | "workspaceName" | "workspaceId";
+/** A details field that the form can mark. */
+type WorkspaceDetailsField = "workspaceName" | "workspaceId";
 
-type WorkspaceDetailsIssue = { field: WorkspaceDetailsField; message: string };
+/** `field` is null when no field of the form is at fault, such as a folder in use. */
+type WorkspaceDetailsIssue = { field: WorkspaceDetailsField | null; message: string };
 
 /** Why the workspace details cannot be saved, and which field to fix, or null. */
 const workspaceDetailsIssue = (
@@ -277,7 +278,7 @@ const workspaceDetailsIssue = (
   const duplicateRepo = workspaces.find((workspace) => workspace.repoPath === state.repoPath);
   if (duplicateRepo)
     return {
-      field: "repository",
+      field: null,
       message: `Repository is already configured as ${duplicateRepo.workspaceName}.`,
     };
   if (!state.workspaceName.trim())

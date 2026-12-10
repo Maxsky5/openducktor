@@ -139,12 +139,6 @@ const providerRepositoryKey = (repository: GitProviderRepository): string => {
   return gitRepositoryKey(repository);
 };
 
-/** The saved tile color of the workspace, which the Custom swatch keeps after a pick of a hue. */
-const savedTileColorOf = (
-  saved: SettingsSnapshot | undefined,
-  workspaceId: string | null,
-): string | null => (workspaceId ? (saved?.workspaces[workspaceId]?.tileColor ?? null) : null);
-
 const hasProviderEdits = (
   draft: SettingsSnapshot | null,
   saved: SettingsSnapshot | undefined,
@@ -303,7 +297,6 @@ export function SettingsRepositoryContent({
               selectedRepoConfig={selectedRepoConfig}
               selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
               selectedWorkspace={selectedWorkspace}
-              savedTileColor={savedTileColorOf(savedSettings, selectedWorkspaceId)}
               selectedRepoBranches={selectedRepoBranches}
               selectedRepoBranchesError={selectedRepoBranchesError}
               loadingState={{

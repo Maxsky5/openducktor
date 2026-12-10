@@ -63,7 +63,6 @@ test("RepositoryConfigurationSection applies the confirmed worktree base path", 
           selectedRepoConfig={selectedRepoConfig}
           selectedRepoEffectiveWorktreeBasePath={null}
           selectedWorkspace={null}
-          savedTileColor={null}
           selectedRepoBranches={[]}
           selectedRepoBranchesError={null}
           loadingState={{
@@ -114,7 +113,6 @@ test("RepositoryConfigurationSection applies the confirmed repository rebind pat
           selectedRepoConfig={selectedRepoConfig}
           selectedRepoEffectiveWorktreeBasePath={null}
           selectedWorkspace={null}
-          savedTileColor={null}
           selectedRepoBranches={[]}
           selectedRepoBranchesError={null}
           loadingState={{

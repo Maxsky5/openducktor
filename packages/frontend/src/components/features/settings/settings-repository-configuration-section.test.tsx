@@ -13,7 +13,6 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
       selectedRepoConfig: { ...repoConfig, ...overrides },
       selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
       selectedWorkspace: null,
-      savedTileColor: null,
       selectedRepoBranches: [] satisfies GitBranch[],
       selectedRepoBranchesError: null,
       loadingState: {
@@ -38,8 +37,7 @@ const sectionElement = (
   createElement(RepositoryConfigurationSection, {
     selectedRepoConfig: { ...repoConfig, ...overrides },
     selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
-    selectedWorkspace: null,
-    savedTileColor,
+    selectedWorkspace: { iconDataUrl: null, tileColor: savedTileColor },
     selectedRepoBranches: [] satisfies GitBranch[],
     selectedRepoBranchesError: null,
     loadingState: {
@@ -80,7 +78,6 @@ describe("RepositoryConfigurationSection", () => {
         selectedRepoConfig: repoConfig,
         selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
         selectedWorkspace: null,
-        savedTileColor: null,
         selectedRepoBranches: [] satisfies GitBranch[],
         selectedRepoBranchesError: null,
         loadingState: {
