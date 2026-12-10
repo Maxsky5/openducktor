@@ -56,12 +56,10 @@ export function FileListHeader({
         </span>
       ) : null}
       <span
-        className="shrink-0 whitespace-nowrap font-mono"
+        className="inline-flex shrink-0 items-center gap-1.5 font-mono whitespace-nowrap tabular-nums"
         data-testid="agent-studio-git-line-totals"
       >
-        {totalAdditions > 0 ? (
-          <span className="mr-1.5 text-success-muted">+{totalAdditions}</span>
-        ) : null}
+        {totalAdditions > 0 ? <span className="text-success-muted">+{totalAdditions}</span> : null}
         {totalDeletions > 0 ? (
           <span className="text-destructive-muted">-{totalDeletions}</span>
         ) : null}

@@ -8,7 +8,7 @@ import type {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { AgentAssetRecord, AgentAssetRoots } from "../../ports/runtime-agent-asset-port";
+import { type AgentAssetRecord, type AgentAssetRoots } from "../../ports/runtime-agent-asset-port";
 import {
   type ClaudeAssetQueryFactory,
   type ClaudeAssetRuntime,
@@ -17,8 +17,14 @@ import {
   readClaudeMcpConnections,
   readClaudeNativeAssets,
 } from "../claude/claude-agent-assets";
+import { mapClaudeMcpConnectionState } from "../claude/claude-agent-sdk-session-mcp";
 import { readAssetText } from "./asset-files";
-import { configTableStore, ownStore, resolveRuntimeAssetHomes } from "./agent-asset-locations";
+import {
+  configTableStore,
+  ownStore,
+  resolveRuntimeAssetHomes,
+  storesOf,
+} from "./agent-asset-locations";
 import { CLAUDE_MODEL } from "./agent-asset-settings";
 import { createMarkdownAgentStore } from "./asset-stores";
 import { jsonConfigCodec } from "./config-document-codecs";
@@ -36,6 +42,8 @@ import {
   claudeSettingsPaths,
   claudeToggleFile,
   decide,
+  decideMcp,
+  decideClaudeSessionMcpOverride,
   editSettings,
   isDenyOf,
   readSettingsFile,
@@ -68,9 +76,10 @@ const stateOf = (
   kind: AgentAssetKind,
   name: string,
   level: "user" | "repository" | null,
+  source: AgentAssetSource,
 ): RuntimeAssetState => {
   const toggleFile = claudeToggleFile(context.settings.paths, level);
-  const decision = decide(context.settings.files, kind, name);
+  const decision = decide(context.settings.files, kind, name, source);
   const mcpOff = kind === "mcp_server" && context.settings.disabledMcpServers.includes(name);
   if (mcpOff && !decision?.off) {
     return {
@@ -96,9 +105,12 @@ const stateOf = (
   };
 };
 
+const claudeSessionOverride = (context: Context, record: AgentAssetRecord) =>
+  decideClaudeSessionMcpOverride(context.settings, record);
+
 const setClaudeEnabled = (
   context: Context,
-  record: Pick<AgentAssetRecord, "kind" | "name" | "level">,
+  record: Pick<AgentAssetRecord, "kind" | "name" | "level" | "source">,
   enabled: boolean,
 ) =>
   Effect.gen(function* () {
@@ -109,8 +121,21 @@ const setClaudeEnabled = (
         message: "Open a workspace to change this setting.",
       });
     }
+    let mcpOffMode: "denied" | "disabled_mcpjson" = "denied";
+    if (!enabled && record.kind === "mcp_server" && record.source === "repository") {
+      const shadowedStores = storesOf(context.locations, "claude", "mcp_server").filter(
+        (store) => store.source === "user" || store.source === "local",
+      );
+      const entries = yield* Effect.forEach(shadowedStores, (store) => store.list(), {
+        concurrency: "unbounded",
+      });
+      const sharesNameWithUserOrLocal = entries.flat().some((entry) => entry.name === record.name);
+      if (!sharesNameWithUserOrLocal) {
+        mcpOffMode = "disabled_mcpjson";
+      }
+    }
     const root = record.level === "repository" ? context.roots.repoRoot : null;
-    yield* writeClaudeToggle(path, root, record, enabled);
+    yield* writeClaudeToggle(path, root, record, enabled, { mcpOffMode });
   });
 
 /**
@@ -254,6 +279,7 @@ export const locateClaudeStores =
       }),
     ];
     if (!repo) return Effect.succeed({ found: null, stores: user });
+    const sessionDir = roots.sessionDirectory ?? repo;
     return Effect.succeed({
       found: null,
       stores: [
@@ -261,7 +287,7 @@ export const locateClaudeStores =
         subagentFolder("repository", join(repo, ".claude", "agents")),
         configTableStore(
           "repository",
-          join(repo, ".mcp.json"),
+          join(sessionDir, ".mcp.json"),
           "claude",
           ["mcpServers"],
           MCP_TABLE,
@@ -289,7 +315,8 @@ const createClaudeBehavior = (
   readSettings: ({ roots, homes }) =>
     Effect.gen(function* () {
       const repo = roots.repoRoot;
-      const paths = claudeSettingsPaths(homes.claudeConfigDir, repo);
+      const projectRoot = roots.sessionDirectory ?? repo;
+      const paths = claudeSettingsPaths(homes.claudeConfigDir, repo, projectRoot);
       const user = yield* readSettingsFile("user", paths.user);
       if (!repo || !paths.project || !paths.local) {
         return { files: [user], disabledMcpServers: [], paths };
@@ -308,20 +335,29 @@ const createClaudeBehavior = (
       );
       return { files, disabledMcpServers, paths };
     }),
-  state: (context, store, entry) => stateOf(context, store.kind, entry.name, store.level),
-  rank: (_context, { kind, level, source }) => {
+  state: (context, store, entry) =>
+    stateOf(context, store.kind, entry.name, store.level, store.source),
+  rank: (context, { kind, name, level, source }) => {
     if (source === "managed") return 10;
     if (source === "plugin" || source === "bundled" || source === "cloud_connector") return 0;
     if (kind === "skill") return level === "user" ? 3 : 2;
     if (kind === "mcp_server" && source === "local") return 4;
+    if (
+      kind === "mcp_server" &&
+      source === "repository" &&
+      decideMcp(context.settings.files, name, source)?.kind === "disabled_mcpjson"
+    ) {
+      // `disabledMcpjsonServers` disables only `.mcp.json` and lets a `user` copy win if present.
+      return 1;
+    }
     return level === "repository" ? 3 : 2;
   },
-  extras: (context, fileRecords, { catalog }) =>
+  extras: (context, fileRecords, { catalog, sessionMcp }) =>
     Effect.gen(function* () {
-      if (!catalog) return [];
+      if (!catalog || sessionMcp) return [];
       const native = yield* readClaudeNativeAssets(
         runtime,
-        context.roots.repoRoot ?? context.roots.homeDir,
+        context.roots.sessionDirectory ?? context.roots.repoRoot ?? context.roots.homeDir,
         queryFactory,
       );
       const filePaths = new Set(fileRecords.map((record) => record.path));
@@ -337,7 +373,7 @@ const createClaudeBehavior = (
         if (source === null || (path && filePaths.has(path))) return;
         const canToggle =
           source !== "cloud_connector" && !(kind === "mcp_server" && source === "managed");
-        const state = stateOf(context, kind, name, "user");
+        const state = stateOf(context, kind, name, "user", source);
         records.push(
           apiRecord({
             runtimeKind: "claude",
@@ -372,17 +408,17 @@ const createClaudeBehavior = (
       return records;
     }),
   setEnabled: setClaudeEnabled,
+  sessionOverride: claudeSessionOverride,
   mcpConnections: (roots) =>
-    readClaudeMcpConnections(runtime, roots.repoRoot ?? roots.homeDir, queryFactory).pipe(
+    readClaudeMcpConnections(
+      runtime,
+      roots.sessionDirectory ?? roots.repoRoot ?? roots.homeDir,
+      queryFactory,
+    ).pipe(
       Effect.map((servers) =>
         servers.map((server): RuntimeMcpConnection => ({
           name: server.name,
-          state:
-            server.status === "needs-auth"
-              ? "needs_sign_in"
-              : server.status === "pending"
-                ? "connecting"
-                : server.status,
+          state: mapClaudeMcpConnectionState(server.status),
           error: server.status === "failed" ? (server.error ?? "Claude reports no reason.") : null,
           signIn:
             server.status === "needs-auth"

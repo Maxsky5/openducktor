@@ -1,3 +1,4 @@
+import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import {
   type SessionStartGoalDraft,
   useSessionStartInstructionDrafts,
@@ -23,12 +24,14 @@ import { type ReactElement, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { useCommandBlocked } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { OptionPickerSheet } from "@/ui/option-picker-sheet";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { modelSummary } from "@/features/model-picker/model-field-model";
+import { SessionMcpFormField } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { motion, radius } from "@/theme/tokens";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -189,9 +192,11 @@ export function SessionStartForm({
   /** Runs when the user changes a choice. */
   onEdit?: (() => void) | undefined;
 }): ReactElement {
+  const { selectedWorkspace } = useMobileWorkspaces();
   const model = useMemo(() => ({ ...shown, ...reportingChoices(shown, onEdit) }), [onEdit, shown]);
   const speed = useSessionStartSpeed(model);
   const { goal, kickoff } = useSessionStartInstructionDrafts(model);
+  const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
   const availability = resolveSessionStartAvailability(model, {
     kickoffInvalid: kickoff.invalid,
     goalError: goal.blockedReason,
@@ -200,8 +205,7 @@ export function SessionStartForm({
 
   const sections = startFormSections(model);
   const modes = startModeOptions(model);
-  const selection = model.selectedModelSelection;
-  const modelName = modelSummary(model.modelPickerRuntimes, selection).title;
+  const modelName = modelSummary(model.modelPickerRuntimes, model.selectedModelSelection).title;
   const busy = model.isStarting;
   const confirmDisabled = blockedReason !== null || availability.confirmDisabled;
   const confirm = (runInBackground: boolean) => {
@@ -215,6 +219,7 @@ export function SessionStartForm({
         reuseSpeedChange: speed.reuseSpeedChange,
         kickoffPrompt: kickoff.value,
         goalObjective: goal.value,
+        mcpServerOverrides: availability.isReuseMode ? undefined : mcpServerOverrides,
       }),
     });
   };
@@ -274,10 +279,10 @@ export function SessionStartForm({
         <EffortField
           effort={{
             options: model.variantOptions,
-            value: selection?.variant,
+            value: model.selectedModelSelection?.variant,
             placeholder: sessionStartVariantPlaceholder({
               isSelectionCatalogLoading: model.isSelectionCatalogLoading,
-              hasSelectedModel: selection !== null,
+              hasSelectedModel: model.selectedModelSelection !== null,
               supportsVariants: model.supportsVariants,
               variantCount: model.variantOptions.length,
             }),
@@ -298,13 +303,25 @@ export function SessionStartForm({
               title="Agent"
               icon="bot"
               choices={model.runtimeProfileOptions}
-              selected={selection?.profileId}
+              selected={model.selectedModelSelection?.profileId}
               placeholder="Select agent"
               disabled={availability.runtimeProfileDisabled}
               onSelect={model.onSelectRuntimeProfile}
             />
           </FormField>
         ) : null}
+        <SessionMcpFormField
+          workspace={selectedWorkspace}
+          runtimeKind={model.selectedRuntimeKind}
+          runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+          target={mcpTarget}
+          overrides={mcpServerOverrides}
+          onChangeOverrides={(next) => {
+            onEdit();
+            setMcpServerOverrides(next);
+          }}
+          disabled={busy}
+        />
         {model.isKickoffPromptLoading ? <LoadingLine label="Loading first message…" /> : null}
         <GoalModeField goal={goal} busy={busy} onEdit={onEdit} />
         {kickoff.hasPrompt ? (

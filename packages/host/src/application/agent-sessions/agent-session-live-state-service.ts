@@ -1,5 +1,8 @@
 import { createLiveWorkflowObservations } from "./live-workflow-observations";
-import { createLiveObservationPublications } from "./live-observation-publications";
+import {
+  createLaunchMcpNoticeWrapper,
+  createLiveObservationPublications,
+} from "./live-observation-publications";
 import { createStartedSessionRoots } from "./started-session-roots";
 import { createWorkflowLaunchHold } from "./workflow-launch-hold";
 import {
@@ -12,7 +15,7 @@ import {
   isAgentSessionLiveStateEnvelope,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { type HostError, HostInvariantError, HostValidationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
 import { parseAdapterOutput } from "../../effect/zod-output";
@@ -287,6 +290,14 @@ export const createAgentSessionLiveStateService = ({
       ),
     );
 
+  const wrapMcpLaunch = createLaunchMcpNoticeWrapper({
+    coordinator,
+    observations,
+    readSession,
+    publishChanges,
+    withStartAdmission,
+  });
+
   const service: AgentSessionLiveStateService = {
     finalizeStartupPreparation: createStartupPreparationFinalizer({
       adapterRegistry,
@@ -318,42 +329,13 @@ export const createAgentSessionLiveStateService = ({
             .pipe(Effect.map((result) => ({ ...result, runtimeId: adapter.binding.runtimeId }))),
         ),
       ),
-    reportApprovalPolicyFailure: (ref, message) =>
-      coordinator.run(
-        Effect.gen(function* () {
-          observations.approvalFailure(
-            ref,
-            message,
-            new Date(yield* Clock.currentTimeMillis).toISOString(),
-          );
-          const observed = yield* readSession(ref);
-          if (observed.type === "live")
-            yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
-        }),
-      ),
     ...createLiveObservationPublications({
       coordinator,
       observations,
+      publishChanges,
       publishEnvelope,
       readSession,
     }),
-    reportLaunchFailure: (ref, message) =>
-      coordinator.run(
-        Effect.gen(function* () {
-          // Without a live session nothing shows the failure, so the caller must report it.
-          const observed = yield* readSession(ref);
-          if (observed.type !== "live") return null;
-          const failure = {
-            messageId: `launch-failure:${crypto.randomUUID()}`,
-            message,
-            timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(),
-          };
-          observations.launchFailure(ref, failure);
-          // A launch failure is host state, not a runtime event, so it must not end the turn.
-          yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
-          return failure.messageId;
-        }),
-      ),
     holdWorkflowLaunch: (ref, held) =>
       coordinator.run(
         Effect.gen(function* () {
@@ -473,6 +455,7 @@ export const createAgentSessionLiveStateService = ({
       observations,
       startedRoots,
       withStartAdmission,
+      wrapMcpLaunch,
       runControl,
       runResolvedControl,
       runAdmittedControl,

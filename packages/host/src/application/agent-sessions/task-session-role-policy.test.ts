@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import type { WorkflowRolePolicy } from "@openducktor/core";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
@@ -29,6 +30,7 @@ describe("task session start role policy", () => {
     const policies = createSessionRolePolicies(() => workflow);
     const startPolicies: WorkflowRolePolicy[] = [];
     const operations = createTaskSessionOperations({
+      sessionMcp: passthroughSessionMcpService(),
       prepareRolePolicy: (sessionScope) => policies.prepare(sessionScope, workflow),
       taskWorkflows: builtinTaskWorkflows,
       canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),

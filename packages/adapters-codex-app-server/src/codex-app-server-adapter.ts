@@ -34,6 +34,7 @@ import type {
 } from "@openducktor/contracts";
 import type {
   AgentGeneratedImageReadInput,
+  CodexAppServerConfigReadResponse,
   CodexAppServerMcpServerOauthLoginResponse,
   CodexAppServerMcpServerStatus,
   CodexAppServerMcpServerStatusListResponse,
@@ -59,6 +60,9 @@ import {
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type RuntimeDescriptor,
   slashCommandCatalogSchema,
+  isManagedOdtMcpServerName,
+  type SessionLiveMcpServer,
+  type SessionLiveMcpServersResponse,
 } from "@openducktor/contracts";
 import type {
   AcceptedAgentUserMessage,
@@ -165,7 +169,12 @@ import {
   type CodexSessionScopePolicy,
   resolveCodexSessionScopePolicy,
 } from "./codex-session-scope-policy";
-import { type CodexThreadConfig, resolveCodexThreadConfig } from "./codex-managed-mcp";
+import {
+  type CodexSessionMcpOverride,
+  type CodexThreadConfig,
+  mapCodexMcpRuntimeStatus,
+  resolveCodexThreadConfig,
+} from "./codex-managed-mcp";
 import {
   requireCodexWorkflowDesignerModelReview,
   reviewedThreadClient,
@@ -451,7 +460,8 @@ export class CodexAppServerAdapter
       localSessions: this.localSessions,
       subagents: this.subagents,
       prepareRuntime: (runtimeId) => this.prepareRuntime(runtimeId),
-      threadConfig: (repoPath, sessionPolicy) => this.threadConfig(repoPath, sessionPolicy),
+      threadConfig: (repoPath, sessionPolicy, mcpOverrides) =>
+        this.threadConfig(repoPath, sessionPolicy, mcpOverrides),
       sessionClient: (client, sessionPolicy) => this.sessionClient(client, sessionPolicy),
       clearThreadInventory: (runtimeId) => this.clearThreadInventory(runtimeId),
       resolveWorkflowRolePolicy: this.options.resolveWorkflowRolePolicy,
@@ -527,13 +537,14 @@ export class CodexAppServerAdapter
     return respondServerRequest;
   }
 
-  /** Binds the managed MCP servers of the session workspace to one thread request. */
+  /** Binds the managed MCP servers and any session MCP overrides to one thread request. */
   private threadConfig(
     repoPath: string,
     sessionPolicy: Pick<
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
     >,
+    mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
   ): Promise<CodexThreadConfig> {
     return resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
@@ -541,6 +552,7 @@ export class CodexAppServerAdapter
       sessionPolicy.enabledTools,
       sessionPolicy.sessionScope.workspaceId,
       sessionPolicy.workflowDesigner,
+      mcpOverrides,
     );
   }
 
@@ -611,7 +623,7 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(input.repoPath, sessionPolicy);
+    const config = await this.threadConfig(input.repoPath, sessionPolicy, input.mcpPlan?.overrides);
     assertAgentWorkStartCurrent(input);
     const response = await client.threadStart({
       ...codexTransportPolicy(policy),
@@ -690,7 +702,11 @@ export class CodexAppServerAdapter
           "resume session",
         );
         await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-        const config = await this.threadConfig(input.repoPath, sessionPolicy);
+        const config = await this.threadConfig(
+          input.repoPath,
+          sessionPolicy,
+          this.resolveInputMcpOverrides(input),
+        );
         assertAgentWorkStartCurrent(input);
         markAgentWorkIssued(input);
         const response = await client.threadResume({
@@ -771,7 +787,11 @@ export class CodexAppServerAdapter
     );
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
-      config: await this.threadConfig(input.repoPath, sessionPolicy),
+      config: await this.threadConfig(
+        input.repoPath,
+        sessionPolicy,
+        this.resolveInputMcpOverrides(input),
+      ),
       threadId: input.externalSessionId,
       cwd: input.workingDirectory,
       excludeTurns: true,
@@ -939,7 +959,11 @@ export class CodexAppServerAdapter
     const preserveNativeSettings =
       sessionPolicy.preserveNativeSettings && current?.preserveNativeSettings === true;
     // Preserved native settings keep the thread policy, but the managed MCP server is always bound.
-    const config = await this.threadConfig(input.repoPath, sessionPolicy);
+    const config = await this.threadConfig(
+      input.repoPath,
+      sessionPolicy,
+      this.resolveInputMcpOverrides(input),
+    );
     const threadResumeInput: CodexAppServerThreadResumeParams = preserveNativeSettings
       ? { config, threadId: input.externalSessionId, excludeTurns: true }
       : {
@@ -1028,7 +1052,7 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(input.repoPath, sessionPolicy);
+    const config = await this.threadConfig(input.repoPath, sessionPolicy, input.mcpPlan?.overrides);
     assertAgentWorkStartCurrent(input);
     const request: CodexThreadForkParams = {
       ...codexTransportPolicy(policy),
@@ -1322,6 +1346,15 @@ export class CodexAppServerAdapter
     return client.skillsList({ cwds, forceReload: true });
   }
 
+  async readConfigLayers(
+    runtimeId: string,
+    cwd: string,
+  ): Promise<NonNullable<CodexAppServerConfigReadResponse["layers"]>> {
+    const client = this.runtimeClients.clientForRuntime(runtimeId);
+    const response = await client.configRead({ cwd, includeLayers: true });
+    return response.layers ?? [];
+  }
+
   async startAssetThread(runtimeId: string, cwd: string): Promise<string> {
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     const client = this.runtimeClients.clientForRuntime(runtimeId);
@@ -1338,6 +1371,25 @@ export class CodexAppServerAdapter
   async releaseAssetThread(runtimeId: string, threadId: string): Promise<void> {
     this.runtimeEvents.assetEvents.removeThread(runtimeId, threadId);
     await this.runtimeClients.clientForRuntime(runtimeId).threadUnsubscribe({ threadId });
+  }
+
+  async loadSessionMcpServers(input: SessionRef): Promise<SessionLiveMcpServersResponse> {
+    const session = this.localSessions.get(input.externalSessionId);
+    if (!session) return { availability: "not_live" };
+    assertCodexSessionRef(session, input, "load session MCP servers");
+    const statuses = await this.listMcpServerStatuses(session.runtimeId, session.threadId);
+    const servers: SessionLiveMcpServer[] = statuses
+      .filter((server) => !isManagedOdtMcpServerName(server.name))
+      .flatMap((server): SessionLiveMcpServer[] => {
+        const mapped = mapCodexMcpRuntimeStatus(server);
+        if (mapped === null) return [];
+        return [{ name: server.name, ...mapped, hiddenForSession: false }];
+      });
+    return {
+      availability: "live",
+      note: null,
+      servers,
+    };
   }
 
   async listMcpServerStatuses(
@@ -1765,7 +1817,17 @@ export class CodexAppServerAdapter
     };
   }
 
-  private async resumeExistingThread(input: RuntimePolicyBoundSessionRef) {
+  private resolveInputMcpOverrides(
+    input: RuntimePolicyBoundSessionRef | ResumeAgentSessionInput,
+  ): ReadonlyArray<CodexSessionMcpOverride> | undefined {
+    const planOverrides = "mcpPlan" in input ? input.mcpPlan?.overrides : undefined;
+    if (planOverrides !== undefined) return planOverrides;
+    return this.localSessions.get(input.externalSessionId)?.mcpOverrides;
+  }
+
+  private async resumeExistingThread(
+    input: RuntimePolicyBoundSessionRef | ResumeAgentSessionInput,
+  ) {
     const sessionPolicy = resolveCodexSessionScopePolicy(
       input,
       input.externalSessionId,
@@ -1779,8 +1841,9 @@ export class CodexAppServerAdapter
     );
     const metadata = await getCodexSessionMetadata(client, input, this.options.directoriesMatch);
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
+    const mcpOverrides = this.resolveInputMcpOverrides(input);
     const threadResumeInput: CodexAppServerThreadResumeParams = {
-      config: await this.threadConfig(input.repoPath, sessionPolicy),
+      config: await this.threadConfig(input.repoPath, sessionPolicy, mcpOverrides),
       threadId: input.externalSessionId,
       excludeTurns: true,
     };
@@ -1916,7 +1979,11 @@ export class CodexAppServerAdapter
     }
 
     const policy = sessionPolicy.runtimePolicy;
-    const config = await this.threadConfig(input.repoPath, sessionPolicy);
+    const config = await this.threadConfig(
+      input.repoPath,
+      sessionPolicy,
+      this.resolveInputMcpOverrides(input),
+    );
     const { preserveNativeSettings } = sessionPolicy;
     const threadResumeInput: CodexAppServerThreadResumeParams = preserveNativeSettings
       ? { config, threadId: input.externalSessionId, excludeTurns: true }

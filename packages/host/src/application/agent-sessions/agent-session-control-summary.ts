@@ -6,6 +6,7 @@ import {
 import type { AgentSessionSummary } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import type { AgentSessionControlLaunchSummary } from "../../ports/agent-session-live-adapter-port";
 
 export const toStartedSessionRoot = (
   input: Pick<AgentSessionAuthorizedRoot, "repoPath" | "sessionScope">,
@@ -50,3 +51,15 @@ export const toAgentSessionControlSummary = (
         details: { operation },
       }),
   });
+
+export const toAgentSessionControlLaunchSummary = (
+  summary: AgentSessionSummary,
+  operation: string,
+): Effect.Effect<AgentSessionControlLaunchSummary, HostValidationError<{ operation: string }>> =>
+  toAgentSessionControlSummary(summary, operation).pipe(
+    Effect.map((controlSummary): AgentSessionControlLaunchSummary =>
+      summary.mcpNotices && summary.mcpNotices.length > 0
+        ? { ...controlSummary, mcpNotices: summary.mcpNotices }
+        : controlSummary,
+    ),
+  );

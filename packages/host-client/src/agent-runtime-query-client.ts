@@ -12,6 +12,7 @@ import type {
   LoadAgentSessionTodosInput,
   LoadAgentSessionToolPartInput,
   SearchAgentFilesInput,
+  SessionRef,
 } from "@openducktor/core";
 import type { HostCommandInvoke } from "./invoke-utils";
 
@@ -66,6 +67,11 @@ export class HostAgentRuntimeQueryClient {
 
   agentRuntimeFileStatus(input: LoadAgentFileStatusInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus;
+    return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
+  }
+
+  agentRuntimeLoadSessionMcpServers(input: SessionRef) {
+    const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers;
     return this.invokeFn(contract.command, { input: contract.inputSchema.parse(input) });
   }
 }

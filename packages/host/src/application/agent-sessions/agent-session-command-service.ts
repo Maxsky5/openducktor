@@ -86,10 +86,7 @@ export const createAgentSessionCommandService = ({
   });
   const workflow = createTaskWorkflowSessionPolicy({
     ...dependencies,
-    runtime: {
-      ...runtime,
-      ...creation,
-    },
+    runtime: { ...runtime, ...creation },
     resolveRoot: (ref) => owner.root(ref),
   });
   const policyFor = (scope: AgentSessionScope) =>
@@ -99,11 +96,12 @@ export const createAgentSessionCommandService = ({
   );
   const owner: ReturnType<typeof createSessionOperationOwner> = createSessionOperationOwner({
     resolveRoot: (ref) =>
-      Effect.gen(function* () {
-        const roots = yield* readSessionRootRefs(ref.repoPath);
-        const sessions = yield* runtime.list({ repoPath: ref.repoPath });
-        return yield* resolveOwnedSessionRoot({ ref, roots, sessions });
-      }),
+      Effect.all({
+        roots: readSessionRootRefs(ref.repoPath),
+        sessions: runtime.list({ repoPath: ref.repoPath }),
+      }).pipe(
+        Effect.flatMap(({ roots, sessions }) => resolveOwnedSessionRoot({ ref, roots, sessions })),
+      ),
     policyFor: (target) => policyFor(target.sessionScope),
     publish: runtime.publishOperation,
     retain: runtime.retainOperation,
@@ -354,6 +352,7 @@ export const createAgentSessionCommandService = ({
                   onWorkAccepted: options.onAccepted,
                 });
                 yield* owner.controlAccepted();
+                if (prepared.saveContinued) yield* prepared.saveContinued();
                 return continued;
               }
               const resumeOptions = yield* owner.options("reattach");

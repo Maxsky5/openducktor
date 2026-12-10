@@ -4,6 +4,8 @@ import {
   type GitTargetBranch,
   gitTargetBranchSchema,
   shortenPullRequestReferences,
+  type SessionMcpServerOverrides,
+  sessionMcpServerOverridesSchema,
   textAfterLeadingGoalCommand,
   type WorkspaceSessionLocation,
   workspaceSessionLocationSchema,
@@ -18,6 +20,7 @@ import {
   INITIAL_WORKSPACE_SESSION_WORKTREE,
   resolveTargetBranchOnLocationChange,
 } from "../workspace-sessions/create/workspace-session-worktree-rules";
+import { compactSessionMcpOverrides } from "../session-mcp/session-mcp-overrides";
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
@@ -41,6 +44,7 @@ export type WorkspaceSessionDraftOptions = {
   targetBranch: GitTargetBranch | null;
   customAgentRoleId: string | null;
   selectedModel: AgentSessionModelSelection | null;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
 };
 
 export type WorkspaceSessionDraft = {
@@ -86,6 +90,7 @@ const persistedDraftSchema = z.strictObject({
     targetBranch: gitTargetBranchSchema.nullable(),
     customAgentRoleId: z.string().min(1).nullable(),
     selectedModel: agentSessionModelSelectionSchema.nullable(),
+    mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
   }),
 });
 
@@ -112,7 +117,8 @@ const isDraftUntouched = (
   options.existingWorktreeDirectory === null &&
   options.targetBranch === null &&
   options.customAgentRoleId === null &&
-  options.selectedModel === null;
+  options.selectedModel === null &&
+  compactSessionMcpOverrides(options.mcpServerOverrides) === undefined;
 
 /** Derives a display title from the first trimmed non-empty line of text, or "New session". */
 export const workspaceSessionDraftTitle = (
@@ -237,13 +243,15 @@ export const createNewWorkspaceSessionDraftStore = ({
       return;
     }
     const key = toNewWorkspaceSessionDraftStorageKey(draft.workspaceId, draft.id);
+    const compactedMcp = compactSessionMcpOverrides(draft.options.mcpServerOverrides);
+    const { mcpServerOverrides: _droppedMcp, ...baseOptions } = draft.options;
     const payload: z.input<typeof persistedDraftSchema> = {
       version: 1,
       id: draft.id,
       workspaceId: draft.workspaceId,
       createdAt: draft.createdAt,
       updatedAt: draft.updatedAt,
-      options: draft.options,
+      options: compactedMcp ? { ...baseOptions, mcpServerOverrides: compactedMcp } : baseOptions,
     };
     try {
       storage.setItem(key, JSON.stringify(payload));
@@ -475,12 +483,26 @@ export const createNewWorkspaceSessionDraftStore = ({
       const record = records.get(draftId);
       if (!record || isStarting(draftId)) return null;
       const rawNext: WorkspaceSessionDraftOptions = { ...record.draft.options, ...patch };
+      const previousRuntimeKind = record.draft.options.selectedModel?.runtimeKind ?? null;
+      const nextRuntimeKind = rawNext.selectedModel?.runtimeKind ?? null;
+      const runtimeChanged =
+        patch.selectedModel !== undefined &&
+        previousRuntimeKind !== null &&
+        nextRuntimeKind !== previousRuntimeKind;
+      const folderChanged =
+        rawNext.location !== record.draft.options.location ||
+        rawNext.existingWorktreeDirectory !== record.draft.options.existingWorktreeDirectory;
+      const nextMcpOverrides =
+        (runtimeChanged || folderChanged) && patch.mcpServerOverrides === undefined
+          ? undefined
+          : compactSessionMcpOverrides(rawNext.mcpServerOverrides);
       const nextOptions: WorkspaceSessionDraftOptions = {
         ...rawNext,
         targetBranch:
           rawNext.location !== record.draft.options.location
             ? resolveTargetBranchOnLocationChange(rawNext.location, rawNext.targetBranch)
             : rawNext.targetBranch,
+        mcpServerOverrides: nextMcpOverrides,
       };
       if (patch.location !== undefined) {
         try {

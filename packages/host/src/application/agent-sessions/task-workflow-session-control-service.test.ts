@@ -1,3 +1,4 @@
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
 import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
@@ -55,7 +56,9 @@ type TestControlServiceInput = Omit<
   | "taskWorkflows"
   | "goalRules"
   | "prepareRolePolicy"
+  | "sessionMcp"
 > & {
+  sessionMcp?: ControlServiceInput["sessionMcp"];
   runtime: Omit<
     ControlServiceInput["runtime"],
     | "controlGoal"
@@ -82,9 +85,11 @@ const createAgentSessionCommandService = ({
   recordAcceptedMessage = () => Effect.void,
   pauseForStop = () => Effect.void,
   goalRules = allowAllGoalCommands,
+  sessionMcp = passthroughSessionMcpService(),
   ...input
 }: TestControlServiceInput) =>
   createControlService({
+    sessionMcp,
     taskWorkflows: builtinTaskWorkflows,
     prepareRolePolicy: prepareNoRolePolicy,
     pauseForStop,
@@ -392,6 +397,7 @@ const createReplyForkHarness = (
     tasks,
   });
   const sessions = createTaskSessionOperations({
+    sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,
     taskWorkflows: builtinTaskWorkflows,
     ...deps,
@@ -1079,6 +1085,7 @@ describe("createAgentSessionCommandService", () => {
     });
     const taskLifecycle = createTaskSessionLifecycleCoordinator();
     const sessions = createTaskSessionOperations({
+      sessionMcp: passthroughSessionMcpService(),
       prepareRolePolicy: prepareNoRolePolicy,
       taskWorkflows: builtinTaskWorkflows,
       canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),

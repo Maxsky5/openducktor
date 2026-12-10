@@ -1,6 +1,8 @@
 import { expect, mock, test } from "bun:test";
 import {
   type EffectiveRepoConfig,
+  REMOTE_AGENT_ASSETS_CAPABILITY,
+  REMOTE_SESSION_MCP_CAPABILITY,
   type WorkspaceSession,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
@@ -570,6 +572,53 @@ test("a repository-root source starts with an empty worktree name", async () => 
     fireEvent.click(view.getByRole("radio", { name: "New worktree" }));
     expect(view.getByLabelText("Worktree name").getAttribute("value")).toBe("");
     expect(view.getByRole("button", { name: "Fork session" }).hasAttribute("disabled")).toBe(true);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("forwards edited MCP server overrides when forking a session", async () => {
+  const captured: WorkspaceSessionForkInput[] = [];
+  const { view } = await renderFork(
+    async (input) => {
+      captured.push(input);
+      return {
+        record: { ...source, id: "forked-child", externalSessionId: "native-forked" },
+        runtimeSession: {
+          externalSessionId: "native-forked",
+          runtimeKind: "codex",
+          workingDirectory: source.executionTarget.workingDirectory,
+          startedAt: "2026-09-07T10:00:00Z",
+          status: "idle",
+        },
+      };
+    },
+    source,
+    {
+      hasCapability: (cap) =>
+        cap === REMOTE_AGENT_ASSETS_CAPABILITY || cap === REMOTE_SESSION_MCP_CAPABILITY,
+      client: {
+        sessionMcpOptions: async () => ({
+          runtimeKind: "codex",
+          workingDirectory: source.executionTarget.workingDirectory,
+          note: null,
+          servers: [
+            { name: "github", defaultEnabled: true, lockedReason: null, settingsAction: null },
+          ],
+        }),
+        agentAssetsMcpConnections: async () => ({ runtimeKind: "codex", servers: [] }),
+      },
+    },
+  );
+  try {
+    fireEvent.click(view.getByTestId("session-mcp-trigger"));
+    const toggle = await waitFor(() =>
+      view.getByRole("switch", { name: "Toggle MCP server github" }),
+    );
+    fireEvent.click(toggle);
+    fireEvent.click(view.getByRole("button", { name: "Fork session" }));
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0]?.mcpServerOverrides).toEqual({ github: false });
   } finally {
     view.unmount();
   }

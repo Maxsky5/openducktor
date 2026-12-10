@@ -174,6 +174,7 @@ const saveWorkspaceBinding = (
             runtimeProfileId: targetProfileId,
             externalSessionId: link.to.externalSessionId,
             ...selectedModelColumns(model),
+            mcpServerOverrides: null,
             lastActivityAt: Math.max(row.lastActivityAt ?? row.createdAt, acceptedAt),
             updatedAt: Math.max(row.updatedAt, acceptedAt),
           })

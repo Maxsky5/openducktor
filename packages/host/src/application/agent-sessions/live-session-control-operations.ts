@@ -11,6 +11,7 @@ import type { createRuntimeSessionEngagement } from "./agent-session-runtime-eng
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import { allowRuntimeDeniedAction } from "./live-denied-action";
 import { createLiveContinuation } from "./live-session-continuation";
+import type { createLaunchMcpNoticeWrapper } from "./live-observation-publications";
 import type { createLiveSessionStartAdmission } from "./live-session-start-admission";
 import type { createLiveWorkflowObservations } from "./live-workflow-observations";
 import type { createStartedSessionRoots } from "./started-session-roots";
@@ -55,6 +56,7 @@ export const createLiveSessionControlOperations = ({
   observations,
   startedRoots,
   withStartAdmission,
+  wrapMcpLaunch,
   runControl,
   runResolvedControl,
   runAdmittedControl,
@@ -66,6 +68,7 @@ export const createLiveSessionControlOperations = ({
   observations: ReturnType<typeof createLiveWorkflowObservations>;
   startedRoots: ReturnType<typeof createStartedSessionRoots>;
   withStartAdmission: ReturnType<typeof createLiveSessionStartAdmission>;
+  wrapMcpLaunch: ReturnType<typeof createLaunchMcpNoticeWrapper>;
   runControl: LiveSessionControlRunner;
   runResolvedControl: ResolvedLiveSessionControlRunner;
   runAdmittedControl: LiveSessionControlRunner;
@@ -96,16 +99,16 @@ export const createLiveSessionControlOperations = ({
       .resolveForScope({ ...input, runtimeProfileId })
       .pipe(Effect.flatMap((adapter) => engagement.trackReplies(adapter).replyQuestion(input))),
   ),
-  startSession: withStartAdmission((input, runtimeProfileId) =>
+  startSession: wrapMcpLaunch((input, runtimeProfileId) =>
     runResolvedControl(input, runtimeProfileId, (adapter) => adapter.startSession(input)),
   ),
-  resumeSession: withStartAdmission((input, runtimeProfileId) =>
+  resumeSession: wrapMcpLaunch((input, runtimeProfileId) =>
     runResolvedControl(input, runtimeProfileId, (adapter) => adapter.resumeSession(input)),
   ),
-  continueInterruptedTurn: withStartAdmission(
+  continueInterruptedTurn: wrapMcpLaunch(
     createLiveContinuation(adapterRegistry, engagement, lifecycle.requireAttached),
   ),
-  forkSession: withStartAdmission((input, runtimeProfileId) =>
+  forkSession: wrapMcpLaunch((input, runtimeProfileId) =>
     runResolvedControl(input, runtimeProfileId, (adapter) => adapter.forkSession(input)),
   ),
   sendUserMessage: (input, options) =>
@@ -152,6 +155,11 @@ export const createLiveSessionControlOperations = ({
   releaseSession: (input) =>
     runControl(input, (adapter) => adapter.releaseSession(input)).pipe(
       Effect.andThen(releaseWorkflowLaunchHold(input)),
-      Effect.tap(() => Effect.sync(() => startedRoots.releaseSession(input))),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          startedRoots.releaseSession(input);
+          observations.clearMcpNotices(input);
+        }),
+      ),
     ),
 });

@@ -3,6 +3,7 @@ import {
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
   resolveRuntimeProfileId,
   type WorkspaceSession,
+  type WorkspaceSessionActivity,
   workspaceSessionActivitySchema,
   workspaceSessionSchema,
   workspaceSessionRenameInputSchema,
@@ -38,7 +39,21 @@ import {
   encodeWorkspaceSessionRecord,
   workspaceSessionScope,
 } from "./sqlite-workspace-session-reads";
+import { normalizeSessionMcpServerOverrides } from "./sqlite-session-model-columns";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
+
+const parseActivity = (value: WorkspaceSessionActivity) =>
+  Effect.try({
+    try: () => workspaceSessionActivitySchema.parse(value),
+    catch: (cause) =>
+      new HostValidationError({ message: "Invalid Workspace Session activity.", cause }),
+  });
+
+const withActivityTimestamps = (current: WorkspaceSession, occurredAt: number) => ({
+  ...current,
+  updatedAt: Math.max(current.updatedAt, occurredAt),
+  lastActivityAt: Math.max(current.lastActivityAt ?? current.createdAt, occurredAt),
+});
 
 const validateRecord = (value: WorkspaceSession) =>
   Effect.try({
@@ -448,48 +463,37 @@ export const createSqliteWorkspaceSessionStore = ({
         ...current,
         selectedModel: input.selectedModel,
       })),
+    setMcpServerOverrides: (input) =>
+      update(input, "workspaceSessionStore.setMcpServerOverrides", (current) => {
+        const normalized =
+          input.mcpServerOverrides === null
+            ? undefined
+            : normalizeSessionMcpServerOverrides(input.mcpServerOverrides);
+        const { mcpServerOverrides: _previous, ...rest } = current;
+        return normalized ? { ...rest, mcpServerOverrides: normalized } : rest;
+      }),
     setGeneratedTitle: (input) =>
       update(input, "workspaceSessionStore.setGeneratedTitle", (current) => ({
         ...current,
         generatedTitle: input.generatedTitle,
       })),
     recordAcceptedMessage: (input) =>
-      Effect.gen(function* () {
-        const activity = yield* Effect.try({
-          try: () =>
-            workspaceSessionActivitySchema.parse({
-              type: "user_message",
-              occurredAt: input.occurredAt,
-            }),
-          catch: (cause) =>
-            new HostValidationError({ message: "Invalid Workspace Session activity.", cause }),
-        });
-        return yield* update(input, "workspaceSessionStore.recordAcceptedMessage", (current) => ({
-          ...current,
-          generatedTitle: current.generatedTitle ?? input.generatedTitle,
-          updatedAt: Math.max(current.updatedAt, activity.occurredAt),
-          lastActivityAt: Math.max(
-            current.lastActivityAt ?? current.createdAt,
-            activity.occurredAt,
-          ),
-          selectedModel: input.selectedModel ?? current.selectedModel,
-        }));
-      }),
+      parseActivity({ type: "user_message", occurredAt: input.occurredAt }).pipe(
+        Effect.flatMap((activity) =>
+          update(input, "workspaceSessionStore.recordAcceptedMessage", (current) => ({
+            ...withActivityTimestamps(current, activity.occurredAt),
+            generatedTitle: current.generatedTitle ?? input.generatedTitle,
+            selectedModel: input.selectedModel ?? current.selectedModel,
+          })),
+        ),
+      ),
     recordActivity: (input) =>
-      Effect.gen(function* () {
-        const activity = yield* Effect.try({
-          try: () => workspaceSessionActivitySchema.parse(input.activity),
-          catch: (cause) =>
-            new HostValidationError({ message: "Invalid Workspace Session activity.", cause }),
-        });
-        return yield* update(input, "workspaceSessionStore.recordActivity", (current) => ({
-          ...current,
-          updatedAt: Math.max(current.updatedAt, activity.occurredAt),
-          lastActivityAt: Math.max(
-            current.lastActivityAt ?? current.createdAt,
-            activity.occurredAt,
+      parseActivity(input.activity).pipe(
+        Effect.flatMap((activity) =>
+          update(input, "workspaceSessionStore.recordActivity", (current) =>
+            withActivityTimestamps(current, activity.occurredAt),
           ),
-        }));
-      }),
+        ),
+      ),
   };
 };

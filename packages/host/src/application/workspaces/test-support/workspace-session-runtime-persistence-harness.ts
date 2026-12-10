@@ -1,3 +1,4 @@
+import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
 import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
 import {
@@ -229,6 +230,7 @@ export const createPersistenceHarness = async (
     settings: savedRepoSettingsReads(() => config),
   });
   const workspacePersistence = createWorkspaceSessionRuntimePersistence({
+    sessionMcp: passthroughSessionMcpService(),
     naming,
     updateRuntimeSessionTitle: ({ title }) =>
       updateLiveRuntimeTitle
@@ -445,6 +447,7 @@ export const createPersistenceHarness = async (
   );
   events.length = 0;
   const commands = createAgentSessionCommandService({
+    sessionMcp: passthroughSessionMcpService(),
     taskWorkflows: builtinTaskWorkflows,
     prepareRolePolicy: prepareNoRolePolicy,
     goalRules: allowAllGoalCommands,
@@ -504,6 +507,7 @@ export const createPersistenceHarness = async (
   const workspaceDependencies = (): WorkspaceSessionServiceDependencies & {
     runtime: Pick<RuntimeRegistryPort, "status">;
   } => ({
+    sessionMcp: passthroughSessionMcpService(),
     taskOwnership: database.taskOwnership,
     claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
     runtimeAdmission: { admit: (_kind, work) => work },

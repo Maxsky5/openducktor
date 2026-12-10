@@ -24,6 +24,7 @@ import {
   type WorkspaceSessionDraftOptions,
 } from "../../drafts/new-workspace-session-draft-store";
 import { newSessionDraftBlockedReason } from "../../sessions/composer/system-slash-command-guard";
+import { compactSessionMcpOverrides } from "../../session-mcp/session-mcp-overrides";
 import {
   existingBranchError,
   INVALID_BRANCH_NAME,
@@ -73,6 +74,8 @@ export type WorkspaceSessionDraftValidationInput = {
   hostValidationError: WorkspaceSessionWorktreeFieldError | null;
   /** The goal availability of the selected runtime, or null without a runtime. */
   goals: AgentDeliveryAvailability | null;
+  /** Whether the connected host supports both `agent.assets.v1` and `session.mcp_servers.v1`. */
+  supportsSessionMcp?: boolean;
 };
 
 export type WorkspaceSessionDraftValidation = {
@@ -113,6 +116,7 @@ export function validateWorkspaceSessionDraft(
     runtimeSelectionError,
     hostValidationError,
     goals,
+    supportsSessionMcp = true,
   } = input;
 
   const defaultTarget = repoConfig.data?.defaultTargetBranch ?? null;
@@ -286,7 +290,10 @@ export function validateWorkspaceSessionDraft(
     if (!canSubmit || !effectiveSelection?.runtimeKind || !effectiveTargetBranch) {
       return null;
     }
-    const base = {
+    const mcpServerOverrides = supportsSessionMcp
+      ? compactSessionMcpOverrides(options.mcpServerOverrides)
+      : undefined;
+    const baseFields = {
       workspaceId,
       repoPath,
       draftId,
@@ -296,6 +303,8 @@ export function validateWorkspaceSessionDraft(
       targetBranch: effectiveTargetBranch,
       parts,
     };
+    const base =
+      mcpServerOverrides !== undefined ? { ...baseFields, mcpServerOverrides } : baseFields;
     const withStartup = startup ? { ...base, startup } : base;
     if (options.location === "local_repo_root") {
       return { ...withStartup, location: "local_repo_root" };

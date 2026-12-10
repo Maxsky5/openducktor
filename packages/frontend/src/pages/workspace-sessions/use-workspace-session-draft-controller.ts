@@ -1,10 +1,12 @@
 import type { AgentMessageSubmitMode, WorkspaceSession } from "@openducktor/contracts";
-import { useCallback, useMemo, useState } from "react";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { WorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
+import { resolveDraftMcpTarget } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { useWorkspaceSessionDraftCore } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import { useCallback, useMemo, useState } from "react";
+import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useCreateModelPickerProps } from "./use-workspace-session-model-picker";
 import { useNewDraftComposerModel } from "./workspace-session-chat-composer";
@@ -61,6 +63,30 @@ export function useWorkspaceSessionDraftController({
     () => ({ workspace: { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } }),
     [workspace.repoPath, workspace.workspaceId],
   );
+  const draftMcpTarget = useMemo(() => resolveDraftMcpTarget(draft.options), [draft.options]);
+  const { onChangeMcpServerOverrides, options: effectiveDraftOptions } = core.optionsModel;
+  const mcpControl = useMemo<SessionMcpControlProps>(
+    () => ({
+      mode: "editable",
+      workspace,
+      runtimeKind: picker.runtimeKind,
+      runtimeProfileId: core.model.runtimeProfileId ?? undefined,
+      target: draftMcpTarget,
+      overrides: effectiveDraftOptions.mcpServerOverrides,
+      onChangeOverrides: onChangeMcpServerOverrides,
+      disabled: startup.isStarting || startup.showingTranscript,
+    }),
+    [
+      core.model.runtimeProfileId,
+      draftMcpTarget,
+      effectiveDraftOptions.mcpServerOverrides,
+      onChangeMcpServerOverrides,
+      picker.runtimeKind,
+      startup.isStarting,
+      startup.showingTranscript,
+      workspace,
+    ],
+  );
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workspace-draft:${draft.id}`,
     pullRequestSource,
@@ -88,6 +114,7 @@ export function useWorkspaceSessionDraftController({
 
   return {
     composerModel,
+    mcpControl,
     optionsModel: core.optionsModel,
     startup,
     chatSettings: {

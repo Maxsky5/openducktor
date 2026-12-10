@@ -1,3 +1,4 @@
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
 import { expect, test } from "bun:test";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
@@ -135,6 +136,7 @@ const createHarness = async () => {
       records.push(envelope.payload);
   });
   const { persistence } = createNodeWorkspaceSessionPersistence({
+    sessionMcp: passthroughSessionMcpService(),
     taskStore: database.store,
     stores: {
       workspaceSessionStore: createSqliteWorkspaceSessionStore(database),

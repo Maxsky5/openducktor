@@ -25,25 +25,38 @@ import { useSharedValue } from "../lib/use-shared-value";
 
 const AGENT_ASSET_STALE_TIME_MS = 0;
 
-const agentAssetListQueryOptions = (runtimeKind: RuntimeKind, workspace: WorkspaceRef | null) =>
-  queryOptions<RuntimeAgentAssets, Error>({
-    queryKey: agentAssetQueryKeys.list(runtimeKind, workspace),
-    queryFn: ({ client }) => connectionHost(client).agentAssetsList({ workspace, runtimeKind }),
+const toWorkspaceRef = (workspace: WorkspaceRef | null): WorkspaceRef | null =>
+  workspace ? { workspaceId: workspace.workspaceId, repoPath: workspace.repoPath } : null;
+
+const agentAssetListQueryOptions = (runtimeKind: RuntimeKind, workspace: WorkspaceRef | null) => {
+  const workspaceRef = toWorkspaceRef(workspace);
+  return queryOptions<RuntimeAgentAssets, Error>({
+    queryKey: agentAssetQueryKeys.list(runtimeKind, workspaceRef),
+    queryFn: ({ client }) =>
+      connectionHost(client).agentAssetsList({ workspace: workspaceRef, runtimeKind }),
     staleTime: AGENT_ASSET_STALE_TIME_MS,
     retry: false,
   });
+};
 
-const agentAssetMcpConnectionsQueryOptions = (
+export const agentAssetMcpConnectionsQueryOptions = (
   runtimeKind: RuntimeKind,
   workspace: WorkspaceRef | null,
-) =>
-  queryOptions<RuntimeMcpConnections, Error>({
-    queryKey: agentAssetQueryKeys.mcpConnections(runtimeKind, workspace),
+  workingDirectory?: string | null,
+) => {
+  const workspaceRef = toWorkspaceRef(workspace);
+  return queryOptions<RuntimeMcpConnections, Error>({
+    queryKey: agentAssetQueryKeys.mcpConnections(runtimeKind, workspaceRef, workingDirectory),
     queryFn: ({ client }) =>
-      connectionHost(client).agentAssetsMcpConnections({ workspace, runtimeKind }),
+      connectionHost(client).agentAssetsMcpConnections(
+        workingDirectory
+          ? { workspace: workspaceRef, runtimeKind, workingDirectory }
+          : { workspace: workspaceRef, runtimeKind },
+      ),
     staleTime: AGENT_ASSET_STALE_TIME_MS,
     retry: false,
   });
+};
 
 const dataAndError = <T>(results: UseQueryResult<T, Error>[]) =>
   results.map(({ data, error }) => ({ data, error }));
@@ -122,6 +135,10 @@ export const invalidateAgentAssetReads = async (
   if (kind === "mcp_server") {
     void queryClient.invalidateQueries({
       queryKey: agentAssetQueryKeys.allMcpConnections,
+      predicate: ofRuntime,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: agentAssetQueryKeys.allSessionMcpOptions,
       predicate: ofRuntime,
     });
   }

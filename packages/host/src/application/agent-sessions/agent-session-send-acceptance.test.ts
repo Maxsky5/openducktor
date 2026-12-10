@@ -1,3 +1,4 @@
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import {
   builtinWorkflowRolePolicy,
@@ -98,6 +99,7 @@ describe("message acceptance through the command and live adapter modules", () =
         }),
       );
       const commands = createAgentSessionCommandService({
+        sessionMcp: passthroughSessionMcpService(),
         prepareRolePolicy: prepareNoRolePolicy,
         goalRules: allowAllGoalCommands,
         taskWorkflows: builtinTaskWorkflows,

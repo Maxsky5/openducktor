@@ -108,11 +108,13 @@ function AgentStudioQuickActionsMenu({
 
 export function AgentStudioHeader({
   model,
+  mcpControl = null,
   repoActions,
   viewControls,
   openIn,
 }: {
   model: AgentStudioHeaderModel;
+  mcpControl?: ReactNode;
   repoActions: ReactNode;
   viewControls: ReactNode;
   openIn: ReactNode;
@@ -144,6 +146,7 @@ export function AgentStudioHeader({
           {model.pullRequest ? (
             <TaskPullRequestLink pullRequest={model.pullRequest} className="shrink-0" />
           ) : null}
+          {mcpControl}
           {repoActions}
           <SessionHistoryMenu
             selector={model.sessionSelector}

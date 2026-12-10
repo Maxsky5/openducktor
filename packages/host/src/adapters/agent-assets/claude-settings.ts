@@ -1,9 +1,10 @@
 import { join } from "node:path";
-import type { AgentAssetKind, AgentAssetLevel } from "@openducktor/contracts";
+import type { AgentAssetKind, AgentAssetLevel, AgentAssetSource } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { HostError } from "../../effect/host-errors";
-import type { AgentAssetStore } from "../../ports/runtime-agent-asset-port";
+import type { AgentAssetRecord, AgentAssetStore } from "../../ports/runtime-agent-asset-port";
+import type { SessionMcpOverrideDecision } from "./runtime-agent-asset-adapter";
 import { editAssetFile } from "./asset-files";
 import { parseOrFix, readJsonSettings, strings, text } from "./asset-store-support";
 import { editJsonDocument } from "./jsonc-edits";
@@ -23,9 +24,10 @@ export type ClaudeSettingsPaths = {
 export const claudeSettingsPaths = (
   claudeConfigDir: string,
   repoRoot: string | null,
+  projectRoot: string | null = repoRoot,
 ): ClaudeSettingsPaths => ({
   user: join(claudeConfigDir, "settings.json"),
-  project: repoRoot ? join(repoRoot, ".claude", "settings.json") : null,
+  project: projectRoot ? join(projectRoot, ".claude", "settings.json") : null,
   local: repoRoot ? join(repoRoot, ".claude", "settings.local.json") : null,
 });
 
@@ -53,27 +55,52 @@ export const isDenyOf = (names: ReadonlyArray<string>) => (entry: NativeValue) =
 
 const agentRules = (name: string) => [`Agent(${name})`, `Task(${name})`];
 
+export type ClaudeMcpOffDecision = {
+  readonly file: SettingsFile;
+  readonly kind: "denied" | "disabled_mcpjson";
+};
+
+export const decideMcp = (
+  files: ReadonlyArray<SettingsFile>,
+  name: string,
+  source: AgentAssetSource,
+): ClaudeMcpOffDecision | null => {
+  let deniedFile: SettingsFile | null = null;
+  let disabledMcpjsonFile: SettingsFile | null = null;
+  for (const file of files) {
+    const denied = readJsonPath(file.json, ["deniedMcpServers"]);
+    if (Array.isArray(denied) && denied.some(isDenyOf([name]))) {
+      deniedFile = file;
+    }
+    if (source === "repository" && stringList(file.json.disabledMcpjsonServers).includes(name)) {
+      disabledMcpjsonFile = file;
+    }
+  }
+  if (deniedFile) return { file: deniedFile, kind: "denied" };
+  if (disabledMcpjsonFile) return { file: disabledMcpjsonFile, kind: "disabled_mcpjson" };
+  return null;
+};
+
 type Decision = { readonly file: SettingsFile; readonly off: boolean } | null;
 
 export const decide = (
   files: ReadonlyArray<SettingsFile>,
   kind: AgentAssetKind,
   name: string,
+  source: AgentAssetSource = "repository",
 ): Decision => {
+  if (kind === "mcp_server") {
+    const mcp = decideMcp(files, name, source);
+    return mcp ? { file: mcp.file, off: true } : null;
+  }
   let decision: Decision = null;
   for (const file of files) {
     if (kind === "skill") {
       const value = text.parse(readJsonPath(file.json, ["skillOverrides", name]));
       if (value !== undefined) decision = { file, off: value === "off" };
-    } else if (kind === "subagent") {
+    } else {
       const deny = stringList(readJsonPath(file.json, ["permissions", "deny"]));
       if (agentRules(name).some((rule) => deny.includes(rule))) decision = { file, off: true };
-    } else {
-      const denied = readJsonPath(file.json, ["deniedMcpServers"]);
-      const listed = Array.isArray(denied) && denied.some(isDenyOf([name]));
-      if (listed || stringList(file.json.disabledMcpjsonServers).includes(name)) {
-        decision = { file, off: true };
-      }
     }
   }
   return decision;
@@ -93,6 +120,7 @@ export const writeClaudeToggle = (
   root: string | null,
   asset: { readonly kind: AgentAssetKind; readonly name: string },
   enabled: boolean,
+  options?: { readonly mcpOffMode?: "denied" | "disabled_mcpjson" },
 ): Effect.Effect<void, HostError> => {
   const { kind, name } = asset;
   return editSettings(path, root, (text, json) => {
@@ -109,6 +137,11 @@ export const writeClaudeToggle = (
         enabled ? (deny.length > 0 ? deny : undefined) : [...deny, `Agent(${name})`],
       );
     }
+    if (!enabled && options?.mcpOffMode === "disabled_mcpjson") {
+      const current = stringList(json.disabledMcpjsonServers);
+      const nextList = current.includes(name) ? current : [...current, name];
+      return editJsonDocument(text, ["disabledMcpjsonServers"], nextList);
+    }
     const denied = readJsonPath(json, ["deniedMcpServers"]);
     const kept = (Array.isArray(denied) ? denied : []).filter((entry) => !isDenyOf([name])(entry));
     let next = editJsonDocument(
@@ -116,9 +149,16 @@ export const writeClaudeToggle = (
       ["deniedMcpServers"],
       enabled ? (kept.length > 0 ? kept : undefined) : [...kept, { serverName: name }],
     );
-    if (enabled && stringList(json.disabledMcpjsonServers).includes(name)) {
-      const rest = stringList(json.disabledMcpjsonServers).filter((item) => item !== name);
-      next = editJsonDocument(next, ["disabledMcpjsonServers"], rest);
+    if (enabled) {
+      const disabledMcpjson = stringList(json.disabledMcpjsonServers);
+      if (disabledMcpjson.includes(name)) {
+        const rest = disabledMcpjson.filter((item) => item !== name);
+        next = editJsonDocument(
+          next,
+          ["disabledMcpjsonServers"],
+          rest.length > 0 ? rest : undefined,
+        );
+      }
     }
     return next;
   });
@@ -151,3 +191,61 @@ export const withClaudeOffStateCleared = (
       ),
     ),
 });
+
+const claudeNonFileSourceLabel = (source: AgentAssetSource): string | null => {
+  switch (source) {
+    case "cloud_connector":
+      return "Claude cloud connector";
+    case "managed":
+      return "Claude managed";
+    case "plugin":
+      return "Claude plugin";
+    case "bundled":
+      return "Claude bundled";
+    default:
+      return null;
+  }
+};
+
+const claudeNonFileLockedReason = (source: AgentAssetSource): string => {
+  const label = claudeNonFileSourceLabel(source);
+  return label
+    ? `${label} MCP servers cannot be toggled per session.`
+    : "This Claude MCP server cannot be toggled per session.";
+};
+
+export const decideClaudeSessionMcpOverride = (
+  settings: {
+    readonly files: ReadonlyArray<SettingsFile>;
+    readonly disabledMcpServers: ReadonlyArray<string>;
+  },
+  record: AgentAssetRecord,
+): SessionMcpOverrideDecision => {
+  if (record.origin !== "file") {
+    return {
+      lockedReason: claudeNonFileLockedReason(record.source),
+      settingsAction: null,
+      definition: null,
+    };
+  }
+  const decision = decideMcp(settings.files, record.name, record.source);
+  if (decision?.kind === "denied") {
+    const lockedReason =
+      record.source === "repository"
+        ? "Blocked by deniedMcpServers in Claude settings. Toggle this server on and off in Agent assets (or remove it from deniedMcpServers) to allow per-session overrides."
+        : "Blocked by deniedMcpServers in Claude settings. User and local Claude MCP servers cannot be enabled per session; turn it on in Agent assets.";
+    return { lockedReason, settingsAction: "agent_assets", definition: null };
+  }
+  if (settings.disabledMcpServers.includes(record.name)) {
+    return {
+      lockedReason:
+        "Disabled via Claude's /mcp command (disabledMcpServers). Claude cannot enable it per session without editing ~/.claude.json; run /mcp in Claude.",
+      settingsAction: null,
+      definition: null,
+    };
+  }
+  if (decision?.kind === "disabled_mcpjson") {
+    return { lockedReason: null, settingsAction: null, definition: record.entry.rawEntry ?? null };
+  }
+  return { lockedReason: null, settingsAction: null, definition: null };
+};

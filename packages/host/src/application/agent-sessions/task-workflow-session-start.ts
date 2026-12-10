@@ -2,6 +2,7 @@ import type {
   AgentSessionControlStartInput,
   AgentSessionControlSummary,
   AgentWorkflowSessionStartInput,
+  SessionMcpServerOverrides,
 } from "@openducktor/contracts";
 import { TaskSessionOwnershipCommittedError } from "./task-session-ownership-error";
 import { Effect } from "effect";
@@ -23,6 +24,11 @@ import type {
   RuntimeControl,
   TaskLifecycle,
 } from "./task-session-operations";
+import type {
+  SessionMcpService,
+  StrictSessionMcpResolution,
+} from "../agent-assets/session-mcp-service";
+import type { AgentSessionLiveMcpLaunchOptions } from "./agent-session-live-state-service.types";
 import { storeWorkflowSession, toControlSessionRef } from "./task-workflow-session-storage";
 import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 
@@ -39,6 +45,7 @@ export const createStartTaskWorkflowSession =
     taskLifecycle,
     taskSessionStart,
     prepareRolePolicy,
+    sessionMcp,
   }: {
     canonicalizeRepoPath: CanonicalizeRepoPath;
     prepareRolePolicy: PrepareRolePolicy;
@@ -46,9 +53,12 @@ export const createStartTaskWorkflowSession =
     writes: TaskSessionWrites;
     taskLifecycle: TaskLifecycle;
     taskSessionStart: Pick<TaskSessionStartPreparationService, "prepare" | "complete">;
+    sessionMcp: Pick<SessionMcpService, "resolveStrict">;
   }) =>
   (
-    input: TaskWorkflowSessionStartInput,
+    input: TaskWorkflowSessionStartInput & {
+      readonly mcpServerOverrides?: SessionMcpServerOverrides | undefined;
+    },
     progress: TaskSessionProgress,
   ): Effect.Effect<PreparedTaskSession, TaskServiceError> =>
     Effect.scoped(
@@ -106,8 +116,36 @@ export const createStartTaskWorkflowSession =
               ),
             ),
           );
+          let resolvedMcp: StrictSessionMcpResolution = {
+            effectiveOverrides: undefined,
+            notices: [],
+            plan: undefined,
+          };
+          if (input.mcpServerOverrides) {
+            const mcpResult = yield* Effect.result(
+              sessionMcp.resolveStrict({
+                repoPath,
+                runtimeKind: prepared.runtimeKind,
+                runtimeProfileId,
+                sessionDirectory: prepared.workingDirectory,
+                overrides: input.mcpServerOverrides,
+              }),
+            );
+            if (mcpResult._tag === "Failure") {
+              return yield* failAfterRollback(
+                prepared.rollback(),
+                mcpResult.failure,
+                rollbackFailureError(mcpResult.failure, {
+                  operation: "task-workflow-session.start",
+                  details: { repoPath, taskId: scope.taskId },
+                }),
+              );
+            }
+            resolvedMcp = mcpResult.success;
+          }
           const runtimeInput: AgentSessionControlStartInput &
-            import("@openducktor/core").AgentWorkStartOptions = {
+            import("@openducktor/core").AgentWorkStartOptions &
+            AgentSessionLiveMcpLaunchOptions = {
             repoPath,
             runtimeKind: prepared.runtimeKind,
             workingDirectory: prepared.workingDirectory,
@@ -115,6 +153,7 @@ export const createStartTaskWorkflowSession =
             systemPrompt: input.systemPrompt,
             model: input.model,
             workStartGuard: progress.workStartGuard,
+            mcpPlan: resolvedMcp.plan,
           };
           if (runtimeProfileId) {
             runtimeInput.runtimeProfileId = runtimeProfileId;
@@ -150,6 +189,7 @@ export const createStartTaskWorkflowSession =
               runtimeProfileId,
               model: input.model,
               selectedModel: undefined,
+              mcpServerOverrides: resolvedMcp.effectiveOverrides,
               summary: launched.success,
             });
             stored = true;

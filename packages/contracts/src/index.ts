@@ -75,6 +75,7 @@ export {
 } from "./gitlab-schemas";
 export type * from "./gitlab-schemas";
 export * from "./agent-asset-schemas";
+export * from "./session-mcp-schemas";
 export * from "./agent-runtime-query-command-contracts";
 export * from "./schema-command-contract";
 export * from "./claude-tool-catalog-schemas";

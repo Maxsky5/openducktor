@@ -3,6 +3,7 @@ import type {
   RuntimeKind,
   RuntimeProfileId,
   AgentSessionUserMessagePart,
+  SessionMcpServerOverrides,
 } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentSessionStartMode } from "@openducktor/core";
 import type { AgentMessageSendOptions, AgentSessionIdentity } from "../../types/agent-orchestrator";
@@ -25,6 +26,7 @@ export type SessionStartExistingSessionOption = {
   runtimeKind?: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
 };
 
 export type NewSessionStartRequest = {
@@ -46,6 +48,7 @@ type FreshSessionStartDecision = {
   kickoffPrompt?: string;
   /** Goal mode: the goal that the start sets with its first message. */
   goalObjective?: string;
+  mcpServerOverrides?: SessionMcpServerOverrides;
 };
 
 export type ReuseSessionStartDecision = {
@@ -67,6 +70,7 @@ type ForkSessionStartDecision = {
   kickoffPrompt?: string;
   /** Goal mode: the goal that the start sets with its first message. */
   goalObjective?: string;
+  mcpServerOverrides?: SessionMcpServerOverrides;
 };
 
 export type NewSessionStartDecision =

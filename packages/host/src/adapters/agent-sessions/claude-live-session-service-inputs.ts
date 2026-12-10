@@ -1,4 +1,7 @@
-import type { AgentSessionControlContinueInterruptedTurnInput } from "../../ports/agent-session-live-adapter-port";
+import type {
+  AgentSessionControlContinueInterruptedTurnInput,
+  AgentSessionMcpStartOptions,
+} from "../../ports/agent-session-live-adapter-port";
 import type {
   AcceptedAgentUserMessage,
   AgentSessionBackgroundTaskStopInput,
@@ -116,7 +119,7 @@ export const toClaudeReplyQuestionInput = (
 });
 
 export const toClaudeStartInput = (
-  input: AgentSessionControlStartInput,
+  input: AgentSessionControlStartInput & AgentSessionMcpStartOptions,
 ): StartAgentSessionInput => {
   const result: StartAgentSessionInput = {
     repoPath: input.repoPath,
@@ -128,11 +131,14 @@ export const toClaudeStartInput = (
   if (input.model !== undefined) {
     result.model = input.model;
   }
+  if (input.mcpPlan !== undefined) {
+    result.mcpPlan = input.mcpPlan;
+  }
   return result;
 };
 
 export const toClaudeResumeInput = (
-  input: AgentSessionControlResumeInput,
+  input: AgentSessionControlResumeInput & AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
     repoPath: input.repoPath,
@@ -146,12 +152,15 @@ export const toClaudeResumeInput = (
   }
   if (input.systemPrompt !== undefined) {
     result.systemPrompt = input.systemPrompt;
+  }
+  if (input.mcpPlan !== undefined) {
+    result.mcpPlan = input.mcpPlan;
   }
   return result;
 };
 
 export const toClaudeContinueInput = (
-  input: AgentSessionControlContinueInterruptedTurnInput,
+  input: AgentSessionControlContinueInterruptedTurnInput & AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
     repoPath: input.repoPath,
@@ -166,10 +175,15 @@ export const toClaudeContinueInput = (
   if (input.systemPrompt !== undefined) {
     result.systemPrompt = input.systemPrompt;
   }
+  if (input.mcpPlan !== undefined) {
+    result.mcpPlan = input.mcpPlan;
+  }
   return result;
 };
 
-export const toClaudeForkInput = (input: AgentSessionControlForkInput): ForkAgentSessionInput => {
+export const toClaudeForkInput = (
+  input: AgentSessionControlForkInput & AgentSessionMcpStartOptions,
+): ForkAgentSessionInput => {
   const result: ForkAgentSessionInput = {
     repoPath: input.repoPath,
     workingDirectory: input.workingDirectory,
@@ -189,6 +203,9 @@ export const toClaudeForkInput = (input: AgentSessionControlForkInput): ForkAgen
   }
   if (input.forkPoint !== undefined) {
     result.forkPoint = input.forkPoint;
+  }
+  if (input.mcpPlan !== undefined) {
+    result.mcpPlan = input.mcpPlan;
   }
   return result;
 };

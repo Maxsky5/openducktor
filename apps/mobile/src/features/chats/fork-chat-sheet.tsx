@@ -1,4 +1,5 @@
 import type {
+  SessionMcpServerOverrides,
   WorkspaceRecord,
   WorkspaceSession,
   WorkspaceSessionForkInput,
@@ -7,6 +8,8 @@ import type {
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
+import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
+import { compactSessionMcpOverrides } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { useStartupAttempt } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { startupIsPending } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import { startupShowsProgress } from "@openducktor/frontend-core/sessions/startup/startup-trace";
@@ -49,6 +52,7 @@ import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import type { ForkChatSheetParams } from "./chat-sheet-params";
 import { useChatRecord } from "./use-chat-record";
+import { SessionMcpFormField } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { StartupTrace } from "@/features/session-startup/startup-trace";
 import { useVisibleHandoff } from "@/features/session-startup/use-visible-handoff";
 import { useStartupSheetClose } from "@/features/session-startup/startup-presentation-context";
@@ -107,6 +111,15 @@ function ForkChatRead({ params }: { params: ForkChatSheetParams }): ReactElement
   );
 }
 
+const forkFormNote = (
+  running: boolean,
+  blockedReason: string | null,
+  hasInput: boolean,
+): string | null => {
+  if (running) return null;
+  return blockedReason ?? (hasInput ? null : "Enter a worktree name.");
+};
+
 function ForkChatForm({
   workspace,
   record,
@@ -119,10 +132,18 @@ function ForkChatForm({
   const gate = useCommandGate();
   const config = useQuery(repoConfigQueryOptions(workspace.workspaceId));
   const command = useForkChatCommand(workspace, record, messageId);
+  const supportsSessionMcp = useSessionMcpCapability();
   const [destination, setDestination] = useState<WorkspaceSessionForkDestination>("same_folder");
   const [worktree, setWorktree] = useState<WorkspaceSessionWorktreeInput>(() =>
     initialForkWorktree(record),
   );
+  const [mcpServerOverrides, setMcpServerOverrides] = useState<
+    SessionMcpServerOverrides | undefined
+  >(() => compactSessionMcpOverrides(record.mcpServerOverrides));
+  const mcpTarget = {
+    workingDirectory:
+      destination === "same_folder" ? record.executionTarget.workingDirectory : null,
+  };
   const { running, failure } = command;
   const fieldError = workspaceSessionValidationError(failure);
   const branchPrefix = config.data?.branchPrefix;
@@ -135,11 +156,13 @@ function ForkChatForm({
     worktree,
     branchPrefix,
     defaultsReady: !config.isPending,
+    mcpServerOverrides,
+    supportsSessionMcp,
   });
   const blockedReason =
     forkBlockedReason(gate.open, command.hasSource) ??
     (defaultsPending ? FORK_CHAT_TEXT.loadingDefaults : null);
-  const note = running ? null : (blockedReason ?? (input ? null : "Enter a worktree name."));
+  const note = forkFormNote(running, blockedReason, input !== null);
   if (command.attemptId && command.showProgress)
     return (
       <SheetScreen title={TITLE} closable={!command.running}>
@@ -183,7 +206,15 @@ function ForkChatForm({
             </View>
           ) : null}
           <FormBody>
-            <ForkLocation destination={destination} onChange={setDestination} disabled={running} />
+            <ForkLocation
+              destination={destination}
+              onChange={(next) => {
+                command.clearFailure();
+                setDestination(next);
+                setMcpServerOverrides(compactSessionMcpOverrides(record.mcpServerOverrides));
+              }}
+              disabled={running}
+            />
             <SourceFolder record={record} />
             {destination === "new_worktree" ? (
               <NewWorktreeFields
@@ -197,6 +228,18 @@ function ForkChatForm({
                 disabled={running}
               />
             ) : null}
+            <SessionMcpFormField
+              workspace={workspace}
+              runtimeKind={record.runtimeKind}
+              runtimeProfileId={record.runtimeProfileId}
+              target={mcpTarget}
+              overrides={mcpServerOverrides}
+              onChangeOverrides={(next) => {
+                command.clearFailure();
+                setMcpServerOverrides(next);
+              }}
+              disabled={running}
+            />
           </FormBody>
         </ActionForm>
       </Screen>

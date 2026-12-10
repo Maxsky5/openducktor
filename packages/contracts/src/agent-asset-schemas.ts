@@ -258,7 +258,7 @@ const runtimeAgentAssetsSchema = z.strictObject({
 });
 export type RuntimeAgentAssets = z.infer<typeof runtimeAgentAssetsSchema>;
 
-const agentAssetMcpConnectionStateSchema = z.enum([
+export const agentAssetMcpConnectionStateSchema = z.enum([
   "connecting",
   "connected",
   "failed",
@@ -293,6 +293,11 @@ const agentAssetRuntimeInputSchema = agentAssetScopeSchema.extend({
   runtimeKind: runtimeKindSchema,
 });
 export type AgentAssetRuntimeInput = z.infer<typeof agentAssetRuntimeInputSchema>;
+
+const agentAssetMcpConnectionsInputSchema = agentAssetRuntimeInputSchema.extend({
+  workingDirectory: z.string().min(1).optional(),
+});
+export type AgentAssetMcpConnectionsInput = z.infer<typeof agentAssetMcpConnectionsInputSchema>;
 
 const agentAssetSecretInputSchema = z.strictObject({
   key: z.string().trim(),
@@ -455,7 +460,7 @@ export const AGENT_ASSET_COMMAND_CONTRACTS = {
   },
   mcpConnections: {
     command: "agent_assets_mcp_connections",
-    inputSchema: agentAssetRuntimeInputSchema,
+    inputSchema: agentAssetMcpConnectionsInputSchema,
     responseSchema: runtimeMcpConnectionsSchema,
   },
   save: {

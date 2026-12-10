@@ -7,7 +7,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { workspaceSessionReadKey } from "@openducktor/frontend-core/sessions/navigation/session-read-keys";
 import type { WorkspaceSession } from "@openducktor/contracts";
-import { Archive, Bot, Check, Folder, Pencil } from "lucide-react";
+import { Archive, Pencil } from "lucide-react";
 import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
 import {
   SessionActionButton,
@@ -24,7 +24,6 @@ import {
   workspaceSessionTitle,
   workspaceSessionWorkingDirectory,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { WorkspaceSessionRenameDialog } from "./workspace-session-rename-dialog";
 
@@ -34,6 +33,7 @@ type Props = {
   workspace: ActiveWorkspace;
   record: WorkspaceSession;
   repoActions: ReactNode;
+  mcpControl?: ReactNode;
   viewControls: ReactNode;
   onArchive: (onCloseAutoFocus: (event: Event) => void) => void;
   isArchiving: boolean;
@@ -75,6 +75,7 @@ export function WorkspaceSessionHeader({
   workspace,
   record,
   repoActions,
+  mcpControl = null,
   viewControls,
   onArchive,
   isArchiving,
@@ -120,23 +121,8 @@ export function WorkspaceSessionHeader({
         title={<HeaderTitle title={title} />}
         actions={
           <div className={chromeRevealClass(chromeReveal)}>
+            {mcpControl}
             {repoActions}
-            {record.roleSnapshot ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    role="img"
-                    aria-label={workspaceSessionRoleKindLabel(record.roleSnapshot)}
-                    tabIndex={0}
-                    className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Bot className="size-3.5" aria-hidden="true" />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{record.roleSnapshot.name}</TooltipContent>
-              </Tooltip>
-            ) : null}
-            <WorkingDirectoryButton key={workingDirectory} directory={workingDirectory} />
             <div className="flex items-center">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -231,40 +217,6 @@ export function WorkspaceSessionHeader({
         />
       )}
     </>
-  );
-}
-
-function WorkingDirectoryButton({ directory }: { directory: string | null }): ReactElement {
-  const { copied, copyToClipboard } = useCopyToClipboard();
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Copy working directory"
-            disabled={!directory}
-            onClick={() => {
-              if (directory) void copyToClipboard(directory);
-            }}
-          >
-            {copied ? (
-              <Check className="size-3.5 text-success-icon" aria-hidden="true" />
-            ) : (
-              <Folder className="size-3.5" aria-hidden="true" />
-            )}
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="max-w-96 break-all">
-        <p>{copied ? "Copied" : "Copy working directory"}</p>
-        <p className="mt-1 font-mono text-xs">{directory ?? "Working directory unavailable"}</p>
-      </TooltipContent>
-    </Tooltip>
   );
 }
 

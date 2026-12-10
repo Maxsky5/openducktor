@@ -3,7 +3,9 @@ import type { ChatSettings, RuntimeDescriptor } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { roleFocusArtifact, type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { useCallback, useMemo, useState } from "react";
+import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import type { TaskExecutionDocumentPanelModel } from "@/components/features/agents/task-execution-document-panel";
+import { useActiveWorkspace } from "@/state/app-state-provider";
 import type {
   ArtifactSelection,
   TaskArtifactsProps,
@@ -134,6 +136,61 @@ export function useAgentStudioPageModels({
     [artifactScope, onSelectionChange, selection],
   );
 
+  const activeWorkspace = useActiveWorkspace();
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  const activeWorkspaceRepoPath = activeWorkspace?.repoPath ?? null;
+  const mcpWorkspaceRef = useMemo(
+    () =>
+      activeWorkspaceId && activeWorkspaceRepoPath
+        ? { workspaceId: activeWorkspaceId, repoPath: activeWorkspaceRepoPath }
+        : null,
+    [activeWorkspaceId, activeWorkspaceRepoPath],
+  );
+  const selectedSessionIdentity = selectedSession.selectedSession.identity;
+  const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
+  const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;
+  const runtimeProfileId = modelSelection.selectedModelSelection?.runtimeProfileId;
+  const sessionMcpControl = useMemo<SessionMcpControlProps | null>(() => {
+    if (selectedSessionIdentity && activeWorkspaceRepoPath) {
+      return {
+        mode: "readonly",
+        workspace: mcpWorkspaceRef,
+        session: { repoPath: activeWorkspaceRepoPath, ...selectedSessionIdentity },
+        mcpNotices,
+      };
+    }
+    if (
+      mcpWorkspaceRef &&
+      selectedSession.taskId &&
+      selectedSession.role &&
+      sessionActions.onChangeDraftMcpOverrides
+    ) {
+      return {
+        mode: "editable",
+        workspace: mcpWorkspaceRef,
+        runtimeKind,
+        runtimeProfileId,
+        target: { taskId: selectedSession.taskId, role: selectedSession.role },
+        overrides: sessionActions.draftMcpOverrides,
+        onChangeOverrides: sessionActions.onChangeDraftMcpOverrides,
+        disabled: sessionActions.isStarting,
+      };
+    }
+    return null;
+  }, [
+    activeWorkspaceRepoPath,
+    mcpNotices,
+    mcpWorkspaceRef,
+    runtimeKind,
+    runtimeProfileId,
+    selectedSession.role,
+    selectedSession.taskId,
+    selectedSessionIdentity,
+    sessionActions.draftMcpOverrides,
+    sessionActions.isStarting,
+    sessionActions.onChangeDraftMcpOverrides,
+  ]);
+
   const agentChatModel = useAgentStudioChatModel({
     selectedSession,
     sessionActions,
@@ -145,10 +202,12 @@ export function useAgentStudioPageModels({
 
   return {
     agentStudioHeaderModel,
+    sessionMcpControl,
     taskExecutionDocumentPanelModel,
     agentChatModel,
   } satisfies {
     agentStudioHeaderModel: ReturnType<typeof useAgentStudioHeaderModel>;
+    sessionMcpControl: SessionMcpControlProps | null;
     taskExecutionDocumentPanelModel: TaskExecutionDocumentPanelModel | null;
     agentChatModel: ReturnType<typeof useAgentStudioChatModel>;
   };

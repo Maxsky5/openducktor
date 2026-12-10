@@ -7,6 +7,7 @@ import { createAgentRuntimeQueryCommandHandlers } from "../../interface/commands
 import { createClaudeToolCatalogService } from "../../application/runtimes/claude-tool-catalog-service";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import { createAgentAssetService } from "../../application/agent-assets/agent-asset-service";
+import type { SessionMcpService } from "../../application/agent-assets/session-mcp-service";
 import { createAgentAssetCommandHandlers } from "../../interface/commands/agent-asset-command-handlers";
 import { createModelCatalogPreviewComposition as previewModels } from "./model-catalog-preview-composition";
 import type { createNodeSessionLaunchControls } from "./node-session-launch-controls";
@@ -34,6 +35,7 @@ export const createNodeWorkflowCommandHandlers = ({
   taskAssetStagingService,
   taskWorktreeService,
   workspaceSettingsService,
+  sessionMcp,
 }: {
   launchControls: ReturnType<
     typeof createNodeSessionLaunchControls<
@@ -54,6 +56,7 @@ export const createNodeWorkflowCommandHandlers = ({
   taskAssetStagingService: Parameters<typeof createTaskAssetCommandHandlers>[0];
   taskWorktreeService: Parameters<typeof createTaskWorktreeCommandHandlers>[0];
   workspaceSettingsService: Parameters<typeof createAgentAssetService>[0]["settings"];
+  sessionMcp: Pick<SessionMcpService, "options">;
 }) => ({
   ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
   ...createAgentAssetCommandHandlers(
@@ -65,6 +68,7 @@ export const createNodeWorkflowCommandHandlers = ({
       homeDirectory: () => defaultPorts.filesystem.homeDirectory(),
       runInBackground: messageDelivery.runBackground,
     }),
+    sessionMcp,
   ),
   ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
   ...createAgentSessionLiveCommandHandlers(launchControls.commands, messageDelivery),

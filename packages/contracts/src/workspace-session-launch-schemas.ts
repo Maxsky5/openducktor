@@ -5,6 +5,7 @@ import { agentSessionControlSendInputSchema } from "./agent-session-control-sche
 import { gitTargetBranchSchema } from "./git-schemas";
 import { sessionLaunchResultSchema } from "./session-launch-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
+import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import {
@@ -28,6 +29,7 @@ const workspaceSessionLaunchBaseFields = {
   customAgentRoleId: z.string().min(1).nullable(),
   targetBranch: gitTargetBranchSchema,
   parts: agentSessionControlSendInputSchema.shape.parts,
+  mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
 };
 
 export const workspaceSessionLaunchRequestSchema = z

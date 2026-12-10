@@ -9,6 +9,7 @@ import {
   isWorkflowDesignerSessionScope,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
+  type SessionMcpNotice,
   toClaudeOdtToolId,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -20,6 +21,7 @@ import {
   type OpenDucktorMcpBridgeConnection,
 } from "../mcp/openducktor-mcp-environment";
 import { createClaudeCanUseTool } from "./claude-agent-sdk-permissions";
+import { planClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import { toClaudeFastMode } from "./claude-agent-sdk-session-model";
 import { createClaudePostToolUseHook } from "./claude-agent-sdk-post-tool-use-hook";
 import { createClaudePreToolUseHook } from "./claude-agent-sdk-pre-tool-use-hook";
@@ -75,12 +77,10 @@ type BuildClaudeAgentSdkOptionsInput = {
 };
 
 const CLAUDE_OPENDUCKTOR_MCP_TOKEN_FILE_ENV = "ODT_HOST_TOKEN_FILE";
-
 /** Claude asks the user before each call of these tools, also when a user rule allows it. */
 const CLAUDE_WORKFLOW_DESIGNER_ASK_RULES = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES.map((tool) =>
   toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, tool),
 );
-
 const buildClaudeOpenDucktorRuntimePrompt = (workingDirectory: string): string =>
   `OpenDucktor starts this Claude Code session with cwd set to ${workingDirectory}. Use relative paths and do not prefix Bash commands with cd ${workingDirectory}; only change directories when that is the actual task.`;
 
@@ -131,6 +131,11 @@ export const buildClaudeAgentSdkBaseOptions = ({
   return options;
 };
 
+export type BuiltClaudeAgentSdkOptions = {
+  readonly options: Options;
+  readonly mcpNotices: ReadonlyArray<SessionMcpNotice>;
+};
+
 export const buildClaudeAgentSdkOptions = async ({
   emit,
   input,
@@ -143,7 +148,7 @@ export const buildClaudeAgentSdkOptions = async ({
   serviceInput,
   session,
   sessionOptions,
-}: BuildClaudeAgentSdkOptionsInput): Promise<Options> => {
+}: BuildClaudeAgentSdkOptionsInput): Promise<BuiltClaudeAgentSdkOptions> => {
   const workflowScope = claudeWorkflowScope(input);
   const rolePolicy =
     workflowScope === null
@@ -181,6 +186,12 @@ export const buildClaudeAgentSdkOptions = async ({
     now,
     emit: (event) => emit(session, event),
   });
+  const { dynamicMcpServers, deniedMcpServers, mcpNotices } = planClaudeSessionMcpOverrides({
+    mcpPlan: input.mcpPlan,
+    readRuntimeVersion: serviceInput.readRuntimeVersion,
+  });
+  Object.assign(mcpServers, dynamicMcpServers);
+
   const options: Options = {
     ...buildClaudeAgentSdkBaseOptions({
       claudeExecutablePath: resolvedDependencies.claudeExecutablePath,
@@ -211,9 +222,9 @@ export const buildClaudeAgentSdkOptions = async ({
       ],
     },
     mcpServers,
-    // Claude Code before 2.1.332 cannot read servers from the initialize request. The command
-    // line holds no secret because the host token goes through a file.
-    mcpServersDelivery: "argv",
+    // Claude Code before 2.1.332 cannot read servers from the initialize request. Use initialize
+    // delivery only when enabling user `.mcp.json` entries so their secrets never enter `argv`.
+    mcpServersDelivery: Object.keys(dynamicMcpServers).length > 0 ? "initialize" : "argv",
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
@@ -282,6 +293,7 @@ export const buildClaudeAgentSdkOptions = async ({
     settings.permissions = permissions;
   }
   if (model) settings.fastMode = toClaudeFastMode(model);
+  if (deniedMcpServers.length > 0) settings.deniedMcpServers = deniedMcpServers;
   if (Object.keys(settings).length > 0) options.settings = settings;
   // Enforce failure on unsupported isolation, including an inherited enabled sandbox.
   if (!nativePreservation) {
@@ -312,7 +324,7 @@ export const buildClaudeAgentSdkOptions = async ({
     for (const name of CLAUDE_RUNTIME_DESCRIPTOR.readOnlyRoleBlockedTools)
       disallowedTools.add(name);
   if (disallowedTools.size) options.disallowedTools = [...disallowedTools];
-  return options;
+  return { options, mcpNotices };
 };
 
 const applyClaudeCodeExecutablePath = (options: Options, executablePath: string): void => {

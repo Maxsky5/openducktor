@@ -438,4 +438,83 @@ describe("Claude agent assets", () => {
       ["mcp", "add-json", "docs2", '{"command":"y","type":"stdio"}', "-s", "user"],
     ]);
   });
+
+  test("soft-disables standalone .mcp.json servers and clears legacy deniedMcpServers on enable", async () => {
+    const { repo, assets, roots } = await setup({});
+    await writeFile(
+      join(repo, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { github: { type: "http", url: "https://mcp.example/github" } },
+      }),
+    );
+    const github = (await run(assets.list(roots))).find(
+      (item) => item.kind === "mcp_server" && item.name === "github",
+    )!;
+    await run(assets.setEnabled(roots, github, false));
+    const localSettingsPath = join(repo, ".claude", "settings.local.json");
+    expect(JSON.parse(await readFile(localSettingsPath, "utf8"))).toEqual({
+      disabledMcpjsonServers: ["github"],
+    });
+
+    const options = await run(
+      assets.sessionMcpServers({ roots, sessionDirectory: repo, catalog: false }),
+    );
+    const githubOpt = options.servers.find((entry) => entry.option.name === "github");
+    expect(githubOpt?.option.defaultEnabled).toBe(false);
+    expect(githubOpt?.option.lockedReason).toBeNull();
+    expect(githubOpt?.definition).toEqual({ type: "http", url: "https://mcp.example/github" });
+
+    await writeFile(
+      localSettingsPath,
+      JSON.stringify({
+        disabledMcpjsonServers: ["github"],
+        deniedMcpServers: [{ serverName: "github" }],
+      }),
+    );
+    const githubLegacy = (await run(assets.list(roots))).find(
+      (item) => item.kind === "mcp_server" && item.name === "github",
+    )!;
+    await run(assets.setEnabled(roots, githubLegacy, true));
+    expect(JSON.parse(await readFile(localSettingsPath, "utf8"))).toEqual({});
+  });
+
+  test("locks deniedMcpServers and /mcp disabledMcpServers while reading worktree .mcp.json", async () => {
+    const { home, repo, assets } = await setup({});
+    const worktree = await mkdtemp(join(tmpdir(), "odt-claude-mcp-wt-"));
+    folders.push(worktree);
+    await mkdir(join(repo, ".claude"), { recursive: true });
+    await writeFile(
+      join(worktree, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          deniedOne: { type: "http", url: "https://mcp.example/denied" },
+          slashDisabled: { type: "http", url: "https://mcp.example/slash" },
+          wtOnly: { type: "http", url: "https://mcp.example/wt" },
+        },
+      }),
+    );
+    await writeFile(
+      join(repo, ".claude", "settings.local.json"),
+      JSON.stringify({ deniedMcpServers: [{ serverName: "deniedOne" }] }),
+    );
+    await writeFile(
+      join(home, ".claude.json"),
+      JSON.stringify({ projects: { [repo]: { disabledMcpServers: ["slashDisabled"] } } }),
+    );
+
+    const options = await run(
+      assets.sessionMcpServers({
+        roots: { homeDir: home, repoRoot: repo },
+        sessionDirectory: worktree,
+        catalog: false,
+      }),
+    );
+    const byName = new Map(options.servers.map((entry) => [entry.option.name, entry]));
+    expect(byName.get("deniedOne")?.option.lockedReason).toContain("deniedMcpServers");
+    expect(byName.get("deniedOne")?.option.settingsAction).toBe("agent_assets");
+    expect(byName.get("slashDisabled")?.option.lockedReason).toContain("/mcp");
+    expect(byName.get("slashDisabled")?.option.settingsAction).toBeNull();
+    expect(byName.get("wtOnly")?.option.lockedReason).toBeNull();
+    expect(byName.get("wtOnly")?.option.defaultEnabled).toBe(true);
+  });
 });

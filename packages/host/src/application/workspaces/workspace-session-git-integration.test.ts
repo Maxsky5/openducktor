@@ -1,4 +1,5 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import {
   workspaceSessionCatalog,
   workspaceSessionOwnership,
@@ -196,6 +197,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     };
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
+      sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },

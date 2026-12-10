@@ -21,7 +21,7 @@ import {
   type CodexSessionScopePolicy,
   resolveCodexSessionScopePolicy,
 } from "./codex-session-scope-policy";
-import type { CodexThreadConfig } from "./codex-managed-mcp";
+import type { CodexSessionMcpOverride, CodexThreadConfig } from "./codex-managed-mcp";
 import type { CodexSubagentLinkState } from "./codex-subagent-link-state";
 import type {
   CodexAppServerClient,
@@ -50,6 +50,7 @@ type CodexContextUsageLoaderDeps = {
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
     >,
+    mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
   ): Promise<CodexThreadConfig>;
   /** The client of a session. It checks the user review of a Workflow designer thread. */
   sessionClient(
@@ -169,10 +170,11 @@ export class CodexContextUsageLoader {
           input.runtimeId,
           input.externalSessionId,
           async () => {
+            const mcpOverrides = targetSession?.mcpOverrides ?? session.mcpOverrides;
             const resumeInput: CodexAppServerThreadResumeParams = {
               config: await this.wait(
                 guard,
-                this.deps.threadConfig(session.repoPath, sessionPolicy),
+                this.deps.threadConfig(session.repoPath, sessionPolicy, mcpOverrides),
               ),
               threadId: input.externalSessionId,
               excludeTurns: false,
@@ -203,6 +205,9 @@ export class CodexContextUsageLoader {
               response,
             );
             recoveredSession.preserveNativeSettings = preserveNativeSettings;
+            if (mcpOverrides !== undefined) {
+              recoveredSession.mcpOverrides = mcpOverrides;
+            }
             const currentSession = this.deps.localSessions.get(input.externalSessionId);
             if (!currentSession) {
               recoveredSession.contextOwnerThreadId = session.threadId;

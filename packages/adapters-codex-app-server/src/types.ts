@@ -169,6 +169,7 @@ export type CodexSessionState = {
   workingDirectory: string;
   runtimePolicy: AgentSessionRuntimePolicy;
   preserveNativeSettings?: boolean;
+  mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>;
   /**
    * Codex takes `turn/start` and approvals from OpenDucktor on this thread. Codex refuses direct
    * input to a multi-agent v2 child thread. `null`: Codex did not report it.

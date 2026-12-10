@@ -15,6 +15,7 @@ import type {
 import type { AgentSessionActivityState } from "../types/agent-session-activity";
 import type { AgentSessionReadModelLoadState } from "../types/agent-session-read-model";
 import { isWorkflowAgentSession } from "./agent-orchestrator/support/workflow-session";
+import { sameSessionMcpOverrides } from "../session-mcp/session-mcp-overrides";
 
 export type AgentSessionSummary = AgentSessionIdentity &
   Pick<
@@ -30,6 +31,7 @@ export type AgentSessionSummary = AgentSessionIdentity &
     pendingApprovalCount: number;
     pendingQuestionCount: number;
     selectedModel: AgentSessionState["selectedModel"];
+    mcpServerOverrides?: AgentSessionState["mcpServerOverrides"];
   };
 
 export type AgentActivitySessionsSnapshot = {
@@ -158,6 +160,7 @@ const toSummary = (session: AgentSessionState): RepositoryAgentSessionSummary =>
     summary.runtimeProfileId = session.runtimeProfileId;
   }
   if (session.title) summary.title = session.title;
+  if (session.mcpServerOverrides) summary.mcpServerOverrides = session.mcpServerOverrides;
   return summary;
 };
 
@@ -175,6 +178,7 @@ const sameSummary = (
   left.workingDirectory === right.workingDirectory &&
   left.runtimeProfileId === right.runtimeProfileId &&
   left.selectedModel === right.selectedModel &&
+  sameSessionMcpOverrides(left.mcpServerOverrides, right.mcpServerOverrides) &&
   left.pendingApprovalCount === right.pendingApprovalCount &&
   left.pendingQuestionCount === right.pendingQuestionCount;
 

@@ -1,10 +1,12 @@
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
 import { type AgentSessionStartMode } from "@openducktor/core";
+import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
 import type { FormEvent, ReactElement } from "react";
 import { ModelPicker } from "@/components/features/agents/model-picker";
+import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -116,6 +118,35 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
   );
 }
 
+function SessionStartModelPickerField({
+  model,
+  speed,
+  isReuseMode,
+}: {
+  model: SessionStartModalModel;
+  speed: ReturnType<typeof useSessionStartSpeed>;
+  isReuseMode: boolean;
+}): ReactElement {
+  const showNoProfilesNotice =
+    model.supportsProfiles &&
+    !isReuseMode &&
+    !model.isSelectionCatalogLoading &&
+    model.runtimeProfileOptions.length === 0;
+  return (
+    <div className="grid gap-1.5" data-testid="session-start-model-picker-field">
+      <p className="text-sm font-medium text-foreground">Runtime and model</p>
+      <SessionStartModelPicker model={model} speed={speed} />
+      {speed.blockedReason ? (
+        <p role="alert" className="text-sm text-destructive">
+          {speed.blockedReason}
+        </p>
+      ) : showNoProfilesNotice ? (
+        <p className="text-xs text-muted-foreground">No agents are available for this runtime.</p>
+      ) : null}
+    </div>
+  );
+}
+
 function SessionStartForm({
   model,
   kickoffDraft,
@@ -131,9 +162,6 @@ function SessionStartForm({
     confirmLabel,
     backgroundConfirmLabel = "Run in background",
     cancelLabel = "Cancel",
-    supportsProfiles,
-    isSelectionCatalogLoading,
-    runtimeProfileOptions,
     availableStartModes,
     selectedStartMode,
     existingSessionOptions,
@@ -149,6 +177,7 @@ function SessionStartForm({
     onConfirm,
   } = model;
   const isStarting = model.isStarting || model.phase.kind === "progress";
+  const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
 
   const availability = resolveSessionStartAvailability(model, {
     kickoffInvalid: kickoffDraft.invalid,
@@ -164,6 +193,7 @@ function SessionStartForm({
     reuseSpeedChange: speed.reuseSpeedChange,
     kickoffPrompt: kickoffDraft.value,
     goalObjective: goalDraft.value,
+    mcpServerOverrides: isReuseMode ? undefined : mcpServerOverrides,
   });
   const handleConfirm = (): void => {
     if (isStarting || confirmDisabled) {
@@ -207,22 +237,20 @@ function SessionStartForm({
             />
           ) : null}
 
-          <div className="grid gap-1.5" data-testid="session-start-model-picker-field">
-            <p className="text-sm font-medium text-foreground">Runtime and model</p>
-            <SessionStartModelPicker model={model} speed={speed} />
-            {speed.blockedReason ? (
-              <p role="alert" className="text-sm text-destructive">
-                {speed.blockedReason}
-              </p>
-            ) : supportsProfiles &&
-              !isReuseMode &&
-              !isSelectionCatalogLoading &&
-              runtimeProfileOptions.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No agents are available for this runtime.
-              </p>
-            ) : null}
-          </div>
+          <SessionStartModelPickerField model={model} speed={speed} isReuseMode={isReuseMode} />
+
+          {!isReuseMode && model.workspace && mcpTarget ? (
+            <SessionMcpAccordionField
+              workspace={model.workspace}
+              runtimeKind={model.selectedRuntimeKind}
+              runtimeProfileId={model.selectedModelSelection?.runtimeProfileId}
+              target={mcpTarget}
+              overrides={mcpServerOverrides}
+              onChangeOverrides={setMcpServerOverrides}
+              disabled={isStarting}
+              onNavigateAway={() => onOpenChange(false)}
+            />
+          ) : null}
 
           {/* One block: each reveal owns the space above it, so a closing field ends flush. */}
           <div className="flex flex-col">

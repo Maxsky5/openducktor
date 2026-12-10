@@ -67,6 +67,7 @@ export type CreateClaudeAgentSdkServiceInput = {
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeDistribution: HostRuntimeDistribution;
+  readRuntimeVersion?: () => string | null;
   sessionStore?: ClaudeSessionStore;
   toolDiscovery: ToolDiscoveryPort;
   now?: () => string;

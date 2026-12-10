@@ -36,6 +36,7 @@ import { createHostApprovalPolicy } from "../../application/agent-sessions/host-
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
 import { composeRuntimeHandoff, digestHandoffPrefix } from "./node-runtime-handoff";
 import { projectSavedHandoffHistory } from "../../application/agent-sessions/runtime-handoff-history";
+import type { SessionMcpService } from "../../application/agent-assets/session-mcp-service";
 import type { WorkspaceSessionUpdatedPublisher } from "../../application/workspaces/workspace-session-persistence-callbacks";
 import type { HostEventBusPort } from "../../events/host-event-bus";
 import type { WorkflowLibraryStorePort } from "../../ports/workflow-library-store-port";
@@ -83,6 +84,7 @@ export const createNodeTaskSessionServices = ({
   workspaceWorkflows,
   workflowLibraryStore,
   eventBus,
+  sessionMcp,
 }: {
   workspaceWorkflows: import("../../ports/task-workflow-port").WorkspaceWorkflowPort;
   workflowLibraryStore: WorkflowLibraryStorePort;
@@ -126,6 +128,7 @@ export const createNodeTaskSessionServices = ({
     | "agentSessionTurnStore"
   >;
   claudeSessionMetadata: ClaudeSessionMetadataPort;
+  sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
 }) => {
   const { workspaceSessionStore: store, taskOwnership } = savedSessions;
   const readSessionRootRefs: typeof readSavedRoots = (repoPath) =>
@@ -295,6 +298,7 @@ export const createNodeTaskSessionServices = ({
     taskLifecycle: taskServiceInput.taskSessionLifecycleCoordinator,
     taskSessionStart,
     prepareRolePolicy,
+    sessionMcp,
     createHandoff: composeRuntimeHandoff({
       assets: savedSessions,
       taskWorkflows: taskServiceInput.taskWorkflows,
@@ -346,6 +350,7 @@ export const createNodeTaskSessionServices = ({
     taskReader: taskServiceInput.taskStore,
     taskWorkflows: taskServiceInput.taskWorkflows,
     prepareRolePolicy,
+    sessionMcp,
     taskLifecycle: taskServiceInput.taskSessionLifecycleCoordinator,
     taskSessionStart,
     writes: {

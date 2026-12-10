@@ -55,7 +55,7 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
     }
   }
 
-  return {
+  const record: AgentSessionRecord = {
     externalSessionId: session.externalSessionId,
     role: session.sessionAssociation.role,
     startedAt: session.startedAt,
@@ -64,6 +64,10 @@ export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessi
     workingDirectory: session.workingDirectory,
     selectedModel,
   };
+  if (session.mcpServerOverrides) {
+    record.mcpServerOverrides = session.mcpServerOverrides;
+  }
+  return record;
 };
 
 export type PersistedTaskSessionRecord = {
@@ -111,7 +115,7 @@ export const fromPersistedSessionRecord = ({
     persistedSelectedModel = normalizePersistedSelection(rawSelectedModel);
   }
 
-  return {
+  const state: AgentSessionState = {
     externalSessionId: identity.externalSessionId,
     title: formatWorkflowAgentSessionTitle(record.role, taskId),
     sessionAssociation: { kind: "workflow", workspaceId, taskId, role: record.role },
@@ -131,6 +135,10 @@ export const fromPersistedSessionRecord = ({
     pendingQuestions: [],
     selectedModel: persistedSelectedModel,
   };
+  if (record.mcpServerOverrides) {
+    state.mcpServerOverrides = record.mcpServerOverrides;
+  }
+  return state;
 };
 
 export const toPersistedSessionView = ({
@@ -171,5 +179,6 @@ export const toPersistedSessionView = ({
     startedAt: persisted.startedAt,
     workingDirectory: persisted.workingDirectory,
     selectedModel: persisted.selectedModel,
+    mcpServerOverrides: persisted.mcpServerOverrides,
   };
 };

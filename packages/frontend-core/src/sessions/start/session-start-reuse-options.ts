@@ -53,6 +53,9 @@ export const buildReusableSessionOptions = ({
           }
         : null,
     };
+    if (session.mcpServerOverrides) {
+      option.mcpServerOverrides = session.mcpServerOverrides;
+    }
 
     if (index === 0) {
       option.secondaryLabel = "Latest";

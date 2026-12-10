@@ -67,6 +67,12 @@ const buildSessionState = (
   if (model) {
     sessionState.model = model;
   }
+  if ("mcpPlan" in input && input.mcpPlan && input.mcpPlan.overrides.length > 0) {
+    sessionState.mcpOverrides = input.mcpPlan.overrides.map(({ name, enabled }) => ({
+      name,
+      enabled,
+    }));
+  }
   if (liveStatus) {
     sessionState.liveStatus = liveStatus;
   }
@@ -276,6 +282,9 @@ export const preserveRuntimeContextForExistingThread = (
 
   if (!existingThreadSession.model && current.model) {
     session.model = current.model;
+  }
+  if (!existingThreadSession.mcpOverrides && current.mcpOverrides) {
+    session.mcpOverrides = current.mcpOverrides;
   }
 
   return session;

@@ -13,7 +13,11 @@ import { parseAgentSessionStartedAt } from "../../domain/agent-session-records";
 import { validateWithSchema } from "./sqlite-task-store-validation";
 import { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 import { taskHandoffLinksSql } from "./sqlite-runtime-handoffs";
-import { selectedModelColumns } from "./sqlite-session-model-columns";
+import {
+  parseSessionMcpServerOverrides,
+  selectedModelColumns,
+  serializeSessionMcpServerOverrides,
+} from "./sqlite-session-model-columns";
 import {
   taskLabels,
   taskSessions,
@@ -213,6 +217,7 @@ const taskSessionToRow = (
       startedAt: instant.milliseconds,
       lastActivityAt: value.lastActivityAt ?? null,
       ...selectedModelColumns(value.selectedModel),
+      mcpServerOverrides: serializeSessionMcpServerOverrides(value.mcpServerOverrides),
     };
   });
 
@@ -229,26 +234,33 @@ const taskSessionFromRow = (row: TaskSessionRow & { handoffLinks: string }) =>
           externalSessionId: row.externalSessionId,
         },
       });
-    const record = yield* validateWithSchema(
-      agentSessionRecordSchema,
-      {
-        externalSessionId: row.externalSessionId,
-        role: row.role,
-        runtimeKind: row.runtimeKind,
-        runtimeProfileId: row.runtimeProfileId,
-        workingDirectory: row.workingDirectory,
-        startedAt: new Date(row.startedAt).toISOString(),
-        lastActivityAt: row.lastActivityAt ?? undefined,
-        selectedModel: selectedModelFromColumns(row),
-      },
-      "task session",
-      {
-        workspaceId: row.workspaceId,
-        taskId: row.taskId,
-        position: row.position,
-        externalSessionId: row.externalSessionId,
-      },
-    );
+    const mcpServerOverrides = yield* Effect.try({
+      try: () => parseSessionMcpServerOverrides(row.mcpServerOverrides),
+      catch: (cause) =>
+        new SqliteTaskStoreDataError({
+          field: "mcpServerOverrides",
+          message:
+            "Stored task session MCP overrides are invalid. Restore a valid database backup.",
+          cause,
+        }),
+    });
+    const baseRecord = {
+      externalSessionId: row.externalSessionId,
+      role: row.role,
+      runtimeKind: row.runtimeKind,
+      runtimeProfileId: row.runtimeProfileId,
+      workingDirectory: row.workingDirectory,
+      startedAt: new Date(row.startedAt).toISOString(),
+      lastActivityAt: row.lastActivityAt ?? undefined,
+      selectedModel: selectedModelFromColumns(row),
+    };
+    const candidate = mcpServerOverrides ? { ...baseRecord, mcpServerOverrides } : baseRecord;
+    const record = yield* validateWithSchema(agentSessionRecordSchema, candidate, "task session", {
+      workspaceId: row.workspaceId,
+      taskId: row.taskId,
+      position: row.position,
+      externalSessionId: row.externalSessionId,
+    });
     const handoff = yield* Effect.try({
       try: () => chatHandoffReadSchema.parse({ links: JSON.parse(row.handoffLinks) }),
       catch: (cause) =>

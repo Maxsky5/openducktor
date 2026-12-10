@@ -20,6 +20,7 @@ import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-ser
 import { createOpenDucktorMcpServerConfigResolver } from "../../adapters/mcp/openducktor-mcp-server-config";
 import { createRuntimeDrivers } from "../../adapters/runtimes/runtime-drivers";
 import { createRuntimeSessionOperations } from "../../adapters/runtimes/runtime-session-operations";
+import { createSessionMcpService } from "../../application/agent-assets/session-mcp-service";
 import type { AgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import { createClaudeLaunchPolicy } from "../../application/runtimes/claude-launch-policy";
 import {
@@ -31,7 +32,10 @@ import { createHostRuntimeService } from "../../application/runtimes/host-runtim
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
 import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { RuntimeProfileService } from "../../application/runtimes/runtime-profile-service";
+import { createTaskSessionStopService } from "../../application/tasks/task-session-stop-service";
 import type { TaskSessionLifecycleCoordinator } from "../../application/tasks/worktrees/task-session-lifecycle-coordinator";
+import type { GitPort } from "../../ports/git-port";
+import type { TaskStorePort } from "../../ports/task-repository-ports";
 import { type WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-model";
 import { toHostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { HostEventBusPort } from "../../events/host-event-bus";
@@ -52,6 +56,7 @@ import { guardRuntimeStart } from "./user-path-guards";
 
 /** Composes the shared runtime of each kind, its registry, and its lifecycle service. */
 export const createNodeHostRuntimeComposition = ({
+  adapterRegistry,
   clientVersion,
   hostInstanceId,
   configuredRuntimeStarter,
@@ -67,10 +72,12 @@ export const createNodeHostRuntimeComposition = ({
   runtimeProfileService,
   settingsConfig,
   taskOwnership,
+  taskReader,
   taskSessionLifecycleCoordinator,
   workingDirectoryDependencies,
   workspaceSettingsService,
 }: {
+  adapterRegistry: Parameters<typeof createSessionMcpService>[0]["adapterRegistry"];
   clientVersion: string | undefined;
   hostInstanceId: string;
   configuredRuntimeStarter: RuntimeStarterPort | undefined;
@@ -86,10 +93,11 @@ export const createNodeHostRuntimeComposition = ({
   runtimeProfileService: RuntimeProfileService;
   settingsConfig: SettingsConfigPort;
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
+  taskReader: Pick<TaskStorePort, "listAgentSessionsForTasks">;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   workingDirectoryDependencies: Parameters<
     typeof createClaudeRuntimeComposition
-  >[0]["workingDirectoryDependencies"];
+  >[0]["workingDirectoryDependencies"] & { gitPort: GitPort };
   workspaceSettingsService: WorkspaceSettingsService;
 }) => {
   const {
@@ -117,6 +125,9 @@ export const createNodeHostRuntimeComposition = ({
     liveSessionLifecycle: liveState,
     onBackgroundFailure,
     readEnv,
+    readRuntimeVersion: (profileId) =>
+      Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("claude")))
+        ?.version ?? null,
     runtimeExecutableProbe: runtimeExecutableProbes.claude,
     runtimeDistribution,
     runtimeProfileService,
@@ -292,11 +303,28 @@ export const createNodeHostRuntimeComposition = ({
     runtimeProfileService,
     onProfilesCommitted: usageReportService.syncCommittedProfiles,
   });
+  const registry = createRuntimeRegistryPort(orchestrator);
+  const sessionMcpService = createSessionMcpService({
+    runtimeRegistry: registry,
+    adapterRegistry,
+    settings: workspaceSettingsService,
+    settingsConfig,
+    git: workingDirectoryDependencies.gitPort,
+    homeDirectory: () => defaultPorts.filesystem.homeDirectory(),
+  });
+  const taskSessionStopService = createTaskSessionStopService({
+    gitPort: workingDirectoryDependencies.gitPort,
+    runtimeDefinitionsService,
+    runtimeRegistry: registry,
+    taskReader,
+  });
   return {
     workflowsBridge: { designerApprovals, workflowsReadiness },
     hostInstanceId,
     hostRuntimeService,
-    registry: createRuntimeRegistryPort(orchestrator),
+    registry,
     usageReportService,
+    sessionMcpService,
+    taskSessionStopService,
   };
 };

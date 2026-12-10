@@ -148,10 +148,25 @@ const toWorkflowLaunchDecision = (
   const { runtimeKind } = decision.selectedModel;
   if (!runtimeKind) throw new Error("Session start requires a selected runtime and model.");
   const selectedModel = { ...decision.selectedModel, runtimeKind };
-  if (decision.startMode === "fork")
-    return { startMode: "fork", sourceSession: decision.sourceSession, selectedModel };
-  const fresh: WorkflowLaunchDecision = { startMode: "fresh", selectedModel };
+  if (decision.startMode === "fork") {
+    const fork: Extract<WorkflowLaunchDecision, { startMode: "fork" }> = {
+      startMode: "fork",
+      sourceSession: decision.sourceSession,
+      selectedModel,
+    };
+    if (decision.mcpServerOverrides !== undefined) {
+      fork.mcpServerOverrides = decision.mcpServerOverrides;
+    }
+    return fork;
+  }
+  const fresh: Extract<WorkflowLaunchDecision, { startMode: "fresh" }> = {
+    startMode: "fresh",
+    selectedModel,
+  };
   if (request.targetWorkingDirectory) fresh.targetWorkingDirectory = request.targetWorkingDirectory;
+  if (decision.mcpServerOverrides !== undefined) {
+    fresh.mcpServerOverrides = decision.mcpServerOverrides;
+  }
   return fresh;
 };
 

@@ -2,7 +2,10 @@ import {
   resolveRuntimeProfileId,
   type RuntimeKind,
   type RuntimeProfileId,
+  type SessionMcpServerOverrides,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
+import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import {
   type AgentModelSelection,
   type AgentSessionStartMode,
@@ -27,6 +30,7 @@ export type SessionStartSourceOption = SelectOption & {
   sourceSession: AgentSessionIdentity;
   runtimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
 };
 
 /** The choices that confirm a start. `true` or no input confirms nothing. */
@@ -41,6 +45,7 @@ export type SessionStartModalConfirmInput =
       /** Goal mode: the goal that the start sets with its first message. */
       goalObjective?: string | undefined;
       speed?: string;
+      mcpServerOverrides?: SessionMcpServerOverrides | undefined;
     };
 
 export type SessionStartModalConfirmPayload = Exclude<SessionStartModalConfirmInput, boolean>;
@@ -68,7 +73,11 @@ export type SessionStartModalModel = {
   onContinueInBackground: () => void;
   onEditChoices: () => void;
   open: boolean;
+  workspace?: WorkspaceRef | null | undefined;
   requestId?: string | undefined;
+  taskId?: string | undefined;
+  role?: AgentRole | undefined;
+  targetWorkingDirectory?: string | null | undefined;
   kickoffPrompt?: string | undefined;
   isKickoffPromptLoading?: boolean;
   kickoffPromptError?: string | null;
@@ -265,6 +274,7 @@ export const buildSessionStartConfirmDraft = ({
   reuseSpeedChange,
   kickoffPrompt,
   goalObjective,
+  mcpServerOverrides,
 }: {
   model: Pick<
     SessionStartModalModel,
@@ -278,6 +288,7 @@ export const buildSessionStartConfirmDraft = ({
   reuseSpeedChange: string | undefined;
   kickoffPrompt: string | undefined;
   goalObjective?: string | undefined;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
 }): SessionStartModalConfirmDraft => {
   const confirmInput: SessionStartModalConfirmDraft = {
     startMode: model.selectedStartMode,
@@ -292,6 +303,9 @@ export const buildSessionStartConfirmDraft = ({
   if (speed !== undefined) confirmInput.speed = speed;
   if (kickoffPrompt !== undefined) confirmInput.kickoffPrompt = kickoffPrompt;
   if (goalObjective !== undefined) confirmInput.goalObjective = goalObjective;
+  if (model.selectedStartMode !== "reuse" && mcpServerOverrides !== undefined) {
+    confirmInput.mcpServerOverrides = mcpServerOverrides;
+  }
   if (model.showTargetBranchSelector) {
     confirmInput.targetBranch = model.selectedTargetBranch ?? "";
   }

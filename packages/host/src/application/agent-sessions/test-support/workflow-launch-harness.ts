@@ -1,4 +1,5 @@
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
+import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../tasks/task-workflows";
 import { allowAllGoalCommands } from "../../../test-support/service-test-doubles";
@@ -563,6 +564,7 @@ export const createLaunchHarness = async (
   });
   // The first instruction uses the same workflow send policy as a composer message.
   const commands = createAgentSessionCommandService({
+    sessionMcp: passthroughSessionMcpService(),
     taskWorkflows,
     prepareRolePolicy: prepareNoRolePolicy,
     goalRules: allowAllGoalCommands,
@@ -693,6 +695,7 @@ export const createLaunchHarness = async (
         ),
     },
     sessions: createTaskSessionOperations({
+      sessionMcp: passthroughSessionMcpService(),
       taskWorkflows,
       prepareRolePolicy: prepareNoRolePolicy,
       canonicalizeRepoPath: git.canonicalizePath,

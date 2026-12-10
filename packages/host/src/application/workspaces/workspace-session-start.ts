@@ -3,11 +3,18 @@ import {
   type AgentSessionControlStartInput,
   type AgentSessionControlSummary,
   type AgentSessionLiveRef,
+  type SessionMcpNotice,
+  type SessionMcpServerOverrides,
   type WorkspaceSession,
   type WorkspaceSessionRefInput,
   type WorkspaceSessionStartResult,
 } from "@openducktor/contracts";
-import type { AgentWorkStartGuard, AgentWorkStartOptions } from "@openducktor/core";
+import type {
+  AgentSessionMcpLaunchPlan,
+  AgentWorkStartGuard,
+  AgentWorkStartOptions,
+  WithRuntimeSessionScope,
+} from "@openducktor/core";
 import { Cause, Effect, Exit } from "effect";
 import { startupStep, updateStartup } from "../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../agent-sessions/worktree-setup-plan";
@@ -28,6 +35,8 @@ import {
 import { syncsTitleAfterTurn } from "./workspace-session-runtime-title-sync";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
+import type { AgentSessionLiveMcpLaunchOptions } from "../agent-sessions/agent-session-live-state-service.types";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import {
@@ -38,10 +47,11 @@ import {
 export type WorkspaceSessionStartDependencies = WorkspaceSessionRecordReaderDependencies &
   RuntimeOwnershipScopeDependencies &
   WorkspaceSessionTargetValidationDependencies & {
-    store: Pick<WorkspaceSessionStorePort, "bindRuntimeSession">;
+    store: Pick<WorkspaceSessionStorePort, "bindRuntimeSession" | "setMcpServerOverrides">;
     runtime: Pick<RuntimeRegistryPort, "requireReady">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
     live: Pick<AgentSessionLiveStateService, "startSession" | "releaseSession">;
+    sessionMcp: Pick<SessionMcpService, "resolveLenient">;
     markTitleSyncPending: (ref: AgentSessionLiveRef) => void;
   };
 
@@ -52,6 +62,7 @@ export type WorkspaceSessionBindOptions = {
     session: AgentSessionControlSummary,
   ) => Effect.Effect<void, HostError>;
   workStartGuard?: AgentWorkStartGuard;
+  mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
 };
 
 const runStartAndBind = (
@@ -109,9 +120,31 @@ const runStartAndBind = (
           runtime.requireReady(runtimeProfileId),
         );
       }
+      let mcpPlan = options?.mcpPlan;
+      let preLaunchMcpNotices: ReadonlyArray<SessionMcpNotice> | undefined;
+      let prunedMcpOverrides: { readonly value: SessionMcpServerOverrides | null } | null = null;
+      if (mcpPlan === undefined && session.mcpServerOverrides) {
+        const resolved = yield* dependencies.sessionMcp.resolveLenient({
+          repoPath: ref.repoPath,
+          runtimeKind: session.runtimeKind,
+          runtimeProfileId: session.runtimeProfileId,
+          sessionDirectory: session.executionTarget.workingDirectory,
+          overrides: session.mcpServerOverrides,
+          onRuntimeFailure: "fail",
+        });
+        if (resolved.notices.length > 0) {
+          preLaunchMcpNotices = resolved.notices;
+        }
+        if (resolved.changed) {
+          prunedMcpOverrides = { value: resolved.prunedOverrides ?? null };
+        }
+        mcpPlan = resolved.plan;
+      }
       return yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          const startInput: AgentSessionControlStartInput & AgentWorkStartOptions = {
+          const startInput: WithRuntimeSessionScope<AgentSessionControlStartInput> &
+            AgentWorkStartOptions &
+            AgentSessionLiveMcpLaunchOptions = {
             repoPath: ref.repoPath,
             runtimeKind: session.runtimeKind,
             runtimeProfileId,
@@ -122,6 +155,8 @@ const runStartAndBind = (
               runtimeTitle(session),
             ),
             systemPrompt: resolveWorkspaceSessionSystemPrompt(session.roleSnapshot),
+            mcpPlan,
+            preLaunchMcpNotices,
           };
           if (options?.workStartGuard) {
             startInput.workStartGuard = options.workStartGuard;
@@ -144,6 +179,12 @@ const runStartAndBind = (
               }
               if (options?.beforeBind) {
                 yield* options.beforeBind();
+              }
+              if (prunedMcpOverrides !== null) {
+                yield* store.setMcpServerOverrides({
+                  ...ref,
+                  mcpServerOverrides: prunedMcpOverrides.value,
+                });
               }
               const ownershipScope = yield* resolveRuntimeOwnershipScope({ settings, git }, ref);
               return yield* startupStep(

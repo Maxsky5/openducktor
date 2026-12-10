@@ -28,6 +28,7 @@ import {
   agentRuntimeCatalogSchema,
   agentRuntimeLoadCatalogInputSchema,
 } from "./runtime-catalog-schemas";
+import { sessionLiveMcpServersResponseSchema } from "./session-mcp-schemas";
 
 export const agentRuntimePreviewModelsInputSchema = z
   .object({
@@ -195,6 +196,11 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
     command: "agent_runtime_load_session_todos",
     inputSchema: policyBoundSessionRefSchema,
     responseSchema: agentSessionTodosSchema,
+  },
+  loadSessionMcpServers: {
+    command: "agent_runtime_load_session_mcp_servers",
+    inputSchema: agentSessionLiveRefSchema,
+    responseSchema: sessionLiveMcpServersResponseSchema,
   },
   loadSessionDiff: {
     command: "agent_runtime_load_session_diff",

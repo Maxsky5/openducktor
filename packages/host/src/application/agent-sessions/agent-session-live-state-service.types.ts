@@ -28,6 +28,7 @@ import type {
   AgentSessionLiveSnapshotEnvelope,
   FileDiff,
   RuntimeProfileId,
+  SessionMcpNotice,
   SessionOperationObservation,
   TaskAgentSessions,
   UsageLimitAutoResume,
@@ -42,6 +43,7 @@ import type {
   AgentSessionLiveAdapterRegistryPort,
   AgentSessionControlAdapterPort,
   AgentSessionControlContinueInterruptedTurnInput,
+  AgentSessionMcpStartOptions,
   AgentSessionSendOptions,
   AgentSessionTitleUpdateOutcome,
   ApprovalReplyOptions,
@@ -56,6 +58,10 @@ import type { LiveStateCoordinator } from "./live-state-coordinator";
 import type { WithProcessStartAdmission } from "../workspaces/workspace-admission-service";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { SessionProfileIdLookup } from "./session-profile-resolver";
+
+export type AgentSessionLiveMcpLaunchOptions = AgentSessionMcpStartOptions & {
+  readonly preLaunchMcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
+};
 
 export type AgentSessionLiveStateService = {
   readonly finalizeStartupPreparation: (
@@ -141,16 +147,24 @@ export type AgentSessionLiveStateService = {
     input: AgentSessionLiveAllowDeniedActionInput,
   ) => Effect.Effect<void, HostError>;
   readonly startSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlStartInput> & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlStartInput> &
+      AgentWorkStartOptions &
+      AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly resumeSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlResumeInput> &
+      AgentWorkStartOptions &
+      AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly continueInterruptedTurn: (
-    input: AgentSessionControlContinueInterruptedTurnInput & AgentWorkStartOptions,
+    input: AgentSessionControlContinueInterruptedTurnInput &
+      AgentWorkStartOptions &
+      AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly forkSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & AgentWorkStartOptions,
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> &
+      AgentWorkStartOptions &
+      AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly sendUserMessage: (
     input: WithRuntimeSessionScope<AgentSessionControlSendInput> & AgentWorkStartOptions,

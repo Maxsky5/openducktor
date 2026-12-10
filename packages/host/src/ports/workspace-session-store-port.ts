@@ -4,6 +4,7 @@ import type {
   GitTargetBranch,
   RuntimeKind,
   RuntimeProfileId,
+  SessionMcpServerOverrides,
   WorkspaceSession,
   WorkspaceSessionActivity,
   WorkspaceSessionExecutionTarget,
@@ -128,6 +129,9 @@ export type WorkspaceSessionStorePort = {
   setTargetBranch(input: WorkspaceSessionStoreRef & { targetBranch: GitTargetBranch }): Result;
   setSelectedModel(
     input: WorkspaceSessionStoreRef & { selectedModel: AgentSessionModelSelection },
+  ): Result;
+  setMcpServerOverrides(
+    input: WorkspaceSessionStoreRef & { mcpServerOverrides: SessionMcpServerOverrides | null },
   ): Result;
   setGeneratedTitle(input: WorkspaceSessionStoreRef & { generatedTitle: string }): Result;
   recordAcceptedMessage(

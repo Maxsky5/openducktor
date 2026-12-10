@@ -270,7 +270,11 @@ function DraftComposerStage({
 
         {!showingTranscript ? (
           <div className="-mt-1.5 px-4">
-            <DraftConfigurationBar optionsModel={controller.optionsModel} disabled={isStarting} />
+            <DraftConfigurationBar
+              optionsModel={controller.optionsModel}
+              mcpControl={controller.mcpControl}
+              disabled={isStarting}
+            />
           </div>
         ) : null}
       </div>

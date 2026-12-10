@@ -1,3 +1,4 @@
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { createNamingTestDependencies } from "../../test-support/naming-test-doubles";
 import { workspaceSessionCatalog } from "../../test-support/workspace-session-ownership";
@@ -92,6 +93,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
         ) => Effect.Effect<AgentSessionTitleUpdateOutcome, HostError>)
       | null = null;
     const persistence = createWorkspaceSessionRuntimePersistence({
+      sessionMcp: passthroughSessionMcpService(),
       naming: createNamingTestDependencies(),
       store,
       settings: {
@@ -155,6 +157,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       }),
     );
     const commands = createAgentSessionCommandService({
+      sessionMcp: passthroughSessionMcpService(),
       prepareRolePolicy: prepareNoRolePolicy,
       goalRules: allowAllGoalCommands,
       taskWorkflows: builtinTaskWorkflows,

@@ -40,7 +40,7 @@ export const createTaskWorkflowSessionFork =
         runtimeProfileId,
         deps.commands.runWorkflowForkOperation(input, (prepared) =>
           Effect.gen(function* () {
-            const { session, publish } = yield* deps.sessions.fork(
+            const { session, mcpServerOverrides, publish } = yield* deps.sessions.fork(
               { ...prepared, runtimeProfileId },
               {
                 checkCanceled: () => Effect.void,
@@ -55,6 +55,7 @@ export const createTaskWorkflowSessionFork =
               runtimeProfileId,
               model: prepared.model,
               selectedModel: undefined,
+              mcpServerOverrides,
               summary: session,
             }).session;
             const published = yield* Effect.exit(publish);

@@ -1,14 +1,13 @@
 import {
   type AcceptedAgentUserMessage,
   type AgentSessionControlResumeInput,
-  type AgentSessionControlSummary,
   type AgentSessionControlUpdateTitleInput,
   type AgentSessionLiveRef,
   type AgentSessionScope,
   isAcceptedUserMessage,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionRefKey, isSameSelection } from "@openducktor/core";
+import { agentSessionRefKey } from "@openducktor/core";
 import { Effect, Exit, FiberSet, Scope } from "effect";
 import {
   acceptedMessageInput,
@@ -32,8 +31,10 @@ import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
+import { buildPreparedWorkspaceResume } from "./workspace-session-runtime-mcp";
 import { findWorkspaceSessionOwner } from "./workspace-session-runtime-owners";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
+import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import type {
   AgentSessionOperationPolicy,
   AgentSessionSendContent,
@@ -72,6 +73,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
   updateRuntimeSessionTitle,
   reportRenameFailure,
   naming,
+  sessionMcp,
 }: {
   store: WorkspaceSessionStorePort;
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
@@ -82,6 +84,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
   updateRuntimeSessionTitle: WorkspaceSessionRuntimeTitleUpdater;
   reportRenameFailure: WorkspaceSessionRenameFailureReporter;
   naming: WorkspaceSessionNamingDependencies;
+  sessionMcp: Pick<SessionMcpService, "resolveLenient">;
 }): AgentSessionPersistencePort &
   AgentSessionOperationPolicy & {
     recordActivity(ref: AgentSessionLiveRef, occurredAt: number): Effect.Effect<void, HostError>;
@@ -389,32 +392,22 @@ export const createWorkspaceSessionRuntimePersistence = ({
     prepareResume: (input) =>
       Effect.gen(function* () {
         const { input: prepared, known } = yield* prepare(input);
-        if (
-          prepared.runtimeKind === "codex" &&
-          prepared.sessionScope.kind === "repository" &&
-          prepared.resumeMode !== "continue_interrupted_turn" &&
-          titleSync.get(agentSessionRefKey(prepared)) !== "queued"
-        )
-          titleSync.set(agentSessionRefKey(prepared), "pending");
-        return {
-          input: prepared,
-          save: (summary: AgentSessionControlSummary) =>
-            Effect.gen(function* () {
-              if (known && summary.model) {
-                const selectedModel = { ...summary.model, runtimeKind: summary.runtimeKind };
-                const profileId = selectedModel.runtimeProfileId ?? known.session.runtimeProfileId;
-                if (profileId !== undefined) selectedModel.runtimeProfileId = profileId;
-                if (!isSameSelection(known.session.selectedModel, selectedModel)) {
-                  const saved = yield* storeEffect(
-                    store.setSelectedModel({ ...known.ref, selectedModel }),
-                  );
-                  yield* publishUpdated(known.ref.workspaceId, saved);
-                }
-              }
-              if (prepared.runtimeKind === "codex" && summary.firstTurnCompleted === true)
-                titleSync.set(agentSessionRefKey(prepared), "handled");
-            }),
-        };
+        return yield* buildPreparedWorkspaceResume({
+          prepared,
+          known,
+          sessionMcp,
+          store,
+          storeEffect,
+          publishUpdated,
+          markCodexTitlePending: () => {
+            if (titleSync.get(agentSessionRefKey(prepared)) !== "queued") {
+              titleSync.set(agentSessionRefKey(prepared), "pending");
+            }
+          },
+          markCodexTitleHandled: () => {
+            titleSync.set(agentSessionRefKey(prepared), "handled");
+          },
+        });
       }),
     prepareForkSource: (input) =>
       Effect.gen(function* () {

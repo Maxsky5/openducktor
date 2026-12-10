@@ -7,6 +7,7 @@ import {
   type AgentSessionWorkflowScope,
   type AgentTranscriptModelSelection,
   type RuntimeProfileId,
+  type SessionMcpServerOverrides,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { startupStep, updateStartup } from "./session-startup-progress";
@@ -24,6 +25,7 @@ type WorkflowSessionInput = {
   runtimeProfileId?: RuntimeProfileId | undefined;
   model: AgentTranscriptModelSelection | undefined;
   selectedModel: AgentSessionRecord["selectedModel"] | undefined;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
   summary: AgentSessionControlSummary;
 };
 
@@ -128,22 +130,26 @@ export const workflowSessionRecord = (input: WorkflowSessionInput) => {
     input.model?.runtimeProfileId ??
     input.selectedModel?.runtimeProfileId ??
     defaultRuntimeProfileId(input.summary.runtimeKind);
+  const session: AgentSessionRecord = {
+    externalSessionId: input.summary.externalSessionId,
+    role: input.sessionScope.role,
+    startedAt: input.summary.startedAt,
+    runtimeKind: input.summary.runtimeKind,
+    runtimeProfileId,
+    workingDirectory: input.summary.workingDirectory,
+    selectedModel: input.model
+      ? { ...input.model, runtimeKind: input.summary.runtimeKind, runtimeProfileId }
+      : input.selectedModel
+        ? { ...input.selectedModel, runtimeProfileId }
+        : null,
+  };
+  if (input.mcpServerOverrides && Object.keys(input.mcpServerOverrides).length > 0) {
+    session.mcpServerOverrides = input.mcpServerOverrides;
+  }
   return {
     workspaceId: input.sessionScope.workspaceId,
     repoPath: input.repoPath,
     taskId: input.sessionScope.taskId,
-    session: {
-      externalSessionId: input.summary.externalSessionId,
-      role: input.sessionScope.role,
-      startedAt: input.summary.startedAt,
-      runtimeKind: input.summary.runtimeKind,
-      runtimeProfileId,
-      workingDirectory: input.summary.workingDirectory,
-      selectedModel: input.model
-        ? { ...input.model, runtimeKind: input.summary.runtimeKind, runtimeProfileId }
-        : input.selectedModel
-          ? { ...input.selectedModel, runtimeProfileId }
-          : null,
-    },
+    session,
   };
 };
