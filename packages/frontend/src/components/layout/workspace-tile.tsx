@@ -14,7 +14,7 @@ export type WorkspaceTileSource = Pick<
 >;
 
 const TILE_SIZES = {
-  xs: { face: "size-5 rounded-md", image: "size-3", label: "text-[0.5625rem]" },
+  xs: { face: "size-5 rounded-md", image: "size-3", isCompact: true },
   sm: { face: "size-8", image: "size-4" },
   md: { face: "size-9", image: "size-5" },
   lg: { face: "size-10", image: "size-6" },
@@ -24,11 +24,11 @@ const TILE_SIZES = {
 function WorkspaceTileContent({
   workspace,
   imageClassName,
-  labelClassName,
+  isCompact,
 }: {
   workspace: WorkspaceTileSource;
   imageClassName: string;
-  labelClassName?: string | undefined;
+  isCompact: boolean;
 }): ReactElement {
   const [failedIconDataUrl, markIconDataUrlFailed] = useReducer(
     (_current: string | null, next: string) => next,
@@ -53,7 +53,7 @@ function WorkspaceTileContent({
   const label = workspaceTileLabel(workspace.abbreviation, workspace.workspaceName);
 
   return (
-    <span className={cn("font-semibold leading-none", labelClassName ?? tileLabelSizeClass(label))}>
+    <span className={cn("font-semibold leading-none", tileLabelSizeClass(label, isCompact))}>
       {label}
     </span>
   );
@@ -71,7 +71,7 @@ export function WorkspaceTile({
   active?: boolean;
   className?: string;
 }): ReactElement {
-  const dimensions: { face: string; image: string; label?: string } = TILE_SIZES[size];
+  const dimensions: { face: string; image: string; isCompact?: boolean } = TILE_SIZES[size];
   return (
     <span
       aria-hidden="true"
@@ -86,7 +86,7 @@ export function WorkspaceTile({
       <WorkspaceTileContent
         workspace={workspace}
         imageClassName={cn(dimensions.image, "rounded-md object-cover")}
-        labelClassName={dimensions.label}
+        isCompact={dimensions.isCompact ?? false}
       />
     </span>
   );

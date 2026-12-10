@@ -96,6 +96,10 @@ type ComboboxGroupsProps = Omit<ComboboxOptionItemProps, "option"> & {
   groups: RenderGroup[];
 };
 
+/** The field look of a select trigger, for a custom select that sits next to a Combobox. */
+export const COMBOBOX_TRIGGER_CLASS_NAME =
+  "h-9 w-full min-w-0 justify-between border-field-border bg-card px-3 font-normal text-foreground hover:bg-accent focus-visible:ring-0 focus-visible:border-ring disabled:bg-field-read-only";
+
 const comboboxTriggerValueVariants = cva("min-w-0 flex-1 pr-2 text-left", {
   variants: {
     wrap: {
@@ -391,7 +395,7 @@ export function Combobox({
             aria-labelledby={triggerAriaLabelledBy}
             aria-describedby={triggerAriaDescribedBy}
             className={cn(
-              "h-9 w-full min-w-0 justify-between border-field-border bg-card px-3 font-normal text-foreground hover:bg-accent focus-visible:ring-0 focus-visible:border-ring disabled:bg-field-read-only",
+              COMBOBOX_TRIGGER_CLASS_NAME,
               // A wrapped value needs its full height, or it covers the content around the field.
               shouldWrapTriggerLabel && "h-auto min-h-9 py-2",
               triggerClassName,

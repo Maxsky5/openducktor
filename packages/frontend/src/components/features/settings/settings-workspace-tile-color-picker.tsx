@@ -3,6 +3,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import { type ReactElement, useId, useRef, useState } from "react";
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
+import { COMBOBOX_TRIGGER_CLASS_NAME } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -73,13 +74,13 @@ function SwatchItem({ label, hex }: { label: string; hex: string }): ReactElemen
       aria-label={label}
       title={label}
       className={cn(
-        "group grid size-8 place-items-center rounded-md outline-none",
+        "group grid size-9 place-items-center rounded-md outline-none",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
       )}
     >
       <ColorSwatch
         hex={hex}
-        className="col-start-1 row-start-1 size-8 rounded-md group-hover:ring-2 group-hover:ring-black/25 dark:group-hover:ring-white/40"
+        className="col-start-1 row-start-1 size-9 rounded-md group-hover:ring-2 group-hover:ring-black/25 dark:group-hover:ring-white/40"
       />
       <SwatchCheck hex={hex} className="opacity-0 group-data-[state=checked]:opacity-100" />
     </RadioGroupPrimitive.Item>
@@ -115,9 +116,10 @@ function HexField({
     <div className="grid min-w-0 flex-1 gap-1">
       <Input
         aria-label="Hex color"
+        size={1}
         aria-invalid={isInvalid}
         aria-describedby={isInvalid ? errorId : undefined}
-        className="h-8 font-mono text-xs aria-invalid:border-destructive-border"
+        className="aria-invalid:border-destructive-border"
         placeholder="#RRGGBB"
         maxLength={8}
         spellCheck={false}
@@ -157,14 +159,14 @@ function CustomColorFields({
             so a click on the swatch opens that picker. */}
         <span
           className={cn(
-            "group relative grid size-8 shrink-0 place-items-center rounded-md",
+            "group relative grid size-9 shrink-0 place-items-center rounded-md",
             "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-popover",
           )}
         >
           <span
             aria-hidden="true"
             className={cn(
-              "col-start-1 row-start-1 size-8 rounded-md shadow-xs ring-1 ring-inset ring-black/10 group-hover:ring-2 group-hover:ring-black/25 dark:ring-white/15 dark:group-hover:ring-white/40",
+              "col-start-1 row-start-1 size-9 rounded-md shadow-xs ring-1 ring-inset ring-black/10 group-hover:ring-2 group-hover:ring-black/25 dark:ring-white/15 dark:group-hover:ring-white/40",
               customColor === null && RAINBOW_CLASS_NAME,
             )}
             style={customColor === null ? undefined : { backgroundColor: customColor }}
@@ -195,7 +197,7 @@ type WorkspaceTileColorPickerProps = {
   workspace: Omit<WorkspaceTileSource, "tileColor">;
   isDisabled: boolean;
   "aria-labelledby": string;
-  "aria-describedby": string;
+  "aria-describedby"?: string;
   onChangeTileColor: (nextTileColor: string | null) => void;
 };
 
@@ -219,7 +221,9 @@ export function WorkspaceTileColorPicker({
   const neutralTile = <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: null }} />;
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    // Modal keeps the focus in the popover, so Tab and Shift+Tab stay on its controls and Escape
+    // returns the focus to the field.
+    <Popover modal open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -227,23 +231,20 @@ export function WorkspaceTileColorPicker({
           disabled={isDisabled}
           aria-labelledby={`${ariaLabelledBy} ${valueId}`}
           aria-describedby={ariaDescribedBy}
-          className="h-9 w-full min-w-0 justify-between border-field-border bg-card px-3 font-normal text-foreground hover:bg-accent focus-visible:border-ring focus-visible:ring-0"
+          className={COMBOBOX_TRIGGER_CLASS_NAME}
         >
           <span className="flex min-w-0 items-center gap-2">
             <WorkspaceTile size="xs" workspace={{ ...workspace, tileColor: pickedColor }} />
-            <span
-              id={valueId}
-              className={cn("truncate", isCustomColor(pickedColor) && "font-mono")}
-            >
+            <span id={valueId} className="truncate">
               {colorNameOf(pickedColor)}
             </span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-labelledby={ariaLabelledBy} align="end" className="grid w-64 gap-3 p-3">
+      <PopoverContent aria-labelledby={ariaLabelledBy} className="grid w-auto gap-3 p-3">
         <RadioGroup
-          className="grid grid-cols-[repeat(5,2rem)] justify-between gap-y-2"
+          className="grid grid-cols-[repeat(5,2.25rem)] gap-2"
           aria-labelledby={ariaLabelledBy}
           value={radioValueOf(pickedColor)}
           onKeyDown={(event) => {
@@ -262,7 +263,7 @@ export function WorkspaceTileColorPicker({
             value={NO_COLOR_VALUE}
             aria-label="No color"
             className={cn(
-              "group col-span-5 -mx-1.5 flex h-8 items-center gap-2 justify-self-stretch rounded-md px-1.5 text-sm text-foreground outline-none hover:bg-accent",
+              "group col-span-5 -mx-1.5 flex h-9 items-center gap-2 justify-self-stretch rounded-md px-1.5 text-sm text-foreground outline-none hover:bg-accent",
               "focus-visible:ring-2 focus-visible:ring-ring",
             )}
           >

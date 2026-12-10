@@ -7,159 +7,114 @@
       gap: calc(16 * var(--u));
       padding: calc(16 * var(--u));
     }
-    /* SettingsCard: grid gap-2, an h3 in text-sm font-semibold, and a card with divide-y
-       divide-border rounded-md border border-border bg-card. */
-    .repo-cfg-group {
+    /* A field: grid gap-2, with the Label (text-sm font-medium) over its control. */
+    .repo-cfg-field {
       display: grid;
       gap: calc(8 * var(--u));
-    }
-    .repo-cfg-heading {
-      font-size: calc(14 * var(--u));
-      font-weight: 600;
-      line-height: calc(20 * var(--u));
-    }
-    .repo-cfg-card {
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(10 * var(--u));
-      background: var(--card);
-    }
-    /* SettingsCardRow: grid gap-6 p-4 md:grid-cols-[minmax(0,1fr)_16rem] md:items-center. */
-    .repo-cfg-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) calc(256 * var(--u));
-      align-items: center;
-      gap: calc(24 * var(--u));
-      padding: calc(16 * var(--u));
-    }
-    .repo-cfg-row + .repo-cfg-row {
-      border-top: calc(1 * var(--u)) solid var(--border);
-    }
-    /* The label is text-sm font-medium, and the description is text-xs text-muted-foreground. */
-    .repo-cfg-text {
-      display: grid;
-      gap: calc(4 * var(--u));
       min-width: 0;
     }
-    .repo-cfg-text b {
+    .repo-cfg-field > b {
       font-size: calc(14 * var(--u));
       font-weight: 500;
       line-height: calc(20 * var(--u));
     }
-    .repo-cfg-text p {
+    /* A hint under a label: text-xs text-muted-foreground. */
+    .repo-cfg-hint {
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    .repo-cfg-control {
-      display: grid;
-      min-width: 0;
-    }
-    /* A field with a square button: flex items-center gap-2. */
-    .repo-cfg-inline {
+    /* The name row: flex items-center gap-2, with the WorkspaceTile of size md (size-9 rounded-lg
+       shadow-sm) in the neutral face, bg-workspace-rail-tile. */
+    .repo-cfg-name-row {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
-      min-width: 0;
     }
-    .repo-cfg-grow {
+    .repo-cfg-name-row > .ui-input {
       flex: 1;
-      min-width: 0;
     }
-    /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
-       read-only:text-muted-foreground, with font-mono. */
-    .repo-cfg-read-only {
-      border-color: var(--field-read-only-border);
-      background: var(--field-read-only);
-      color: var(--muted-foreground);
-    }
-    .repo-cfg-mono {
-      font-family: var(--mono);
-    }
-    /* RepositoryPathField: a read-only field, h-9 rounded-md border px-3 font-mono text-sm, that
-       loses the start of a long path behind an ellipsis, so the folder name stays. */
-    .repo-cfg-path {
-      flex: 1;
-      min-width: 0;
-      height: calc(36 * var(--u));
-      padding: 0 calc(12 * var(--u));
-      overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--field-read-only-border);
-      border-radius: calc(10 * var(--u));
-      background: var(--field-read-only);
-      box-shadow: var(--shadow-sm);
-      color: var(--muted-foreground);
-      font-family: var(--mono);
-      font-size: calc(14 * var(--u));
-      line-height: calc(34 * var(--u));
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    /* The copy and folder buttons: size-9. */
-    .repo-cfg-square.ui-button {
-      flex: none;
-      width: calc(36 * var(--u));
-      height: calc(36 * var(--u));
-    }
-    .repo-cfg-square svg {
-      width: calc(16 * var(--u));
-      height: calc(16 * var(--u));
-    }
-    /* The preview: flex items-center gap-2.5 rounded-md border border-border bg-well-30 px-2.5
-       py-2, with the WorkspaceTile of size sm and the name in text-sm font-medium. */
-    .repo-cfg-preview {
-      display: flex;
-      align-items: center;
-      gap: calc(10 * var(--u));
-      padding: calc(8 * var(--u)) calc(10 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(10 * var(--u));
-      background: color-mix(
-        in oklab,
-        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
-        transparent
-      );
-      font-size: calc(14 * var(--u));
-    }
-    .repo-cfg-preview b {
-      font-weight: 500;
-    }
-    /* WorkspaceTile: rounded-lg shadow-sm in the neutral face, bg-workspace-rail-tile. */
     .repo-cfg-tile {
       display: grid;
       flex: none;
       place-items: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
       border-radius: calc(10 * var(--u));
       background: var(--workspace-rail-tile);
       box-shadow: var(--shadow-sm);
       font-size: calc(12 * var(--u));
       font-weight: 600;
     }
-    /* The xs tile: size-5 rounded-md with text-[0.5625rem]. */
-    .repo-cfg-tile-xs {
-      width: calc(20 * var(--u));
-      height: calc(20 * var(--u));
-      border-radius: calc(6 * var(--u));
-      font-size: calc(9 * var(--u));
+    /* The branch fields: grid gap-4 md:grid-cols-2. The pane of the scene is narrow, so they
+       stack as in a narrow window. */
+    .repo-cfg-pair {
+      display: grid;
+      gap: calc(16 * var(--u));
     }
-    /* The Color field: the Combobox trigger, h-9 rounded-md border border-field-border bg-card px-3,
-       with the value and ChevronsUpDown. */
+    /* A label row: flex min-h-6 items-center justify-between gap-2. */
+    .repo-cfg-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(8 * var(--u));
+      min-height: calc(24 * var(--u));
+      white-space: nowrap;
+    }
+    .repo-cfg-label-row > b {
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+    }
+    /* RepositoryControl, local: a ghost xs button with FolderGit2, text-xs text-muted-foreground. */
+    .repo-cfg-save {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .repo-cfg-save svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The BranchSelector trigger: h-9 rounded-md border bg-card pl-8 pr-3, with GitBranch on the
+       left and ChevronsUpDown on the right. */
     .repo-cfg-select {
       display: flex;
       align-items: center;
-      gap: calc(8 * var(--u));
+      gap: calc(10 * var(--u));
       height: calc(36 * var(--u));
-      padding: 0 calc(12 * var(--u));
+      padding: 0 calc(12 * var(--u)) 0 calc(8 * var(--u));
       border: calc(1 * var(--u)) solid var(--field-border);
       border-radius: calc(10 * var(--u));
       background: var(--card);
       box-shadow: var(--shadow-sm);
       font-size: calc(14 * var(--u));
     }
-    .repo-cfg-select > svg {
+    .repo-cfg-select > span {
+      flex: 1;
+    }
+    .repo-cfg-select svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .repo-cfg-select svg:last-child {
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
+    }
+    .repo-cfg-path-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: calc(8 * var(--u));
+    }
+    /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
+       read-only:text-muted-foreground. */
+    .repo-cfg-read-only {
+      border-color: var(--field-read-only-border);
+      background: var(--field-read-only);
       color: var(--muted-foreground);
     }
   }

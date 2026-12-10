@@ -34,6 +34,8 @@ describe("tileLabelSizeClass", () => {
   test("shrinks the label for a 3 character abbreviation", () => {
     expect(tileLabelSizeClass("AB")).toBe("text-xs");
     expect(tileLabelSizeClass("iOS")).toBe("text-[0.625rem]");
+    expect(tileLabelSizeClass("WWW", true)).toBe("text-[0.4375rem]");
+    expect(tileLabelSizeClass("WW", true)).toBe("text-[0.5625rem]");
   });
 
   test("counts a decomposed accent as one character", () => {

@@ -23,10 +23,6 @@ const tiles = await importProduct<{
   WORKSPACE_TILE_PALETTE: readonly { hex: string }[];
   deriveWorkspaceInitials: (name: string) => string;
 }>("packages/frontend-core/src/workspaces/workspace-tile-appearance.ts");
-// SAFETY: the contracts export this value, and a missing export fails the test.
-const { WORKSPACE_ABBREVIATION_MAX_LENGTH } = await importProduct<{
-  WORKSPACE_ABBREVIATION_MAX_LENGTH: number;
-}>("packages/contracts/src/index.ts");
 
 describe("the Settings dialog copied from the app", () => {
   test("the menu lists the sections of the app with their icons", () => {
@@ -60,15 +56,10 @@ describe("the Settings dialog copied from the app", () => {
   test("the Configuration section shows the words and the swatches of the app", async () => {
     const source = await readProductWords([
       `${SETTINGS}/settings-repository-configuration-section.tsx`,
-      `${SETTINGS}/settings-workspace-tile-card.tsx`,
-      `${SETTINGS}/settings-workspace-tile-color-picker.tsx`,
+      "packages/frontend/src/components/features/repository/default-target-branch-field.tsx",
+      "packages/frontend/src/components/features/repository/repository-control.tsx",
     ]);
-    const { lettersHint, ...inMarkup } = IDENTITY_TEXT;
-    for (const text of Object.values(inMarkup)) expect(source).toContain(text);
-    const lengthHint = "Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH} characters.";
-    expect(source).toContain(
-      lettersHint.replace(`Up to ${WORKSPACE_ABBREVIATION_MAX_LENGTH} characters.`, lengthHint),
-    );
+    for (const text of Object.values(IDENTITY_TEXT)) expect(source).toContain(text);
     expect(tiles.WORKSPACE_TILE_PALETTE.map(({ hex }) => hex)).toEqual([...TILE_PALETTE]);
     expect(tiles.deriveWorkspaceInitials(WORKSPACE)).toBe(WORKSPACES[0].tile);
   });

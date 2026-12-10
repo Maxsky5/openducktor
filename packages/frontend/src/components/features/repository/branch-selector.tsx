@@ -15,7 +15,6 @@ type BranchSelectorProps = {
   popoverClassName?: string;
   triggerClassName?: string;
   triggerAriaLabelledBy?: string;
-  triggerAriaDescribedBy?: string;
   wrapOptionLabels?: boolean;
   trigger?: ReactElement;
   open?: boolean;
@@ -35,7 +34,6 @@ export function BranchSelector({
   popoverClassName,
   triggerClassName,
   triggerAriaLabelledBy,
-  triggerAriaDescribedBy,
   wrapOptionLabels = true,
   trigger,
   open,
@@ -65,7 +63,6 @@ export function BranchSelector({
         {...(footer ? { footer } : {})}
         {...(trigger ? { trigger } : {})}
         {...(triggerAriaLabelledBy !== undefined ? { triggerAriaLabelledBy } : {})}
-        {...(triggerAriaDescribedBy !== undefined ? { triggerAriaDescribedBy } : {})}
         {...(popoverClassName !== undefined ? { className: popoverClassName } : {})}
       />
     </div>

@@ -97,7 +97,7 @@ describe("RepositoryConfigurationSection", () => {
       });
 
       expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
-      expect(screen.getByRole("textbox", { name: "Repository folder" }).textContent).toBe("/repo");
+      expect(screen.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
       expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
       expect(
         screen.queryByText("Before worktree removal script (one command per line)"),
@@ -113,7 +113,7 @@ describe("RepositoryConfigurationSection", () => {
     const { rendered, updaters } = renderSection();
 
     try {
-      const lettersInput = screen.getByLabelText("Letters");
+      const lettersInput = screen.getByLabelText("Tile letters");
       expect(lettersInput.getAttribute("placeholder")).toBe("RE");
       expect(lettersInput.getAttribute("maxlength")).toBe("3");
 
@@ -129,9 +129,7 @@ describe("RepositoryConfigurationSection", () => {
     const rendered = render(sectionElement({}, () => {}, "data:image/png;base64,AAAA"));
 
     try {
-      expect(
-        screen.getByText("The tile shows the repository image in place of the letters."),
-      ).toBeTruthy();
+      expect(screen.getByText("The repository image shows in place of the letters.")).toBeTruthy();
     } finally {
       rendered.unmount();
     }
@@ -154,8 +152,7 @@ describe("RepositoryConfigurationSection", () => {
     const rendered = render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }));
 
     try {
-      const tileCard = within(screen.getByRole("region", { name: "Workspace tile" }));
-      const preview = tileCard.getAllByText("iOS")[0]?.closest("span[style]");
+      const preview = screen.getAllByText("iOS")[0]?.closest("span[style]");
       expect(preview?.getAttribute("style")).toContain("background-color: #3b82f6");
     } finally {
       rendered.unmount();
@@ -164,19 +161,19 @@ describe("RepositoryConfigurationSection", () => {
 
   describe("tile color", () => {
     const openColors = () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Color/ }));
-      return within(screen.getByRole("radiogroup", { name: "Color" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Tile color/ }));
+      return within(screen.getByRole("radiogroup", { name: "Tile color" }));
     };
 
     test("names the picked color on the field and to screen readers", () => {
       const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
 
       try {
-        expect(screen.getByRole("button", { name: "Color Blue" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Tile color Blue" })).toBeTruthy();
         rendered.rerender(sectionElement({ tileColor: "#0f766e" }));
-        expect(screen.getByRole("button", { name: "Color #0f766e" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Tile color #0f766e" })).toBeTruthy();
         rendered.rerender(sectionElement({}));
-        expect(screen.getByRole("button", { name: "Color No color" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Tile color No color" })).toBeTruthy();
       } finally {
         rendered.unmount();
       }
@@ -211,7 +208,9 @@ describe("RepositoryConfigurationSection", () => {
         fireEvent.click(colors.getByRole("radio", { name: "Blue" }));
 
         expect(updaters[0]?.(repoConfig).tileColor).toBe("#3b82f6");
-        await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Color" })).toBeNull());
+        await waitFor(() =>
+          expect(screen.queryByRole("radiogroup", { name: "Tile color" })).toBeNull(),
+        );
       } finally {
         rendered.unmount();
       }
@@ -287,7 +286,7 @@ describe("RepositoryConfigurationSection", () => {
         fireEvent.keyUp(orange, { key: "ArrowRight" });
 
         expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#f97316");
-        expect(screen.queryByRole("radiogroup", { name: "Color" }) === null).toBe(false);
+        expect(screen.queryByRole("radiogroup", { name: "Tile color" }) === null).toBe(false);
       } finally {
         rendered.unmount();
       }

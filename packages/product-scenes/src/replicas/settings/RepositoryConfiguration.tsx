@@ -1,31 +1,27 @@
-// The Configuration section of a repository in Settings: the Workspace card of
-// settings-repository-configuration-section.tsx, the Workspace tile card of
-// settings-workspace-tile-card.tsx, and the field of WorkspaceTileColorPicker of
-// settings-workspace-tile-color-picker.tsx in packages/frontend/src/components/features/settings.
-// The workspace has no letters of its own and no color, so the tile is neutral.
-import { ChevronsUpDown, Copy, FolderOpen } from "lucide-react";
+// The top of the Configuration section of a repository in Settings: the Workspace name with its
+// tile, the Repository folder, the Worktree folder, and the branch fields of
+// settings-repository-configuration-section.tsx in packages/frontend/src/components/features/
+// settings, with the RepositoryControl of repository-control.tsx and DefaultTargetBranchField of
+// default-target-branch-field.tsx in packages/frontend/src/components/features/repository. The
+// fields below them stay under the bottom edge of the scene. The workspace has no letters of its own and no color, so the
+// tile is neutral.
+import { ChevronsUpDown, FolderGit2, FolderOpen, GitBranch } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import "./RepositoryConfiguration.css";
 
-/** The words of the cards and their rows. */
+/** The words of the fields. */
 export const IDENTITY_TEXT = {
-  workspaceTitle: "Workspace",
   workspaceName: "Workspace name",
-  workspaceNameHint: "The name shows in the workspace rail, the sidebar, and session lists.",
-  workspaceId: "Workspace ID",
-  workspaceIdHint: "Agents and MCP clients use this ID. You cannot change it.",
   repositoryFolder: "Repository folder",
-  repositoryFolderHint: "Change it if you moved the repository.",
-  tileTitle: "Workspace tile",
-  preview: "Preview",
-  previewHint: "The tile shows next to the workspace name in the app.",
-  letters: "Letters",
-  lettersHint: "Up to 3 characters. Leave it blank to use letters from the name.",
-  color: "Color",
-  colorHint: "A color helps you find this workspace faster.",
-  noColor: "No color",
+  changeFolder: "Change folder",
+  worktreeFolder: "Worktree folder",
+  worktreeFolderHint: "Leave it blank to use the default folder.",
+  chooseFolder: "Choose folder",
+  branchPrefix: "Branch prefix",
+  targetBranch: "Default target branch",
+  saveInRepository: "Save in repository",
 } as const;
 
 /** The swatches of WORKSPACE_TILE_PALETTE in workspace-tile-appearance.ts, in their order. */
@@ -43,98 +39,95 @@ export const TILE_PALETTE = [
 ] as const;
 
 type RepositoryConfigurationProps = {
-  workspaceId: string;
   workspaceName: string;
-  /** The letters that the tile and the letters placeholder show. */
+  /** The letters that the tile shows. */
   initials: string;
   repositoryPath: string;
+  /** The default worktree folder, which the Worktree folder field shows as its placeholder. */
+  defaultWorktreePath: string;
+  /** The default target branch, such as origin/main. */
+  targetBranch: string;
 };
 
-/** SettingsCard: a heading over a bordered card of rows. */
-function Card({ title, children }: { title: string; children: ReactNode }): ReactElement {
+/** A label row with the RepositoryControl of a setting that is only on this host. */
+function SharedLabel({ label }: { label: string }): ReactElement {
   return (
-    <section className="repo-cfg-group">
-      <b className="repo-cfg-heading">{title}</b>
-      <div className="repo-cfg-card">{children}</div>
-    </section>
+    <span className="repo-cfg-label-row">
+      <b>{label}</b>
+      <span className="repo-cfg-save">
+        <FolderGit2 />
+        {IDENTITY_TEXT.saveInRepository}
+      </span>
+    </span>
   );
 }
 
-/** SettingsCardRow: the label and the description on the left, the control on the right. */
-function Row({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint: string;
-  children: ReactNode;
-}): ReactElement {
+/** A field: grid gap-2, with the Label over its control. */
+function Field({ label, children }: { label: string; children: ReactNode }): ReactElement {
   return (
-    <div className="repo-cfg-row">
-      <div className="repo-cfg-text">
-        <b>{label}</b>
-        <p>{hint}</p>
-      </div>
-      <div className="repo-cfg-control">{children}</div>
+    <div className="repo-cfg-field">
+      <b>{label}</b>
+      {children}
     </div>
   );
 }
 
+/** A path field with its folder button: grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]. */
+function PathRow({ children }: { children: ReactNode }): ReactElement {
+  return <span className="repo-cfg-path-row">{children}</span>;
+}
+
 export function RepositoryConfiguration({
-  workspaceId,
   workspaceName,
   initials,
   repositoryPath,
+  defaultWorktreePath,
+  targetBranch,
 }: RepositoryConfigurationProps): ReactElement {
   return (
     <div className="repo-cfg-section">
-      <Card title={IDENTITY_TEXT.workspaceTitle}>
-        <Row label={IDENTITY_TEXT.workspaceName} hint={IDENTITY_TEXT.workspaceNameHint}>
+      <Field label={IDENTITY_TEXT.workspaceName}>
+        <span className="repo-cfg-name-row">
+          <span className="repo-cfg-tile">{initials}</span>
           <Input placeholder="" value={workspaceName} />
-        </Row>
-        <Row label={IDENTITY_TEXT.workspaceId} hint={IDENTITY_TEXT.workspaceIdHint}>
-          <span className="repo-cfg-inline">
-            <Input
-              placeholder=""
-              value={workspaceId}
-              className="repo-cfg-read-only repo-cfg-mono repo-cfg-grow"
-            />
-            <Button variant="outline" size="icon" className="repo-cfg-square">
-              <Copy />
-            </Button>
-          </span>
-        </Row>
-        <Row label={IDENTITY_TEXT.repositoryFolder} hint={IDENTITY_TEXT.repositoryFolderHint}>
-          <span className="repo-cfg-inline">
-            <span className="repo-cfg-path" dir="rtl">
-              <bdi>{repositoryPath}</bdi>
-            </span>
-            <Button variant="outline" size="icon" className="repo-cfg-square">
-              <FolderOpen />
-            </Button>
-          </span>
-        </Row>
-      </Card>
+        </span>
+      </Field>
 
-      <Card title={IDENTITY_TEXT.tileTitle}>
-        <Row label={IDENTITY_TEXT.preview} hint={IDENTITY_TEXT.previewHint}>
-          <span className="repo-cfg-preview">
-            <span className="repo-cfg-tile">{initials}</span>
-            <b>{workspaceName}</b>
-          </span>
-        </Row>
-        <Row label={IDENTITY_TEXT.letters} hint={IDENTITY_TEXT.lettersHint}>
-          <Input placeholder={initials} />
-        </Row>
-        <Row label={IDENTITY_TEXT.color} hint={IDENTITY_TEXT.colorHint}>
+      <Field label={IDENTITY_TEXT.repositoryFolder}>
+        <PathRow>
+          <Input placeholder="" value={repositoryPath} className="repo-cfg-read-only" />
+          <Button variant="outline">
+            <FolderOpen />
+            {IDENTITY_TEXT.changeFolder}
+          </Button>
+        </PathRow>
+      </Field>
+
+      <Field label={IDENTITY_TEXT.worktreeFolder}>
+        <p className="repo-cfg-hint">{IDENTITY_TEXT.worktreeFolderHint}</p>
+        <PathRow>
+          <Input placeholder={defaultWorktreePath} />
+          <Button variant="outline">
+            <FolderOpen />
+            {IDENTITY_TEXT.chooseFolder}
+          </Button>
+        </PathRow>
+      </Field>
+
+      <div className="repo-cfg-pair">
+        <div className="repo-cfg-field">
+          <SharedLabel label={IDENTITY_TEXT.branchPrefix} />
+          <Input placeholder="" value="odt" />
+        </div>
+        <div className="repo-cfg-field">
+          <SharedLabel label={IDENTITY_TEXT.targetBranch} />
           <span className="repo-cfg-select">
-            <span className="repo-cfg-tile repo-cfg-tile-xs">{initials}</span>
-            <span className="repo-cfg-grow">{IDENTITY_TEXT.noColor}</span>
+            <GitBranch />
+            <span>{targetBranch}</span>
             <ChevronsUpDown />
           </span>
-        </Row>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }
