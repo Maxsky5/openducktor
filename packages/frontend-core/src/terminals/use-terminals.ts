@@ -31,6 +31,7 @@ import {
   canRetryTerminalCreation,
   hasPendingStart,
   summariesWithoutTab,
+  tabTerminalId,
   type TerminalTab,
 } from "./terminal-presentation-state";
 import type { TerminalTransportController } from "./terminal-transport-controller";
@@ -161,8 +162,8 @@ export const useTerminals = (
     if (scopeKey === null || controller === null) return;
     return watchTerminalList(queryClient, controller, listFilter, (terminalId) => {
       for (const tab of readState().tabs) {
-        const id = tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId;
-        if (id === terminalId) dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
+        if (tabTerminalId(tab) === terminalId)
+          dispatch({ type: "closeCompleted", scopeKey, tabId: tab.tabId });
       }
     });
   }, [controller, dispatch, listFilter, queryClient, readState, scopeKey]);

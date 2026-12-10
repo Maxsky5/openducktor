@@ -61,23 +61,25 @@ export const canRetryTerminalCreation = (tab: TerminalTab): tab is FailedTermina
 export const isUserStartedTab = (tab: TerminalTab): boolean =>
   tab.requestState !== "ready" || tab.summary.startedBy === "user";
 
+/** The terminal that a tab stands for: its own, or the source terminal of a lost tab. */
+export const tabTerminalId = (tab: TerminalTab): string | null =>
+  tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId;
+
 /** True while a terminal start of the scope waits for its host reply. */
 export const hasPendingStart = (tabs: readonly TerminalTab[]): boolean =>
   tabs.some((tab) => tab.requestState === "creating");
 
 /**
- * The listed terminals that need a tab of their own. A tab stands for its terminal, and a lost tab
- * for its source terminal. The host lists a new terminal before it answers the start of that
- * terminal, so while a start waits, its pending tab stands for each new user terminal. The reply
- * binds the tab, and a user terminal of another start gets its own tab when no start waits.
+ * The listed terminals that need a tab of their own. The host lists a new terminal before it
+ * answers the start of that terminal, so while a start waits, its pending tab stands for each new
+ * user terminal. The reply binds the tab, and a user terminal of another start gets its own tab
+ * when no start waits.
  */
 export const summariesWithoutTab = (
   tabs: readonly TerminalTab[],
   summaries: readonly TerminalSummary[],
 ): TerminalSummary[] => {
-  const knownTerminalIds = new Set(
-    tabs.map((tab) => (tab.requestState === "lost" ? tab.sourceTerminalId : tab.terminalId)),
-  );
+  const knownTerminalIds = new Set(tabs.map(tabTerminalId));
   const holdsUserTerminals = hasPendingStart(tabs);
   return summaries.filter(
     (summary) =>

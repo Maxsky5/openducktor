@@ -2,15 +2,12 @@ import "../test-support/dom-environment";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
   encodeTerminalProtocolFrame,
-  encodeTerminalListSummary,
-  decodeTerminalProtocolFrame,
   TERMINAL_PROTOCOL_VERSION,
   type RepoAction,
   type TerminalListResponse,
   type TerminalSummary,
   type TerminalCreateResponse,
   type TerminalCloseResponse,
-  type TerminalListMessage,
 } from "@openducktor/contracts";
 import {
   createHostClient,
@@ -44,7 +41,7 @@ describe("useTerminals", () => {
     }));
     try {
       await waitFor(() => expect(view.result.current.controller).not.toBeNull());
-      const [onFrame, onStateChange] = await view.transport;
+      const [onFrame, onStateChange] = await view.bridge.connected;
       expect(view.result.current.activityStatus).toBe("loading");
       act(() => {
         for (const type of ["activity_snapshot_start", "activity_snapshot_end"] as const) {
@@ -97,7 +94,7 @@ describe("useTerminals", () => {
       const view = renderModel(terminalList);
       try {
         await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-        const { emit, subscriptionId } = await observeList(view);
+        const { emit, subscriptionId } = await observeTerminalList(view.bridge);
         const freshTerminal = { ...terminal, terminalId: "new-shell" };
         act(() => {
           // The viewport can learn about the close before the list observer resumes.
@@ -157,36 +154,8 @@ describe("useTerminals", () => {
     view.terminalCreate.mockImplementation(() => creating.promise);
     try {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-      await waitFor(
-        () =>
-          expect(
-            view.sentFrames.map((frame) => decodeTerminalProtocolFrame(frame).message.type),
-          ).toContain("observe_list"),
-        { timeout: 500 },
-      );
-      const request = view.sentFrames
-        .map((frame) => decodeTerminalProtocolFrame(frame).message)
-        .find((message) => message.type === "observe_list");
-      if (request?.type !== "observe_list") throw new Error("The terminal list did not subscribe.");
-      const [onFrame] = await view.transport;
-      const emit = (message: TerminalListMessage, summary?: TerminalSummary) =>
-        onFrame(
-          encodeTerminalProtocolFrame({
-            message,
-            payload: summary ? encodeTerminalListSummary(summary) : new Uint8Array(),
-          }),
-        );
-      const { subscriptionId } = request;
-      act(() => {
-        emit({
-          version: TERMINAL_PROTOCOL_VERSION,
-          type: "list_snapshot_start",
-          subscriptionId,
-          hostInstanceId: "host-1",
-          revision: 1,
-        });
-        emit({ version: TERMINAL_PROTOCOL_VERSION, type: "list_snapshot_end", subscriptionId });
-      });
+      const { emit, emitEmptySnapshot, subscriptionId } = await observeTerminalList(view.bridge);
+      act(() => emitEmptySnapshot("host-1"));
       const terminal = existingTerminal();
       let tabId: string | null = null;
       act(() => {
@@ -298,7 +267,7 @@ describe("useTerminals", () => {
     const terminal: TerminalSummary = { ...existingTerminal(), lifecycle: "starting" };
     try {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-      const { emit, emitEmptySnapshot, subscriptionId } = await observeList(view);
+      const { emit, emitEmptySnapshot, subscriptionId } = await observeTerminalList(view.bridge);
       act(() => emitEmptySnapshot("host-1"));
       const started: StartedTerminal = { tabId: null };
       act(() => {
@@ -343,7 +312,7 @@ describe("useTerminals", () => {
     const otherShell: TerminalSummary = { ...existingTerminal(), terminalId: "other-shell" };
     try {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-      const { emit, emitEmptySnapshot, subscriptionId } = await observeList(view);
+      const { emit, emitEmptySnapshot, subscriptionId } = await observeTerminalList(view.bridge);
       act(() => emitEmptySnapshot("host-1"));
       const started: StartedTerminal = { tabId: null };
       act(() => {
@@ -413,7 +382,7 @@ describe("useTerminals", () => {
       const terminal = existingTerminal();
       try {
         await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
-        const { emit, subscriptionId } = await observeList(view);
+        const { emit, subscriptionId } = await observeTerminalList(view.bridge);
         act(() => {
           emit({
             version: TERMINAL_PROTOCOL_VERSION,
@@ -636,7 +605,7 @@ describe("useTerminals", () => {
       await waitFor(() => expect(view.result.current.isSynced).toBe(true), { timeout: 500 });
       const tab = view.result.current.tabs[0];
       if (!tab) throw new Error("Expected the terminal to close.");
-      const { emit, subscriptionId } = await observeList(view);
+      const { emit, subscriptionId } = await observeTerminalList(view.bridge);
       act(() => {
         emit({
           version: TERMINAL_PROTOCOL_VERSION,
@@ -1227,9 +1196,8 @@ function renderModel(
     terminalCreate,
     terminalRunAction,
     terminalClose,
-    transport: bridge.connected,
+    bridge,
     mountConsumer,
-    sentFrames: bridge.sentFrames,
   };
 }
 
@@ -1252,8 +1220,4 @@ function createUnavailableHost() {
       throw new Error(`The test host has no handler for '${command}'.`);
     }),
   };
-}
-
-function observeList(view: ReturnType<typeof renderModel>) {
-  return observeTerminalList({ sentFrames: view.sentFrames, connected: view.transport });
 }
