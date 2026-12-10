@@ -27,7 +27,7 @@ const discovery = (input: Partial<McpBridgeDiscoveryFile> = {}): McpBridgeDiscov
 describe("MCP bridge discovery file", () => {
   test("refuses the home production config root outside an admitted app entry point", () => {
     expect(() => resolveMcpBridgeDiscoveryPath("production", {})).toThrow(
-      "Refused the production config directory",
+      "refused the production config directory",
     );
   });
 

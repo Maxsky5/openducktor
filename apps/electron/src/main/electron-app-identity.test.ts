@@ -278,7 +278,7 @@ describe("configureElectronAppIdentity", () => {
           },
         },
       ),
-    ).toThrow("Refused the production config directory");
+    ).toThrow("refused the production config directory");
     expect(calls.some(([name]) => name === "mkdir")).toBe(false);
   });
 

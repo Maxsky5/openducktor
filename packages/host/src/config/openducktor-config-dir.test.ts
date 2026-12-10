@@ -45,7 +45,7 @@ describe("OpenDucktor config directory resolution", () => {
     "refuses the production directory in the %s scope without an app entry point",
     (scope, env) => {
       expect(() => resolveOpenDucktorBaseDir(scope, env)).toThrow(
-        "Refused the production config directory",
+        "refused the production config directory",
       );
     },
   );
@@ -217,12 +217,16 @@ test("only an admitted app entry point opens the production config directory", a
       homeDir,
     });
     const productionRoot = path.join(homeDir, ".openducktor");
+    const refusal = expect.stringContaining("refused the production config directory");
     expect(JSON.parse(stdout)).toEqual({
-      beforeAdmission: expect.stringContaining("Refused the production config directory"),
+      beforeAdmission: refusal,
+      accountRootBeforeAdmission: refusal,
+      databaseBeforeAdmission: refusal,
       developmentAdmission: null,
-      afterDevelopmentAdmission: expect.stringContaining("Refused the production config directory"),
+      afterDevelopmentAdmission: refusal,
       productionAdmission: null,
       afterProductionAdmission: productionRoot,
+      databaseAfterAdmission: path.join(productionRoot, "database.sqlite"),
     });
   } finally {
     await rm(homeDir, { recursive: true, force: true });

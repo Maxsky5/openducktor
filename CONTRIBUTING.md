@@ -175,7 +175,7 @@ Packaged Electron uses `~/.openducktor`. Electron and browser development use `~
 
 Electron and web development stop at startup if the selected config directory resolves to `~/.openducktor`. Use a separate `OPENDUCKTOR_CONFIG_DIR` for development. To use the production directory on purpose, stop the host that uses it, then add `--allow-production-config` to `bun run electron:dev`, `bun run electron:dev:cdp`, or `bun run browser:dev`. The flag applies to that launch.
 
-Only the installed app, the published CLI, and a development start with `--allow-production-config` can open `~/.openducktor`. Tests, scripts, and child processes stop with an error when they resolve it, also when `OPENDUCKTOR_CONFIG_DIR` points to it.
+Host code opens `~/.openducktor` only in the installed app, the published CLI, or a development start with `--allow-production-config`. In any other process, such as a test or a script, `resolveOpenDucktorBaseDir` and the host database path stop with an error when they select it. This is also true when `OPENDUCKTOR_CONFIG_DIR` points to it or `HOME` points elsewhere. The MCP server keeps its own resolver, because the agents of the installed app need it. MCP tests use the config directory of the test preload.
 
 Important paths:
 
