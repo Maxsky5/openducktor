@@ -453,7 +453,7 @@ This section holds the settings of one workspace. Select the workspace in the **
 
 ### Configuration [#repository-configuration]
 
-The section has two cards. **Workspace** holds the name, the ID, and the repository folder. **Workspace tile** holds the look of the tile that marks the workspace in the workspace rail, the sidebar, and session lists. The tile at the top of the card shows your changes before you save them.
+The top of the section holds the name, the ID, the repository folder, and the look of the workspace tile. The tile marks the workspace in the workspace rail, the sidebar, and session lists. The tile next to the name shows your changes before you save them.
 
 #### Workspace name [#repository-configuration-workspace-name]
 
@@ -461,17 +461,17 @@ A blank name fails the save with `Workspace name cannot be blank.`
 
 #### Workspace ID [#repository-configuration-workspace-id]
 
-- Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
+- The line under the name shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
 - To copy the ID, select the copy button next to it.
 - To choose another ID, open **Advanced** when you add the repository.
 
-#### Repository path [#repository-configuration-repository-path]
+#### Repository folder [#repository-configuration-repository-path]
 
 - Sets the folder of the Git repository.
 - When the repository moves, select **Change folder** and choose the new folder. The workspace ID stays the same.
 - The errors are `Workspace path does not exist:`, `Workspace is not a git repository:`, and `Repository path is already registered to workspace` with the ID. Choose another folder.
 
-#### Abbreviation [#repository-configuration-abbreviation]
+#### Tile letters [#repository-configuration-abbreviation]
 
 - Sets the text on the workspace tile, up to 3 characters.
 - The default is blank. The tile then shows initials from the workspace name, and the field placeholder shows them too.
@@ -482,8 +482,8 @@ A blank name fails the save with `Workspace name cannot be blank.`
 
 - Sets the color of the workspace tile. Choose **Automatic**, one of the 10 colors, or **Custom**.
 - The default is **Automatic**, which keeps the tile neutral.
-- **Custom** opens a field for a 6-digit RGB hex value, such as `f08c00`. A full value applies at once. Press Enter or Escape to close the field.
-- An incomplete value shows `Enter a 6-digit RGB hex value, such as f08c00.` when you press Enter.
+- **Custom** opens the color picker of your system. The color that you pick applies at once.
+- After you pick one of the 10 colors, **Custom** keeps your last custom color. Select **Custom** to use it again.
 - A saved color that is not one of the 10 colors shows as **Custom**.
 
 #### Custom worktree folder [#repository-configuration-worktree-base-path]

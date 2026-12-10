@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
+import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { resolveFolderPickerInitialPath } from "./settings-repository-configuration-section-model";
-import { WorkspaceTileCard } from "./settings-workspace-tile-card";
+import { WorkspaceTileFields } from "./settings-workspace-tile-fields";
 
 const BRANCH_PREFIX = { name: "branchPrefix" } as const;
 const TARGET_BRANCH = { name: "defaultTargetBranch" } as const;
@@ -72,18 +73,8 @@ export function RepositoryConfigurationSection({
         <RepositoryWorkspaceSection
           isDisabled={isDisabled}
           selectedRepoConfig={selectedRepoConfig}
+          selectedWorkspace={selectedWorkspace}
           onPickRepoPath={() => setIsRepoPathPickerOpen(true)}
-          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-        />
-
-        {/* Remounting on the selected workspace drops a custom color draft and its hex error that
-            belong to the workspace the user just left. */}
-        <WorkspaceTileCard
-          key={selectedRepoConfig.workspaceId}
-          selectedRepoConfig={selectedRepoConfig}
-          iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
-          savedTileColor={selectedWorkspace?.tileColor ?? null}
-          isDisabled={isDisabled}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />
 
@@ -151,11 +142,13 @@ export function RepositoryConfigurationSection({
 function RepositoryWorkspaceSection({
   isDisabled,
   selectedRepoConfig,
+  selectedWorkspace,
   onPickRepoPath,
   onUpdateSelectedRepoConfig,
 }: {
   isDisabled: boolean;
   selectedRepoConfig: SettingsRepoConfig;
+  selectedWorkspace: RepositoryConfigurationSectionProps["selectedWorkspace"];
   onPickRepoPath: () => void;
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
@@ -163,26 +156,25 @@ function RepositoryWorkspaceSection({
     getSuccessDescription: (workspaceId) => workspaceId,
     errorLogContext: "RepositoryWorkspaceSection",
   });
+  const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
 
   return (
-    <section
-      aria-labelledby="repo-workspace-title"
-      className="grid gap-4 rounded-md border border-border bg-well-30 p-4"
-    >
-      <div className="grid gap-1">
-        <h3 id="repo-workspace-title" className="text-sm font-medium text-foreground">
-          Workspace
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          The workspace ID stays the same. You can change its name and repository folder.
-        </p>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="grid content-start gap-2">
-          <Label htmlFor="repo-workspace-name">Workspace name</Label>
+    <div className="grid gap-4">
+      <div className="grid gap-2">
+        <Label htmlFor="repo-workspace-name">Workspace name</Label>
+        <div className="flex items-center gap-3">
+          <WorkspaceTile
+            size="md"
+            workspace={{
+              workspaceName: selectedRepoConfig.workspaceName,
+              abbreviation: selectedRepoConfig.abbreviation ?? null,
+              tileColor: selectedRepoConfig.tileColor ?? null,
+              iconDataUrl,
+            }}
+          />
           <Input
             id="repo-workspace-name"
+            className="flex-1"
             value={selectedRepoConfig.workspaceName}
             disabled={isDisabled}
             onChange={(event) => {
@@ -194,34 +186,24 @@ function RepositoryWorkspaceSection({
             }}
           />
         </div>
-
-        <div className="grid content-start gap-2">
-          <Label htmlFor="repo-workspace-id">Workspace ID</Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id="repo-workspace-id"
-              className="flex-1 font-mono"
-              value={selectedRepoConfig.workspaceId}
-              readOnly
-              aria-describedby="repo-workspace-id-hint"
-            />
-            <CopyIconButton
-              className="size-9"
-              copied={copied}
-              ariaLabel="Copy workspace ID"
-              tooltipLabel="Copy workspace ID"
-              tooltipSide="top"
-              onClick={() => void copyToClipboard(selectedRepoConfig.workspaceId)}
-            />
-          </div>
-          <p id="repo-workspace-id-hint" className="text-xs text-muted-foreground">
-            Agents and MCP clients use this ID.
-          </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            ID <code className="font-mono text-foreground">{selectedRepoConfig.workspaceId}</code>
+          </span>
+          <CopyIconButton
+            className="size-6"
+            copied={copied}
+            ariaLabel="Copy workspace ID"
+            tooltipLabel="Copy workspace ID"
+            tooltipSide="top"
+            onClick={() => void copyToClipboard(selectedRepoConfig.workspaceId)}
+          />
+          <span>Agents and MCP clients use this ID.</span>
         </div>
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor="repo-path">Repository path</Label>
+        <Label htmlFor="repo-path">Repository folder</Label>
         <div className="flex items-center gap-2">
           <Input id="repo-path" className="flex-1" value={selectedRepoConfig.repoPath} readOnly />
           <Button
@@ -238,7 +220,18 @@ function RepositoryWorkspaceSection({
           Use a different Git repository folder if this workspace has moved on disk.
         </p>
       </div>
-    </section>
+
+      {/* Mounting again for each workspace drops the custom color of the workspace that the user
+          just left. */}
+      <WorkspaceTileFields
+        key={selectedRepoConfig.workspaceId}
+        selectedRepoConfig={selectedRepoConfig}
+        hasImage={iconDataUrl !== null}
+        savedTileColor={selectedWorkspace?.tileColor ?? null}
+        isDisabled={isDisabled}
+        onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+      />
+    </div>
   );
 }
 
