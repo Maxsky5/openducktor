@@ -1,7 +1,8 @@
+import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
+import { clearWorkspaceSessionMessageQueues } from "./sqlite-session-message-queues";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
-  resolveRuntimeProfileId,
   type WorkspaceSession,
   type WorkspaceSessionActivity,
   workspaceSessionActivitySchema,
@@ -37,6 +38,7 @@ import {
   decodeRecord,
   readActiveWorkspaceSessions,
   encodeWorkspaceSessionRecord,
+  validateWorkspaceSessionRecord as validateRecord,
   workspaceSessionScope,
 } from "./sqlite-workspace-session-reads";
 import { normalizeSessionMcpServerOverrides } from "./sqlite-session-model-columns";
@@ -54,24 +56,6 @@ const withActivityTimestamps = (current: WorkspaceSession, occurredAt: number) =
   updatedAt: Math.max(current.updatedAt, occurredAt),
   lastActivityAt: Math.max(current.lastActivityAt ?? current.createdAt, occurredAt),
 });
-
-const validateRecord = (value: WorkspaceSession) =>
-  Effect.try({
-    try: () => {
-      const parsed = workspaceSessionSchema.parse(value);
-      const runtimeProfileId = resolveRuntimeProfileId(
-        parsed.runtimeKind,
-        parsed.runtimeProfileId ?? parsed.selectedModel?.runtimeProfileId,
-      );
-      return {
-        ...parsed,
-        runtimeProfileId,
-        selectedModel: parsed.selectedModel ? { ...parsed.selectedModel, runtimeProfileId } : null,
-      };
-    },
-    catch: (cause) =>
-      new HostValidationError({ message: "Invalid Workspace Session record.", cause }),
-  });
 
 const getRecord = (session: HostDatabaseSession, workspaceId: string, sessionId: string) =>
   session.readTransaction("workspaceSessionStore.getWithHandoffs", (read) =>
@@ -119,9 +103,11 @@ const claimScope = (
 export const createSqliteWorkspaceSessionStore = ({
   contextProvider,
   workspacesProvider,
+  onQueuesCleared,
 }: {
   contextProvider: SqliteTaskRepositoryContextProvider;
   workspacesProvider: SqliteWorkspacesReadProvider;
+  onQueuesCleared?: ((result: ClearedQueues) => void) | undefined;
 }): WorkspaceSessionStorePort => {
   const withDatabase = <A>(
     scope: WorkspaceSessionStoreScope,
@@ -172,6 +158,8 @@ export const createSqliteWorkspaceSessionStore = ({
               operation,
             );
           }
+          if (current.archivedAt === null && next.archivedAt !== null)
+            yield* clearWorkspaceSessionMessageQueues(transaction, ref, onQueuesCleared);
           return next;
         }),
       ),

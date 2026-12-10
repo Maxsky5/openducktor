@@ -131,7 +131,7 @@ const isWithinDirectory = (
 ): boolean => {
   const relative = localAttachmentPort.relativePath(directory, candidate);
   return (
-    relative === "" || (!relative.startsWith("..") && !localAttachmentPort.isAbsolutePath(relative))
+    relative !== "" && !relative.startsWith("..") && !localAttachmentPort.isAbsolutePath(relative)
   );
 };
 const isMissingAttachmentPath = (error: HostOperationErrorAggregate): boolean =>
@@ -334,9 +334,10 @@ export const createLocalAttachmentService = (
         const trimmedPath = path.trim();
         const attachmentDirectory = localAttachmentPort.stageDirectory();
         if (localAttachmentPort.isAbsolutePath(trimmedPath)) {
-          const canonicalDirectory = yield* localAttachmentPort
+          const stageDirectory = yield* localAttachmentPort
             .canonicalizePath(attachmentDirectory)
             .pipe(
+              Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)),
               Effect.mapError((error) =>
                 resolvePathError(
                   error,
@@ -356,8 +357,33 @@ export const createLocalAttachmentService = (
                 ),
               ),
             );
-          if (isWithinDirectory(localAttachmentPort, canonicalDirectory, canonicalPath)) {
+          const info = yield* localAttachmentPort.fileInfo(canonicalPath).pipe(
+            Effect.mapError((error) =>
+              error._tag === "HostPathNotFoundError"
+                ? attachmentUnavailableError()
+                : new HostOperationError({
+                    operation: "local_attachment.resolve_path",
+                    message: "Failed to inspect attachment.",
+                    cause: error,
+                  }),
+            ),
+          );
+          if (
+            info.isFile &&
+            stageDirectory &&
+            isWithinDirectory(localAttachmentPort, stageDirectory, canonicalPath)
+          )
             return { path: trimmedPath };
+          const queueDirectory = localAttachmentPort.queueDirectory?.();
+          if (info.isFile && queueDirectory) {
+            const canonicalQueueDirectory = yield* localAttachmentPort
+              .canonicalizePath(queueDirectory)
+              .pipe(Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)));
+            if (
+              canonicalQueueDirectory &&
+              isWithinDirectory(localAttachmentPort, canonicalQueueDirectory, canonicalPath)
+            )
+              return { path: trimmedPath };
           }
           return yield* Effect.fail(
             new HostValidationError({

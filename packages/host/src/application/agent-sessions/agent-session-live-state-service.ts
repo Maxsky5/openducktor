@@ -60,6 +60,7 @@ export const createAgentSessionLiveStateService = ({
   withProcessStartAdmission,
   faultLog,
   publish,
+  liveSequence = { value: 0 },
   observeNotificationInput,
   observeWorkflowInput,
   projectLiveEnvelope,
@@ -93,13 +94,12 @@ export const createAgentSessionLiveStateService = ({
   const executionEpisodes = createAgentSessionExecutionEpisodes();
   const engagement = createRuntimeSessionEngagement();
   // One publication position lets independent live consumers compare the history they applied.
-  let liveStateSequence = 0;
   const publishProjected = createAgentSessionLiveEnvelopePublisher(
     (envelope) => {
       observeWorkflowInput?.(envelope);
       publish(
         isAgentSessionLiveStateEnvelope(envelope) || envelope.type === "transcript_event"
-          ? { ...envelope, sequence: ++liveStateSequence }
+          ? { ...envelope, sequence: ++liveSequence.value }
           : envelope,
       );
     },
@@ -118,9 +118,7 @@ export const createAgentSessionLiveStateService = ({
     return publishEnvelopeResult(envelope).pipe(
       // After a refresh or a runtime release, a snapshot is the only report of each session.
       Effect.ensuring(
-        Effect.sync(() => {
-          if (envelope.type === "snapshot") messageQueues.observeChanges([envelope]);
-        }),
+        envelope.type === "snapshot" ? messageQueues.observeChanges([envelope]) : Effect.void,
       ),
       Effect.flatMap((faultLogFailure) =>
         faultLogFailure ? Effect.fail(faultLogFailure) : Effect.void,
@@ -298,6 +296,19 @@ export const createAgentSessionLiveStateService = ({
     withStartAdmission,
   });
 
+  const controls = createLiveSessionControlOperations({
+    adapterRegistry,
+    engagement,
+    lifecycle,
+    observations,
+    startedRoots,
+    withStartAdmission,
+    wrapMcpLaunch,
+    runControl,
+    runResolvedControl,
+    runAdmittedControl,
+    releaseWorkflowLaunchHold: (ref) => service.holdWorkflowLaunch(ref, false),
+  });
   const service: AgentSessionLiveStateService = {
     finalizeStartupPreparation: createStartupPreparationFinalizer({
       adapterRegistry,
@@ -306,7 +317,7 @@ export const createAgentSessionLiveStateService = ({
       read: readSession,
       requireAttached: lifecycle.requireAttached,
       publish: publishEnvelope,
-      sequence: () => liveStateSequence,
+      sequence: () => liveSequence.value,
     }),
     readStartedRoots: startedRoots.read,
     hasHandoffBlocker: (ref) => {
@@ -370,7 +381,7 @@ export const createAgentSessionLiveStateService = ({
               sessions: [...snapshots],
               messageQueues: messageQueues.listQueues(input.repoPath),
               ...observations.snapshot(input.repoPath),
-              sequence: liveStateSequence,
+              sequence: liveSequence.value,
             })),
           ),
         );
@@ -448,19 +459,17 @@ export const createAgentSessionLiveStateService = ({
           ),
         ),
       ),
-    ...createLiveSessionControlOperations({
-      adapterRegistry,
-      engagement,
-      lifecycle,
-      observations,
-      startedRoots,
-      withStartAdmission,
-      wrapMcpLaunch,
-      runControl,
-      runResolvedControl,
-      runAdmittedControl,
-      releaseWorkflowLaunchHold: (ref) => service.holdWorkflowLaunch(ref, false),
-    }),
+    ...controls,
+    // Only a completed reattach or continuation attaches a recovered queue. A snapshot can list a
+    // session whose controls the runtime has not installed yet.
+    resumeSession: (input) =>
+      controls
+        .resumeSession(input)
+        .pipe(Effect.tap(() => Effect.sync(() => messageQueues.observeAttached(input)))),
+    continueInterruptedTurn: (input) =>
+      controls
+        .continueInterruptedTurn(input)
+        .pipe(Effect.tap(() => Effect.sync(() => messageQueues.observeAttached(input)))),
     registerRuntimeAdapter: (adapter) =>
       lifecycle
         .registerRuntimeAdapter(adapter)

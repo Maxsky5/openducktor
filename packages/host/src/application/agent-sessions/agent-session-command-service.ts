@@ -36,6 +36,7 @@ import type { SessionGoalRules } from "./session-goal-rules";
 import { createSessionGoalCommands } from "./session-goal-commands";
 import { sessionGoalCommandOf } from "./session-message-system-command";
 import { createSessionCommandReadiness } from "./session-command-readiness";
+import { createSessionStop } from "./session-stop";
 import type { RuntimeHandoffFactory } from "./runtime-handoff-command";
 import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 
@@ -53,6 +54,7 @@ type ObservedSessionCommands = Pick<
 export const createAgentSessionCommandService = ({
   repositoryPolicy,
   pauseForStop,
+  queueHoldsSubmission,
   turnPreparation,
   readSessionRootRefs,
   approvalPolicy,
@@ -62,6 +64,7 @@ export const createAgentSessionCommandService = ({
 }: Omit<Parameters<typeof createTaskWorkflowSessionPolicy>[0], "resolveRoot"> & {
   repositoryPolicy: AgentSessionOperationPolicy;
   pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
+  queueHoldsSubmission?: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
   readSessionRootRefs: (repoPath: string) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
   approvalPolicy: Pick<
@@ -106,6 +109,7 @@ export const createAgentSessionCommandService = ({
     publish: runtime.publishOperation,
     retain: runtime.retainOperation,
     guardWork: handoff?.guardWork,
+    queueHoldsSubmission,
   });
   const { readAvailableSession, checkPending, requireReadySession } =
     createSessionCommandReadiness(runtime);
@@ -130,7 +134,6 @@ export const createAgentSessionCommandService = ({
     policyFor,
   });
 
-  /** Runs a command on a canonical session ref, under the policy of the session root. */
   const runScopedCommand = <Input extends AgentSessionLiveRef, A>(
     input: Input,
     operation: string,
@@ -180,6 +183,7 @@ export const createAgentSessionCommandService = ({
           ),
         ),
       ),
+    queueOwnership: owner.queueOwnership,
     commitQueueResume: owner.commit,
     prepareQueueResume: (input: AgentSessionSendContent) =>
       owner.run(
@@ -278,29 +282,13 @@ export const createAgentSessionCommandService = ({
       runScopedCommand(input, "reply to question", runtime.replyQuestion),
     allowDeniedAction: (input: Parameters<typeof runtime.allowDeniedAction>[0]) =>
       runScopedCommand(input, "allow denied action", runtime.allowDeniedAction),
-    stopSession: (
-      input: Parameters<typeof runtime.stopSession>[0],
-      options?: { onValidated: (ref: AgentSessionLiveRef) => void },
-    ) =>
-      owner.supervise(
-        Effect.gen(function* () {
-          const repoPath = yield* canonicalizeRepoPath(input.repoPath);
-          const ref = { ...input, repoPath };
-          const root = yield* owner.root(ref);
-          owner.cancel(ref);
-          cancelModelUpdate(ref);
-          options?.onValidated(ref);
-          yield* pauseForStop(ref);
-          return yield* owner.run(
-            { ...ref, sessionScope: root.sessionScope },
-            "stop",
-            runtime.stopSession(ref).pipe(
-              Effect.tap(() => owner.controlAccepted()),
-              Effect.andThen(owner.requireStopSettled(ref)),
-            ),
-          );
-        }),
-      ),
+    stopSession: createSessionStop({
+      canonicalizeRepoPath,
+      owner,
+      cancelModelUpdate,
+      pauseForStop,
+      stopRuntime: (ref) => runtime.stopSession(ref),
+    }),
     stopBackgroundTask: (input: Parameters<typeof runtime.stopBackgroundTask>[0]) =>
       runScopedCommand(input, "stop background task", runtime.stopBackgroundTask),
     releaseSession: (input: Parameters<typeof runtime.releaseSession>[0]) =>

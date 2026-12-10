@@ -10,17 +10,20 @@ import type { SessionHtmlPreviewStorePort } from "../../ports/session-html-previ
 /** The workspace data that workspace removal deletes beside its registration. */
 export const createNodeWorkspaceStorageRemoval = ({
   taskAssets,
+  removeWorkspaceMessageQueues,
   azureDevOpsConnection,
   gitlabConnection,
   browserService,
   sessionHtmlPreviewStore,
 }: {
+  removeWorkspaceMessageQueues: NonNullable<WorkspaceStoragePort["removeWorkspaceMessageQueues"]>;
   taskAssets: Pick<WorkspaceStoragePort, "removeWorkspaceTaskAssets">;
   azureDevOpsConnection: AzureDevOpsConnectionPort | undefined;
   gitlabConnection: Pick<GitlabConnectionPort, "release">;
   browserService: Pick<BrowserService, "removeWorkspace">;
   sessionHtmlPreviewStore: Pick<SessionHtmlPreviewStorePort, "removeWorkspace">;
 }): WorkspaceStoragePort => ({
+  removeWorkspaceMessageQueues,
   removeWorkspaceTaskAssets: taskAssets.removeWorkspaceTaskAssets,
   removeWorkspaceCredentials: (repoConfig) => {
     if (!azureDevOpsConnection) {

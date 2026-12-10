@@ -1,3 +1,8 @@
+import {
+  ACCEPTANCE_UNKNOWN_ERROR,
+  type QueuePause,
+} from "../../ports/session-message-queue-store-port";
+export type { QueuePause } from "../../ports/session-message-queue-store-port";
 import type {
   AcceptedAgentUserMessage,
   AgentMessageQueueAction,
@@ -20,6 +25,7 @@ export type QueueEntry = {
   readonly queuedAt: string;
   content: SubmittedContent;
   error?: string;
+  unavailableAttachmentIds?: string[];
   /** The native message ID of a delivery that has no conclusive result. */
   unknownMessageId?: string;
 } & (
@@ -29,83 +35,80 @@ export type QueueEntry = {
       editId: string;
     }
   | { state: Exclude<AgentQueuedMessageState, "editing">; editId?: undefined }
-  | { state: "reserved"; editId?: undefined }
 );
 
 export type MessageQueue = {
   readonly key: string;
   target: AgentMessageTarget;
   revision: number;
+  durable?: boolean;
   entries: QueueEntry[];
   pause: QueuePause | null;
+  pauseHold?: { blocksDelivery: boolean; writeFailed: boolean };
   /**
    * True while a new turn is in flight: a send of the composer, or the delivery of the first
    * entry. It keeps the queue, because the result of the send can still change it.
    */
   sendingNewTurn: boolean;
+  queuedSteerInFlight: boolean;
   /** Counts completed turns, so a refused new turn can tell if a turn ended meanwhile. */
   completedTurns: number;
 };
 
-/** Why the queue waits for the user. Only `snapshotOf` turns a pause into text. */
-export type QueuePause =
-  | { readonly cause: "stopped" | "turn_interrupted" | "turn_failed" | "left_runtime" }
-  | { readonly cause: "acceptance_unknown" | "acceptance_confirmed" }
-  | {
-      readonly cause: "agent_error" | "delivery_failed" | "steer_failed" | "accepted_then_failed";
-      readonly detail: string;
-    }
-  /**
-   * The turn stopped on a usage limit. The first turn after the stop decides the pause: a
-   * completed turn releases it, and another end replaces it with an ordinary cause.
-   */
-  | {
-      readonly cause: "usage_limit";
-      readonly detail: string;
-      /** The native message ID of the error, which repeats when the reset time arrives later. */
-      readonly stopId: string | undefined;
-      /** The failed turn of the stop ended, so the next turn end belongs to a resumed turn. */
-      readonly turnEnded: boolean;
-    };
-
 /** No message can reach a session that left its runtime until the user reopens it. */
 export const SESSION_LEFT_RUNTIME_REASON =
-  "The session is not running in its runtime. Reopen the session, then resume the queue.";
+  "The session is not running. Reopen it, then resume the queue.";
 export const ACCEPTANCE_UNKNOWN_REASON =
-  "OpenDucktor cannot tell if the agent received a message. The queue stays paused until the conversation shows it.";
+  "OpenDucktor cannot tell if the agent received a message. Check the conversation, then dismiss the message marked “Delivery unknown”.";
+export const QUEUE_SETTLEMENT_WRITE_FAILED_REASON =
+  "OpenDucktor could not save the queue after delivery started. Restart the host, then check the conversation and review the queue before resuming.";
 
-/** A pause text that tells the user how to go on. */
-const resumeText = (cause: string): string => `${cause} Resume the queue to send the next message.`;
-
+/**
+ * Why the queue waits, in words the user knows. The Resume queue button is the action, so the
+ * text names an action only when Resume cannot work.
+ */
 const pauseMessage = (pause: QueuePause): string => {
   switch (pause.cause) {
     case "stopped":
-      return resumeText("You stopped the agent.");
+      return "You stopped the agent.";
     case "turn_interrupted":
-      return resumeText("The turn was interrupted.");
+      return "The last turn stopped before it finished.";
     case "turn_failed":
-      return resumeText("The turn failed.");
+      return "The last turn failed.";
     case "left_runtime":
       return SESSION_LEFT_RUNTIME_REASON;
     case "acceptance_unknown":
       return ACCEPTANCE_UNKNOWN_REASON;
     case "acceptance_confirmed":
-      return resumeText("The agent received the message whose delivery was unknown.");
+      return "The agent received the message whose delivery was unknown.";
+    case "acceptance_dismissed":
+      return "You dismissed a message that the agent may have received. Check the conversation before you send the next one.";
     case "agent_error":
-      return resumeText(`The agent stopped with an error: ${pause.detail}`);
+      return `The agent stopped with an error: ${pause.detail}`;
     case "usage_limit":
-      return `The agent stopped on a usage limit: ${pause.detail} The next message waits until the session resumes, or until you resume the queue.`;
+      return `The agent reached a usage limit: ${pause.detail} The next message waits until the session resumes.`;
     case "delivery_failed":
-      return `Delivery failed: ${pause.detail} Resume the queue to try again.`;
+      return pause.detail;
     case "steer_failed":
-      return resumeText(`Steering failed: ${pause.detail}`);
+      return `Steering failed: ${pause.detail}`;
     case "accepted_then_failed":
       return `The agent received the message, but a later update failed: ${pause.detail}`;
   }
 };
 
-const ACCEPTANCE_UNKNOWN_ERROR =
-  "OpenDucktor cannot tell if the agent received this message. Nobody can send it again until the conversation shows it. Restarting OpenDucktor clears the queue.";
+const visiblePause = (queue: MessageQueue): AgentMessageQueueSnapshot["pause"] => {
+  if (queue.pauseHold?.writeFailed && queue.entries.length > 0) {
+    if (queue.entries.some(isQueuedDeliveryStarted))
+      return { message: QUEUE_SETTLEMENT_WRITE_FAILED_REASON };
+    if (queue.pause?.cause !== "acceptance_unknown") {
+      return {
+        message:
+          "OpenDucktor could not save the queue. Check available disk space and database permissions, then resume the queue.",
+      };
+    }
+  }
+  return queue.pause === null ? null : { message: pauseMessage(queue.pause) };
+};
 
 /** The submission ID stays with the content, so the accepted message can name it. */
 export const contentOf = ({
@@ -119,22 +122,22 @@ export const actionError = (message: string) =>
 export const snapshotOf = (queue: MessageQueue): AgentMessageQueueSnapshot => ({
   target: queue.target,
   revision: queue.revision,
-  entries: queue.entries
-    .filter((entry) => entry.state !== "reserved")
-    .map((entry): AgentQueuedMessage => {
-      const fields = {
-        submissionId: entry.submissionId,
-        parts: entry.content.parts,
-        queuedAt: entry.queuedAt,
-      };
-      const message: AgentQueuedMessage =
-        entry.state === "editing"
-          ? { ...fields, state: entry.state, editId: entry.editId }
-          : { ...fields, state: entry.state };
-      if (entry.error !== undefined) message.error = entry.error;
-      return message;
-    }),
-  pause: queue.pause === null ? null : { message: pauseMessage(queue.pause) },
+  entries: queue.entries.map((entry): AgentQueuedMessage => {
+    const fields = {
+      submissionId: entry.submissionId,
+      parts: entry.content.parts,
+      queuedAt: entry.queuedAt,
+    };
+    const message: AgentQueuedMessage =
+      entry.state === "editing"
+        ? { ...fields, state: entry.state, editId: entry.editId }
+        : { ...fields, state: entry.state };
+    if (entry.unavailableAttachmentIds?.length)
+      message.unavailableAttachmentIds = entry.unavailableAttachmentIds;
+    if (entry.error !== undefined) message.error = entry.error;
+    return message;
+  }),
+  pause: visiblePause(queue),
 });
 
 /** The runtime gave no conclusive answer, so the entry must not be sent again. */
@@ -153,14 +156,17 @@ export const findAcceptedEntry = (
     candidate.state === "acceptance_unknown"
       ? candidate.unknownMessageId === message.messageId ||
         candidate.submissionId === message.submissionId
-      : candidate.state !== "reserved" &&
-        isQueuedDeliveryStarted(candidate) &&
-        candidate.submissionId === message.submissionId,
+      : isQueuedDeliveryStarted(candidate) && candidate.submissionId === message.submissionId,
   );
 
 /** A pause ends with the last entry, because nothing waits. Returns true when it ended one. */
-export const endPauseIfEmpty = (queue: MessageQueue): boolean => {
-  if (queue.entries.length > 0 || queue.pause === null) return false;
+export const endPauseIfEmpty = (queue: MessageQueue, clearAcceptedFailure = false): boolean => {
+  if (
+    queue.entries.length > 0 ||
+    queue.pause === null ||
+    (!clearAcceptedFailure && queue.pause.cause === "accepted_then_failed")
+  )
+    return false;
   queue.pause = null;
   return true;
 };
@@ -172,13 +178,11 @@ export const removeEntry = (queue: MessageQueue, entry: QueueEntry): void => {
 
 const blockedActionMessage = (state: QueueEntry["state"]): string => {
   switch (state) {
-    case "reserved":
-      return "This message is no longer in the queue.";
     case "sending":
     case "steering":
       return "Delivery of this message already started.";
     case "acceptance_unknown":
-      return "OpenDucktor cannot tell if the agent received this message. Wait for the conversation to show it.";
+      return ACCEPTANCE_UNKNOWN_ERROR;
     case "editing":
     case "queued":
       return "Save or cancel the edit of this message first.";
@@ -186,9 +190,7 @@ const blockedActionMessage = (state: QueueEntry["state"]): string => {
 };
 
 export const findEntry = (queue: MessageQueue | undefined, submissionId: string) => {
-  const entry = queue?.entries.find(
-    (candidate) => candidate.state !== "reserved" && candidate.submissionId === submissionId,
-  );
+  const entry = queue?.entries.find((candidate) => candidate.submissionId === submissionId);
   if (!queue || !entry) {
     return Effect.fail(actionError("This message is no longer in the queue."));
   }
@@ -205,7 +207,7 @@ export const transitionEntry = (
   apply: () => void,
 ): Effect.Effect<void, HostValidationError> =>
   Effect.suspend(() => {
-    if (entry.state === "reserved" || !allowed.includes(entry.state)) {
+    if (!allowed.includes(entry.state)) {
       return Effect.fail(actionError(blockedActionMessage(entry.state)));
     }
     apply();
@@ -244,6 +246,7 @@ export const changeEntry = (
             entry.state = "queued";
             delete entry.editId;
             delete entry.error;
+            delete entry.unavailableAttachmentIds;
           }),
         ),
         Effect.as(true),
@@ -258,9 +261,17 @@ export const changeEntry = (
         ),
         Effect.as(true),
       );
+    case "dismiss":
+      return transitionEntry(entry, ["acceptance_unknown"], () => {
+        removeEntry(queue, entry);
+        queue.pause =
+          queue.entries.length === 0
+            ? null
+            : queue.entries.some((candidate) => candidate.state === "acceptance_unknown")
+              ? { cause: "acceptance_unknown" }
+              : { cause: "acceptance_dismissed" };
+      }).pipe(Effect.as(false));
     case "remove":
-      // A message with an unknown result stays until the conversation shows it, so it never
-      // repeats.
       return (
         entry.state === "editing"
           ? requireCurrentEdit(entry, action.editId ?? "")

@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "./in-memory-queue-persistence";
 import type {
   AcceptedAgentInput,
   AcceptedAgentUserMessage,
@@ -24,7 +25,10 @@ import {
   AgentSessionBusyError,
   AgentSessionMessageAcceptedError,
 } from "../../../ports/agent-session-send-error";
-import { createAgentMessageDeliveryService } from "../agent-message-delivery-service";
+import {
+  createAgentMessageDeliveryService,
+  type AgentMessageDeliveryDependencies,
+} from "../agent-message-delivery-service";
 
 export const ref = {
   repoPath: "/repo",
@@ -175,14 +179,18 @@ const sendFailure = (
  * `outcomes`, or accepts the message when none is left. Background work waits for
  * `runBackground`.
  */
-export const createHarness = (steering: AgentDeliveryAvailability = { available: true }) => {
+export const createHarness = (
+  steering: AgentDeliveryAvailability = { available: true },
+  persistence: AgentMessageDeliveryDependencies["persistence"] = inMemoryQueuePersistence(),
+) => {
   const calls: { readonly input: AgentSessionControlSendInput }[] = [];
   const outcomes: SendResult[] = [];
   const envelopes: AgentSessionLiveEnvelope[] = [];
-  const background: Effect.Effect<void>[] = [];
+  const background: Effect.Effect<void, import("../../../effect/host-errors").HostError>[] = [];
   let observedState: Parameters<typeof sessionState>[0] = { activity: "idle" };
   let onSend: (() => void) | null = null;
   const service = createAgentMessageDeliveryService({
+    persistence,
     submissionFingerprint: JSON.stringify,
     // A configured path can name the repository through a link, like `/repo-link`.
     canonicalizeRepoPath: (repoPath) =>
@@ -236,7 +244,7 @@ export const createHarness = (steering: AgentDeliveryAvailability = { available:
       state,
     };
     if (submissionId) event.submissionId = submissionId;
-    service.observeChanges([transcript(event)]);
+    Effect.runSync(service.observeChanges([transcript(event)]));
   };
   return {
     calls,
@@ -262,13 +270,17 @@ export const createHarness = (steering: AgentDeliveryAvailability = { available:
     },
     stop: (stopRef: typeof ref = ref) => Effect.runSync(service.pauseForStop(stopRef)),
     idle: () =>
-      service.observeChanges([
-        { type: "session_upsert", session: sessionState({ ...observedState, activity: "idle" }) },
-        turnEnd("completed"),
-      ]),
+      Effect.runSync(
+        service.observeChanges([
+          { type: "session_upsert", session: sessionState({ ...observedState, activity: "idle" }) },
+          turnEnd("completed"),
+        ]),
+      ),
     upsertSession: (state: Parameters<typeof sessionState>[0]) => {
       observedState = state;
-      service.observeChanges([{ type: "session_upsert", session: sessionState(state) }]);
+      Effect.runSync(
+        service.observeChanges([{ type: "session_upsert", session: sessionState(state) }]),
+      );
     },
     queueTexts: () =>
       service

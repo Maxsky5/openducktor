@@ -1,3 +1,4 @@
+import { createLocalAttachmentAdapter } from "@openducktor/host";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -87,6 +88,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {
     terminalService: terminal.service,
     taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     notificationStream: notifications,
+    localAttachments: createLocalAttachmentAdapter(),
     taskAssetReadService: {
       read: () => Effect.succeed(null),
       readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
@@ -1183,6 +1185,7 @@ test.each(["pending", "transferring"])(
     const controller = createRemoteAccessController(
       {
         ...f.services,
+        localAttachments: createLocalAttachmentAdapter(),
         taskAssetReadService: {
           ...f.services.taskAssetReadService,
           read: () =>

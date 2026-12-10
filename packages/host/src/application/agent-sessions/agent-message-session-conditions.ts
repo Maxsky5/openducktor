@@ -7,11 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { agentSessionRefKey, BLOCKED_ON_INPUT_REASON } from "@openducktor/core";
 import { HostValidationError } from "../../effect/host-errors";
-import {
-  type MessageQueue,
-  type QueuePause,
-  SESSION_LEFT_RUNTIME_REASON,
-} from "./agent-message-queue-model";
+import type { MessageQueue, QueuePause } from "./agent-message-queue-model";
 import { classifySessionMessageSystemCommand } from "./session-message-system-command";
 import {
   hasBlockingInput,
@@ -42,15 +38,21 @@ export const createSessionConditions = () => {
    */
   const goalDriven = new Set<string>();
   const blockedOnInput = new Set<string>();
+  const recoveredDetached = new Set<string>();
   const leftRuntime = new Set<string>();
   const unavailable = new Set<string>();
   const canDeliver = (key: string) =>
     !working.has(key) &&
     !goalDriven.has(key) &&
     !blockedOnInput.has(key) &&
+    !recoveredDetached.has(key) &&
     !leftRuntime.has(key) &&
     !unavailable.has(key);
   return {
+    /** A recovered queue waits until its session reattaches in this host run. */
+    recover: (key: string) => recoveredDetached.add(key),
+    attach: (key: string) => recoveredDetached.delete(key),
+    isDetached: (key: string) => recoveredDetached.has(key) || leftRuntime.has(key),
     isWorking: (sessionKey: string) => working.has(sessionKey),
     /**
      * Tells if a new message waits in the queue. While a goal drives the work, a goal command
@@ -60,9 +62,10 @@ export const createSessionConditions = () => {
       queue: Pick<MessageQueue, "key" | "entries" | "sendingNewTurn">,
       parts: AgentSessionUserMessagePart[],
     ): boolean =>
-      goalDriven.has(queue.key)
+      queue.entries.some((entry) => entry.state === "acceptance_unknown") ||
+      (goalDriven.has(queue.key)
         ? classifySessionMessageSystemCommand(parts).kind !== "goal"
-        : queue.entries.length > 0 || queue.sendingNewTurn,
+        : queue.entries.length > 0 || queue.sendingNewTurn),
     canDeliver,
     isBlockedOnInput: (sessionKey: string) => blockedOnInput.has(sessionKey),
     /** Applies one live change and returns what it means for the queue of its session. */
@@ -91,6 +94,7 @@ export const createSessionConditions = () => {
       const left = sessionLeftRuntime(envelope);
       if (left) {
         const key = agentSessionRefKey(left);
+        if (recoveredDetached.has(key)) return null;
         working.delete(key);
         goalDriven.delete(key);
         if (envelope.type === "session_removed") blockedOnInput.delete(key);
@@ -98,11 +102,6 @@ export const createSessionConditions = () => {
         return { kind: "pause", ref: left, pause: { cause: "left_runtime" } };
       }
       return envelope.type === "transcript_event" ? transcriptSignal(envelope.event) : null;
-    },
-    /** Explains what the user must resolve before Resume can release the queue. */
-    resumeBlocker: (sessionKey: string): string | null => {
-      if (blockedOnInput.has(sessionKey)) return BLOCKED_ON_INPUT_REASON;
-      return leftRuntime.has(sessionKey) ? SESSION_LEFT_RUNTIME_REASON : null;
     },
   };
 };

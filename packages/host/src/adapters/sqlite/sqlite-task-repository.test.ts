@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { access, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Effect, Result } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createDirectMergeRecord } from "../../ports/task-store-port-contract-fixtures";
@@ -22,6 +23,7 @@ import {
   readTaskColumnNullability,
 } from "./sqlite-task-store-test-support";
 import { openHostDatabaseConnection } from "./sqlite-host-database-connection";
+import { hostMigrationsFolder } from "./sqlite-migration-assets";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
 
 const cleanups = new Set<() => Promise<void>>();
@@ -201,11 +203,6 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
     expect(tableNames).not.toContain("task_store_schema_migrations");
     expect(tableNames).not.toContain("task_documents");
-    expect(readDrizzleMigrationRows(databasePath)).toEqual(
-      Array.from({ length: 14 }, () => ({
-        hash: expect.stringMatching(/^[a-f0-9]{64}$/),
-      })),
-    );
   });
 
   test("shares directory and schema initialization across concurrent first operations", async () => {
@@ -221,7 +218,9 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     );
 
     expect(results).toEqual(Array.from({ length: 8 }, () => []));
-    expect(readDrizzleMigrationRows(databasePath)).toHaveLength(14);
+    expect(readDrizzleMigrationRows(databasePath)).toEqual(
+      readMigrationFiles({ migrationsFolder: hostMigrationsFolder }).map(({ hash }) => ({ hash })),
+    );
   });
 
   test("enforces the approved task asset registry shape and cascades task deletion", async () => {

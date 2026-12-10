@@ -6,7 +6,7 @@ OpenDucktor stores shared workspace data and execution settings in `<config-root
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspace registration, settings and lifecycle; task data with the workflow and version of each task; agent session turns; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime profiles and runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
+| `database.sqlite` | Workspace registration, settings and lifecycle; task data with the workflow and version of each task; agent session turns and pending message queues; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime profiles and runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
 | `config.json` | Theme, appearance, chat, Kanban, general UI, notifications, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
@@ -31,6 +31,14 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 - `task_sessions.mcp_server_overrides` and `workspace_sessions.mcp_server_overrides` store optional per-session MCP server toggles as a nullable JSON text map from server name to boolean.
 - Empty maps compact to `NULL` on write. Runtime handoff clears the stored column to `NULL`, because MCP overrides belong to the runtime that started the session.
 - Migration `0013_session_mcp_overrides.sql` adds both nullable columns to existing databases.
+
+### Session message queues
+
+The host saves the waiting messages and pause state of saved task and workspace sessions in SQLite. Each queued message keeps a copy of its local attachments in `<config-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The host deletes that folder when the message leaves the queue.
+
+A saved message waits until its session reattaches in the current host run. If delivery started before the host stopped, the recovered queue shows **Delivery unknown** and stays paused. Check the conversation before you dismiss the entry or send its contents again. A host shutdown during a running turn pauses the queue of that session, so the next message does not follow the interrupted turn by itself.
+
+Startup moves every saved delivery that started to **Delivery unknown**. When a second host starts while another host sends a queued message, that message also shows **Delivery unknown**. The sending host then fails to save its result and holds the queue. The host never sends the message again.
 
 ### Workflow library
 
@@ -106,7 +114,7 @@ Pull request and direct merge dates are also integer milliseconds. Their public 
 
 ## Backup and downgrade
 
-For a compatible backup, stop all hosts and copy `database.sqlite` and `config.json`. Back up external asset files separately.
+For a compatible backup, stop all hosts and copy `database.sqlite` and `config.json`. Back up external asset files and `message-queue-attachments` separately.
 
 An older binary cannot use the host database and rejects preferences version 5. To run an older version, stop all hosts and restore `config.json.backup` as `config.json`. The original task-store databases are still in `task-stores`. Changes made after the upgrade are only in `database.sqlite`, so the older version does not show them.
 
@@ -118,7 +126,7 @@ Hosts acquire write ownership before reading values used by a mutation. Independ
 
 Processes use the same database without synchronization. Explicit reads return current committed rows. Another process's changes do not automatically refresh an open view. Use an explicit reload or later read to obtain them. Local commands keep the existing task and workspace-session events.
 
-Autopilot starts only from qualifying local committed transitions. Startup, migration, and reads do not dispatch work. Queued work retains the existing host-local cancellation rules.
+Autopilot starts only from qualifying local committed transitions. Startup, migration, and reads do not dispatch work. Autopilot launch attempts retain their host-local cancellation rules. A host checks saved queue state before changing it, so a stale host cannot dispatch a message another host has already changed.
 
 Runtime sessions and worktree activity are local to each host. When one host closes or removes a workspace, it checks only its own sessions. A session in another host can lose its worktree. Later database writes from that host fail with an actionable error. Close a workspace in every host before you remove it.
 

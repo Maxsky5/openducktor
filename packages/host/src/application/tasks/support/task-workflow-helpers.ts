@@ -1,3 +1,4 @@
+import type { QueueWrite } from "../../../ports/session-message-queue-store-port";
 import type {
   AgentSessionRecord,
   GlobalGitConfig,
@@ -27,6 +28,7 @@ export const commitWorkflowEvent = <E>(
   taskStore: Pick<TaskStorePort, "getTaskDelivery" | "transitionTask">,
   input: TaskIdInput,
   decide: DecideTaskTransition<E>,
+  enqueueMessage?: QueueWrite,
 ) =>
   Effect.gen(function* () {
     const { directMerge } = yield* taskStore.getTaskDelivery(input);
@@ -34,6 +36,7 @@ export const commitWorkflowEvent = <E>(
       workspaceId: input.workspaceId,
       repoPath: input.repoPath,
       taskId: input.taskId,
+      ...(enqueueMessage && { enqueueMessage }),
       decide: blockUnpublishedDirectMerge(directMerge, input.repoPath, decide),
     });
   });

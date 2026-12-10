@@ -23,7 +23,7 @@ type MessageQueueActionDependencies = Pick<
   "currentWorkspaceRepoPathRef" | "repoEpochRef" | "workspaceRepoPath"
 > & {
   adapter: Pick<AgentEnginePort, "manageMessageQueue">;
-  messageQueues: Pick<AgentMessageQueuesStore, "apply">;
+  messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
 };
@@ -31,13 +31,21 @@ type MessageQueueActionDependencies = Pick<
 export const createManageAgentMessageQueue =
   (dependencies: MessageQueueActionDependencies) =>
   async (identity: AgentSessionIdentity, action: AgentMessageQueueAction): Promise<void> => {
-    const session = requireLoadedSession(dependencies.readSessionSnapshot, identity);
     const repoPath = requireWorkspaceRepoPath(dependencies.workspaceRepoPath);
-    const target = toBoundRuntimeSessionRef(repoPath, session, "manage queued messages");
+    // A recovered queue keeps its target while its session is not loaded.
+    const queued = dependencies.messageQueues.getQueue({ ...identity, repoPath });
+    const session = dependencies.readSessionSnapshot(identity);
+    const target =
+      queued?.target ??
+      toBoundRuntimeSessionRef(
+        repoPath,
+        requireLoadedSession(dependencies.readSessionSnapshot, identity),
+        "manage queued messages",
+      );
     try {
       const result = await dependencies.adapter.manageMessageQueue({ ...target, action });
       dependencies.messageQueues.apply(result.queue);
-      if (result.acceptedMessage) {
+      if (result.acceptedMessage && session) {
         upsertAcceptedUserMessage(
           session,
           result.acceptedMessage,
@@ -48,7 +56,7 @@ export const createManageAgentMessageQueue =
     } catch (error) {
       const acceptedMessage =
         error instanceof HostInvokeError ? getAcceptedMessageAfterSendFailure(error, target) : null;
-      if (!acceptedMessage) throw error;
+      if (!acceptedMessage || !session) throw error;
       // The agent received the message, so it shows once and the later failure becomes a notice.
       upsertAcceptedUserMessage(session, acceptedMessage, undefined, dependencies.updateSession);
       appendSendFailureNotice(session, errorMessage(error), dependencies.updateSession, false);

@@ -38,6 +38,7 @@ export type CreateNodeHostCommandRouterInput = CreateNodeHostDefaultPortsInput &
 };
 
 export type EffectNodeHostCommandRouter = EffectHostCommandRouter & {
+  readonly localAttachments: import("../../ports/local-attachment-port").LocalAttachmentPort;
   readonly taskAssetReadService: TaskAssetReadService;
   readonly notificationStream: import("../../application/notifications/notification-stream").NotificationStream;
   readonly hostInstanceId: string;

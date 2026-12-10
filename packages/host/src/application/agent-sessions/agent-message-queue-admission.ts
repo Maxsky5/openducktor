@@ -1,78 +1,80 @@
-import type { AgentMessageSubmitResult } from "@openducktor/contracts";
-import { Effect } from "effect";
-import { type HostError, toHostOperationError } from "../../effect/host-errors";
-import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
+import type { createQueueRegistry } from "./agent-message-queue-registry";
+import type { createQueuePersistence } from "./agent-message-queue-persistence";
 import {
   markAcceptanceUnknown,
-  removeEntry,
   type MessageQueue,
   type SubmittedContent,
 } from "./agent-message-queue-model";
-import type { createQueueRegistry } from "./agent-message-queue-registry";
+import { Effect } from "effect";
+import { toHostOperationError, type HostError } from "../../effect/host-errors";
+import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
+import type { QueueWrite } from "../../ports/session-message-queue-store-port";
 
 /** Marks admission as soon as the task write commits, before the task update is published. */
-export type QueuedSubmissionCommit = (onCommitted: () => void) => Effect.Effect<unknown, HostError>;
+export type QueuedSubmissionCommit = (
+  write: QueueWrite,
+  onCommitted: () => void,
+) => Effect.Effect<unknown, HostError>;
 
 export type SubmitOptions = AgentSessionSendOptions & {
   onQueued?: (state: "queued" | "acceptance_unknown") => void;
 };
 
-export const createMessageQueueAdmission = (
-  registry: ReturnType<typeof createQueueRegistry>,
-  release: (queue: MessageQueue) => void,
-) => {
+export const createMessageQueueAdmission = ({
+  persistence,
+  registry,
+  release,
+}: {
+  persistence: ReturnType<typeof createQueuePersistence>;
+  registry: ReturnType<typeof createQueueRegistry>;
+  release: (queue: MessageQueue) => void;
+}) => {
+  const { mutate } = persistence;
   const { publish, forgetIfUnused } = registry;
-
-  /** Retains an uncertain message at the front of its queue and blocks repeat delivery. */
-  const queueUnknownMessage = (
-    queue: MessageQueue,
-    content: SubmittedContent,
-    messageId?: string,
-    options?: SubmitOptions,
-  ): AgentMessageSubmitResult => {
-    markAcceptanceUnknown(registry.enqueue(queue, content, "first"), messageId);
-    queue.pause ??= { cause: "acceptance_unknown" };
-    options?.onQueued?.("acceptance_unknown");
-    return { kind: "queued", queue: publish(queue) };
-  };
-
-  /** Stop can run while preparation waits. Check and enqueue without yielding. */
   const enqueue = (
     queue: MessageQueue,
     content: SubmittedContent,
     position: "first" | "last",
     options?: SubmitOptions,
     queuedCommit?: QueuedSubmissionCommit,
+    unknown?: { messageId: string | undefined },
   ) =>
     Effect.gen(function* () {
-      try {
-        options?.assertCurrent?.();
-      } catch (cause) {
-        forgetIfUnused(queue);
-        return yield* toHostOperationError(cause, "agent-message-delivery.enqueue");
-      }
-      const entry = registry.enqueue(queue, content, position);
-      if (!queuedCommit) {
-        options?.onQueued?.("queued");
-        return { kind: "queued" as const, queue: publish(queue) };
-      }
-
-      // Reserve the entry through the task write. The queue can pause it, but cannot deliver it yet.
-      entry.state = "reserved";
-      let committed = false;
-      const outcome = yield* Effect.exit(
-        queuedCommit(() => {
-          committed = true;
-          options?.onQueued?.("queued");
-        }),
+      yield* persistence.determineOwner(queue);
+      const state = unknown ? ("acceptance_unknown" as const) : ("queued" as const);
+      yield* mutate(
+        queue,
+        (draft, keep) =>
+          Effect.gen(function* () {
+            yield* Effect.try({
+              try: () => options?.assertCurrent?.(),
+              catch: (cause) => toHostOperationError(cause, "agent-message-delivery.enqueue"),
+            });
+            const entry = registry.enqueue(draft, content, position);
+            if (unknown) {
+              markAcceptanceUnknown(entry, unknown.messageId);
+              draft.pause = { cause: "acceptance_unknown" };
+            }
+            yield* keep(entry, unknown !== undefined);
+          }),
+        {
+          ...(queuedCommit && { commit: queuedCommit }),
+          onCommitted: () => options?.onQueued?.(state),
+        },
+      ).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            if (queue.entries.some((entry) => entry.submissionId === content.submissionId)) {
+              publish(queue);
+              if (queuedCommit) release(queue);
+            } else forgetIfUnused(queue);
+          }),
+        ),
       );
-      if (committed) entry.state = "queued";
-      else removeEntry(queue, entry);
       const snapshot = publish(queue);
-      release(queue);
-      if (outcome._tag === "Failure") return yield* Effect.failCause(outcome.cause);
+      if (queuedCommit) release(queue);
       return { kind: "queued" as const, queue: snapshot };
     });
 
-  return { enqueue, queueUnknownMessage };
+  return enqueue;
 };

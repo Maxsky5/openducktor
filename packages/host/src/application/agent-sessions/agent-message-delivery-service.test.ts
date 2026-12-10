@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
+import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import {
   acceptedThenFailed,
   createHarness,
@@ -23,15 +24,24 @@ describe("agent message delivery: submit and drain", () => {
       const entered = Effect.runSync(Deferred.make<void>());
       const release = Effect.runSync(Deferred.make<void>());
       const refusal = new HostOperationError({ operation: "test", message: "Event refused." });
+      const workflowTarget = {
+        ...target,
+        sessionScope: {
+          kind: "workflow" as const,
+          workspaceId: target.sessionScope.workspaceId,
+          taskId: "task-1",
+          role: "build",
+        },
+      };
       const feedback = h.service.submit(
         {
-          ...target,
+          ...workflowTarget,
           submissionId: "feedback",
           mode: "default",
           parts: [{ kind: "text", text: "feedback" }],
         },
         undefined,
-        (commit) =>
+        (_entry, commit) =>
           Effect.gen(function* () {
             yield* Deferred.succeed(entered, undefined);
             yield* Deferred.await(release);
@@ -45,10 +55,7 @@ describe("agent message delivery: submit and drain", () => {
           const submission = yield* Effect.forkChild(Effect.result(feedback));
           try {
             yield* Deferred.await(entered);
-            yield* Effect.promise(() => h.submit("later"));
-            expect(h.queueTexts()).toEqual(["later:queued"]);
-            h.idle();
-            yield* Effect.promise(() => h.runBackground());
+            expect(h.queueTexts()).toEqual([]);
             expect(h.sentTexts()).toEqual([]);
           } finally {
             yield* Deferred.succeed(release, undefined);
@@ -57,6 +64,17 @@ describe("agent message delivery: submit and drain", () => {
         }),
       );
 
+      h.outcomes.push("busy");
+      await Effect.runPromise(
+        h.service.submit({
+          ...workflowTarget,
+          submissionId: "later",
+          mode: "default",
+          parts: [{ kind: "text", text: "later" }],
+        }),
+      );
+      h.calls.length = 0;
+      h.idle();
       expect(result._tag).toBe(outcome === "success" ? "Success" : "Failure");
       expect(h.queueTexts()).toEqual(
         outcome === "success" ? ["feedback:queued", "later:queued"] : ["later:queued"],
@@ -75,7 +93,7 @@ describe("agent message delivery: submit and drain", () => {
     await h.submit("first");
     await h.submit("second");
 
-    h.service.observeChanges([foregroundEnd()]);
+    Effect.runSync(h.service.observeChanges([foregroundEnd()]));
     await h.runBackground();
     expect(h.sentTexts()).toEqual(["first:new_turn"]);
 
@@ -85,7 +103,7 @@ describe("agent message delivery: submit and drain", () => {
     expect(h.pause()).toBeNull();
 
     h.upsertSession({ activity: "running", foregroundTurnActive: true });
-    h.service.observeChanges([foregroundEnd()]);
+    Effect.runSync(h.service.observeChanges([foregroundEnd()]));
     h.upsertSession({ activity: "running", foregroundTurnActive: false });
     await h.runBackground();
     expect(h.sentTexts()).toEqual(["first:new_turn", "first:new_turn", "first:new_turn"]);
@@ -101,7 +119,7 @@ describe("agent message delivery: submit and drain", () => {
       foregroundTurnActive: false,
       statusUnavailableReason: "Claude connection lost. Reconnect the session.",
     });
-    h.service.observeChanges([foregroundEnd()]);
+    Effect.runSync(h.service.observeChanges([foregroundEnd()]));
     await h.runBackground();
     expect(h.sentTexts()).toEqual(["first:new_turn"]);
     h.upsertSession({ activity: "running", foregroundTurnActive: true });
@@ -127,11 +145,13 @@ describe("agent message delivery: submit and drain", () => {
       h.outcomes.push("busy");
       await h.submit("first");
       h.upsertSession({ activity: "running", foregroundTurnActive: true });
-      h.service.observeChanges([foregroundEnd(outcome)]);
+      Effect.runSync(h.service.observeChanges([foregroundEnd(outcome)]));
       h.upsertSession({ activity: "running", foregroundTurnActive: false });
       await h.runBackground();
       expect(h.sentTexts()).toEqual(["first:new_turn"]);
-      expect(h.pause()).toContain(outcome === "failed" ? "turn failed" : "turn was interrupted");
+      expect(h.pause()).toContain(
+        outcome === "failed" ? "turn failed" : "stopped before it finished",
+      );
       await h.manage({ kind: "resume" });
       await h.runBackground();
       expect(h.queueTexts()).toEqual([]);
@@ -140,7 +160,7 @@ describe("agent message delivery: submit and drain", () => {
 
   test("does not retain an automatic turn failure when no message waits", async () => {
     const h = createHarness();
-    h.service.observeChanges([foregroundEnd("failed")]);
+    Effect.runSync(h.service.observeChanges([foregroundEnd("failed")]));
     h.upsertSession({ activity: "running", foregroundTurnActive: false });
     expect(await h.submit("later")).toMatchObject({ kind: "accepted" });
     expect(h.service.listQueues("/repo")).toEqual([]);
@@ -312,9 +332,7 @@ describe("agent message delivery: submit and drain", () => {
 
     expect(harness.sentTexts()).toEqual(["first:new_turn"]);
     expect(harness.queueTexts()).toEqual(["first:queued"]);
-    expect(harness.pause()).toBe(
-      "You stopped the agent. Resume the queue to send the next message.",
-    );
+    expect(harness.pause()).toBe("You stopped the agent.");
   });
 
   test("forgets a pause that only protected a send that then failed", async () => {
@@ -334,25 +352,24 @@ describe("agent message delivery: submit and drain", () => {
     {
       turn: "a turn error, even with a completed turn in the same batch",
       changes: [turnError("Model overloaded."), turnEnd("completed")],
-      pause:
-        "The agent stopped with an error: Model overloaded. Resume the queue to send the next message.",
+      pause: "The agent stopped with an error: Model overloaded.",
     },
     {
       turn: "an interrupted turn",
       changes: [turnEnd(), turnEnd("interrupted")],
-      pause: "The turn was interrupted. Resume the queue to send the next message.",
+      pause: "The last turn stopped before it finished.",
     },
     {
       turn: "a failed turn",
       changes: [turnEnd("failed")],
-      pause: "The turn failed. Resume the queue to send the next message.",
+      pause: "The last turn failed.",
     },
   ])("pauses the queue after $turn until the user resumes it", async ({ changes, pause }) => {
     const harness = createHarness();
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    harness.service.observeChanges(changes);
+    Effect.runSync(harness.service.observeChanges(changes));
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn"]);
@@ -363,6 +380,55 @@ describe("agent message delivery: submit and drain", () => {
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
     expect(harness.service.listQueues("/repo")).toEqual([]);
+  });
+
+  test("pauses a waiting queue when the host shuts down during its turn", async () => {
+    const h = createHarness();
+    h.outcomes.push("busy");
+    await h.submit("queued");
+    h.upsertSession({ activity: "running", foregroundTurnActive: true });
+
+    await Effect.runPromise(h.service.pauseInterruptedTurns());
+
+    expect(h.pause()).toBe("The last turn stopped before it finished.");
+    h.idle();
+    await h.runBackground();
+    expect(h.sentTexts()).toEqual(["queued:new_turn"]);
+    expect(h.queueTexts()).toEqual(["queued:queued"]);
+  });
+
+  test("shows the attachment error when a queued attachment cannot be read", async () => {
+    const failures: unknown[] = [];
+    const memory = inMemoryQueuePersistence();
+    const h = createHarness(
+      undefined,
+      inMemoryQueuePersistence({
+        attachments: {
+          ...memory.attachments,
+          materialize: () =>
+            Effect.fail(
+              new HostOperationError({
+                operation: "messageQueue.attachments",
+                message: "Cannot read queued attachments: plan.pdf.",
+              }),
+            ),
+          verify: () => Effect.succeed([{ id: "plan", name: "plan.pdf" }]),
+        },
+        onBackgroundFailure: (failure) => failures.push(failure),
+      }),
+    );
+    h.outcomes.push("busy");
+    await h.submit("queued");
+
+    h.idle();
+    await h.runBackground();
+
+    expect(h.pause()).toBe("Cannot read queued attachments: plan.pdf.");
+    expect(failures).toEqual([]);
+    expect(h.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
+      state: "queued",
+      unavailableAttachmentIds: ["plan"],
+    });
   });
 
   test("keeps a stopped session queue paused until the user resumes it", async () => {
@@ -377,18 +443,16 @@ describe("agent message delivery: submit and drain", () => {
     await harness.submit("second");
 
     expect(harness.sentTexts()).toEqual(["first:new_turn"]);
-    expect(harness.pause()).toBe(
-      "You stopped the agent. Resume the queue to send the next message.",
-    );
+    expect(harness.pause()).toBe("You stopped the agent.");
     expect(harness.queueTexts()).toEqual(["first:queued", "second:queued"]);
   });
 
-  test("keeps a failed queued message in place with its cause and pauses delivery", async () => {
+  test.each([
+    ["Runtime is not ready.", "Runtime is not ready."],
+    ["   ", "The queued message could not be delivered."],
+  ])("keeps a failed queued message in place with its cause (%j)", async (message, detail) => {
     const harness = createHarness();
-    harness.outcomes.push(
-      "busy",
-      new HostOperationError({ operation: "test", message: "Runtime is not ready." }),
-    );
+    harness.outcomes.push("busy", new HostOperationError({ operation: "test", message }));
     await harness.submit("first");
     await harness.submit("second");
 
@@ -398,11 +462,9 @@ describe("agent message delivery: submit and drain", () => {
     expect(harness.service.listQueues("/repo")[0]?.entries[0]).toMatchObject({
       submissionId: "submission-first",
       state: "queued",
-      error: "Runtime is not ready.",
+      error: detail,
     });
-    expect(harness.pause()).toBe(
-      "Delivery failed: Runtime is not ready. Resume the queue to try again.",
-    );
+    expect(harness.pause()).toBe(detail);
     expect(harness.queueTexts()).toEqual(["first:queued", "second:queued"]);
   });
 
@@ -478,16 +540,12 @@ describe("agent message delivery: submit and drain", () => {
     await harness.submit("first");
     harness.upsertSession({ activity: "running" });
 
-    harness.service.observeChanges([change]);
+    Effect.runSync(harness.service.observeChanges([change]));
 
-    expect(harness.pause()).toBe(
-      "The session is not running in its runtime. Reopen the session, then resume the queue.",
-    );
+    expect(harness.pause()).toBe("The session is not running. Reopen it, then resume the queue.");
 
     harness.stop();
-    expect(harness.pause()).toBe(
-      "The session is not running in its runtime. Reopen the session, then resume the queue.",
-    );
+    expect(harness.pause()).toBe("The session is not running. Reopen it, then resume the queue.");
   });
 
   test("orders snapshots with one revision sequence across queue changes", async () => {
@@ -501,7 +559,9 @@ describe("agent message delivery: submit and drain", () => {
     const revisions = harness.envelopes.flatMap((envelope) =>
       envelope.type === "message_queue_updated" ? [envelope.queue.revision] : [],
     );
-    expect(revisions).toEqual([1, 2, 3]);
+    // Revisions start at the host start time, so they also grow across host restarts.
+    const start = Date.parse("2026-10-08T09:00:00.000Z");
+    expect(revisions).toEqual([start + 1, start + 2, start + 3]);
   });
 
   test("waits for blocking input and delivers after the answer", async () => {
@@ -555,14 +615,16 @@ describe("agent message delivery: submit and drain", () => {
     await harness.submit("first");
     harness.upsertSession({ activity: "running" });
     harness.stop();
-    harness.service.observeChanges([
-      {
-        type: "snapshot",
-        repoPath: "/repo",
-        messageQueues: [],
-        sessions: [sessionState({ activity: "idle" })],
-      },
-    ]);
+    Effect.runSync(
+      harness.service.observeChanges([
+        {
+          type: "snapshot",
+          repoPath: "/repo",
+          messageQueues: [],
+          sessions: [sessionState({ activity: "idle" })],
+        },
+      ]),
+    );
 
     await harness.manage({ kind: "resume" });
     await harness.runBackground();
@@ -587,19 +649,21 @@ describe("agent message delivery: usage-limit stops", () => {
     } satisfies AgentSessionLiveEnvelope;
   };
   const USAGE_LIMIT_PAUSE =
-    "The agent stopped on a usage limit: Session limit reached. The next message waits until the session resumes, or until you resume the queue.";
+    "The agent reached a usage limit: Session limit reached. The next message waits until the session resumes.";
 
   test("a completed turn after the stop releases the queue, also after a late reset", async () => {
     const harness = createHarness();
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]);
-    harness.service.observeChanges([usageLimitError("limit-1", 1_800_000_000_000)]);
+    Effect.runSync(
+      harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]),
+    );
+    Effect.runSync(harness.service.observeChanges([usageLimitError("limit-1", 1_800_000_000_000)]));
     await harness.runBackground();
     expect(harness.pause()).toBe(USAGE_LIMIT_PAUSE);
 
-    harness.service.observeChanges([foregroundEnd("completed")]);
+    Effect.runSync(harness.service.observeChanges([foregroundEnd("completed")]));
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
@@ -611,13 +675,15 @@ describe("agent message delivery: usage-limit stops", () => {
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]);
-    harness.service.observeChanges([foregroundEnd("failed")]);
-    harness.service.observeChanges([foregroundEnd("completed")]);
+    Effect.runSync(
+      harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]),
+    );
+    Effect.runSync(harness.service.observeChanges([foregroundEnd("failed")]));
+    Effect.runSync(harness.service.observeChanges([foregroundEnd("completed")]));
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn"]);
-    expect(harness.pause()).toBe("The turn failed. Resume the queue to send the next message.");
+    expect(harness.pause()).toBe("The last turn failed.");
   });
 
   test("a new usage-limit stop keeps the pause until a turn completes", async () => {
@@ -625,12 +691,16 @@ describe("agent message delivery: usage-limit stops", () => {
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]);
-    harness.service.observeChanges([usageLimitError("limit-2"), foregroundEnd("failed")]);
+    Effect.runSync(
+      harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]),
+    );
+    Effect.runSync(
+      harness.service.observeChanges([usageLimitError("limit-2"), foregroundEnd("failed")]),
+    );
     await harness.runBackground();
     expect(harness.pause()).toBe(USAGE_LIMIT_PAUSE);
 
-    harness.service.observeChanges([foregroundEnd("completed")]);
+    Effect.runSync(harness.service.observeChanges([foregroundEnd("completed")]));
     await harness.runBackground();
     expect(harness.sentTexts()).toEqual(["first:new_turn", "first:new_turn"]);
   });
@@ -640,14 +710,14 @@ describe("agent message delivery: usage-limit stops", () => {
     harness.outcomes.push("busy");
     await harness.submit("first");
 
-    harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]);
+    Effect.runSync(
+      harness.service.observeChanges([usageLimitError("limit-1"), foregroundEnd("failed")]),
+    );
     harness.stop();
-    harness.service.observeChanges([foregroundEnd("completed")]);
+    Effect.runSync(harness.service.observeChanges([foregroundEnd("completed")]));
     await harness.runBackground();
 
     expect(harness.sentTexts()).toEqual(["first:new_turn"]);
-    expect(harness.pause()).toBe(
-      "You stopped the agent. Resume the queue to send the next message.",
-    );
+    expect(harness.pause()).toBe("You stopped the agent.");
   });
 });

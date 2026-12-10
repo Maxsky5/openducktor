@@ -652,7 +652,7 @@ export const startTypescriptHostBackendEffect = ({
           cause,
         ),
     });
-    const localAttachments = createLocalAttachmentAdapter();
+    const localAttachments = createLocalAttachmentAdapter(configRoot);
     const browserPreviews = createBrowserPreviewProxies({
       reportFailure: (message, cause) => scheduleNonFatalWebEventFailure(logger, message, cause),
     });

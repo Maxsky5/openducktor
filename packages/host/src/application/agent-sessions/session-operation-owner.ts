@@ -1,12 +1,16 @@
+import { observeSessionConfirmation } from "./session-operation-confirmation";
 import {
   type AcceptedAgentInput,
   type AgentMessageTarget,
   type AgentSessionAuthorizedRoot,
   type AgentSessionLiveRef,
-  isAcceptedUserMessage,
   type SessionOperationObservation,
 } from "@openducktor/contracts";
-import { agentSessionRefKey, agentSessionScopesEqual, isSameSelection } from "@openducktor/core";
+import {
+  agentSessionRefKey,
+  agentSessionRefsEqual,
+  agentSessionScopesEqual,
+} from "@openducktor/core";
 import { Cause, Context, Effect } from "effect";
 import { z } from "zod";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
@@ -47,6 +51,8 @@ export const createSessionOperationOwner = (deps: {
   publish: AgentSessionLiveStateService["publishOperation"];
   retain: AgentSessionLiveStateService["retainOperation"];
   guardWork?: ((target: AgentMessageTarget) => Effect.Effect<void, HostError>) | undefined;
+  /** Tells if the session queue keeps this submission, so its entry blocks a repeat. */
+  queueHoldsSubmission?: ((ref: AgentSessionLiveRef, submissionId: string) => boolean) | undefined;
 }) => {
   const workers = createHostOperationWorkers();
   const gate = createSerialGate();
@@ -254,7 +260,14 @@ export const createSessionOperationOwner = (deps: {
                 delete operation.observation.modelChange;
               const publication = yield* Effect.result(publish(operation));
               if (
-                operation.observation.nativeOutcome === "uncertain" ||
+                // A queued submission with an uncertain result stays in its queue, which blocks
+                // only that queue. Other operations stay allowed.
+                (operation.observation.nativeOutcome === "uncertain" &&
+                  !(
+                    kind === "submission" &&
+                    submissionId !== undefined &&
+                    deps.queueHoldsSubmission?.(ref, submissionId)
+                  )) ||
                 operation.preparation.model === "uncertain" ||
                 operation.preparation.reattach === "uncertain"
               )
@@ -302,6 +315,24 @@ export const createSessionOperationOwner = (deps: {
     });
   return {
     run,
+    queueOwnership: {
+      /** Runs a queue change that needs no live runtime, such as Remove or Dismiss. */
+      runQueueMaintenance: <A, E>(target: AgentMessageTarget, work: Effect.Effect<A, E>) =>
+        gate.run(
+          agentSessionRefKey(target),
+          Effect.gen(function* () {
+            const root = yield* deps.resolveRoot(target);
+            if (!agentSessionScopesEqual(root.sessionScope, target.sessionScope))
+              return yield* new HostValidationError({
+                field: "sessionScope",
+                message: "This queue belongs to another session. Reload the session and try again.",
+              });
+            return yield* deps.policyFor(target).run(target, "manage message queue", work);
+          }),
+        ),
+      rootOwnsQueue: (target: AgentMessageTarget) =>
+        Effect.map(deps.resolveRoot(target), (root) => agentSessionRefsEqual(root, target)),
+    },
     supervise,
     withRootLock: <A, E, R>(target: AgentMessageTarget, effect: Effect.Effect<A, E, R>) =>
       gate.run(
@@ -420,51 +451,8 @@ export const createSessionOperationOwner = (deps: {
         if (operation) operation.observation.nativeOutcome = "accepted";
         return Effect.void;
       }),
-    observe: (envelope: import("@openducktor/contracts").AgentSessionLiveEnvelope) => {
-      if (envelope.type === "transcript_event" && isAcceptedUserMessage(envelope.event)) {
-        const session = sessions.get(agentSessionRefKey(envelope.event.sessionRef));
-        if (!session) return;
-        const running = session.active;
-        if (
-          running &&
-          running.observation.submissionId === envelope.event.submissionId &&
-          envelope.event.submissionId
-        ) {
-          running.observation.acceptedInput = envelope.event;
-          running.observation.nativeOutcome = "accepted";
-          return { ...running.observation };
-        }
-        const prior = session.unresolved;
-        if (prior?.submissionId && prior.submissionId === envelope.event.submissionId) {
-          delete session.unresolved;
-          return { ...prior, nativeOutcome: "accepted" as const, acceptedInput: envelope.event };
-        }
-      }
-      if (envelope.type !== "session_upsert") return;
-      const session = sessions.get(agentSessionRefKey(envelope.session.ref));
-      if (!session) return;
-      const prior = session.unresolved;
-      if (!prior || envelope.session.statusUnavailableReason) return;
-      if (
-        (prior.kind === "model" || prior.failure?.stage === "model") &&
-        prior.modelChange?.selection &&
-        isSameSelection(prior.modelChange.selection, envelope.session.model)
-      ) {
-        delete session.unresolved;
-        return {
-          ...prior,
-          nativeOutcome: prior.kind === "model" ? ("accepted" as const) : prior.nativeOutcome,
-        };
-      }
-      if (prior.failure?.stage === "reattach") {
-        delete session.unresolved;
-        return {
-          ...prior,
-          reattached: true as const,
-          nativeOutcome: prior.kind === "reattach" ? ("accepted" as const) : prior.nativeOutcome,
-        };
-      }
-    },
+    observe: (envelope: import("@openducktor/contracts").AgentSessionLiveEnvelope) =>
+      observeSessionConfirmation(sessions, envelope),
     modelChanged: (
       selection: import("@openducktor/contracts").AgentSessionModelSelection | null,
       state: "committed" | "restored" | "unresolved",

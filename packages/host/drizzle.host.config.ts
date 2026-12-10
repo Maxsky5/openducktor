@@ -5,6 +5,7 @@ export default defineConfig({
   out: "./src/adapters/sqlite/drizzle-host",
   schema: [
     "./src/adapters/sqlite/sqlite-host-database-schema.ts",
+    "./src/adapters/sqlite/sqlite-session-message-queue-schema.ts",
     "./src/adapters/sqlite/sqlite-workspace-session-schema.ts",
     "./src/adapters/sqlite/sqlite-agent-session-turn-schema.ts",
     "./src/adapters/sqlite/sqlite-host-settings-schema.ts",

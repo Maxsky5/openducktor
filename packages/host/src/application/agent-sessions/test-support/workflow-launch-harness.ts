@@ -1,3 +1,4 @@
+import { inMemoryQueuePersistence } from "./in-memory-queue-persistence";
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
@@ -322,8 +323,9 @@ export const createLaunchHarness = async (
   );
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open(adapterProfileId);
-  const background: Effect.Effect<void>[] = [];
+  const background: Effect.Effect<void, import("../../../effect/host-errors").HostError>[] = [];
   const messageDelivery = createAgentMessageDeliveryService({
+    persistence: inMemoryQueuePersistence(),
     submissionFingerprint: JSON.stringify,
     canonicalizeRepoPath: (repoPath) => Effect.succeed(repoPath),
     prepare: (content) =>

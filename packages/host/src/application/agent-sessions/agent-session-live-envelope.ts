@@ -20,7 +20,11 @@ export type AgentSessionLiveFaultLogger = (message: string) => Effect.Effect<voi
 /** Message queues read published changes in order and join each repository snapshot. */
 export type AgentMessageQueueObserver = {
   readonly listQueues: (repoPath: string) => AgentMessageQueueSnapshot[];
-  readonly observeChanges: (envelopes: ReadonlyArray<AgentSessionLiveEnvelope>) => void;
+  readonly observeChanges: (
+    envelopes: ReadonlyArray<AgentSessionLiveEnvelope>,
+  ) => Effect.Effect<void>;
+  /** A reattach or continuation of the session completed in this host run. */
+  readonly observeAttached: (ref: AgentSessionLiveRef) => void;
 };
 
 type AgentSessionSnapshotEnvelope = Extract<AgentSessionLiveEnvelope, { type: "snapshot" }>;

@@ -140,6 +140,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
+  localAttachments: createLocalAttachmentAdapter(),
   hostSettings: {
     readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
     saveRemoteAccessSettings: () => Effect.void,

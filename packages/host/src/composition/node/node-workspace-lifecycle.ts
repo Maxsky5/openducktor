@@ -28,6 +28,7 @@ export const createNodeWorkspaceLifecycle = ({
   gitlab,
   browserService,
   htmlPreviews,
+  removeWorkspaceMessageQueues,
   taskSessionLifecycleCoordinator,
   workspaceSettingsService,
   worktreeFiles,
@@ -44,6 +45,9 @@ export const createNodeWorkspaceLifecycle = ({
   gitlab: NodeGitlabComposition;
   browserService: ReturnType<typeof createNodeBrowser>["browserService"];
   htmlPreviews: ReturnType<typeof createNodeHtmlPreviewServices>;
+  removeWorkspaceMessageQueues: Parameters<
+    typeof createNodeWorkspaceStorageRemoval
+  >[0]["removeWorkspaceMessageQueues"];
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   workspaceSettingsService: WorkspaceSettingsService;
   worktreeFiles: WorktreeFilePort;
@@ -61,6 +65,7 @@ export const createNodeWorkspaceLifecycle = ({
       gitlabConnection: gitlab.connection,
       browserService,
       sessionHtmlPreviewStore: htmlPreviews.store,
+      removeWorkspaceMessageQueues,
     }),
     taskSessionLifecycleCoordinator,
     taskStore: assets.taskStore,

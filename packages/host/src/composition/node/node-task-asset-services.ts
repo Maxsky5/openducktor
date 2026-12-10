@@ -1,3 +1,4 @@
+import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
 import { createSqliteAgentSessionTurnStore } from "../../adapters/sqlite/sqlite-agent-session-turn-store";
 import { Effect } from "effect";
@@ -80,6 +81,7 @@ export const createNodeTaskAssetServices = ({
   configuredTaskStore,
   isWorkspaceBlocked,
   onBackgroundFailure,
+  onQueuesCleared,
   workspaceSettingsService,
 }: {
   configDir: OpenDucktorConfigDir;
@@ -88,6 +90,7 @@ export const createNodeTaskAssetServices = ({
   resolveTaskStoreAccess: WorkspaceAdmissionService["resolveTaskStoreAccess"];
   configuredTaskStore?: TaskStorePort | undefined;
   isWorkspaceBlocked?: (workspaceId: string) => boolean;
+  onQueuesCleared?: (result: ClearedQueues) => void;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
   workspaceSettingsService: WorkspaceSettingsService;
 }): NodeTaskAssetServices => {
@@ -132,6 +135,7 @@ export const createNodeTaskAssetServices = ({
     configuredTaskStore ??
     createSqliteTaskRepository({
       contextProvider,
+      onQueuesCleared,
     });
   const taskAssetReadService = createTaskAssetReadService({
     filePort,
@@ -160,6 +164,7 @@ export const createNodeTaskAssetServices = ({
     runtimeHandoffs: createSqliteRuntimeHandoffStore(contextProvider),
     workspaceSessionStore: createSqliteWorkspaceSessionStore({
       contextProvider,
+      onQueuesCleared,
       workspacesProvider,
     }),
     taskOwnership: createSqliteTaskOwnershipReader(workspacesProvider),
