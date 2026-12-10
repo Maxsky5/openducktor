@@ -20,6 +20,8 @@ type RepositoryConfigurationSectionProps = {
   selectedRepoEffectiveWorktreeBasePath: string | null;
   /** The live workspace, whose repository image the tile shows in place of its label. */
   selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl"> | null;
+  /** The tile color that the selected workspace has saved, before the edits of the draft. */
+  savedTileColor: string | null;
   selectedRepoBranches: GitBranch[];
   selectedRepoBranchesError: string | null;
   loadingState: {
@@ -39,6 +41,7 @@ export function RepositoryConfigurationSection({
   selectedRepoConfig,
   selectedRepoEffectiveWorktreeBasePath,
   selectedWorkspace,
+  savedTileColor,
   selectedRepoBranches,
   selectedRepoBranchesError,
   loadingState,
@@ -78,6 +81,7 @@ export function RepositoryConfigurationSection({
           key={selectedRepoConfig.workspaceId}
           selectedRepoConfig={selectedRepoConfig}
           iconDataUrl={selectedWorkspace?.iconDataUrl ?? null}
+          savedTileColor={savedTileColor}
           isDisabled={isLoadingSettings || isSaving}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />

@@ -31,6 +31,9 @@ const stripHash = (hex: string): string => hex.replace(/^#/, "");
 const paletteEntryOf = (hex: string | null) =>
   hex === null ? undefined : WORKSPACE_TILE_PALETTE.find((entry) => entry.hex === hex);
 
+const isCustomColor = (hex: string | null): hex is string =>
+  hex !== null && paletteEntryOf(hex) === undefined;
+
 const radioValueOf = (pickedColor: string | null): string => {
   if (pickedColor === null) return AUTOMATIC_VALUE;
   return paletteEntryOf(pickedColor)?.id ?? CUSTOM_VALUE;
@@ -59,7 +62,7 @@ function TileColorSwatch({
       title={label}
       className={cn(
         "group relative rounded-[0.5625rem] border-2 border-transparent p-0.5 outline-none transition-colors",
-        "data-[state=unchecked]:hover:border-muted-foreground/70 dark:data-[state=unchecked]:hover:border-foreground/40",
+        "data-[state=unchecked]:hover:border-option-hover-border",
         "data-[state=checked]:border-primary-emphasis focus-visible:ring-2 focus-visible:ring-ring",
         "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-transparent",
       )}
@@ -84,6 +87,8 @@ type WorkspaceTileColorPickerProps = {
   idPrefix: string;
   /** The color the user picked, or `null` for the automatic neutral tile. */
   pickedColor: string | null;
+  /** The saved color of the workspace. A saved color outside the palette stays on Custom. */
+  savedColor: string | null;
   /** The text that the tile shows, for the face of the Automatic swatch. */
   tileLabel: string;
   isDisabled: boolean;
@@ -99,6 +104,7 @@ type WorkspaceTileColorPickerProps = {
 export function WorkspaceTileColorPicker({
   idPrefix,
   pickedColor,
+  savedColor,
   tileLabel,
   isDisabled,
   "aria-labelledby": ariaLabelledBy,
@@ -106,10 +112,12 @@ export function WorkspaceTileColorPicker({
   onChangeTileColor,
 }: WorkspaceTileColorPickerProps): ReactElement {
   // The last color outside the palette. It stays on the Custom swatch after the user picks a hue,
-  // so a press on Custom brings it back.
-  const [customColor, setCustomColor] = useState<string | null>(() =>
-    pickedColor !== null && paletteEntryOf(pickedColor) === undefined ? pickedColor : null,
+  // so a press on Custom brings it back. The card mounts again when the user comes back to the
+  // section, so a saved custom color is the start value when a hue is picked.
+  const [customColor, setCustomColor] = useState<string | null>(
+    () => [pickedColor, savedColor].find(isCustomColor) ?? null,
   );
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [isCustomOpen, setIsCustomOpen] = useState(false);
   const [hexInput, setHexInput] = useState("");
   const [hexError, setHexError] = useState<string | null>(null);
@@ -123,6 +131,10 @@ export function WorkspaceTileColorPicker({
   const typedColor = normalizeHexInput(hexInput);
 
   const openCustom = (): void => {
+    // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
+    setPortalContainer(
+      customSwatchRef.current?.closest<HTMLElement>("[data-slot='dialog-content']") ?? null,
+    );
     setHexInput(stripHash(customColor ?? ""));
     setHexError(null);
     setIsCustomOpen(true);
@@ -141,7 +153,7 @@ export function WorkspaceTileColorPicker({
     const normalized = normalizeHexInput(raw);
     if (normalized) {
       setHexError(null);
-      if (paletteEntryOf(normalized) === undefined) setCustomColor(normalized);
+      if (isCustomColor(normalized)) setCustomColor(normalized);
       onChangeTileColor(normalized);
       return;
     }
@@ -151,11 +163,6 @@ export function WorkspaceTileColorPicker({
       reportIncomplete || hasInvalidCharacter || candidateLength >= 6 ? HEX_ERROR_MESSAGE : null,
     );
   };
-
-  // A popover in a dialog must render in the dialog, or the dialog takes it as outside and closes.
-  const portalContainer = isCustomOpen
-    ? (customSwatchRef.current?.closest<HTMLElement>("[data-slot='dialog-content']") ?? null)
-    : null;
 
   return (
     <Popover open={isCustomOpen} onOpenChange={setIsCustomOpen}>

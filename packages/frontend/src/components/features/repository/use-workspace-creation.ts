@@ -46,7 +46,8 @@ export function useWorkspaceCreation({
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  const validationError = workspaceDetailsError(state, workspaces, existingIds);
+  const validationIssue = workspaceDetailsIssue(state, workspaces, existingIds);
+  const validationError = validationIssue?.message ?? null;
   const submitting = state.progress !== "idle";
   const busy = disabled || submitting || provider.pending !== null;
   // Continue saves the branch, because the setup can end before a retry of the submit.
@@ -217,6 +218,7 @@ export function useWorkspaceCreation({
     busy,
     canAbandon,
     validationError,
+    invalidField: validationIssue?.field ?? null,
     error: state.errorStage === state.stage ? state.error : null,
     openPicker: () => {
       if (!busy && !state.createdWorkspaceId) dispatch({ type: "picker", open: true });
@@ -260,20 +262,34 @@ export function useWorkspaceCreation({
 
 const WORKSPACE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** Why the workspace details cannot be saved, or null. */
-const workspaceDetailsError = (
+/** The details field that blocks the save. `repository` names the chosen folder. */
+type WorkspaceDetailsField = "repository" | "workspaceName" | "workspaceId";
+
+type WorkspaceDetailsIssue = { field: WorkspaceDetailsField; message: string };
+
+/** Why the workspace details cannot be saved, and which field to fix, or null. */
+const workspaceDetailsIssue = (
   state: State,
   workspaces: WorkspaceRecord[],
   existingIds: Set<string>,
-): string | null => {
+): WorkspaceDetailsIssue | null => {
   if (!state.repoPath || state.createdWorkspaceId) return null;
   const duplicateRepo = workspaces.find((workspace) => workspace.repoPath === state.repoPath);
-  if (duplicateRepo) return `Repository is already configured as ${duplicateRepo.workspaceName}.`;
-  if (!state.workspaceName.trim()) return "Workspace name cannot be blank.";
+  if (duplicateRepo)
+    return {
+      field: "repository",
+      message: `Repository is already configured as ${duplicateRepo.workspaceName}.`,
+    };
+  if (!state.workspaceName.trim())
+    return { field: "workspaceName", message: "Workspace name cannot be blank." };
   const workspaceId = state.workspaceId.trim();
   if (!WORKSPACE_ID_PATTERN.test(workspaceId))
-    return "Workspace ID must contain only lowercase letters, digits, and single dashes.";
-  if (existingIds.has(workspaceId)) return `Workspace ID already exists: ${workspaceId}`;
+    return {
+      field: "workspaceId",
+      message: "Workspace ID must contain only lowercase letters, digits, and single dashes.",
+    };
+  if (existingIds.has(workspaceId))
+    return { field: "workspaceId", message: `Workspace ID already exists: ${workspaceId}` };
   return null;
 };
 export type WorkspaceCreationStage = "repository" | "provider" | "information" | "models";
@@ -462,6 +478,8 @@ export type WorkspaceCreationController = {
   busy: boolean;
   canAbandon: boolean;
   validationError: string | null;
+  /** The field that `validationError` names, so the form can mark it. */
+  invalidField: WorkspaceDetailsField | null;
   /** Whether the details step is complete and Continue can open the models step. */
   canContinue: boolean;
   error: string | null;

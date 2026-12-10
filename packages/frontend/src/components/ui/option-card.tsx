@@ -15,7 +15,7 @@ function OptionCard({
     <RadioGroupPrimitive.Item
       data-slot="option-card"
       className={cn(
-        "group min-w-0 rounded-lg border border-input text-left outline-none transition-colors data-[state=unchecked]:hover:border-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-input dark:data-[state=unchecked]:hover:border-foreground/40 data-[state=checked]:border-primary-emphasis",
+        "group min-w-0 rounded-lg border border-input text-left outline-none transition-colors data-[state=unchecked]:hover:border-option-hover-border focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-input data-[state=checked]:border-primary-emphasis",
         className,
       )}
       {...props}

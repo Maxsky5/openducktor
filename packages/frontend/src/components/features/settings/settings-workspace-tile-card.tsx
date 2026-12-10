@@ -39,11 +39,13 @@ function TileSettingRow({
 export function WorkspaceTileCard({
   selectedRepoConfig,
   iconDataUrl,
+  savedTileColor,
   isDisabled,
   onUpdateSelectedRepoConfig,
 }: {
   selectedRepoConfig: SettingsRepoConfig;
   iconDataUrl: string | null;
+  savedTileColor: string | null;
   isDisabled: boolean;
   onUpdateSelectedRepoConfig: UpdateSelectedRepoConfig;
 }): ReactElement {
@@ -115,6 +117,7 @@ export function WorkspaceTileCard({
         <WorkspaceTileColorPicker
           idPrefix="repo-tile"
           pickedColor={tileColor}
+          savedColor={savedTileColor}
           tileLabel={tileLabel}
           isDisabled={isDisabled}
           aria-labelledby="repo-tile-color-label"

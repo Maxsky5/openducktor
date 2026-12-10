@@ -743,6 +743,7 @@ describe("workspace creation", () => {
     fireEvent.click(advanced);
     expect(screen.getByLabelText("Workspace ID").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("Workspace ID must contain");
+    expect(screen.getByLabelText("Workspace name").getAttribute("aria-invalid")).toBe("false");
 
     // A fixed ID stays in view until the user closes the section.
     fireEvent.change(screen.getByLabelText("Workspace ID"), { target: { value: "good-id" } });
@@ -1091,6 +1092,7 @@ describe("workspace creation", () => {
     await skipProvider();
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "" } });
     expect(screen.getByRole("alert").textContent).toContain("Workspace name cannot be blank");
+    expect(screen.getByLabelText("Workspace name").getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "repo" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to models" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));

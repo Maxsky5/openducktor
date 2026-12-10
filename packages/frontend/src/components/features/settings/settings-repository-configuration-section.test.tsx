@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { GitBranch, SettingsRepoConfig } from "@openducktor/contracts";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
 
@@ -13,6 +13,7 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
       selectedRepoConfig: { ...repoConfig, ...overrides },
       selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
       selectedWorkspace: null,
+      savedTileColor: null,
       selectedRepoBranches: [] satisfies GitBranch[],
       selectedRepoBranchesError: null,
       loadingState: {
@@ -32,11 +33,13 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
 const sectionElement = (
   overrides: Partial<SettingsRepoConfig>,
   onUpdateSelectedRepoConfig: (updater: RepoConfigUpdater) => void = () => {},
+  savedTileColor: string | null = null,
 ) =>
   createElement(RepositoryConfigurationSection, {
     selectedRepoConfig: { ...repoConfig, ...overrides },
     selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
     selectedWorkspace: null,
+    savedTileColor,
     selectedRepoBranches: [] satisfies GitBranch[],
     selectedRepoBranchesError: null,
     loadingState: {
@@ -77,6 +80,7 @@ describe("RepositoryConfigurationSection", () => {
         selectedRepoConfig: repoConfig,
         selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
         selectedWorkspace: null,
+        savedTileColor: null,
         selectedRepoBranches: [] satisfies GitBranch[],
         selectedRepoBranchesError: null,
         loadingState: {
@@ -247,6 +251,62 @@ describe("RepositoryConfigurationSection", () => {
       );
       fireEvent.click(screen.getByRole("radio", { name: "Custom (#f08c00)" }));
       expect(updaters[0]?.(repoConfig).tileColor).toBe("#f08c00");
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("keeps a saved custom color on the Custom swatch after a hue is picked", () => {
+    const updaters: RepoConfigUpdater[] = [];
+    // The card mounts again with the draft hue when the user comes back to the section.
+    const rendered = render(
+      sectionElement({ tileColor: "#3b82f6" }, (updater) => updaters.push(updater), "#0f766e"),
+    );
+
+    try {
+      expect(screen.getByRole("radio", { name: "Blue" }).getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(screen.getByRole("radio", { name: "Custom (#0f766e)" }));
+      expect(updaters[0]?.(repoConfig).tileColor).toBe("#0f766e");
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("applies the custom color but keeps the popover closed when arrow keys reach Custom", async () => {
+    const updaters: RepoConfigUpdater[] = [];
+    const rendered = render(
+      sectionElement({ tileColor: "#64748b" }, (updater) => updaters.push(updater), "#0f766e"),
+    );
+
+    try {
+      const slate = screen.getByRole("radio", { name: "Slate" });
+      act(() => slate.focus());
+      fireEvent.keyDown(slate, { key: "ArrowRight" });
+      const custom = screen.getByRole("radio", { name: "Custom (#0f766e)" });
+      await waitFor(() => expect(document.activeElement === custom).toBe(true));
+      fireEvent.keyUp(custom, { key: "ArrowRight" });
+
+      expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#0f766e");
+      expect(screen.queryByLabelText("Hex color") === null).toBe(true);
+      expect(custom.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  test("opens the hex field with Enter and returns focus to Custom on Escape", async () => {
+    const rendered = render(sectionElement({}));
+
+    try {
+      const custom = screen.getByRole("radio", { name: "Custom" });
+      act(() => custom.focus());
+      fireEvent.keyDown(custom, { key: "Enter" });
+      const hexInput = await screen.findByLabelText("Hex color");
+      await waitFor(() => expect(document.activeElement === hexInput).toBe(true));
+
+      fireEvent.keyDown(hexInput, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByLabelText("Hex color") === null).toBe(true));
+      await waitFor(() => expect(document.activeElement === custom).toBe(true));
     } finally {
       rendered.unmount();
     }
