@@ -11,9 +11,12 @@ import { createAzureDevOpsProtectedStorage } from "./protected-storage";
 // full suite runs in parallel.
 const NATIVE_STORAGE_TIMEOUT_MS = 30_000;
 
-// Linux CI has no Secret Service for libsecret.
+// These tests write to the real OS credential store. On a developer Mac, each run can open a
+// Keychain prompt, so only CI sets ODT_OS_SECURE_STORE_TESTS. Linux CI has no Secret Service.
+const runsNativeStorage =
+  process.env.ODT_OS_SECURE_STORE_TESTS === "1" && process.platform !== "linux";
 const testWithNativeStorage = (name: string, run: () => Promise<void>) =>
-  (process.platform === "linux" ? test.skip : test)(name, run, NATIVE_STORAGE_TIMEOUT_MS);
+  (runsNativeStorage ? test : test.skip)(name, run, NATIVE_STORAGE_TIMEOUT_MS);
 
 testWithNativeStorage("creates the cache directory for a first connection read", async () => {
   const configDir = await mkdtemp(path.join(tmpdir(), "openducktor-azure-storage-"));

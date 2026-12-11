@@ -41,6 +41,12 @@ Bun can interleave test files in one process. A file-wide module mock or process
 
 A `renderToStaticMarkup` test that uses Query or app context needs the same providers as a client-rendered test.
 
+Do not write to the real OS credential store in the default suite. On macOS, each write can open a Keychain prompt. Inject a fake persistence instead. The native Azure DevOps storage tests run only when `ODT_OS_SECURE_STORE_TESTS=1`. CI sets this variable for the host tests.
+
+```sh
+ODT_OS_SECURE_STORE_TESTS=1 bun run --filter @openducktor/host test src/adapters/git-providers/azure-devops/protected-storage.test.ts
+```
+
 Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) for Vite server tests in the web package. It gives each server a temporary cache and closes the server before cleanup. A test server must not share the running app's cache. Vite can delete that cache when the test uses different dependency settings.
 
 ## Mobile tests
