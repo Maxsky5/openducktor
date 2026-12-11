@@ -372,7 +372,10 @@ describe("createOpenCodeRuntimeStarter", () => {
       const starter = createOpenCodeRuntimeStarter({
         systemCommands: createSystemCommands(),
         readEnv: () => ({
-          ...process.env,
+          // CI sets test switches such as ODT_OS_SECURE_STORE_TESTS. Keep only the ODT names below.
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([name]) => !name.startsWith("ODT_")),
+          ),
           OPENCODE_SERVER_PASSWORD: "inherited-password",
           OPENCODE_SERVER_USERNAME: "inherited-username",
           OPENCODE_CONFIG_CONTENT:
