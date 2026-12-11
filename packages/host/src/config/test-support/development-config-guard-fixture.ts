@@ -2,12 +2,12 @@ import { mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { errorMessage } from "../../effect/host-errors";
 import {
-  assertDevelopmentConfigAllowed,
-  resolveOpenDucktorBaseDir,
+  admitConfigDirScope,
+  defaultOpenDucktorConfigDir,
   type OpenDucktorConfigDirScope,
 } from "../openducktor-config-dir";
 
-const productionRoot = resolveOpenDucktorBaseDir("production", {});
+const productionRoot = defaultOpenDucktorConfigDir("production");
 const homeDir = path.dirname(productionRoot);
 const alias = path.join(homeDir, "production-alias");
 const isolatedRoot = path.join(homeDir, ".openducktor-local");
@@ -21,7 +21,7 @@ const launch = (
   }: { allowProductionConfig?: boolean; scope?: OpenDucktorConfigDirScope } = {},
 ): string | null => {
   try {
-    assertDevelopmentConfigAllowed(scope, allowProductionConfig, {
+    admitConfigDirScope(scope, allowProductionConfig, {
       OPENDUCKTOR_CONFIG_DIR: configDir,
     });
     return null;
@@ -68,20 +68,29 @@ await mkdir(productionRoot);
 await mkdir(isolatedRoot);
 await symlink(productionRoot, alias, "junction");
 
+const direct = launch("~/.openducktor");
+const aliasResult = launch(alias);
+const defaultDevelopment = launch();
+const isolated = launch(isolatedRoot);
+const filesystemAliasResult = filesystemAlias ? { filesystemAlias: launch(filesystemAlias) } : {};
+// An admission lasts for the whole process, so these launches run last.
+const acknowledged = launch(alias, { allowProductionConfig: true });
+const production = launch(undefined, { scope: "production" });
+
 console.log(
   JSON.stringify({
     directBeforeCreation,
     caseAliasBeforeCreation,
     danglingTarget,
-    direct: launch("~/.openducktor"),
-    alias: launch(alias),
-    acknowledged: launch(alias, { allowProductionConfig: true }),
-    defaultDevelopment: launch(),
-    isolated: launch(isolatedRoot),
-    production: launch(undefined, { scope: "production" }),
+    direct,
+    alias: aliasResult,
+    acknowledged,
+    defaultDevelopment,
+    isolated,
+    production,
     ...beforeCreationAliasResults,
     ...unicodeAliasResults,
     ...caseFoldResults,
-    ...(filesystemAlias && { filesystemAlias: launch(filesystemAlias) }),
+    ...filesystemAliasResult,
   }),
 );

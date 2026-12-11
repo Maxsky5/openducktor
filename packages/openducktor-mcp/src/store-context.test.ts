@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ODT_TOOL_SCHEMAS, ODT_MCP_BRIDGE_VERSION } from "@openducktor/contracts";
 import { resolveStoreContext } from "./store-context";
+import { readTestConfigDir } from "./test-support/test-config-dir";
 import { mcpToolPayloadSchema, type McpToolPayload } from "./tool-results";
 
 const TEST_ACTIVE_STATUSES = ["open", "in_progress", "blocked"];
@@ -73,10 +74,13 @@ const createEmptyConfigDir = async (): Promise<string> => {
   return dir;
 };
 
+const TEST_CONFIG_DIR = readTestConfigDir();
+
 const clearStoreContextEnv = (): void => {
   for (const key of STORE_CONTEXT_ENV_KEYS) {
     delete process.env[key];
   }
+  process.env.OPENDUCKTOR_CONFIG_DIR = TEST_CONFIG_DIR;
 };
 
 const snapshotStoreContextEnv = (): StoreContextEnvSnapshot => ({

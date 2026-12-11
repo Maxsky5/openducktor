@@ -17,6 +17,7 @@ import {
   ODT_MCP_BRIDGE_VERSION,
 } from "@openducktor/contracts";
 import { mcpToolPayloadSchema, type McpToolPayload } from "../tool-results";
+import { readTestConfigDir } from "./test-config-dir";
 
 const TEST_ACTIVE_STATUSES = ["open", "in_progress", "blocked"];
 
@@ -489,18 +490,21 @@ export const connectClientWithEnv = async (
 export const browserRequests = (requests: RecordedRequest[]): RecordedRequest[] =>
   requests.filter((request) => request.url.startsWith("/invoke/odt_browser_"));
 
-/** Clears the MCP startup environment around each test and closes the servers that it started. */
+const TEST_CONFIG_DIR = readTestConfigDir();
+
+const resetMcpStartupEnv = (): void => {
+  for (const key of MCP_STARTUP_ENV_KEYS) {
+    delete process.env[key];
+  }
+  process.env.OPENDUCKTOR_CONFIG_DIR = TEST_CONFIG_DIR;
+};
+
+/** Resets the MCP startup environment around each test and closes the servers that it started. */
 export const useMcpServerTestLifecycle = (): void => {
-  beforeEach(() => {
-    for (const key of MCP_STARTUP_ENV_KEYS) {
-      delete process.env[key];
-    }
-  });
+  beforeEach(resetMcpStartupEnv);
 
   afterEach(async () => {
-    for (const key of MCP_STARTUP_ENV_KEYS) {
-      delete process.env[key];
-    }
+    resetMcpStartupEnv();
     await Promise.all([
       ...Array.from(activeMcpServers, async (server) => {
         activeMcpServers.delete(server);

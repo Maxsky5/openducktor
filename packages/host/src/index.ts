@@ -101,7 +101,7 @@ export {
 } from "./config/development-instance";
 export {
   ALLOW_PRODUCTION_CONFIG_FLAG,
-  assertDevelopmentConfigAllowed,
+  admitConfigDirScope,
   type OpenDucktorConfigDirScope,
   resolveOpenDucktorBaseDir,
 } from "./config/openducktor-config-dir";

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { sign, type SignOptions } from "@electron/osx-sign";
 import {
   ALLOW_PRODUCTION_CONFIG_FLAG,
-  assertDevelopmentConfigAllowed,
+  admitConfigDirScope,
   resolveDevelopmentInstanceId,
 } from "@openducktor/host";
 import { Effect, Exit } from "effect";
@@ -996,7 +996,7 @@ export const mainEffect = (): Effect.Effect<
   Effect.gen(function* () {
     const allowProductionConfig = process.argv.includes(ALLOW_PRODUCTION_CONFIG_FLAG, 2);
     yield* Effect.try({
-      try: () => assertDevelopmentConfigAllowed("dev", allowProductionConfig),
+      try: () => admitConfigDirScope("dev", allowProductionConfig),
       catch: (cause) => toElectronOperationError(cause, "electron.dev.check-config-directory"),
     });
     const rendererPort = yield* resolveRendererDevPortEffect(

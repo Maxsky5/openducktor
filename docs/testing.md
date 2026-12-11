@@ -71,6 +71,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - `packages/openducktor-mcp` runs with `bun test --parallel`, so each test file gets an isolated worker process.
 - The other workspaces run serially in one process.
 - The preload gives every parallel worker its own temp directory and config directory.
+- Bun reads `bunfig.toml` only from the current directory. Run `bun test` from a folder that has one, or the preload does not run. A test that then resolves `~/.openducktor` stops with an error.
 - Keep the timeout set in each workspace test script.
 - Fix a slow test at the source. Do not raise a timeout to hide it.
 - Give a single test an explicit per-test timeout only when its own work is heavy, such as a real process spawn or a full render flow. Name the cause in a comment above the timeout.

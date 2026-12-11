@@ -62,9 +62,8 @@ test.each([
     throw new Error(`Expected a production config guard result for the ${scenario} scenario.`);
   }
 
-  expect(result.error).toContain(
-    "Test scope refuses task asset access under the production config directory",
-  );
+  // The config directory guard refuses the root before task-asset safety runs.
+  expect(result.error).toContain("refused the production config directory");
   expect(result.after).toEqual(result.before);
   expect(result.taskState).toBe("present");
 });
