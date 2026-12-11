@@ -11,8 +11,7 @@ import { createAzureDevOpsProtectedStorage } from "./protected-storage";
 // full suite runs in parallel.
 const NATIVE_STORAGE_TIMEOUT_MS = 30_000;
 
-// These tests write to the real OS credential store. On a developer Mac, each run can open a
-// Keychain prompt, so only CI sets ODT_OS_SECURE_STORE_TESTS. Linux CI has no Secret Service.
+// See "Test isolation" in docs/testing.md. Linux CI has no Secret Service for libsecret.
 const runsNativeStorage =
   process.env.ODT_OS_SECURE_STORE_TESTS === "1" && process.platform !== "linux";
 const testWithNativeStorage = (name: string, run: () => Promise<void>) =>
