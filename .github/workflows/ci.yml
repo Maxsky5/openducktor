@@ -157,6 +157,8 @@ jobs:
       - name: Test host shard
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: packages/host
+        env:
+          ODT_OS_SECURE_STORE_TESTS: "1"
         run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Test script shard
