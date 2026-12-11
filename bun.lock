@@ -20,7 +20,7 @@
     },
     "apps/docs-website": {
       "name": "@openducktor/docs-website",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@fontsource-variable/space-grotesk": "^5.3.0",
         "@fontsource/ibm-plex-mono": "^5.3.0",
@@ -55,7 +55,7 @@
     },
     "apps/electron": {
       "name": "@openducktor/electron",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@azure/msal-node-extensions": "^5.6.3",
         "@ff-labs/fff-node": "0.11.0",
@@ -100,7 +100,7 @@
     },
     "apps/marketing-website": {
       "name": "@openducktor/marketing-website",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
         "@fontsource-variable/space-grotesk": "^5.3.0",
@@ -127,7 +127,7 @@
     },
     "apps/mobile": {
       "name": "@openducktor/mobile",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
         "@expo-google-fonts/space-grotesk": "0.4.1",
@@ -202,7 +202,7 @@
     },
     "packages/adapters-codex-app-server": {
       "name": "@openducktor/adapters-codex-app-server",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@noble/hashes": "^2.4.0",
         "@openducktor/contracts": "workspace:*",
@@ -217,7 +217,7 @@
     },
     "packages/adapters-opencode-sdk": {
       "name": "@openducktor/adapters-opencode-sdk",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@opencode/client": "2.4.2",
         "@openducktor/contracts": "workspace:*",
@@ -231,21 +231,21 @@
     },
     "packages/build-tools": {
       "name": "@openducktor/build-tools",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "bun-types": "^1.4.5",
       },
     },
     "packages/contracts": {
       "name": "@openducktor/contracts",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@openducktor/core",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/path-support": "workspace:*",
@@ -254,7 +254,7 @@
     },
     "packages/frontend": {
       "name": "@openducktor/frontend",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/modifiers": "^9.0.0",
@@ -346,7 +346,7 @@
     },
     "packages/frontend-core": {
       "name": "@openducktor/frontend-core",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -379,7 +379,7 @@
     },
     "packages/host": {
       "name": "@openducktor/host",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.12.0",
         "@anthropic-ai/claude-agent-sdk": "0.3.332",
@@ -424,7 +424,7 @@
     },
     "packages/host-client": {
       "name": "@openducktor/host-client",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -436,7 +436,7 @@
     },
     "packages/openducktor-mcp": {
       "name": "@openducktor/mcp",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "bin": {
         "openducktor-mcp": "dist/index.js",
       },
@@ -451,7 +451,7 @@
     },
     "packages/openducktor-web": {
       "name": "@openducktor/web",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "bin": {
         "openducktor-web": "dist/cli.js",
         "web": "dist/cli.js",
@@ -494,14 +494,14 @@
     },
     "packages/path-support": {
       "name": "@openducktor/path-support",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "bun-types": "^1.4.5",
       },
     },
     "packages/process-native": {
       "name": "@openducktor/process-native",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "@types/node": "^26.6.11",
         "bun-types": "^1.4.2",
@@ -509,7 +509,7 @@
     },
     "packages/product-scenes": {
       "name": "@openducktor/product-scenes",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/theme": "workspace:*",
         "gsap": "^3.15.1",
@@ -534,7 +534,7 @@
     },
     "packages/remote-host": {
       "name": "@openducktor/remote-host",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/host": "workspace:*",
@@ -552,7 +552,7 @@
     },
     "packages/runtime-orchestration": {
       "name": "@openducktor/runtime-orchestration",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -565,14 +565,14 @@
     },
     "packages/theme": {
       "name": "@openducktor/theme",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "bun-types": "^1.4.5",
       },
     },
     "packages/workflows": {
       "name": "@openducktor/workflows",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "zod": "^4.6.7",
@@ -580,7 +580,7 @@
     },
     "tools/oxlint/anti-slop": {
       "name": "@openducktor/anti-slop-oxlint",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "@oxlint/plugins": "1.95.0",
       },
@@ -936,6 +936,7 @@
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
 
     "@csstools/css-tokenizer": ["@csstools/css-tokenizer@4.0.3", "", {}, "sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA=="],
+
     "@decimalturn/toml-patch": ["@decimalturn/toml-patch@3.3.3", "", {}, "sha512-x3+jj/r8uEEnnVs0vgdSYxn4YXcnklZPmbQ105DI/e4mng+9z/eDUuc8PMwASab51CWt15DTVHLYiEbDBUzHJA=="],
 
     "@dnd-kit/accessibility": ["@dnd-kit/accessibility@3.1.1", "", { "dependencies": { "tslib": "^2.0.0" }, "peerDependencies": { "react": ">=16.8.0" } }, "sha512-2P+YgaXF+gRsIihwwY1gCsQSYnu9Zyj2py8kY5fFvUM1qm2WA2u639R6YNVfU4GWr+ZM5mqEsfHZZLoRONbemw=="],
