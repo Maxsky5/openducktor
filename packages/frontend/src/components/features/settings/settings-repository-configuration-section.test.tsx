@@ -286,6 +286,24 @@ describe("RepositoryConfigurationSection", () => {
       }
     });
 
+    test("keeps a typed hex value that names a palette color", () => {
+      const updaters: RepoConfigUpdater[] = [];
+      const onUpdate = (updater: RepoConfigUpdater) => updaters.push(updater);
+      const rendered = render(sectionElement({ tileColor: "#0f766e" }, onUpdate));
+
+      try {
+        openColors();
+        const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
+        fireEvent.change(hexInput, { target: { value: "#3b82f6" } });
+        expect(updaters.at(-1)?.(repoConfig).tileColor).toBe("#3b82f6");
+
+        rendered.rerender(sectionElement({ tileColor: "#3b82f6" }, onUpdate));
+        expect(hexInput.value).toBe("#3b82f6");
+      } finally {
+        rendered.unmount();
+      }
+    });
+
     test("closes when the user picks the color that is already checked", async () => {
       const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
 

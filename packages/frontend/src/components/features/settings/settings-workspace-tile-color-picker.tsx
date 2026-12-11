@@ -104,13 +104,13 @@ function HexField({
   onChangeTileColor: (nextTileColor: string) => void;
 }): ReactElement {
   const errorId = useId();
-  const customColor = customColorOf(pickedColor) ?? "";
-  const [draft, setDraft] = useState(customColor);
-  // A color from the system picker replaces the text, but the text that set the color stays.
-  const [shownColor, setShownColor] = useState(customColor);
-  if (customColor !== shownColor) {
-    setShownColor(customColor);
-    if (hexOfDraft(draft) !== customColor) setDraft(customColor);
+  const [draft, setDraft] = useState(() => customColorOf(pickedColor) ?? "");
+  // A new color from outside the field, such as a swatch or the system picker, replaces the text.
+  // The text stays when it already sets that color, also when it names a palette color.
+  const [shownColor, setShownColor] = useState(pickedColor);
+  if (pickedColor !== shownColor) {
+    setShownColor(pickedColor);
+    if (hexOfDraft(draft) !== pickedColor) setDraft(customColorOf(pickedColor) ?? "");
   }
   // A wrong character or a seventh digit is wrong at once. A short value is wrong only after the
   // user leaves the field, so the error does not show while the user types.

@@ -320,14 +320,20 @@ export const useCachedSessionGitSummary = ({
     sync();
     if (!workingDirectory) return;
     // A query that another component adds while it renders notifies the cache at once. The batched
-    // call runs after that render, as the listeners of `useQuery` do.
-    return queryClient.getQueryCache().subscribe(
+    // call runs after that render, as the listeners of `useQuery` do. A call that runs after the
+    // cleanup does nothing, because it reads the old working directory.
+    let isSubscribed = true;
+    const unsubscribe = queryClient.getQueryCache().subscribe(
       notifyManager.batchCalls((event) => {
-        if (event.query.queryKey[0] === gitQueryKeys.all[0]) {
+        if (isSubscribed && event.query.queryKey[0] === gitQueryKeys.all[0]) {
           sync();
         }
       }),
     );
+    return () => {
+      isSubscribed = false;
+      unsubscribe();
+    };
   }, [fallbackBranch, queryClient, repoPath, workingDirectory]);
 
   return summary;
