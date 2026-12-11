@@ -49,19 +49,21 @@ function Notice({
   error = null,
 }: NoticeProps): ReactElement {
   return (
-    <Alert variant={variant} role={variant === "destructive" ? "alert" : "note"}>
-      <Icon aria-hidden="true" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
-        {error ? (
-          <p role="alert" className="text-xs text-destructive-muted">
-            {errorMessage(error)}
-          </p>
-        ) : null}
-      </div>
-      {action ? <div className="shrink-0 self-center">{action}</div> : null}
-    </Alert>
+    <div className="px-4 pt-4">
+      <Alert variant={variant} role={variant === "destructive" ? "alert" : "note"}>
+        <Icon aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <AlertTitle>{title}</AlertTitle>
+          <AlertDescription>{description}</AlertDescription>
+          {error ? (
+            <p role="alert" className="text-xs text-destructive-muted">
+              {errorMessage(error)}
+            </p>
+          ) : null}
+        </div>
+        {action ? <div className="shrink-0 self-center">{action}</div> : null}
+      </Alert>
+    </div>
   );
 }
 
@@ -188,7 +190,7 @@ export function RepositorySharingScope({
   else if (sharing?.readError) banner = <ReadError sharing={sharing} />;
   return (
     <RepositorySharingContext value={context}>
-      {banner ? <div className="px-4 pt-4">{banner}</div> : null}
+      {banner}
       {children}
       {sharing && review ? (
         <TrustReviewDialog

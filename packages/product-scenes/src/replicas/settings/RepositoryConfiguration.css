@@ -1,52 +1,74 @@
 @layer replica {
   :where(.stage) {
-    /* RepositoryConfigurationSection: grid gap-4 p-4, then the card: grid gap-3 rounded-md border
-       border-border bg-well-30 p-4. */
+    /* RepositoryConfigurationSection: grid gap-5 p-4. */
     .repo-cfg-section {
       display: grid;
-      gap: calc(16 * var(--u));
+      align-content: start;
+      gap: calc(20 * var(--u));
       padding: calc(16 * var(--u));
     }
-    .repo-cfg-card {
+    /* ConfigurationGroup: grid gap-3 border-t border-border pt-5, without the line on the first
+       group, and an h3 in text-sm font-semibold. */
+    .repo-cfg-group {
       display: grid;
       gap: calc(12 * var(--u));
-      padding: calc(16 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(10 * var(--u));
-      background: color-mix(
-        in oklab,
-        var(--well) min(100%, calc(30% + var(--faint-lift) * 100%)),
-        transparent
-      );
+      min-width: 0;
     }
-    /* The title is text-sm font-medium, and the text under it is text-xs text-muted-foreground. */
-    .repo-cfg-card-head {
+    .repo-cfg-group + .repo-cfg-group {
+      padding-top: calc(20 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    .repo-cfg-group > h3 {
+      font-size: calc(14 * var(--u));
+      font-weight: 600;
+      line-height: calc(20 * var(--u));
+    }
+    /* A field: grid gap-2, with the Label (text-sm font-medium) over its control. */
+    .repo-cfg-field {
       display: grid;
-      gap: calc(4 * var(--u));
+      gap: calc(8 * var(--u));
+      min-width: 0;
     }
-    .repo-cfg-card-head b,
     .repo-cfg-field > b {
       font-size: calc(14 * var(--u));
       font-weight: 500;
       line-height: calc(20 * var(--u));
     }
-    .repo-cfg-card-head p,
+    /* A hint under a field: text-xs text-muted-foreground. */
     .repo-cfg-hint {
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    /* Workspace ID and Workspace name: grid gap-3 md:grid-cols-2. */
-    .repo-cfg-pair {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: calc(12 * var(--u));
-    }
-    /* A field: grid gap-2, with the Label over its control. */
-    .repo-cfg-field {
-      display: grid;
+    /* A control with a tile or a button: flex items-center gap-2. */
+    .repo-cfg-row {
+      display: flex;
+      align-items: center;
       gap: calc(8 * var(--u));
-      min-width: 0;
+    }
+    .repo-cfg-row > .ui-input {
+      flex: 1;
+    }
+    /* WorkspaceTile: rounded-lg shadow-sm in the neutral face, bg-workspace-rail-tile. Size md is
+       size-9. */
+    .repo-cfg-tile {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: var(--workspace-rail-tile);
+      box-shadow: var(--shadow-sm);
+      font-size: calc(12 * var(--u));
+      font-weight: 600;
+    }
+    /* Size xs: size-5 rounded-md with text-[0.5625rem]. */
+    .repo-cfg-tile-xs {
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: calc(6 * var(--u));
+      font-size: calc(9 * var(--u));
     }
     /* A read-only Input: read-only:border-field-read-only-border read-only:bg-field-read-only
        read-only:text-muted-foreground. */
@@ -55,55 +77,48 @@
       background: var(--field-read-only);
       color: var(--muted-foreground);
     }
-    .repo-cfg-abbreviation {
-      max-width: calc(96 * var(--u));
+    /* The folder buttons have sm:w-40. */
+    .repo-cfg-folder.ui-button {
+      flex: none;
+      width: calc(160 * var(--u));
     }
-    .repo-cfg-row {
+    /* CopyIconButton: size-9. */
+    .repo-cfg-square.ui-button {
+      flex: none;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+    }
+    .repo-cfg-square svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The tile fields: grid gap-3 md:grid-cols-2. */
+    .repo-cfg-pair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: calc(12 * var(--u));
+    }
+    /* COMBOBOX_TRIGGER_CLASS_NAME: h-9 justify-between rounded-md border border-field-border bg-card
+       px-3, with the value and ChevronsUpDown. */
+    .repo-cfg-select {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
-    }
-    .repo-cfg-grow {
-      flex: 1;
-    }
-    .repo-cfg-row > .ui-button {
-      flex: none;
-    }
-    /* The # before the Hex code field: font-mono text-sm text-muted-foreground. The field has
-       max-w-40 font-mono. */
-    .repo-cfg-hash {
-      color: var(--muted-foreground);
-      font-family: var(--mono);
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--field-border);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      box-shadow: var(--shadow-sm);
       font-size: calc(14 * var(--u));
     }
-    .repo-cfg-hex {
+    .repo-cfg-select > span:nth-child(2) {
       flex: 1;
-      max-width: calc(160 * var(--u));
     }
-    /* The swatches: flex flex-wrap items-center gap-2 of size-8 rounded-md border-border/60 buttons.
-       The selected Default swatch has ring-2 ring-ring ring-offset-2 ring-offset-background. */
-    .repo-cfg-swatches {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: calc(8 * var(--u));
-    }
-    .repo-cfg-swatch {
-      display: grid;
-      place-items: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
-      border: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 60%, transparent);
-      border-radius: calc(10 * var(--u));
-    }
-    .repo-cfg-default {
-      background: var(--card);
+    .repo-cfg-select > svg {
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
       color: var(--muted-foreground);
-    }
-    .repo-cfg-swatch[data-selected] {
-      box-shadow:
-        0 0 0 calc(2 * var(--u)) var(--background),
-        0 0 0 calc(4 * var(--u)) var(--ring);
     }
   }
 }

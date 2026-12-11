@@ -20,7 +20,12 @@ import { WorkspaceSessionHeader } from "../../replicas/studio/WorkspaceSessionHe
 import { AgentText } from "../../replicas/transcript/AgentText";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
 import { signature } from "../../sample/sessions";
-import { REPOSITORY_PATH, WORKSPACE, WORKSPACES } from "../../sample/workspace";
+import {
+  DEFAULT_WORKTREE_PATH,
+  REPOSITORY_PATH,
+  WORKSPACE,
+  WORKSPACES,
+} from "../../sample/workspace";
 import {
   type Chat,
   END_NAV,
@@ -95,6 +100,7 @@ export function KeyboardShortcutsView(props: SceneViewProps): ReactElement {
                     workspaceName={WORKSPACE}
                     initials={WORKSPACES[0].tile}
                     repositoryPath={REPOSITORY_PATH}
+                    defaultWorktreePath={DEFAULT_WORKTREE_PATH}
                   />
                 </RepositoriesPane>
               ),

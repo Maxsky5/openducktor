@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 export type StepperStep<Id extends string> = {
@@ -25,9 +25,24 @@ export function Stepper<Id extends string>({
   onStepChange,
 }: StepperProps<Id>): ReactElement {
   const activeIndex = steps.findIndex((item) => item.id === step);
+  const listRef = useRef<HTMLOListElement>(null);
+  const activeStepRef = useRef<HTMLLIElement>(null);
+
+  // A narrow window scrolls the steps, so the current step scrolls into view before the paint. Only
+  // the list scrolls: scrollIntoView would also scroll the dialog around it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const item = activeStepRef.current;
+    if (!list || !item) return;
+    const listBox = list.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    if (itemBox.left < listBox.left) list.scrollLeft -= listBox.left - itemBox.left;
+    else if (itemBox.right > listBox.right) list.scrollLeft += itemBox.right - listBox.right;
+  }, [activeIndex]);
 
   return (
     <ol
+      ref={listRef}
       aria-label={label}
       className={cn(
         "flex items-stretch gap-1 overflow-x-auto p-1 sm:gap-3",
@@ -83,8 +98,9 @@ export function Stepper<Id extends string>({
         return (
           <li
             key={item.id}
+            ref={isActive ? activeStepRef : undefined}
             aria-current={isActive ? "step" : undefined}
-            className={cn("flex min-w-0 items-stretch gap-1 sm:gap-3", fill && "flex-1")}
+            className={cn("flex items-stretch gap-1 sm:gap-3", fill && "flex-1")}
           >
             {onStepChange ? (
               <button

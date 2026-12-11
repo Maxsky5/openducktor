@@ -447,7 +447,7 @@ test("issue import opens repository configuration after browsing scripts and ses
     await settings.close(content);
     fireEvent.click(within(document.body).getByRole("button", { name: "Import issues" }));
     content = await settings.open("Open repository settings");
-    expect(content.getByLabelText<HTMLInputElement>("Repository path").value).toBe("/repo");
+    expect(content.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
   } finally {
     settings.unmount();
   }

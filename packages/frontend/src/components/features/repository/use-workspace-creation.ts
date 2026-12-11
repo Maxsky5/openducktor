@@ -46,7 +46,8 @@ export function useWorkspaceCreation({
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  const validationError = workspaceDetailsError(state, workspaces, existingIds);
+  const validationIssue = workspaceDetailsIssue(state, workspaces, existingIds);
+  const validationError = validationIssue?.message ?? null;
   const submitting = state.progress !== "idle";
   const busy = disabled || submitting || provider.pending !== null;
   // Continue saves the branch, because the setup can end before a retry of the submit.
@@ -122,23 +123,14 @@ export function useWorkspaceCreation({
       const completed = await runChange(async () => {
         // A lost acknowledgement can remove the host setup before its reply arrives.
         if (state.commitStatus === "complete") return;
-        const details: Pick<
-          WorkspaceProviderSetupCommit,
-          "workspaceId" | "workspaceName" | "abbreviation" | "tileColor"
-        > = {
-          workspaceId: state.workspaceId.trim(),
-          workspaceName: state.workspaceName.trim(),
-        };
-        const abbreviation = state.abbreviation.trim();
-        if (abbreviation) details.abbreviation = abbreviation;
-        if (state.tileColor) details.tileColor = state.tileColor;
         const modelDraftToSave =
           !state.defaultModelTouched && !state.modelDraft.defaultModel && fallbackDefaultModel
             ? { ...state.modelDraft, defaultModel: { ...fallbackDefaultModel } }
             : state.modelDraft;
         const namingModel = normalizeNamingModelForSave(modelDraftToSave.namingModel);
         const commitInput: Omit<WorkspaceProviderSetupCommit, "setupId" | "revision"> = {
-          ...details,
+          workspaceId: state.workspaceId.trim(),
+          workspaceName: state.workspaceName.trim(),
           defaultTargetBranch: targetBranch,
           ...prepareModelDefaultsForSave(modelDraftToSave),
         };
@@ -213,8 +205,6 @@ export function useWorkspaceCreation({
     repoPath: state.repoPath,
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
-    abbreviation: state.abbreviation,
-    tileColor: state.tileColor,
     defaultTargetBranch,
     targetBranches,
     defaultModelTouched: state.defaultModelTouched,
@@ -228,6 +218,7 @@ export function useWorkspaceCreation({
     busy,
     canAbandon,
     validationError,
+    invalidField: validationIssue?.field ?? null,
     error: state.errorStage === state.stage ? state.error : null,
     openPicker: () => {
       if (!busy && !state.createdWorkspaceId) dispatch({ type: "picker", open: true });
@@ -261,8 +252,6 @@ export function useWorkspaceCreation({
           ? state.workspaceId
           : uniquifyWorkspaceId(proposeWorkspaceId(workspaceName), existingIds),
       }),
-    updateAbbreviation: (abbreviation) => dispatch({ type: "abbreviation", abbreviation }),
-    updateTileColor: (tileColor) => dispatch({ type: "tileColor", tileColor }),
     updateDefaultTargetBranch: (targetBranch) =>
       dispatch({ type: "defaultTargetBranch", targetBranch }),
     updateModelDraft: (updater) => dispatch({ type: "models", updater }),
@@ -273,20 +262,35 @@ export function useWorkspaceCreation({
 
 const WORKSPACE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** Why the workspace details cannot be saved, or null. */
-const workspaceDetailsError = (
+/** A details field that the form can mark. */
+type WorkspaceDetailsField = "workspaceName" | "workspaceId";
+
+/** `field` is null when no field of the form is at fault, such as a folder in use. */
+type WorkspaceDetailsIssue = { field: WorkspaceDetailsField | null; message: string };
+
+/** Why the workspace details cannot be saved, and which field to fix, or null. */
+const workspaceDetailsIssue = (
   state: State,
   workspaces: WorkspaceRecord[],
   existingIds: Set<string>,
-): string | null => {
+): WorkspaceDetailsIssue | null => {
   if (!state.repoPath || state.createdWorkspaceId) return null;
   const duplicateRepo = workspaces.find((workspace) => workspace.repoPath === state.repoPath);
-  if (duplicateRepo) return `Repository is already configured as ${duplicateRepo.workspaceName}.`;
-  if (!state.workspaceName.trim()) return "Workspace name cannot be blank.";
+  if (duplicateRepo)
+    return {
+      field: null,
+      message: `Repository is already configured as ${duplicateRepo.workspaceName}.`,
+    };
+  if (!state.workspaceName.trim())
+    return { field: "workspaceName", message: "Workspace name cannot be blank." };
   const workspaceId = state.workspaceId.trim();
   if (!WORKSPACE_ID_PATTERN.test(workspaceId))
-    return "Workspace ID must contain only lowercase letters, digits, and single dashes.";
-  if (existingIds.has(workspaceId)) return `Workspace ID already exists: ${workspaceId}`;
+    return {
+      field: "workspaceId",
+      message: "Workspace ID must contain only lowercase letters, digits, and single dashes.",
+    };
+  if (existingIds.has(workspaceId))
+    return { field: "workspaceId", message: `Workspace ID already exists: ${workspaceId}` };
   return null;
 };
 export type WorkspaceCreationStage = "repository" | "provider" | "information" | "models";
@@ -323,8 +327,6 @@ type State = {
   repoPath: string;
   workspaceName: string;
   workspaceId: string;
-  abbreviation: string;
-  tileColor: string | null;
   /**
    * The branch that the user chose, or the effective branch that Continue saved. Null shows the
    * repository default.
@@ -347,8 +349,6 @@ type Action =
   | { type: "stage"; stage: WorkspaceCreationStage; pickerOpen?: boolean }
   | { type: "name"; workspaceName: string; workspaceId: string }
   | { type: "id"; workspaceId: string }
-  | { type: "abbreviation"; abbreviation: string }
-  | { type: "tileColor"; tileColor: string | null }
   | { type: "defaultTargetBranch"; targetBranch: GitTargetBranch }
   | {
       type: "models";
@@ -367,8 +367,6 @@ const initialState: State = {
   repoPath: "",
   workspaceName: "",
   workspaceId: "",
-  abbreviation: "",
-  tileColor: null,
   defaultTargetBranch: null,
   editedId: false,
   defaultModelTouched: false,
@@ -399,8 +397,6 @@ const reducer = (state: State, action: Action): State => {
         ...action,
         stage: "provider",
         pickerOpen: false,
-        abbreviation: "",
-        tileColor: null,
         defaultTargetBranch: null,
         editedId: false,
         defaultModelTouched: false,
@@ -414,10 +410,6 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, workspaceName: action.workspaceName, workspaceId: action.workspaceId };
     case "id":
       return { ...state, workspaceId: action.workspaceId, editedId: true };
-    case "abbreviation":
-      return { ...state, abbreviation: action.abbreviation };
-    case "tileColor":
-      return { ...state, tileColor: action.tileColor };
     case "defaultTargetBranch":
       return { ...state, defaultTargetBranch: action.targetBranch };
     case "models": {
@@ -474,8 +466,6 @@ export type WorkspaceCreationController = {
   repoPath: string;
   workspaceName: string;
   workspaceId: string;
-  abbreviation: string;
-  tileColor: string | null;
   defaultTargetBranch: GitTargetBranch | null;
   targetBranches: WorkspaceCreationTargetBranches;
   defaultModelTouched: boolean;
@@ -489,6 +479,8 @@ export type WorkspaceCreationController = {
   busy: boolean;
   canAbandon: boolean;
   validationError: string | null;
+  /** The field that `validationError` names, so the form can mark it. */
+  invalidField: WorkspaceDetailsField | null;
   /** Whether the details step is complete and Continue can open the models step. */
   canContinue: boolean;
   error: string | null;
@@ -500,8 +492,6 @@ export type WorkspaceCreationController = {
   next: () => void;
   updateWorkspaceId: (workspaceId: string) => void;
   updateWorkspaceName: (workspaceName: string) => void;
-  updateAbbreviation: (abbreviation: string) => void;
-  updateTileColor: (tileColor: string | null) => void;
   updateDefaultTargetBranch: (targetBranch: GitTargetBranch) => void;
   updateModelDraft: (
     updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,

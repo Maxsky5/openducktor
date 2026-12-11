@@ -32,6 +32,7 @@
   --segmented-selected-ring: var(--input);
   --segmented-hover: color-mix(in oklab, var(--segmented-selected) 50%, transparent);
   --control-border: var(--input);
+  --option-hover-border: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   --markdown-bullet: var(--input);
   --switch-checked: oklch(0.5 0.31 277.49);
   --switch-thumb: oklch(1 0 0);

@@ -1,56 +1,51 @@
-// The Configuration section of a repository in Settings: the Workspace identity card of
-// settings-repository-configuration-section.tsx, with WorkspaceIdentityFields of
-// workspace-identity-fields.tsx and WorkspaceTileColorPicker of workspace-tile-color-picker.tsx in
-// packages/frontend/src/components/features. The workspace has no abbreviation of its own and the
-// default tile color, so the Default swatch is selected and the picker shows no shades.
-import { FolderOpen, Slash } from "lucide-react";
+// The Workspace and Folders groups at the top of the Configuration section of a repository in
+// Settings, from settings-repository-configuration-section.tsx, settings-workspace-tile-fields.tsx,
+// and settings-workspace-tile-color-picker.tsx in packages/frontend/src/components/features/
+// settings. The Branches group stays under the bottom edge of the scene. The workspace has no letters of its own and no color, so the tile is neutral.
+import { ChevronsUpDown, Copy, FolderOpen } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import "./RepositoryConfiguration.css";
 
-/** The words of the card, the fields, and the picker. */
-export const IDENTITY_TEXT = {
-  title: "Workspace identity",
-  description: "The workspace ID stays the same. You can change its name and repository folder.",
-  workspaceId: "Workspace ID",
-  workspaceName: "Workspace name",
-  abbreviation: "Abbreviation",
-  abbreviationHint: "Up to 3 characters.",
+/** The words of the groups and the fields. */
+export const CONFIGURATION_TEXT = {
+  workspaceGroup: "Workspace",
+  name: "Name",
+  tileLetters: "Tile letters",
   tileColor: "Tile color",
-  hexCode: "Hex code",
-  repositoryPath: "Repository path",
+  noColor: "No color",
+  id: "ID",
+  idHint: "Agents and MCP clients use this ID. You cannot change it.",
+  foldersGroup: "Folders",
+  repositoryFolder: "Repository folder",
   changeFolder: "Change folder",
-  repositoryPathHint: "Use a different Git repository folder if this workspace has moved on disk.",
+  worktreeFolder: "Worktree folder",
+  chooseFolder: "Choose folder",
+  worktreeFolderHint: "Leave it blank to use the default folder.",
 } as const;
-
-/** The swatches of WORKSPACE_TILE_PALETTE in workspace-tile-appearance.ts, in their order. */
-export const TILE_PALETTE = [
-  "#ef4444",
-  "#f97316",
-  "#f59e0b",
-  "#22c55e",
-  "#10b981",
-  "#14b8a6",
-  "#0ea5e9",
-  "#3b82f6",
-  "#7c3aed",
-  "#d946ef",
-  "#f43f5e",
-  "#64748b",
-  "#ffffff",
-  "#000000",
-] as const;
 
 type RepositoryConfigurationProps = {
   workspaceId: string;
   workspaceName: string;
-  /** The initials that the abbreviation field shows as its placeholder. */
+  /** The letters that the tile shows. */
   initials: string;
   repositoryPath: string;
+  /** The default worktree folder, which the Worktree folder field shows as its placeholder. */
+  defaultWorktreePath: string;
 };
 
-/** A field of the card: grid gap-2 with the label over the control, and an optional hint. */
+/** ConfigurationGroup: an h3 in text-sm font-semibold over its fields, with a line above it. */
+function Group({ title, children }: { title: string; children: ReactNode }): ReactElement {
+  return (
+    <section className="repo-cfg-group">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** A field: grid gap-2, with the Label over its control and the hint under it. */
 function Field({
   label,
   hint,
@@ -64,7 +59,7 @@ function Field({
     <div className="repo-cfg-field">
       <b>{label}</b>
       {children}
-      {hint && <p className="repo-cfg-hint">{hint}</p>}
+      {hint ? <p className="repo-cfg-hint">{hint}</p> : null}
     </div>
   );
 }
@@ -74,55 +69,62 @@ export function RepositoryConfiguration({
   workspaceName,
   initials,
   repositoryPath,
+  defaultWorktreePath,
 }: RepositoryConfigurationProps): ReactElement {
   return (
     <div className="repo-cfg-section">
-      <div className="repo-cfg-card">
-        <div className="repo-cfg-card-head">
-          <b>{IDENTITY_TEXT.title}</b>
-          <p>{IDENTITY_TEXT.description}</p>
-        </div>
-        <div className="repo-cfg-pair">
-          <Field label={IDENTITY_TEXT.workspaceId}>
-            <Input placeholder="" value={workspaceId} className="repo-cfg-read-only" />
-          </Field>
-          <Field label={IDENTITY_TEXT.workspaceName}>
+      <Group title={CONFIGURATION_TEXT.workspaceGroup}>
+        <Field label={CONFIGURATION_TEXT.name}>
+          <span className="repo-cfg-row">
+            <span className="repo-cfg-tile">{initials}</span>
             <Input placeholder="" value={workspaceName} />
+          </span>
+        </Field>
+        <div className="repo-cfg-pair">
+          <Field label={CONFIGURATION_TEXT.tileLetters}>
+            <Input placeholder={initials} />
+          </Field>
+          <Field label={CONFIGURATION_TEXT.tileColor}>
+            <span className="repo-cfg-select">
+              <span className="repo-cfg-tile repo-cfg-tile-xs">{initials}</span>
+              <span>{CONFIGURATION_TEXT.noColor}</span>
+              <ChevronsUpDown />
+            </span>
           </Field>
         </div>
-        <Field label={IDENTITY_TEXT.abbreviation} hint={IDENTITY_TEXT.abbreviationHint}>
-          <Input placeholder={initials} className="repo-cfg-abbreviation" />
-        </Field>
-        <Field label={IDENTITY_TEXT.tileColor}>
-          <span className="repo-cfg-swatches">
-            <span className="repo-cfg-swatch repo-cfg-default" data-selected="">
-              <Slash />
-            </span>
-            {TILE_PALETTE.map((hex) => (
-              <span className="repo-cfg-swatch" style={{ backgroundColor: hex }} key={hex} />
-            ))}
-          </span>
-        </Field>
-        <Field label={IDENTITY_TEXT.hexCode}>
+        <Field label={CONFIGURATION_TEXT.id} hint={CONFIGURATION_TEXT.idHint}>
           <span className="repo-cfg-row">
-            <span className="repo-cfg-hash">#</span>
-            <Input placeholder="" className="repo-cfg-hex" />
-          </span>
-        </Field>
-        <Field label={IDENTITY_TEXT.repositoryPath} hint={IDENTITY_TEXT.repositoryPathHint}>
-          <span className="repo-cfg-row">
-            <Input
-              placeholder=""
-              value={repositoryPath}
-              className="repo-cfg-read-only repo-cfg-grow"
-            />
-            <Button variant="outline">
-              <FolderOpen />
-              {IDENTITY_TEXT.changeFolder}
+            <Input placeholder="" value={workspaceId} className="repo-cfg-read-only" />
+            <Button variant="outline" size="icon" className="repo-cfg-square">
+              <Copy />
             </Button>
           </span>
         </Field>
-      </div>
+      </Group>
+
+      <Group title={CONFIGURATION_TEXT.foldersGroup}>
+        <Field label={CONFIGURATION_TEXT.repositoryFolder}>
+          <span className="repo-cfg-row">
+            <Input placeholder="" value={repositoryPath} className="repo-cfg-read-only" />
+            <Button variant="outline" className="repo-cfg-folder">
+              <FolderOpen />
+              {CONFIGURATION_TEXT.changeFolder}
+            </Button>
+          </span>
+        </Field>
+        <Field
+          label={CONFIGURATION_TEXT.worktreeFolder}
+          hint={CONFIGURATION_TEXT.worktreeFolderHint}
+        >
+          <span className="repo-cfg-row">
+            <Input placeholder={defaultWorktreePath} />
+            <Button variant="outline" className="repo-cfg-folder">
+              <FolderOpen />
+              {CONFIGURATION_TEXT.chooseFolder}
+            </Button>
+          </span>
+        </Field>
+      </Group>
     </div>
   );
 }

@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   WORKSPACE_TILE_PALETTE,
   deriveWorkspaceInitials,
-  normalizeHexInput,
+  isLongTileLabel,
+  parseHexInput,
+  tileColorChoiceOf,
   tileForegroundColor,
-  tileShadeRamp,
+  workspaceTileLabel,
 } from "./workspace-tile-appearance";
 
 describe("deriveWorkspaceInitials", () => {
@@ -39,37 +41,52 @@ describe("deriveWorkspaceInitials", () => {
   });
 });
 
-describe("normalizeHexInput", () => {
-  test("accepts a 6-digit value with an optional hash in any case", () => {
-    expect(normalizeHexInput("F08C00")).toBe("#f08c00");
-    expect(normalizeHexInput(" #f08c00 ")).toBe("#f08c00");
+describe("workspaceTileLabel", () => {
+  test("uses the abbreviation without its outer spaces", () => {
+    expect(workspaceTileLabel(" iOS ", "Mobile app")).toBe("iOS");
+    expect(workspaceTileLabel("🚀", "Mobile app")).toBe("🚀");
   });
 
-  test.each(["f08c0", "f08c000", "gggggg", "", "#"])("rejects %p", (raw) => {
-    expect(normalizeHexInput(raw)).toBeNull();
+  test.each([null, undefined, "", "   "])("uses the initials for the abbreviation %p", (value) => {
+    expect(workspaceTileLabel(value, "Mobile app")).toBe("MA");
   });
 });
 
-describe("tileShadeRamp", () => {
-  test("returns five variants from the lightest to the darkest", () => {
-    const shades = tileShadeRamp("#3b82f6");
-    expect(shades).toHaveLength(5);
-    expect(shades.map((shade) => shade.level)).toEqual([1, 2, 3, 4, 5]);
-    expect(shades.map((shade) => shade.lightnessPercent)).toEqual([88, 72, 56, 40, 26]);
-    expect(shades.every((shade) => /^#[0-9a-f]{6}$/.test(shade.hex))).toBe(true);
+describe("parseHexInput", () => {
+  test("accepts a 6-digit value with an optional hash in any case", () => {
+    expect(parseHexInput("F08C00")).toEqual({ kind: "valid", hex: "#f08c00" });
+    expect(parseHexInput(" #f08c00 ")).toEqual({ kind: "valid", hex: "#f08c00" });
   });
 
-  test("keeps every shade inside its own ramp so a picked shade stays marked", () => {
-    for (const shade of tileShadeRamp("#3b82f6")) {
-      expect(tileShadeRamp(shade.hex).map((entry) => entry.hex)).toContain(shade.hex);
-    }
+  test.each(["", " ", "#"])("treats %p as empty", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "empty" });
   });
 
-  test("keeps a neutral color neutral", () => {
-    for (const shade of tileShadeRamp("#808080")) {
-      expect(shade.hex.slice(1, 3)).toBe(shade.hex.slice(3, 5));
-      expect(shade.hex.slice(3, 5)).toBe(shade.hex.slice(5, 7));
-    }
+  test.each(["f", "#f08", "F08c0"])("treats %p as a value that the user is still typing", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "partial" });
+  });
+
+  test.each(["f0x", "gggggg", "f08c000", "##f08c00"])("rejects %p", (raw) => {
+    expect(parseHexInput(raw)).toEqual({ kind: "invalid" });
+  });
+});
+
+describe("tileColorChoiceOf", () => {
+  test("tells no color, a palette color, and a custom color apart", () => {
+    expect(tileColorChoiceOf(null)).toEqual({ kind: "none" });
+    expect(tileColorChoiceOf("#3b82f6")).toEqual({
+      kind: "palette",
+      entry: { id: "blue", label: "Blue", hex: "#3b82f6" },
+    });
+    expect(tileColorChoiceOf("#0f766e")).toEqual({ kind: "custom", hex: "#0f766e" });
+  });
+});
+
+describe("isLongTileLabel", () => {
+  test("counts what a reader sees", () => {
+    expect(isLongTileLabel("iOS")).toBe(true);
+    expect(isLongTileLabel("AB")).toBe(false);
+    expect(isLongTileLabel("E\u0301M")).toBe(false);
   });
 });
 

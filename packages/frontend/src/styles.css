@@ -58,6 +58,7 @@
   --color-segmented-selected-ring: var(--segmented-selected-ring);
   --color-segmented-hover: var(--segmented-hover);
   --color-control-border: var(--control-border);
+  --color-option-hover-border: var(--option-hover-border);
   --color-switch-checked: var(--switch-checked);
   --color-switch-thumb: var(--switch-thumb);
   --color-chat-background: var(--chat-background);

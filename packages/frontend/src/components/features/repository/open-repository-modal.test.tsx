@@ -205,7 +205,7 @@ const chooseRepository = async () => {
   }
   fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   fireEvent.click(await screen.findByRole("button", { name: "Skip Git provider setup" }));
-  await screen.findByLabelText("Workspace ID");
+  await screen.findByLabelText("Workspace name");
 };
 
 describe("OpenRepositoryModal", () => {
@@ -331,7 +331,7 @@ describe("OpenRepositoryModal", () => {
         fireEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
         if (path === "add") {
           fireEvent.click(await screen.findByRole("button", { name: "Skip Git provider setup" }));
-          await screen.findByLabelText("Workspace ID");
+          await screen.findByLabelText("Workspace name");
           fireEvent.click(screen.getByRole("button", { name: "Continue to models" }));
           fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
         }
@@ -380,6 +380,7 @@ describe("OpenRepositoryModal", () => {
     await chooseRepository();
     expect(screen.queryByText("Reopen a workspace")).toBeNull();
     expect(screen.queryByRole("button", { name: /Old.*\/old/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("repo");
     fireEvent.change(screen.getByLabelText("Workspace name"), {
       target: { value: "Demo checkout" },
@@ -433,6 +434,7 @@ describe("OpenRepositoryModal", () => {
       }),
     });
     await chooseRepository();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("repo-3");
   });
 

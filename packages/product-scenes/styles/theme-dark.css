@@ -2,6 +2,7 @@
 @layer product {
   :is(:root, .scene)[data-theme="dark"] :where(.stage) .replica {
   color-scheme: dark;
+  --option-hover-border: color-mix(in oklab, var(--foreground) 40%, transparent);
   --background: #08090a;
   --foreground: #f7f8f8;
   --card: #0f1012;

@@ -48,6 +48,8 @@
   --segmented-hover: color-mix(in oklab, var(--segmented-selected) 50%, transparent);
   /* The edge of an unchecked checkbox or radio. */
   --control-border: var(--input);
+  /* The hover edge of an unchecked option card or color swatch. */
+  --option-hover-border: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   /* The bullet of a list in rendered Markdown. */
   --markdown-bullet: var(--input);
   --switch-checked: oklch(0.5 0.31 277.49); /* #5100FF */
@@ -361,6 +363,8 @@
    element, such as React Flow, then keeps the theme of the app. */
 :root.dark {
   color-scheme: dark;
+  /* The hover edge of an unchecked option card follows the bright text of both dark themes. */
+  --option-hover-border: color-mix(in oklab, var(--foreground) 40%, transparent);
   /* A near-black theme: filled blocks a step above the page, bright text, and hue in marks. */
   --background: #08090a;
   --foreground: #f7f8f8;

@@ -91,7 +91,7 @@ function RuntimeCard({
     <label
       htmlFor={id}
       className={cn(
-        "group/card flex min-w-0 cursor-pointer gap-2.5 rounded-lg border border-input bg-card px-3 py-2 transition-colors hover:border-muted-foreground/70 dark:hover:border-foreground/40 has-[[data-state=checked]]:border-primary-emphasis has-[:disabled]:cursor-not-allowed has-[:disabled]:border-dashed has-[:disabled]:hover:border-input",
+        "group/card flex min-w-0 cursor-pointer gap-2.5 rounded-lg border border-input bg-card px-3 py-2 transition-colors hover:border-option-hover-border has-[[data-state=checked]]:border-primary-emphasis has-[:disabled]:cursor-not-allowed has-[:disabled]:border-dashed has-[:disabled]:hover:border-input",
         cardLayout(hint),
       )}
     >

@@ -62,6 +62,7 @@ test("RepositoryConfigurationSection applies the confirmed worktree base path", 
         <RepositoryConfigurationSection
           selectedRepoConfig={selectedRepoConfig}
           selectedRepoEffectiveWorktreeBasePath={null}
+          selectedWorkspace={null}
           selectedRepoBranches={[]}
           selectedRepoBranchesError={null}
           loadingState={{
@@ -82,9 +83,11 @@ test("RepositoryConfigurationSection applies the confirmed worktree base path", 
 
   try {
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /pick worktree base path/i }));
+      fireEvent.click(screen.getByRole("button", { name: /choose folder/i }));
     });
-    const confirm = await screen.findByRole("button", { name: /use this folder/i });
+    const confirm = await screen.findByRole("button", {
+      name: /use this folder/i,
+    });
 
     await act(async () => {
       fireEvent.click(confirm);
@@ -111,6 +114,7 @@ test("RepositoryConfigurationSection applies the confirmed repository rebind pat
         <RepositoryConfigurationSection
           selectedRepoConfig={selectedRepoConfig}
           selectedRepoEffectiveWorktreeBasePath={null}
+          selectedWorkspace={null}
           selectedRepoBranches={[]}
           selectedRepoBranchesError={null}
           loadingState={{

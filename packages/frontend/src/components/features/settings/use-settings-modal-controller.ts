@@ -13,6 +13,7 @@ import type {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
+import { useStableCallback } from "@/lib/use-stable-callback";
 import type { RuntimeImpactReviewState } from "@/components/features/runtimes/runtime-impact-review";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { getAvailableRuntimeDefinitions } from "@openducktor/frontend-core/lib/agent-runtime";
@@ -476,9 +477,12 @@ export const useSettingsModalController = ({
     acknowledgeSave,
     retainDraft,
   });
+  // The repository sharing rebuilds its update on each draft change. A stable update keeps the
+  // repository edit actions stable, so the memoized fields of Settings skip unrelated edits.
+  const updateRepoConfig = useStableCallback(sharing.update);
   const routedDraftActions = useMemo(
-    () => ({ ...draftActions, ...createRepoConfigActions(sharing.update) }),
-    [draftActions, sharing.update],
+    () => ({ ...draftActions, ...createRepoConfigActions(updateRepoConfig) }),
+    [draftActions, updateRepoConfig],
   );
   const dirtyDraftActions = useSettingsModalDirtyDraftActions({
     clearSaveError: saveOrchestration.clearSaveError,

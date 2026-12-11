@@ -453,36 +453,38 @@ This section holds the settings of one workspace. Select the workspace in the **
 
 ### Configuration [#repository-configuration]
 
-#### Workspace ID [#repository-configuration-workspace-id]
+The section has three groups: **Workspace** (name, tile, and ID), **Folders**, and **Branches**.
 
-Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
+#### Name [#repository-configuration-workspace-name]
 
-#### Workspace name [#repository-configuration-workspace-name]
+- Sets the name of the workspace. The tile in front of the field shows the workspace tile with your changes before you save them.
+- A blank name fails the save with `Workspace name cannot be blank.`
 
-A blank name fails the save with `Workspace name cannot be blank.`
+#### Tile letters and tile color [#repository-configuration-abbreviation]
 
-#### Abbreviation [#repository-configuration-abbreviation]
+The tile marks the workspace in the workspace rail, the sidebar, and session lists.
 
-- Sets the text on the workspace tile, up to 3 characters.
-- The default is blank. The tile then shows initials from the workspace name, and the field placeholder shows them too.
-- To use the initials again, delete the text.
+- **Tile letters** sets the text on the tile, up to 3 characters. The default is blank, which uses letters from the workspace name. The placeholder shows them. When the repository has an image, the tile shows the image and not the letters.
+- **Tile color** opens a list: **No color**, 10 colors, and **Custom color**. The default is **No color**, which keeps the tile neutral.
+- Under **Custom color**, select the rainbow swatch to open the color picker of your system, or type a 6-digit hex value, such as `#f08c00`. A full value applies at once.
+- The arrow keys move through the colors and preview each one. Press Enter or select a color to close the list.
 
-#### Tile color [#repository-configuration-tile-color]
+#### ID [#repository-configuration-workspace-id]
 
-- Sets the color of the workspace tile. Choose **Default**, a palette color, or a 6-digit RGB value in **Hex code**.
-- The default is **Default**.
-- An invalid hex value shows `Enter a 6-digit RGB hex value, such as f08c00.`
+- Shows the fixed ID of the workspace. You cannot change it. [External MCP](/external-mcp/) clients use it.
+- To copy the ID, select the copy button next to it.
+- To choose another ID, open **Advanced** when you add the repository.
 
-#### Repository path [#repository-configuration-repository-path]
+#### Repository folder [#repository-configuration-repository-path]
 
-- Sets the folder of the Git repository.
+- Shows the folder of the Git repository.
 - When the repository moves, select **Change folder** and choose the new folder. The workspace ID stays the same.
 - The errors are `Workspace path does not exist:`, `Workspace is not a git repository:`, and `Repository path is already registered to workspace` with the ID. Choose another folder.
 
-#### Custom worktree folder [#repository-configuration-worktree-base-path]
+#### Worktree folder [#repository-configuration-worktree-base-path]
 
-- Sets an absolute folder outside the repository for new worktrees. Type the folder, or select the folder icon. The field is optional.
-- The default is blank, which uses `~/.openducktor/worktrees/` followed by the workspace ID. **Worktree location** shows the path in use.
+- Sets an absolute folder outside the repository for new worktrees. Type the folder, or select **Choose folder**. The field is optional.
+- The default is blank, which uses `~/.openducktor/worktrees/` followed by the workspace ID. The empty field shows that default folder.
 - To use the default again, clear the field.
 
 #### Branch prefix [#repository-configuration-branch-prefix]

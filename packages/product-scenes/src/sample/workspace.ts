@@ -6,6 +6,8 @@ export const WORKSPACE = "fieldnotes";
 
 /** The folder of the repository on the computer of the user. */
 export const REPOSITORY_PATH = `/Users/sam/code/${WORKSPACE}`;
+/** The default worktree folder of the sample workspace. */
+export const DEFAULT_WORKTREE_PATH = `/Users/sam/.openducktor/worktrees/${WORKSPACE}`;
 
 /** The OpenDucktor folder in the home folder of the user. */
 export const CONFIG_PATH = "/Users/sam/.openducktor";

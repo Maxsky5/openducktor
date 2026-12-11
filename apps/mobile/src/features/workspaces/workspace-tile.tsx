@@ -1,4 +1,4 @@
-import { graphemesOf } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
+import { isLongTileLabel } from "@openducktor/frontend-core/workspaces/workspace-tile-appearance";
 import { Image } from "expo-image";
 import { memo, type ReactElement, useState } from "react";
 import { View } from "react-native";
@@ -27,7 +27,7 @@ export const WorkspaceTile = memo(function WorkspaceTile({
   const face = workspaceTileFace(workspace);
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   // A three-letter abbreviation takes the smaller desktop label size, so it fits without a cut.
-  const long = graphemesOf(face.label).length >= 3;
+  const long = isLongTileLabel(face.label);
   styles.useVariants({ size, active, long });
   const dimension = TILE_SIZES[size];
   const showIcon = face.iconDataUrl !== null && failedIcon !== face.iconDataUrl;

@@ -242,7 +242,7 @@ function OpenRepositoryModalSession({
     description = {
       repository: "Choose a local Git folder for this workspace.",
       provider: "Connect pull requests and work items, or skip this step.",
-      information: "Choose a name and appearance for this workspace.",
+      information: "Choose a name and a target branch for this workspace.",
       models: "Set default models for your agents. You can change these later.",
     }[creation.stage];
   else if (hasClosedWorkspaces)
