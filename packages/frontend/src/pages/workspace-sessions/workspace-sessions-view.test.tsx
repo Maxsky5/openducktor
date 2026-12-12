@@ -50,6 +50,9 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
+import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import {
   ActiveWorkspaceContext,
   RuntimeDefinitionsContext,
@@ -603,6 +606,7 @@ function renderSessions(
     workspaceId,
     queryClient: connection.queryClient,
     backgroundOperations: connection.backgroundOperations,
+    agentSessions: store,
   };
 }
 
@@ -1945,7 +1949,7 @@ test("late save callback from an earlier draft does not redirect away from the c
   }
 }, 5_000);
 
-test("archiving a chat started from a draft leaves the archived chat", async () => {
+test("archiving a running chat started from a draft leaves it without React errors", async () => {
   const workspaceId = crypto.randomUUID();
   const saved = worktreeRecord("Saved");
   const archived: WorkspaceSession = {
@@ -1967,6 +1971,23 @@ test("archiving a chat started from a draft leaves the archived chat", async () 
       return <div data-testid="active-draft" />;
     },
   );
+  // As the real chat does, the chat reads the runtime catalog of its session once it runs.
+  chatStub.mockImplementation(({ workspace, record }) => {
+    const session = useAgentSession(workspaceSessionIdentity(record));
+    useRuntimeModelCatalogQuery({
+      runtimeRef: session
+        ? {
+            runnerId: record.runnerId,
+            workspaceId: workspace.workspaceId,
+            runtimeKind: record.runtimeKind,
+            workingDirectory: session.workingDirectory,
+          }
+        : null,
+      loadRuntimeCatalog: () => new Promise(() => {}),
+    });
+    return <></>;
+  });
+  const consoleError = spyOn(console, "error");
   const hostClient: Partial<HostClient> = {
     workspaceSessionListActive: async () => [],
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
@@ -2006,6 +2027,20 @@ test("archiving a chat started from a draft leaves the archived chat", async () 
     await view.findByRole("heading", { name: "Saved", level: 2 }, { timeout: 800 });
     // The record event of the saved session reaches the list.
     await act(async () => updateWorkspaceSessionQueries(view.queryClient, workspaceId, saved));
+    // The session starts and the agent replies.
+    await act(async () =>
+      view.agentSessions.replaceSession(
+        createAgentSessionFixture({
+          runtimeKind: "opencode",
+          externalSessionId: "native-Saved",
+          workingDirectory: "/worktrees/saved",
+          sessionAssociation: { kind: "repository", workspaceId },
+          status: "running",
+          pendingApprovals: [],
+          pendingQuestions: [],
+        }),
+      ),
+    );
 
     await openArchive(view, "Saved");
     const dialog = within(view.getByRole("dialog", { name: "Archive session" }));
@@ -2020,9 +2055,11 @@ test("archiving a chat started from a draft leaves the archived chat", async () 
     await waitFor(() => expect(view.getByTestId("session-url").textContent).toBe("/chats"), {
       timeout: 800,
     });
+    expect(consoleError).not.toHaveBeenCalled();
   } finally {
     view.unmount();
     draftStub.mockRestore();
+    consoleError.mockRestore();
   }
 }, 5_000);
 

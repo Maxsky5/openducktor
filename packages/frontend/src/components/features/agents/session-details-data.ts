@@ -368,11 +368,20 @@ export const useCachedRuntimeModelCatalog = ({
       setCatalog((previous) => (previous === next ? previous : next));
     };
     sync();
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryKey[0] === runtimeCatalogQueryKeys.all[0]) {
-        sync();
-      }
-    });
+    // A chat that adds a catalog query while it renders notifies the cache at once. The batched
+    // call runs after that render. A call that runs after the cleanup does nothing.
+    let isSubscribed = true;
+    const unsubscribe = queryClient.getQueryCache().subscribe(
+      notifyManager.batchCalls((event) => {
+        if (isSubscribed && event.query.queryKey[0] === runtimeCatalogQueryKeys.all[0]) {
+          sync();
+        }
+      }),
+    );
+    return () => {
+      isSubscribed = false;
+      unsubscribe();
+    };
   }, [queryClient, runnerId, runtimeKind, runtimeProfileId, workingDirectory, workspaceId]);
 
   return catalog;
