@@ -20,6 +20,7 @@ import {
   handoffLinkIdentities,
 } from "../../lib/agent-session-identity";
 import { perConnection } from "../../lib/per-connection";
+import { isRuntimeProfileEnabled } from "../../lib/runtime-profile-eligibility";
 import { resolveKnownRuntimeProfiles } from "../../lib/runtime-profile-labels";
 import { useRuntimeModelCatalogs } from "../../queries/use-runtime-model-catalogs";
 import type { AgentSessionIdentity, RuntimeHandoffDirection } from "../../types/agent-orchestrator";
@@ -166,7 +167,7 @@ export const useHandoffModelRuntimes = ({
     const destinations = knownProfiles.filter(
       (entry) =>
         entry.id !== sourceProfileId &&
-        (entry.status ? entry.status.enabled === true : availableKinds.has(entry.runtimeKind)),
+        isRuntimeProfileEnabled(entry.status, entry.runtimeKind, availableKinds),
     );
     return {
       catalogProfiles: destinations.map((entry) => ({

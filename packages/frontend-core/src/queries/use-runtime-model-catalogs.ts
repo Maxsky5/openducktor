@@ -16,6 +16,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { isRuntimeProfileEnabled } from "../lib/runtime-profile-eligibility";
 import { sortRuntimeProfiles } from "../lib/runtime-profile-labels";
 import {
   readRuntimeProfileReadiness,
@@ -66,7 +67,11 @@ export type ActiveCatalogProfileLike = {
   readonly runtimeKind: RuntimeKind;
   readonly removed?: boolean | undefined;
   readonly status?:
-    | { readonly state: string; readonly configuredExecutablePath?: string }
+    | {
+        readonly enabled: boolean;
+        readonly state: string;
+        readonly configuredExecutablePath?: string;
+      }
     | null
     | undefined;
 };
@@ -86,8 +91,9 @@ export const findRuntimeCatalogResource = (
 };
 
 /**
- * Derives active non-disabled catalog profile targets for `allowedKinds`, falling back to
- * default profiles when no matching host profile entries are present.
+ * Derives enabled catalog profile targets for `allowedKinds`. Falls back to default profiles only
+ * when no matching host profile entries are present. A disabled profile stays out of the result,
+ * even when every matching profile is disabled.
  */
 export const deriveActiveRuntimeProfileTargets = (
   profiles:
@@ -100,28 +106,28 @@ export const deriveActiveRuntimeProfileTargets = (
 ): RuntimeCatalogProfileTarget[] => {
   const allowed = new Set(allowedKinds);
   const list = Array.isArray(profiles) ? profiles : Object.values(profiles ?? {});
-  const fromHost = list.filter(
-    (profile) =>
-      !profile.removed && allowed.has(profile.runtimeKind) && profile.status?.state !== "disabled",
-  );
-  if (fromHost.length > 0) {
-    return sortRuntimeProfiles(fromHost, allowedKinds).map((profile): RuntimeCatalogProfileTarget =>
-      options?.includeExecutablePath
-        ? {
-            runtimeKind: profile.runtimeKind,
-            runtimeProfileId: profile.id,
-            executablePath: profile.status?.configuredExecutablePath,
-          }
-        : {
-            runtimeKind: profile.runtimeKind,
-            runtimeProfileId: profile.id,
-          },
-    );
+  const matching = list.filter((profile) => !profile.removed && allowed.has(profile.runtimeKind));
+  if (matching.length === 0) {
+    return allowedKinds.map((runtimeKind) => ({
+      runtimeKind,
+      runtimeProfileId: defaultRuntimeProfileId(runtimeKind),
+    }));
   }
-  return allowedKinds.map((runtimeKind) => ({
-    runtimeKind,
-    runtimeProfileId: defaultRuntimeProfileId(runtimeKind),
-  }));
+  const fromHost = matching.filter((profile) =>
+    isRuntimeProfileEnabled(profile.status, profile.runtimeKind, allowed),
+  );
+  return sortRuntimeProfiles(fromHost, allowedKinds).map((profile): RuntimeCatalogProfileTarget =>
+    options?.includeExecutablePath
+      ? {
+          runtimeKind: profile.runtimeKind,
+          runtimeProfileId: profile.id,
+          executablePath: profile.status?.configuredExecutablePath,
+        }
+      : {
+          runtimeKind: profile.runtimeKind,
+          runtimeProfileId: profile.id,
+        },
+  );
 };
 
 type CatalogQueryScope = {
