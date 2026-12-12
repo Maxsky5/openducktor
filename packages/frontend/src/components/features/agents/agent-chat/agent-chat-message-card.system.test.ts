@@ -321,7 +321,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words text-sm text-muted-foreground");
+    expect(html).toContain("whitespace-pre-wrap break-words");
   });
 
   test("renders the subagent transcript action when a transcript target is available", () => {

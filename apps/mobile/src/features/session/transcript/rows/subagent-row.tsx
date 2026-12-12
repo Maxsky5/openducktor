@@ -24,7 +24,7 @@ const STATUS_ICONS = {
   warning: "triangle-alert",
 } as const;
 
-const RUNTIME_SIZE = 16;
+const RUNTIME_SIZE = 32;
 
 export const SubagentRow = memo(function SubagentRow({
   meta,
@@ -50,54 +50,43 @@ export const SubagentRow = memo(function SubagentRow({
   });
   const statusColor = subagentPillColors(theme, subagent.tone).text;
   const duration = subagent.durationMs === null ? null : formatAgentDuration(subagent.durationMs);
-  const label = [
-    title,
-    profile.ariaLabel,
-    subagent.mode,
-    subagent.statusLabel,
-    duration,
-    subagent.summary,
-  ]
+  const task = subagent.summary ?? title;
+  const details = [task !== subagent.name && subagent.name, subagent.mode]
+    .filter(Boolean)
+    .join(" · ");
+  const label = [task, profile.ariaLabel, details, subagent.statusLabel, duration]
     .filter(Boolean)
     .join(", ");
   const content = (
     <>
-      <View style={styles.header}>
-        <View style={styles.facts}>
-          <View style={styles.identity}>
-            <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
-            <Text variant="headline" numberOfLines={1} style={styles.shrink}>
-              {title}
-            </Text>
-          </View>
-          {subagent.mode ? (
-            <Text variant="footnote" tone="secondary">
-              {subagent.mode}
-            </Text>
-          ) : null}
-          <View style={styles.status}>
-            {subagent.tone === "running" ? (
-              <LoaderSpinner size={14} color={statusColor} />
-            ) : (
-              <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={statusColor} />
-            )}
-            <Text variant="caption1" tone="secondary" style={styles.shrink}>
-              {subagent.statusLabel}
-            </Text>
-          </View>
-          {duration ? (
-            <Text variant="footnote" tone="secondary" tabular>
-              {duration}
+      <View style={styles.runtime}>
+        <RuntimeIcon runtimeKind={runtime.runtimeKind} size={16} />
+      </View>
+      <View style={styles.facts}>
+        <View style={styles.identity}>
+          <Text variant="subhead" weight="medium" numberOfLines={2}>
+            {task}
+          </Text>
+          {details ? (
+            <Text variant="caption1" tone="secondary" numberOfLines={1}>
+              {details}
             </Text>
           ) : null}
         </View>
-        {target ? <Icon name="chevron-right" size={16} color="secondaryLabel" /> : null}
+        <View style={styles.status}>
+          {subagent.tone === "running" ? (
+            <LoaderSpinner size={14} color={statusColor} />
+          ) : (
+            <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={statusColor} />
+          )}
+          <Text variant="caption1" tone="secondary" tabular style={styles.shrink}>
+            {subagent.statusLabel}
+            {duration && (meta.status === "completed" ? " in " : " · ")}
+            {duration}
+          </Text>
+        </View>
       </View>
-      {subagent.summary ? (
-        <Text variant="subhead" tone="secondary" numberOfLines={2} style={styles.summary}>
-          {subagent.summary}
-        </Text>
-      ) : null}
+      {target ? <Icon name="chevron-right" size={16} color="secondaryLabel" /> : null}
     </>
   );
   return (
@@ -133,18 +122,24 @@ const styles = StyleSheet.create((theme) => ({
     marginVertical: theme.space.xs,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
     backgroundColor: theme.desktop.raised,
   },
   row: {
     minHeight: theme.touchTarget,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
-    gap: theme.space.xs,
+    gap: theme.space.sm,
   },
-  header: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  runtime: {
+    width: RUNTIME_SIZE,
+    height: RUNTIME_SIZE,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.desktop.muted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   facts: {
     flex: 1,
     flexDirection: "row",
@@ -153,10 +148,9 @@ const styles = StyleSheet.create((theme) => ({
     columnGap: theme.space.sm,
     rowGap: theme.space.xs,
   },
-  identity: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, flexShrink: 1 },
+  identity: { flexGrow: 1, flexBasis: 160, flexShrink: 1, gap: theme.space.xxs },
   status: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, flexShrink: 1 },
   shrink: { flexShrink: 1 },
-  summary: { paddingStart: RUNTIME_SIZE + theme.space.sm },
   error: {
     paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
     paddingEnd: theme.space.md,

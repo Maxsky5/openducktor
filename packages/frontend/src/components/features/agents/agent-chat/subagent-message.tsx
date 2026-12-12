@@ -46,7 +46,7 @@ type SubagentMessageProps = {
   pendingCount: number;
 };
 
-function SubagentHeader({
+function SubagentStatus({
   meta,
   timeLabel,
   pendingCount,
@@ -54,24 +54,22 @@ function SubagentHeader({
   const waiting = isSubagentWaitingForInput(meta, pendingCount);
   const { icon: StatusIcon, color } = states[waiting ? "waiting" : meta.status];
   const durationMs = readSubagentDurationMs(meta);
+  const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
+  const timing = durationMs === null ? timeLabel : formatAgentDuration(durationMs);
+  const completedIn = meta.status === "completed" && durationMs !== null;
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="truncate text-sm font-semibold text-foreground">
-        {subagentDisplayName(meta)}
+    <span className="inline-flex items-center gap-1.5 text-xs font-normal tabular-nums text-muted-foreground">
+      <StatusIcon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
+      <span>
+        {status}
+        {timing && (
+          <span className="whitespace-nowrap">
+            {completedIn ? " in " : " · "}
+            {timing}
+          </span>
+        )}
       </span>
-      {meta.executionMode && (
-        <span className="text-xs font-normal text-muted-foreground">{meta.executionMode}</span>
-      )}
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <StatusIcon aria-hidden="true" className={cn("size-3.5", color)} />
-        {waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status)}
-      </span>
-      {(durationMs !== null || timeLabel) && (
-        <span className="ml-auto inline-flex items-center gap-3 text-xs font-normal tabular-nums text-muted-foreground">
-          {durationMs !== null && <span>{formatAgentDuration(durationMs)}</span>}
-          {timeLabel && <span className="sr-only @md:not-sr-only">{timeLabel}</span>}
-        </span>
-      )}
+      {durationMs !== null && timeLabel && <span className="sr-only">{timeLabel}</span>}
     </span>
   );
 }
@@ -86,32 +84,39 @@ export function SubagentMessage({
   const runtime = meta.sourceSession ?? parentSession;
   const row = runtime && open ? nativeRow(meta, runtime) : null;
   const descriptionId = useId();
-  const summary = readSubagentSummary(meta);
   const error = readSubagentError(meta);
 
+  const agent = subagentDisplayName(meta);
+  const task = readSubagentSummary(meta) ?? agent;
+  const details = [task !== agent && agent, meta.executionMode].filter(Boolean).join(" · ");
   const content = (
-    <span id={descriptionId} className="flex min-w-0 flex-1 items-start gap-2.5">
-      <span className="inline-flex h-5 shrink-0 items-center">
+    <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
         {runtime ? (
           <ChildRuntimeIcon runtime={runtime} />
         ) : (
           <Cpu className="size-3.5" aria-hidden="true" />
         )}
       </span>
-      <span className="min-w-0 flex-1">
-        <SubagentHeader meta={meta} timeLabel={timeLabel} pendingCount={pendingCount} />
-        {summary && (
-          <span className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-sm text-muted-foreground font-normal">
-            {summary}
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-1 @sm:flex-row @sm:items-center @sm:gap-4">
+        <span className="min-w-0 max-w-full @sm:flex-1">
+          <span className="line-clamp-2 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
+            {task}
           </span>
-        )}
+          {details && (
+            <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
+              {details}
+            </span>
+          )}
+        </span>
+        <SubagentStatus meta={meta} timeLabel={timeLabel} pendingCount={pendingCount} />
       </span>
     </span>
   );
 
-  const layout = "flex w-full items-center gap-2 px-3 py-2.5";
+  const layout = "flex w-full items-center gap-3 px-3 py-2.5";
   return (
-    <div className="rounded-lg border border-border bg-card">
+    <div className="rounded-lg bg-card">
       {row?.target && open ? (
         <Button
           type="button"
@@ -134,7 +139,7 @@ export function SubagentMessage({
         <div className={layout}>{content}</div>
       )}
       {error && (
-        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-9">
+        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-14">
           {error}
         </AgentChatTranscriptProse>
       )}

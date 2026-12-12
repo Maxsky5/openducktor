@@ -61,7 +61,7 @@ describe("SubagentMessage", () => {
     const action = screen.getByRole("button", { name: "View subagent session" });
     expect(action.contains(screen.getByText("Did work"))).toBe(true);
     expect(action.contains(screen.getByText("Completed"))).toBe(true);
-    expect(screen.getByRole("button", { description: /build.*Completed.*Did work/ })).toBe(action);
+    expect(screen.getByRole("button", { description: /Did work.*build.*Completed/ })).toBe(action);
     fireEvent.click(screen.getByText("Did work"));
 
     expect(onOpenTranscript).toHaveBeenCalledWith(
@@ -75,6 +75,39 @@ describe("SubagentMessage", () => {
         title: "Did work",
       }),
     );
+  });
+
+  test("leads with the task and groups the run details after it", () => {
+    render(
+      <Card
+        parentSession={parentSession}
+        meta={createSubagentMeta({
+          agent: "general",
+          description: "Write a short poem",
+          executionMode: "background",
+          startedAtMs: 1000,
+          endedAtMs: 7500,
+        })}
+        onOpenTranscript={mock()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        description: /Write a short poem.*general.*background.*Completed.*6\.5s.*10:36 PM/,
+      }),
+    ).toBeTruthy();
+  });
+
+  test.each(["", "build"])("uses the agent name once for description %j", (description) => {
+    render(
+      <Card
+        parentSession={parentSession}
+        meta={createSubagentMeta({ description })}
+        onOpenTranscript={mock()}
+      />,
+    );
+    expect(screen.getAllByText("build")).toHaveLength(1);
+    expect(screen.getByText("Completed")).toBeTruthy();
   });
 
   test("opens a historical subagent on the runtime and scope of its native segment", () => {
@@ -206,7 +239,7 @@ describe("SubagentMessage", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: /OpenCode runtime/ })).toBeTruthy();
     expect(screen.getByText("Queued")).toBeTruthy();
-    expect(screen.getByText("background")).toBeTruthy();
+    expect(screen.getByText("build · background")).toBeTruthy();
   });
 
   test("keeps error details outside the action so they can be selected", () => {
