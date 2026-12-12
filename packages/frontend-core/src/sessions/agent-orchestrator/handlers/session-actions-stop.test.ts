@@ -25,6 +25,32 @@ import {
   getSession,
 } from "./session-actions.test-helpers";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { getToolLifecyclePhase } from "../../messages/tool-lifecycle";
+
+const runningBashToolMessage = () => ({
+  id: "bash-running",
+  role: "tool" as const,
+  content: "Tool Bash running...",
+  timestamp: "2026-02-22T08:00:09.000Z",
+  meta: {
+    kind: "tool" as const,
+    partId: "part-bash-running",
+    callId: "call-bash-running",
+    tool: "Bash",
+    toolType: "bash" as const,
+    status: "running" as const,
+  },
+});
+
+// A user stop ends the turn, so a command that still runs must not stay running.
+const expectBashToolCancelled = (session: AgentSessionState | undefined) => {
+  const message = session
+    ? findSessionMessageForTest(session, (candidate) => candidate.id === "bash-running")
+    : undefined;
+  if (message?.meta?.kind !== "tool") throw new Error("Expected the Bash tool message");
+  expect(getToolLifecyclePhase(message.meta)).toBe("cancelled");
+};
+
 describe("agent-orchestrator/handlers/session-actions stop", () => {
   test.each(["before", "after"])(
     "keeps one native interruption notice when it arrives %s the stop reply",
@@ -392,6 +418,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
             status: "running",
           },
         },
+        runningBashToolMessage(),
       ],
       pendingApprovals: [
         {
@@ -493,6 +520,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       }
       expect(toolMessage.meta.status).toBe("error");
       expect(toolMessage.meta.error).toBe("Session stopped at your request.");
+      expectBashToolCancelled(stoppedSession);
       expect(stoppedSession.status).toBe("stopped");
       expect(stoppedSession.stopRequestedAt).toBeNull();
     } finally {
@@ -534,6 +562,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
               status: "running",
             },
           },
+          runningBashToolMessage(),
         ],
       }),
     ]);
@@ -566,6 +595,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       }
       expect(toolMessage.meta.status).toBe("error");
       expect(toolMessage.meta.error).toBe("Session stopped at your request.");
+      expectBashToolCancelled(getSession(sessionsRef));
       expect(getSession(sessionsRef)?.status).toBe("stopped");
       expect(getSession(sessionsRef)?.stopRequestedAt).toBeNull();
     } finally {

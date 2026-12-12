@@ -27,13 +27,16 @@ export const formatToolContent = (part: ToolContentPart): string => {
   return `Tool ${part.tool}${title} queued...`;
 };
 
-export const settleDanglingTodoToolMessages = (
+type SettleOptions = {
+  outcome?: ToolCompletionOutcome;
+  errorMessage?: string;
+};
+
+const settleRunningToolMessages = (
   session: SessionMessageOwner,
   timestamp: string,
-  options?: {
-    outcome?: ToolCompletionOutcome;
-    errorMessage?: string;
-  },
+  todoOnly: boolean,
+  options?: SettleOptions,
 ): AgentSessionMessages => {
   const outcome = options?.outcome ?? "completed";
   const parsedEndedAt = Date.parse(timestamp);
@@ -45,7 +48,7 @@ export const settleDanglingTodoToolMessages = (
     }
 
     const meta = message.meta;
-    if (meta.toolType !== "todo" || !isRunningToolStatus(meta.status)) {
+    if ((todoOnly && meta.toolType !== "todo") || !isRunningToolStatus(meta.status)) {
       return message;
     }
 
@@ -81,3 +84,25 @@ export const settleDanglingTodoToolMessages = (
     };
   });
 };
+
+/** Ends the todo tool calls that still run, because a runtime can omit their end event. */
+export const settleDanglingTodoToolMessages = (
+  session: SessionMessageOwner,
+  timestamp: string,
+  options?: SettleOptions,
+): AgentSessionMessages => settleRunningToolMessages(session, timestamp, true, options);
+
+/**
+ * Ends every tool call that still runs when the user stops the session. The stop ends the turn, so
+ * the runtime sends no end event for these calls. The stop reason in the error marks each call
+ * cancelled.
+ */
+export const settleStoppedToolMessages = (
+  session: SessionMessageOwner,
+  timestamp: string,
+  stopReason: string,
+): AgentSessionMessages =>
+  settleRunningToolMessages(session, timestamp, false, {
+    outcome: "error",
+    errorMessage: stopReason,
+  });

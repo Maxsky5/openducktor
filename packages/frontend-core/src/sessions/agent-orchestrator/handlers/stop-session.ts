@@ -1,7 +1,7 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import { errorMessage } from "../../../lib/errors";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { settleDanglingTodoToolMessages } from "../agent-tool-messages";
+import { settleStoppedToolMessages } from "../agent-tool-messages";
 import type { UpdateSession } from "../events/session-event-types";
 import { now } from "../support/core";
 import { appendSessionMessage } from "../support/messages";
@@ -29,10 +29,7 @@ const appendUserStoppedNotice = (
   appendSessionMessage(
     {
       externalSessionId: session.externalSessionId,
-      messages: settleDanglingTodoToolMessages(session, timestamp, {
-        outcome: "error",
-        errorMessage: USER_STOPPED_NOTICE,
-      }),
+      messages: settleStoppedToolMessages(session, timestamp, USER_STOPPED_NOTICE),
     },
     buildUserStoppedNoticeMessage(timestamp),
   );
