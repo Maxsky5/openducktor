@@ -162,6 +162,8 @@ export const agentSessionLiveSnapshotSchema = z
     pendingQuestions: z.array(agentSessionLivePendingQuestionRequestSchema),
     contextUsage: agentSessionContextUsageSchema.nullable(),
     model: agentModelSelectionSchema.optional(),
+    /** The model that accepts steers, which can differ from the next turn's selection. */
+    runningTurnModel: agentModelSelectionSchema.optional(),
     policyNotice: agentSessionLiveNoticeSchema.optional(),
     approvalPolicyFailure: agentSessionLiveNoticeSchema.optional(),
     /**

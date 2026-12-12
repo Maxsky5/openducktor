@@ -368,6 +368,26 @@ export class CodexRuntimeSessionEvents {
     return this.contextUsage.load(runtimeId, threadId, resumeWithTurns);
   }
 
+  notifyDeferredSettings(
+    session: CodexSessionState,
+    reason: "disabled" | "targetUnavailable",
+  ): void {
+    this.enqueueLiveUpdate(session.runtimeId, () => {
+      if (!this.isRetainedSession(session)) return;
+      this.publishSessionEvent(session, {
+        type: "session_policy_notice",
+        externalSessionId: session.threadId,
+        timestamp: new Date().toISOString(),
+        messageId: crypto.randomUUID(),
+        title: "Settings saved for the next turn",
+        message:
+          reason === "disabled"
+            ? "Codex has disabled live model changes for this thread. The running turn keeps its current settings."
+            : "The turn ended before Codex could apply the new settings.",
+      });
+    });
+  }
+
   private enqueueRuntimeStreamEvent(
     event: CodexRuntimeStreamEvent,
     generation: symbol,

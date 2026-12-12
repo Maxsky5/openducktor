@@ -207,7 +207,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
       method: "thread/start",
       params: {
         ...expectedThreadPolicy,
-        config: workflowThreadConfig("build"),
+        config: { ...workflowThreadConfig("build"), model_reasoning_effort: "medium" },
         cwd: "/repo",
         developerInstructions: "Use the repo rules.",
         historyMode: "paginated",
@@ -517,7 +517,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
       approvalPolicy: "untrusted",
       approvalsReviewer: "auto_review",
       sandbox: "workspace-write",
-      config: workflowThreadConfig("build"),
+      config: { ...workflowThreadConfig("build"), model_reasoning_effort: "medium" },
       cwd: "/repo",
       developerInstructions: "Use the repo rules.",
       historyMode: "paginated",
@@ -728,7 +728,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
       model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
     });
 
-    adapter.updateSessionModel({
+    await adapter.updateSessionModel({
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo",
       runtimeKind: "codex",
@@ -1046,7 +1046,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
       method: "thread/start",
       params: {
         ...expectedThreadPolicy,
-        config: workflowThreadConfig("build"),
+        config: { ...workflowThreadConfig("build"), model_reasoning_effort: "medium" },
         cwd: "/repo/worktree-task-1",
         developerInstructions: "Use the repo rules.",
         historyMode: "paginated",

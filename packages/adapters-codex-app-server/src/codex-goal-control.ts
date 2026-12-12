@@ -2,13 +2,29 @@ import { type AgentSessionGoalCommand, AgentSessionMessageRefusedError } from "@
 import { z } from "zod";
 import type { CodexAppServerClient } from "./types";
 
+export const codexGoalsEnabled = async (
+  client: CodexAppServerClient,
+  threadId: string,
+): Promise<boolean> => {
+  let cursor: string | null = null;
+  do {
+    const page = await client.experimentalFeatureList({ threadId, cursor });
+    const goals = page.data.find((feature) => feature.name === "goals");
+    if (goals) return goals.enabled;
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  throw new Error(
+    "Codex did not report the goal settings of this thread. Update Codex and reopen the session.",
+  );
+};
+
 const jsonRpcErrorSchema = z.object({ message: z.string().min(1) });
 
 /**
  * The reason that Codex gave for a refused request. A JSON-RPC error keeps the native error as
  * its cause, for example "goals feature is disabled".
  */
-const codexRefusalReason = (cause: unknown): string => {
+export const codexRefusalReason = (cause: unknown): string => {
   for (let current = cause; current instanceof Error; current = current.cause) {
     if (current.cause instanceof Error) continue;
     const nativeError = jsonRpcErrorSchema.safeParse(current.cause);

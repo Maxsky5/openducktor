@@ -124,7 +124,7 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
     const workflowA = expectedThreadConfig("repo-a", specPlanBuildWorkflow.role("build").tools);
     const workflowB = expectedThreadConfig("repo-b", specPlanBuildWorkflow.role("build").tools);
     expect(threadConfigs(transport)).toEqual([
-      { method: "thread/start", config: workflowA },
+      { method: "thread/start", config: { ...workflowA, model_reasoning_effort: "medium" } },
       { method: "thread/fork", config: workflowB },
       { method: "thread/resume", config: workflowB },
       { method: "thread/resume", config: expectedThreadConfig("repo-a", ODT_MCP_TOOL_NAMES) },
@@ -146,6 +146,7 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
 
     const [start] = threadConfigs(transport);
     expect(Object.keys(start?.config ?? {}).sort()).toEqual([
+      "features.step_model_switching",
       "mcp_servers.openducktor.args",
       "mcp_servers.openducktor.command",
       "mcp_servers.openducktor.default_tools_approval_mode",
@@ -153,6 +154,7 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
       "mcp_servers.openducktor.enabled_tools",
       "mcp_servers.openducktor.env",
       "mcp_servers.openducktor.required",
+      "model_reasoning_effort",
     ]);
     await adapter.releaseRuntime("runtime-live");
   });

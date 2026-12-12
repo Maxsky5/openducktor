@@ -432,6 +432,9 @@ export class RecordingTransport implements CodexJsonRpcTransport {
   goalError: Error | null = null;
   /** Runs before a goal request answers, like a goal update that Codex sends first. */
   beforeGoalAnswer: (() => Promise<void>) | null = null;
+  goalsEnabled = true;
+  turnSettingsError: Error | null = null;
+  turnSettingsStatus: "applied" | "targetUnavailable" = "applied";
   beforeSettingsAnswer: (() => Promise<void>) | null = null;
   beforeTurnStartAnswer: (() => Promise<void>) | null = null;
   /** The answer of each next `turn/start`, in place of `turnStartDeferred`. */
@@ -501,6 +504,8 @@ export class RecordingTransport implements CodexJsonRpcTransport {
                   autoReview: this.autoReview,
                 },
         };
+      case "experimentalFeature/list":
+        return { data: [{ name: "goals", enabled: this.goalsEnabled }], nextCursor: null };
       case "model/list":
         return {
           data: [
@@ -535,6 +540,8 @@ export class RecordingTransport implements CodexJsonRpcTransport {
       case "thread/fork": {
         const threadId =
           method === "thread/resume" ? requestThreadId(params) : `${method}-${this.runtimeId}`;
+        if (method === "thread/start")
+          this.goalsEnabled = params.config?.["features.goals"] !== false;
         const result = codexThreadStartResultFixture(
           threadId,
           method,
@@ -545,6 +552,9 @@ export class RecordingTransport implements CodexJsonRpcTransport {
           ? { ...result, thread: codexThreadFixture({ id: threadId, status: { type: "idle" } }) }
           : result;
       }
+      case "turn/settings/update":
+        if (this.turnSettingsError) throw this.turnSettingsError;
+        return { status: this.turnSettingsStatus };
       case "thread/settings/update":
         await this.beforeSettingsAnswer?.();
         return {};
@@ -703,6 +713,7 @@ export const testManagedMcpServer = async (workspaceId: string): Promise<Managed
 
 /** Thread config that `testManagedMcpServer` produces for one workspace and tool list. */
 export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly string[]) => ({
+  "features.step_model_switching": true,
   "mcp_servers.openducktor.command": "odt-mcp",
   "mcp_servers.openducktor.args": ["--stdio"],
   "mcp_servers.openducktor.env": {

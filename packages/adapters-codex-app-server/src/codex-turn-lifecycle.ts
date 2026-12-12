@@ -90,6 +90,7 @@ export const sendCodexUserMessage = async (
     input,
     message,
     delivery,
+    requestedModel: message.model,
     echoProvesAcceptance: true,
   });
   requireAdmittedOwner(context, admitted);

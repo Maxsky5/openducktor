@@ -52,6 +52,7 @@ import {
   type AgentSessionLivePendingQuestionRequest,
   type AgentSessionLiveSnapshot,
   type CodexAppServerThreadResumeParams,
+  type CodexAppServerJsonValue,
   agentSessionLiveSnapshotSchema,
   isAgentSessionTranscriptEventType,
   isWorkflowDesignerSessionScope,
@@ -159,7 +160,12 @@ import {
   requireCodexRuntimePolicy,
 } from "./codex-session-policy";
 import { codexSessionRef } from "./codex-session-ref";
-import { pauseCodexGoalForStop, runCodexGoalCommand } from "./codex-goal-control";
+import {
+  codexGoalsEnabled,
+  codexRefusalReason,
+  pauseCodexGoalForStop,
+  runCodexGoalCommand,
+} from "./codex-goal-control";
 import {
   listCodexSessionRuntimeSnapshots,
   readCodexSessionRuntimeSnapshot,
@@ -321,7 +327,10 @@ type CodexSendOptions = {
 };
 
 export type CodexGoalControlInput = SessionRef &
-  AgentWorkStartOptions & { readonly command: AgentSessionGoalCommand };
+  AgentWorkStartOptions & {
+    readonly command: AgentSessionGoalCommand;
+    readonly systemPrompt?: string | undefined;
+  };
 
 // Conservative bounds from the native model catalog, clamped by the effective configuration.
 const CODEX_HANDOFF_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
@@ -539,22 +548,24 @@ export class CodexAppServerAdapter
     return respondServerRequest;
   }
 
-  /** Binds the managed MCP servers and any session MCP overrides to one thread request. */
-  private threadConfig(
+  /** Configure live settings and bind the managed MCP servers for this thread. */
+  private async threadConfig(
     workspaceId: string,
     sessionPolicy: Pick<
       CodexSessionScopePolicy,
       "enabledTools" | "sessionScope" | "workflowDesigner"
     >,
     mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
-  ): Promise<CodexThreadConfig> {
-    return resolveCodexThreadConfig(
+  ): Promise<CodexThreadConfig & { "features.step_model_switching": true }> {
+    const config = await resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
       workspaceId,
       sessionPolicy.enabledTools,
       sessionPolicy.workflowDesigner,
       mcpOverrides,
     );
+    // Codex applies managed feature requirements after the per-thread overrides.
+    return { ...config, "features.step_model_switching": true };
   }
 
   /**
@@ -612,7 +623,12 @@ export class CodexAppServerAdapter
       "start session",
     );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    await this.models.validate(client, runtimeId, model);
+    const catalog = await this.models.validate(client, runtimeId, model);
+    const persistentGoals = catalog.data.some(
+      (record) =>
+        !record.hidden &&
+        record.supportedReasoningEfforts.some((option) => option.reasoningEffort === "persistent"),
+    );
     const transportModel = toTransportModelSelection(model);
     const policy = sessionPolicy.runtimePolicy;
 
@@ -624,11 +640,13 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(
+    const config: Record<string, CodexAppServerJsonValue> = await this.threadConfig(
       input.workspaceId,
       sessionPolicy,
       input.mcpPlan?.overrides,
     );
+    if (model.variant) config.model_reasoning_effort = model.variant;
+    if (persistentGoals) config["features.goals"] = false;
     assertAgentWorkStartCurrent(input);
     const response = await client.threadStart({
       ...codexTransportPolicy(policy),
@@ -1185,6 +1203,48 @@ export class CodexAppServerAdapter
     const revisionBefore = goals.revision(session.runtimeId, session.threadId);
     const client = this.runtimeClients.clientForRuntime(session.runtimeId);
     const startsWork = goalCommandStartsWork(input.command);
+    const onSent = () => {
+      markAgentWorkIssued(input);
+      options.onSent?.();
+    };
+    const savedGoals =
+      goals.goal(session.runtimeId, session.threadId) !== undefined ||
+      (await codexGoalsEnabled(client, session.threadId));
+    assertCurrent?.();
+    if (!savedGoals) {
+      if (input.command.kind !== "set")
+        throw new Error("Persistent turns have no saved goal. Use Stop to interrupt the turn.");
+      const model = { ...requireModelSelection(session.model), variant: "persistent" };
+      await this.models.validate(client, session.runtimeId, model);
+      const parts = [{ kind: "text" as const, text: input.command.objective }];
+      const message = createCodexAcceptedUserMessage({
+        session,
+        parts,
+        model,
+        resolvedQuestionRequestIds: [],
+      });
+      // This objective runs with Persistent effort. Keep the user's selection for later turns.
+      const accepted = await sendCodexUserMessage(
+        {
+          ...this.turnLifecycleContext(),
+          assertCurrent,
+          onSent,
+          systemPrompt: input.systemPrompt,
+        },
+        session.threadId,
+        parts,
+        message,
+        "new_turn",
+      );
+      markAgentWorkAccepted(input);
+      await this.publishAcceptedEvents(session, accepted, [accepted]);
+      return GOAL_COMMAND_ACCEPTED;
+    }
+    if (startsWork && session.model?.variant === "persistent") {
+      throw new Error(
+        "Select a different reasoning effort before starting or resuming a saved Codex goal.",
+      );
+    }
     // Codex starts goal turns itself, so they use the thread settings, not the settings of a
     // `turn/start`. The goal turns then run with the selected model, effort, and speed.
     if (startsWork && session.model) {
@@ -1200,10 +1260,7 @@ export class CodexAppServerAdapter
       ? goals.beginActivation(session.runtimeId, session.threadId)
       : () => {};
     await runCodexGoalCommand(client, session.threadId, input.command, {
-      onSent: () => {
-        markAgentWorkIssued(input);
-        options.onSent?.();
-      },
+      onSent,
     }).finally(endActivation);
     markAgentWorkAccepted(input);
     if (startsWork && goals.acceptActivation(session.runtimeId, session.threadId, revisionBefore)) {
@@ -1910,8 +1967,35 @@ export class CodexAppServerAdapter
       throw new Error(
         "The Codex session closed while its settings were checked. Reopen the chat and retry.",
       );
-    if (input.model) session.model = input.model;
-    else delete session.model;
+    if (input.model) {
+      const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
+      if (turn && !turn.turnId) await turn.turnStartPromise;
+      if (turn?.turnId && !turn.isTurnSettled()) {
+        assertAgentWorkStartCurrent(input);
+        const client = this.runtimeClients.clientForRuntime(session.runtimeId);
+        const update = client.turnSettingsUpdate({
+          threadId: session.threadId,
+          turnId: turn.turnId,
+          ...toTransportModelSelection(input.model),
+        });
+        markAgentWorkIssued(input);
+        const result = await update.catch((cause: unknown) => {
+          if (
+            codexRefusalReason(cause) !==
+            "turn settings updates require the step_model_switching feature"
+          )
+            throw cause;
+          return { status: "disabled" as const };
+        });
+        if (result.status !== "applied") {
+          this.runtimeEvents.notifyDeferredSettings(session, result.status);
+        } else if (!turn.isTurnSettled()) {
+          turn.model = input.model;
+          this.runtimeEvents.bindActiveTurnId(turn, turn.turnId);
+        }
+      }
+      session.model = input.model;
+    } else delete session.model;
     markAgentWorkAccepted(input);
   }
 
@@ -2281,6 +2365,34 @@ export class CodexAppServerAdapter
     return session instanceof Promise ? session.then(reply) : reply(session);
   }
 
+  private async publishAcceptedEvents(
+    session: CodexSessionState,
+    accepted: AcceptedAgentUserMessage,
+    events: AgentEvent[],
+  ): Promise<void> {
+    const publishLiveSessionMutation = this.options.onLiveSessionMutation;
+    if (publishLiveSessionMutation) {
+      const sessionRef = codexSessionRef(session);
+      try {
+        await publishLiveSessionMutation({
+          runtimeId: session.runtimeId,
+          snapshotMode: "delta",
+          removedRefs: [],
+          snapshots: this.changedLiveSessionSnapshots(
+            session.runtimeId,
+            new Set([session.threadId]),
+          ),
+          transcriptEvents: events
+            .filter((event) => isAgentSessionTranscriptEventType(event.type))
+            .map((event) => withAgentSessionRef(sessionRef, event)),
+          catalogInvalidated: false,
+        });
+      } catch (cause) {
+        throw new CodexMessageAcceptedError(accepted, cause);
+      }
+    }
+  }
+
   async replyLiveQuestion(input: CodexLiveQuestionReplyInput): Promise<AgentEvent> {
     const backgroundReplies = this.asyncQuestions.claimRepliesForSession(
       input.runtimeId,
@@ -2350,27 +2462,7 @@ export class CodexAppServerAdapter
       for (const event of completionEvents) {
         this.emitSessionEvent(input.externalSessionId, event);
       }
-      const publishLiveSessionMutation = this.options.onLiveSessionMutation;
-      if (publishLiveSessionMutation) {
-        const sessionRef = codexSessionRef(session);
-        try {
-          await publishLiveSessionMutation({
-            runtimeId: input.runtimeId,
-            snapshotMode: "delta",
-            removedRefs: [],
-            snapshots: this.changedLiveSessionSnapshots(
-              input.runtimeId,
-              new Set([input.externalSessionId]),
-            ),
-            transcriptEvents: completionEvents
-              .filter((event) => isAgentSessionTranscriptEventType(event.type))
-              .map((event) => withAgentSessionRef(sessionRef, event)),
-            catalogInvalidated: false,
-          });
-        } catch (cause) {
-          throw new CodexMessageAcceptedError(accepted, cause);
-        }
-      }
+      await this.publishAcceptedEvents(session, accepted, completionEvents);
       return accepted;
     }
     requireCodexPendingRequestKey(input.requestId, "question");
@@ -2488,6 +2580,8 @@ export class CodexAppServerAdapter
     if (session.model) {
       snapshot.model = session.model;
     }
+    const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
+    if (turn) snapshot.runningTurnModel = turn.model;
     const goal = this.runtimeEvents.goals.goal(session.runtimeId, session.threadId);
     if (goal) {
       snapshot.goal = goal;

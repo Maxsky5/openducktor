@@ -133,7 +133,8 @@ describe("CodexAppServerAdapter Workflow designer sessions", () => {
     ).toEqual(
       ["thread/start", "thread/resume", "thread/fork"].map((method) => ({
         method,
-        config,
+        config:
+          method === "thread/start" ? { ...config, model_reasoning_effort: "medium" } : config,
         approvalPolicy: "on-request",
         approvalsReviewer: "user",
         developerInstructions: DESIGNER_PROMPT,
