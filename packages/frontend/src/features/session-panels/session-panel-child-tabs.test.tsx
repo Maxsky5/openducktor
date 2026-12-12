@@ -98,6 +98,7 @@ test("opening the same child twice focuses its tab on both requests", async () =
       act(() => panel.contentFocus.request("child"));
       await waitFor(() => expect(document.activeElement === child).toBe(true));
       expect(panel.contentFocus.read()).toBeNull();
+      expect(view.queryByRole("tooltip")).toBeNull();
     }
   } finally {
     view.unmount();

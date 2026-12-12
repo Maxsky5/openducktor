@@ -1,30 +1,31 @@
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
-import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { RuntimeIcon } from "@/ui/brand-icons";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { describeSubagent, subagentPillColors } from "@/features/session/panels/subagent-rows";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { sansWeight, touchSlop } from "@/theme/tokens";
+import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
+import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useSessionSelector } from "../../use-session-selector";
 import { useTranscriptRows } from "../transcript-rows-context";
-import { StatusPill, ToolTiming } from "./row-parts";
 
-const NO_TIME_LABEL = "";
-/** The desktop `h-6` outline button, a little taller for a finger. Large text makes it grow. */
-const SESSION_BUTTON_HEIGHT = 30;
+const STATUS_ICONS = {
+  pending: "clock",
+  success: "circle-check",
+  cancelled: "circle-slash",
+  destructive: "circle-alert",
+  warning: "triangle-alert",
+} as const;
 
-/**
- * The desktop `SubagentMessage`: a card with the runtime icon, the agent name, its status and
- * execution mode pills, the timing, its task and failure, and the "Subagent session" button,
- * which opens the Read-only Session View of the Subagent.
- */
+const RUNTIME_SIZE = 16;
+
 export const SubagentRow = memo(function SubagentRow({
   meta,
   pendingCount,
@@ -47,148 +48,119 @@ export const SubagentRow = memo(function SubagentRow({
     runtimeProfileId: runtime.runtimeProfileId,
     profiles,
   });
-  const open = useCallback(() => {
-    if (target) onOpenSubagent({ ...target, title });
-  }, [target, onOpenSubagent, title]);
-  const pill = subagentPillColors(theme, subagent.tone);
-  return (
-    <View style={styles.card}>
-      <View
-        style={styles.main}
-        accessible
-        accessibilityLabel={[title, subagent.statusLabel, subagent.summary, profile.ariaLabel]
-          .filter(Boolean)
-          .join(", ")}
-      >
-        <View style={styles.tile}>
-          <RuntimeIcon runtimeKind={runtime.runtimeKind} size={16} />
-        </View>
-        <View style={styles.body}>
-          {/* The name and its pills share one line, so the card stays short. */}
-          <View style={styles.titleLine}>
-            <Text numberOfLines={1} style={styles.name}>
+  const statusColor = subagentPillColors(theme, subagent.tone).text;
+  const duration = subagent.durationMs === null ? null : formatAgentDuration(subagent.durationMs);
+  const label = [
+    title,
+    profile.ariaLabel,
+    subagent.mode,
+    subagent.statusLabel,
+    duration,
+    subagent.summary,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const content = (
+    <>
+      <View style={styles.header}>
+        <View style={styles.facts}>
+          <View style={styles.identity}>
+            <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
+            <Text variant="headline" numberOfLines={1} style={styles.shrink}>
               {title}
             </Text>
-            <StatusPill
-              label={subagent.statusLabel}
-              surface={pill.surface}
-              border={pill.border}
-              text={pill.text}
-            />
-            {subagent.mode ? (
-              <StatusPill
-                label={subagent.mode}
-                surface={theme.desktop.muted}
-                border={theme.desktop.border}
-                text={theme.desktop.mutedForeground}
-                weight="medium"
-              />
-            ) : null}
-            {/* A phone has no room for the clock time on this line, so it shows the duration. */}
-            <View style={styles.timing}>
-              <ToolTiming
-                activity={subagent.tone === "running" ? "running" : null}
-                durationMs={subagent.durationMs}
-                timeLabel={NO_TIME_LABEL}
-              />
-            </View>
           </View>
-          {subagent.summary ? (
-            <Text numberOfLines={2} style={styles.summary}>
-              {subagent.summary}
+          {subagent.mode ? (
+            <Text variant="footnote" tone="secondary">
+              {subagent.mode}
             </Text>
           ) : null}
-          {subagent.error ? (
-            <Text selectable style={styles.error}>
-              {subagent.error}
+          <View style={styles.status}>
+            {subagent.tone === "running" ? (
+              <LoaderSpinner size={14} color={statusColor} />
+            ) : (
+              <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={statusColor} />
+            )}
+            <Text variant="caption1" tone="secondary" style={styles.shrink}>
+              {subagent.statusLabel}
+            </Text>
+          </View>
+          {duration ? (
+            <Text variant="footnote" tone="secondary" tabular>
+              {duration}
             </Text>
           ) : null}
         </View>
+        {target ? <Icon name="chevron-right" size={16} color="secondaryLabel" /> : null}
       </View>
+      {subagent.summary ? (
+        <Text variant="subhead" tone="secondary" numberOfLines={2} style={styles.summary}>
+          {subagent.summary}
+        </Text>
+      ) : null}
+    </>
+  );
+  return (
+    <View style={styles.card}>
       {target ? (
         <Touchable
-          feedback="scale"
+          feedback="highlight"
           radius={theme.radius.md}
-          onPress={open}
-          // The touch area reaches the platform touch target around the short button.
-          hitSlop={touchSlop(SESSION_BUTTON_HEIGHT)}
+          onPress={() => onOpenSubagent({ ...target, title })}
           accessibilityRole="button"
-          accessibilityLabel="View subagent session"
-          accessibilityHint="Opens the Subagent session to read."
-          style={styles.button}
+          accessibilityLabel={label}
+          accessibilityHint="Opens the read-only subagent transcript."
+          style={styles.row}
         >
-          <Icon name="eye" size={14} colorValue={theme.desktop.foreground} />
-          <Text style={styles.buttonText}>Subagent session</Text>
+          {content}
         </Touchable>
+      ) : (
+        <View accessible accessibilityRole="text" accessibilityLabel={label} style={styles.row}>
+          {content}
+        </View>
+      )}
+      {subagent.error ? (
+        <Text variant="subhead" weight="medium" selectable style={styles.error}>
+          {subagent.error}
+        </Text>
       ) : null}
     </View>
   );
 });
 
 const styles = StyleSheet.create((theme) => ({
-  // The desktop article: `rounded-md border border-border bg-card px-3 py-2 shadow-sm my-2`.
   card: {
-    marginVertical: theme.space.sm,
+    marginVertical: theme.space.xs,
+    borderRadius: theme.radius.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: theme.desktop.border,
+    backgroundColor: theme.desktop.raised,
+  },
+  row: {
+    minHeight: theme.touchTarget,
+    justifyContent: "center",
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
-    gap: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.raised,
-    boxShadow: theme.shadows.card,
+    gap: theme.space.xs,
   },
-  main: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.md },
-  // The desktop tile: `rounded-md border border-border bg-pending-surface p-2`.
-  tile: {
-    padding: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.pendingSurface,
-  },
-  body: { flex: 1, minWidth: 0, gap: theme.space.xs },
-  titleLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 20 },
-  timing: { flex: 1, alignItems: "flex-end" },
-  name: {
-    ...sansWeight("semibold"),
-    flexShrink: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    color: theme.desktop.foreground,
-  },
-  summary: {
-    ...sansWeight("regular"),
-    fontSize: 14,
-    lineHeight: 20,
-    color: theme.desktop.mutedForeground,
-  },
-  error: {
-    ...sansWeight("medium"),
-    fontSize: 14,
-    lineHeight: 20,
-    color: theme.desktop.destructive,
-  },
-  // The desktop outline `xs` button: `h-6 rounded-md px-2 text-xs border border-input bg-card`.
-  button: {
+  header: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  facts: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-end",
-    gap: 6,
-    minHeight: SESSION_BUTTON_HEIGHT,
-    paddingHorizontal: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.raised,
+    flexWrap: "wrap",
+    columnGap: theme.space.sm,
+    rowGap: theme.space.xs,
   },
-  buttonText: {
-    ...sansWeight("medium"),
-    fontSize: 13,
-    lineHeight: 18,
-    color: theme.desktop.foreground,
+  identity: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, flexShrink: 1 },
+  status: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, flexShrink: 1 },
+  shrink: { flexShrink: 1 },
+  summary: { paddingStart: RUNTIME_SIZE + theme.space.sm },
+  error: {
+    paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
+    paddingEnd: theme.space.md,
+    paddingBottom: theme.space.sm,
+    color: theme.desktop.destructive,
   },
 }));

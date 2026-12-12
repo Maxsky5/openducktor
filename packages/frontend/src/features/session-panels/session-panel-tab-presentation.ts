@@ -17,8 +17,8 @@ export type PanelTabPresentation = {
   /** A page favicon as a data URL. The tab shows it in place of the icon. */
   iconUrl: string | null;
   ariaLabel: string;
-  /** Text below the label. Null shows only clipped labels. False disables the tooltip. */
-  tooltip: string | null | false;
+  /** Text below the label. Null shows only clipped labels. */
+  tooltip: string | null;
   badge: PanelTabBadge | null;
   /** An agent acts on the page now. */
   isAgentActive: boolean;
@@ -66,7 +66,6 @@ export const panelTabPresentation = (tab: ResolvedPanelTab): PanelTabPresentatio
   if (tab.kind === "side_chat" && tab.sideChatId === null) {
     return {
       ...plainPresentation("Starting side chat", rule.icon),
-      tooltip: false,
       child: { ...tab.runtime, state: "running" },
     };
   }
@@ -76,7 +75,6 @@ export const panelTabPresentation = (tab: ResolvedPanelTab): PanelTabPresentatio
     return {
       ...plainPresentation(row.title, rule.icon, `${row.title}, ${state}`),
       child: row,
-      tooltip: tab.kind === "side_chat" ? false : state,
     };
   }
   return plainPresentation(rule.label, rule.icon);

@@ -871,14 +871,13 @@ function SessionPanelTabTrigger({
       {presentation.badge ? <PanelTabBadgeView badge={presentation.badge} /> : null}
     </TabsTrigger>
   );
-  if (presentation.tooltip === false) return trigger;
+  if (presentation.child) return trigger;
   return (
     <Tooltip open={isTooltipOpen} onOpenChange={onTooltipOpenChange}>
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent side={tooltipSide} className="max-w-80 break-words">
         {presentation.label}
         {presentation.isPreview ? <span className="opacity-80"> (preview)</span> : null}
-        {runtimeLabel && <span className="block">{runtimeLabel}</span>}
         {presentation.tooltip ? (
           <span className="block whitespace-pre-line opacity-80">{presentation.tooltip}</span>
         ) : null}

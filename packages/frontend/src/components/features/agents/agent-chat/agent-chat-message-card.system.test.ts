@@ -353,7 +353,7 @@ describe("AgentChatMessageCard system messages", () => {
     );
 
     expect(html).toContain('aria-label="View subagent session"');
-    expect(html).toContain("Subagent session");
+    expect(html).toContain("Claude runtime");
   });
 
   test("renders a loader instead of duration for running subagent cards", () => {

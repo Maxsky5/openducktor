@@ -81,6 +81,26 @@ describe("buildSubagentRows", () => {
     });
   });
 
+  test("a failed background subagent shows the failure even with an outstanding request", () => {
+    const message = subagent("review", {
+      externalSessionId: "child-1",
+      status: "error",
+      executionMode: "background",
+      startedAtMs: 1_000,
+      endedAtMs: 3_300,
+      error: "Could not read the file.",
+    });
+    const rows = buildSubagentRows(listSessionSubagents([message]), parent, { [childKey]: 1 });
+    expect(rows[0]).toMatchObject({
+      statusLabel: "Failed",
+      mode: "background",
+      tone: "destructive",
+      error: "Could not read the file.",
+      durationMs: 2_300,
+      active: false,
+    });
+  });
+
   test("says how many Subagents wait for input", () => {
     const rows = buildSubagentRows(listSessionSubagents(messages()), parent, { [childKey]: 2 });
     expect(subagentsSummaryLabel(rows)).toBe("Subagents, 2, 1 active, 1 waiting for input");

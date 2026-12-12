@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { SubagentTranscriptButton } from "./subagent-transcript-button";
+import { SubagentMessage } from "./subagent-message";
+import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const runtimeKind = "opencode" as const;
@@ -24,23 +25,44 @@ const createSubagentMeta = (overrides: Partial<SubagentMeta> = {}): SubagentMeta
   ...overrides,
 });
 
-describe("SubagentTranscriptButton", () => {
+function Card({
+  parentSession,
+  meta,
+  onOpenTranscript,
+}: {
+  parentSession: AgentSessionTranscriptTarget | null;
+  meta: SubagentMeta;
+  onOpenTranscript: (row: NativeRow) => void;
+}) {
+  return (
+    <OpenSubagentContext value={onOpenTranscript}>
+      <SubagentMessage
+        parentSession={parentSession}
+        meta={meta}
+        timeLabel="10:36 PM"
+        pendingCount={0}
+      />
+    </OpenSubagentContext>
+  );
+}
+
+describe("SubagentMessage", () => {
   test("opens a read-only session view request for subagent cards", () => {
     const onOpenTranscript = mock(() => {});
 
     render(
-      <SubagentTranscriptButton
+      <Card
         parentSession={parentSession}
         meta={createSubagentMeta()}
         onOpenTranscript={onOpenTranscript}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "View subagent session" }).textContent).toContain(
-      "Subagent session",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
+    const action = screen.getByRole("button", { name: "View subagent session" });
+    expect(action.contains(screen.getByText("Did work"))).toBe(true);
+    expect(action.contains(screen.getByText("Completed"))).toBe(true);
+    expect(screen.getByRole("button", { description: /build.*Completed.*Did work/ })).toBe(action);
+    fireEvent.click(screen.getByText("Did work"));
 
     expect(onOpenTranscript).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -65,7 +87,7 @@ describe("SubagentTranscriptButton", () => {
     } as const;
 
     render(
-      <SubagentTranscriptButton
+      <Card
         parentSession={{
           runnerId: TEST_RUNNER_ID,
           externalSessionId: "parent",
@@ -100,7 +122,7 @@ describe("SubagentTranscriptButton", () => {
     const onOpenTranscript = mock(() => {});
 
     render(
-      <SubagentTranscriptButton
+      <Card
         parentSession={parentSession}
         meta={createSubagentMeta({ status: "running" })}
         onOpenTranscript={onOpenTranscript}
@@ -122,62 +144,29 @@ describe("SubagentTranscriptButton", () => {
     );
   });
 
-  test("does not render when subagent session id is unavailable", () => {
-    const { rerender } = render(
-      <SubagentTranscriptButton
-        parentSession={parentSession}
-        meta={createSubagentMeta()}
-        onOpenTranscript={() => {}}
-      />,
-    );
-
-    const metaWithoutSessionId = createSubagentMeta();
-    delete metaWithoutSessionId.externalSessionId;
-
-    rerender(
-      <SubagentTranscriptButton
-        parentSession={parentSession}
-        meta={metaWithoutSessionId}
-        onOpenTranscript={() => {}}
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "View subagent session" })).toBeNull();
-  });
-
-  test("does not downgrade subagent cards to workflow transcripts when runtime context is unavailable", () => {
-    render(
-      <SubagentTranscriptButton
-        parentSession={null}
-        meta={createSubagentMeta()}
-        onOpenTranscript={() => {}}
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "View subagent session" })).toBeNull();
-  });
-
-  test("does not render when working directory is unavailable", () => {
-    const { rerender } = render(
-      <SubagentTranscriptButton
-        parentSession={null}
-        meta={createSubagentMeta()}
-        onOpenTranscript={() => {}}
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "View subagent session" })).toBeNull();
-
-    rerender(
-      <SubagentTranscriptButton
-        parentSession={{ ...parentSession, workingDirectory: "   " }}
-        meta={createSubagentMeta()}
-        onOpenTranscript={() => {}}
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "View subagent session" })).toBeNull();
-  });
+  test.each([
+    { missing: "session ID", parent: parentSession, externalSessionId: "" },
+    { missing: "runtime", parent: null, externalSessionId: "child" },
+    {
+      missing: "directory",
+      parent: { ...parentSession, workingDirectory: "   " },
+      externalSessionId: "child",
+    },
+  ])(
+    "keeps the card readable without an action when the $missing is unavailable",
+    ({ parent, externalSessionId }) => {
+      render(
+        <Card
+          parentSession={parent}
+          meta={createSubagentMeta({ externalSessionId })}
+          onOpenTranscript={mock()}
+        />,
+      );
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(screen.getByText("Did work")).toBeTruthy();
+      expect(screen.getByText("Completed")).toBeTruthy();
+    },
+  );
 
   test("prevents parent summary clicks when opening the session view", () => {
     const onOpenTranscript = mock(() => {});
@@ -186,7 +175,7 @@ describe("SubagentTranscriptButton", () => {
 
     try {
       render(
-        <SubagentTranscriptButton
+        <Card
           parentSession={parentSession}
           meta={createSubagentMeta()}
           onOpenTranscript={onOpenTranscript}
@@ -202,18 +191,33 @@ describe("SubagentTranscriptButton", () => {
     }
   });
 
-  test("renders the transcript action as a labeled outline button", () => {
+  test("shows the runtime and status without an action when there is no transcript", () => {
     render(
-      <SubagentTranscriptButton
+      <Card
         parentSession={parentSession}
-        meta={createSubagentMeta()}
-        onOpenTranscript={() => {}}
+        meta={createSubagentMeta({
+          externalSessionId: "",
+          status: "pending",
+          executionMode: "background",
+        })}
+        onOpenTranscript={mock()}
       />,
     );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("img", { name: /OpenCode runtime/ })).toBeTruthy();
+    expect(screen.getByText("Queued")).toBeTruthy();
+    expect(screen.getByText("background")).toBeTruthy();
+  });
 
-    const button = screen.getByRole("button", { name: "View subagent session" });
-    expect(button.className).toContain("shrink-0");
-    expect(button.getAttribute("title")).toBe("View subagent session");
-    expect(button.textContent).toContain("Subagent session");
+  test("keeps error details outside the action so they can be selected", () => {
+    render(
+      <Card
+        parentSession={parentSession}
+        meta={createSubagentMeta({ status: "error", error: "Permission denied" })}
+        onOpenTranscript={mock()}
+      />,
+    );
+    expect(screen.getByText("Permission denied").closest("button")).toBeNull();
+    expect(screen.getByText("Failed").closest("button")).toBeTruthy();
   });
 });

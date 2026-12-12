@@ -1,20 +1,10 @@
-import { ChildRuntimeIcon } from "@/features/session-panels/session-child-rows";
 import type { RunnerId, RuntimeKind } from "@openducktor/contracts";
-import {
-  isSubagentWaitingForInput,
-  readSubagentDurationMs,
-  readSubagentError,
-  readSubagentSummary,
-  SUBAGENT_WAITING_FOR_INPUT_LABEL,
-  subagentDisplayName,
-  subagentStatusLabel,
-} from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { AgentChatAssistantMessage } from "./agent-chat-assistant-message";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { AgentChatImageGeneration } from "./agent-chat-image-generation";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { Brain, Cpu, FileX, Hammer, LoaderCircle } from "lucide-react";
+import { Brain, FileX, Hammer } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import type { SentBrowserAnnotation } from "@/features/browser-annotations/browser-annotation-message";
 import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
@@ -34,10 +24,7 @@ import {
   resolveInstructionsMessage,
   systemMessageLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
-import type {
-  SubagentMeta,
-  ToolMeta,
-} from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
 import {
@@ -67,9 +54,8 @@ import { readOdtWorkflowsToolCallName } from "@openducktor/frontend-core/session
 import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
 import { AssistantRoleIcon } from "./agent-role-icon";
 import { useChatWorkflowTask } from "./agent-chat-workflow-context";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { SubagentTranscriptButton } from "./subagent-transcript-button";
+import { SubagentMessage } from "./subagent-message";
 import { buildToolSummary } from "@openducktor/frontend-core/sessions/messages/tool-summary";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
@@ -187,107 +173,6 @@ const renderUserMessageInlineContent = (
 type SessionNoticeMessageProps = {
   message: AgentChatMessage;
   timeLabel: string;
-};
-
-/** The status chip of a subagent takes the status colors of the theme, as a task status badge. */
-const SUBAGENT_WAITING_CLASS_NAME = "border-warning-border bg-warning-surface text-warning-muted";
-
-const subagentStatusClassName = (status: SubagentMeta["status"]): string => {
-  if (status === "running") return "border-info-border bg-info-surface text-info-muted";
-  if (status === "completed") return "border-success-border bg-success-surface text-success-muted";
-  if (status === "cancelled") {
-    return "border-cancelled-border bg-cancelled-surface text-cancelled-surface-foreground";
-  }
-  if (status === "error") {
-    return "border-destructive-border bg-destructive-surface text-destructive-muted";
-  }
-  return SUBAGENT_WAITING_CLASS_NAME;
-};
-
-type SubagentMessageProps = {
-  meta: SubagentMeta;
-  parentSession: AgentSessionTranscriptTarget | null;
-  timeLabel: string;
-  subagentPendingApprovalCount?: number;
-  subagentPendingQuestionCount?: number;
-};
-
-const SubagentMessage = ({
-  meta,
-  parentSession,
-  timeLabel,
-  subagentPendingApprovalCount = 0,
-  subagentPendingQuestionCount = 0,
-}: SubagentMessageProps): ReactElement => {
-  const summary = readSubagentSummary(meta);
-  const error = readSubagentError(meta);
-  const isRunning = meta.status === "running";
-  const isWaitingForInput = isSubagentWaitingForInput(
-    meta,
-    subagentPendingApprovalCount + subagentPendingQuestionCount,
-  );
-  const durationMs = readSubagentDurationMs(meta);
-  const runtime = meta.sourceSession ?? parentSession;
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-3">
-        <div className="rounded-md border border-border bg-pending-surface p-2">
-          {runtime ? (
-            <ChildRuntimeIcon runtime={runtime} />
-          ) : (
-            <Cpu className="size-4 text-pending-accent" />
-          )}
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-start gap-2">
-            <p className="truncate text-sm font-semibold text-foreground">
-              {subagentDisplayName(meta)}
-            </p>
-            <span
-              className={cn(
-                "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                isWaitingForInput
-                  ? SUBAGENT_WAITING_CLASS_NAME
-                  : subagentStatusClassName(meta.status),
-              )}
-            >
-              {isWaitingForInput
-                ? SUBAGENT_WAITING_FOR_INPUT_LABEL
-                : subagentStatusLabel(meta.status)}
-            </span>
-            {meta.executionMode ? (
-              <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                {meta.executionMode}
-              </span>
-            ) : null}
-            <div className="ml-auto inline-flex shrink-0 items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
-              {isRunning && !isWaitingForInput ? (
-                <LoaderCircle className="size-3 animate-spin" />
-              ) : null}
-              {durationMs !== null ? <span>{formatAgentDuration(durationMs)}</span> : null}
-              {timeLabel ? <span>{timeLabel}</span> : null}
-            </div>
-          </div>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 space-y-1">
-              {summary ? (
-                <AgentChatTranscriptProse className="text-sm text-muted-foreground line-clamp-2">
-                  {summary}
-                </AgentChatTranscriptProse>
-              ) : null}
-              {error ? (
-                <AgentChatTranscriptProse className="text-sm font-medium text-destructive">
-                  {error}
-                </AgentChatTranscriptProse>
-              ) : null}
-            </div>
-            <SubagentTranscriptButton parentSession={parentSession} meta={meta} />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 };
 
 const SessionNoticeMessage = ({ message, timeLabel }: SessionNoticeMessageProps): ReactElement => {
@@ -737,8 +622,7 @@ export const MessageBody = ({
         meta={meta}
         parentSession={parentSession}
         timeLabel={timeLabel}
-        subagentPendingApprovalCount={subagentPendingApprovalCount}
-        subagentPendingQuestionCount={subagentPendingQuestionCount}
+        pendingCount={subagentPendingApprovalCount + subagentPendingQuestionCount}
       />
     );
   }

@@ -73,7 +73,7 @@ const toArticleClassName = (
                 : "rounded-md border border-pending-border bg-pending-tint px-3 py-2 my-2 text-pending-surface-foreground"
         : "border-none bg-transparent px-0 py-0 text-foreground"
       : isSubagentMessage
-        ? "rounded-md border border-border bg-card px-3 py-2 text-foreground shadow-sm my-2"
+        ? "@container my-2 text-foreground"
         : isSystemPromptMessage
           ? "rounded-md text-foreground"
           : message.role === "assistant"

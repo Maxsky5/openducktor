@@ -12,7 +12,7 @@ Give these steps to the reviewers in the App Review notes and in the Google Play
 2. On the "Connect to a host" screen, tap "Try demo" at the bottom of the card. The app opens the Sessions tab. A "Demo mode" label shows at the top of each screen.
 3. Sessions: open "Explain what to do in an empty notebook". The agent asks a question. Select "Create a note", then tap "Confirm Answers". The agent continues and finishes.
 4. Sessions: open "Export a notebook as Markdown". The agent asks for a permission to edit a file. Tap "Approve once" or "Reject". The agent continues.
-5. Sessions: open "Why do tags drop on sync?". Type "Add a test for tag sync" in the message field and tap Send. The agent works, asks for a permission, then answers. Scroll up to the "reviewer" card and tap "Subagent session" to read the transcript of the subagent.
+5. Sessions: open "Why do tags drop on sync?". Type "Add a test for tag sync" in the message field and tap Send. The agent works, asks for a permission, then answers. Scroll up and tap the "reviewer" card to read the subagent transcript.
 6. In the same session, open the session menu (three dots) and select Changes. Switch between Uncommitted changes and Branch changes, and between the list and tree views. Tap the target branch to compare with another branch. Tap a line of a diff and write a comment. The comment goes with your next message to the agent.
 7. From the session menu, open Files to read code, Markdown, and the image `assets/logo.png`. Open Terminals, tap New terminal, and type `help`. The terminal says that it is simulated and lists the demo commands.
 8. Sessions: tap the plus button, then "New Session". Select a new worktree, a model, and the "Reviewer" role, then start it. The setup steps run, and the session opens. In a session, tap "Fork from this reply" under an answer. From the session menu, try "Rename" and "Archive Session". Tap the archive button at the top of the Sessions tab to restore an archived session.
@@ -88,7 +88,7 @@ OpenDucktor controls AI coding agents that run on the user's own computer. A rev
 1. Open the app. On "Connect to a host", tap "Try demo". A "Demo mode" label shows on each screen.
 2. Sessions: open "Explain what to do in an empty notebook", select "Create a note", and tap "Confirm Answers".
 3. Sessions: open "Export a notebook as Markdown" and tap "Approve once".
-4. Sessions: open "Why do tags drop on sync?", send "Add a test for tag sync", and approve the edit. Tap "Subagent session" on the reviewer card. From the session menu (three dots), open Changes, Files, and Terminals (type help).
+4. Sessions: open "Why do tags drop on sync?", send "Add a test for tag sync", and approve the edit. Tap the reviewer card to open its transcript. From the session menu (three dots), open Changes, Files, and Terminals (type help).
 5. Sessions: tap the plus button, then "New Session", and start a session in a new worktree.
 6. Tasks: tap "Start Spec" on "Pin notes to the top of a notebook", "Start Planner" on "Let people search notes by title", "Start Builder" on "Restore focus after closing search" (try "Goal mode" and "Generate goal"), and "Request QA Review" on "Show an error when sync fails offline". Each start opens a sheet; tap "Start session".
 7. Tasks: create, edit, and delete a task. Use Import in the plus menu to import a sample issue.
