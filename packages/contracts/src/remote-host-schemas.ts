@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const REMOTE_SIDE_CHATS_CAPABILITY = "session.side_chats.v1";
+export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
 
 export const REMOTE_PROTOCOL_VERSION = 24;
 export const REMOTE_BASELINE_CAPABILITIES = [

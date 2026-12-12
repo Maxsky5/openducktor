@@ -25,6 +25,7 @@ import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ChildPanelTab } from "./session-panel-layout";
 import { nativeRows } from "./session-child-rows";
 import { ChildSurfaceContext, useSessionNativeRows } from "./session-child-tabs";
+import { SideChatTitleActions } from "./side-chat-title-actions";
 
 export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
   const workspace = useActiveWorkspace();
@@ -174,6 +175,7 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
             },
           }}
         />
+        <SideChatTitleActions row={row} />
       </div>
       {sideChat.copy && (
         <p className="px-3 py-2 text-xs text-muted-foreground">

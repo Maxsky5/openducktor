@@ -1,7 +1,4 @@
-import {
-  WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
-  type WorkspaceSession,
-} from "@openducktor/contracts";
+import { WORKSPACE_SESSION_MANUAL_TITLE_LIMIT } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   isOutcomeUnknown,
@@ -9,8 +6,13 @@ import {
 } from "@openducktor/frontend-core/lib/command-outcome";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
+import { sideChatTitle } from "@openducktor/frontend-core/sessions/side-chat-model";
 import {
-  canSaveWorkspaceSessionRename,
+  useSideChatInventory,
+  useSideChatTitle,
+} from "@openducktor/frontend-core/sessions/side-chats";
+import {
+  canSaveSessionRename,
   RENAME_CHAT_TEXT,
   useRenameWorkspaceSession,
   workspaceSessionRenameInitialTitle,
@@ -25,55 +27,63 @@ import { Button } from "@/ui/button";
 import { TextField } from "@/ui/fields";
 import { Callout } from "@/ui/callout";
 import { type SheetFieldFocus, useSheetFieldFocus } from "@/ui/use-sheet-field-focus";
-import type { ChatSheetParams } from "./chat-sheet-params";
+import type { ChatSheetParams, RenameChatParams, RenameSideChatParams } from "./chat-sheet-params";
 import { ChatSheetStateScreen } from "./chat-sheet-states";
 import { useChatRecord } from "./use-chat-record";
 import { closeScreen } from "@/navigation/close-screen";
 
-const TITLE = "Rename session";
+const SIDE_CHAT_TITLE = "Rename side chat";
 
-function RenameChatForm({
-  workspaceId,
-  record,
-  focus,
-}: {
-  workspaceId: string;
-  record: WorkspaceSession;
-  focus: SheetFieldFocus;
-}): ReactElement {
+function useRenameSuccess(message: string) {
   const navigation = useNavigation();
   const { feedback } = useClientConnection();
   const mounted = useMountedRef();
-  const initialTitle = workspaceSessionRenameInitialTitle(record);
+  return () => {
+    feedback.show("success", message);
+    if (mounted.current) closeScreen(navigation);
+  };
+}
+
+function RenameChatForm({
+  kind,
+  initialTitle,
+  placeholder,
+  isPending,
+  error,
+  onSave,
+  focus,
+}: {
+  kind: "workspace" | "side_chat";
+  initialTitle: string;
+  placeholder: string;
+  isPending: boolean;
+  error: Error | null;
+  onSave: (name: string) => void;
+  focus: SheetFieldFocus;
+}): ReactElement {
+  const navigation = useNavigation();
   const [draft, setDraft] = useState(initialTitle);
-  const rename = useRenameWorkspaceSession({
-    workspaceId,
-    sessionId: record.id,
-    onRenamed: () => {
-      feedback.show("success", "Session renamed.");
-      if (mounted.current) closeScreen(navigation);
-    },
-  });
-  const canSave = canSaveWorkspaceSessionRename({
-    initialTitle,
-    draft,
-    isPending: rename.isPending,
-  });
+  const sideChat = kind === "side_chat";
+  const canSave = canSaveSessionRename({ kind, initialTitle, draft, isPending });
   const gate = useCommandGate();
   // The return key sends the rename too, so it follows the command gate like Save.
   const save = () => {
-    if (canSave && gate.open) rename.mutate(draft.trim());
+    if (canSave && gate.open) onSave(draft.trim());
   };
-  const unknown = rename.error !== null && isOutcomeUnknown(rename.error);
+  const unknown = isOutcomeUnknown(error);
   return (
-    <SheetFrame title={TITLE} subtitle={RENAME_CHAT_TEXT.description} closable={!rename.isPending}>
+    <SheetFrame
+      title={sideChat ? SIDE_CHAT_TITLE : RENAME_CHAT_TEXT.title}
+      subtitle={sideChat ? undefined : RENAME_CHAT_TEXT.description}
+      closable={!isPending}
+    >
       <View style={styles.body}>
         <TextField
           label={RENAME_CHAT_TEXT.nameLabel}
           value={draft}
           onChangeText={setDraft}
           maxLength={WORKSPACE_SESSION_MANUAL_TITLE_LIMIT}
-          placeholder={record.generatedTitle ?? "Untitled session"}
+          placeholder={placeholder}
           inputRef={focus.ref}
           autoFocus={focus.autoFocus}
           selectTextOnFocus
@@ -81,15 +91,11 @@ function RenameChatForm({
           clearButtonMode="while-editing"
           returnKeyType="done"
           onSubmitEditing={save}
-          editable={!rename.isPending}
-          error={rename.error && !unknown ? errorMessage(rename.error) : null}
+          editable={!isPending}
+          error={error && !unknown ? errorMessage(error) : null}
         />
-        {unknown && rename.error ? (
-          <Callout
-            tone="warning"
-            title={RESULT_UNKNOWN_TITLE}
-            message={errorMessage(rename.error)}
-          />
+        {unknown ? (
+          <Callout tone="warning" title={RESULT_UNKNOWN_TITLE} message={errorMessage(error)} />
         ) : null}
         <View style={styles.actions}>
           <Button
@@ -98,7 +104,7 @@ function RenameChatForm({
             size="lg"
             fill
             style={styles.action}
-            disabled={rename.isPending}
+            disabled={isPending}
             onPress={() => closeScreen(navigation)}
           />
           <Button
@@ -108,7 +114,7 @@ function RenameChatForm({
             fill
             style={styles.action}
             command
-            loading={rename.isPending}
+            loading={isPending}
             disabled={!canSave}
             onPress={save}
           />
@@ -120,19 +126,66 @@ function RenameChatForm({
 
 function RenameChatRead({ params }: { params: ChatSheetParams }): ReactElement {
   const read = useChatRecord(params.workspaceId, params.sessionId);
+  const rename = useRenameWorkspaceSession({
+    ...params,
+    onRenamed: useRenameSuccess("Session renamed."),
+  });
   // The route owns the focus, so a form that shows after the chat read still gets it.
   const focus = useSheetFieldFocus();
   if (read.status === "ready") {
     return (
-      <RenameChatForm workspaceId={read.workspace.workspaceId} record={read.record} focus={focus} />
+      <RenameChatForm
+        kind="workspace"
+        initialTitle={workspaceSessionRenameInitialTitle(read.record)}
+        placeholder={read.record.generatedTitle ?? "Untitled session"}
+        focus={focus}
+        isPending={rename.isPending}
+        error={rename.error}
+        onSave={rename.mutate}
+      />
     );
   }
-  return <ChatSheetStateScreen title={TITLE} read={read} />;
+  return <ChatSheetStateScreen title={RENAME_CHAT_TEXT.title} read={read} />;
 }
 
-/** Renames a chat. A blank name returns it to its generated title. Null params show a bad link. */
-export function RenameChatSheet({ params }: { params: ChatSheetParams | null }): ReactElement {
-  if (!params) return <ChatSheetStateScreen title={TITLE} read={{ status: "invalid" }} />;
+function RenameSideChatRead({ params }: { params: RenameSideChatParams }): ReactElement {
+  const inventory = useSideChatInventory(params);
+  const chat = inventory.sideChats.find((item) => item.id === params.sideChatId);
+  const title = useSideChatTitle(chat);
+  const onRenamed = useRenameSuccess("Side chat renamed.");
+  const focus = useSheetFieldFocus();
+  if (!chat && inventory.supported && !inventory.ready && !inventory.error)
+    return <ChatSheetStateScreen title={SIDE_CHAT_TITLE} read={{ status: "loading" }} />;
+  if (!chat || !title.available)
+    return (
+      <ChatSheetStateScreen
+        title={SIDE_CHAT_TITLE}
+        read={{
+          status: "missing",
+          reason: inventory.error?.message ?? "This side chat is no longer available for renaming.",
+        }}
+      />
+    );
+  return (
+    <RenameChatForm
+      kind="side_chat"
+      initialTitle={sideChatTitle(chat)}
+      placeholder="Side chat"
+      focus={focus}
+      isPending={title.isPending}
+      error={title.error}
+      onSave={(name) => {
+        // The form shows the mutation error and keeps the draft for correction.
+        void title.rename(name).then(onRenamed, () => {});
+      }}
+    />
+  );
+}
+
+export function RenameChatSheet({ params }: { params: RenameChatParams | null }): ReactElement {
+  if (!params)
+    return <ChatSheetStateScreen title={RENAME_CHAT_TEXT.title} read={{ status: "invalid" }} />;
+  if ("sideChatId" in params) return <RenameSideChatRead key={params.sideChatId} params={params} />;
   return <RenameChatRead params={params} />;
 }
 

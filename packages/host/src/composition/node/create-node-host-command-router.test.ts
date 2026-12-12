@@ -247,7 +247,7 @@ const createRouter = async (input: {
 };
 
 describe("createNodeEffectHostCommandRouter", () => {
-  test("reopens side chats through inventory and opted-in session links without exposing ordinary list entries", async () => {
+  test("reopens side chats and publishes title changes to the session stream and opted-in links", async () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-side-chat-directory-")));
     routerDirectories.push(repoPath);
     const configRoot = path.join(repoPath, "config");
@@ -318,7 +318,12 @@ describe("createNodeEffectHostCommandRouter", () => {
     } finally {
       await Effect.runPromise(manager.dispose());
     }
-    const router = await createRouter({ configRoot, logger: createLogger().logger });
+    const eventBus = createEventBus();
+    const router = await createRouter({ configRoot, logger: createLogger().logger, eventBus });
+    const events: HostEventEnvelope[] = [];
+    const unsubscribe = eventBus.subscribe("openducktor://agent-session-live-event", (event) =>
+      events.push(event),
+    );
     try {
       const children = await Effect.runPromise(router.invoke("side_chats_list", workspace));
       expect(children).toMatchObject([{ id: "child", used: true, parent }]);
@@ -337,10 +342,34 @@ describe("createNodeEffectHostCommandRouter", () => {
         { displayName: "Question", sideChat: { id: "child", parentTitle: "Parent" } },
       ]);
       await Effect.runPromise(
+        router.invoke("side_chat_update_title", {
+          ...workspace,
+          id: "child",
+          action: "rename",
+          title: " Follow-up ",
+        }),
+      );
+      expect(events).toMatchObject([
+        {
+          payload: {
+            type: "side_chat_record_changed",
+            id: "child",
+            record: { record: { manualTitle: "Follow-up" } },
+          },
+        },
+      ]);
+      const renamed = await Effect.runPromise(
+        router.invoke("session_directory_list", { ...input, includeSideChats: true }),
+      );
+      expect(renamed.entries).toMatchObject([
+        { displayName: "Follow-up", sideChat: { id: "child", parentTitle: "Parent" } },
+      ]);
+      await Effect.runPromise(
         router.invoke("side_chat_discard_unused", { ...workspace, id: "child" }),
       );
       expect(await Effect.runPromise(router.invoke("side_chats_list", workspace))).toHaveLength(1);
     } finally {
+      unsubscribe();
       await Effect.runPromise(router.dispose());
     }
   });

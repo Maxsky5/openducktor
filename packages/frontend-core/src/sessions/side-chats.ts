@@ -1,6 +1,13 @@
 import type { AgentSessionIdentity } from "../types/agent-orchestrator";
-import type { AgentChatRef, HandoffNativeSession, SideChat } from "@openducktor/contracts";
+import {
+  REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
+  type AgentChatRef,
+  type HandoffNativeSession,
+  type SideChat,
+} from "@openducktor/contracts";
 import { createContext, use, useMemo, useSyncExternalStore } from "react";
+import { useHostCapability } from "../connection/use-host-capability";
+import { useSingleFlightMutation } from "../lib/use-single-flight";
 import { useClientConnection } from "../connection/client-connection-react";
 import type { AgentChatComposerDraft } from "../drafts/agent-chat-composer-draft";
 import { useSideChatInventory } from "../queries/side-chats";
@@ -125,3 +132,27 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
 
 export type SideChatScope = ReturnType<typeof useSideChats> | "child" | null;
 export const SideChatContext = createContext<SideChatScope>(null);
+
+export function useSideChatTitle(chat: SideChat | undefined) {
+  const { host } = useClientConnection();
+  const supported = useHostCapability(REMOTE_SIDE_CHAT_TITLES_CAPABILITY);
+  const available = supported && !!chat?.used && !chat.readOnly;
+  const mutation = useSingleFlightMutation({
+    mutationFn: async (change: { action: "rename"; title: string } | { action: "regenerate" }) => {
+      if (!available || !chat) throw new Error("Open an editable side chat with a sent message.");
+      await host.client.sideChatUpdateTitle({
+        workspaceId: chat.parent.workspaceId,
+        id: chat.id,
+        ...change,
+      });
+    },
+  });
+  return {
+    available,
+    isPending: mutation.isPending,
+    error: mutation.error,
+    reset: mutation.reset,
+    rename: (title: string) => mutation.mutateAsync({ action: "rename", title }),
+    regenerate: () => mutation.mutateAsync({ action: "regenerate" }),
+  };
+}

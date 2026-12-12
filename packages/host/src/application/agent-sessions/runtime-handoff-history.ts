@@ -103,7 +103,7 @@ export type ReadInheritedHistory<Input> = (
   input: Input,
   source: { firstMessageId: string; prefix: HandoffContextPrefix; digest: HandoffPrefixDigest },
 ) => Effect.Effect<
-  { items: HistoryItem[]; messages: AgentSessionHistoryMessage[] } | null,
+  { items: HistoryItem[]; messageId: string; messages: AgentSessionHistoryMessage[] } | null,
   RuntimeQueryError
 >;
 
@@ -260,7 +260,7 @@ export const readInheritedItems = (
   firstMessageId: string,
   receipt: HandoffContextPrefix,
   digest: HandoffPrefixDigest,
-): HistoryItem[] | null => {
+): { items: HistoryItem[]; messageId: string } | null => {
   const match = history.find(
     (message) =>
       message.role === "user" &&
@@ -280,7 +280,7 @@ export const readInheritedItems = (
       return null;
     items.push({ author, text: string.parse(JSON.parse(value)) });
   }
-  return items;
+  return { items, messageId: match.messageId };
 };
 
 export const stripDisplayPrefix = (

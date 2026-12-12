@@ -32,6 +32,7 @@ import {
   agentChatHandoffSendSchema,
   sideChatStartSchema,
   sideChatDiscardUnusedSchema,
+  sideChatUpdateTitleSchema,
   workspaceRefSchema,
   agentChatHandoffCheckSchema,
   type AgentChatHandoffResult,
@@ -118,6 +119,10 @@ export const createAgentSessionLiveCommandHandlers = (
     side_chat_discard_unused: (args) =>
       parseCommandInput(sideChatDiscardUnusedSchema, args, "side_chat_discard_unused").pipe(
         Effect.flatMap((input) => service.sideChats?.discard(input) ?? unsupportedSideChat()),
+      ),
+    side_chat_update_title: (args) =>
+      parseCommandInput(sideChatUpdateTitleSchema, args, "side_chat_update_title").pipe(
+        Effect.flatMap((input) => service.sideChats?.updateTitle(input) ?? unsupportedSideChat()),
       ),
     agent_chat_handoff_send: (args) =>
       parseCommandInput(agentChatHandoffSendSchema, args, "agent_chat_handoff_send").pipe(

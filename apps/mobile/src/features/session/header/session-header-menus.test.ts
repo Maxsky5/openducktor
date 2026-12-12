@@ -8,7 +8,42 @@ import type {
 } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { CLOSE_TASK_ACTION } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import { groupTaskSessions } from "@/features/tasks/details/task-sessions-model";
-import { quickActionItems, sessionHistoryItems } from "./session-header-menus";
+import { quickActionItems, sessionHistoryItems, sideChatMenuItems } from "./session-header-menus";
+
+describe("side chat actions", () => {
+  const used = { used: true, readOnly: false };
+  const naming = { available: true, isPending: false };
+
+  test("gates naming commands and leaves the other actions available during regeneration", () => {
+    for (const isPending of [false, true]) {
+      const items = sideChatMenuItems(used, false, { ...naming, isPending }, true);
+      expect(items.filter((item) => item.command).map((item) => item.title)).toEqual([
+        "Rename",
+        "Regenerate name",
+      ]);
+      expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(
+        isPending ? ["rename", "regenerate"] : [],
+      );
+    }
+  });
+
+  test("keeps copy and navigation on older hosts and read-only views", () => {
+    const unavailable = { ...naming, available: false };
+    expect(sideChatMenuItems(used, false, unavailable, true).map((item) => item.id)).toEqual([
+      "add",
+      "copy",
+      "subagents",
+    ]);
+    expect(sideChatMenuItems(used, true, naming, true).map((item) => item.id)).toEqual([
+      "copy",
+      "subagents",
+    ]);
+    expect(
+      sideChatMenuItems({ ...used, used: false }, false, unavailable, false).map((item) => item.id),
+    ).toEqual(["copy"]);
+    expect(sideChatMenuItems(undefined, false, unavailable, true)).toEqual([]);
+  });
+});
 
 const record = (
   id: string,

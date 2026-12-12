@@ -10,6 +10,8 @@ import {
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
+  REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   type AgentSessionLiveEnvelope,
 } from "@openducktor/contracts";
 import { liveSessionStreamEventName } from "@openducktor/host-client";
@@ -420,4 +422,20 @@ describe("optional capabilities", () => {
       await current.remote.disconnect();
     }
   });
+
+  test.each([false, true])(
+    "negotiates side chat title updates separately (supported: %s)",
+    async (supported) => {
+      const connection = await admitted([
+        REMOTE_SIDE_CHATS_CAPABILITY,
+        ...(supported ? [REMOTE_SIDE_CHAT_TITLES_CAPABILITY] : []),
+      ]);
+      try {
+        expect(connection.hasCapability?.(REMOTE_SIDE_CHATS_CAPABILITY)).toBe(true);
+        expect(connection.hasCapability?.(REMOTE_SIDE_CHAT_TITLES_CAPABILITY)).toBe(supported);
+      } finally {
+        await connection.remote.disconnect();
+      }
+    },
+  );
 });

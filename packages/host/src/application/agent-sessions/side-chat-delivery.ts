@@ -63,11 +63,15 @@ export function createSideChatDelivery(
       const text = textAfterLeadingGoalCommand(visible) ?? visible;
       const title = shortenWorkspaceSessionTitle(text);
       if (!title) return;
-      const ref = { ...row.child, id: row.id };
-      yield* store.setTitle({ ...ref, title });
+      const ref = { workspaceId: row.workspaceId, id: row.id, action: "automatic" as const };
+      yield* store.setTitle({ ...ref, title, expectedTitle: "Side chat" });
       deps.runBackground(
         Effect.gen(function* () {
-          const outcome = yield* generateChatTitle(deps.naming, row.workspaceId, text);
+          const outcome = yield* generateChatTitle(
+            deps.naming,
+            row.workspaceId,
+            Effect.succeed(text),
+          );
           if (outcome.status === "failed")
             return yield* report(
               target,
@@ -75,7 +79,7 @@ export function createSideChatDelivery(
               "workspaceSession.naming",
             );
           if (outcome.status === "generated")
-            yield* store.setTitle({ ...ref, title: outcome.answer.title });
+            yield* store.setTitle({ ...ref, title: outcome.answer.title, expectedTitle: title });
         }).pipe(
           Effect.catch((cause) =>
             report(

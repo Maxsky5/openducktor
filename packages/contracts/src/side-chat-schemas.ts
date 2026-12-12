@@ -12,6 +12,7 @@ import {
 } from "./agent-session-control-schemas";
 import { agentSessionRecordSchema } from "./session-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
+import { WORKSPACE_SESSION_MANUAL_TITLE_LIMIT } from "./workspace-session-limits";
 import { workspaceSessionSchema } from "./workspace-session-schemas";
 
 const id = z.string().trim().min(1);
@@ -58,5 +59,15 @@ export const sideChatStartResultSchema = z.strictObject({
 });
 export type SideChatStartResult = z.infer<typeof sideChatStartResultSchema>;
 
-export const sideChatDiscardUnusedSchema = workspaceRefSchema.extend({ id });
+const sideChatRefSchema = workspaceRefSchema.extend({ id });
+export const sideChatDiscardUnusedSchema = sideChatRefSchema;
 export type SideChatDiscardUnused = z.infer<typeof sideChatDiscardUnusedSchema>;
+
+export const sideChatUpdateTitleSchema = z.discriminatedUnion("action", [
+  sideChatRefSchema.extend({
+    action: z.literal("rename"),
+    title: z.string().trim().min(1).max(WORKSPACE_SESSION_MANUAL_TITLE_LIMIT),
+  }),
+  sideChatRefSchema.extend({ action: z.literal("regenerate") }),
+]);
+export type SideChatUpdateTitle = z.infer<typeof sideChatUpdateTitleSchema>;

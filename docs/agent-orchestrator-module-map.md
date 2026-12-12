@@ -462,6 +462,7 @@ The host stores the logical parent and child in `side_chats`. Both ends use `han
 - `side-chat-commands.ts` checks the parent and selects a native fork or a bounded copy before it creates the child. A failed fork ends the start.
 - `side-chat-context.ts` fixes the end of a copy when the child opens. The first send checks that range and replaces it with a receipt for the hidden context. A later handoff reads the inherited text from the verified child input.
 - `side-chat-delivery.ts` records the first accepted message and uses the workspace naming model to name the side chat from the visible question. Without a model, the host uses the shortened question. The host can discard an unused child only when no delivery is pending.
+- Users can rename a used, writable side chat or regenerate its name. `side-chat-naming.ts` reads the first visible child question from runtime history. Regeneration needs the workspace naming model. The host keeps the current name if generation fails or the user changes it during generation.
 - `queries/side-chats.ts` loads the owners for one workspace. The session stream updates one owner at a time. Live session state supplies activity and pending requests.
 - The [session tools](external-mcp.md#session-tools) and the session picker include used side chats. Direct links can also open an empty child. The client resolves the parent before it opens a child link.
 

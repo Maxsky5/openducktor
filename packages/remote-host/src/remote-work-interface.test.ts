@@ -20,6 +20,7 @@ import {
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
+  REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   HOST_CHANNEL_SUBPROTOCOL,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
   TERMINAL_PROTOCOL_VERSION,
@@ -58,7 +59,11 @@ const hello: RemoteConnectionRequest = {
   appVersion: "mobile-8",
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
-  optionalCapabilities: ["future.optional", REMOTE_SHARED_REPO_FILES_CAPABILITY],
+  optionalCapabilities: [
+    "future.optional",
+    REMOTE_SHARED_REPO_FILES_CAPABILITY,
+    REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
+  ],
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
 const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = []) => {

@@ -109,6 +109,19 @@ const createClient = (
 const saveCursor = { epoch: "11111111-1111-4111-8111-111111111111", sequence: 7 };
 
 describe("HostClient", () => {
+  test("validates side chat title changes before sending them to the host", async () => {
+    const { client, calls } = createClient(() => null);
+    const ref = { ...workspace, id: "child" };
+    const rename = { ...ref, action: "rename" } as const;
+    await expect(client.sideChatUpdateTitle({ ...rename, title: " " })).rejects.toThrow();
+    expect(await client.sideChatUpdateTitle({ ...rename, title: " New name " })).toBeUndefined();
+    await client.sideChatUpdateTitle({ ...ref, action: "regenerate" });
+    expect(calls).toEqual([
+      { command: "side_chat_update_title", args: { ...rename, title: "New name" } },
+      { command: "side_chat_update_title", args: { ...ref, action: "regenerate" } },
+    ]);
+  });
+
   test.each(["set", "cancel_sign_in", "pat", "commit"] as const)(
     "projects session-derived %s requests to the strict host contract",
     async (action) => {

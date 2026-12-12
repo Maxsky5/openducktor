@@ -164,6 +164,7 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - On a host that supports side chats, send `/side <question>` or select Side chats in the session menu. New side chat opens an empty composer. The sheet lists used chats and first messages that still need delivery.
 - A tablet shows one child pane beside the parent. A phone shows the child full screen. Close or Back returns to the parent. The parent keeps its draft. Closing an unused side chat discards it unless delivery is still pending.
 - A side chat has its own requests, composer, queue and model controls. Add to chat puts its reference in the parent draft. Copy session link copies its address.
+- After you send a message, open the side chat menu and select Rename to set a name or Regenerate name to ask the naming model for a new one. These actions need a writable side chat and a host that supports title changes.
 - Tap an archived session title to read it and open its side chats. Restore remains a separate action.
 - Select a subagent in the Subagents sheet or from its transcript card. The transcript opens read-only. Answer its requests in the session that started it.
 

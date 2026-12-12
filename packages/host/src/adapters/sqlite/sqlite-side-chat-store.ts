@@ -2,6 +2,7 @@ import { TASK_CLOSED_STATE, type WorkspaceRef } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, max, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity as same } from "../../domain/agent-session-identity";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SideChatRow, SideChatStorePort } from "../../ports/side-chat-store-port";
@@ -382,23 +383,47 @@ export const createSqliteSideChatStore = (
     setTitle: (input) =>
       write(input, "sideChats.setTitle", (tx) =>
         Effect.gen(function* () {
-          const { child } = yield* getLink(tx, input);
-          if (child.kind === "task_session")
+          const chat = yield* getRecord(tx, input);
+          const { action, title } = input;
+          if (!chat.used || chat.readOnly) {
+            if (action === "automatic") return;
+            return yield* new HostValidationError({
+              field: "id",
+              message: "Open an editable side chat with a sent message to change its name.",
+            });
+          }
+          const current = chat.kind === "task_session" ? chat.title : displayTitle(chat.record);
+          if (action !== "rename" && current !== input.expectedTitle) {
+            if (action === "automatic") return;
+            return yield* new HostValidationError({
+              field: "title",
+              message:
+                "The side chat name changed during generation. Review it before trying again.",
+            });
+          }
+          if (chat.kind === "task_session") {
             yield* tx.execute(
-              (db) =>
-                db.update(sideChats).set({ taskTitle: input.title }).where(sideChatScope(input)),
+              (db) => db.update(sideChats).set({ taskTitle: title }).where(sideChatScope(input)),
               "sideChats.title",
             );
-          else
+            chat.title = title;
+          } else {
+            if (action === "automatic" && chat.record.manualTitle) return;
+            const update =
+              action === "rename"
+                ? { manualTitle: title }
+                : { generatedTitle: title, manualTitle: null };
             yield* tx.execute(
               (db) =>
                 db
                   .update(workspaceSessions)
-                  .set({ generatedTitle: input.title })
-                  .where(workspaceSessionScope(child.workspaceId, child.sessionId)),
+                  .set(update)
+                  .where(workspaceSessionScope(input.workspaceId, chat.record.id)),
               "sideChats.chatTitle",
             );
-          yield* publishSideChatRecords(tx, input, [yield* getLink(tx, input)], publish);
+            chat.record = { ...chat.record, ...update };
+          }
+          yield* tx.afterCommit(Effect.sync(() => publish?.(input, input.id, chat)));
         }),
       ),
     publishWorkspaceUpdate: (scope, record) =>

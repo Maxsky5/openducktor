@@ -149,6 +149,9 @@ describe("saved side chats", () => {
       readOnly: true,
       record: { archivedAt: 4, executionTarget: { worktreeState: "removed" } },
     });
+    await expect(
+      run(side.setTitle({ ...ref, action: "rename", title: "Archived" })),
+    ).rejects.toThrow("editable");
     await run(chats.restore({ ...parent, executionTarget: session.executionTarget }));
     expect(await run(side.list(scope))).toMatchObject([
       {
@@ -218,7 +221,12 @@ describe("saved side chats", () => {
       }),
     );
     const title = "Project review findings";
-    await run(side.setTitle({ ...scope, id: input.id, title }));
+    await run(side.setTitle({ ...scope, id: input.id, title, action: "rename" }));
+    const stale = { ...scope, id: input.id, expectedTitle: "Side chat", title: "Late answer" };
+    await run(side.setTitle({ ...stale, action: "automatic" }));
+    await expect(run(side.setTitle({ ...stale, action: "regenerate" }))).rejects.toThrow(
+      "name changed",
+    );
     expect(events.at(-1)).toMatchObject({ id: input.id, title });
     expect(await run(side.list(scope))).toMatchObject([
       {
@@ -251,6 +259,10 @@ describe("saved side chats", () => {
         }),
       );
       expect(events.at(-1)).toMatchObject({ id: input.id, readOnly: status === "closed" });
+      if (status === "closed")
+        await expect(
+          run(side.setTitle({ ...scope, id: input.id, action: "rename", title: "Closed" })),
+        ).rejects.toThrow("editable");
       occurredAt += 1;
       await run(
         tasks.recordAgentSessionActivity({

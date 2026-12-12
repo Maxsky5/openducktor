@@ -226,9 +226,11 @@ export const routes = {
   // Model, runtime profile, effort, and speed of the session that the composer sends to.
   composerOptions: (params: ComposerOptionsParams) =>
     ({ pathname: "/composer-options", params }) as const,
-  // Chat sheets. Each sheet reads the chat from the chat list of its workspace.
+  // Chat sheets. A side chat has its own ID in the side chat inventory.
   renameChat: (workspaceId: string, sessionId: string) =>
     ({ pathname: "/rename-chat", params: { workspaceId, sessionId } }) as const,
+  renameSideChat: (workspaceId: string, sideChatId: string) =>
+    ({ pathname: "/rename-chat", params: { workspaceId, sideChatId } }) as const,
   archiveChat: (workspaceId: string, sessionId: string) =>
     ({ pathname: "/archive-chat", params: { workspaceId, sessionId } }) as const,
   /** The card of a session: its workspace, model, effort, and branch. */

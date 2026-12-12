@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { sideChatSchema, sideChatStartSchema } from "./side-chat-schemas";
+import {
+  sideChatSchema,
+  sideChatStartSchema,
+  sideChatUpdateTitleSchema,
+} from "./side-chat-schemas";
+import { WORKSPACE_SESSION_MANUAL_TITLE_LIMIT } from "./workspace-session-limits";
 import { agentSessionLiveEnvelopeSchema } from "./agent-session-live-schemas";
 import { agentSessionLiveEnvelopeScope } from "./host-event-schemas";
 const workspace = { workspaceId: "demo" };
@@ -61,6 +66,29 @@ describe("side chat commands", () => {
     }
     expect(sideChatStartSchema.safeParse({ ...input, role: "build" }).success).toBe(false);
   });
+
+  test("requires a bounded title only for a manual rename", () => {
+    const ref = { ...workspace, id: "child" };
+    const title = "a".repeat(WORKSPACE_SESSION_MANUAL_TITLE_LIMIT);
+    const rename = { ...ref, action: "rename" };
+    const regenerate = { ...ref, action: "regenerate" };
+    expect(sideChatUpdateTitleSchema.parse({ ...rename, title: ` ${title} ` })).toEqual({
+      ...rename,
+      title,
+    });
+    expect(sideChatUpdateTitleSchema.parse(regenerate)).toEqual(regenerate);
+    for (const invalid of [
+      rename,
+      { ...rename, title: "  " },
+      { ...rename, title: title + "a" },
+      { ...regenerate, title },
+      { ...regenerate, id: "" },
+      { ...regenerate, action: "other" },
+    ]) {
+      expect(sideChatUpdateTitleSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   test("routes a child removal on the workspace stream", () => {
     const removed = agentSessionLiveEnvelopeSchema.parse({
       ...workspace,

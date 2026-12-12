@@ -16,15 +16,20 @@ export const RENAME_CHAT_TEXT = {
 export const workspaceSessionRenameInitialTitle = (record: WorkspaceSession): string =>
   record.manualTitle ?? record.generatedTitle ?? "";
 
-export const canSaveWorkspaceSessionRename = ({
+export const canSaveSessionRename = ({
+  kind,
   initialTitle,
   draft,
   isPending,
 }: {
+  kind: "workspace" | "side_chat";
   initialTitle: string;
   draft: string;
   isPending: boolean;
-}): boolean => draft.trim() !== initialTitle && !isPending;
+}): boolean => {
+  const title = draft.trim();
+  return !isPending && title !== initialTitle && (kind === "workspace" || title.length > 0);
+};
 
 /** Rename a chat and update every chat list that shows it. It sends one rename at a time. */
 export const useRenameWorkspaceSession = ({

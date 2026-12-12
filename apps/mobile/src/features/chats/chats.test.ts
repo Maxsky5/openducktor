@@ -4,6 +4,8 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
+import { routes } from "@/navigation/routes";
+import { parseRenameChatParams } from "./chat-sheet-params";
 import { archiveChatForm, archiveChatInput } from "./archive-chat-form";
 import {
   type ArchivedChatItem,
@@ -51,6 +53,15 @@ const worktreeChat = chat("tree", {
     worktreeState: "present",
   },
   lastActivityAt: minutesAgo(30),
+});
+
+test("the rename sheet keeps session and side chat targets separate", () => {
+  const root = routes.renameChat("alpha", "root");
+  const side = routes.renameSideChat("alpha", "child");
+  expect(parseRenameChatParams(root.params)).toEqual({ workspaceId: "alpha", sessionId: "root" });
+  expect(parseRenameChatParams(side.params)).toEqual({ workspaceId: "alpha", sideChatId: "child" });
+  expect(parseRenameChatParams({ ...root.params, ...side.params })).toBeNull();
+  expect(parseRenameChatParams({ ...side.params, sideChatId: "" })).toBeNull();
 });
 
 describe("chat sections", () => {

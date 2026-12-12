@@ -10,6 +10,9 @@ import type {
   AgentWorkflowSessionForkInput,
   AgentSessionControlForkInput,
   RunnerWorkspaceRef,
+  SideChatDiscardUnused,
+  SideChatStart,
+  SideChatUpdateTitle,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -152,10 +155,9 @@ export const createAgentSessionCommandService = ({
     handoff,
     sideChats: sideChats && {
       ...sideChats,
-      start: (input: import("@openducktor/contracts").SideChatStart) =>
-        owner.supervise(sideChats.start(input)),
-      discard: (input: import("@openducktor/contracts").SideChatDiscardUnused) =>
-        owner.supervise(sideChats.discard(input)),
+      start: (input: SideChatStart) => owner.supervise(sideChats.start(input)),
+      discard: (input: SideChatDiscardUnused) => owner.supervise(sideChats.discard(input)),
+      updateTitle: (input: SideChatUpdateTitle) => owner.supervise(sideChats.updateTitle(input)),
     },
     runMessageOperation: <A, E>(
       input: AgentMessageTarget,

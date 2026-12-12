@@ -8,6 +8,7 @@ import {
   type SideChatDiscardUnused,
   type SideChatStart,
   type SideChatStartResult,
+  type SideChatUpdateTitle,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import {
@@ -28,6 +29,7 @@ import type { ReadInheritedHistory } from "./runtime-handoff-history";
 import { handoffChatKey } from "./runtime-handoff-result";
 import type { RuntimeHandoffCommandDependencies } from "./runtime-handoff-command-types";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
+import { regenerateSideChatTitle } from "./side-chat-naming";
 import { createSideChatLauncher } from "./side-chat-creation";
 import { createSideChatDelivery, type SideChatDeliveryServices } from "./side-chat-delivery";
 import {
@@ -204,9 +206,21 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       );
     }).pipe(Effect.mapError(sideChatError));
 
+  const updateTitle = (input: SideChatUpdateTitle): Effect.Effect<void, HostError> =>
+    Effect.gen(function* () {
+      if (input.action === "rename") return yield* store.setTitle(input);
+      const chat = yield* store.get(input);
+      if (!chat.used || chat.readOnly)
+        return yield* invalidSideChat(
+          "Open an editable side chat with a sent message to change its name.",
+        );
+      yield* regenerateSideChatTitle(deps, chat, childOwner(chat));
+    }).pipe(Effect.mapError(sideChatError));
+
   return {
     start,
     discard,
+    updateTitle,
     list: (scope: WorkspaceRef) => store.list(scope).pipe(Effect.mapError(sideChatError)),
     ...messageDelivery,
     inheritance: (chat: AgentChatRef, members: readonly AgentMessageTarget[]) =>

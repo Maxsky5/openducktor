@@ -1,24 +1,33 @@
 import { formatSessionLink } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import {
+  isOutcomeUnknown,
+  RESULT_UNKNOWN_TITLE,
+} from "@openducktor/frontend-core/lib/command-outcome";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   addSideChatToDraft,
   sideChatAddress,
+  useSideChatTitle,
 } from "@openducktor/frontend-core/sessions/side-chats";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { routes } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
-import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
+import { ActionMenu } from "@/ui/action-menu";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { IconButton } from "@/ui/icon-button";
+import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
+import { useAnnounce } from "@/ui/use-announce";
 import { useChildNavigation } from "../child-navigation";
 import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
 import { useSessionTarget } from "../session-target";
+import { type SideChatAction, sideChatMenuItems } from "./session-header-menus";
 
 export function SessionChildHeader({
   title,
@@ -30,6 +39,10 @@ export function SessionChildHeader({
   parentReadOnly: boolean;
 }): ReactElement {
   const { identity, runtimeProfileId, sideChat } = useSessionTarget();
+  const router = useRouter();
+  const naming = useSideChatTitle(sideChat);
+  const progress = naming.isPending ? "Regenerating side chat name" : null;
+  useAnnounce(progress);
   const { close } = useChildNavigation();
   const { drafts, feedback } = useClientConnection();
   const { copyText } = useClipboardCopy();
@@ -41,15 +54,29 @@ export function SessionChildHeader({
   });
   const subagents = useSessionSubagentRows(identity);
   const [showSubagents, setShowSubagents] = useState(false);
-  const items: ActionMenuItem[] = [];
-  if (sideChat) {
-    if (sideChat.used && !sideChat.readOnly && !parentReadOnly)
-      items.push({ id: "add", title: "Add to chat", icon: "message-square-plus" });
-    items.push({ id: "copy", title: "Copy session link", icon: "link" });
-    if (subagents.length) items.push({ id: "subagents", title: "Subagents", icon: "cpu" });
-  }
-  const select = (id: string) => {
+  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.length > 0);
+  const select = (id: SideChatAction) => {
     if (!sideChat) return;
+    if (id === "rename") {
+      router.push(routes.renameSideChat(sideChat.parent.workspaceId, sideChat.id));
+      return;
+    }
+    if (id === "regenerate") {
+      void naming.regenerate().then(
+        () => feedback.show("success", "Side chat name regenerated."),
+        (cause: unknown) => {
+          const unknown = isOutcomeUnknown(cause);
+          feedback.show(
+            unknown ? "warning" : "error",
+            unknown ? RESULT_UNKNOWN_TITLE : "Could not regenerate the side chat name.",
+            {
+              description: errorMessage(cause),
+            },
+          );
+        },
+      );
+      return;
+    }
     if (id === "subagents") {
       setShowSubagents(true);
       return;
@@ -74,12 +101,15 @@ export function SessionChildHeader({
       style={styles.title}
       accessible
       accessibilityRole="header"
-      accessibilityLabel={[title, profile.ariaLabel].join(", ")}
+      accessibilityLabel={[title, profile.ariaLabel, progress].filter(Boolean).join(", ")}
+      accessibilityState={{ busy: naming.isPending }}
+      accessibilityLiveRegion={naming.isPending ? "polite" : "none"}
     >
       <RuntimeIcon runtimeKind={identity.runtimeKind} size={18} />
       <Text variant="callout" weight="semibold" style={styles.name} numberOfLines={1}>
         {title}
       </Text>
+      {naming.isPending ? <LoaderSpinner size={16} /> : null}
     </View>
   );
   const headerRight = () =>

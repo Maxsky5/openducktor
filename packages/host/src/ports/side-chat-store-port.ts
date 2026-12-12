@@ -57,7 +57,12 @@ export type SideChatStorePort = {
   find(chat: AgentChatRef): Result<SideChatRow | null>;
   findBySession(input: RunnerWorkspaceRef & HandoffNativeSession): Result<SideChatRow | null>;
   accept(input: Ref & { firstMessageId: string; copy?: SideChatCopy | undefined }): Result<boolean>;
-  setTitle(input: Ref & { title: string }): Result<void>;
+  setTitle(
+    input: Ref & { title: string } & (
+        | { action: "rename" }
+        | { action: "automatic" | "regenerate"; expectedTitle: string }
+      ),
+  ): Result<void>;
   publish(input: Ref): Result<void>;
   /** Returns true if this update belongs only on the side chat stream. */
   publishWorkspaceUpdate(scope: WorkspaceRef, record: WorkspaceSession): Result<boolean>;

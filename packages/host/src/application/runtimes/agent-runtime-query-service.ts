@@ -181,14 +181,14 @@ export const createAgentRuntimeQueryService = (
       Effect.gen(function* () {
         const result = yield* readHistory(input);
         // Verify the original native message before the transcript projection removes its prefix.
-        const items = readInheritedItems(
+        const match = readInheritedItems(
           result.native.history,
           source.firstMessageId,
           source.prefix,
           source.digest,
         );
-        if (!items) return null;
-        return { items, messages: yield* visibleHistory(input, result) };
+        if (!match) return null;
+        return { ...match, messages: yield* visibleHistory(input, result) };
       }),
     loadStagedHandoffHistory: (input) =>
       requireWorkspace("loadSessionHistory", input).pipe(

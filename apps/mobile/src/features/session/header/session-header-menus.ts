@@ -1,3 +1,4 @@
+import type { SideChat } from "@openducktor/contracts";
 import {
   isPullRequestLaunch,
   type ResolvedTaskCard,
@@ -12,6 +13,36 @@ import {
   taskActionIcon,
 } from "@/features/tasks/presentation/task-action-paint";
 import type { ActionMenuItem } from "@/ui/action-menu";
+
+export type SideChatAction = "add" | "rename" | "regenerate" | "copy" | "subagents";
+
+export function sideChatMenuItems(
+  chat: Pick<SideChat, "used" | "readOnly"> | undefined,
+  parentReadOnly: boolean,
+  title: { available: boolean; isPending: boolean },
+  hasSubagents: boolean,
+): ActionMenuItem<SideChatAction>[] {
+  if (!chat) return [];
+  const items: ActionMenuItem<SideChatAction>[] = [];
+  if (chat.used && !chat.readOnly && !parentReadOnly) {
+    items.push({ id: "add", title: "Add to chat", icon: "message-square-plus" });
+    if (title.available) {
+      items.push(
+        { id: "rename", title: "Rename", icon: "pencil", command: true, disabled: title.isPending },
+        {
+          id: "regenerate",
+          title: "Regenerate name",
+          icon: "sparkles",
+          command: true,
+          disabled: title.isPending,
+        },
+      );
+    }
+  }
+  items.push({ id: "copy", title: "Copy session link", icon: "link" });
+  if (hasSubagents) items.push({ id: "subagents", title: "Subagents", icon: "cpu" });
+  return items;
+}
 
 /**
  * The desktop session selector as a menu: the sessions of the task in Workflow Role order, newest

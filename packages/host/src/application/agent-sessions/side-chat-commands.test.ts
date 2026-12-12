@@ -1,3 +1,4 @@
+import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
@@ -395,28 +396,34 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
   );
 });
 
+const setupNaming = async (mode: "normal" | "fork", title: string) => {
+  const namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "mini" } as const;
+  const { service, requests } = createModelNamingService(() => Effect.succeed({ title }));
+  const background: Parameters<SideChatCommandDependencies["runBackground"]>[0][] = [];
+  const notices: Parameters<SideChatCommandDependencies["report"]>[] = [];
+  const h = await setup(mode, {
+    naming: {
+      service,
+      settings: savedRepoSettingsReads(repoConfigFixture({ ...db.scope, namingModel })),
+    },
+    runBackground: (work) => background.push(work),
+    report: (...args) =>
+      Effect.sync(() => {
+        notices.push(args);
+      }),
+  });
+
+  return { h, background, notices, requests, namingModel };
+};
+
 test.each(["generated", "failed"])(
   "a side chat uses the workspace naming model once on the visible question (%s)",
   async (outcome) => {
-    const namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "mini" } as const;
     const title = "Project review findings";
-    const { service, requests } = createModelNamingService(() =>
-      Effect.succeed({ title: outcome === "generated" ? title : "" }),
+    const { h, background, notices, requests, namingModel } = await setupNaming(
+      "normal",
+      outcome === "generated" ? title : "",
     );
-    const background: Parameters<SideChatCommandDependencies["runBackground"]>[0][] = [];
-    const notices: Parameters<SideChatCommandDependencies["report"]>[] = [];
-    const h = await setup("normal", {
-      naming: {
-        service,
-        settings: savedRepoSettingsReads(repoConfigFixture({ ...db.scope, namingModel })),
-      },
-      runBackground: (work) => background.push(work),
-      report: (...args) =>
-        Effect.sync(() => {
-          notices.push(args);
-        }),
-    });
-
     const result = await h.start(question);
     expect(result.sideChat).toMatchObject({ record: { generatedTitle: "What did you see?" } });
     await Effect.runPromise(
@@ -444,6 +451,81 @@ test.each(["generated", "failed"])(
       ]);
   },
 );
+
+test("manual rename needs a used chat but no model, and missing settings keep the name", async () => {
+  const h = await setup();
+  await h.start();
+  const ref = { ...db.scope, id: "child" };
+  const rename = h.commands.updateTitle({ ...ref, action: "rename", title: "My review" });
+  await expect(Effect.runPromise(rename)).rejects.toThrow("editable");
+  await Effect.runPromise(h.send({ ...h.target, ...question, mode: "default" }));
+  await Effect.runPromise(rename);
+  h.historyReads.length = 0;
+  await expect(
+    Effect.runPromise(h.commands.updateTitle({ ...ref, action: "regenerate" })),
+  ).rejects.toThrow("Select a naming model");
+  expect(h.historyReads).toEqual([]);
+  expect(await Effect.runPromise(h.deps.store.get(ref))).toMatchObject({
+    record: { manualTitle: "My review" },
+  });
+});
+
+test.each(["normal", "fork"] as const)(
+  "regeneration uses the first child question after runtime replay (%s)",
+  async (mode) => {
+    const title = "Review findings";
+    const { h, background, requests } = await setupNaming(mode, title);
+    const ref = { ...db.scope, id: "child" };
+    await h.start(question);
+    await Effect.runPromise(
+      h.commands.updateTitle({ ...ref, action: "rename", title: "My notes" }),
+    );
+    await Effect.runPromise(background[0]!);
+    expect(h.events.at(-1)).toMatchObject({
+      record: { manualTitle: "My notes", generatedTitle: "What did you see?" },
+    });
+    h.native[0]!.messageId = "replayed";
+    h.native.push(user("later", "Follow-up"));
+    if (mode === "fork") {
+      h.native.unshift(...h.source);
+      h.deps.turns = {
+        listTurns: () =>
+          Effect.succeed([
+            {
+              userMessageId: "direct",
+              userMessageHash: agentSessionMessageFingerprint("What did you see?"),
+              startedAt: timestamp,
+              runtimeKind: "antigravity",
+              externalSessionId: "child-native",
+            },
+          ]),
+      };
+    }
+    h.historyReads.length = 0;
+    await Effect.runPromise(h.commands.updateTitle({ ...ref, action: "regenerate" }));
+    expect(h.historyReads).toEqual(["child-native"]);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.prompt).toContain("First message:\nWhat did you see?");
+    expect(requests[1]?.prompt).not.toContain("Read the project.");
+    expect(requests[1]?.prompt).not.toContain("Follow-up");
+    expect(h.events.at(-1)).toMatchObject({ record: { manualTitle: null, generatedTitle: title } });
+    expect(h.events.at(-1)).toEqual(await Effect.runPromise(h.deps.store.get(ref)));
+  },
+);
+
+test("generation errors and missing child history preserve the current name", async () => {
+  const { h, requests } = await setupNaming("fork", "");
+  await h.start(question);
+  const ref = { ...db.scope, id: "child" };
+  const regenerate = h.commands.updateTitle({ ...ref, action: "regenerate" });
+  await expect(Effect.runPromise(regenerate)).rejects.toThrow("empty title");
+  h.native.splice(0, 1, ...h.source);
+  await expect(Effect.runPromise(regenerate)).rejects.toThrow("first side chat message");
+  expect(requests).toHaveLength(1);
+  expect(await Effect.runPromise(h.deps.store.get(ref))).toMatchObject({
+    record: { generatedTitle: "What did you see?" },
+  });
+});
 
 test.each(["normal", "fork"] as const)(
   "a first Antigravity goal keeps the child only after prompt acceptance (%s)",

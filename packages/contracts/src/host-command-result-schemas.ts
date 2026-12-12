@@ -354,6 +354,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   set_theme: voidResultSchema,
   side_chat_discard_unused: voidResultSchema,
   side_chat_start: sideChatStartResultSchema,
+  side_chat_update_title: voidResultSchema,
   side_chats_list: z.array(sideChatSchema),
   system_get_platform: appPlatformSchema,
   system_list_open_in_tools: z.array(systemOpenInToolInfoSchema),
