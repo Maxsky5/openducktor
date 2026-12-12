@@ -1,3 +1,5 @@
+import { SessionChipRuntimeIcon } from "@/features/session/reference-chip";
+import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
@@ -263,12 +265,13 @@ const SuggestionRow = memo(function SuggestionRow({
   const { title, description, source, accessibilityLabel } = text;
   const subtitle = useMinuteClockLabel((now) => sessionSubtitle(suggestion, now)) ?? text.subtitle;
   const tile = tileColors(theme, suggestion);
+  const runtime = useSessionChipRuntime(suggestion.kind === "session" ? suggestion.entry : null);
   return (
     <Touchable
       feedback="highlight"
       onPress={() => onPick(suggestion)}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={runtime ? `${accessibilityLabel}, ${runtime.label}` : accessibilityLabel}
       accessibilityHint={isActive ? "Inserts it. Enter on a keyboard picks it too." : "Inserts it."}
       accessibilityState={{ selected: isActive }}
       // The pressed highlight replaces the background of the row, so the active row keeps its
@@ -277,7 +280,9 @@ const SuggestionRow = memo(function SuggestionRow({
       style={styles.row}
     >
       <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
-        {suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
+        {runtime ? (
+          <SessionChipRuntimeIcon runtime={runtime} size={14} />
+        ) : suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
           <SessionRoleGlyph
             role={sessionRoleOf(suggestion.entry.address)}
             size={14}

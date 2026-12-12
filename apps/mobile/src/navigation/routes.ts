@@ -38,6 +38,7 @@ export type SessionRouteParams = AgentSessionIdentity & {
   transcriptScope?: string;
   /** A history item opens that native member. */
   pinSession?: "1";
+  sideChatId?: string;
   /** Scrolls to the pending input of the session. */
   focus?: "pending-input";
   /** The title that the opening row shows, for the navigation bar of the first frame. */
@@ -78,7 +79,7 @@ export const workspaceSessionRoute = (
 };
 
 /** Route to the active session of a Session Directory entry, as a session chip opens it. */
-export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry) =>
+export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry, sideChatId?: string) =>
   routes.session({
     ...sessionParams(entry.address.workspaceId, {
       runnerId: entry.runnerId,
@@ -87,6 +88,7 @@ export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry) =>
       workingDirectory: entry.workingDirectory,
     }),
     title: entry.displayName,
+    ...(sideChatId && { sideChatId }),
     ...(entry.kind === "task" && { task: "1" as const }),
   });
 
@@ -100,6 +102,7 @@ export const switchedSessionParams = (workspaceId: string, identity: AgentSessio
   readOnly: undefined,
   transcriptScope: undefined,
   pinSession: undefined,
+  sideChatId: undefined,
   focus: undefined,
   title: undefined,
   task: undefined,

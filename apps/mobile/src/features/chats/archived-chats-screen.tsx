@@ -102,6 +102,7 @@ function ArchivedChatList({
       const { failure, pendingId } = rowState.restoreState;
       return (
         <ArchivedChatRow
+          workspaceId={workspace.workspaceId}
           record={record}
           restoring={pendingId === record.id}
           busy={rowState.busy}
@@ -110,7 +111,7 @@ function ArchivedChatList({
         />
       );
     },
-    [restoreChat, rowState],
+    [restoreChat, rowState, workspace.workspaceId],
   );
 
   if (archived.isPending) return ARCHIVED_SKELETON;

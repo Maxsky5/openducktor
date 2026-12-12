@@ -1,3 +1,4 @@
+import type { SessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { sessionRoleOf } from "@openducktor/frontend-core/sessions/session-role-icon";
 import {
   type SessionChipDisplays,
@@ -66,6 +67,7 @@ export type ComposerToken =
       /** True for a session chip whose session is not available. It shows muted. */
       unavailable: boolean;
       /** The role of a task session chip, which picks its role icon. */
+      runtime?: SessionChipRuntime | undefined;
       sessionRole?: string | null;
     };
 
@@ -146,6 +148,7 @@ const chipFor = (
         text: display.label,
         fileKind: "default",
         unavailable: display.unavailable,
+        ...(display.runtime && { runtime: display.runtime }),
         sessionRole: sessionRoleOf(segment.session),
       };
     }
@@ -257,10 +260,16 @@ export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText =
     case "slash_command":
       return {
         title: `/${suggestion.command.trigger}`,
-        subtitle: null,
+        subtitle: suggestion.command.hints.join(" ") || null,
         description: suggestion.command.description ?? null,
         source: suggestion.command.source ?? null,
-        accessibilityLabel: `Command ${suggestion.command.trigger}`,
+        accessibilityLabel: [
+          `Command ${suggestion.command.trigger}`,
+          ...suggestion.command.hints,
+          suggestion.command.description,
+        ]
+          .filter(Boolean)
+          .join(", "),
       };
     case "skill":
       return {

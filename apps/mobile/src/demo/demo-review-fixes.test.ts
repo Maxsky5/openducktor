@@ -5,6 +5,7 @@ import {
   goalCommandParts,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   RUNTIME_DESCRIPTORS_BY_KIND,
+  REMOTE_SIDE_CHATS_CAPABILITY,
 } from "@openducktor/contracts";
 import { DEMO_RUNNER_ID } from "./demo-world";
 import { createManualTimers } from "../test-support/manual-timers";
@@ -63,6 +64,10 @@ const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8AAAAMBAQBQ3ap3AAAAAElFTkSuQmCC";
 
 describe("demo backend review fixes", () => {
+  test("does not offer side chats without demo commands", () => {
+    expect(openDemo().adapter.host.hasCapability?.(REMOTE_SIDE_CHATS_CAPABILITY)).toBe(false);
+  });
+
   test("never reuses a staged asset ID after a discard", async () => {
     const demo = openDemo();
     const stage = () =>

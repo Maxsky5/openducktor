@@ -3,6 +3,7 @@ import type {
   AgentSessionAssociation,
   AgentSessionScope,
   RuntimeProfileId,
+  SideChat,
   WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
@@ -28,6 +29,7 @@ export type SessionTarget = {
   runtimeProfileId?: RuntimeProfileId | undefined;
   handoffSource?: AgentSessionIdentity | undefined;
   sessionKey: string;
+  sideChat?: SideChat;
   /** A Read-only Session View shows the transcript and sends no command. */
   readOnly: boolean;
   owner: SessionOwner;

@@ -1,3 +1,4 @@
+import { useSessionTranscript } from "./use-session-transcript";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
@@ -10,7 +11,6 @@ import {
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
-import { toAgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-session";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { useAgentChatPresentation } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-presentation";
 import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/transcript/use-failed-transcript-action";
@@ -19,7 +19,6 @@ import type {
   AgentQuestionRequest,
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
@@ -28,8 +27,6 @@ import { mergePendingCounts, deriveLiveTranscriptState } from "./session-transcr
 import { useSessionScreen } from "./session-target";
 import type { JumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { SessionTranscript } from "./transcript/session-transcript";
-import { useTaskRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/use-task-runtime-handoff";
-import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import { useSessionSkills } from "./use-session-skills";
 
 const NO_APPROVALS: readonly AgentApprovalRequest[] = Object.freeze([]);
@@ -91,29 +88,8 @@ export function LiveSessionTranscript({
     runtimeReadinessState: runtimeReadiness.state,
     resuming,
   });
-  const chatTitle = owner.kind === "chat" ? workspaceSessionTitle(owner.record) : null;
-  const baseSession = useMemo(() => {
-    if (!session) return null;
-    const transcriptSession = toAgentChatTranscriptSession(session);
-    return chatTitle ? { ...transcriptSession, title: chatTitle } : transcriptSession;
-  }, [chatTitle, session]);
   const skills = useSessionSkills();
-  const taskHandoff = useTaskRuntimeHandoff(
-    owner.kind === "task"
-      ? {
-          workspaceId,
-          taskId: owner.taskId,
-          role: owner.role,
-        }
-      : null,
-    identity,
-  );
-  const handoffTranscript = useRuntimeHandoffTranscript({
-    session: baseSession,
-    workspaceId,
-    scope: sessionScope,
-    links: owner.kind === "chat" ? owner.record.handoff?.links : taskHandoff?.links,
-  });
+  const handoffTranscript = useSessionTranscript(session);
   const presentation = useAgentChatPresentation({
     session: handoffTranscript,
     sessionIdentity: identity,

@@ -1,3 +1,5 @@
+import type { SessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import { RuntimeIcon } from "@/ui/brand-icons";
 import type { AgentFileSearchResultKind } from "@openducktor/core";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
@@ -13,6 +15,20 @@ import {
   unavailableChipColors,
 } from "./reference-chip-paint";
 
+export function SessionChipRuntimeIcon({
+  runtime,
+  size,
+}: {
+  runtime: SessionChipRuntime;
+  size: number;
+}): ReactElement {
+  return (
+    <View accessible accessibilityLabel={runtime.label}>
+      <RuntimeIcon runtimeKind={runtime.kind} size={size} />
+    </View>
+  );
+}
+
 export type ReferenceChipProps = {
   kind: ReferenceChipKind;
   label: string;
@@ -24,6 +40,7 @@ export type ReferenceChipProps = {
   trailing?: ReactNode;
   /** Shows a chip that opens nothing in muted colors, such as a session that is not available. */
   unavailable?: boolean;
+  runtime?: SessionChipRuntime | undefined;
   /** The role of a task session chip, which picks its role icon. */
   sessionRole?: string | null;
 };
@@ -39,12 +56,14 @@ export const ReferenceChip = memo(function ReferenceChip({
   size = "default",
   trailing,
   unavailable = false,
+  runtime,
   sessionRole = null,
 }: ReferenceChipProps): ReactElement {
   const theme = useAppTheme();
   const colors = unavailable ? unavailableChipColors(theme) : referenceChipColors(theme, kind);
   const icon = referenceChipIcon(kind, fileKind);
   const compact = size === "compact";
+  const iconSize = compact ? 12 : 14;
   return (
     <View
       style={[
@@ -53,10 +72,12 @@ export const ReferenceChip = memo(function ReferenceChip({
         { backgroundColor: colors.backgroundColor, borderColor: colors.borderColor },
       ]}
     >
-      {kind === "session_task" ? (
-        <SessionRoleGlyph role={sessionRole} size={compact ? 12 : 14} color={colors.color} />
+      {runtime ? (
+        <SessionChipRuntimeIcon runtime={runtime} size={iconSize} />
+      ) : kind === "session_task" ? (
+        <SessionRoleGlyph role={sessionRole} size={iconSize} color={colors.color} />
       ) : icon ? (
-        <Icon name={icon} size={compact ? 12 : 14} colorValue={colors.color} />
+        <Icon name={icon} size={iconSize} colorValue={colors.color} />
       ) : null}
       <Text
         numberOfLines={1}

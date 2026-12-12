@@ -1,7 +1,7 @@
 import type { AgentSessionLiveRef, RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import type { SubagentViewTarget } from "../child-navigation";
 import { createContext, use } from "react";
 import type { HostDocumentKey } from "@/features/tasks/documents/document-rows";
 import type { CodeLanguage } from "@/rich-content/code/highlight";
@@ -50,7 +50,7 @@ export type TranscriptRowsContextValue = {
   visibleRows: VisibleRowsStore;
   /** The streaming message and the Subagent pending input, which each row reads for itself. */
   rowState: RowStateStore;
-  onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
+  onOpenSubagent: (target: SubagentViewTarget) => void;
   onOpenTask: (taskId: string) => void;
   /** Opens a file link in the file viewer, or undefined when the session has no work views. */
   onFileLinkPress: FileLinkHandler | undefined;

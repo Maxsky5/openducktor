@@ -1,5 +1,8 @@
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useChatSessionPreparation } from "@openducktor/frontend-core/sessions/composer/use-chat-session-preparation";
+import {
+  useChatSessionPreparation,
+  useTaskReattach,
+} from "@openducktor/frontend-core/sessions/composer/use-chat-session-preparation";
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,6 +27,7 @@ export function useSessionPreparation(
   const chatArchived = owner.kind === "chat" && owner.record.archivedAt !== null;
   const taskId = owner.kind === "task" ? owner.taskId : null;
   const role = owner.kind === "task" ? owner.role : null;
+  const reattach = useTaskReattach({ workspaceId, identity, taskId, role });
   const prepare = useCallback(async (): Promise<void> => {
     if (chatId !== null) {
       await startWorkspaceSessionRuntime({
@@ -35,17 +39,8 @@ export function useSessionPreparation(
       });
       return;
     }
-    if (taskId === null || role === null) return;
-    await host.agentSessionControlResume({
-      runnerId: identity.runnerId,
-      workspaceId,
-      runtimeKind: identity.runtimeKind,
-      externalSessionId: identity.externalSessionId,
-      workingDirectory: identity.workingDirectory,
-      sessionScope: { kind: "workflow", workspaceId, taskId, role },
-      resumeMode: "reattach",
-    });
-  }, [chatId, host, identity, queryClient, role, store, taskId, workspaceId]);
+    await reattach();
+  }, [chatId, host, queryClient, reattach, store, workspaceId]);
   return useChatSessionPreparation({
     workspaceId,
     identity,

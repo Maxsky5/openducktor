@@ -1,10 +1,12 @@
+import { handoffNativeSessionOf } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { type SideChat, type WorkspaceSession } from "@openducktor/contracts";
 import {
   createAgentSessionFixture,
   createWorkspaceRecordFixture,
@@ -14,7 +16,13 @@ import {
   resolveSessionInteraction,
   type SessionInteractionInput,
 } from "./session-interaction-model";
-import { resolveSessionOwner, workOwnerParamsFor, type RecordsRead } from "./session-owner-model";
+import {
+  resolveSessionOwner,
+  sideChatSessionTarget,
+  subagentSessionTarget,
+  workOwnerParamsFor,
+  type RecordsRead,
+} from "./session-owner-model";
 import { readSessionRoute, readSessionRouteTitle } from "./session-route";
 import type { SessionTarget } from "./session-target";
 import { deriveLiveTranscriptState, mergePendingCounts } from "./session-transcript-state";
@@ -85,6 +93,14 @@ describe("readSessionRoute", () => {
         focusPendingInput: true,
         startupAttemptId: null,
       },
+    });
+  });
+
+  test("a side chat link opens its parent route with the selected child", () => {
+    const result = readSessionRoute({ ...identity, workspaceId: "ws-1", sideChatId: "side-1" });
+    expect(result).toMatchObject({
+      ok: true,
+      route: { identity, sideChatId: "side-1", readOnly: false },
     });
   });
 
@@ -433,7 +449,7 @@ describe("mergePendingCounts", () => {
   });
 });
 
-describe("visibleSessionTargetFor", () => {
+describe("session view targets", () => {
   const workspace = createWorkspaceRecordFixture({
     workspaceId: "ws-1",
     workspaceName: "Repo",
@@ -449,6 +465,125 @@ describe("visibleSessionTargetFor", () => {
     sessionAssociation: { kind: "unbound" },
     sessionScope: null,
     workOwner: null,
+  });
+
+  test("a workspace child binds to its own record through a runtime handoff", () => {
+    const root = target({ kind: "chat", record: chatRecord() });
+    const child: SideChat = {
+      id: "side-1",
+      used: true,
+      readOnly: false,
+      kind: "workspace_session",
+      parent: {
+        kind: "workspace_session",
+        workspaceId: "ws-1",
+        sessionId: "chat-1",
+      },
+      record: chatRecord({ id: "chat-2", externalSessionId: "child" }),
+    };
+    const initial = sideChatSessionTarget(root, sideChatRow(child, undefined));
+    expect(visibleSessionTargetFor(initial)).toEqual({
+      kind: "workspace_session",
+      workspaceId: "ws-1",
+      sessionId: "chat-2",
+    });
+    expect(initial.identity).toEqual({ ...identity, externalSessionId: "child" });
+    expect(initial.checkout).toBe(root.checkout);
+    const moved = sideChatSessionTarget(
+      root,
+      sideChatRow(
+        {
+          ...child,
+          readOnly: true,
+          record: {
+            ...child.record,
+            externalSessionId: "new",
+            runtimeKind: "codex",
+            runtimeProfileId: "codex-work",
+          },
+        },
+        undefined,
+      ),
+    );
+    expect(moved).toMatchObject({
+      readOnly: true,
+      identity: { externalSessionId: "new", runtimeKind: "codex" },
+      runtimeProfileId: "codex-work",
+    });
+    expect(moved.sessionKey).not.toBe(initial.sessionKey);
+    expect(visibleSessionTargetFor(moved)).toEqual(visibleSessionTargetFor(initial));
+    expect(root.identity.externalSessionId).toBe("ext-1");
+  });
+
+  test("task children use the parent role and their own active member for requests", () => {
+    const root = target({ kind: "task", taskId: "t", role: "qa" });
+    const from = { ...identity, externalSessionId: "child" };
+    const to = { ...identity, externalSessionId: "other", runtimeKind: "codex" as const };
+    const base = { role: "qa", startedAt: "2026-10-19T10:00:00.000Z", selectedModel: null };
+    const child = sideChatSessionTarget(
+      root,
+      sideChatRow(
+        {
+          id: "side-task",
+          kind: "task_session",
+          title: "Question",
+          readOnly: false,
+          used: true,
+          parent: {
+            kind: "task_session",
+            workspaceId: "ws-1",
+            taskId: "t",
+            role: "qa",
+            first: handoffNativeSessionOf(identity),
+          },
+          records: [
+            {
+              ...base,
+              ...from,
+              handoff: {
+                links: [
+                  {
+                    runnerId: TEST_RUNNER_ID,
+                    from: handoffNativeSessionOf(from),
+                    to: handoffNativeSessionOf(to),
+                    firstMessageId: "accepted",
+                    partialHistory: false,
+                  },
+                ],
+              },
+            },
+            { ...base, ...to },
+          ],
+        },
+        undefined,
+      ),
+    );
+    expect(child.identity).toEqual(to);
+    expect(child.sessionScope).toEqual({
+      kind: "workflow",
+      workspaceId: "ws-1",
+      taskId: "t",
+      role: "qa",
+    });
+    expect(visibleSessionTargetFor(child)).toMatchObject({ kind: "task_session", identity: to });
+  });
+
+  test("native transcript inspection preserves the original scope and never gets a composer", () => {
+    const root = target({ kind: "chat", record: chatRecord() });
+    const scope = { kind: "repository", workspaceId: "ws-1" } as const;
+    const native = subagentSessionTarget(root, {
+      ...identity,
+      externalSessionId: "native",
+      runtimeProfileId: "custom",
+      sessionScope: scope,
+    });
+    expect(native).toMatchObject({
+      readOnly: true,
+      sessionScope: scope,
+      runtimeProfileId: "custom",
+      owner: { kind: "none" },
+    });
+    expect(visibleSessionTargetFor(native)).toBeNull();
   });
 
   test("marks a task session or a chat as visible", () => {

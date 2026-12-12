@@ -1,3 +1,4 @@
+import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type SessionDirectoryEntry,
@@ -59,7 +60,8 @@ function SessionCardFacts({
   branch: string | null;
 }): ReactElement {
   const agent = useSessionAgent(entry.address);
-  const runtimeLabel = RUNTIME_DESCRIPTORS_BY_KIND[entry.runtimeKind].label;
+  const runtimeLabel =
+    useSessionChipRuntime(entry)?.label ?? RUNTIME_DESCRIPTORS_BY_KIND[entry.runtimeKind].label;
   const now = useMinuteClock();
   const lastActivity = Date.parse(entry.lastActivityAt);
   return (

@@ -1,3 +1,6 @@
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { RuntimeIcon } from "@/ui/brand-icons";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
@@ -9,6 +12,7 @@ import { sansWeight, touchSlop } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { useSessionSelector } from "../../use-session-selector";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { StatusPill, ToolTiming } from "./row-parts";
 
@@ -17,7 +21,7 @@ const NO_TIME_LABEL = "";
 const SESSION_BUTTON_HEIGHT = 30;
 
 /**
- * The desktop `SubagentMessage`: a card with the Cpu tile, the agent name, its status and
+ * The desktop `SubagentMessage`: a card with the runtime icon, the agent name, its status and
  * execution mode pills, the timing, its task and failure, and the "Subagent session" button,
  * which opens the Read-only Session View of the Subagent.
  */
@@ -34,22 +38,36 @@ export const SubagentRow = memo(function SubagentRow({
     () => toSubagentTranscriptTarget({ ...meta, parentSession }),
     [meta, parentSession],
   );
-  const open = useCallback(() => {
-    if (target) onOpenSubagent(target);
-  }, [target, onOpenSubagent]);
   const subagent = describeSubagent(meta, target, pendingCount);
+  const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
+  const runtime = meta.sourceSession ?? parentSession;
+  const profiles = useHostRuntimeProfiles();
+  const profile = resolveSessionProfileBadge({
+    runtimeKind: runtime.runtimeKind,
+    runtimeProfileId: runtime.runtimeProfileId,
+    profiles,
+  });
+  const open = useCallback(() => {
+    if (target) onOpenSubagent({ ...target, title });
+  }, [target, onOpenSubagent, title]);
   const pill = subagentPillColors(theme, subagent.tone);
   return (
     <View style={styles.card}>
-      <View style={styles.main} accessible accessibilityLabel={subagent.accessibilityLabel}>
+      <View
+        style={styles.main}
+        accessible
+        accessibilityLabel={[title, subagent.statusLabel, subagent.summary, profile.ariaLabel]
+          .filter(Boolean)
+          .join(", ")}
+      >
         <View style={styles.tile}>
-          <Icon name="cpu" size={16} colorValue={theme.desktop.pendingAccent} />
+          <RuntimeIcon runtimeKind={runtime.runtimeKind} size={16} />
         </View>
         <View style={styles.body}>
           {/* The name and its pills share one line, so the card stays short. */}
           <View style={styles.titleLine}>
             <Text numberOfLines={1} style={styles.name}>
-              {subagent.name}
+              {title}
             </Text>
             <StatusPill
               label={subagent.statusLabel}

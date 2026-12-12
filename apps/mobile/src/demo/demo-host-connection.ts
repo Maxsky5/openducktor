@@ -4,6 +4,7 @@ import {
   type HostEventPayload,
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
   type SessionStartupProgressEvent,
   type TaskEventCursor,
   type TaskEventStreamFrame,
@@ -100,7 +101,9 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     client,
     connectionState: connectedHostConnectionState,
     hasCapability: (capability) =>
-      capability !== REMOTE_AGENT_ASSETS_CAPABILITY && capability !== REMOTE_SESSION_MCP_CAPABILITY,
+      capability !== REMOTE_AGENT_ASSETS_CAPABILITY &&
+      capability !== REMOTE_SIDE_CHATS_CAPABILITY &&
+      capability !== REMOTE_SESSION_MCP_CAPABILITY,
     subscribeWorkspaceProviderSetupUpdates: noEvents,
     // The demo has one built-in workflow, so its workflow library never changes.
     subscribeWorkflowLibraryChanges: noEvents,

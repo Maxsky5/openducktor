@@ -61,6 +61,26 @@ describe("buildSubagentRows", () => {
     });
   });
 
+  test("a subagent from an earlier runtime keeps its profile, pending count and request scope", () => {
+    const source = {
+      ...parent,
+      runtimeKind: "codex" as const,
+      runtimeProfileId: "codex-work",
+      sessionScope: { kind: "repository" as const, workspaceId: "ws-1" },
+    };
+    const message = subagent("prior", { externalSessionId: "child-1", sourceSession: source });
+    const sourceKey = agentSessionIdentityKey({ ...source, externalSessionId: "child-1" });
+    const rows = buildSubagentRows(listSessionSubagents([message]), parent, {
+      [childKey]: 1,
+      [sourceKey]: 3,
+    });
+    expect(rows[0]).toMatchObject({
+      pendingInputCount: 3,
+      runtime: source,
+      session: { ...source, externalSessionId: "child-1" },
+    });
+  });
+
   test("says how many Subagents wait for input", () => {
     const rows = buildSubagentRows(listSessionSubagents(messages()), parent, { [childKey]: 2 });
     expect(subagentsSummaryLabel(rows)).toBe("Subagents, 2, 1 active, 1 waiting for input");

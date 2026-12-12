@@ -8,8 +8,6 @@ import {
   handoffLinkIdentities,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
-import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
@@ -18,6 +16,7 @@ import {
   useAgentSessionsContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { sideChatParentKey } from "@openducktor/frontend-core/sessions/side-chat-model";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
@@ -31,23 +30,17 @@ import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { findChatRecord } from "@/features/work-owner/work-owner-model";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import type { RawRouteParams } from "@/navigation/route-params";
-import { useCommandGate } from "@/host-session/active-session-context";
 import { Screen } from "@/ui/screen";
 import { EmptyState, ErrorState } from "@/ui/states";
-import { resolveSessionInteraction } from "./session-interaction-model";
 import {
   resolveSessionOwner,
   type SessionOwnerResolution,
   type WorkOwnerSource,
   workOwnerParamsFor,
 } from "./session-owner-model";
-import { SessionForkProvider } from "./fork/session-fork";
 import { readSessionRoute, type SessionRoute } from "./session-route";
-import {
-  type SessionInteraction,
-  SessionScreenProvider,
-  type SessionTarget,
-} from "./session-target";
+import type { SessionTarget } from "./session-target";
+import { SessionInteractionProvider } from "./session-interaction-provider";
 import { SessionView } from "./session-view";
 import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
 import {
@@ -55,7 +48,6 @@ import {
   useSessionHandoffEditability,
 } from "@openducktor/frontend-core/sessions/send/use-session-handoff-editability";
 import { shallowEqual, useSessionSelector } from "./use-session-selector";
-import { useSessionPreparation } from "./use-session-preparation";
 
 const SESSION_TITLE = "Session";
 
@@ -121,7 +113,6 @@ function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement 
 
 const selectAssociation = (session: AgentSessionState | null): AgentSessionAssociation | null =>
   session?.sessionAssociation ?? null;
-const selectPresent = (session: AgentSessionState | null): boolean => session !== null;
 
 const toRecordsRead = (query: {
   data: Parameters<typeof resolveSessionOwner>[0]["activeChats"]["data"];
@@ -264,7 +255,7 @@ function SessionTargetResolver({
     return null;
   }, [chatRef, owner]);
   const followsHandoff = !readOnly && !route.pinSession;
-  const { handoff, acceptedLink, isReadOnlyByHandoff } = useSessionHandoffEditability(
+  const { handoff, taskHandoff, acceptedLink, isReadOnlyByHandoff } = useSessionHandoffEditability(
     handoffOwner,
     identity,
     followsHandoff,
@@ -339,16 +330,21 @@ function SessionTargetResolver({
     workspace,
   ]);
 
+  const { task } = useRepoTask(chatRef, owner?.kind === "task" ? owner.taskId : null);
   if (!target) return <SessionResolutionState resolution={resolution} onRetry={retry} />;
-  // A switch to another session of the task keeps this screen, so the view of each session starts
-  // with its own state.
+  const parent =
+    owner?.kind === "chat"
+      ? { ...chatRef, kind: "workspace_session" as const, sessionId: owner.record.id }
+      : (taskHandoff?.chat ?? null);
   return (
-    <SessionScreenContent
-      key={target.sessionKey}
+    <SessionInteractionProvider
+      key={parent ? sideChatParentKey(parent) : target.sessionKey}
       target={target}
       focusPendingInput={route.focusPendingInput}
       startupAttemptId={route.startupAttemptId}
-    />
+    >
+      <SessionView parent={parent} task={task} initialSideChatId={route.sideChatId} />
+    </SessionInteractionProvider>
   );
 }
 
@@ -375,74 +371,5 @@ function SessionResolutionState({
         />
       )}
     </Screen>
-  );
-}
-
-function SessionScreenContent({
-  target,
-  focusPendingInput,
-  startupAttemptId,
-}: {
-  target: SessionTarget;
-  focusPendingInput: boolean;
-  startupAttemptId: string | null;
-}): ReactElement {
-  const gate = useCommandGate();
-  const readModel = useAgentSessionReadModelStateContext();
-  const readiness = useRuntimeReadiness({
-    hasWorkspace: true,
-    runtimeTarget: runtimeReadinessTargetForRuntime(
-      target.identity.runtimeKind,
-      target.runtimeProfileId,
-    ),
-  });
-  // The hook returns a new object on each render. Keep one per value, so context readers stay put.
-  const runtimeReadiness = useMemo(
-    () => ({
-      state: readiness.state,
-      message: readiness.message,
-      isLoadingChecks: readiness.isLoadingChecks,
-      refreshChecks: readiness.refreshChecks,
-    }),
-    [readiness.isLoadingChecks, readiness.message, readiness.refreshChecks, readiness.state],
-  );
-  const sessionPresent = useSessionSelector(target.identity, selectPresent, Object.is);
-  const readModelState = readModel.sessionReadModelLoadState;
-  const readModelReady = readModelState.kind === "ready";
-  const preparation = useSessionPreparation(
-    target,
-    gate.open && sessionPresent && readModelReady && runtimeReadiness.state === "ready",
-  );
-  const faultMessage = readModel.getSessionFault(target.identity)?.message ?? null;
-  const { canInteract, blockedReason, isPreparing, reasonShown } = resolveSessionInteraction({
-    readOnly: target.readOnly,
-    archived: target.owner.kind === "chat" && target.owner.record.archivedAt !== null,
-    gateOpen: gate.open,
-    runtimeReadiness,
-    readModelReady,
-    readModelFailure: readModelState.kind === "failed" ? readModelState.message : null,
-    sessionPresent,
-    faultMessage,
-    preparation,
-  });
-  const interaction = useMemo<SessionInteraction>(
-    () => ({ canInteract, blockedReason, isPreparing, reasonShown, runtimeReadiness }),
-    [blockedReason, canInteract, isPreparing, reasonShown, runtimeReadiness],
-  );
-  const { task } = useRepoTask(
-    { workspaceId: target.workspace.workspaceId },
-    target.owner.kind === "task" ? target.owner.taskId : null,
-  );
-  return (
-    <SessionScreenProvider
-      target={target}
-      interaction={interaction}
-      focusPendingInput={focusPendingInput}
-      startupAttemptId={startupAttemptId}
-    >
-      <SessionForkProvider task={task}>
-        <SessionView />
-      </SessionForkProvider>
-    </SessionScreenProvider>
   );
 }

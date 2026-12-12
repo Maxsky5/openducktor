@@ -159,6 +159,14 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - Hiding the app keeps the existing connection lifecycle and the user's startup choice. Foreground handoff waits until the app is visible. A lost result stays unconfirmed and never sends a replacement launch.
 - Action details show a separate read-only terminal page. It sends no input or resize. Read output as text takes a static accessible snapshot without announcing each output chunk.
 
+### Side chats and subagents
+
+- On a host that supports side chats, send `/side <question>` or select Side chats in the session menu. New side chat opens an empty composer. The sheet lists used chats and first messages that still need delivery.
+- A tablet shows one child pane beside the parent. A phone shows the child full screen. Close or Back returns to the parent. The parent keeps its draft. Closing an unused side chat discards it unless delivery is still pending.
+- A side chat has its own requests, composer, queue and model controls. Add to chat puts its reference in the parent draft. Copy session link copies its address.
+- Tap an archived session title to read it and open its side chats. Restore remains a separate action.
+- Select a subagent in the Subagents sheet or from its transcript card. The transcript opens read-only. Answer its requests in the session that started it.
+
 ### Runtime globals
 
 `src/platform/install-globals.ts` runs before all other app code. It supplies a streaming UTF-8 `TextDecoder`, a grapheme `Intl.Segmenter`, `Array.prototype.toSorted`, and `crypto` when Hermes or React Native does not have them. Then it checks every global and built-in that shared code needs, and startup stops with the name of each missing one.

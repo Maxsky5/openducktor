@@ -10,11 +10,14 @@ import type {
   AgentSessionIdentity,
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useRouter } from "expo-router";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
+import { RuntimeIcon } from "@/ui/brand-icons";
+import { useChildNavigation, type SubagentViewTarget } from "../child-navigation";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { routes, sessionParams } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
@@ -24,6 +27,7 @@ import { Touchable } from "@/ui/touchable";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { mergePendingCounts } from "../session-transcript-state";
 import { useSessionTarget } from "../session-target";
+import { useSessionTranscript } from "../use-session-transcript";
 import { useSessionSelector } from "../use-session-selector";
 import {
   buildSubagentRows,
@@ -36,7 +40,9 @@ const EMPTY: readonly SessionSubagent[] = Object.freeze([]);
 // One list for each messages array, so a store update without new messages costs nothing.
 const subagentsByMessages = new WeakMap<readonly AgentChatMessage[], readonly SessionSubagent[]>();
 
-const selectSubagents = (session: AgentSessionState | null): readonly SessionSubagent[] => {
+const selectSubagents = (
+  session: Pick<AgentSessionState, "messages"> | null,
+): readonly SessionSubagent[] => {
   const messages = session?.messages.items;
   if (!messages) return EMPTY;
   let subagents = subagentsByMessages.get(messages);
@@ -56,9 +62,16 @@ const sameSubagents = (
   left.length === right.length &&
   left.every((subagent, index) => subagent.meta === right[index]?.meta);
 
+const selectSession = (session: AgentSessionState | null) => session;
+const sameSubagentMessages = (a: AgentSessionState | null, b: AgentSessionState | null) =>
+  a === b || (a !== null && b !== null && sameSubagents(selectSubagents(a), selectSubagents(b)));
+
 /** The Subagents of a session with their status and pending input, newest messages first. */
 export const useSessionSubagentRows = (identity: AgentSessionIdentity): SubagentRow[] => {
-  const subagents = useSessionSelector(identity, selectSubagents, sameSubagents);
+  const { sessionScope, runtimeProfileId } = useSessionTarget();
+  const selected = useSessionSelector(identity, selectSession, sameSubagentMessages);
+  const transcript = useSessionTranscript(selected);
+  const subagents = selectSubagents(transcript);
   const { pendingApprovals, pendingQuestions } = useAgentSessionVisiblePendingInput(identity);
   // The same counts as the transcript Subagent cards: the child sessions report their own pending
   // input, and the parent can mirror it.
@@ -71,10 +84,10 @@ export const useSessionSubagentRows = (identity: AgentSessionIdentity): Subagent
     () =>
       buildSubagentRows(
         subagents,
-        identity,
+        { ...identity, sessionScope, runtimeProfileId },
         mergePendingCounts(pendingCounts.approvals, pendingCounts.questions),
-      ),
-    [identity, pendingCounts, subagents],
+      ).reverse(),
+    [identity, pendingCounts, subagents, sessionScope, runtimeProfileId],
   );
 };
 
@@ -91,15 +104,13 @@ export function SessionSubagentsSheet({
   visible: boolean;
   onClose: () => void;
 }): ReactElement {
-  const router = useRouter();
-  const { workspace } = useSessionTarget();
-  const { workspaceId } = workspace;
+  const { openSubagent } = useChildNavigation();
   const open = useCallback(
-    (session: AgentSessionIdentity) => {
+    (session: SubagentViewTarget) => {
       onClose();
-      router.push(routes.session({ ...sessionParams(workspaceId, session), readOnly: "1" }));
+      openSubagent(session);
     },
-    [onClose, router, workspaceId],
+    [onClose, openSubagent],
   );
   return (
     <InPlaceSheet visible={visible} title="Subagents" onClose={onClose}>
@@ -113,7 +124,7 @@ export function SessionSubagentsSheet({
 }
 
 /**
- * One Subagent, as the desktop `SubagentMessage`: the CPU tile, the name, the status pill, the
+ * One Subagent, as the desktop `SubagentMessage`: the runtime icon, the name, the status pill, the
  * execution mode, the time, the task, and the failure. A Subagent with a session opens it.
  */
 const SubagentRowView = memo(function SubagentRowView({
@@ -123,23 +134,38 @@ const SubagentRowView = memo(function SubagentRowView({
 }: {
   row: SubagentRow;
   first: boolean;
-  onOpen: (session: AgentSessionIdentity) => void;
+  onOpen: (session: SubagentViewTarget) => void;
 }): ReactElement {
   const theme = useAppTheme();
   const { session } = row;
+  const title = useSessionSelector(session, (child) => child?.title?.trim()) || row.name;
+  const profiles = useHostRuntimeProfiles();
+  const profile = resolveSessionProfileBadge({
+    runtimeKind: row.runtime.runtimeKind,
+    runtimeProfileId: row.runtime.runtimeProfileId,
+    profiles,
+  });
+  const now = useMinuteClock();
+  const pending = row.pendingInputCount ? `${row.pendingInputCount} pending` : null;
   const pill = subagentPillColors(theme, row.tone);
-  const running = row.tone === "running";
-  const durationLabel = row.durationMs === null ? null : formatAgentDuration(row.durationMs);
+  const duration =
+    row.active && row.startedAtMs !== undefined
+      ? Math.max(0, now - row.startedAtMs)
+      : row.durationMs;
+  const durationLabel = duration === null ? null : formatAgentDuration(duration);
+  const label = [title, row.statusLabel, row.summary, profile.ariaLabel, pending, durationLabel]
+    .filter(Boolean)
+    .join(", ");
   const content = (
     <>
       {first ? null : <View style={styles.separator} />}
       <View style={styles.tile}>
-        <Icon name="cpu" size={16} colorValue={theme.desktop.pendingAccent} />
+        <RuntimeIcon runtimeKind={row.runtime.runtimeKind} size={16} />
       </View>
       <View style={styles.rowText}>
         <View style={styles.rowTitle}>
           <Text variant="callout" weight="semibold" numberOfLines={1} style={styles.name}>
-            {row.name}
+            {title}
           </Text>
           <View style={[styles.pill, { borderColor: pill.border, backgroundColor: pill.surface }]}>
             <Text numberOfLines={1} style={[styles.pillText, { color: pill.text }]}>
@@ -154,6 +180,11 @@ const SubagentRowView = memo(function SubagentRowView({
             </View>
           ) : null}
         </View>
+        {profile.kind !== "none" || pending ? (
+          <Text variant="footnote" tone="secondary">
+            {[profile.kind === "none" ? null : profile.text, pending].filter(Boolean).join(" · ")}
+          </Text>
+        ) : null}
         {row.summary ? (
           <Text variant="callout" numberOfLines={2} style={styles.muted}>
             {row.summary}
@@ -164,28 +195,13 @@ const SubagentRowView = memo(function SubagentRowView({
             {row.error}
           </Text>
         ) : null}
-        {running || durationLabel || session ? (
-          <View style={styles.metaLine}>
-            {running ? <LoaderSpinner size={12} color={theme.desktop.mutedForeground} /> : null}
-            {durationLabel ? (
-              <Text tabular style={styles.meta}>
-                {durationLabel}
-              </Text>
-            ) : null}
-            {session ? (
-              <View style={styles.sessionLink}>
-                <Icon name="eye" size={13} colorValue={theme.desktop.foreground} />
-                <Text style={styles.sessionLinkText}>Subagent session</Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+        <SubagentTiming row={row} durationLabel={durationLabel} />
       </View>
     </>
   );
   if (!session) {
     return (
-      <View style={styles.row} accessible accessibilityLabel={row.accessibilityLabel}>
+      <View style={styles.row} accessible accessibilityLabel={label}>
         {content}
       </View>
     );
@@ -193,9 +209,9 @@ const SubagentRowView = memo(function SubagentRowView({
   return (
     <Touchable
       feedback="highlight"
-      onPress={() => onOpen(session)}
+      onPress={() => onOpen({ ...session, title })}
       accessibilityRole="button"
-      accessibilityLabel={row.accessibilityLabel}
+      accessibilityLabel={label}
       accessibilityHint="Opens the Subagent session, read only."
       style={styles.row}
     >
@@ -203,6 +219,35 @@ const SubagentRowView = memo(function SubagentRowView({
     </Touchable>
   );
 });
+
+function SubagentTiming({
+  row,
+  durationLabel,
+}: {
+  row: SubagentRow;
+  durationLabel: string | null;
+}): ReactElement | null {
+  const theme = useAppTheme();
+  const { session } = row;
+  const running = row.tone === "running";
+  if (!running && !durationLabel && !session) return null;
+  return (
+    <View style={styles.metaLine}>
+      {running ? <LoaderSpinner size={12} color={theme.desktop.mutedForeground} /> : null}
+      {durationLabel ? (
+        <Text tabular style={styles.meta}>
+          {durationLabel}
+        </Text>
+      ) : null}
+      {session ? (
+        <View style={styles.sessionLink}>
+          <Icon name="eye" size={13} colorValue={theme.desktop.foreground} />
+          <Text style={styles.sessionLinkText}>Subagent session</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   // The desktop card look: `rounded-xl border border-input bg-card`.

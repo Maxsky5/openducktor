@@ -73,6 +73,7 @@ const noop = (): void => {};
 
 const inlineCommentOwnerOf = (target: SessionTarget): InlineCommentOwner | null => {
   const { workspaceId } = target.workspace;
+  if (target.sideChat) return null;
   if (target.owner.kind === "task")
     return { kind: "task", workspaceId, taskId: target.owner.taskId };
   if (target.owner.kind === "chat") {
