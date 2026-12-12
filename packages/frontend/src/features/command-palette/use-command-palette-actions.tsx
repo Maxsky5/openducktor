@@ -264,7 +264,10 @@ export function useCommandPaletteActions({
                   { kind: "import_tasks", workspace: target, provider },
                   previousFocus(),
                 ),
-              openSettings: () => openSettings(),
+              openGitSettings: () =>
+                openSettings({
+                  deepLink: { kind: "repository-git", workspaceId: target.workspaceId },
+                }),
             }),
           {
             suggested: true,

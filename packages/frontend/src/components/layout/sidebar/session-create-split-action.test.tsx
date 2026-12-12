@@ -189,8 +189,10 @@ describe("SessionCreateSplitAction", () => {
     }
   });
 
-  test("names the missing provider setup and opens Settings for it", async () => {
-    const openSettings = mock(() => {});
+  test("names the missing provider setup and opens the Git settings for it", async () => {
+    const openSettings = mock<ReturnType<typeof settingsModal.useSettingsModal>["openSettings"]>(
+      () => {},
+    );
     const settings = spyOn(settingsModal, "useSettingsModal").mockReturnValue({ openSettings });
     try {
       renderSplitAction({ provider: createGitProviderContextFixture({ enabled: false }) });
@@ -207,6 +209,9 @@ describe("SessionCreateSplitAction", () => {
       fireEvent.click(item);
 
       expect(openSettings).toHaveBeenCalledTimes(1);
+      expect(openSettings).toHaveBeenCalledWith({
+        deepLink: { kind: "repository-git", workspaceId: "alpha" },
+      });
     } finally {
       settings.mockRestore();
     }

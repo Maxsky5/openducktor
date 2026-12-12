@@ -114,7 +114,7 @@ function IssueImportDialogSession({
   const showSettings = (): void => {
     onOpenChange(false);
     openSettings({
-      deepLink: { kind: "repository-configuration", workspaceId },
+      deepLink: { kind: "repository-git", workspaceId },
     });
   };
 

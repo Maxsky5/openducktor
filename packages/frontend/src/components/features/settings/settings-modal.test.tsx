@@ -440,7 +440,7 @@ test("shared Settings clears a missing repository target and remembers the selec
   }
 });
 
-test("issue import opens repository configuration after browsing scripts and sessions", async () => {
+test("issue import opens the repository Git settings after browsing scripts and sessions", async () => {
   const settings = renderSettings(true, undefined, { extraTrigger: <ImportTrigger /> });
   try {
     let content = await settings.open();
@@ -454,7 +454,7 @@ test("issue import opens repository configuration after browsing scripts and ses
     await settings.close(content);
     fireEvent.click(within(document.body).getByRole("button", { name: "Import issues" }));
     content = await settings.open("Open repository settings");
-    expect(content.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
+    expect(content.getByRole("radiogroup", { name: "Git provider" })).toBeDefined();
   } finally {
     settings.unmount();
   }

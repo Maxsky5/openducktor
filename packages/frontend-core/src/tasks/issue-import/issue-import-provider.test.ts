@@ -35,20 +35,23 @@ describe("issue import state", () => {
     expect(issueImportBlockedReason({ kind: "setup_missing", reason: "Set up." })).toBeNull();
   });
 
-  test("opens Settings only for missing setup", () => {
+  test("opens the Git settings only for missing setup", () => {
     const openImport = mock(() => {});
-    const openSettings = mock(() => {});
+    const openGitSettings = mock(() => {});
 
-    runIssueImport({ kind: "read_failed", reason: "Read failed." }, { openImport, openSettings });
-    runIssueImport({ kind: "loading" }, { openImport, openSettings });
-    expect(openSettings).not.toHaveBeenCalled();
+    runIssueImport(
+      { kind: "read_failed", reason: "Read failed." },
+      { openImport, openGitSettings },
+    );
+    runIssueImport({ kind: "loading" }, { openImport, openGitSettings });
+    expect(openGitSettings).not.toHaveBeenCalled();
     expect(openImport).not.toHaveBeenCalled();
 
-    runIssueImport({ kind: "setup_missing", reason: "Set up." }, { openImport, openSettings });
-    expect(openSettings).toHaveBeenCalledTimes(1);
+    runIssueImport({ kind: "setup_missing", reason: "Set up." }, { openImport, openGitSettings });
+    expect(openGitSettings).toHaveBeenCalledTimes(1);
 
     const ready = toIssueImportState(readyProvider(), null);
-    runIssueImport(ready, { openImport, openSettings });
+    runIssueImport(ready, { openImport, openGitSettings });
     expect(openImport).toHaveBeenCalledTimes(1);
   });
 
