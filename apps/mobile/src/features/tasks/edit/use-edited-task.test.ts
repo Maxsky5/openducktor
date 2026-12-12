@@ -2,14 +2,13 @@ import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import {
-  ActiveWorkspaceContext,
   DocumentStateContext,
   TasksStateContext,
   WorkspaceScopeContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { useTaskCreateModalController } from "@openducktor/frontend-core/tasks/create/use-task-create-modal-controller";
+import { createActiveWorkspaceWrapper } from "@openducktor/frontend-core/test-support/active-workspace-wrapper";
 import {
   createTaskCardFixture,
   createTasksStateFixture,
@@ -69,36 +68,33 @@ describe("useEditedTask", () => {
       workflowQueryKeys.workspace(workspace),
       builtinWorkspaceWorkflowsFixture,
     );
+    const ActiveWorkspaceWrapper = createActiveWorkspaceWrapper(connection, workspace);
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(
-        ClientConnectionProvider,
-        { connection },
+        ActiveWorkspaceWrapper,
+        null,
         createElement(
           WorkspaceScopeContext.Provider,
           { value: { workspaces: [workspace], activeWorkspace: workspace } },
           createElement(
-            ActiveWorkspaceContext.Provider,
-            { value: { activeWorkspace: workspace, setActiveWorkspace: () => {} } },
-            createElement(
-              TasksStateContext.Provider,
-              {
-                value: createTasksStateFixture({
-                  tasks: [openTask],
-                  updateTask: async (taskId, patch) => {
-                    updateCalls.push({ taskId, patch });
-                  },
-                }),
-              },
-              createElement(
-                DocumentStateContext.Provider,
-                {
-                  value: {
-                    loadDocument: async () => ({ markdown: "", updatedAt: null }),
-                    saveDocument: async () => ({ updatedAt: "2026-07-25T10:00:00.000Z" }),
-                  },
+            TasksStateContext.Provider,
+            {
+              value: createTasksStateFixture({
+                tasks: [openTask],
+                updateTask: async (taskId, patch) => {
+                  updateCalls.push({ taskId, patch });
                 },
-                children,
-              ),
+              }),
+            },
+            createElement(
+              DocumentStateContext.Provider,
+              {
+                value: {
+                  loadDocument: async () => ({ markdown: "", updatedAt: null }),
+                  saveDocument: async () => ({ updatedAt: "2026-07-25T10:00:00.000Z" }),
+                },
+              },
+              children,
             ),
           ),
         ),
@@ -125,7 +121,7 @@ describe("useEditedTask", () => {
     );
 
     try {
-      expect(result.current.canChangeIssueType).toBe(true);
+      expect(result.current.issueTypeAction?.kind).toBe("pick");
       act(() => result.current.updateState({ title: "Edited", issueType: "feature" }));
       expect(result.current.state.issueType).toBe("feature");
 
@@ -133,7 +129,7 @@ describe("useEditedTask", () => {
       rerender({ boardTasks: [] });
 
       expect(result.current.taskId).toBe("TASK-1");
-      expect(result.current.canChangeIssueType).toBe(false);
+      expect(result.current.issueTypeAction).toBeNull();
       expect(result.current.state.issueType).toBe("task");
       expect(result.current.state.title).toBe("Edited");
       expect(feedback.shownOf("info")).toEqual([

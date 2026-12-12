@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { issueTypeChoices } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import * as editorModule from "@/components/features/task-description-editor/task-description-editor";
@@ -15,11 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => editorSpy?.mockRestore());
 
-const ISSUE_TYPE_CHOICES: ComponentProps<typeof TaskDetailsForm>["issueTypeChoices"] = [
-  { value: "task", label: "Task", description: "General engineering work.", icon: "task" },
-  { value: "feature", label: "Feature", description: "New product capability.", icon: "feature" },
-  { value: "bug", label: "Bug", description: "Fix a defect.", icon: "bug" },
-];
+const BUILTIN_ISSUE_TYPE_CHOICES = issueTypeChoices(specPlanBuildWorkflow);
 
 const renderForm = (overrides: Partial<ComponentProps<typeof TaskDetailsForm>> = {}) => {
   const connection = createTestClientConnection();
@@ -30,8 +28,8 @@ const renderForm = (overrides: Partial<ComponentProps<typeof TaskDetailsForm>> =
   return render(
     <QueryProvider connection={connection}>
       <TaskDetailsForm
-        issueTypeChoices={ISSUE_TYPE_CHOICES}
-        mode="create"
+        issueTypeChoices={BUILTIN_ISSUE_TYPE_CHOICES}
+        issueTypeAction={{ kind: "step", open: () => {} }}
         disabled={false}
         state={{
           issueType: "task",
@@ -44,7 +42,6 @@ const renderForm = (overrides: Partial<ComponentProps<typeof TaskDetailsForm>> =
         priorityOptions={[{ value: "2", label: "P2" }]}
         knownLabels={[]}
         onStateChange={() => {}}
-        onRequestTypeChange={() => {}}
         workspaceId="repo"
         taskId={null}
         onDescriptionImageUpload={() => Promise.reject(new Error("No upload in this test."))}
@@ -64,25 +61,26 @@ describe("TaskDetailsForm", () => {
   });
 
   test("lets an open edit task pick another issue type from the workflow", async () => {
-    const patches: unknown[] = [];
+    const selected: string[] = [];
     renderForm({
-      mode: "edit",
       taskId: "task-1",
-      canChangeIssueType: true,
-      onStateChange: (patch) => patches.push(patch),
+      issueTypeAction: {
+        kind: "pick",
+        choices: BUILTIN_ISSUE_TYPE_CHOICES,
+        select: (issueType) => selected.push(issueType),
+      },
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Change issue type" }));
     fireEvent.click(await screen.findByRole("option", { name: /Feature/ }));
 
-    expect(patches).toEqual([{ issueType: "feature" }]);
+    expect(selected).toEqual(["feature"]);
   });
 
   test("hides the issue type change button in edit mode when the type cannot change", () => {
     renderForm({
-      mode: "edit",
       taskId: "task-1",
-      canChangeIssueType: false,
+      issueTypeAction: null,
     });
 
     expect(screen.queryByRole("button", { name: /Change/ })).toBeNull();

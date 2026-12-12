@@ -1,6 +1,6 @@
 import type { TaskAssetStageResult } from "@openducktor/contracts";
 import { ListTodo, Workflow } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useMemo } from "react";
 import { issueTypeOptions } from "@/components/features/task-composer/constants";
 import {
   REMOVE_WORKTREE_ON_CLOSE_LABEL,
@@ -19,17 +19,16 @@ import { cn } from "@/lib/utils";
 import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
 import { useGlobalRemoveWorktreeOnClose } from "@openducktor/frontend-core/queries/use-global-remove-worktree-on-close";
 import type {
-  ComposerMode,
   ComposerState,
+  TaskIssueTypeAction,
 } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 
 type TaskDetailsFormProps = {
   issueTypeChoices: Parameters<typeof issueTypeOptions>[0];
   /** The workflow that the user picked for a new task, or undefined when there was no choice. */
   workflow?: { readonly label: string; readonly fromRepository: boolean } | undefined;
-  mode: ComposerMode;
-  /** True when the form can change the issue type of the task. */
-  canChangeIssueType?: boolean;
+  /** How the form changes the issue type, or null when the type is fixed. */
+  issueTypeAction: TaskIssueTypeAction | null;
   disabled: boolean;
   state: ComposerState;
   priorityOptions: ComboboxOption[];
@@ -37,7 +36,6 @@ type TaskDetailsFormProps = {
   /** Why the label suggestions could not load. */
   labelsError?: string | null;
   onStateChange: (patch: Partial<ComposerState>) => void;
-  onRequestTypeChange: () => void;
   workspaceId: string | null;
   taskId: string | null;
   issueImageContext?: IssueImageContext | undefined;
@@ -49,15 +47,13 @@ type TaskDetailsFormProps = {
 export function TaskDetailsForm({
   issueTypeChoices,
   workflow,
-  mode,
-  canChangeIssueType = mode === "create",
+  issueTypeAction,
   disabled,
   state,
   priorityOptions,
   knownLabels,
   labelsError = null,
   onStateChange,
-  onRequestTypeChange,
   workspaceId,
   taskId,
   issueImageContext,
@@ -65,7 +61,7 @@ export function TaskDetailsForm({
   descriptionAssetUploads,
   descriptionAssetPreviews,
 }: TaskDetailsFormProps): ReactElement {
-  const options = issueTypeOptions(issueTypeChoices);
+  const options = useMemo(() => issueTypeOptions(issueTypeChoices), [issueTypeChoices]);
   const selectedType = options.find((option) => option.value === state.issueType);
   const SelectedIcon = selectedType?.icon ?? ListTodo;
 
@@ -100,13 +96,10 @@ export function TaskDetailsForm({
             </div>
           </div>
           <IssueTypeAction
-            mode={mode}
-            canChangeIssueType={canChangeIssueType}
+            action={issueTypeAction}
             options={options}
             value={state.issueType}
             disabled={disabled}
-            onRequestTypeChange={onRequestTypeChange}
-            onChange={(issueType) => onStateChange({ issueType })}
           />
         </div>
       </div>
@@ -180,34 +173,19 @@ const ISSUE_TYPE_LABEL_ID = "task-issue-type-label";
 const REMOVE_WORKTREE_ON_CLOSE_LABEL_ID = "task-remove-worktree-on-close-label";
 
 function IssueTypeAction({
-  mode,
-  canChangeIssueType,
+  action,
   options,
   value,
   disabled,
-  onRequestTypeChange,
-  onChange,
 }: {
-  mode: ComposerMode;
-  canChangeIssueType: boolean;
+  action: TaskIssueTypeAction | null;
   options: ReturnType<typeof issueTypeOptions>;
   value: ComposerState["issueType"];
   disabled: boolean;
-  onRequestTypeChange: () => void;
-  onChange: (issueType: ComposerState["issueType"]) => void;
 }): ReactElement | null {
-  if (mode === "create") {
-    return (
-      <Button type="button" size="sm" variant="outline" onClick={onRequestTypeChange}>
-        Change
-      </Button>
-    );
-  }
-  if (!canChangeIssueType || options.length < 2) return null;
-  return (
-    <Combobox
-      value={value}
-      options={options.map((option) => {
+  const comboboxOptions = useMemo<ComboboxOption[]>(
+    () =>
+      options.map((option) => {
         const OptionIcon = option.icon;
         return {
           value: option.value,
@@ -224,7 +202,21 @@ function IssueTypeAction({
             </span>
           ),
         };
-      })}
+      }),
+    [options],
+  );
+  if (!action) return null;
+  if (action.kind === "step") {
+    return (
+      <Button type="button" size="sm" variant="outline" onClick={action.open}>
+        Change
+      </Button>
+    );
+  }
+  return (
+    <Combobox
+      value={value}
+      options={comboboxOptions}
       searchable={false}
       wrapOptionLabels
       popoverAlign="end"
@@ -233,7 +225,7 @@ function IssueTypeAction({
       disabled={disabled}
       onValueChange={(nextValue) => {
         const option = options.find((entry) => entry.value === nextValue);
-        if (option) onChange(option.value);
+        if (option) action.select(option.value);
       }}
       trigger={
         <Button

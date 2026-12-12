@@ -62,8 +62,10 @@ import type {
   ComposerState,
   ComposerStep,
   EditTaskSection,
+  TaskIssueTypeAction,
 } from "./task-composer-types";
 import {
+  diffTaskUpdatePatch,
   documentWorkflowBlocker,
   hasUnsavedDocumentChanges,
   isDocumentSection,
@@ -71,7 +73,6 @@ import {
   submitBlocker,
   taskEditorFooter,
   toTaskCreateInput,
-  toTaskUpdatePatch,
 } from "./task-create-modal-model";
 import { useTaskDocumentEditorState } from "./use-task-document-editor-state";
 import {
@@ -107,16 +108,6 @@ export type TaskCreateModalControllerOptions<F extends TaskDescriptionImageFile>
   /** Removes the images of the assets that `collectAssetIds` finds. Pass a stable function. */
   removeAssetImages: (markdown: string, assetIds: ReadonlySet<string>) => string;
 };
-
-/** An edited task that is not currently open keeps its saved issue type even if a draft changed it. */
-const clampTaskComposerIssueType = (
-  composer: ComposerState,
-  serverComposer: ComposerState,
-  canEditIssueType: boolean,
-): ComposerState =>
-  !canEditIssueType && composer.issueType !== serverComposer.issueType
-    ? { ...composer, issueType: serverComposer.issueType }
-    : composer;
 
 function useExternalTaskSync({
   open,
@@ -156,6 +147,11 @@ function useExternalTaskSync({
 
   useEffect(() => {
     const nextServerComposer = startComposer(task, initialTitle);
+    const clampIssueType = (rebased: ComposerState): ComposerState => {
+      if (canEditIssueType || rebased.issueType === nextServerComposer.issueType) return rebased;
+      if (taskId !== null) onIssueTypeEditReverted(taskId);
+      return { ...rebased, issueType: nextServerComposer.issueType };
+    };
     const contextChanged =
       previousModalContext.current?.open !== open ||
       previousModalContext.current?.taskId !== taskId ||
@@ -167,22 +163,14 @@ function useExternalTaskSync({
       if (open) {
         const rebased = retained
           ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
-          : startComposer(task, initialTitle);
-        const nextComposer = clampTaskComposerIssueType(
-          rebased,
-          nextServerComposer,
-          canEditIssueType,
-        );
-        if (taskId !== null && rebased.issueType !== nextComposer.issueType) {
-          onIssueTypeEditReverted(taskId);
-        }
+          : nextServerComposer;
         dispatch({
           type: "resetForOpenTask",
           task,
           initialTitle,
           initialEditSection,
           initialWorkflowId,
-          composer: nextComposer,
+          composer: clampIssueType(rebased),
           workspacePick: retained?.workspacePick ?? null,
         });
       }
@@ -195,10 +183,7 @@ function useExternalTaskSync({
       previousServerComposer === null
         ? composer
         : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer);
-    const nextComposer = clampTaskComposerIssueType(rebased, nextServerComposer, canEditIssueType);
-    if (taskId !== null && rebased.issueType !== nextComposer.issueType) {
-      onIssueTypeEditReverted(taskId);
-    }
+    const nextComposer = clampIssueType(rebased);
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
     if (draftKey !== null) {
@@ -297,19 +282,7 @@ function createTaskSubmit({
       if (mode === "create") {
         await createTask(workspace, toTaskCreateInput(composer, workflowId), descriptionAssets);
       } else if (task) {
-        const patch = toTaskUpdatePatch(composer);
-        const baseline = toTaskUpdatePatch(toComposerState(task));
-        for (const field of [
-          "title",
-          "issueType",
-          "removeWorktreeOnClose",
-          "priority",
-          "description",
-          "labels",
-        ] as const) {
-          if (JSON.stringify(patch[field]) === JSON.stringify(baseline[field])) delete patch[field];
-        }
-        if (!canEditIssueType) delete patch.issueType;
+        const patch = diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType);
         await updateTask(task.id, patch, descriptionAssets);
       }
       try {
@@ -509,8 +482,11 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   const mode: ComposerMode = task ? "edit" : "create";
   const taskId = task?.id ?? null;
   // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
-  const liveTask = task ? (tasks.find((entry) => entry.id === task.id) ?? null) : null;
-  const canEditIssueType = mode === "create" || liveTask?.status === TASK_OPEN_STATE;
+  const canEditIssueType = useMemo(
+    () =>
+      mode === "create" || tasks.find((entry) => entry.id === taskId)?.status === TASK_OPEN_STATE,
+    [mode, taskId, tasks],
+  );
 
   const {
     step,
@@ -838,14 +814,23 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     selectedCreateIssueType !== null,
   );
 
-  const resolvedIssueTypeChoices = issueTypeChoices(taskWorkflow);
-  const canChangeIssueType =
-    mode === "create" || (canEditIssueType && resolvedIssueTypeChoices.length > 1);
+  const resolvedIssueTypeChoices = useMemo(() => issueTypeChoices(taskWorkflow), [taskWorkflow]);
+  const issueTypeAction = useMemo<TaskIssueTypeAction | null>(() => {
+    if (mode === "create") return { kind: "step", open: () => setStep("type") };
+    if (canEditIssueType && resolvedIssueTypeChoices.length > 1) {
+      return {
+        kind: "pick",
+        choices: resolvedIssueTypeChoices,
+        select: (issueType) => updateState({ issueType }),
+      };
+    }
+    return null;
+  }, [canEditIssueType, mode, resolvedIssueTypeChoices, setStep, updateState]);
 
   return {
     taskWorkflow,
     issueTypeChoices: resolvedIssueTypeChoices,
-    canChangeIssueType,
+    issueTypeAction,
     /** The types of the first step: those of every offered workflow, or of the task workflow. */
     typeStepChoices:
       offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,

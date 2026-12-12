@@ -58,11 +58,6 @@ export const createDocumentState = (
   ...overrides,
 });
 
-const createTasksState = (
-  updateTask: TasksStateContextValue["updateTask"],
-  createTask: TasksStateContextValue["createTask"] = async () => {},
-): TasksStateContextValue => createTasksStateFixture({ createTask, updateTask });
-
 const readFileBase64 = async (_file: TestImage): Promise<string> => "AQID";
 const createPreviewUrl = (file: TestImage): string => `preview:${file.name}`;
 const revokePreviewUrl = (_url: string): void => {};
@@ -123,7 +118,7 @@ export const renderController = ({
     activeWorkspace: workspaces[0] ?? null,
   });
   let workspaceScope = scopeOf(initialWorkspaces);
-  const tasksState = createTasksState(updateTask, createTask);
+  const tasksState = createTasksStateFixture({ createTask, updateTask });
   let current = task;
   let currentTasks: TaskCard[] | null = null;
   let isOpen = true;

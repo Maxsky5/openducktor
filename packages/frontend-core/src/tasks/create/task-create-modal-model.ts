@@ -33,6 +33,15 @@ export const toTaskCreateInput = (state: ComposerState, workflowId?: string): Ta
   return input;
 };
 
+const TASK_UPDATE_PATCH_FIELDS = [
+  "title",
+  "issueType",
+  "removeWorktreeOnClose",
+  "priority",
+  "description",
+  "labels",
+] as const;
+
 export const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
   title: state.title.trim(),
   issueType: state.issueType,
@@ -41,6 +50,25 @@ export const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
   description: state.description.trim(),
   labels: state.labels,
 });
+
+/** Only the fields that differ from `saved`, omitting `issueType` when type edits are locked. */
+export const diffTaskUpdatePatch = (
+  state: ComposerState,
+  saved: ComposerState,
+  canEditIssueType: boolean,
+): TaskUpdatePatch => {
+  const patch = toTaskUpdatePatch(state);
+  const baseline = toTaskUpdatePatch(saved);
+  for (const field of TASK_UPDATE_PATCH_FIELDS) {
+    if (
+      (field === "issueType" && !canEditIssueType) ||
+      JSON.stringify(patch[field]) === JSON.stringify(baseline[field])
+    ) {
+      delete patch[field];
+    }
+  }
+  return patch;
+};
 
 export const hasUnsavedDocumentChanges = (
   section: WorkflowDocumentCode | null,

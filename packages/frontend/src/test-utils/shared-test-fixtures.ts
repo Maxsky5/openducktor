@@ -9,7 +9,6 @@ import {
   createWorkspaceRecordFixture,
 } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
-import type { TasksStateContextValue } from "@openducktor/frontend-core/types/state-slices";
 import {
   SPEC_PLAN_BUILD_BOARD,
   type KanbanColumn,
@@ -95,35 +94,6 @@ export const createChecksStateFixture = (
   taskStoreCheck: createObservedCheckFixture(),
   isRefreshingChecks: false,
   refreshChecks: async () => undefined,
-  ...overrides,
-});
-
-/** Current task state with no tasks. Operations do nothing unless a test overrides them. */
-export const createTasksStateFixture = (
-  overrides: Partial<TasksStateContextValue> = {},
-): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks: [],
-  refreshTasks: async () => undefined,
-  syncPullRequests: async () => undefined,
-  linkMergedPullRequest: async () => undefined,
-  cancelLinkMergedPullRequest: () => undefined,
-  unlinkPullRequest: async () => undefined,
-  createTask: async () => undefined,
-  updateTask: async () => undefined,
-  setTaskTargetBranch: async () => undefined,
-  deleteTask: async () => undefined,
-  closeTask: async (taskId) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => undefined,
-  resetTaskImplementation: async (taskId) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId) => createWireTaskCardFixture({ id: taskId }),
   ...overrides,
 });
 

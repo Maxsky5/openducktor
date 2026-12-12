@@ -57,7 +57,7 @@ const controllerMock: ReturnType<
       icon,
     }),
   ),
-  canChangeIssueType: false,
+  issueTypeAction: null,
   typeStepChoices: specPlanBuildWorkflow.definition.issueTypes.map(
     ({ id, label, description, icon }) => ({
       value: id,

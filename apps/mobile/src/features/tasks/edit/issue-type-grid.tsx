@@ -1,5 +1,8 @@
 import { type WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
-import type { IssueTypeChoice } from "@openducktor/frontend-core/tasks/create/task-composer-types";
+import type {
+  IssueTypeChoice,
+  TaskIssueTypeAction,
+} from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -156,15 +159,6 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
   );
 });
 
-/** How the Change button of `IssueTypeSummary` changes the issue type, or null when read-only. */
-export type IssueTypeSummaryAction =
-  | { readonly kind: "step"; readonly onPress: () => void }
-  | {
-      readonly kind: "pick";
-      readonly choices: readonly IssueTypeChoice[];
-      readonly onSelect: (issueType: IssueType) => void;
-    };
-
 /**
  * The chosen issue type at the top of the details step, as the desktop details form: the icon
  * tile, the name, and Change when the type can change on one row, then the type guidance.
@@ -175,16 +169,24 @@ export function IssueTypeSummary({
   disabled,
 }: {
   choice: IssueTypeChoice;
-  action: IssueTypeSummaryAction | null;
+  action: TaskIssueTypeAction | null;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
-  const effectiveAction = action?.kind === "pick" && action.choices.length < 2 ? null : action;
+  const changeButton = action ? (
+    <ToolbarButton
+      label="Change"
+      variant="outline"
+      disabled={disabled}
+      accessibilityLabel={`Change the issue type, now ${label}`}
+      onPress={action.kind === "step" ? action.open : undefined}
+    />
+  ) : null;
   return (
     <View
       style={styles.summary}
-      accessible={effectiveAction === null}
+      accessible={action === null}
       accessibilityLabel={`Issue type ${label}. ${guidance}`}
     >
       <View style={styles.summaryHeader}>
@@ -192,37 +194,25 @@ export function IssueTypeSummary({
         <Text variant="callout" weight="semibold" style={styles.summaryName}>
           {label}
         </Text>
-        {effectiveAction?.kind === "step" ? (
-          <ToolbarButton
-            label="Change"
-            variant="outline"
-            disabled={disabled}
-            accessibilityLabel={`Change the issue type, now ${label}`}
-            onPress={effectiveAction.onPress}
-          />
-        ) : null}
-        {effectiveAction?.kind === "pick" ? (
+        {action?.kind === "pick" ? (
           <ActionMenu
             title="Issue type"
-            items={effectiveAction.choices.map((entry) => ({
+            items={action.choices.map((entry) => ({
               id: entry.value,
               title: entry.label,
               detail: entry.description || undefined,
               icon: issueTypeIcon(entry.icon),
               checked: entry.value === choice.value,
             }))}
-            onSelect={effectiveAction.onSelect}
+            onSelect={action.select}
             runImmediately
             disabled={disabled}
           >
-            <ToolbarButton
-              label="Change"
-              variant="outline"
-              disabled={disabled}
-              accessibilityLabel={`Change the issue type, now ${label}`}
-            />
+            {changeButton}
           </ActionMenu>
-        ) : null}
+        ) : (
+          changeButton
+        )}
       </View>
       <Text variant="footnote" tone="tertiary">
         {guidance}

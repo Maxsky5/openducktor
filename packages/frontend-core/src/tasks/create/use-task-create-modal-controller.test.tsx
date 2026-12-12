@@ -633,8 +633,11 @@ describe("useTaskCreateModalController", () => {
       },
     });
     try {
-      expect(harness.getController().canChangeIssueType).toBe(true);
-      act(() => harness.getController().updateState({ issueType: "feature" }));
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
+      act(() => {
+        const action = harness.getController().issueTypeAction;
+        if (action?.kind === "pick") action.select("feature");
+      });
       expect(harness.getController().state.issueType).toBe("feature");
       expect(harness.getController().isTaskDraftDirty).toBe(true);
       await act(async () => {
@@ -658,7 +661,7 @@ describe("useTaskCreateModalController", () => {
         },
       });
       try {
-        expect(harness.getController().canChangeIssueType).toBe(false);
+        expect(harness.getController().issueTypeAction).toBeNull();
         act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
         await act(async () => {
           await harness.getController().submit();
@@ -696,7 +699,7 @@ describe("useTaskCreateModalController", () => {
             harness.replaceTask(started);
           });
         }
-        expect(harness.getController().canChangeIssueType).toBe(false);
+        expect(harness.getController().issueTypeAction).toBeNull();
         expect(harness.getController().state.issueType).toBe("task");
         expect(harness.getController().state.title).toBe("Edited");
         expect(feedback.shownOf("info")).toEqual([
@@ -731,14 +734,14 @@ describe("useTaskCreateModalController", () => {
     });
     try {
       act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
-      expect(harness.getController().canChangeIssueType).toBe(true);
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
       expect(harness.getController().state.issueType).toBe("feature");
 
       await act(async () => {
         harness.setTasks([]);
       });
 
-      expect(harness.getController().canChangeIssueType).toBe(false);
+      expect(harness.getController().issueTypeAction).toBeNull();
       expect(harness.getController().state.issueType).toBe("task");
       expect(harness.getController().state.title).toBe("Edited");
       expect(harness.feedback.shownOf("info")).toEqual([
@@ -776,7 +779,7 @@ describe("useTaskCreateModalController", () => {
     });
     const harness = renderController({ task });
     try {
-      expect(harness.getController().canChangeIssueType).toBe(false);
+      expect(harness.getController().issueTypeAction).toBeNull();
     } finally {
       harness.unmount();
     }
