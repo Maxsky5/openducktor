@@ -375,7 +375,7 @@ Final history text parts replace a live whole-message row with the same source I
 
 Files: `components/features/agents/agent-chat/use-agent-chat-transcript-navigation.ts`, `use-agent-chat-window.ts`, `use-agent-chat-row-window.ts`, `agent-chat-thread.tsx`, `agent-chat-jump-highlight.css`, and `conversation-minimap/`.
 
-`AgentChatThread` mounts the minimap beside the transcript scroll container, so Agent Studio, the Sessions Page, and the subagent transcript dialog share it. The rendered transcript model lists one `userMessageAnchors` entry for each user message row. The list keeps its identity while only assistant output changes.
+`AgentChatThread` mounts the minimap beside the transcript scroll container, so Agent Studio, the Sessions Page, and subagent transcript tabs share it. The rendered transcript model lists one `userMessageAnchors` entry for each user message row. The list keeps its identity while only assistant output changes.
 
 - `useAgentChatTranscriptNavigation` owns the jump, the jump highlight, and the viewport rows. `useAgentChatWindow` calls it after its own layout effects, so a landing reads the committed row window and scroll position. `jumpToRow` mounts a row window around a target that is not mounted, then puts the target near the top of the viewport before paint. In the latest row window, a target that cannot reach the top, or that lands within the bottom edge distance, goes to the bottom through `pin()`.
 - A jump unpins like an upward user scroll. The scroll controller pin rules then apply without change.
@@ -455,6 +455,16 @@ Keep this hook in the session shell. Closing or hiding the Diffs tab only unmoun
 
 Git status supplies the effective conflict directory but uses the comparison branch as its target. The frontend marks that target unavailable. The retained conflict controller keeps operation and branch facts from the original command and updates its file paths from Git status.
 
+## Side chats
+
+The host stores the logical parent and child in `side_chats`. Both ends use `handoffChatKey`. A side chat has its own managed session, queue, permissions and draft. Reserve `parentExternalSessionId` for native subagents.
+
+- `side-chat-commands.ts` checks the parent and selects a native fork or a bounded copy before it creates the child. A failed fork ends the start.
+- `side-chat-context.ts` fixes the end of a copy when the child opens. The first send checks that range and replaces it with a receipt for the hidden context. A later handoff reads the inherited text from the verified child input.
+- `side-chat-delivery.ts` records the first accepted message and starts naming from the visible question. The host can discard an unused child only when no delivery is pending.
+- `queries/side-chats.ts` loads the owners for one workspace. The session stream updates one owner at a time. Live session state supplies activity and pending requests.
+- The [session tools](external-mcp.md#session-tools) and the session picker include used side chats. Direct links can also open an empty child. The client resolves the parent before it opens a child link.
+
 ## Session panels
 
 Files: `features/session-panels/panel-tab-kinds.ts`, `session-panel-layout.ts`, `session-panel-layout-store.ts`, `session-panel-bottom-rules.ts`, `use-session-panels.ts`, `use-session-panel-visibility.ts`, `session-panel.tsx`, `session-panel-split.tsx`, `session-panel-drop.ts`, and `session-panels-root.tsx`.
@@ -465,6 +475,7 @@ Rules:
 
 - `PANEL_TAB_KIND_RULES` is the only place that names a tab kind. It holds the label, launcher description, icon, number of tabs, allowed panels, allowed owners, default state, and launcher presence of each kind. A later kind adds a rule and a content renderer. A page names only the kinds that it cannot show now, such as CI Checks without a linked pull request.
 - A view kind, such as `tool_call`, shows something that the page opens for a moment. The page gives its view through `SessionPanelViewTabsContext`, and the layout never saves it. `useSessionPanels` takes `toolCallTab`: each new `revealRevision` adds the Tool call tab to the right panel when it has none, selects it, and opens the right panel. A close of the tab calls `onClose`. Without a call, the kind is not available and its tab leaves.
+- Side chats and native subagent transcripts open only in the right panel of their parent. Select an existing tab for the same child. Keep side chat IDs in the layout until the host inventory confirms removal. Never save a native transcript tab or its selection.
 - One layout belongs to each task, for all its role sessions, and one to each Workspace Session. Each role and each workspace session remembers its selected right panel tab. A role without a selection starts on its default tab. When the remembered tab closes or moves away, the panel selects its first tab, also after a restart.
 - `reconcileSessionPanelLayout` applies the rules to a layout on each input change. It keeps the position of a kind that is not available, so CI Checks gets its position back. It drops a terminal tab only when the terminal list proves that its terminal ended.
 - `canPlacePanelTab` is the one placement check for the launcher and moves. `canMovePanelTab` is the one move check for drag and drop and the move action. The launcher shows no card for a unique kind that is already open.
@@ -617,7 +628,7 @@ Rules:
 - The session list reads tasks, task session records, workspace session records, and native activity times through their shared Query keys. `useAgentSessionListQueries` is the one fan-out for task session records.
 - A task session list without data reports its repository's batch read until that read succeeds. A list with data keeps it while the batch read for other tasks loads or fails.
 - Live facts come from the snapshot of the workspace activity observer that also feeds the workspace rail. Do not attach another live observer for navigation.
-- Only saved task roots, saved non-archived workspace roots, and blocked tasks without a saved session become entries. Subagent questions and permission requests count for their root.
+- Only saved task roots, saved non-archived workspace roots, and blocked tasks without a saved session become entries. Subagent questions and permission requests count for their root. A side chat signals a waiting request or failure on the parent row. Its requests stay in the child.
 - An entry has one group. Needs you comes before Running, and Running comes before Recent. Keep the Needs you and Running headers visible in both sidebar modes, also when their counts are zero. Recent appears when it has entries. Lost live status keeps known attention but shows no confirmed running or idle state.
 - Running entries use saved session start time, newest first, with the target key to break ties. Task grouping uses this same order to select one running role session. Activity updates do not change this order or selection. Needs you and Recent entries use activity time.
 - An entry in Needs you uses a warning surface and shows its attention reason. Selection strengthens the section color: amber for Needs you, blue for Running, and neutral for Recent. A thicker inset outline and a contrasting checkmark in the top-right corner identify the current session in both sidebar modes. The checkmark overlays the corner and does not reserve space in the row. Recent rows have neutral outlines and gaps between them. Rows have no left edge accent. An attention entry never uses the running style. Hover uses the theme's interactive surface tokens and keeps the section color.

@@ -1,3 +1,5 @@
+import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
+import { ChildSurfaceContext } from "@/features/session-panels/session-child-tabs";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -224,38 +226,58 @@ export function WorkspaceSessionContent({
     [backgroundOperations, fileContext, refreshAfterChange, sessionGit, workspaceSession],
   );
   return (
-    <SessionFileTabsContext value={fileTabs}>
-      <SessionPanelsRoot panels={panels} isActive={isActive}>
-        <BottomPanelSplit
-          ids={TERMINAL_PANEL_SPLIT_IDS}
-          model={panels.bottom}
-          className="min-h-0 min-w-0 flex-1 overflow-hidden"
-          mainClassName="flex h-full min-h-0 flex-col"
-        >
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
-            <SessionPanelSplit
-              ids={TOOLS_PANEL_SPLIT_IDS}
-              model={rightPanel}
-              keepPanelMounted
-              direction={isNarrow ? "vertical" : "horizontal"}
-              sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
-              separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
-              className="h-full min-h-0 overflow-hidden"
-              mainClassName="h-full min-h-0"
-              panelClassName="bg-panel"
-              main={mainContent}
-              panel={
-                <SessionPanel
-                  model={rightPanel}
-                  toolTabs={toolTabs}
-                  isShown={rightPanel.isVisible}
-                />
-              }
+    <ChildSurfaceContext
+      value={{
+        openFile: onSelectLinkedFile,
+        renderChat: (row) =>
+          row.sideChat.kind === "workspace_session" && (
+            <WorkspaceSessionChatPane
+              key={row.sideChat.id}
+              workspace={workspace}
+              record={row.sideChat.record}
+              workingDirectory={workingDirectory}
+              branchKey={branchKey}
+              isActive={isActive}
+              onToolRefresh={onToolRefresh}
+              onSelectFile={onSelectLinkedFile}
             />
-          </div>
-        </BottomPanelSplit>
-      </SessionPanelsRoot>
-    </SessionFileTabsContext>
+          ),
+      }}
+    >
+      <SessionFileTabsContext value={fileTabs}>
+        <SessionPanelsRoot panels={panels} isActive={isActive}>
+          <BottomPanelSplit
+            ids={TERMINAL_PANEL_SPLIT_IDS}
+            model={panels.bottom}
+            className="min-h-0 min-w-0 flex-1 overflow-hidden"
+            mainClassName="flex h-full min-h-0 flex-col"
+          >
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
+              <SessionPanelSplit
+                ids={TOOLS_PANEL_SPLIT_IDS}
+                fillsGroup={isNarrow && isChildPanelKind(rightPanel.activeKind)}
+                model={rightPanel}
+                keepPanelMounted
+                direction={isNarrow ? "vertical" : "horizontal"}
+                sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
+                separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
+                className="h-full min-h-0 overflow-hidden"
+                mainClassName="h-full min-h-0"
+                panelClassName="bg-panel"
+                main={mainContent}
+                panel={
+                  <SessionPanel
+                    model={rightPanel}
+                    toolTabs={toolTabs}
+                    isShown={rightPanel.isVisible}
+                  />
+                }
+              />
+            </div>
+          </BottomPanelSplit>
+        </SessionPanelsRoot>
+      </SessionFileTabsContext>
+    </ChildSurfaceContext>
   );
 }
 

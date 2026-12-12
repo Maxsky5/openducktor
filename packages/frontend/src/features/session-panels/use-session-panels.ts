@@ -1,3 +1,5 @@
+import { startSideChat, type SessionChildTabs } from "./session-child-tabs";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { BrowserTabSummary, RepoAction } from "@openducktor/contracts";
 import {
   useCallback,
@@ -42,6 +44,7 @@ import {
   pickPanelTabKind,
   reconcileSessionPanelLayout,
   removeViewPanelTab,
+  removePanelEntry,
   resolvePanelTabs,
   type ResolvedHostTab,
   type ResolvedPanelTab,
@@ -89,7 +92,7 @@ export type { PanelPresence } from "./use-session-panel-visibility";
 type PanelLauncherRecovery = { label: string; disabled: boolean; onRun: () => void };
 
 export type PanelLauncherEntry = {
-  kind: ToolTabKind | HostTabKind;
+  kind: ToolTabKind | HostTabKind | "side_chat";
   disabledReason: string | null;
   recovery?: PanelLauncherRecovery;
 };
@@ -159,6 +162,7 @@ export type SessionPanelsModel = {
 };
 
 type SessionPanelsInput = {
+  children?: SessionChildTabs;
   owner: SessionPanelOwner | null;
   selectionKey: SessionPanelSelectionKey;
   defaultRightSelection?: ToolTabKind | undefined;
@@ -207,10 +211,19 @@ const launcherFor = (
   PANEL_TAB_KINDS.flatMap((kind): PanelLauncherEntry[] => {
     // A view kind shows what the page opens for a moment, so the launcher does not offer it. The
     // launcher offers files through its search field.
-    if (isViewTabKind(kind) || kind === FILE_TAB_KIND || context.unavailableKinds.has(kind)) {
+    if (
+      kind === "subagent" ||
+      isViewTabKind(kind) ||
+      kind === FILE_TAB_KIND ||
+      context.unavailableKinds.has(kind)
+    ) {
       return [];
     }
     if (!canPlacePanelTab(layout, context, kind, panel)) return [];
+    if (kind === "side_chat")
+      return context.children
+        ? [{ kind, disabledReason: context.children.startBlockedReason }]
+        : [];
     return [isHostTabKind(kind) ? { kind, ...blocks[kind] } : { kind, disabledReason: null }];
   });
 
@@ -406,6 +419,7 @@ const useOwnerLayout = (owner: SessionPanelOwner | null, context: SessionPanelCo
  * and gives each panel its content.
  */
 export function useSessionPanels({
+  children,
   owner,
   selectionKey,
   defaultRightSelection,
@@ -424,10 +438,11 @@ export function useSessionPanels({
   const hasToolCall = toolCallTab !== null;
   const allUnavailableKinds = useMemo<ReadonlySet<PanelTabKind>>(() => {
     const kinds = new Set<PanelTabKind>(unavailableKinds);
+    if (!children?.sideChats.supported) kinds.add("side_chat");
     if (!hasBrowser) kinds.add("browser");
     if (!hasToolCall) kinds.add("tool_call");
     return kinds;
-  }, [hasBrowser, hasToolCall, unavailableKinds]);
+  }, [hasBrowser, hasToolCall, unavailableKinds, children?.sideChats.supported]);
   const context = useMemo<SessionPanelContext>(
     () => ({
       ownerKind: owner?.kind ?? "task",
@@ -438,6 +453,15 @@ export function useSessionPanels({
           ? { defaultRightSelection: "diffs" as const }
           : {}),
       unavailableKinds: allUnavailableKinds,
+      children: children && {
+        parentKey: children.parentKey,
+        nativeRows: children.nativeRows,
+        inventory: children.sideChats.ready ? children.sideChats.workspaceSideChatIds : null,
+        rows: children.sideChats.all,
+        startBlockedReason: children.sideChats.starting
+          ? "Starting side chat…"
+          : children.sideChats.blockedReason,
+      },
       hostTabs: {
         terminal: {
           tabs: isOwnerTerminals ? terminals.tabs : EMPTY_TERMINAL_TABS,
@@ -454,6 +478,7 @@ export function useSessionPanels({
       },
     }),
     [
+      children,
       isOwnerTerminals,
       owner?.kind,
       ownerBrowser?.closingTabIds,
@@ -537,7 +562,8 @@ export function useSessionPanels({
     update((current, ctx) => showViewPanelTab(current, ctx, "tool_call"));
     latestShowRight.current();
   }, [toolCallRevealRevision, update]);
-  const contentFocus = usePanelContentFocus();
+  const defaultContentFocus = usePanelContentFocus();
+  const contentFocus = children?.contentFocus ?? defaultContentFocus;
   const requestContentFocus = contentFocus.request;
   const { actions: terminalActions, terminalClose } = useSessionPanelTerminalTabs({
     ownerKey,
@@ -656,6 +682,19 @@ export function useSessionPanels({
     (panel: PanelId, entryId: string): void => {
       const tab = latest.current.tabs[panel].find((candidate) => candidate.id === entryId);
       if (!tab) return;
+      if (tab.kind === "side_chat" && !tab.row.sideChat.used && children) {
+        const owner = latest.current.owner;
+        if (!owner) return;
+        void children.sideChats
+          .discard(tab.row.sideChat)
+          .then(() => {
+            layoutStore.update(owner, (layout) => removePanelEntry(layout, entryId));
+          })
+          .catch((error) =>
+            toast.error("Could not close side chat", { description: errorMessage(error) }),
+          );
+        return;
+      }
       if (isResolvedHostTab(tab)) {
         closeHostTab(hostTabActions, tab.kind, panel, tab);
         return;
@@ -664,7 +703,7 @@ export function useSessionPanels({
       update((current, ctx) => closePanelTab(current, ctx, panel, entryId));
       if (tab.kind === "tool_call") latestToolCallTab.current?.onClose();
     },
-    [hostTabActions, requestFileClose, update],
+    [children, layoutStore, hostTabActions, requestFileClose, update],
   );
   const addTab = useCallback(
     (panel: PanelId): void => {
@@ -678,6 +717,10 @@ export function useSessionPanels({
   );
   const pickKind = useCallback(
     (panel: PanelId, kind: PanelTabKind): void => {
+      if (kind === "side_chat" && children) {
+        startSideChat(children);
+        return;
+      }
       if (isHostTabKind(kind)) {
         hostTabActions[kind].pick(panel);
         return;
@@ -686,7 +729,7 @@ export function useSessionPanels({
       if (!isToolTabKind(kind)) return;
       update((current, ctx) => pickPanelTabKind(current, ctx, panel, { kind }));
     },
-    [hostTabActions, update],
+    [children, hostTabActions, update],
   );
   // The panels call this during render, so it reads the layout of the current render.
   const canMove = useCallback(

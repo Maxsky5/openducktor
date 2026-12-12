@@ -1,3 +1,4 @@
+import { ChildRuntimeIcon } from "@/features/session-panels/session-child-rows";
 import type { RunnerId, RuntimeKind } from "@openducktor/contracts";
 import {
   isSubagentWaitingForInput,
@@ -226,12 +227,17 @@ const SubagentMessage = ({
     subagentPendingApprovalCount + subagentPendingQuestionCount,
   );
   const durationMs = readSubagentDurationMs(meta);
+  const runtime = meta.sourceSession ?? parentSession;
 
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-3">
         <div className="rounded-md border border-border bg-pending-surface p-2">
-          <Cpu className="size-4 text-pending-accent" />
+          {runtime ? (
+            <ChildRuntimeIcon runtime={runtime} />
+          ) : (
+            <Cpu className="size-4 text-pending-accent" />
+          )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-start gap-2">

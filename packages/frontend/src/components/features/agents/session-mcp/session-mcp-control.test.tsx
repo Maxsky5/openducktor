@@ -270,8 +270,46 @@ describe("SessionMcpControl", () => {
         },
         onOpenDiffs,
         subagents: [
-          { id: "sub-1", label: "Explore codebase", status: "running", durationLabel: null },
-          { id: "sub-2", label: "Verify schema", status: "completed", durationLabel: "14s" },
+          {
+            key: "sub-3",
+            title: "Compile",
+            state: "failed",
+            durationMs: null,
+            pendingCount: 0,
+            target: null,
+            targetKey: null,
+            runtimeKind: "codex",
+          },
+          {
+            key: "sub-4",
+            title: "Check coverage",
+            state: "done",
+            durationMs: null,
+            pendingCount: 0,
+            target: null,
+            targetKey: null,
+            runtimeKind: "claude",
+          },
+          {
+            key: "sub-1",
+            title: "Explore codebase",
+            state: "running",
+            durationMs: null,
+            pendingCount: 0,
+            target: null,
+            targetKey: null,
+            runtimeKind: "opencode",
+          },
+          {
+            key: "sub-2",
+            title: "Verify schema",
+            state: "done",
+            durationMs: 14000,
+            pendingCount: 0,
+            target: null,
+            targetKey: null,
+            runtimeKind: "opencode",
+          },
         ],
         externalSessionId: "ses_overlay_1",
         contextUsage: { totalTokens: 53600, contextWindow: 270000 },
@@ -304,7 +342,9 @@ describe("SessionMcpControl", () => {
       expect(view.getByText("+248")).toBeTruthy();
       expect(view.getByText("-32")).toBeTruthy();
       expect(view.getByText("4 files")).toBeTruthy();
+      expect(view.getByText("Check coverage")).toBeTruthy();
       expect(view.getByText("Explore codebase")).toBeTruthy();
+      expect(view.getByText("Verify schema")).toBeTruthy();
       expect(view.getByText("1 running")).toBeTruthy();
       expect(view.getByText("14s")).toBeTruthy();
       expect(view.getByText("1/2")).toBeTruthy();

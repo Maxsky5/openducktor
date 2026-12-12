@@ -1,4 +1,9 @@
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { nativeRow } from "./session-child-rows";
 import { createShortcutLabelStore } from "@/features/shortcuts/shortcut-label-store";
 import { ShortcutLabels } from "@/test-utils/shortcut-labels";
 import { Command } from "lucide-react";
@@ -936,4 +941,53 @@ describe("SessionPanel browser tabs", () => {
     expect(card.hasAttribute("disabled")).toBe(true);
     expect(card.textContent).toContain("Open OpenDucktor in a window first.");
   });
+});
+
+test("opening the same child twice focuses its tab on both requests", async () => {
+  const row = nativeRow(
+    {
+      kind: "subagent",
+      partId: "review",
+      correlationKey: "review",
+      status: "running",
+      description: "Review code",
+      agent: "review",
+      externalSessionId: "child",
+    },
+    { runnerId: TEST_RUNNER_ID, runtimeKind: "codex", workingDirectory: "/repo" },
+  );
+  const panel = createSessionPanelFixture({
+    panel: "right",
+    tabs: [
+      { kind: "diffs", id: "diffs" },
+      { kind: "subagent", id: "child", parentKey: "parent", row },
+    ],
+    selectedTabId: "child",
+  });
+  const view = renderWithConnection(
+    <ActiveWorkspaceContext
+      value={{
+        activeWorkspace: {
+          workspaceId: "workspace",
+          workspaceName: "Project",
+          checkout: testWorkspaceRecordCheckout(),
+        },
+        setActiveWorkspace: () => {},
+      }}
+    >
+      <button type="button">Elsewhere</button>
+      <SessionPanel model={panel} toolTabs={toolTabs} />
+    </ActiveWorkspaceContext>,
+  );
+  try {
+    const child = view.getByRole("tab", { name: /Review code, Running, .*Codex/i });
+    for (let visit = 0; visit < 2; visit++) {
+      act(() => view.getByRole("button", { name: "Elsewhere" }).focus());
+      act(() => panel.contentFocus.request("child"));
+      await waitFor(() => expect(document.activeElement === child).toBe(true));
+      expect(panel.contentFocus.read()).toBeNull();
+    }
+  } finally {
+    view.unmount();
+  }
 });

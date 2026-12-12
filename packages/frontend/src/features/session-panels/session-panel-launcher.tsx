@@ -1,3 +1,6 @@
+import { useChildTabs } from "./session-child-tabs";
+import { SessionChildRows } from "./session-child-rows";
+import type { ResolvedPanelTab } from "./session-panel-layout";
 import { ArrowRight } from "lucide-react";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
@@ -21,16 +24,18 @@ export type LauncherFileSearch = {
  * of a blocked card. The search results replace the cards while the search field has text.
  */
 export function SessionPanelLauncher({
+  tabs,
   entries,
   onPick,
   search,
 }: {
+  tabs?: readonly ResolvedPanelTab[] | undefined;
   entries: readonly PanelLauncherEntry[];
   onPick: (kind: PanelTabKind) => void;
   search: LauncherFileSearch;
 }): ReactElement {
   const fileTabs = useSessionFileTabs();
-  const cards = <SessionPanelLauncherCards entries={entries} onPick={onPick} />;
+  const cards = <SessionPanelLauncherCards tabs={tabs} entries={entries} onPick={onPick} />;
   return (
     <section aria-label="Open a tab" className="h-full min-h-0 bg-panel">
       {fileTabs ? (
@@ -45,12 +50,19 @@ export function SessionPanelLauncher({
 }
 
 function SessionPanelLauncherCards({
+  tabs,
   entries,
   onPick,
 }: {
+  tabs?: readonly ResolvedPanelTab[] | undefined;
   entries: readonly PanelLauncherEntry[];
   onPick: (kind: PanelTabKind) => void;
 }): ReactElement {
+  const child = useChildTabs();
+  const closed =
+    child?.sideChats.rows.filter(
+      (row) => !tabs?.some((tab) => tab.kind === "side_chat" && tab.sideChatId === row.sideChat.id),
+    ) ?? [];
   return (
     <div className="p-4">
       {entries.length === 0 ? (
@@ -76,6 +88,9 @@ function SessionPanelLauncherCards({
           ))}
         </ul>
       )}
+      {entries.some((entry) => entry.kind === "side_chat") && (
+        <SessionChildRows title="Side chats" rows={closed} onOpen={child?.open} />
+      )}
     </div>
   );
 }
@@ -89,7 +104,11 @@ function SessionPanelLauncherCard({
 }): ReactElement {
   const id = useId();
   const rule = PANEL_TAB_KIND_RULES[entry.kind];
-  const title = useShortcutTitle(`panel:${entry.kind}`, rule.label, entry.disabledReason === null);
+  const title = useShortcutTitle(
+    entry.kind === "side_chat" ? undefined : `panel:${entry.kind}`,
+    rule.label,
+    entry.disabledReason === null,
+  );
   const Icon = rule.icon;
   return (
     <button

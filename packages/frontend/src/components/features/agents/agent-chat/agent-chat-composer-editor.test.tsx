@@ -694,6 +694,58 @@ describe("AgentChatComposerEditor", () => {
     });
   });
 
+  test("keeps separate gradient IDs for Antigravity side chat chips", async () => {
+    const parent = {
+      workspaceId: "ws-1",
+      kind: "workspace" as const,
+      workspaceSessionId: "parent",
+    };
+    const children = ["a", "b"].map((id) => ({
+      ...sessionEntryFixture({ ...parent, workspaceSessionId: id }, "Question " + id),
+      sideChat: { id, parent, parentTitle: "Plan" },
+      runtimeKind: "antigravity" as const,
+    }));
+    const connection = createTestClientConnection({
+      client: {
+        sessionDirectoryList: async () => ({
+          entries: children,
+          nextCursor: null,
+          total: children.length,
+          matches: Object.fromEntries(children.map(({ sessionId }) => [sessionId, sessionId])),
+        }),
+      },
+    });
+    const rendered = render(
+      <MemoryRouter>
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          connection={connection}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          initialDraft={{
+            segments: children.flatMap(({ address, displayName }) => [
+              createTextSegment(" "),
+              createSessionMentionSegment(address, displayName),
+            ]),
+            attachments: [],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(
+      () => {
+        const icons = rendered.container.querySelectorAll(
+          '[data-session-mention-segment-id] [role="img"]',
+        );
+        expect(icons.length).toBe(2);
+        const gradients = Array.from(icons, (icon) => icon.querySelector("defs [id]")?.id);
+        expect(gradients.every(Boolean)).toBe(true);
+        expect(new Set(gradients).size).toBe(2);
+      },
+      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+    );
+  });
+
   test("opens the card of a session chip after the pointer rests on it, and keeps the caret in the editor", async () => {
     const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
     const entry: SessionDirectoryEntry = {

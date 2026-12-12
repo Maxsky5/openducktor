@@ -1,0 +1,203 @@
+import {
+  resolveRuntimeProfileId,
+  type RuntimeKind,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
+import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import {
+  listSessionSubagents,
+  subagentDisplayName,
+  readSubagentDurationMs,
+} from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
+import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import {
+  type ParentSessionRuntimeContext,
+  toSubagentTranscriptTarget,
+} from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import type { SubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
+import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { ChevronRight } from "lucide-react";
+import { createContext, type ReactElement } from "react";
+import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { cn } from "@/lib/utils";
+
+type ChildRuntime = { runtimeKind: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined };
+export type NativeRow = ChildRuntime & {
+  key: string;
+  title: string;
+  state: "running" | "waiting_for_input" | "done" | "failed";
+  pendingCount: number;
+  durationMs: number | null;
+  startedAtMs?: number | undefined;
+  target: AgentSessionTranscriptTarget | null;
+  targetKey: string | null;
+};
+export const OpenSubagentContext = createContext<((row: NativeRow) => void) | null>(null);
+export type SessionChildRow = SideChatRow | NativeRow;
+
+export function nativeRow(
+  meta: SubagentMeta,
+  parentSession: ParentSessionRuntimeContext,
+  pending?: SubagentPendingInputCounts,
+): NativeRow {
+  const target = toSubagentTranscriptTarget({ ...meta, parentSession });
+  const runtime = meta.sourceSession ?? parentSession;
+  const scope = target?.sessionScope;
+  const identity = target && agentSessionIdentityKey(target);
+  const pendingCount =
+    identity && pending
+      ? (pending.approvals[identity] ?? 0) + (pending.questions[identity] ?? 0)
+      : 0;
+  let state: NativeRow["state"] = "done";
+  if (pendingCount) state = "waiting_for_input";
+  else if (meta.status === "error") state = "failed";
+  else if (meta.status === "running" || meta.status === "pending") state = "running";
+  return {
+    key: meta.correlationKey || meta.partId,
+    title: meta.description?.trim() || subagentDisplayName(meta),
+    runtimeKind: runtime.runtimeKind,
+    runtimeProfileId: runtime.runtimeProfileId,
+    state,
+    pendingCount,
+    durationMs: readSubagentDurationMs(meta),
+    startedAtMs: meta.startedAtMs,
+    target,
+    targetKey: target
+      ? JSON.stringify([
+          identity,
+          resolveRuntimeProfileId(target.runtimeKind, target.runtimeProfileId),
+          scope?.kind,
+          scope?.workspaceId,
+          scope?.kind === "workflow" ? [scope.taskId, scope.role] : null,
+        ])
+      : null,
+  };
+}
+
+export function nativeRows(
+  messages: readonly AgentChatMessage[] | undefined,
+  parent: ParentSessionRuntimeContext | null,
+  pending?: SubagentPendingInputCounts,
+): NativeRow[] {
+  if (!messages || !parent) return [];
+  return listSessionSubagents(messages)
+    .reverse()
+    .map(({ meta }) => nativeRow(meta, parent, pending));
+}
+
+export function ChildRuntimeIcon({
+  runtime,
+  showProfile = false,
+}: {
+  runtime: ChildRuntime;
+  showProfile?: boolean;
+}): ReactElement {
+  const profiles = useHostRuntimeProfiles();
+  const badge = resolveSessionProfileBadge({
+    runtimeKind: runtime.runtimeKind,
+    runtimeProfileId: runtime.runtimeProfileId,
+    profiles,
+  });
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1"
+      title={badge.ariaLabel}
+      role="img"
+      aria-label={badge.ariaLabel}
+    >
+      <AgentRuntimeIcon runtimeKind={runtime.runtimeKind} className="size-3.5" />
+      {showProfile && badge.kind !== "none" && (
+        <span className="max-w-20 truncate text-[11px] text-muted-foreground">{badge.text}</span>
+      )}
+    </span>
+  );
+}
+
+export const childState = {
+  running: { label: "Running", dot: "bg-info-accent motion-safe:animate-pulse" },
+  waiting_for_input: { label: "Waiting for input", dot: "bg-warning-accent" },
+  failed: { label: "Failed", dot: "bg-destructive-accent" },
+  done: { label: "Done", dot: "bg-success-accent" },
+  idle: { label: "Idle", dot: "bg-muted-foreground" },
+  archived: { label: "Archived", dot: "bg-muted-foreground" },
+};
+
+function childTime(row: SessionChildRow, now: number) {
+  if ("sideChat" in row) return formatElapsedAgo(now - row.lastActivityAt);
+  if (row.durationMs !== null) return formatAgentDuration(row.durationMs);
+  if (
+    row.startedAtMs !== undefined &&
+    (row.state === "running" || row.state === "waiting_for_input")
+  )
+    return formatAgentDuration(now - row.startedAtMs);
+  return null;
+}
+
+export function SessionChildRows({
+  title,
+  rows,
+  onOpen,
+}: {
+  title: string;
+  rows: readonly SessionChildRow[];
+  onOpen?: ((row: SessionChildRow) => void) | undefined;
+}): ReactElement | null {
+  const now = useMinuteClock();
+  if (!rows.length) return null;
+  const running = rows.filter((row) => row.state === "running").length;
+  return (
+    <section aria-label={title} className="space-y-1 px-2 py-2">
+      <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted-foreground">
+        <h3>{title}</h3>
+        <span>{running ? `${running} running` : rows.length}</span>
+      </div>
+      <ul className="space-y-1">
+        {rows.map((row) => {
+          const state = childState[row.state];
+          return (
+            <li key={"sideChat" in row ? row.sideChat.id : row.key}>
+              <button
+                type="button"
+                disabled={!onOpen || ("target" in row && !row.target)}
+                onClick={() => onOpen?.(row)}
+                className={cn(
+                  "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default",
+                  row.state === "waiting_for_input"
+                    ? "bg-warning-surface enabled:hover:bg-warning-surface-hover"
+                    : "enabled:hover:bg-accent",
+                )}
+              >
+                <ChildRuntimeIcon runtime={row} showProfile />
+                <span className="min-w-0 flex-1">
+                  <span
+                    title={row.title}
+                    className="block truncate text-[13px] font-medium text-foreground"
+                  >
+                    {row.title}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
+                    {state.label}
+                    {row.pendingCount > 0 && <span>({row.pendingCount})</span>}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                  {childTime(row, now)}
+                </span>
+                {onOpen && (!("target" in row) || row.target) && (
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

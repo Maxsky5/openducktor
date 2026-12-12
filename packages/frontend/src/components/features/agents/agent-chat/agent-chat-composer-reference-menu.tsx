@@ -176,7 +176,7 @@ function SessionReferenceMenuRow({
       onSelect={() => onSelect(entry)}
     >
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300">
-        <SessionIcon address={entry.address} />
+        <SessionIcon entry={entry} address={entry.address} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">

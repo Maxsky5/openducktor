@@ -1,3 +1,6 @@
+import { REMOTE_SIDE_CHATS_CAPABILITY, type SideChat } from "@openducktor/contracts";
+import { useHostCapability } from "../../connection/use-host-capability";
+import { sideChatInventoryOptions } from "../../queries/side-chats";
 import { taskHasSessionPage, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
   AgentSessionRecord,
@@ -90,6 +93,12 @@ export function useSessionNavigationModel(
     combine: toSessionNavigationReads<WorkspaceSession[]>,
   });
 
+  const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
+  const inventories = useQueries({
+    queries: supportsSideChats ? workspaces.map(sideChatInventoryOptions) : [],
+    combine: toSessionNavigationReads<SideChat[]>,
+  });
+
   const listTargets = useMemo(
     () =>
       workspaces.flatMap((workspace, index) => {
@@ -176,6 +185,8 @@ export function useSessionNavigationModel(
             ),
             live: live.statesByWorkspaceId.get(workspace.workspaceId) ?? { kind: "unknown" },
           };
+          const inventory = inventories[index];
+          if (inventory?.status === "ready") workspaceSources.sideChats = inventory.data;
           if (workspaceDraftStartups) {
             workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
           }
@@ -191,6 +202,7 @@ export function useSessionNavigationModel(
     allNewSessionDrafts,
     draftStartupsByWorkspace,
     grouping,
+    inventories,
     listReadByKey,
     live,
     startupSessionsByWorkspace,

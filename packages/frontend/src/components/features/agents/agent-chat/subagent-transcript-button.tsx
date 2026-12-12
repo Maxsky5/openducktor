@@ -3,31 +3,19 @@ import type { MouseEvent, ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { use } from "react";
 import {
-  type OpenAgentSessionTranscriptRequest,
-  useOptionalAgentSessionTranscriptDialog,
-} from "./agent-session-transcript-dialog-context";
-import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import {
-  type ParentSessionRuntimeContext,
-  toSubagentTranscriptTarget,
-} from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
+  nativeRow,
+  OpenSubagentContext,
+  type NativeRow,
+} from "@/features/session-panels/session-child-rows";
+import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 
 type SubagentTranscriptButtonProps = {
   parentSession: ParentSessionRuntimeContext | null;
   meta: SubagentMeta;
   className?: string;
-  onOpenTranscript?: (request: OpenAgentSessionTranscriptRequest) => void;
-};
-
-const buildTranscriptRequest = (
-  target: AgentSessionTranscriptTarget,
-): OpenAgentSessionTranscriptRequest => {
-  return {
-    target,
-    title: "Subagent activity",
-    description: "View what this subagent did.",
-  };
+  onOpenTranscript?: (request: NativeRow) => void;
 };
 
 export function SubagentTranscriptButton({
@@ -36,21 +24,15 @@ export function SubagentTranscriptButton({
   className,
   onOpenTranscript,
 }: SubagentTranscriptButtonProps): ReactElement | null {
-  const transcriptDialog = useOptionalAgentSessionTranscriptDialog();
-  const openTranscript = onOpenTranscript ?? transcriptDialog?.openSessionTranscript;
-  const transcriptTarget = toSubagentTranscriptTarget({
-    ...meta,
-    parentSession,
-  });
-
-  if (!openTranscript || !transcriptTarget) {
-    return null;
-  }
-
+  const openTranscript = onOpenTranscript ?? use(OpenSubagentContext);
+  const runtime = meta.sourceSession ?? parentSession;
+  if (!runtime || !openTranscript) return null;
+  const row = nativeRow(meta, runtime);
+  if (!row.target) return null;
   const handleOpen = (event: MouseEvent<HTMLButtonElement>): void => {
     event.preventDefault();
     event.stopPropagation();
-    openTranscript(buildTranscriptRequest(transcriptTarget));
+    openTranscript(row);
   };
 
   return (

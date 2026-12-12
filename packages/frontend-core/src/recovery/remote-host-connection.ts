@@ -16,6 +16,7 @@ import {
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
+  REMOTE_SIDE_CHATS_CAPABILITY,
   type RemoteClientKind,
 } from "@openducktor/contracts/remote-host";
 import {
@@ -93,6 +94,7 @@ const remoteClientHello = (version: string) => ({
     REMOTE_SESSION_MCP_CAPABILITY,
     REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
     REMOTE_SESSION_MENTIONS_CAPABILITY,
+    REMOTE_SIDE_CHATS_CAPABILITY,
   ],
 });
 

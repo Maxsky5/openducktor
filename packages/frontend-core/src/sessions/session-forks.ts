@@ -1,3 +1,10 @@
+import {
+  runtimeDescriptorForProfile,
+  ANTIGRAVITY_RUNTIME_DESCRIPTOR,
+  resolveRuntimeProfileId,
+  type RuntimeProfileEntry,
+} from "@openducktor/contracts";
+import { useHostRuntimeProfiles } from "./session-contexts";
 import type {
   AgentSessionControlSummary,
   AgentSessionForkPoint,
@@ -263,4 +270,24 @@ const getForkRequests = (queryClient: QueryClient) => {
     requestsByClient.set(queryClient, requests);
   }
   return requests;
+};
+
+export const profileAllowsFork = (
+  source: Pick<AgentSessionIdentity, "runtimeKind">,
+  profileId: string | null | undefined,
+  profiles: readonly RuntimeProfileEntry[],
+): boolean => {
+  if (source.runtimeKind !== "antigravity") return true;
+  const id = resolveRuntimeProfileId(source.runtimeKind, profileId);
+  const profile = profiles.find((entry) => entry.id === id && !entry.removed);
+  return runtimeDescriptorForProfile(ANTIGRAVITY_RUNTIME_DESCRIPTOR, profile?.status).capabilities
+    .sessionLifecycle.supportsSessionFork;
+};
+
+export const useReplyForkSupport = (
+  source: AgentSessionIdentity | null,
+  profileId: string | undefined,
+): boolean => {
+  const profiles = useHostRuntimeProfiles();
+  return source !== null && profileAllowsFork(source, profileId, profiles);
 };

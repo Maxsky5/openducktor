@@ -2,7 +2,9 @@ import type { SessionMentionScope } from "./session-mentions";
 import type { PullRequestPickerSource } from "./pull-request-picker";
 import type { AgentMessageSubmitMode, AgentSessionGoalStatus } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport, AgentModelCatalog } from "@openducktor/core";
-import { useMemo } from "react";
+import { SideChatContext } from "../side-chats";
+import { sideChatQuestion } from "../side-chat-model";
+import { use, useMemo } from "react";
 import { validateComposerAttachments } from "../../drafts/agent-chat-attachments";
 import {
   type AgentChatComposerDraft,
@@ -213,7 +215,8 @@ export function useComposerPolicy({
   const canSteerForeground = !handoffSelection && hasForegroundTurn(model);
   const steersTurn = canSteerForeground && steersRunningTurn(primaryMode, true);
   const attachmentPolicy = useAttachmentPolicy(model, draft, steersTurn, handoffSelection);
-  return deriveComposerPolicy({
+  const scope = use(SideChatContext);
+  const policy = deriveComposerPolicy({
     model,
     draft,
     primaryMode,
@@ -223,6 +226,24 @@ export function useComposerPolicy({
     canSteerForeground,
     steersTurn,
   });
+  // Waiting for input only blocks sends to the parent. Keep the editor open for /side.
+  if (scope && scope !== "child" && scope.supported && model.isWaitingInput && !model.isReadOnly) {
+    policy.isComposerInputDisabled = false;
+  }
+  if (!sideChatQuestion(draft)) return policy;
+  const blockedReason = Object.values(attachmentPolicy.defaultAttachmentErrors)[0] ?? null;
+  const disabled = policy.isComposerInputDisabled || blockedReason !== null;
+  const mode = { disabled, blockedReason };
+  return {
+    ...policy,
+    deliveryModes: { default: mode, steer: mode },
+    sendInputBlocked: disabled,
+    sendDisabled: disabled,
+    defaultSendDisabled: disabled,
+    sendBlockedReason: blockedReason,
+    hasSlashAttachmentConflict: false,
+    pendingSendBlockedReason: null,
+  };
 }
 
 function useAttachmentPolicy(

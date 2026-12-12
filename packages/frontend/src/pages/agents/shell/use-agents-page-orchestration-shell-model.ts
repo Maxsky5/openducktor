@@ -1,3 +1,7 @@
+import { createElement, type ReactElement } from "react";
+import { TaskSideChat } from "./task-side-chat";
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
+import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
 import { useAgentMessageSendPolicy } from "@openducktor/frontend-core/sessions/send/use-agent-message-send-policy";
 import { useCallback, useMemo } from "react";
 import type { AgentStudioTaskQuickAction } from "@/components/features/agents/agent-studio-header.types";
@@ -14,6 +18,7 @@ import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agen
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type UseAgentsPageOrchestrationShellModelArgs = {
+  sideChats: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope;
   activeWorkspaceId: string | null;
   branches: Parameters<typeof useAgentStudioOrchestrationController>[0]["branches"];
   runtimeDefinitions: Parameters<
@@ -43,6 +48,7 @@ type UseAgentsPageOrchestrationShellModelArgs = {
 };
 
 export type AgentsPageOrchestrationShellModel = {
+  renderSideChat: (row: SideChatRow, fileOwner: ChatFileLinkOwner) => ReactElement | null;
   orchestration: ReturnType<typeof useAgentStudioOrchestrationController>;
   orchestrationSelection: Parameters<typeof useAgentStudioOrchestrationController>[0]["selection"];
   handleResolveRebaseConflict: ReturnType<
@@ -51,6 +57,7 @@ export type AgentsPageOrchestrationShellModel = {
 };
 
 export function useAgentsPageOrchestrationShellModel({
+  sideChats,
   activeWorkspaceId,
   branches,
   runtimeDefinitions,
@@ -106,7 +113,8 @@ export function useAgentsPageOrchestrationShellModel({
     }),
     [isForegroundLoadingTasks, selection],
   );
-  const orchestration = useAgentStudioOrchestrationController({
+  const controllerInput = {
+    sideChats,
     activeWorkspaceId,
     branches,
     runtimeDefinitions,
@@ -133,7 +141,8 @@ export function useAgentsPageOrchestrationShellModel({
       answerAgentQuestion: agentOperations.answerAgentQuestion,
       selectAgentStudioSelection,
     },
-  });
+  };
+  const orchestration = useAgentStudioOrchestrationController(controllerInput);
 
   const { handleResolveRebaseConflict } = useAgentStudioRebaseConflictResolution({
     workspaceId: activeWorkspaceId,
@@ -144,6 +153,8 @@ export function useAgentsPageOrchestrationShellModel({
   });
 
   return {
+    renderSideChat: (row, fileOwner) =>
+      createElement(TaskSideChat, { row, fileOwner, controller: controllerInput }),
     orchestration,
     orchestrationSelection,
     handleResolveRebaseConflict,

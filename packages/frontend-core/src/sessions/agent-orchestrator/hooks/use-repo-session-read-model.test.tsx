@@ -36,6 +36,7 @@ import {
   createAgentSessionFixture,
   createSettingsSnapshotFixture,
 } from "../../../test-support/shared-test-fixtures";
+import { ClientConnectionProvider } from "../../../connection/client-connection-react";
 import type { HostConnection } from "../../../connection/host-connection";
 import type { ClientFeedback } from "../../../platform/client-feedback";
 import { createFeedbackFake } from "../../../test-support/feedback-fake";
@@ -159,7 +160,9 @@ const createState = (
 ) => {
   const queryClient = new QueryClient();
   // Workspace session reads and their update stream find the host through the query client.
-  createTestClientConnection({ host, queryClient, feedback });
+  const connection = createTestClientConnection({ host, queryClient, feedback });
+  const wrapper = ({ children }: { children?: ReactNode }) =>
+    createElement(ClientConnectionProvider, { connection }, children);
   const records = Array.isArray(taskRecords) ? taskRecords : [taskRecords];
   queryClient.setQueryData(agentSessionQueryKeys.list(workspaceScope, "task-1"), records);
   const sessionStore = createAgentSessionsStore("workspace-1");
@@ -247,7 +250,8 @@ const createState = (
           activityState,
         }))
         .sort((left, right) => left.externalSessionId.localeCompare(right.externalSessionId)),
-    harness: createHookHarness(useRepoSessionReadModel, props),
+    wrapper,
+    harness: createHookHarness(useRepoSessionReadModel, props, { wrapper }),
     props,
     selectWorkspace: (workspaceId: string) => {
       props.workspace = { ...TEST_WORKSPACE, workspaceId };
@@ -551,7 +555,9 @@ describe("useRepoSessionReadModel", () => {
       undefined,
       { feedback },
     );
-    const reopened = createHookHarness(useRepoSessionReadModel, state.props);
+    const reopened = createHookHarness(useRepoSessionReadModel, state.props, {
+      wrapper: state.wrapper,
+    });
     try {
       await state.harness.mount();
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");

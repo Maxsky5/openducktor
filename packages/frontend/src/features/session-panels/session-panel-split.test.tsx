@@ -19,9 +19,11 @@ const renderSplit = (
   presence: PanelPresence,
   onSettled: () => void = () => {},
   direction: "horizontal" | "vertical" = "horizontal",
+  fillsGroup = false,
 ) => (
   <SessionPanelSplit
     ids={ids}
+    fillsGroup={fillsGroup}
     model={{ presence, onSettled, onCollapsed: () => {} }}
     direction={direction}
     sizes={sizes}
@@ -114,6 +116,24 @@ describe("SessionPanelSplit", () => {
 
       expect(panelElement().style.flexGrow).toBe(String(sizes.panel));
     });
+  });
+
+  test("fills the split with a child on narrow screens and restores the chosen width", () => {
+    const removePanelLayout = installPanelLayout();
+    try {
+      const view = render(renderSplit("open"));
+      const separator = screen.getByRole("separator", { name: "Resize panel" });
+      act(() => {
+        separator.focus();
+        fireEvent.keyDown(separator, { key: "ArrowRight" });
+      });
+      view.rerender(renderSplit("open", undefined, "horizontal", true));
+      expect(panelElement().style.flexGrow).toBe("100");
+      view.rerender(renderSplit("open"));
+      expect(panelElement().style.flexGrow).toBe(String(sizes.panel - 5));
+    } finally {
+      removePanelLayout();
+    }
   });
 
   for (const { direction, key } of [

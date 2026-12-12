@@ -347,11 +347,7 @@ describe("AgentChatMessageCard system messages", () => {
           runtimeKind: "claude",
           workingDirectory: "/repo",
         },
-        transcriptDialog: {
-          openSessionTranscript: () => {},
-          closeSessionTranscript: () => {},
-          registerFileSaveHandler: () => () => {},
-        },
+        openSubagent: () => {},
       }),
     );
 

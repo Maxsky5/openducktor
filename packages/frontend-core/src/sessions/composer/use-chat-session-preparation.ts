@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useClientConnection } from "../../connection/client-connection-react";
+import { perConnection } from "../../lib/per-connection";
+import { createSessionStartGate } from "../start/session-start-gate";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../lib/errors";
 import { useStableAgentSessionIdentity } from "../../lib/use-stable-agent-session-identity";
@@ -9,6 +12,39 @@ import {
   hasStartupPreparedHandoff,
   subscribeStartupPreparations,
 } from "../startup/startup-prepared-handoff";
+
+// Parent and child tabs can mount together. Their reattachments take the same host task lock.
+const taskReattachments = perConnection(() => createSessionStartGate<void>());
+
+export function useTaskReattach({
+  identity: target,
+  workspaceId,
+  taskId,
+  role,
+}: {
+  identity: AgentSessionIdentity | null;
+  workspaceId: string | null;
+  taskId: string | null;
+  role: string | null;
+}) {
+  const connection = useClientConnection();
+  const identity = useStableAgentSessionIdentity(target);
+  return useCallback(async () => {
+    if (!workspaceId || !identity || !taskId || !role) return;
+    await taskReattachments(connection).run(
+      JSON.stringify([workspaceId, taskId]),
+      async () => {
+        await connection.host.client.agentSessionControlResume({
+          workspaceId,
+          ...identity,
+          sessionScope: { kind: "workflow", workspaceId, taskId, role },
+          resumeMode: "reattach",
+        });
+      },
+      "queue",
+    );
+  }, [connection, workspaceId, identity, taskId, role]);
+}
 
 type Attempt = {
   key: string;

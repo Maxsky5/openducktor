@@ -1,3 +1,7 @@
+import { isChildPanelKind } from "./panel-tab-kinds";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
+import { SessionChildView } from "./session-child-view";
 import { ShortcutScope, ShortcutMenuItem, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
 import {
@@ -130,6 +134,19 @@ export const SessionPanel = memo(function SessionPanel({
   // without a mount. A dialog that stays open closes when its view hides.
   const root = useRef<HTMLDivElement>(null);
   const shortcutActive = useSessionViewActive();
+  const childSelected = isChildPanelKind(model.activeKind);
+  const childFocus = useContentFocusRequest(
+    model.contentFocus,
+    childSelected ? model.selectedTabId : null,
+  );
+  useEffect(() => {
+    if (!childFocus || !isShown || !shortcutActive) return;
+    const frame = requestAnimationFrame(() => {
+      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+      model.contentFocus.done();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [childFocus, isShown, shortcutActive, model.contentFocus]);
   const pendingShortcutClose = useRef<string | null>(null);
   const runPageCommand = use(CommandPaletteContext)?.runPageCommand;
   useOnSessionViewHide(() => {
@@ -196,15 +213,21 @@ export const SessionPanel = memo(function SessionPanel({
               if (model.selectedTabId) moves.onMove(model.selectedTabId, OTHER_PANEL[model.panel]);
             },
           },
-          ...model.launcher.map((entry) => ({
-            id: `panel:${entry.kind}` as const,
-            icon: Plus,
-            keywords: ["tool", "tab"],
-            target: { kind: "panel" as const, key: model.tabIdBase },
-            focusRoot: () => root.current,
-            disabledReason: () => entry.disabledReason,
-            run: () => model.onPick(entry.kind),
-          })),
+          ...model.launcher.flatMap((entry) =>
+            entry.kind === "side_chat"
+              ? []
+              : [
+                  {
+                    id: `panel:${entry.kind}` as const,
+                    icon: Plus,
+                    keywords: ["tool", "tab"],
+                    target: { kind: "panel" as const, key: model.tabIdBase },
+                    focusRoot: () => root.current,
+                    disabledReason: () => entry.disabledReason,
+                    run: () => model.onPick(entry.kind),
+                  },
+                ],
+          ),
         ]
       : [];
   useCommandPalettePageCommands(focusedCommands);
@@ -308,6 +331,13 @@ function PanelTabContent({
       </TabsContent>
     );
   }
+  if (tab.kind === "side_chat" || tab.kind === "subagent") {
+    return (
+      <TabsContent value={tab.id} {...ids} className={className}>
+        <SessionChildView tab={tab} />
+      </TabsContent>
+    );
+  }
   const content =
     tab.kind === "browser"
       ? (model.browserTabView?.({
@@ -354,7 +384,14 @@ function PanelLauncher({
     onFocusDone: model.contentFocus.done,
     onPickFile: model.onPickFile,
   };
-  return <SessionPanelLauncher entries={model.launcher} onPick={model.onPick} search={search} />;
+  return (
+    <SessionPanelLauncher
+      tabs={model.tabs}
+      entries={model.launcher}
+      onPick={model.onPick}
+      search={search}
+    />
+  );
 }
 
 /**
@@ -410,15 +447,20 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
   const dropState = useSessionPanelMoves().dropState(model.panel);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!model.selectedTabId) return;
-    const selected = scrollRef.current?.querySelector<HTMLElement>(
-      '[data-panel-tab][data-selected="true"]',
-    );
+    const strip = scrollRef.current;
+    if (!strip || !model.selectedTabId) return;
+    const selected = strip.querySelector<HTMLElement>('[data-panel-tab][data-selected="true"]');
     if (!selected) return;
-    const reveal = () => selected.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // Only scroll the strip. Scrolling its ancestors can move the Back button off a narrow screen.
+    const reveal = () => {
+      const area = strip.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      if (tab.left < area.left || tab.width > area.width) strip.scrollLeft += tab.left - area.left;
+      else if (tab.right > area.right) strip.scrollLeft += tab.right - area.right;
+    };
     reveal();
-    // A tab label can grow after the selection, such as when a new page loads its title.
     const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
     observer.observe(selected);
     return () => observer.disconnect();
   }, [model.selectedTabId]);
@@ -441,13 +483,13 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
           "cursor-not-allowed bg-destructive/5 ring-2 ring-destructive/40 ring-inset",
       )}
     >
-      {model.onHide ? (
+      {model.onHide || isChildPanelKind(model.activeKind) ? (
         <Button
           type="button"
           size="xs"
           variant="ghost"
           className="shrink-0 md:hidden"
-          onClick={model.onHide}
+          onClick={model.onHide ?? model.onCollapsed}
         >
           Back to workspace
         </Button>
@@ -777,7 +819,12 @@ function SessionPanelTabTrigger({
   };
   // A selected tab shows its prompts in its content, so only another tab needs the mark.
   const showsPromptMark = presentation.hasPrompts && !isSelected;
-  const baseAriaLabel = view?.ariaLabel ?? presentation.ariaLabel;
+  const profiles = useHostRuntimeProfiles();
+  const runtimeLabel =
+    presentation.child && resolveSessionProfileBadge({ ...presentation.child, profiles }).ariaLabel;
+  const baseAriaLabel = [view?.ariaLabel ?? presentation.ariaLabel, runtimeLabel]
+    .filter(Boolean)
+    .join(", ");
   const ariaLabel = hasUnsavedEdits ? `${baseAriaLabel}, unsaved changes` : baseAriaLabel;
   return (
     <Tooltip open={isTooltipOpen} onOpenChange={onTooltipOpenChange}>
@@ -815,6 +862,7 @@ function SessionPanelTabTrigger({
       <TooltipContent side={tooltipSide} className="max-w-80 break-words">
         {presentation.label}
         {presentation.isPreview ? <span className="opacity-80"> (preview)</span> : null}
+        {runtimeLabel && <span className="block">{runtimeLabel}</span>}
         {presentation.tooltip ? (
           <span className="block whitespace-pre-line opacity-80">{presentation.tooltip}</span>
         ) : null}

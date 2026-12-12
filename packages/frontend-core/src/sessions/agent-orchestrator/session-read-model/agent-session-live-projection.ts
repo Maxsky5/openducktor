@@ -616,7 +616,9 @@ const resetSessionLiveStateForSnapshot = (
  * protected while their launch is still in flight.
  */
 const isRetainedWithoutLiveSnapshot = (session: AgentSessionState): boolean =>
-  session.status === "starting" || session.sessionAssociation.kind === "workflow";
+  session.status === "starting" ||
+  session.sideChatId !== undefined ||
+  session.sessionAssociation.kind === "workflow";
 
 export const buildAgentSessionLiveCollection = ({
   current,

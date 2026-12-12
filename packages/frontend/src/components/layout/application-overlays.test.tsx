@@ -21,8 +21,6 @@ import {
   type ReactNode,
 } from "react";
 import { MemoryRouter } from "react-router";
-import * as transcriptDialog from "@/components/features/agents/agent-chat/use-agent-session-transcript-dialog";
-import { AgentSessionTranscriptDialogHost } from "@/components/features/agents/agent-chat/use-agent-session-transcript-dialog";
 import * as appUpdates from "@/components/features/app-updates/app-update-prompt";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
@@ -109,9 +107,6 @@ const renderOnboardingOverlays = () => {
         {children}
       </TaskWorkflowActionsContext.Provider>
     )),
-    spyOn(transcriptDialog, "AgentSessionTranscriptDialogHost").mockImplementation(
-      ({ children }) => <>{children}</>,
-    ),
     // Bun does not bundle the browser worker URL of the syntax library.
     spyOn(diffWorkers, "DiffWorkerProvider").mockImplementation(({ children }) => <>{children}</>),
     spyOn(appUpdates, "AppUpdatePrompt").mockImplementation(() => null),
@@ -212,24 +207,12 @@ const notificationContextValue: NotificationContextValue = {
 };
 
 describe("ApplicationOverlays", () => {
-  test("mounts the transcript dialog host inside the task workflow actions provider", () => {
-    const overlays = ApplicationOverlays({ children: null });
-    const provider = findElementByType(overlays, TaskWorkflowActionsProvider);
-    const dialogHost = findElementByType(overlays, AgentSessionTranscriptDialogHost);
-
-    expect(provider).not.toBeNull();
-    expect(dialogHost).not.toBeNull();
-    expect(containsElementByType(provider, AgentSessionTranscriptDialogHost)).toBe(true);
-    expect(containsElementByType(dialogHost, TaskWorkflowActionsProvider)).toBe(false);
-  });
-
   test("shares one command registry with the tour and workflow overlays", () => {
     const overlays = ApplicationOverlays({ children: null });
     const registry = findElementByType(overlays, CommandPaletteRegistryProvider);
     const tour = findElementByType(registry, FeatureTourProvider);
     expect(registry).not.toBeNull();
     expect(containsElementByType(tour, TaskWorkflowActionsProvider)).toBe(true);
-    expect(containsElementByType(tour, AgentSessionTranscriptDialogHost)).toBe(true);
   });
 
   test("keeps the app and the tour in one diff worker pool", () => {

@@ -1,8 +1,10 @@
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { MessageSquare } from "lucide-react";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   memo,
+  use,
   type ReactElement,
   type ReactNode,
   useEffect,
@@ -62,6 +64,7 @@ export function AgentChatSurface({
   const composerModel = model.composer;
   const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
   const citationNavigators = useChatCitationNavigatorSlot();
+  const child = use(SideChatContext) === "child";
   const shortcutActive = useSessionViewActive();
   useCommandPalettePageCommand(
     composerModel && shortcutActive
@@ -70,7 +73,10 @@ export function AgentChatSurface({
           label: "Focus composer",
           icon: MessageSquare,
           keywords: ["message", "input"],
-          target: { kind: "session", key: String(visitKey) },
+          target: { kind: "session", key: child ? "side-chat" : String(visitKey) },
+          focusRoot: child
+            ? () => dropTargetRef.current?.closest<HTMLElement>("[data-panel-owner]") ?? null
+            : undefined,
           run: () => {
             dropTargetRef.current?.querySelector<HTMLElement>("[data-composer-editor]")?.focus();
           },

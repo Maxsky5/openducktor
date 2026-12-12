@@ -36,6 +36,10 @@ export const buildReusableSessionOptions = ({
     const option: SessionStartExistingSessionOption = {
       value: agentSessionIdentityKey(session),
       sourceSession: toAgentSessionIdentity(session),
+      ...(runtimeKind === "antigravity" &&
+        ["running", "starting", "waiting_input"].includes(session.activityState) && {
+          active: true,
+        }),
       runtimeKind: session.runtimeKind,
       runtimeProfileId,
       label: formatAgentSessionOptionLabel({

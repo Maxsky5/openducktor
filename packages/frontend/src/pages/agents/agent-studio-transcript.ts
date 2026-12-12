@@ -1,3 +1,4 @@
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import { workflowAgentSessionScope } from "@openducktor/core";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
@@ -9,11 +10,13 @@ import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
 export const toAgentStudioTranscriptTarget = ({
   identity,
+  runtimeProfileId,
   workspaceId,
   taskId,
   role,
 }: {
   identity: AgentSessionIdentity | null;
+  runtimeProfileId?: RuntimeProfileId | undefined;
   workspaceId: string | null;
   taskId: string;
   role: AgentRole | null;
@@ -24,6 +27,7 @@ export const toAgentStudioTranscriptTarget = ({
 
   return {
     ...identity,
+    ...(runtimeProfileId && { runtimeProfileId }),
     sessionScope: workflowAgentSessionScope(workspaceId, taskId, role),
   };
 };

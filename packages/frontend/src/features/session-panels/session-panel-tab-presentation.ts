@@ -1,3 +1,4 @@
+import { childState, type SessionChildRow } from "./session-child-rows";
 import { LayoutGrid, type LucideIcon } from "lucide-react";
 import { terminalTabLabel } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { terminalTabLifecycleText } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
@@ -10,6 +11,7 @@ import type { ResolvedFileTab, ResolvedPanelTab } from "./session-panel-layout";
 export type PanelTabBadge = "shared" | "agent";
 
 export type PanelTabPresentation = {
+  child?: SessionChildRow;
   label: string;
   icon: LucideIcon;
   /** A page favicon as a data URL. The tab shows it in place of the icon. */
@@ -61,6 +63,15 @@ export const panelTabPresentation = (tab: ResolvedPanelTab): PanelTabPresentatio
   }
   if (tab.kind === "browser") return browserTabPresentation(tab);
   const rule = PANEL_TAB_KIND_RULES[tab.kind];
+  if (tab.kind === "side_chat" || tab.kind === "subagent") {
+    const { row } = tab;
+    const state = childState[row.state].label;
+    return {
+      ...plainPresentation(row.title, rule.icon, `${row.title}, ${state}`),
+      child: row,
+      tooltip: state,
+    };
+  }
   return plainPresentation(rule.label, rule.icon);
 };
 

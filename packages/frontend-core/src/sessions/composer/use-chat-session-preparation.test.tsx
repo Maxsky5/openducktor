@@ -7,10 +7,12 @@ import { AgentSessionsContext } from "../session-contexts";
 import { createAgentSessionFixture } from "../../test-support/shared-test-fixtures";
 import { applyAgentSessionLiveDelta } from "../agent-orchestrator/session-read-model/agent-session-live-projection";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
-import { useChatSessionPreparation } from "./use-chat-session-preparation";
+import { useChatSessionPreparation, useTaskReattach } from "./use-chat-session-preparation";
 import { SessionViewContext } from "../navigation/session-view-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { ClientConnectionProvider } from "../../connection/client-connection-react";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
 
 const identity: AgentSessionIdentity = {
   runnerId: TEST_RUNNER_ID,
@@ -39,6 +41,64 @@ const setup = (livePresence: "present" | "unobserved" = "present") => {
     store.updateSession(identity, (session) => ({ ...session, livePresence: "present" }));
   return { wrapper, remove, attach };
 };
+
+test("restores a parent and its side chat without competing for the task lifecycle lock", async () => {
+  const started: string[] = [];
+  const first = Promise.withResolvers<void>();
+  const connection = createTestClientConnection({
+    client: {
+      agentSessionControlResume: async ({ externalSessionId }) => {
+        started.push(externalSessionId);
+        if (externalSessionId === "parent") await first.promise;
+        return {
+          ...identity,
+          externalSessionId,
+          status: "idle",
+          startedAt: "2026-02-22T09:00:00.000Z",
+          sessionAssociation: {
+            kind: "workflow",
+            workspaceId: "workspace",
+            taskId: "task",
+            role: "build",
+          },
+        };
+      },
+    },
+  });
+  const store = createAgentSessionsStore("/repo");
+  function useOpenTab(externalSessionId: string) {
+    const target = { ...identity, externalSessionId };
+    const prepare = useTaskReattach({
+      identity: target,
+      workspaceId: "workspace",
+      taskId: "task",
+      role: "build",
+    });
+    return useChatSessionPreparation({
+      identity: target,
+      targetKey: externalSessionId,
+      enabled: true,
+      prepare,
+    });
+  }
+  const view = renderHook(() => [useOpenTab("parent"), useOpenTab("child")], {
+    wrapper: ({ children }) => (
+      <ClientConnectionProvider connection={connection}>
+        <AgentSessionsContext value={store}>{children}</AgentSessionsContext>
+      </ClientConnectionProvider>
+    ),
+  });
+  try {
+    view.rerender();
+    expect(started).toEqual(["parent"]);
+    await act(async () => first.resolve());
+    expect(started).toEqual(["parent", "child"]);
+    expect(view.result.current.map(({ ready }) => ready)).toEqual([true, true]);
+  } finally {
+    first.resolve();
+    view.unmount();
+  }
+});
 
 test.each([true, false])(
   "effect replay shares preparation and receives its result, success=%s",

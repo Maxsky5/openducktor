@@ -1,13 +1,20 @@
+import { WorkspaceDialogsContext } from "@/components/layout/workspace-dialogs-context";
+import { useQueryClient } from "@tanstack/react-query";
+import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useOpenSideChatTab } from "@/features/session-panels/use-open-side-chat-tab";
 import type { SessionDirectoryEntry, SessionKey } from "@openducktor/contracts";
 import {
   type SessionDirectoryLookup,
   useSessionDirectoryEntry,
 } from "@openducktor/frontend-core/queries/session-directory";
-import type { SessionOpenFailure } from "@openducktor/frontend-core/sessions/session-chip";
+import {
+  type SessionOpenFailure,
+  useOpenSessionEntryTarget,
+} from "@openducktor/frontend-core/sessions/session-chip";
 import { sessionChipOfLookup } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useTranscriptSessions } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { sessionNavigationTargetOfEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
-import { type ReactElement, useCallback } from "react";
+import { type ReactElement, use, useCallback } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
@@ -25,12 +32,31 @@ import { sessionCardAttributes } from "./session-card-attributes";
 /** Opens the active session of a directory entry. */
 export const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) => {
   const navigate = useNavigate();
-  return useCallback(
-    (entry) => {
-      void navigate(buildSessionNavigationHref(sessionNavigationTargetOfEntry(entry)));
+  const dialogs = use(WorkspaceDialogsContext);
+  const client = useQueryClient();
+  const openTab = useOpenSideChatTab();
+  const open = useCallback(
+    (root: SessionDirectoryEntry, sideChatId?: string) => {
+      if (root.archived && sideChatId) {
+        const workspace = client
+          .getQueryData(workspaceListQueryOptions().queryKey)
+          ?.find((item) => item.workspaceId === root.address.workspaceId);
+        if (!workspace || !dialogs) {
+          toast.error("Open the workspace to read this archived side chat.");
+          return;
+        }
+        dialogs.openWorkspaceDialog(
+          { kind: "archived_chats", workspace, sideChatId },
+          document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        );
+        return;
+      }
+      if (sideChatId) openTab(root.address, sideChatId);
+      void navigate(buildSessionNavigationHref(sessionNavigationTargetOfEntry(root)));
     },
-    [navigate],
+    [client, dialogs, navigate, openTab],
   );
+  return useOpenSessionEntryTarget(open, useReportSessionOpenFailure());
 };
 
 /** Shows why a session did not open, in a toast. */
@@ -90,6 +116,7 @@ function SessionChipView({
         >
           <SessionIcon
             address={entry.address}
+            entry={entry}
             className={AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME}
           />
           <span className={AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME}>{chip.label}</span>

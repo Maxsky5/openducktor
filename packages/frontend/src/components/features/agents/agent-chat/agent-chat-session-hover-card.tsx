@@ -1,3 +1,4 @@
+import { useSessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { RUNTIME_DESCRIPTORS_BY_KIND, type SessionDirectoryEntry } from "@openducktor/contracts";
 import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useSessionAgent } from "@openducktor/frontend-core/sessions/session-agent";
@@ -36,7 +37,8 @@ export function SessionHoverCardBody({
   const workspace =
     workspaces.data?.find(({ workspaceId }) => workspaceId === entry.address.workspaceId) ?? null;
   const agent = useSessionAgent(entry.address);
-  const runtimeLabel = RUNTIME_DESCRIPTORS_BY_KIND[entry.runtimeKind].label;
+  const runtimeLabel =
+    useSessionChipRuntime(entry)?.label ?? RUNTIME_DESCRIPTORS_BY_KIND[entry.runtimeKind].label;
   const now = useMinuteClock();
   const lastActivity = Date.parse(entry.lastActivityAt);
   return (

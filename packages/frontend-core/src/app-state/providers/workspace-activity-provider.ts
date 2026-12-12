@@ -1,3 +1,5 @@
+import { observeSideChatDelivery } from "../../sessions/side-chat-start";
+import { refreshSideChatInventory, updateSideChat } from "../../queries/side-chats";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createElement,
@@ -7,7 +9,7 @@ import {
   useMemo,
 } from "react";
 import { createWorkspaceActivityObserver } from "../../workspace-activity/workspace-activity-observer";
-import { useHostConnection } from "../../connection/client-connection-react";
+import { useClientConnection } from "../../connection/client-connection-react";
 import { observeWorkspaceSessionRecords } from "../../queries/workspace-session-updates";
 import { observeTaskMergeStatusUpdates } from "../../queries/task-merge-status";
 import { observeWorkflowLibraryChanges } from "../../queries/workflow-library-changes";
@@ -29,23 +31,35 @@ import {
 /** Keeps one live stream per open workspace for activity and session readers. */
 export function WorkspaceActivityProvider({ children }: PropsWithChildren): ReactElement {
   const queryClient = useQueryClient();
-  const host = useHostConnection();
+  const connection = useClientConnection();
+  const { host } = connection;
   const { workspaces } = useRequiredContext(WorkspaceScopeContext, "WorkspaceActivityProvider");
   const liveSource = useMemo(
     () =>
       createWorkspaceSessionLiveSource(
         async (input, listener) => {
+          let attached = false;
           const updateLists = createAgentSessionListLiveSync(queryClient);
           const git = createAgentTurnGitSync(queryClient);
           const history = getSessionHistoryFreshnessTracker(queryClient).observeWorkspace(input);
           try {
             const stop = await host.observeAgentSessionLive(input, (envelope) => {
+              if (envelope.type === "snapshot" && envelope.isConnectionSnapshot) {
+                if (attached || envelope.historyReplayGap)
+                  void refreshSideChatInventory(queryClient, envelope.workspaceId);
+                attached = true;
+              }
+              if (envelope.type === "side_chat_record_changed")
+                updateSideChat(queryClient, envelope);
+              observeSideChatDelivery(connection, envelope);
               history.recordEvent(envelope);
               updateLists(envelope);
               git.observe(envelope);
               listener(envelope);
             });
             return () => {
+              // No stream covers a closed workspace. Read its inventory again when it opens.
+              void refreshSideChatInventory(queryClient, input.workspaceId, "none");
               history.close();
               git.dispose();
               stop();
@@ -58,7 +72,7 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
         },
         (input) => host.client.agentSessionLiveAttach(input),
       ),
-    [host, queryClient],
+    [connection, host, queryClient],
   );
 
   const archivedSessions = useMemo(

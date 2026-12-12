@@ -1,6 +1,8 @@
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { SideChatContext, type SideChatScope } from "../side-chats";
+import { sideChatQuestion } from "../side-chat-model";
+import { type RefObject, use, useCallback, useLayoutEffect, useRef } from "react";
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
@@ -35,6 +37,7 @@ type DraftState = Pick<
 >;
 
 type UseAgentChatComposerSubmitArgs = {
+  sideChats?: SideChatScope | undefined;
   model: ComposerSubmitModel;
   draftState: DraftState;
   /** The latest draft, which the composer updates on each edit before it renders. */
@@ -57,6 +60,7 @@ type UseAgentChatComposerSubmitArgs = {
  */
 export function useAgentChatComposerSubmit({
   model,
+  sideChats,
   draftState,
   draftRef,
   settingsReady,
@@ -66,6 +70,8 @@ export function useAgentChatComposerSubmit({
   onDraftReplaced,
   onSettledInScope,
 }: UseAgentChatComposerSubmitArgs): (mode: AgentMessageSubmitMode) => Promise<void> {
+  const context = use(SideChatContext);
+  const scope = sideChats ?? context;
   const modelRef = useRef(model);
   const settingsReadyRef = useRef(settingsReady);
   const sendInputBlockedRef = useRef(sendInputBlocked);
@@ -88,6 +94,36 @@ export function useAgentChatComposerSubmit({
 
   return useCallback(
     async (mode: AgentMessageSubmitMode): Promise<void> => {
+      const submittedDraft = draftRef.current;
+      if (submittedDraft === sendingDraftRef.current) return;
+      const clearConfirmedDraft = (snapshot: ReturnType<typeof createSubmittedDraftSnapshot>) => {
+        clearSubmittedDraft(snapshot);
+        if (modelRef.current.draftScope.key !== snapshot.key || draftRef.current !== submittedDraft)
+          return;
+        setDisplayedDraft(createEmptyComposerDraft());
+        onDraftReplaced();
+        onSettledInScope();
+      };
+      const question = sideChatQuestion(submittedDraft);
+      if (question) {
+        try {
+          if (!scope) throw new Error("Send a first message before you start a side chat.");
+          if (scope === "child") throw new Error("Side chats cannot start side chats.");
+          const snapshot = createSubmittedDraftSnapshot(submittedDraft);
+          sendingDraftRef.current = submittedDraft;
+          await scope.start(question, () => clearConfirmedDraft(snapshot));
+        } catch (error) {
+          reportError(
+            describeComposerFailure(error instanceof Error ? error : new Error(String(error)), {
+              title: "Unable to start side chat",
+              attachmentNames: (question.attachments ?? []).map((item) => item.name),
+            }),
+          );
+        } finally {
+          if (sendingDraftRef.current === submittedDraft) sendingDraftRef.current = null;
+        }
+        return;
+      }
       if (!settingsReadyRef.current) return;
       const handoff = modelRef.current.handoff;
       const isHandoff = handoff?.selection !== undefined;
@@ -96,8 +132,6 @@ export function useAgentChatComposerSubmit({
         return;
       }
       const submitDraft = modelRef.current.onSend;
-      const submittedDraft = draftRef.current;
-      if (submittedDraft === sendingDraftRef.current) return;
       const steerBlockedReason = steersTurn
         ? draftSteerBlockedReason(submittedDraft, modelRef.current)
         : null;
@@ -133,12 +167,7 @@ export function useAgentChatComposerSubmit({
         if (isHandoff) {
           const settleDraft = (committed: boolean) => {
             if (!committed) return;
-            clearSubmittedDraft(submittedSnapshot);
-            if (isSameScope() && draftRef.current === submittedDraft) {
-              setDisplayedDraft(createEmptyComposerDraft());
-              onDraftReplaced();
-              onSettledInScope();
-            }
+            clearConfirmedDraft(submittedSnapshot);
             handoff.releaseLocalDraft();
           };
           if (result !== true && result !== false) {
@@ -184,6 +213,7 @@ export function useAgentChatComposerSubmit({
       onSettledInScope,
       reportError,
       restoreSubmittedDraft,
+      scope,
       setDisplayedDraft,
     ],
   );

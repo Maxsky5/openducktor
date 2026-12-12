@@ -1,3 +1,8 @@
+import {
+  useSessionChildTabs,
+  type SessionChildTabs,
+} from "@/features/session-panels/session-child-tabs";
+import { useTaskRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/use-task-runtime-handoff";
 import { TaskSessionShortcuts } from "@/features/shortcuts/task-session-shortcuts";
 import { type ResolvedTaskCard as TaskCard, roleDefaultPanel } from "@openducktor/workflows";
 import type { BrowserTabOwner, WorkspaceRecord } from "@openducktor/contracts";
@@ -48,6 +53,8 @@ import {
 } from "@/features/session-panels/page-tool-details";
 
 type AgentsPageShellModel = {
+  childTabs: SessionChildTabs;
+  renderSideChat: ReturnType<typeof useAgentsPageOrchestrationShellModel>["renderSideChat"];
   taskShortcuts?: ReactNode;
   chatFileLinkOwner: ChatFileLinkOwner;
   chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
@@ -75,6 +82,29 @@ type AgentsPageShellModel = {
   /** The tool call that the transcript shows in the right panel. */
   toolDetails: PageToolDetails;
 };
+
+function useTaskChildTabs(
+  activeWorkspace: AgentsPageShellModel["activeWorkspace"],
+  view: ReturnType<typeof useAgentsPageRouteSessionModel>["selection"]["view"],
+) {
+  const { taskId, role, selectedTask, selectedSession } = view;
+  const handoff = useTaskRuntimeHandoff(
+    activeWorkspace && taskId && role
+      ? {
+          workspaceId: activeWorkspace.workspaceId,
+          taskId,
+          role,
+        }
+      : null,
+    selectedSession.identity,
+  );
+  return useSessionChildTabs(
+    handoff?.chat ?? null,
+    selectedSession.identity,
+    selectedTask?.status === "closed",
+    handoff?.links,
+  );
+}
 
 export function useAgentsPageShellModel(): AgentsPageShellModel {
   const isActive = useSessionViewActive();
@@ -143,8 +173,10 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     cancelLinkMergedPullRequest,
   });
 
-  const { orchestration, orchestrationSelection, handleResolveRebaseConflict } =
+  const childTabs = useTaskChildTabs(activeWorkspace, selection.view);
+  const { renderSideChat, orchestration, orchestrationSelection, handleResolveRebaseConflict } =
     useAgentsPageOrchestrationShellModel({
+      sideChats: childTabs.sideChats,
       activeWorkspaceId,
       branches: branches ?? [],
       runtimeDefinitions,
@@ -180,6 +212,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const chatOwnerKey = displayedSessionKey ?? "";
   const toolDetails = usePageToolDetails(displayedSessionKey);
   const panels = useSessionPanels({
+    children: childTabs,
     owner: taskOwner,
     selectionKey: orchestrationSelection.view.role ?? JSON.stringify(null),
     defaultRightSelection:
@@ -289,6 +322,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     [sessions, selection.view.taskId],
   );
   return {
+    childTabs,
+    renderSideChat,
     taskShortcuts: (
       <TaskSessionShortcuts
         task={selection.view.selectedTask}

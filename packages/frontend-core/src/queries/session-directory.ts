@@ -3,6 +3,7 @@ import {
   parseSessionId,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
+  type SideChat,
   type SessionKey,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -10,7 +11,7 @@ import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanst
 import { connectionHost } from "../connection/client-connection";
 import { useHostCapability } from "../connection/use-host-capability";
 import { errorMessage } from "../lib/errors";
-import { loadSessionDirectoryEntry } from "./session-directory-entry-batch";
+import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 import { workspaceListQueryOptions } from "./workspace";
 
@@ -43,6 +44,7 @@ export const sessionDirectorySearchQueryOptions = (
         await connectionHost(queryClient).sessionDirectoryList({
           workspaceId,
           query,
+          ...sideChatDirectoryInput(queryClient),
           allWorkspaces: true,
           order: "relevance",
           limit: SESSION_SEARCH_LIMIT,
@@ -83,9 +85,10 @@ export const invalidateTaskSessionDirectoryEntries = (
 ): Promise<void> => {
   const changed = new Set(taskIds);
   return queryClient.invalidateQueries({
-    queryKey: sessionDirectoryQueryKeys.workspace(workspaceId),
+    queryKey: sessionDirectoryQueryKeys.all,
     predicate: (query) => {
-      if (query.queryKey[2] !== "entry") return true;
+      if (query.queryKey[2] === "search") return true;
+      if (query.queryKey[1] !== workspaceId) return false;
       const session = parseSessionId(String(query.queryKey[3]));
       return session?.kind === "task" && changed.has(session.taskId);
     },
@@ -131,10 +134,77 @@ export const invalidateWorkspaceSessionDirectoryEntry = (
   const sessionId = formatSessionId({ kind: "workspace", workspaceSessionId: session.id });
   const entryChanged =
     previous === undefined || entryFieldsKey(previous) !== entryFieldsKey(session);
+  if (!entryChanged) return Promise.resolve();
   return queryClient.invalidateQueries({
-    queryKey: sessionDirectoryQueryKeys.workspace(workspaceId),
-    predicate: (query) =>
-      query.queryKey[2] !== "entry" || (entryChanged && query.queryKey[3] === sessionId),
+    queryKey: sessionDirectoryQueryKeys.all,
+    predicate: (query) => {
+      if (query.queryKey[2] === "search") return true;
+      if (query.queryKey[1] !== workspaceId) return false;
+      const entry = queryClient.getQueryData<SessionDirectoryEntry | null>(query.queryKey);
+      return (
+        query.queryKey[3] === sessionId ||
+        (entry?.sideChat !== undefined && formatSessionId(entry.sideChat.parent) === sessionId)
+      );
+    },
+  });
+};
+
+const sideChatDirectoryFields = (chat: SideChat) =>
+  JSON.stringify([
+    chat.used,
+    chat.readOnly,
+    chat.kind === "workspace_session"
+      ? [chat.record.runnerId, entryFieldsKey(chat.record)]
+      : [
+          chat.title,
+          ...chat.records.map(
+            ({ runnerId, runtimeKind, runtimeProfileId, externalSessionId, selectedModel }) => [
+              runnerId,
+              runtimeKind,
+              runtimeProfileId,
+              externalSessionId,
+              selectedModel,
+            ],
+          ),
+        ],
+  ]);
+
+/** An owner event can change a title or move a task to another active native session. */
+export const invalidateSideChatDirectory = (
+  queryClient: QueryClient,
+  workspaceId: string,
+  previous: SideChat | undefined,
+  current: SideChat | null,
+  id: string,
+): Promise<void> => {
+  if (previous && current && sideChatDirectoryFields(previous) === sideChatDirectoryFields(current))
+    return Promise.resolve();
+  const ids = new Set<string>();
+  for (const chat of [previous, current]) {
+    if (!chat) continue;
+    if (chat.kind === "workspace_session") {
+      ids.add(formatSessionId({ kind: "workspace", workspaceSessionId: chat.record.id }));
+    } else if (chat.parent.kind === "task_session") {
+      for (const record of chat.records) {
+        ids.add(
+          formatSessionId({
+            kind: "task",
+            taskId: chat.parent.taskId,
+            externalSessionId: record.externalSessionId,
+          }),
+        );
+      }
+    }
+  }
+  return queryClient.invalidateQueries({
+    queryKey: sessionDirectoryQueryKeys.all,
+    predicate: ({ queryKey }) => {
+      if (queryKey[2] === "search") return true;
+      if (queryKey[1] !== workspaceId) return false;
+      if (ids.has(String(queryKey[3]))) return true;
+      // A linked chat can be cached without opening its workspace inventory.
+      return queryClient.getQueryData<SessionDirectoryEntry | null>(queryKey)?.sideChat?.id === id;
+    },
   });
 };
 

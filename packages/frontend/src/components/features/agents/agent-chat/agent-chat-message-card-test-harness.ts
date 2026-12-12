@@ -6,10 +6,8 @@ import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { AgentChatMessageCard } from "./agent-chat-message-card";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
-import {
-  AgentSessionTranscriptDialogContext,
-  type AgentSessionTranscriptDialogContextValue,
-} from "./agent-session-transcript-dialog-context";
+import { OpenSubagentContext, type NativeRow } from "@/features/session-panels/session-child-rows";
+
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -44,7 +42,7 @@ type AgentChatMessageCardTestProps = Omit<
 > & {
   chatSettings?: ReturnType<typeof createDefaultTestChatSettings>;
   sessionIdentity?: ParentSessionRuntimeContext | null;
-  transcriptDialog?: AgentSessionTranscriptDialogContextValue;
+  openSubagent?: (row: NativeRow) => void;
   runtimePresentation?: ComponentProps<typeof AgentChatMessageCard>["runtimePresentation"];
   /** The client connection of the card, such as one whose host knows some sessions. */
   connection?: ClientConnection;
@@ -64,7 +62,7 @@ export const createCodexMessageCardTestProps = (): Pick<
 export const createMessageCardElement = ({
   chatSettings = createDefaultTestChatSettings(),
   sessionIdentity = createDefaultTestSessionIdentity(),
-  transcriptDialog,
+  openSubagent,
   runtimePresentation = DEFAULT_RUNTIME_PRESENTATION,
   connection,
   ...props
@@ -74,8 +72,8 @@ export const createMessageCardElement = ({
     runtimePresentation,
     ...props,
   });
-  const cardWithTranscriptContext = transcriptDialog
-    ? createElement(AgentSessionTranscriptDialogContext.Provider, { value: transcriptDialog }, card)
+  const cardWithTranscriptContext = openSubagent
+    ? createElement(OpenSubagentContext.Provider, { value: openSubagent }, card)
     : card;
 
   return createElement(

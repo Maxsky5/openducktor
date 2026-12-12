@@ -68,6 +68,7 @@ export const createAgentActivitySnapshot = ({
   const nextActivitySessions = sessions.flatMap((session): AgentSessionSummary[] => {
     if (
       !isWorkflowAgentSession(session) ||
+      session.sideChatId !== undefined ||
       session.liveParentExternalSessionId !== undefined ||
       pendingHandoffMembers?.has(agentSessionIdentityKey(session))
     ) {
@@ -238,6 +239,7 @@ const repositoryActivitySummaries = (
   const next = sessions.flatMap((session): RepositoryAgentSessionSummary[] => {
     if (
       session.sessionAssociation.kind !== "repository" ||
+      session.sideChatId !== undefined ||
       session.liveParentExternalSessionId !== undefined
     )
       return [];

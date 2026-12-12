@@ -72,6 +72,8 @@ import {
   toLoadedWorkflowSessionRecords,
   type TaskSessionRecords,
 } from "../session-read-model/task-session-records";
+import { useSideChatInventory } from "../../../queries/side-chats";
+import { applySideChatRecords } from "../session-read-model/side-chat-records";
 import { useTaskSessionRecords } from "../session-read-model/use-task-session-records";
 import { runOrchestratorSideEffect } from "../support/async-side-effects";
 import { createRepoStaleGuard } from "../support/core";
@@ -196,6 +198,14 @@ export const useRepoSessionReadModel = ({
   const checkout = useWorkspaceCheckout(workspace);
   const [reloadGeneration, setReloadGeneration] = useState(0);
   const workspaceRecords = useWorkspaceSessionRecords(workspaceId, queryClient, reloadGeneration);
+  const { sideChats, ready: inventoryReady } = useSideChatInventory(workspace);
+  useEffect(() => {
+    if (!inventoryReady || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
+    commitSessionCollection((current) => ({
+      collection: applySideChatRecords(current, sideChats, workspaceId),
+      result: undefined,
+    }));
+  }, [commitSessionCollection, currentWorkspaceIdRef, inventoryReady, sideChats, workspaceId]);
   const [sessionFaults, setSessionFaults] = useState<
     ReadonlyMap<string, AgentSessionTransientFault>
   >(() => new Map());
@@ -984,6 +994,20 @@ export const useRepoSessionReadModel = ({
         failObservation(
           `Live-session observation delivered '${envelope.type}' before its initial snapshot.`,
         );
+        return;
+      }
+      if (envelope.type === "side_chat_record_changed") {
+        // Register the new owner before this stream batch can deliver its first transcript event.
+        if (envelope.workspaceId === workspaceId) {
+          commitProjected((current) =>
+            applySideChatRecords(
+              current,
+              envelope.record ? [envelope.record] : [],
+              workspaceId,
+              envelope.id,
+            ),
+          );
+        }
         return;
       }
       if (envelope.type === "task_session_records_updated") {

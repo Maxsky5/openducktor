@@ -41,16 +41,17 @@ describe("SubagentTranscriptButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
 
-    expect(onOpenTranscript).toHaveBeenCalledWith({
-      target: {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-child-1",
-        runtimeKind,
-        workingDirectory: "/repo-a",
-      },
-      title: "Subagent activity",
-      description: "View what this subagent did.",
-    });
+    expect(onOpenTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "session-child-1",
+          runtimeKind,
+          workingDirectory: "/repo-a",
+        },
+        title: "Did work",
+      }),
+    );
   });
 
   test("opens a historical subagent on the runtime and scope of its native segment", () => {
@@ -78,17 +79,18 @@ describe("SubagentTranscriptButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
 
-    expect(onOpenTranscript).toHaveBeenCalledWith({
-      target: {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-child-1",
-        runtimeKind,
-        workingDirectory: "/repo-a",
-        sessionScope,
-      },
-      title: "Subagent activity",
-      description: "View what this subagent did.",
-    });
+    expect(onOpenTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "session-child-1",
+          runtimeKind,
+          workingDirectory: "/repo-a",
+          sessionScope,
+        },
+        title: "Did work",
+      }),
+    );
   });
 
   test("opens running subagent transcript requests with runtime identity", () => {
@@ -104,16 +106,17 @@ describe("SubagentTranscriptButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
 
-    expect(onOpenTranscript).toHaveBeenCalledWith({
-      target: {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-child-1",
-        runtimeKind,
-        workingDirectory: "/repo-a",
-      },
-      title: "Subagent activity",
-      description: "View what this subagent did.",
-    });
+    expect(onOpenTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "session-child-1",
+          runtimeKind,
+          workingDirectory: "/repo-a",
+        },
+        title: "Did work",
+      }),
+    );
   });
 
   test("does not render when subagent session id is unavailable", () => {

@@ -1,3 +1,5 @@
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
+import type { NativeRow } from "./session-child-rows";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { type BrowserTabSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
@@ -53,7 +55,18 @@ export type FileTabEntry = {
    */
   viewKey?: string;
 };
+type SideChatEntry = { kind: "side_chat"; id: string; sideChatId: string };
+type SubagentEntry = { kind: "subagent"; id: string; parentKey: string; row: NativeRow };
+export type ChildPanelTab = SubagentEntry | (SideChatEntry & { row: SideChatRow });
+export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
+  kind: "side_chat",
+  id: `side_chat:${sideChatId}`,
+  sideChatId,
+});
+
 export type PanelTabEntry =
+  | SideChatEntry
+  | SubagentEntry
   | ToolTabEntry
   | TerminalTabEntry
   | BrowserTabEntry
@@ -102,6 +115,7 @@ export type ResolvedHostTab<Kind extends HostTabKind = HostTabKind> = ResolvedHo
 export type ResolvedFileTab = FileTabEntry & { label: FileTabLabel };
 
 export type ResolvedPanelTab =
+  | ChildPanelTab
   | { id: string; kind: ToolTabKind }
   | ResolvedHostTab
   | { id: string; kind: "new_tab" }
@@ -126,6 +140,15 @@ export type HostTabSource<Tab> = {
 /** The live facts that decide which entries a layout keeps and shows. */
 export type SessionPanelContext = {
   ownerKind: SessionOwnerKind;
+  children?:
+    | {
+        parentKey: string;
+        rows: readonly SideChatRow[];
+        inventory: ReadonlySet<string> | null;
+        startBlockedReason: string | null;
+        nativeRows: readonly NativeRow[];
+      }
+    | undefined;
   selectionKey: SessionPanelSelectionKey;
   defaultRightSelection?: ToolTabKind | undefined;
   /** Kinds that the rules allow but that the page cannot show now, such as CI Checks without a pull request. */
@@ -344,14 +367,20 @@ export const reconcileSessionPanelLayout = (
 ): SessionPanelLayout => {
   const openKinds = new Set<PanelTabKind>();
   const placedTabIds = { terminal: new Set<string>(), browser: new Set<string>() };
-  const placedFileIds = new Set<string>();
+  const placedEntryIds = new Set<string>();
   const reconcilePanel = (panel: PanelId): PanelTabEntry[] =>
     layout.panels[panel].flatMap((entry): PanelTabEntry[] => {
       if (entry.kind === "new_tab") return [entry];
       if (!canHoldKind(entry.kind, panel, context.ownerKind)) return [];
-      if (entry.kind === "file") {
-        if (placedFileIds.has(entry.id)) return [];
-        placedFileIds.add(entry.id);
+      if (entry.kind === "file" || entry.kind === "side_chat" || entry.kind === "subagent") {
+        if (
+          entry.kind === "side_chat" &&
+          context.children?.inventory &&
+          !context.children.inventory.has(entry.sideChatId)
+        )
+          return [];
+        if (placedEntryIds.has(entry.id)) return [];
+        placedEntryIds.add(entry.id);
         return [entry];
       }
       if (entry.kind === "terminal") {
@@ -416,6 +445,9 @@ export const resolvePanelTabs = (
     else resolution.shown.push(tab);
   };
   const labels = fileTabLabels(panelLayoutFiles(layout));
+  const children = panel === "right" ? context.children : undefined;
+  const sideChats = new Map(children?.rows.map((row) => [row.sideChat.id, row]));
+  const subagents = new Map(children?.nativeRows.map((row) => [row.targetKey, row]));
   for (const entry of layout.panels[panel]) {
     if (entry.kind === "terminal") {
       const { tabs, closingIds } = context.hostTabs.terminal;
@@ -430,6 +462,18 @@ export const resolvePanelTabs = (
       continue;
     }
     if (context.unavailableKinds.has(entry.kind)) continue;
+    if (entry.kind === "side_chat") {
+      const row = sideChats.get(entry.sideChatId);
+      if (row) place({ ...entry, row }, false);
+      continue;
+    }
+    if (entry.kind === "subagent") {
+      if (children?.parentKey === entry.parentKey) {
+        const updated = subagents.get(entry.row.targetKey);
+        place(updated ? { ...entry, row: updated } : entry, false);
+      }
+      continue;
+    }
     if (entry.kind === "browser") {
       // A new tab shows before the host lists it.
       const { tabs, closingIds } = context.hostTabs.browser;
@@ -877,3 +921,27 @@ export const movePanelTab = (
   const next = withPanelEntries(remaining, to, insertAt(targetEntries, index, entry));
   return from === to ? next : withSelection(next, to, context.selectionKey, entryId);
 };
+
+export function openChildPanelTab(
+  layout: SessionPanelLayout,
+  ownerKind: SessionOwnerKind,
+  selectionKey: string,
+  entry: SideChatEntry | SubagentEntry,
+): SessionPanelLayout {
+  const panel = layout.panels.right;
+  const launcher = panel.findIndex((tab) => tab.kind === "new_tab");
+  const existing = panel.some((tab) => tab.id === entry.id);
+  if (!existing && launcher < 0)
+    return appendRightPanelEntry(layout, ownerKind, entry, [selectionKey]);
+  const next =
+    launcher < 0
+      ? layout
+      : withPanelEntries(
+          layout,
+          "right",
+          panel.flatMap((tab): PanelTabEntry[] =>
+            tab.kind !== "new_tab" ? [tab] : existing ? [] : [entry],
+          ),
+        );
+  return withSelection(next, "right", selectionKey, entry.id);
+}

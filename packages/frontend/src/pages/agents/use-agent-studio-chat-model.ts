@@ -365,6 +365,7 @@ export function useAgentStudioChatModel({
     () =>
       toAgentStudioTranscriptTarget({
         identity: stableSelectedSessionIdentity,
+        runtimeProfileId: selectedSessionState.loadedSession?.runtimeProfileId,
         workspaceId: activeWorkspace?.workspaceId ?? null,
         taskId: selectedSession.taskId,
         role: selectedSession.role,
@@ -373,6 +374,7 @@ export function useAgentStudioChatModel({
       activeWorkspace?.workspaceId,
       selectedSession.role,
       selectedSession.taskId,
+      selectedSessionState.loadedSession?.runtimeProfileId,
       stableSelectedSessionIdentity,
     ],
   );
@@ -656,6 +658,7 @@ export function useAgentStudioChatModel({
   ]);
 
   const fork = useTaskSessionFork({
+    runtimeProfileId: selectedSessionState.loadedSession?.runtimeProfileId,
     workspaceId: activeWorkspace?.workspaceId ?? null,
     identity: selectedSessionIdentity,
     scope: resolveTaskSessionForkScope(

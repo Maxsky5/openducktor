@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentRuntimeIcon } from "../agent-runtime-icon";
 import type { PullRequestReference, SessionKey } from "@openducktor/contracts";
 import type { AgentSkillReference, AgentSubagentReference } from "@openducktor/core";
 import type { SessionChipDisplay } from "@openducktor/frontend-core/sessions/session-directory-presentation";
@@ -131,6 +134,19 @@ export const buildComposerSessionMentionChipMarkup = (
   display: SessionChipDisplay,
   segmentId: string,
 ): string => {
+  const iconMarkup = display.runtime
+    ? renderToStaticMarkup(
+        createElement(
+          "span",
+          { role: "img", "aria-label": display.runtime.label, title: display.runtime.label },
+          createElement(AgentRuntimeIcon, {
+            runtimeKind: display.runtime.kind,
+            className: "size-3.5",
+          }),
+        ),
+        { identifierPrefix: segmentId },
+      )
+    : sessionIconMarkup(icon.Icon);
   const { label, unavailable } = display;
   // A chip of a session that loaded opens the card of its session while the pointer rests on it.
   const cardAttributes = unavailable
@@ -145,14 +161,15 @@ export const buildComposerSessionMentionChipMarkup = (
         : AGENT_CHAT_SESSION_CHIP_CLASS_NAME,
       COMPOSER_SESSION_CHIP_LAYOUT_CLASS_NAME,
     ),
-  )}"><button type="button" data-session-mention-open-id="${escapeHtml(segmentId)}"${cardAttributes} aria-label="Open session: ${escapeHtml(label)}" class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_BUTTON_CLASS_NAME)}"><span class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME)}">${sessionIconMarkup(icon.Icon)}</span><span class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(label)}</span></button></span>`;
+  )}"><button type="button" data-session-mention-open-id="${escapeHtml(segmentId)}"${cardAttributes} aria-label="Open session: ${escapeHtml(label)}" class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_BUTTON_CLASS_NAME)}"><span class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME)}">${iconMarkup}</span><span class="${escapeHtml(AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(label)}</span></button></span>`;
 };
 
 /** Changes when the shown title, the availability, or the icon of a chip changes, so the editor redraws it. */
 export const sessionChipShownKey = (
-  { label, unavailable }: SessionChipDisplay,
+  { label, unavailable, runtime }: SessionChipDisplay,
   iconKey: string,
-): string => `${unavailable ? "unavailable" : "available"}:${iconKey}:${label}`;
+): string =>
+  `${unavailable ? "unavailable" : "available"}:${runtime ? JSON.stringify(runtime) : iconKey}:${label}`;
 
 /** The segment ID of the session chip whose open button the event hit, or null. */
 export const readSessionMentionOpenId = (target: EventTarget | null): string | null => {

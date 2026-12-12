@@ -2,7 +2,6 @@ import { useWorkspaceIntentRunner } from "@/features/command-palette/use-workspa
 import { ShortcutPreferencesProvider } from "@/features/shortcuts/shortcut-preferences-provider";
 import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
 import { type PropsWithChildren, type ReactElement, useCallback } from "react";
-import { AgentSessionTranscriptDialogHost } from "@/components/features/agents/agent-chat/use-agent-session-transcript-dialog";
 import { AppUpdatePrompt } from "@/components/features/app-updates/app-update-prompt";
 import { DiagnosticsPanelProvider } from "@/components/features/diagnostics";
 import { DiffWorkerProvider } from "@/contexts/DiffWorkerProvider";
@@ -73,12 +72,10 @@ export function ApplicationOverlays({ children }: PropsWithChildren): ReactEleme
                   <TaskWorkflowActionsProvider>
                     {/* One pool for the app, so page and workspace switches keep the warm diff workers. */}
                     <DiffWorkerProvider>
-                      <AgentSessionTranscriptDialogHost>
-                        <NotificationNavigationRegistrar />
-                        {children}
-                        <ApplicationStartupNotifications />
-                        <AppUpdatePrompt />
-                      </AgentSessionTranscriptDialogHost>
+                      <NotificationNavigationRegistrar />
+                      {children}
+                      <ApplicationStartupNotifications />
+                      <AppUpdatePrompt />
                       {/*
                        * The tour opens from the shared Settings on every route, onboarding included. Its
                        * Create task needs the task workflow actions, and its pictures show diffs.

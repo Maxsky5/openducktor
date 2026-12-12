@@ -1,15 +1,25 @@
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import { formatSessionId, type SessionAddress } from "@openducktor/contracts";
+import {
+  formatSessionId,
+  type SessionAddress,
+  type SessionDirectoryEntry,
+} from "@openducktor/contracts";
 import {
   sessionDirectoryConnectionFixture,
   sessionEntryFixture,
 } from "../test-support/session-directory-fixtures";
-import { createTestClientConnection } from "../test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "../test-support/test-client-connection";
 import {
   invalidateTaskSessionDirectoryEntries,
   invalidateWorkspaceSessionDirectoryEntry,
   lookupOfEntryRead,
   resolveSessionEntry,
+  sessionDirectorySearchQueryOptions,
+  invalidateSideChatDirectory,
   sessionDirectoryQueryKeys,
   sessionEntryQueryOptions,
 } from "./session-directory";
@@ -24,6 +34,25 @@ const task: SessionAddress = {
 };
 
 describe("session entry reads", () => {
+  test("opts in for both batched chips and picker searches only on capable hosts", async () => {
+    for (const enabled of [false, true]) {
+      const values: (boolean | undefined)[] = [];
+      const host = createTestHostConnection({
+        hasCapability: () => enabled,
+        client: {
+          sessionDirectoryList: async (input) => {
+            values.push(input.includeSideChats);
+            return { entries: [], total: 0, nextCursor: null };
+          },
+        },
+      });
+      const { queryClient } = createTestClientConnection({ host });
+      await resolveSessionEntry(queryClient, chat);
+      await queryClient.fetchQuery(sessionDirectorySearchQueryOptions(queryClient, "ws-1", "plan"));
+      expect(values).toEqual(enabled ? [true, true] : [undefined, undefined]);
+    }
+  });
+
   test("reads the entries that start together in one host request", async () => {
     const { queryClient, requests } = sessionDirectoryConnectionFixture([
       sessionEntryFixture(chat, "Plan"),
@@ -89,6 +118,65 @@ describe("session directory invalidation", () => {
     return { queryClient, stale };
   };
 
+  test("invalidates old child addresses and picker results from another workspace", async () => {
+    const { queryClient, stale } = seed();
+    const search = sessionDirectoryQueryKeys.search("other", "idea");
+    queryClient.setQueryData(search, []);
+    const member = {
+      runtimeKind: "codex" as const,
+      externalSessionId: "ses-9",
+      workingDirectory: "/repo",
+    };
+    await invalidateSideChatDirectory(
+      queryClient,
+      "ws-1",
+      {
+        kind: "task_session",
+        id: "child",
+        used: true,
+        title: "Idea",
+        readOnly: false,
+        parent: {
+          kind: "task_session",
+          workspaceId: "ws-1",
+          taskId: "odt-42",
+          role: "build",
+          first: { ...member, externalSessionId: "parent" },
+        },
+        records: [
+          {
+            ...member,
+            runnerId: TEST_RUNNER_ID,
+            role: "build",
+            selectedModel: null,
+            startedAt: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+      null,
+      "child",
+    );
+    expect(stale()).toEqual([false, true, false, true]);
+    expect(queryClient.getQueryState(search)?.isInvalidated).toBe(true);
+  });
+
+  test("invalidates a removed child chip without an inventory read", async () => {
+    const { queryClient, stale } = seed();
+    queryClient.setQueryData<SessionDirectoryEntry>(
+      sessionEntryQueryOptions(queryClient, task).queryKey,
+      {
+        ...sessionEntryFixture(task, "Idea"),
+        sideChat: {
+          id: "child",
+          parent: { ...task, externalSessionId: "parent" },
+          parentTitle: "Fix login",
+        },
+      },
+    );
+    await invalidateSideChatDirectory(queryClient, "ws-1", undefined, null, "child");
+    expect(stale()).toEqual([false, true, false, true]);
+  });
+
   test("marks the entries of the changed tasks and the searches stale after a task event", async () => {
     const { queryClient, stale } = seed();
     await invalidateTaskSessionDirectoryEntries(queryClient, "ws-1", ["odt-42"]);
@@ -107,7 +195,7 @@ describe("session directory invalidation", () => {
     };
     const activity = seed();
     await invalidateWorkspaceSessionDirectoryEntry(activity.queryClient, "ws-1", record, record);
-    expect(activity.stale()).toEqual([false, false, false, true]);
+    expect(activity.stale()).toEqual([false, false, false, false]);
     const renamed = seed();
     await invalidateWorkspaceSessionDirectoryEntry(renamed.queryClient, "ws-1", record, {
       ...record,

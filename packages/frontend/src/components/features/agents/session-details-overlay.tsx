@@ -1,4 +1,10 @@
 import {
+  SessionChildRows,
+  type NativeRow,
+  type SessionChildRow,
+} from "@/features/session-panels/session-child-rows";
+import { useChildTabs } from "@/features/session-panels/session-child-tabs";
+import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type SessionMcpOptionsTarget,
@@ -36,7 +42,7 @@ import { PopoverTrigger } from "@/components/ui/popover-trigger";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
-import type { SessionDetailsGitSummary, SessionDetailsSubagentItem } from "./session-details-data";
+import type { SessionDetailsGitSummary } from "./session-details-data";
 import {
   type SessionMcpControlProps,
   SessionMcpInlineSection,
@@ -56,14 +62,13 @@ export type SessionDetailsOverlayProps = {
   readonly branchName?: string | null | undefined;
   readonly gitSummary?: SessionDetailsGitSummary | null | undefined;
   readonly onOpenDiffs?: (() => void) | undefined;
-  readonly subagents?: readonly SessionDetailsSubagentItem[] | undefined;
+  readonly child?: boolean;
+  readonly subagents?: readonly NativeRow[] | undefined;
   readonly externalSessionId?: string | null | undefined;
   readonly contextUsage?: SessionDetailsContextUsage | null | undefined;
   readonly mcp?: SessionMcpControlProps | null | undefined;
   readonly className?: string | undefined;
 };
-
-const MAX_VISIBLE_SUBAGENTS = 3;
 
 const CONTEXT_SEVERITY_STYLES = {
   normal: {
@@ -79,24 +84,6 @@ const CONTEXT_SEVERITY_STYLES = {
     percent: "text-destructive-muted",
   },
 } as const satisfies Record<ContextUsageSeverity, { bar: string; percent: string }>;
-
-const SUBAGENT_STATUS_META = {
-  running: {
-    dot: "bg-success-accent ring-[3px] ring-success-ring/20 motion-safe:animate-pulse",
-    label: "Running",
-    textClass: "text-success-muted",
-  },
-  completed: {
-    dot: "bg-success-accent/75",
-    label: "Done",
-    textClass: "text-muted-foreground",
-  },
-  error: {
-    dot: "bg-destructive-accent ring-[3px] ring-destructive/15",
-    label: "Failed",
-    textClass: "text-destructive-muted",
-  },
-} as const;
 
 const formatCompactTokens = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -498,68 +485,6 @@ function WorkspaceGitSection(
   return <div className="space-y-0.5 p-1.5">{rows}</div>;
 }
 
-function SubagentsSection({
-  subagents,
-}: {
-  subagents: readonly SessionDetailsSubagentItem[];
-}): ReactElement | null {
-  if (subagents.length === 0) return null;
-  const runningCount = subagents.filter((item) => item.status === "running").length;
-  const visible = subagents.slice(0, MAX_VISIBLE_SUBAGENTS);
-  const remaining = subagents.length - visible.length;
-
-  return (
-    <div data-testid="session-details-subagents" className="py-2">
-      <div className="flex items-center justify-between gap-2 px-4 pb-1.5">
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/85">
-          Subagents
-        </span>
-        <span
-          className={cn(
-            "text-[10.5px] font-medium tabular-nums",
-            runningCount > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
-          )}
-        >
-          {runningCount > 0 ? `${runningCount} running` : `${subagents.length} total`}
-        </span>
-      </div>
-      <ul className="space-y-0.5 px-1.5">
-        {visible.map((item) => {
-          const meta = SUBAGENT_STATUS_META[item.status];
-          return (
-            <li
-              key={item.id}
-              className="flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5"
-            >
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className={cn("size-1.5 shrink-0 rounded-full", meta.dot)}
-                  aria-hidden="true"
-                />
-                <span
-                  className="truncate text-[12.5px] font-medium text-foreground"
-                  title={item.label}
-                >
-                  {item.label}
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums">
-                {item.durationLabel ? (
-                  <span className="font-mono text-muted-foreground/80">{item.durationLabel}</span>
-                ) : null}
-                <span className={cn("font-medium", meta.textClass)}>{meta.label}</span>
-              </span>
-            </li>
-          );
-        })}
-        {remaining > 0 ? (
-          <li className="px-2.5 pt-0.5 text-[11px] text-muted-foreground">+{remaining} earlier</li>
-        ) : null}
-      </ul>
-    </div>
-  );
-}
-
 function ContextWindowMeter({
   contextUsage,
 }: {
@@ -647,12 +572,20 @@ export function SessionDetailsOverlay({
   branchName,
   gitSummary,
   onOpenDiffs,
+  child,
   subagents,
   externalSessionId,
   contextUsage,
   mcp,
   className,
 }: SessionDetailsOverlayProps): ReactElement {
+  const tabs = useChildTabs();
+  const onOpen = tabs
+    ? (row: SessionChildRow) => {
+        tabs.open(row);
+        setOpen(false);
+      }
+    : undefined;
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const mcpSupported = useSessionMcpCapability();
@@ -709,7 +642,7 @@ export function SessionDetailsOverlay({
         data-testid="session-details-overlay"
         className="w-[23.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
       >
-        <div className="divide-y divide-border/60">
+        <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain divide-y divide-border/60">
           <WorkspaceGitSection
             workingDirectory={workingDirectory}
             isWorktree={isWorktree}
@@ -721,7 +654,14 @@ export function SessionDetailsOverlay({
             onOpenDiffs={handleOpenDiffs}
           />
 
-          {subagents && subagents.length > 0 ? <SubagentsSection subagents={subagents} /> : null}
+          <SessionChildRows
+            title="Subagents"
+            rows={subagents ?? tabs?.nativeRows ?? []}
+            onOpen={onOpen}
+          />
+          {!child && tabs && (
+            <SessionChildRows title="Side chats" rows={tabs.sideChats.rows} onOpen={onOpen} />
+          )}
 
           {mcp && mcpSupported ? (
             <SessionMcpInlineSection mcp={mcp} open={open} onNavigateAway={() => setOpen(false)} />

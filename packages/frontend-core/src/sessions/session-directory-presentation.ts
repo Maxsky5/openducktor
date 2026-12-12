@@ -1,3 +1,5 @@
+import { resolveSessionProfileBadge } from "../lib/runtime-profile-labels";
+import { useHostRuntimeProfiles } from "./session-contexts";
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import type { AgentChatComposerSegment } from "../drafts/agent-chat-composer-draft";
 import { formatElapsedAgo } from "../lib/relative-time";
@@ -8,12 +10,18 @@ export const SESSION_NOT_AVAILABLE_LABEL = "Session not available";
 export const SESSION_PLACEHOLDER_LABEL = "Session";
 
 /** The kind of a session as the `@` menu names it. */
-export const sessionDirectoryKindLabel = (entry: Pick<SessionDirectoryEntry, "kind">): string =>
-  entry.kind === "task" ? "Task session" : "Chat";
+export const sessionDirectoryKindLabel = (
+  entry: Pick<SessionDirectoryEntry, "kind" | "sideChat">,
+): string =>
+  entry.sideChat
+    ? `Side chat of ${entry.sideChat.parentTitle}`
+    : entry.kind === "task"
+      ? "Task session"
+      : "Chat";
 
 /** The workspace and kind of a session and the time since its last activity, such as `fairnest · Chat · 6m ago`. */
 export const sessionDirectoryEntrySubtitle = (
-  entry: Pick<SessionDirectoryEntry, "workspaceName" | "kind" | "lastActivityAt">,
+  entry: Pick<SessionDirectoryEntry, "workspaceName" | "kind" | "lastActivityAt" | "sideChat">,
   now: number,
 ): string => {
   const kind = `${entry.workspaceName} · ${sessionDirectoryKindLabel(entry)}`;
@@ -71,7 +79,29 @@ export const sessionChipOfLookup = (
 };
 
 /** How a session chip of a draft shows: its current title, or that it is not available. */
-export type SessionChipDisplay = { label: string; unavailable: boolean };
+export type SessionChipRuntime = { kind: SessionDirectoryEntry["runtimeKind"]; label: string };
+export type SessionChipDisplay = {
+  label: string;
+  unavailable: boolean;
+  runtime?: SessionChipRuntime | undefined;
+};
+
+export const sessionChipRuntime = (
+  entry: SessionDirectoryEntry,
+  profiles: ReturnType<typeof useHostRuntimeProfiles>,
+): SessionChipRuntime => ({
+  kind: entry.runtimeKind,
+  label: resolveSessionProfileBadge({
+    runtimeKind: entry.runtimeKind,
+    runtimeProfileId: entry.runtimeProfileId,
+    profiles,
+  }).ariaLabel,
+});
+
+export const useSessionChipRuntime = (entry: SessionDirectoryEntry | null) => {
+  const profiles = useHostRuntimeProfiles();
+  return entry?.sideChat ? sessionChipRuntime(entry, profiles) : undefined;
+};
 
 /** The displays of the session chips of a draft, by segment ID. */
 export type SessionChipDisplays = Readonly<Record<string, SessionChipDisplay>>;
