@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentModelFavorite,
+  agentModelFavoritesSchema,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
@@ -8,6 +9,7 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import type { ModelPickerCatalogResource, ModelPickerRuntime } from "./model-picker-model";
 import {
   buildModelPickerItems,
+  buildModelPickerRuntimesFromCatalogs,
   isSameModelPickerValue,
   modelPickerResourceFromCatalogQuery,
   modelPickerValueKey,
@@ -287,5 +289,79 @@ describe("model-picker-model", () => {
       "codex",
       "codex:work",
     ]);
+  });
+
+  test("scopes favorites per runtime profile while mapping legacy favorites to the default profile", () => {
+    const codexCatalog = catalog("codex");
+    const profiledRuntimes = buildModelPickerRuntimesFromCatalogs({
+      runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
+      profileTargets: [
+        { runtimeKind: "codex", runtimeProfileId: "codex" },
+        { runtimeKind: "codex", runtimeProfileId: "codex:work" },
+      ],
+      profiles: [
+        { id: "codex", runtimeKind: "codex", name: "Codex" },
+        { id: "codex:work", runtimeKind: "codex", name: "Work" },
+      ],
+      resources: ["codex", "codex:work"].map((runtimeProfileId) => ({
+        runtimeKind: "codex" as const,
+        runtimeProfileId,
+        catalog: codexCatalog,
+        isLoading: false,
+        isEnabled: true,
+        error: null,
+        unavailableReason: null,
+        retry: async () => {},
+      })),
+    });
+    const legacyDefaultFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      providerId: "openai",
+      modelId: "gpt-5",
+    };
+    const workFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      runtimeProfileId: "codex:work",
+      providerId: "proxy",
+      modelId: "sonnet",
+    };
+
+    const defaultItems = buildModelPickerItems({
+      runtimes: profiledRuntimes,
+      favorites: [legacyDefaultFavorite, workFavorite],
+      activeView: "codex",
+      searchQuery: "",
+      lockedRuntimeKind: null,
+    });
+    const workItems = buildModelPickerItems({
+      runtimes: profiledRuntimes,
+      favorites: [legacyDefaultFavorite, workFavorite],
+      activeView: "codex:work",
+      searchQuery: "",
+      lockedRuntimeKind: null,
+    });
+    const favoriteItems = buildModelPickerItems({
+      runtimes: profiledRuntimes,
+      favorites: [legacyDefaultFavorite, workFavorite],
+      activeView: "favorites",
+      searchQuery: "",
+      lockedRuntimeKind: null,
+    });
+
+    expect(defaultItems.map((item) => ({ id: item.model.modelId, fav: item.isFavorite }))).toEqual([
+      { id: "gpt-5", fav: true },
+      { id: "sonnet", fav: false },
+    ]);
+    expect(workItems.map((item) => ({ id: item.model.modelId, fav: item.isFavorite }))).toEqual([
+      { id: "sonnet", fav: true },
+      { id: "gpt-5", fav: false },
+    ]);
+    expect(favoriteItems.map((item) => item.value)).toEqual([
+      { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt-5" },
+      workFavorite,
+    ]);
+    expect(
+      agentModelFavoritesSchema.parse([...defaultItems, ...workItems].map((i) => i.value)),
+    ).toHaveLength(4);
   });
 });

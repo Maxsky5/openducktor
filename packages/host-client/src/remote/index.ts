@@ -21,6 +21,7 @@ import {
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
+  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   type RemoteClientHello,
   type RemoteClientKind,
   type RemoteConnectionRequest,
@@ -682,6 +683,8 @@ export const createRemoteHostClient = (
         args,
         compactHistory,
         runtimeProfiles,
+        modelFavoriteProfiles:
+          state.capabilities?.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY) === true,
         workflowDesigner:
           state.capabilities?.includes(REMOTE_WORKFLOW_DESIGNER_CAPABILITY) === true,
       });

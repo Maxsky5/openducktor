@@ -1277,9 +1277,14 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("workspaceUpdateAgentModelFavorites returns the saved favorites", async () => {
+  test("workspaceUpdateAgentModelFavorites validates and returns the saved favorites", async () => {
     const favorites = [
-      { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
+      {
+        runtimeKind: "codex" as const,
+        runtimeProfileId: "codex:work",
+        providerId: "codex",
+        modelId: "gpt-6.3-astra",
+      },
     ];
     const { client, calls } = createClient((command) => {
       if (command === "workspace_update_agent_model_favorites") return favorites;
@@ -1289,6 +1294,18 @@ describe("HostClient", () => {
     expect(calls).toEqual([
       { command: "workspace_update_agent_model_favorites", args: { favorites } },
     ]);
+
+    await expect(
+      client.workspaceUpdateAgentModelFavorites([
+        {
+          runtimeKind: "codex",
+          runtimeProfileId: "claude",
+          providerId: "codex",
+          modelId: "gpt-6.3-astra",
+        },
+      ]),
+    ).rejects.toThrow(/Runtime profile .*claude.* does not match runtime .*codex/);
+    expect(calls).toHaveLength(1);
   });
 
   test("workspaceUpdateKanbanTaskCardView returns the saved view", async () => {

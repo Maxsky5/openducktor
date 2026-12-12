@@ -7,6 +7,7 @@ import {
 import {
   buildModelPickerSelectionPolicy,
   formatModelPickerRuntimeLabel,
+  hasAvailableModelPickerFavorites,
   isSameModelPickerValue,
   matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
@@ -65,13 +66,11 @@ export const modelPickerTabs = (
   favorites: readonly AgentModelFavorite[] | null,
   lock: ModelPickerLock | null,
 ): ModelPickerTab[] => {
-  const hasFavorites = (favorites ?? []).some((favorite) =>
-    runtimes.some(
-      (runtime) =>
-        runtime.isEnabledForFavorites &&
-        runtime.descriptor.kind === favorite.runtimeKind &&
-        matchesRuntimeProfileLock(runtime, lock?.runtimeKind, lock?.runtimeProfileId),
-    ),
+  const hasFavorites = hasAvailableModelPickerFavorites(
+    runtimes,
+    favorites,
+    lock?.runtimeKind,
+    lock?.runtimeProfileId,
   );
   const runtimeTabs = runtimes.map((runtime) => {
     const profileId = modelPickerRuntimeProfileId(runtime);

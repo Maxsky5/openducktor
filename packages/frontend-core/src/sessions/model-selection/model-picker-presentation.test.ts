@@ -105,6 +105,35 @@ describe("resolveModelPickerActiveView", () => {
       ),
     ).toBe("favorites");
   });
+
+  test("opens favorites only when the locked runtime profile itself has a favorite", () => {
+    const profiledRuntimes: ModelPickerRuntime[] = [
+      { ...runtime(CLAUDE_RUNTIME_DESCRIPTOR), runtimeProfileId: "claude" },
+      {
+        ...runtime(CLAUDE_RUNTIME_DESCRIPTOR),
+        runtimeProfileId: "claude:work",
+        profileLabel: "Work",
+      },
+    ];
+    const lockedToWork = {
+      kind: "runtime_locked" as const,
+      runtimeKind: "claude" as const,
+      runtimeProfileId: "claude:work",
+      reason: "Session locked to Work profile.",
+    };
+
+    expect(
+      resolveModelPickerActiveView(profiledRuntimes, [claudeFavorite], lockedToWork, "claude"),
+    ).toBe("claude:work");
+    expect(
+      resolveModelPickerActiveView(
+        profiledRuntimes,
+        [{ ...claudeFavorite, runtimeProfileId: "claude:work" }],
+        lockedToWork,
+        "claude",
+      ),
+    ).toBe("favorites");
+  });
 });
 
 describe("resolveModelPickerPresentation", () => {

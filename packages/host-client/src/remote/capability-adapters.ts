@@ -1,17 +1,17 @@
 import { z } from "zod";
 import {
   AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
-  defaultRuntimeProfileId,
   hostCommandInputRecordSchema,
+  isDefaultRuntimeProfileId,
   isJsonObject,
-  knownRuntimeKindValues,
+  isKnownDefaultRuntimeProfileId,
   runtimeKindSchema,
   setOrClearSchema,
   type HostCommandArgs,
   type JsonObject,
   type JsonValue,
 } from "@openducktor/contracts";
-import { remoteError } from "./transport";
+import { type RemoteConnectionError, remoteError } from "./transport";
 
 const LOAD_HISTORY_COMMAND = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.command;
 
@@ -21,8 +21,8 @@ const SETTINGS_PROFILE_COMMANDS = new Set([
 ]);
 const EXECUTABLE_CHECK_COMMAND = "runtime_executables_check";
 const USAGE_REPORT_READ_COMMAND = "usage_report_read";
+const FAVORITES_UPDATE_COMMAND = "workspace_update_agent_model_favorites";
 
-const DEFAULT_PROFILE_IDS = new Set<string>(knownRuntimeKindValues);
 const stringSchema = z.string();
 const runtimeProfileIdPatchSchema = setOrClearSchema(z.string().min(1));
 
@@ -35,32 +35,51 @@ const withCompactHistory = (args: HostCommandArgs): HostCommandArgs => ({
   input: { ...hostCommandInputRecordSchema.parse(args?.input), toolDetails: "on_demand" },
 });
 
-const unsupportedNamedProfilesError = () =>
+const unsupportedNamedProfilesError = (): RemoteConnectionError =>
   remoteError(
     "capability_missing",
     "This host does not support named runtime profiles.",
     "Update the host or select a default runtime profile.",
   );
 
-const assertDefaultProfileMatchesRecord = (profileId: string, record: JsonObject): void => {
+const unsupportedPerProfileFavoritesError = (): RemoteConnectionError =>
+  remoteError(
+    "capability_missing",
+    "This host does not support per-profile favorite models.",
+    "Update the host or save favorites on a default runtime profile.",
+  );
+
+const asJsonObjectArgs = (args: HostCommandArgs): JsonObject | null => {
+  if (!args) return null;
+  // SAFETY: Remote host command arguments are JSON payloads serialized over the host channel.
+  const payload = args as JsonValue;
+  return isJsonObject(payload) ? payload : null;
+};
+
+const assertDefaultProfileMatchesRecord = (
+  profileId: string,
+  record: JsonObject,
+  onUnsupported: () => RemoteConnectionError = unsupportedNamedProfilesError,
+): void => {
   const siblingRuntimeKind = stringSchema.safeParse(record.runtimeKind);
-  if (siblingRuntimeKind.success) {
-    const parsedKind = runtimeKindSchema.safeParse(siblingRuntimeKind.data);
-    if (parsedKind.success && profileId === defaultRuntimeProfileId(parsedKind.data)) {
-      return;
+  if (!siblingRuntimeKind.success) {
+    if (!isKnownDefaultRuntimeProfileId(profileId)) {
+      throw onUnsupported();
     }
-    if (DEFAULT_PROFILE_IDS.has(profileId)) {
-      throw remoteError(
-        "invalid_protocol",
-        `Runtime profile "${profileId}" does not match runtime "${siblingRuntimeKind.data}".`,
-        "Select a runtime profile for the chosen harness.",
-      );
-    }
-    throw unsupportedNamedProfilesError();
+    return;
   }
-  if (!DEFAULT_PROFILE_IDS.has(profileId)) {
-    throw unsupportedNamedProfilesError();
+  const parsedKind = runtimeKindSchema.safeParse(siblingRuntimeKind.data);
+  if (parsedKind.success && isDefaultRuntimeProfileId(parsedKind.data, profileId)) {
+    return;
   }
+  if (isKnownDefaultRuntimeProfileId(profileId)) {
+    throw remoteError(
+      "invalid_protocol",
+      `Runtime profile "${profileId}" does not match runtime "${siblingRuntimeKind.data}".`,
+      "Select a runtime profile for the chosen harness.",
+    );
+  }
+  throw onUnsupported();
 };
 
 const assertStrippableProfileEntry = (
@@ -121,12 +140,32 @@ const stripProfileIdFromRecord = (
   return changed ? { value: next, changed: true } : { value: record, changed: false };
 };
 
+const adaptLegacyFavoriteProfileArgs = (args: HostCommandArgs): HostCommandArgs => {
+  const record = asJsonObjectArgs(args);
+  if (!record || !Array.isArray(record.favorites)) return args;
+  let changed = false;
+  const nextFavorites = record.favorites.map((entry) => {
+    if (!isJsonObject(entry) || !("runtimeProfileId" in entry)) return entry;
+    const profileId = entry.runtimeProfileId;
+    if (profileId !== undefined && profileId !== null && profileId !== "") {
+      const stringEntry = stringSchema.safeParse(profileId);
+      if (!stringEntry.success) throw unsupportedPerProfileFavoritesError();
+      assertDefaultProfileMatchesRecord(
+        stringEntry.data,
+        entry,
+        unsupportedPerProfileFavoritesError,
+      );
+    }
+    changed = true;
+    const { runtimeProfileId: _runtimeProfileId, ...rest } = entry;
+    return rest;
+  });
+  return changed ? { ...record, favorites: nextFavorites } : args;
+};
+
 const adaptLegacyRuntimeProfileArgs = (command: string, args: HostCommandArgs): HostCommandArgs => {
-  if (!args) return args;
-  // SAFETY: Remote host command arguments are JSON payloads serialized over the host channel.
-  const payload = args as JsonValue;
-  if (!isJsonObject(payload)) return args;
-  const record = payload;
+  const record = asJsonObjectArgs(args);
+  if (!record) return args;
   const isSettingsCommand = SETTINGS_PROFILE_COMMANDS.has(command);
   if (isSettingsCommand) {
     const snapshot = isJsonObject(record.snapshot) ? record.snapshot : null;
@@ -184,12 +223,14 @@ export const adaptRemoteCommandArgs = ({
   args,
   compactHistory,
   runtimeProfiles,
+  modelFavoriteProfiles = false,
   workflowDesigner = true,
 }: {
   command: string;
   args: HostCommandArgs;
   compactHistory: boolean;
   runtimeProfiles: boolean;
+  modelFavoriteProfiles?: boolean;
   workflowDesigner?: boolean;
 }): HostCommandArgs => {
   const compacted =
@@ -198,5 +239,8 @@ export const adaptRemoteCommandArgs = ({
     command === DRAFT_SAVE_COMMAND && !workflowDesigner
       ? withoutDraftBaseline(compacted)
       : compacted;
+  if (command === FAVORITES_UPDATE_COMMAND) {
+    return modelFavoriteProfiles ? draftAdapted : adaptLegacyFavoriteProfileArgs(draftAdapted);
+  }
   return runtimeProfiles ? draftAdapted : adaptLegacyRuntimeProfileArgs(command, draftAdapted);
 };

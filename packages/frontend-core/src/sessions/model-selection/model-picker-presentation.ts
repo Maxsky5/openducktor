@@ -16,6 +16,7 @@ import { formatTokenCompact } from "../../lib/format-token-count";
 import { formatHarnessAndProfileName } from "../../lib/runtime-profile-labels";
 import type { SelectOption } from "../../lib/select-option";
 import {
+  hasAvailableModelPickerFavorites,
   matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
   type ModelPickerFavoriteState,
@@ -187,21 +188,20 @@ export const resolveModelPickerActiveView = (
   if (selectionPolicy.kind === "speed_only") {
     return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
-  const availableFavorites = favorites?.filter((favorite) =>
-    runtimes.some(
-      (runtime) =>
-        runtime.isEnabledForFavorites && runtime.descriptor.kind === favorite.runtimeKind,
-    ),
-  );
   if (selectionPolicy.kind === "runtime_locked") {
     if (
-      availableFavorites?.some((favorite) => favorite.runtimeKind === selectionPolicy.runtimeKind)
+      hasAvailableModelPickerFavorites(
+        runtimes,
+        favorites,
+        selectionPolicy.runtimeKind,
+        selectionPolicy.runtimeProfileId,
+      )
     ) {
       return "favorites";
     }
     return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
-  if (availableFavorites?.length) {
+  if (hasAvailableModelPickerFavorites(runtimes, favorites)) {
     return "favorites";
   }
   const targetProfileId = selectedRuntimeProfileId ?? selectedRuntimeKind ?? null;

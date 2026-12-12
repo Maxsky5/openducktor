@@ -1,12 +1,20 @@
 import {
+  type AgentModelFavorite,
+  agentModelFavoriteKey,
   agentModelFavoritesSchema,
+  isDefaultRuntimeProfileId,
   repoConfigSchema,
+  type RuntimeProfileId,
   type RuntimeProfileSettings,
   type UsageSource,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
-import type { RuntimeProfileSettingsPort } from "../runtimes/runtime-profile-settings";
+import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
+import type {
+  RuntimeProfileServiceError,
+  RuntimeProfileSettingsPort,
+} from "../runtimes/runtime-profile-settings";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import {
   errorMessage,
@@ -84,6 +92,68 @@ export const createWorkspaceSettingsService = (
       resolveUsageSources,
     ),
   );
+
+type NamedFavoriteEntry = {
+  readonly index: number;
+  readonly favorite: AgentModelFavorite;
+  readonly profileId: RuntimeProfileId;
+};
+
+type ValidateSavedFavorites = (currentFavorites: readonly AgentModelFavorite[]) => void;
+
+const noSavedFavoriteCheck: ValidateSavedFavorites = () => {};
+
+const isNamedProfileFavorite = (favorite: AgentModelFavorite): boolean =>
+  favorite.runtimeProfileId !== undefined &&
+  !isDefaultRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
+
+const validateNamedFavoriteProfiles = (
+  favorites: readonly AgentModelFavorite[],
+  runtimeProfiles: Pick<RuntimeProfileSettingsPort, "listActiveProfiles">,
+): Effect.Effect<ValidateSavedFavorites, HostValidationError | RuntimeProfileServiceError> =>
+  Effect.gen(function* () {
+    const namedEntries: NamedFavoriteEntry[] = [];
+    for (const [index, favorite] of favorites.entries()) {
+      if (favorite.runtimeProfileId !== undefined) {
+        namedEntries.push({ index, favorite, profileId: favorite.runtimeProfileId });
+      }
+    }
+    if (namedEntries.length === 0) {
+      return noSavedFavoriteCheck;
+    }
+    const activeProfiles = yield* runtimeProfiles.listActiveProfiles();
+    const activeById = new Map(activeProfiles.map((profile) => [profile.id, profile]));
+    const unmatchedEntries: NamedFavoriteEntry[] = [];
+    for (const entry of namedEntries) {
+      const profile = activeById.get(entry.profileId);
+      if (!profile) {
+        unmatchedEntries.push(entry);
+        continue;
+      }
+      const mismatch = checkRuntimeProfileKindMatch(
+        profile,
+        entry.favorite.runtimeKind,
+        `${entry.index}.runtimeProfileId`,
+      );
+      if (mismatch) {
+        return yield* mismatch;
+      }
+    }
+    if (unmatchedEntries.length === 0) {
+      return noSavedFavoriteCheck;
+    }
+    return (currentFavorites) => {
+      const savedKeys = new Set(currentFavorites.map(agentModelFavoriteKey));
+      for (const { index, favorite, profileId } of unmatchedEntries) {
+        if (!savedKeys.has(agentModelFavoriteKey(favorite))) {
+          throw new HostValidationError({
+            field: `${index}.runtimeProfileId`,
+            message: `Runtime profile "${profileId}" does not exist.`,
+          });
+        }
+      }
+    };
+  });
 
 const createSettingsService = (
   settingsConfig: SettingsConfigPort,
@@ -346,14 +416,40 @@ const createSettingsService = (
         rawSnapshot,
       );
     },
-    updateAgentModelFavorites(rawFavorites) {
+    updateAgentModelFavorites(rawFavorites, options) {
       return Effect.gen(function* () {
         const favorites = yield* parseConfig(agentModelFavoritesSchema, rawFavorites);
+        if (options?.preserveNamedProfiles) {
+          const namedIndex = favorites.findIndex(isNamedProfileFavorite);
+          if (namedIndex !== -1) {
+            return yield* new HostValidationError({
+              field: `${namedIndex}.runtimeProfileId`,
+              message: "Named runtime profile favorites require per-profile favorite support.",
+            });
+          }
+          return yield* settingsConfig
+            .updatePreferences((current) => {
+              const preservedNamed = current.agentModelFavorites.filter(isNamedProfileFavorite);
+              return {
+                ...current,
+                agentModelFavorites: [...favorites, ...preservedNamed],
+              };
+            })
+            .pipe(
+              Effect.map((saved) =>
+                saved.agentModelFavorites.filter((favorite) => !isNamedProfileFavorite(favorite)),
+              ),
+            );
+        }
+        const validateSavedFavorites = yield* validateNamedFavoriteProfiles(
+          favorites,
+          runtimeProfiles,
+        );
         return yield* settingsConfig
-          .updatePreferences((current) => ({
-            ...current,
-            agentModelFavorites: favorites,
-          }))
+          .updatePreferences((current) => {
+            validateSavedFavorites(current.agentModelFavorites);
+            return { ...current, agentModelFavorites: favorites };
+          })
           .pipe(Effect.map((saved) => saved.agentModelFavorites));
       });
     },

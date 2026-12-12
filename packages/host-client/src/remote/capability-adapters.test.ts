@@ -356,4 +356,57 @@ describe("adaptRemoteCommandArgs", () => {
       }),
     ).toBe(args);
   });
+
+  test("adapts favorite profile IDs when the remote host lacks model.favorite_profiles.v1", () => {
+    const defaultFavoriteArgs = {
+      favorites: [
+        {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+          providerId: "codex",
+          modelId: "gpt-6.3-astra",
+        },
+      ],
+    };
+    expect(
+      adaptRemoteCommandArgs({
+        command: "workspace_update_agent_model_favorites",
+        args: defaultFavoriteArgs,
+        compactHistory: false,
+        runtimeProfiles: true,
+      }),
+    ).toEqual({
+      favorites: [{ runtimeKind: "codex", providerId: "codex", modelId: "gpt-6.3-astra" }],
+    });
+
+    const namedFavoriteArgs = {
+      favorites: [
+        {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex:work",
+          providerId: "codex",
+          modelId: "gpt-6.3-astra",
+        },
+      ],
+    };
+    expect(() =>
+      adaptRemoteCommandArgs({
+        command: "workspace_update_agent_model_favorites",
+        args: namedFavoriteArgs,
+        compactHistory: false,
+        runtimeProfiles: true,
+        modelFavoriteProfiles: false,
+      }),
+    ).toThrow("This host does not support per-profile favorite models.");
+
+    expect(
+      adaptRemoteCommandArgs({
+        command: "workspace_update_agent_model_favorites",
+        args: namedFavoriteArgs,
+        compactHistory: false,
+        runtimeProfiles: false,
+        modelFavoriteProfiles: true,
+      }),
+    ).toBe(namedFavoriteArgs);
+  });
 });

@@ -26,9 +26,7 @@ import type {
   RuntimeModelCatalogResource,
 } from "../../queries/use-runtime-model-catalogs";
 
-export type ModelPickerValue = AgentModelFavorite & {
-  runtimeProfileId?: RuntimeProfileId | undefined;
-};
+export type ModelPickerValue = AgentModelFavorite;
 export type ModelPickerView = "favorites" | RuntimeProfileId;
 
 export type ModelPickerCatalogResource =
@@ -316,6 +314,31 @@ export const matchesRuntimeProfileLock = (
   return true;
 };
 
+/** Returns true when `favorite` targets the same runtime kind and profile as `runtime`. */
+export const matchesFavoriteRuntime = (
+  runtime: Pick<ModelPickerRuntime, "descriptor" | "runtimeProfileId">,
+  favorite: Pick<AgentModelFavorite, "runtimeKind" | "runtimeProfileId">,
+): boolean =>
+  runtime.descriptor.kind === favorite.runtimeKind &&
+  modelPickerRuntimeProfileId(runtime) ===
+    resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
+
+/** Returns true when at least one enabled runtime (matching an optional lock) owns a favorite. */
+export const hasAvailableModelPickerFavorites = (
+  runtimes: readonly ModelPickerRuntime[],
+  favorites: readonly AgentModelFavorite[] | null,
+  lockedRuntimeKind?: RuntimeKind | null,
+  lockedRuntimeProfileId?: RuntimeProfileId | null,
+): boolean =>
+  (favorites ?? []).some((favorite) =>
+    runtimes.some(
+      (runtime) =>
+        runtime.isEnabledForFavorites &&
+        matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) &&
+        matchesFavoriteRuntime(runtime, favorite),
+    ),
+  );
+
 export const buildModelPickerSelectionPolicy = (
   lockedRuntimeKind: RuntimeKind | null | undefined,
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined,
@@ -395,23 +418,13 @@ export type ModelPickerItem = {
   catalogIndex: number;
 };
 
-export const modelPickerValueKey = (value: ModelPickerValue): string => {
-  const baseKey = agentModelFavoriteKey(value);
-  const profileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
-  return profileId === value.runtimeKind ? baseKey : `${profileId}::${baseKey}`;
-};
+export const modelPickerValueKey = (value: ModelPickerValue): string =>
+  agentModelFavoriteKey(value);
 
 export const isSameModelPickerValue = (
   left: ModelPickerValue | null,
   right: ModelPickerValue | null,
-): boolean => {
-  if (!isSameAgentModelFavorite(left, right)) return false;
-  if (!left || !right) return true;
-  return (
-    resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId) ===
-    resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
-  );
-};
+): boolean => isSameAgentModelFavorite(left, right);
 
 const normalizeSearchTerms = (query: string): string[] =>
   query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -481,24 +494,24 @@ export const buildModelPickerItems = ({
     ) {
       return [];
     }
-    // Favorites stay keyed by harness and model; each enabled profile of that harness shows the star.
+    // Each favorite belongs to one runtime profile; legacy entries without runtimeProfileId map
+    // to the default profile of their runtime.
     const favoritesByModel = new Map<string, AgentModelFavorite[]>();
     for (const favorite of favorites ?? []) {
-      if (favorite.runtimeKind !== runtime.descriptor.kind) continue;
+      if (!matchesFavoriteRuntime(runtime, favorite)) continue;
       const key = agentModelFavoriteKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
     return catalog.models.map((model, catalogIndex) => {
-      const favoriteValue = {
+      const value: ModelPickerValue = {
         runtimeKind: runtime.descriptor.kind,
         providerId: model.providerId,
         modelId: model.modelId,
       };
-      const value: ModelPickerValue =
-        runtime.runtimeProfileId !== undefined
-          ? { ...favoriteValue, runtimeProfileId: runtime.runtimeProfileId }
-          : favoriteValue;
-      const savedFavorites = favoritesByModel.get(agentModelFavoriteKey(favoriteValue)) ?? [];
+      if (runtime.runtimeProfileId !== undefined) {
+        value.runtimeProfileId = runtime.runtimeProfileId;
+      }
+      const savedFavorites = favoritesByModel.get(agentModelFavoriteKey(value)) ?? [];
       const item: ModelPickerItem = {
         value,
         runtime: runtime.descriptor,

@@ -2,19 +2,26 @@ import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/se
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentModelFavorite,
+  agentModelFavoritesSchema,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
+import { createHostClient } from "@openducktor/host-client";
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { act, useState } from "react";
-import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { ModelPicker } from "./model-picker";
-import type {
-  ModelPickerCatalogResource,
-  ModelPickerRuntime,
+import {
+  buildModelPickerRuntimesFromCatalogs,
+  type ModelPickerFavoriteState,
+  type ModelPickerCatalogResource,
+  type ModelPickerRuntime,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { ModelPicker } from "./model-picker";
 
 setupTestingLibraryFakeTimers();
 
@@ -2255,5 +2262,152 @@ describe("ModelPicker", () => {
     expect(trigger.querySelector("[data-slot='trigger-runtime-profile']")?.textContent).toBe(
       "Fast",
     );
+  });
+
+  test("saves and toggles favorites per runtime profile through useAgentModelFavorites and host-client", async () => {
+    const astraCatalog: AgentModelCatalog = {
+      runtime: CODEX_RUNTIME_DESCRIPTOR,
+      models: [
+        {
+          id: "codex/gpt-6.3-astra",
+          providerId: "codex",
+          providerName: "Codex",
+          modelId: "gpt-6.3-astra",
+          modelName: "GPT-6.3-Astra",
+          variants: [],
+        },
+      ],
+      defaultModelsByProvider: {},
+    };
+    const runtimes = buildModelPickerRuntimesFromCatalogs({
+      runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
+      profileTargets: [
+        { runtimeKind: "codex", runtimeProfileId: "codex" },
+        { runtimeKind: "codex", runtimeProfileId: "codex:work" },
+      ],
+      profiles: [
+        { id: "codex", runtimeKind: "codex", name: "Codex" },
+        { id: "codex:work", runtimeKind: "codex", name: "Work" },
+      ],
+      resources: ["codex", "codex:work"].map((runtimeProfileId) => ({
+        runtimeKind: "codex" as const,
+        runtimeProfileId,
+        catalog: astraCatalog,
+        isLoading: false,
+        isEnabled: true,
+        error: null,
+        unavailableReason: null,
+        retry: async () => {},
+      })),
+    });
+
+    const existingFavorite: AgentModelFavorite = {
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+    };
+    const defaultAstraFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+    const workAstraFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      runtimeProfileId: "codex:work",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+
+    let storedFavorites: AgentModelFavorite[] = [existingFavorite];
+    const hostClient = createHostClient(async (command, args, resultSchema) => {
+      if (command === "workspace_get_settings_snapshot") {
+        return resultSchema.parse(
+          createSettingsSnapshotFixture({ agentModelFavorites: storedFavorites }),
+        );
+      }
+      if (command === "workspace_update_agent_model_favorites") {
+        const parsed = agentModelFavoritesSchema.parse(args?.favorites);
+        storedFavorites = parsed;
+        return resultSchema.parse(parsed);
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    const connection = createTestClientConnection({
+      client: {
+        workspaceGetSettingsSnapshot: hostClient.workspaceGetSettingsSnapshot,
+        workspaceUpdateAgentModelFavorites: hostClient.workspaceUpdateAgentModelFavorites,
+      },
+    });
+
+    function PickerWithRealFavorites() {
+      const favorites = useAgentModelFavorites({
+        saveAgentModelFavorites: hostClient.workspaceUpdateAgentModelFavorites,
+      });
+      return (
+        <ModelPicker
+          runtimes={runtimes}
+          value={{ ...defaultAstraFavorite, runtimeProfileId: "codex" }}
+          favoriteState={favorites}
+          selectionPolicy={{ kind: "editable" }}
+          options={defaultOptions}
+          onValueChange={() => {}}
+        />
+      );
+    }
+
+    render(
+      <ClientConnectionProvider connection={connection}>
+        <PickerWithRealFavorites />
+      </ClientConnectionProvider>,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Select model, Codex, GPT-6.3-Astra" }));
+    });
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })
+          .getAttribute("aria-disabled"),
+      ).toBe("false");
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" }));
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }),
+      ).toBeTruthy();
+    });
+    expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite]);
+
+    // Switching to the Work profile shows the model unstarred until starred on Work itself.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Codex · Work runtime" }));
+    });
+    expect(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" }));
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }),
+      ).toBeTruthy();
+    });
+    expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite, workAstraFavorite]);
+
+    // Removing the favorite on the default profile keeps the Work profile favorite intact.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })).toBeTruthy();
+    });
+    expect(storedFavorites).toEqual([existingFavorite, workAstraFavorite]);
   });
 });

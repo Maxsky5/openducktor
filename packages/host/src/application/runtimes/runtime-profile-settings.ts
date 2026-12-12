@@ -14,6 +14,8 @@ import type {
 } from "./runtime-profile-patch-planner";
 import type { RuntimeProfileEdit, RuntimeProfileService } from "./runtime-profile-service";
 
+export type { RuntimeProfileServiceError } from "./runtime-profile-patch-planner";
+
 /** A planned change of the runtime profiles, without its write plan and its secrets. */
 export type RuntimeProfilePlan = Omit<PreparedRuntimeProfilePlan, "dbPlan"> & {
   /** True when the plan creates, updates, or removes a profile. */

@@ -11,6 +11,7 @@ import {
   type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveResult,
   type AgentModelFavorite,
+  agentModelFavoritesSchema,
   type AzureDevOpsConnectionState,
   type GitlabAccount,
   type GitlabAccountAddTokenInput,
@@ -160,7 +161,9 @@ const workspaceUpdateAgentModelFavorites = async (
   invokeFn: HostCommandInvoke,
   favorites: AgentModelFavorite[],
 ): Promise<AgentModelFavorite[]> => {
-  return invokeFn("workspace_update_agent_model_favorites", { favorites });
+  return invokeFn("workspace_update_agent_model_favorites", {
+    favorites: agentModelFavoritesSchema.parse(favorites),
+  });
 };
 
 const workspaceUpdateKanbanTaskCardView = async (

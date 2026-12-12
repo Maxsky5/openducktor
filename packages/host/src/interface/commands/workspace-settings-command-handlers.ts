@@ -171,14 +171,15 @@ export const createWorkspaceSettingsCommandHandlers = (
         runtimeConfirmation: parseRuntimeConfirmation(record),
       });
     },
-    workspace_update_agent_model_favorites: (args) =>
-      workspaceSettingsService.updateAgentModelFavorites(
-        requireParsedInput(
-          agentModelFavoritesSchema,
-          requireObjectArgs("workspace_update_agent_model_favorites", args, "favorites"),
-          "favorites",
-        ),
-      ),
+    workspace_update_agent_model_favorites: (args) => {
+      const record = requireObjectArgs("workspace_update_agent_model_favorites", args, "favorites");
+      const favorites = requireParsedInput(agentModelFavoritesSchema, record, "favorites");
+      return record.preserveNamedProfiles === true
+        ? workspaceSettingsService.updateAgentModelFavorites(favorites, {
+            preserveNamedProfiles: true,
+          })
+        : workspaceSettingsService.updateAgentModelFavorites(favorites);
+    },
     workspace_update_kanban_task_card_view: (args) =>
       workspaceSettingsService.updateKanbanTaskCardView(
         requireParsedInput(
