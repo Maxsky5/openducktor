@@ -34,7 +34,7 @@ import { workflowArtifactIdSchema, workflowIdSchema } from "./workflow-condition
 
 const odtToolErrorDetailsSchema = z.record(z.string(), z.json());
 
-export const ODT_MCP_BRIDGE_VERSION = 5;
+export const ODT_MCP_BRIDGE_VERSION = 6;
 
 export const ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 
@@ -87,7 +87,6 @@ export const publicTaskSchema = z
   .object({
     id: z.string().trim().min(1),
     title: z.string(),
-    description: z.string().describe("Empty when not set."),
     status: taskStatusSchema,
     priority: taskPrioritySchema.describe(TASK_PRIORITY_DESCRIPTION),
     issueType: issueTypeSchema,
@@ -119,10 +118,12 @@ export const taskSummarySchema = z
 export type TaskSummary = z.infer<typeof taskSummarySchema>;
 
 export const readTaskResultSchema = z.strictObject({
-  task: publicTaskSchema.extend({
-    workflowArtifacts: publicWorkflowArtifactStatesSchema,
-    artifacts: z.array(mcpTaskArtifactSchema),
-  }),
+  task: publicTaskSummaryTaskSchema
+    .extend({
+      description: z.string().describe("Empty when not set."),
+      artifacts: z.array(mcpTaskArtifactSchema),
+    })
+    .strict(),
 });
 export type ReadTaskResult = z.infer<typeof readTaskResultSchema>;
 
@@ -278,9 +279,6 @@ export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
   ...ODT_SESSION_TOOL_SCHEMAS,
 } as const;
 
-export const createTaskResultSchema = taskSummarySchema;
-export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
-
 export const searchTasksResultSchema = z
   .object({
     results: z.array(taskSummarySchema),
@@ -391,7 +389,7 @@ const ODT_BROWSER_TOOL_RESPONSE_SCHEMAS = Object.fromEntries(
 
 export const ODT_HOST_BRIDGE_RESPONSE_SCHEMAS = {
   odt_list_workspaces: listWorkspacesResultSchema,
-  odt_create_task: createTaskResultSchema,
+  odt_create_task: taskSummarySchema,
   odt_search_tasks: searchTasksResultSchema,
   odt_read_task: readTaskResultSchema,
   odt_read_task_assets: readTaskAssetsResultSchema,

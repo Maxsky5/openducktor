@@ -102,7 +102,6 @@ function renderTaskCard() {
                     task: {
                       id: task.id,
                       title: task.title,
-                      description: task.description,
                       status: "open",
                       priority: 2,
                       issueType: "task",

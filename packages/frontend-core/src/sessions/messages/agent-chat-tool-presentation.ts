@@ -10,6 +10,7 @@ import { HIDDEN_ANSWER_LABEL } from "../pending-input/agent-session-question-dra
 import { buildContentEntries } from "../transcript/agent-chat-content-keys";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { extractAllFileEditData, type FileEditData } from "./file-edit-tool";
+import { formatRawJsonLikeText } from "./message-formatting";
 import { type QuestionToolDetail, questionToolDetails } from "./question-tool-parser";
 import { getToolDuration } from "./tool-duration";
 import {
@@ -398,10 +399,33 @@ export const formatToolInput = (input: AgentToolData, workingDirectory?: string 
 const nativeFileIdentity = (file: AgentNativeFileReference): string =>
   JSON.stringify(["file", file.uri, file.name, file.mime]);
 
-/** The result items of a Tool Call, with keys that keep equal items apart. */
-export const toolResultContentEntries = (content: readonly AgentToolResultContent[]) =>
-  buildContentEntries(content, (item) =>
-    item.kind === "text" ? JSON.stringify(["text", item.text]) : nativeFileIdentity(item.file),
+const formatResultContentItem = (item: AgentToolResultContent): AgentToolResultContent => {
+  if (item.kind !== "text") return item;
+  const text = formatRawJsonLikeText(item.text);
+  return text === item.text ? item : { ...item, text };
+};
+
+const resolveResultContentItems = (
+  content: readonly AgentToolResultContent[] | undefined,
+  output: string | undefined,
+): readonly AgentToolResultContent[] => {
+  if (content && content.length > 0) return content;
+  if (output !== undefined) return [{ kind: "text", text: output }];
+  return [];
+};
+
+/**
+ * The result items of a Tool Call, with formatted text and keys that keep equal items apart.
+ * Falls back to `output` when `content` is absent or empty.
+ */
+export const toolResultContentEntries = (
+  content: readonly AgentToolResultContent[] | undefined,
+  output?: string | undefined,
+): Array<{ value: AgentToolResultContent; key: string }> =>
+  buildContentEntries(
+    resolveResultContentItems(content, output).map(formatResultContentItem),
+    (item) =>
+      item.kind === "text" ? JSON.stringify(["text", item.text]) : nativeFileIdentity(item.file),
   );
 
 /** The status label of a workflow tool row. A completed call shows no label. */

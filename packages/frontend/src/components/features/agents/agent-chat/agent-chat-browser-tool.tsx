@@ -3,14 +3,15 @@ import { useQueries } from "@tanstack/react-query";
 import { Globe } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { localImageDataUrl, localImageQueryOptions } from "@/state/queries/local-images";
-import { ActionToolCard, type ActionToolSection } from "./agent-chat-action-tool-card";
+import { formatRawJsonLikeText } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import { browserToolScreenshotPaths, browserToolTitle } from "./browser-tool-summary";
 import {
   hasNonEmptyInput,
   hasNonEmptyText,
 } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
+import { localImageDataUrl, localImageQueryOptions } from "@/state/queries/local-images";
+import { ActionToolCard, type ActionToolSection } from "./agent-chat-action-tool-card";
+import { browserToolScreenshotPaths, browserToolTitle } from "./browser-tool-summary";
 
 type BrowserToolMessageProps = {
   /** The runner of the session, which keeps the screenshot files. */
@@ -73,6 +74,13 @@ const browserToolSections = (meta: ToolMeta): ActionToolSection[] => [
     label: "Input",
     text: hasNonEmptyInput(meta.input) ? JSON.stringify(meta.input, null, 2) : "",
   },
-  { label: "Error", text: hasNonEmptyText(meta.error) ? meta.error : "", tone: "error" },
-  { label: "Output", text: hasNonEmptyText(meta.output) ? meta.output : "" },
+  {
+    label: "Error",
+    text: hasNonEmptyText(meta.error) ? formatRawJsonLikeText(meta.error) : "",
+    tone: "error",
+  },
+  {
+    label: "Output",
+    text: hasNonEmptyText(meta.output) ? formatRawJsonLikeText(meta.output) : "",
+  },
 ];

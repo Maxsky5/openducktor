@@ -93,10 +93,13 @@ export function ToolCallInputOutput({ meta }: { meta: ToolMeta }): ReactElement 
         </DetailsBlock>
       ) : null}
       {hasOutput ? (
-        <DetailsBlock label="Output" copyText={meta.resultContent ? "" : (meta.output ?? "")}>
+        <DetailsBlock
+          label="Output"
+          copyText={meta.resultContent?.length ? "" : (meta.output ?? "")}
+        >
           <ToolOutput
             content={meta.resultContent}
-            output={() => formatRawJsonLikeText(meta.output ?? "")}
+            output={meta.output}
             color={desktop.foreground}
           />
         </DetailsBlock>

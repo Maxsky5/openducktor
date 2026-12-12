@@ -362,11 +362,11 @@ const ODT_TOOL_DEFINITIONS = [
   }),
   defineWorkspaceTool("odt_search_tasks", {
     description:
-      "Search active tasks. Filters match exactly, title matches a substring, and a task must have all tags. Returns a page of task summaries.",
+      "Search active tasks. Filters match exactly, title matches a substring, and a task must have all tags. Returns task summaries without descriptions; call odt_read_task for full details.",
   }),
   defineWorkspaceTool("odt_read_task", {
     description:
-      "Read one task's fields, workflow artifact states, and all current workflow and free artifact metadata. Call it first.",
+      "Read one task's fields including its description, workflow artifact states, and current artifact metadata. Call it first.",
   }),
   defineWorkspaceTool("odt_read_task_assets", {
     description:

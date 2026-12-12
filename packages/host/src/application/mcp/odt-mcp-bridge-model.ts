@@ -155,7 +155,6 @@ export const mapPublicTask = (task: TaskCard): PublicTask => {
   const publicTask: PublicTask = {
     id: task.id,
     title: task.title,
-    description: task.description ?? "",
     status: task.status,
     priority: task.priority,
     issueType: task.issueType,
@@ -174,7 +173,7 @@ export const mapTaskSummary = (task: TaskCard): TaskSummary => ({
 });
 
 /** The present state and verdict of each workflow artifact, without storage times. */
-export const publicWorkflowArtifacts = (task: TaskCard): PublicWorkflowArtifactStates => {
+const publicWorkflowArtifacts = (task: TaskCard): PublicWorkflowArtifactStates => {
   const states: PublicWorkflowArtifactStates = {};
   for (const [code, state] of Object.entries(task.artifactSummary)) {
     states[code] =

@@ -10,8 +10,6 @@ import type { JSONType, z } from "zod";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import {
   findFreeTaskArtifact,
-  publicWorkflowArtifacts,
-  mapPublicTask,
   mapTaskSummary,
   missingFreeTaskArtifact,
   parseResponse,
@@ -173,8 +171,8 @@ const executeReadTask: OdtMcpReadToolHandler = (context, input) =>
     });
     return yield* parseResponse("odt_read_task", RESPONSE_SCHEMAS.odt_read_task, {
       task: {
-        ...mapPublicTask(task),
-        workflowArtifacts: publicWorkflowArtifacts(task),
+        ...mapTaskSummary(task).task,
+        description: task.description ?? "",
         artifacts: collection.artifacts.map(toMcpTaskArtifact),
       },
     });

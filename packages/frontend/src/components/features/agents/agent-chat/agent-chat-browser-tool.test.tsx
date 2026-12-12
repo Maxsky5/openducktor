@@ -97,7 +97,9 @@ describe("BrowserToolMessage", () => {
       });
       const error = screen.getByText("Error").closest("details");
       expect(error?.open).toBe(false);
-      expect(error?.textContent).toContain("ODT_TOOL_EXECUTION_ERROR");
+      expect(error?.querySelector("pre")?.textContent).toBe(
+        JSON.stringify(JSON.parse(envelope), null, 2),
+      );
     } finally {
       view.unmount();
     }

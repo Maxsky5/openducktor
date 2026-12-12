@@ -649,18 +649,18 @@ describe("createOdtMcpBridgeService", () => {
       taskService,
       workspaceSettingsService: createWorkspaceSettingsService(),
     });
-    await expect(
-      Effect.runPromise(
-        service.invoke("odt_create_task", {
-          workspaceId: "repo",
-          title: "New task",
-          issueType: "task",
-          priority: 2,
-          description: "Created by MCP",
-          labels: ["mcp"],
-        }),
-      ),
-    ).resolves.toMatchObject({ task: { id: "task-new", title: "New task" } });
+    const created = await Effect.runPromise(
+      service.invoke("odt_create_task", {
+        workspaceId: "repo",
+        title: "New task",
+        issueType: "task",
+        priority: 2,
+        description: "Created by MCP",
+        labels: ["mcp"],
+      }),
+    );
+    expect(created).toMatchObject({ task: { id: "task-new", title: "New task" } });
+    expect(created).not.toHaveProperty("task.description");
   });
   test("returns the task service search page and exact count", async () => {
     const taskService = createTaskServiceTestDouble({
@@ -676,16 +676,17 @@ describe("createOdtMcpBridgeService", () => {
       taskService,
       workspaceSettingsService: createWorkspaceSettingsService(),
     });
-    expect(
-      await Effect.runPromise(
-        service.invoke("odt_search_tasks", { workspaceId: "repo", limit: 2 }),
-      ),
-    ).toMatchObject({
+    const page = await Effect.runPromise(
+      service.invoke("odt_search_tasks", { workspaceId: "repo", limit: 2 }),
+    );
+    expect(page).toMatchObject({
       results: [{ task: { id: "recent-progress" } }, { task: { id: "open-newer" } }],
       limit: 2,
       totalCount: 4,
       hasMore: true,
     });
+    expect(page).not.toHaveProperty("results.0.task.description");
+    expect(page).not.toHaveProperty("results.1.task.description");
   });
   test("links pull requests through the task service provider lookup path", async () => {
     let currentTask = taskCard({ status: "human_review" });
@@ -711,15 +712,14 @@ describe("createOdtMcpBridgeService", () => {
       taskService,
       workspaceSettingsService: createWorkspaceSettingsService(),
     });
-    await expect(
-      Effect.runPromise(
-        service.invoke("odt_set_pull_request", {
-          workspaceId: "repo",
-          taskId: "task-1",
-          number: 42,
-        }),
-      ),
-    ).resolves.toMatchObject({
+    const linked = await Effect.runPromise(
+      service.invoke("odt_set_pull_request", {
+        workspaceId: "repo",
+        taskId: "task-1",
+        number: 42,
+      }),
+    );
+    expect(linked).toMatchObject({
       pullRequest: {
         providerId: "github",
         number: 42,
@@ -727,6 +727,7 @@ describe("createOdtMcpBridgeService", () => {
         state: "open",
       },
     });
+    expect(linked).not.toHaveProperty("task.description");
     expect(linkPullRequestCalls).toEqual([
       {
         workspaceId: "repo",
@@ -779,6 +780,7 @@ describe("createOdtMcpBridgeService", () => {
     expect(result).toMatchObject({
       task: { id: "task-1", title: "Updated title" },
     });
+    expect(result).not.toHaveProperty("task.description");
   });
 
   test("skips the host update when a patch repeats the stored task values", async () => {
@@ -843,6 +845,36 @@ describe("createOdtMcpBridgeService", () => {
     expect(updateCalls).toBe(0);
     expect(result).toMatchObject({
       task: { id: "task-1", title: current.title, updatedAt: current.updatedAt },
+    });
+  });
+
+  test("returns task description in odt_read_task for populated and empty tasks", async () => {
+    const tasks = new Map<string, TaskCard>([
+      ["task-full", taskCard({ id: "task-full", description: "Detailed specification." })],
+      ["task-empty", taskCard({ id: "task-empty", description: "" })],
+    ]);
+    const taskService = createTaskServiceTestDouble({
+      findTask: ({ taskId }) => Effect.succeed(tasks.get(taskId) ?? null),
+      listTaskArtifacts: () => Effect.succeed({ artifacts: [], canManageFree: true }),
+    });
+    const service = createOdtMcpBridgeServiceForTest({
+      taskService,
+      workspaceSettingsService: createWorkspaceSettingsService(),
+    });
+
+    await expect(
+      Effect.runPromise(
+        service.invoke("odt_read_task", { workspaceId: "repo", taskId: "task-full" }),
+      ),
+    ).resolves.toMatchObject({
+      task: { id: "task-full", description: "Detailed specification.", artifacts: [] },
+    });
+    await expect(
+      Effect.runPromise(
+        service.invoke("odt_read_task", { workspaceId: "repo", taskId: "task-empty" }),
+      ),
+    ).resolves.toMatchObject({
+      task: { id: "task-empty", description: "", artifacts: [] },
     });
   });
 });

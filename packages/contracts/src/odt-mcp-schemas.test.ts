@@ -11,6 +11,7 @@ import {
   publicTaskSchema,
   ReadTaskAssetsInputSchema,
   readTaskAssetsResultSchema,
+  readTaskResultSchema,
   taskSummarySchema,
   UpdateTaskInputSchema,
 } from "./odt-mcp-schemas";
@@ -23,11 +24,10 @@ import {
 } from "./odt-tool-names";
 
 describe("odt mcp public task schemas", () => {
-  test("public task schema parses optional target branches", () => {
-    const parsed = publicTaskSchema.parse({
+  test("public task schema parses optional target branches and omits description", () => {
+    const base = {
       id: "task-1",
       title: "Bridge task",
-      description: "",
       status: "open",
       priority: 2,
       issueType: "task",
@@ -38,42 +38,53 @@ describe("odt mcp public task schemas", () => {
       },
       createdAt: "2026-04-09T00:00:00.000Z",
       updatedAt: "2026-04-09T00:00:00.000Z",
-    });
+    };
+    const parsed = publicTaskSchema.parse(base);
 
     expect(parsed.targetBranch).toEqual({
       remote: "origin",
       branch: "release/2026.04",
     });
+    expect(publicTaskSchema.safeParse({ ...base, description: "Too large" }).success).toBe(false);
   });
 
-  test("task summary schema keeps targetBranch in the public payload", () => {
-    const parsed = taskSummarySchema.parse({
-      task: {
-        id: "task-1",
-        title: "Bridge task",
-        description: "",
-        status: "open",
-        priority: 2,
-        issueType: "task",
-        labels: [],
-        targetBranch: {
-          remote: "origin",
-          branch: "main",
-        },
-        createdAt: "2026-04-09T00:00:00.000Z",
-        updatedAt: "2026-04-09T00:00:00.000Z",
-        workflowArtifacts: {
-          spec: { present: true },
-          qaReport: { present: true, verdict: "approved" },
-        },
+  test("task summary schema omits description while readTaskResultSchema requires it", () => {
+    const summaryTask = {
+      id: "task-1",
+      title: "Bridge task",
+      status: "open",
+      priority: 2,
+      issueType: "task",
+      labels: [],
+      targetBranch: {
+        remote: "origin",
+        branch: "main",
       },
-    });
+      createdAt: "2026-04-09T00:00:00.000Z",
+      updatedAt: "2026-04-09T00:00:00.000Z",
+      workflowArtifacts: {
+        spec: { present: true },
+        qaReport: { present: true, verdict: "approved" },
+      },
+    };
+    const parsed = taskSummarySchema.parse({ task: summaryTask });
 
     expect(parsed.task.workflowArtifacts.qaReport).toEqual({ present: true, verdict: "approved" });
     expect(parsed.task.targetBranch).toEqual({
       remote: "origin",
       branch: "main",
     });
+    expect(
+      taskSummarySchema.safeParse({ task: { ...summaryTask, description: "Inline text" } }).success,
+    ).toBe(false);
+    expect(
+      readTaskResultSchema.safeParse({ task: { ...summaryTask, artifacts: [] } }).success,
+    ).toBe(false);
+    expect(
+      readTaskResultSchema.parse({
+        task: { ...summaryTask, description: "Full description", artifacts: [] },
+      }).task.description,
+    ).toBe("Full description");
   });
 
   test("workflow event input trims the note and rejects an empty one", () => {

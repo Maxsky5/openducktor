@@ -96,7 +96,7 @@ test("MCP discovers task artifacts and reads their JSON content in two calls", a
     });
     expect(result.content[0]).toEqual({
       type: "text",
-      text: JSON.stringify(result.structuredContent, null, 2),
+      text: JSON.stringify(result.structuredContent),
     });
     expect(JSON.stringify(result.structuredContent)).not.toContain('"artifactId"');
     expect(
@@ -558,7 +558,7 @@ test("MCP reads mixed JSON text and native media with the same display name", as
     });
     expect(result.content[0]).toEqual({
       type: "text",
-      text: JSON.stringify(result.structuredContent, null, 2),
+      text: JSON.stringify(result.structuredContent),
     });
     for (const body of ["AAH/", "wyg="]) {
       expect(JSON.stringify(result).split(body)).toHaveLength(2);

@@ -134,7 +134,7 @@ const ToolCallInputOutput = ({
       {hasOutput ? (
         <DetailsBlock
           label="Output"
-          copyText={meta.resultContent ? "" : (meta.output ?? "")}
+          copyText={meta.resultContent?.length ? "" : (meta.output ?? "")}
           kind="output"
         >
           <AgentToolResultContentView content={meta.resultContent} output={meta.output} />

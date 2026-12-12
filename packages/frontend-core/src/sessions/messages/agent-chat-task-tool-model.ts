@@ -1,17 +1,51 @@
 import {
   CreateTaskInputSchema,
-  createTaskResultSchema,
-  type PublicTaskSummaryTask,
+  publicTaskSchema,
   SearchTasksInputSchema,
   searchTasksResultSchema,
-  taskSummarySchema,
 } from "@openducktor/contracts";
+import { z } from "zod";
 import type { AgentChatTaskToolName } from "../send/agent-chat.types";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
-import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
+import { getToolLifecyclePhase, hasNonEmptyInput, hasNonEmptyText } from "./tool-lifecycle";
 import { parseToolOutput } from "./tool-output-utils";
 
+// Non-strict projection so transcripts stay readable across summary schema changes (for example,
+// older outputs that echoed description).
+const transcriptTaskToolTaskSchema = z.object({
+  id: publicTaskSchema.shape.id,
+  title: publicTaskSchema.shape.title,
+  status: publicTaskSchema.shape.status,
+  priority: publicTaskSchema.shape.priority,
+  issueType: publicTaskSchema.shape.issueType,
+  labels: publicTaskSchema.shape.labels,
+  description: z.string().optional(),
+});
+
+/**
+ * Projected task shown in a transcript card.
+ * `description` is a string (including `""`) when recorded by the call output or input, which
+ * blocks fallback to the live task; `undefined` lets the card fall back to the live task.
+ */
+export type TranscriptTaskToolTask = z.infer<typeof transcriptTaskToolTaskSchema>;
+
+const transcriptTaskSummarySchema = z.object({ task: transcriptTaskToolTaskSchema });
+
+const transcriptSearchTasksResultSchema = z.object({
+  results: z.array(transcriptTaskSummarySchema),
+  totalCount: searchTasksResultSchema.shape.totalCount,
+});
+
+const inputDescriptionSchema = z.string().trim();
+
 const hasToolOutput = (meta: ToolMeta): boolean => hasNonEmptyText(meta.output);
+
+const readInputDescription = (meta: ToolMeta): string | undefined => {
+  const raw = meta.input?.description;
+  if (raw === undefined) return undefined;
+  const parsed = inputDescriptionSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+};
 
 const taskSearchSummary = (meta: ToolMeta): string => {
   const input = SearchTasksInputSchema.safeParse(meta.input);
@@ -30,7 +64,7 @@ const taskSearchSummary = (meta: ToolMeta): string => {
   const phase = getToolLifecyclePhase(meta);
   // A runtime can report a finished MCP call without its result, so only a result can be invalid.
   if (phase === "completed" && hasToolOutput(meta)) {
-    const result = parseToolOutput(searchTasksResultSchema, meta.output);
+    const result = parseToolOutput(transcriptSearchTasksResultSchema, meta.output);
     if (result) {
       const { totalCount, results } = result;
       const count = `${totalCount} ${totalCount === 1 ? "result" : "results"}`;
@@ -44,26 +78,27 @@ const taskSearchSummary = (meta: ToolMeta): string => {
   return filters.join(" · ");
 };
 
-/** The task that a completed create or update call returned, or null. */
+/** The task that a completed create or update call returned, with its recorded description. */
 export const resolveTaskToolTask = (
   tool: AgentChatTaskToolName,
   meta: ToolMeta,
-): PublicTaskSummaryTask | null => {
+): TranscriptTaskToolTask | null => {
+  if (tool !== "create_task" && tool !== "update_task") return null;
   if (getToolLifecyclePhase(meta) !== "completed") return null;
-  if (tool === "create_task") {
-    return parseToolOutput(createTaskResultSchema, meta.output)?.task ?? null;
-  }
-  if (tool === "update_task") {
-    return parseToolOutput(taskSummarySchema, meta.output)?.task ?? null;
-  }
-  return null;
+  const task = parseToolOutput(transcriptTaskSummarySchema, meta.output)?.task;
+  if (!task) return null;
+  if (task.description !== undefined) return task;
+  const inputDescription = readInputDescription(meta);
+  if (inputDescription !== undefined) return { ...task, description: inputDescription };
+  if (tool === "create_task" && hasNonEmptyInput(meta.input)) return { ...task, description: "" };
+  return task;
 };
 
 /** The summary of a task tool call: search filters and results, or the task title. */
 export const buildTaskToolSummary = (
   tool: AgentChatTaskToolName,
   meta: ToolMeta,
-  task: PublicTaskSummaryTask | null,
+  task: TranscriptTaskToolTask | null,
 ): string => {
   const phase = getToolLifecyclePhase(meta);
   if (tool === "search_tasks") return taskSearchSummary(meta);
@@ -86,7 +121,7 @@ export const buildTaskToolSummary = (
 export const showsInvalidTaskToolAlert = (
   tool: AgentChatTaskToolName,
   meta: ToolMeta,
-  task: PublicTaskSummaryTask | null,
+  task: TranscriptTaskToolTask | null,
 ): boolean =>
   (tool === "create_task" || tool === "update_task") &&
   getToolLifecyclePhase(meta) === "completed" &&

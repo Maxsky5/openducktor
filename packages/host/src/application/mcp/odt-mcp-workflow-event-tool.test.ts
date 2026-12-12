@@ -122,6 +122,8 @@ describe("odt_apply_workflow_event", () => {
         note: "Waiting on API",
       }),
     );
+    if (!Exit.isSuccess(exit)) throw new Error("Expected workflow event to succeed.");
+    expect(exit.value).not.toHaveProperty("task.description");
     expect(bridge.transitions).toMatchObject([{ taskId: "task-1", status: "blocked" }]);
   });
 

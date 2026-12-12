@@ -22,7 +22,6 @@ const summaryPayload = {
   task: {
     id: "task-1",
     title: "Bridge task",
-    description: "",
     status: "open",
     priority: 2,
     issueType: "task",
@@ -41,7 +40,7 @@ const summaryPayload = {
   },
 };
 
-const readTaskPayload = { task: { ...summaryPayload.task, artifacts: [] } };
+const readTaskPayload = { task: { ...summaryPayload.task, description: "", artifacts: [] } };
 
 describe("OdtHostBridgeClient", () => {
   test("ready sends one authenticated readiness request and validates tool coverage", async () => {

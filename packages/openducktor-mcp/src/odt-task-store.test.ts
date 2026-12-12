@@ -2,27 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { ODT_MCP_BRIDGE_VERSION } from "@openducktor/contracts";
 import type { OdtHostBridgeClientPort } from "./host-bridge-client";
 import { OdtTaskStore } from "./odt-task-store";
+import { taskReadPayload, taskSummaryPayload } from "./test-support/mcp-server-harness";
 
 const TEST_ACTIVE_STATUSES = ["open", "in_progress", "blocked"];
-
-const summaryPayload = {
-  task: {
-    id: "task-1",
-    title: "Bridge task",
-    description: "",
-    status: "open",
-    priority: 2,
-    issueType: "task",
-    labels: [],
-    createdAt: "2026-04-09T00:00:00.000Z",
-    updatedAt: "2026-04-09T00:00:00.000Z",
-    workflowArtifacts: {
-      spec: { present: false },
-      plan: { present: false },
-      qaReport: { present: false },
-    },
-  },
-};
 
 describe("OdtTaskStore", () => {
   const workspacesPayload = { workspaces: [] };
@@ -38,7 +20,7 @@ describe("OdtTaskStore", () => {
       listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
-        return summaryPayload;
+        return taskReadPayload;
       },
     };
 
@@ -48,7 +30,7 @@ describe("OdtTaskStore", () => {
     );
 
     await expect(store.callWorkspaceTask("odt_read_task", { taskId: "task-1" })).resolves.toEqual(
-      summaryPayload,
+      taskReadPayload,
     );
     expect(calls).toEqual([
       { toolName: "odt_read_task", workspaceId: "repo", input: { taskId: "task-1" } },
@@ -102,7 +84,7 @@ describe("OdtTaskStore", () => {
       listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
-        return summaryPayload;
+        return taskReadPayload;
       },
     };
 
@@ -113,7 +95,7 @@ describe("OdtTaskStore", () => {
 
     await expect(
       store.callWorkspaceTask("odt_read_task", { workspaceId: "tool-repo", taskId: "task-1" }),
-    ).resolves.toEqual(summaryPayload);
+    ).resolves.toEqual(taskReadPayload);
 
     expect(calls).toEqual([
       {
@@ -135,7 +117,7 @@ describe("OdtTaskStore", () => {
       listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input) => {
         calls.push({ toolName, workspaceId, input });
-        return summaryPayload;
+        return taskSummaryPayload;
       },
     };
 
@@ -148,7 +130,7 @@ describe("OdtTaskStore", () => {
         issueType: "task",
         priority: 2,
       }),
-    ).resolves.toEqual(summaryPayload);
+    ).resolves.toEqual(taskSummaryPayload);
 
     expect(calls).toEqual([
       {
@@ -172,7 +154,7 @@ describe("OdtTaskStore", () => {
         activeStatuses: TEST_ACTIVE_STATUSES,
       }),
       listWorkspaces: async () => workspacesPayload,
-      call: async () => summaryPayload,
+      call: async () => taskSummaryPayload,
     };
 
     const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
@@ -201,7 +183,7 @@ describe("OdtTaskStore", () => {
           ],
         };
       },
-      call: async () => summaryPayload,
+      call: async () => taskSummaryPayload,
     };
 
     const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
@@ -228,7 +210,7 @@ describe("OdtTaskStore", () => {
       listWorkspaces: async () => workspacesPayload,
       call: async (toolName, workspaceId, input, caller) => {
         calls.push({ toolName, workspaceId, input, caller });
-        return { task: summaryPayload.task, eventId: "build-completed" };
+        return { task: taskSummaryPayload.task, eventId: "build-completed" };
       },
     };
     const managed = new OdtTaskStore(

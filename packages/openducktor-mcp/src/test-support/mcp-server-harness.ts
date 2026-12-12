@@ -82,7 +82,6 @@ export const taskSummaryPayload = {
   task: {
     id: "task-1",
     title: "Read task",
-    description: "Inspect task payload",
     status: "open",
     priority: 2,
     issueType: "task",
@@ -120,7 +119,11 @@ const freeArtifact = {
 };
 
 export const taskReadPayload = {
-  task: { ...taskSummaryPayload.task, artifacts: [workflowArtifact, freeArtifact] },
+  task: {
+    ...taskSummaryPayload.task,
+    description: "Inspect task payload",
+    artifacts: [workflowArtifact, freeArtifact],
+  },
 };
 
 export const TAB_ID = "6f1c2a8e-3b4d-4e5f-9a6b-7c8d9e0f1a2b";

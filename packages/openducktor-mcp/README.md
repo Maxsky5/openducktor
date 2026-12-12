@@ -187,7 +187,6 @@ When the MCP started without `--workspace-id` or `ODT_WORKSPACE_ID`, `workspaceI
   "task": {
     "id": "repo-123",
     "title": "Implement MCP docs",
-    "description": "",
     "status": "open",
     "priority": 2,
     "issueType": "task",
@@ -207,7 +206,7 @@ When the MCP started without `--workspace-id` or `ODT_WORKSPACE_ID`, `workspaceI
 }
 ```
 
-Use `odt_read_task` first to load the task fields, optional `targetBranch`, and `workflowArtifacts`. Its `task.artifacts` is an array of metadata for all current workflow and free artifacts. Each entry has a stable `code`, display `name`, and `classification`. It contains no artifact content, internal artifact IDs, or `workflowKind`. `workflowArtifacts` lists every artifact that the workflow declares. An absent artifact has `present: false`. A present review also has its `verdict`.
+Use `odt_read_task` first to load the task fields, `description`, optional `targetBranch`, and `workflowArtifacts`. Its `task.artifacts` is an array of metadata for all current workflow and free artifacts. Each entry has a stable `code`, display `name`, and `classification`. It contains no artifact content, internal artifact IDs, or `workflowKind`. `workflowArtifacts` lists every artifact that the workflow declares. An absent artifact has `present: false`. A present review also has its `verdict`.
 
 `odt_read_task` input:
 
@@ -240,4 +239,4 @@ For free artifacts, `code` selects the saved artifact. If the code does not exis
 
 Free-artifact codes are unique within a task and never change. Display names can repeat, and a rename keeps the code. Display names cannot change workflow roles. Internal artifact IDs stay within the UI and store. Closed tasks permit reads only. Free-artifact writes preserve task status. Managed sessions can save workflow codes only for their root role: Spec writes `spec`, Planner writes `plan`, Builder writes `spec` and `plan`, and QA writes `qaReport`. Every role can write free artifacts. The host checks the native caller; repository sessions and external clients have no workflow role restriction.
 
-The [artifact access contract](https://github.com/Maxsky5/openducktor/blob/main/docs/external-mcp.md#read-and-manage-task-artifacts) defines complete reads, exact-byte access, image previews, failures, and transport limits. Bridge version 2 requires compatible clients and hosts. `odt_read_task_documents` has no compatibility alias.
+The [artifact access contract](https://github.com/Maxsky5/openducktor/blob/main/docs/external-mcp.md#read-and-manage-task-artifacts) defines complete reads, exact-byte access, image previews, failures, transport limits, and the current bridge version. Compatible clients and hosts must use the same bridge version. `odt_read_task_documents` has no compatibility alias.
