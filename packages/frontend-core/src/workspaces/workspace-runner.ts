@@ -30,9 +30,10 @@ export const taskRunnerId = (
 export type WorkspaceCheckoutRef = RunnerWorkspaceRef & { repoPath: string };
 
 /** The checkout of a workspace for Git reads, or null when the workspace has no checkout. */
-export const workspaceCheckoutRef = (
-  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkout">,
-): WorkspaceCheckoutRef | null =>
+export const workspaceCheckoutRef = (workspace: {
+  workspaceId: string;
+  checkout: { runnerId: RunnerId; repoPath: string } | null;
+}): WorkspaceCheckoutRef | null =>
   workspace.checkout
     ? {
         runnerId: workspace.checkout.runnerId,

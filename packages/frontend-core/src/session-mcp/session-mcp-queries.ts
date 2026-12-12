@@ -148,20 +148,17 @@ export const useSessionMcpOptions = ({
     workspace !== null && target !== null && "workingDirectory" in target
       ? (target.workingDirectory ?? workspace.repoPath)
       : (optionsQuery.data?.workingDirectory ?? null);
-  const runnerId = workspace?.runnerId ?? null;
-  const workspaceId = workspace?.workspaceId ?? null;
-  const connectionsScope = useMemo(
-    () =>
-      runnerId === null || workspaceId === null ? null : { runnerId, workspace: { workspaceId } },
-    [runnerId, workspaceId],
-  );
   const connectionsQuery = useQuery(
-    connectionsScope !== null &&
+    workspace !== null &&
       runtimeKind !== null &&
       supportsFastPreSessionMcpStatus(runtimeKind) &&
       knownDirectory !== null
       ? {
-          ...agentAssetMcpConnectionsQueryOptions(runtimeKind, connectionsScope, knownDirectory),
+          ...agentAssetMcpConnectionsQueryOptions(
+            runtimeKind,
+            { runnerId: workspace.runnerId, workspace: { workspaceId: workspace.workspaceId } },
+            knownDirectory,
+          ),
           staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
           placeholderData: keepPreviousData,
           enabled: canQuery && loadConnections,

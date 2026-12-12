@@ -1,4 +1,7 @@
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import {
+  type WorkspaceCheckoutRef,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitTargetBranch,
   WorkspacePathResolution,
@@ -201,13 +204,7 @@ export function useWorkspaceCreation({
     },
     stage: state.stage,
     repoPath: state.repoPath,
-    checkout: provider.session
-      ? {
-          runnerId: provider.session.runnerId,
-          workspaceId: state.workspaceId,
-          repoPath: provider.session.repoPath,
-        }
-      : null,
+    checkout: workspaceCheckoutRef({ workspaceId: state.workspaceId, checkout: provider.session }),
     workspaceName: state.workspaceName,
     workspaceId: state.workspaceId,
     defaultTargetBranch,

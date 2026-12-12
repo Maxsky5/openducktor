@@ -167,14 +167,14 @@ export function RepositoryConfigurationSection({
         />
       ) : null}
 
-      {isRepoPathPickerOpen ? (
+      {isRepoPathPickerOpen && checkout ? (
         <FolderPickerDialog
           open={isRepoPathPickerOpen}
           onOpenChange={setIsRepoPathPickerOpen}
           title="Change repository folder"
           description="Choose this workspace's repository folder. Its ID stays the same."
           confirmLabel="Use this repository"
-          {...(checkout ? { initialPath: checkout.repoPath } : {})}
+          initialPath={checkout.repoPath}
           requireGitRepo
           onConfirm={async (path) => {
             onUpdateSelectedRepoConfig(updateCheckout({ repoPath: path }));
