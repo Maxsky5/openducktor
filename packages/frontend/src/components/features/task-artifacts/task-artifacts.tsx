@@ -153,6 +153,14 @@ function useArtifactCollection({
       target?.focus();
     });
   }, [selectedId, onSelectionChange]);
+  // A deleted artifact cannot show, so the panel shows the list again.
+  const showCollectionAfterDelete = useCallback(
+    (artifactId: string) => {
+      if (selection.kind === "artifact" && selection.artifactId === artifactId)
+        onSelectionChange({ kind: "collection" });
+    },
+    [selection, onSelectionChange],
+  );
   const restoreActionFocus = useCallback((event: Event) => {
     event.preventDefault();
     const target = actionTrigger.current?.isConnected
@@ -180,6 +188,7 @@ function useArtifactCollection({
           canManage={canManage}
           open={actionOpen}
           onOpenChange={setActionOpen}
+          onDeleted={showCollectionAfterDelete}
           onCloseAutoFocus={restoreActionFocus}
         />
       ) : null,

@@ -43,6 +43,7 @@ function setup(action: ArtifactAction, client: Partial<HostClient>) {
         canManage: true,
         open: true,
         onOpenChange,
+        onDeleted: () => {},
       }),
     ),
   );

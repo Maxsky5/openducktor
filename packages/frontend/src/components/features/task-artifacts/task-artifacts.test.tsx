@@ -643,8 +643,8 @@ describe("task artifacts collection", () => {
     }
   });
 
-  test("requires named confirmation before deletion and removes the selected item", async () => {
-    const view = setup([freeArtifact()]);
+  test("requires named confirmation before deletion and shows the list after it", async () => {
+    const view = setup([freeArtifact(), freeArtifact("file-2", "Other notes")]);
     try {
       const notes = await screen.findByRole("button", { name: /^Notes / });
       await act(async () => fireEvent.click(notes));
@@ -658,9 +658,10 @@ describe("task artifacts collection", () => {
         fireEvent.click(screen.getByRole("button", { name: "Delete artifact" })),
       );
       expect(view.remove).toHaveBeenCalledTimes(1);
-      await waitFor(() =>
-        expect(screen.getByText(/This artifact is no longer available/)).toBeTruthy(),
-      );
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Artifacts" })).toBeTruthy());
+      expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Notes / })).toBeNull();
+      expect(screen.queryByText(/This artifact is no longer available/)).toBeNull();
     } finally {
       view.unmount();
       view.connection.queryClient.clear();
