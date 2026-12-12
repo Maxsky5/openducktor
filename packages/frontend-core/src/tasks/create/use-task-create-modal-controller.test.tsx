@@ -684,6 +684,7 @@ describe("useTaskCreateModalController", () => {
         updatedAt: "2026-07-25T11:00:00.000Z",
       });
       let harness = renderController({ task: original });
+      const { feedback } = harness;
       try {
         act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
         expect(harness.getController().state.issueType).toBe("feature");
@@ -698,6 +699,16 @@ describe("useTaskCreateModalController", () => {
         expect(harness.getController().canChangeIssueType).toBe(false);
         expect(harness.getController().state.issueType).toBe("task");
         expect(harness.getController().state.title).toBe("Edited");
+        expect(feedback.shownOf("info")).toEqual([
+          {
+            kind: "info",
+            message: "Issue type reverted",
+            options: {
+              id: "task-issue-type-reverted:task-1",
+              description: "Only open tasks can change issue type. Kept the saved type.",
+            },
+          },
+        ]);
       } finally {
         harness.unmount();
       }
@@ -730,6 +741,16 @@ describe("useTaskCreateModalController", () => {
       expect(harness.getController().canChangeIssueType).toBe(false);
       expect(harness.getController().state.issueType).toBe("task");
       expect(harness.getController().state.title).toBe("Edited");
+      expect(harness.feedback.shownOf("info")).toEqual([
+        {
+          kind: "info",
+          message: "Issue type reverted",
+          options: {
+            id: "task-issue-type-reverted:task-1",
+            description: "Only open tasks can change issue type. Kept the saved type.",
+          },
+        },
+      ]);
 
       await act(async () => {
         await harness.getController().submit();

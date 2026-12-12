@@ -131,6 +131,7 @@ function useExternalTaskSync({
   dispatch,
   draftKey,
   drafts,
+  onIssueTypeEditReverted,
 }: {
   workspacePick: RetainedTaskWorkspace | null;
   draftKey: string | null;
@@ -144,6 +145,7 @@ function useExternalTaskSync({
   initialWorkflowId: string | null;
   composer: ComposerState;
   dispatch: Dispatch<TaskCreateModalAction>;
+  onIssueTypeEditReverted: (taskId: string) => void;
 }): void {
   const previousModalContext = useRef<{
     open: boolean;
@@ -162,34 +164,41 @@ function useExternalTaskSync({
       previousModalContext.current = { open, taskId, draftKey };
       serverComposer.current = nextServerComposer;
       const retained = draftKey === null ? undefined : drafts.get(draftKey);
-      if (open)
+      if (open) {
+        const rebased = retained
+          ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
+          : startComposer(task, initialTitle);
+        const nextComposer = clampTaskComposerIssueType(
+          rebased,
+          nextServerComposer,
+          canEditIssueType,
+        );
+        if (taskId !== null && rebased.issueType !== nextComposer.issueType) {
+          onIssueTypeEditReverted(taskId);
+        }
         dispatch({
           type: "resetForOpenTask",
           task,
           initialTitle,
           initialEditSection,
           initialWorkflowId,
-          composer: retained
-            ? clampTaskComposerIssueType(
-                rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer),
-                nextServerComposer,
-                canEditIssueType,
-              )
-            : startComposer(task, initialTitle),
+          composer: nextComposer,
           workspacePick: retained?.workspacePick ?? null,
         });
+      }
       return;
     }
     if (!open) return;
 
     const previousServerComposer = serverComposer.current;
-    const nextComposer = clampTaskComposerIssueType(
+    const rebased =
       previousServerComposer === null
         ? composer
-        : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer),
-      nextServerComposer,
-      canEditIssueType,
-    );
+        : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer);
+    const nextComposer = clampTaskComposerIssueType(rebased, nextServerComposer, canEditIssueType);
+    if (taskId !== null && rebased.issueType !== nextComposer.issueType) {
+      onIssueTypeEditReverted(taskId);
+    }
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
     if (draftKey !== null) {
@@ -213,6 +222,7 @@ function useExternalTaskSync({
     initialTitle,
     initialEditSection,
     initialWorkflowId,
+    onIssueTypeEditReverted,
     open,
     task,
     taskId,
@@ -566,6 +576,16 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     retainedDrafts: retainedDrafts.documents,
   });
 
+  const reportIssueTypeEditReverted = useCallback(
+    (revertedTaskId: string): void => {
+      feedback.show("info", "Issue type reverted", {
+        id: `task-issue-type-reverted:${revertedTaskId}`,
+        description: "Only open tasks can change issue type. Kept the saved type.",
+      });
+    },
+    [feedback],
+  );
+
   useExternalTaskSync({
     open,
     task,
@@ -579,6 +599,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     dispatch,
     draftKey,
     drafts: retainedDrafts.fields,
+    onIssueTypeEditReverted: reportIssueTypeEditReverted,
   });
   // The task fields differ from the saved task, or from a new task: a type, priority, AI Review,
   // or label choice counts as an edit too.

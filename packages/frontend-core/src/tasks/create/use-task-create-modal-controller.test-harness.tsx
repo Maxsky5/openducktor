@@ -1,5 +1,8 @@
 /** The shared render harness of the New task and Edit task controller tests. */
-import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
+import {
+  createTasksStateFixture,
+  createWorkspaceRecordFixture,
+} from "../../test-support/shared-test-fixtures";
 import type { ClientConnection } from "../../connection/client-connection";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import {
@@ -20,7 +23,6 @@ import {
 } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
-import { createWorkspaceRecordFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import type { DocumentStateContextValue, TasksStateContextValue } from "../../types/state-slices";
@@ -59,30 +61,7 @@ export const createDocumentState = (
 const createTasksState = (
   updateTask: TasksStateContextValue["updateTask"],
   createTask: TasksStateContextValue["createTask"] = async () => {},
-): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks: [],
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  createTask,
-  updateTask,
-  setTaskTargetBranch: async () => {},
-  deleteTask: async () => {},
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
+): TasksStateContextValue => createTasksStateFixture({ createTask, updateTask });
 
 const readFileBase64 = async (_file: TestImage): Promise<string> => "AQID";
 const createPreviewUrl = (file: TestImage): string => `preview:${file.name}`;

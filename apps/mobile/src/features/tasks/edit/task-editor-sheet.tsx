@@ -56,7 +56,7 @@ import {
 } from "./description-assets";
 import { DocumentEditor } from "./document-editor";
 import { FieldInput, FormField, ToolbarButton } from "./form-parts";
-import { IssueTypeGrid, IssueTypeSummary } from "./issue-type-grid";
+import { IssueTypeGrid, IssueTypeSummary, type IssueTypeSummaryAction } from "./issue-type-grid";
 import { LabelsField } from "./labels-field";
 import { MarkdownEditorField } from "./markdown-editor-field";
 import { taskEditorSaveDisabled } from "./task-editor-model";
@@ -540,14 +540,26 @@ function TaskFields({
   );
   const changeLabels = useCallback((labels: string[]) => updateState({ labels }), [updateState]);
   const showTypeStep = useCallback(() => setStep("type"), [setStep]);
+  const issueTypeAction = useMemo<IssueTypeSummaryAction | null>(() => {
+    if (mode === "create") return { kind: "step", onPress: showTypeStep };
+    if (controller.canChangeIssueType) {
+      return { kind: "pick", choices: controller.issueTypeChoices, onSelect: changeIssueType };
+    }
+    return null;
+  }, [
+    changeIssueType,
+    controller.canChangeIssueType,
+    controller.issueTypeChoices,
+    mode,
+    showTypeStep,
+  ]);
   return (
     <>
       <IssueTypeField
         issueType={state.issueType}
         choices={controller.issueTypeChoices}
         disabled={isFormDisabled}
-        onChange={mode === "create" ? showTypeStep : null}
-        onSelect={mode === "edit" && controller.canChangeIssueType ? changeIssueType : null}
+        action={issueTypeAction}
       />
       <TitleField value={state.title} editable={editable} onChange={changeTitle} />
       <PriorityField value={state.priority} editable={editable} onChange={changePriority} />
@@ -583,14 +595,12 @@ const IssueTypeField = memo(function IssueTypeField({
   issueType,
   choices,
   disabled,
-  onChange,
-  onSelect,
+  action,
 }: {
   issueType: EditorController["state"]["issueType"];
   choices: EditorController["issueTypeChoices"];
   disabled: boolean;
-  onChange: (() => void) | null;
-  onSelect: ((issueType: EditorController["state"]["issueType"]) => void) | null;
+  action: IssueTypeSummaryAction | null;
 }): ReactElement {
   const choice = choices.find(({ value }) => value === issueType);
   if (!choice)
@@ -601,13 +611,7 @@ const IssueTypeField = memo(function IssueTypeField({
     );
   return (
     <FormField label="Issue Type" required>
-      <IssueTypeSummary
-        choice={choice}
-        choices={choices}
-        disabled={disabled}
-        onChange={onChange}
-        onSelect={onSelect}
-      />
+      <IssueTypeSummary choice={choice} disabled={disabled} action={action} />
     </FormField>
   );
 });

@@ -203,7 +203,7 @@ function IssueTypeAction({
       </Button>
     );
   }
-  if (!canChangeIssueType) return null;
+  if (!canChangeIssueType || options.length < 2) return null;
   return (
     <Combobox
       value={value}

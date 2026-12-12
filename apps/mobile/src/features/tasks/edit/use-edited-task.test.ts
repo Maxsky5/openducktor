@@ -12,8 +12,10 @@ import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows"
 import { useTaskCreateModalController } from "@openducktor/frontend-core/tasks/create/use-task-create-modal-controller";
 import {
   createTaskCardFixture,
+  createTasksStateFixture,
   createWorkspaceRecordFixture,
 } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   builtinCompiledCatalogFixture,
@@ -60,15 +62,13 @@ describe("useEditedTask", () => {
       issueType: "task",
       title: "Original",
     });
-    const connection = createTestClientConnection();
+    const feedback = createFeedbackFake();
+    const connection = createTestClientConnection({ feedback });
     connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
     connection.queryClient.setQueryData(
       workflowQueryKeys.workspace(workspace),
       builtinWorkspaceWorkflowsFixture,
     );
-    const noopAsync = async () => {
-      throw new Error("Unused in test.");
-    };
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(
         ClientConnectionProvider,
@@ -82,32 +82,12 @@ describe("useEditedTask", () => {
             createElement(
               TasksStateContext.Provider,
               {
-                value: {
-                  tasksAreCurrent: true,
-                  isForegroundLoadingTasks: false,
-                  isRefreshingTasksInBackground: false,
-                  isLoadingTasks: false,
-                  detectingPullRequestTaskIds: new Set<string>(),
-                  linkingMergedPullRequestTaskId: null,
-                  unlinkingPullRequestTaskIds: new Set<string>(),
-                  pendingMergedPullRequest: null,
+                value: createTasksStateFixture({
                   tasks: [openTask],
-                  refreshTasks: async () => {},
-                  syncPullRequests: async () => {},
-                  linkMergedPullRequest: async () => {},
-                  cancelLinkMergedPullRequest: () => {},
-                  unlinkPullRequest: async () => {},
-                  createTask: async () => {},
                   updateTask: async (taskId, patch) => {
                     updateCalls.push({ taskId, patch });
                   },
-                  setTaskTargetBranch: async () => {},
-                  deleteTask: async () => {},
-                  closeTask: noopAsync,
-                  removeTaskWorktree: async () => {},
-                  resetTaskImplementation: noopAsync,
-                  resetTask: noopAsync,
-                },
+                }),
               },
               createElement(
                 DocumentStateContext.Provider,
@@ -156,6 +136,16 @@ describe("useEditedTask", () => {
       expect(result.current.canChangeIssueType).toBe(false);
       expect(result.current.state.issueType).toBe("task");
       expect(result.current.state.title).toBe("Edited");
+      expect(feedback.shownOf("info")).toEqual([
+        {
+          kind: "info",
+          message: "Issue type reverted",
+          options: {
+            id: "task-issue-type-reverted:TASK-1",
+            description: "Only open tasks can change issue type. Kept the saved type.",
+          },
+        },
+      ]);
 
       await act(async () => {
         await result.current.submit();

@@ -43,6 +43,7 @@ import type {
 } from "../types/agent-orchestrator";
 import type { HostRuntimeStatusMap, ObservedCheck } from "../types/diagnostics";
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
+import type { TasksStateContextValue } from "../types/state-slices";
 import { toProfileById, toStatusByProfileId } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
@@ -583,5 +584,33 @@ export const createWorkspaceRecordFixture = (
   configuredWorktreeBasePath: null,
   defaultWorktreeBasePath: null,
   effectiveWorktreeBasePath: null,
+  ...overrides,
+});
+
+export const createTasksStateFixture = (
+  overrides: Partial<TasksStateContextValue> = {},
+): TasksStateContextValue => ({
+  tasksAreCurrent: true,
+  isForegroundLoadingTasks: false,
+  isRefreshingTasksInBackground: false,
+  isLoadingTasks: false,
+  detectingPullRequestTaskIds: new Set<string>(),
+  linkingMergedPullRequestTaskId: null,
+  unlinkingPullRequestTaskIds: new Set<string>(),
+  pendingMergedPullRequest: null,
+  tasks: [],
+  refreshTasks: async () => {},
+  syncPullRequests: async () => {},
+  linkMergedPullRequest: async () => {},
+  cancelLinkMergedPullRequest: () => {},
+  unlinkPullRequest: async () => {},
+  createTask: async () => {},
+  updateTask: async () => {},
+  setTaskTargetBranch: async () => {},
+  deleteTask: async () => {},
+  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
+  removeTaskWorktree: async () => {},
+  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
+  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
   ...overrides,
 });

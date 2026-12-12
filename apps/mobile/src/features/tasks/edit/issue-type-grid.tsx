@@ -156,37 +156,35 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
   );
 });
 
+/** How the Change button of `IssueTypeSummary` changes the issue type, or null when read-only. */
+export type IssueTypeSummaryAction =
+  | { readonly kind: "step"; readonly onPress: () => void }
+  | {
+      readonly kind: "pick";
+      readonly choices: readonly IssueTypeChoice[];
+      readonly onSelect: (issueType: IssueType) => void;
+    };
+
 /**
  * The chosen issue type at the top of the details step, as the desktop details form: the icon
  * tile, the name, and Change when the type can change on one row, then the type guidance.
  */
 export function IssueTypeSummary({
   choice,
-  choices,
-  onChange = null,
-  onSelect = null,
+  action,
   disabled,
 }: {
   choice: IssueTypeChoice;
-  /** The issue types of the task workflow when Edit Task lets an open task change its type. */
-  choices?: readonly IssueTypeChoice[] | undefined;
-  /** Goes back to the type step in New Task. */
-  onChange?: (() => void) | null | undefined;
-  /** Picks another issue type of the task workflow in Edit Task while the task is open. */
-  onSelect?: ((issueType: IssueType) => void) | null | undefined;
+  action: IssueTypeSummaryAction | null;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
-  const picker =
-    onChange === null && onSelect !== null && choices && choices.length > 1
-      ? { choices, onSelect }
-      : null;
-  const hasChangeControl = onChange !== null || picker !== null;
+  const effectiveAction = action?.kind === "pick" && action.choices.length < 2 ? null : action;
   return (
     <View
       style={styles.summary}
-      accessible={!hasChangeControl}
+      accessible={effectiveAction === null}
       accessibilityLabel={`Issue type ${label}. ${guidance}`}
     >
       <View style={styles.summaryHeader}>
@@ -194,26 +192,26 @@ export function IssueTypeSummary({
         <Text variant="callout" weight="semibold" style={styles.summaryName}>
           {label}
         </Text>
-        {onChange ? (
+        {effectiveAction?.kind === "step" ? (
           <ToolbarButton
             label="Change"
             variant="outline"
             disabled={disabled}
             accessibilityLabel={`Change the issue type, now ${label}`}
-            onPress={onChange}
+            onPress={effectiveAction.onPress}
           />
         ) : null}
-        {picker ? (
+        {effectiveAction?.kind === "pick" ? (
           <ActionMenu
             title="Issue type"
-            items={picker.choices.map((entry) => ({
+            items={effectiveAction.choices.map((entry) => ({
               id: entry.value,
               title: entry.label,
               detail: entry.description || undefined,
               icon: issueTypeIcon(entry.icon),
               checked: entry.value === choice.value,
             }))}
-            onSelect={picker.onSelect}
+            onSelect={effectiveAction.onSelect}
             runImmediately
             disabled={disabled}
           >
