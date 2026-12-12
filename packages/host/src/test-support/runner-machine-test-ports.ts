@@ -169,24 +169,22 @@ export const createRunnerSessionToolsTestDouble = (
 });
 
 /**
- * The PTY and the staged files of a test runner. Without `stageDirectory`, a file stage fails the
- * test.
- */
-/**
  * A PTY that starts no process: each command runs `command` after its start and exits with the
- * code that `command` returns.
+ * code that `command` returns. A shell, such as the one that follows a command, stays open.
  */
 export const createCommandPtyTestDouble = (
   command: (plan: TerminalPtyLaunchPlan) => Effect.Effect<number>,
 ): TerminalPtyPort => ({
   start: (plan, handlers) =>
     Effect.sync(() => {
-      Effect.runFork(
-        Effect.yieldNow.pipe(
-          Effect.andThen(command(plan)),
-          Effect.map((exitCode) => handlers.onExit({ exitCode, signal: null })),
-        ),
-      );
+      if (plan.runsCommand || plan.interactiveCommand) {
+        Effect.runFork(
+          Effect.yieldNow.pipe(
+            Effect.andThen(command(plan)),
+            Effect.map((exitCode) => handlers.onExit({ exitCode, signal: null })),
+          ),
+        );
+      }
       return {
         supportsOutputPause: false,
         hasChildProcesses: () => Effect.succeed(false),
@@ -199,6 +197,10 @@ export const createCommandPtyTestDouble = (
     }),
 });
 
+/**
+ * The PTY and the staged files of a test runner. Without `stageDirectory`, a file stage fails the
+ * test.
+ */
 export const createRunnerWorkspaceToolsTestDouble = (
   overrides: Partial<Pick<NodeRunnerWorkspaceToolPorts, "terminalPty" | "queueAttachments">> & {
     stageDirectory?: string;
@@ -207,7 +209,12 @@ export const createRunnerWorkspaceToolsTestDouble = (
   const { stageDirectory, ...ports } = overrides;
   return {
     terminalPty: { start: unexpectedEffectCall("terminal PTY", "start") },
-    readEnv: () => ({ PATH: process.env.PATH, HOME: process.env.HOME }),
+    // A terminal on Windows starts the shell of ComSpec.
+    readEnv: () => ({
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      ComSpec: process.env.ComSpec,
+    }),
     localAttachments: {
       ...createLocalAttachmentAdapter(),
       stageDirectory: () => {

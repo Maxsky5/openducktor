@@ -1528,10 +1528,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     h.state.failActions = true;
     const error = await Effect.runPromise(Effect.flip(h.service.create(worktreeInput())));
-    expect(error).toMatchObject({
-      operation: "workspaceSession.worktreeActions",
-      message: 'Worktree action "Setup" exited with code 1.',
-    });
+    expect(error).toMatchObject({ operation: "workspaceSession.worktreeActions" });
+    // The last output in the message depends on the shell of the machine.
+    expect(error.message).toStartWith('Worktree action "Setup" exited with code 1.');
     expect(h.calls).toEqual(["worktree", "copy", "actions", "remove-worktree", "delete-branch"]);
     expect(h.paths.size).toBe(0);
     expect(h.branches.size).toBe(0);
