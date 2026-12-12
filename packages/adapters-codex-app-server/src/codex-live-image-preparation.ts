@@ -32,7 +32,7 @@ export class CodexLiveImagePreparation {
     const { item, turnId, threadId } = notification.params;
     const context = { turnId, liveStart: notification.method === "item/started" };
     const nativePart = codexImageGenerationPart({ ...item, result: "" }, context);
-    if (item.status !== "completed" || (item.result.length === 0 && item.savedPath === undefined))
+    if (item.status !== "completed" || (!item.result && item.savedPath === undefined))
       return nativePart;
     const cancellation = new AbortController();
     this.pending.set(cancellation, { runtimeId, threadId, ownerThreadId });

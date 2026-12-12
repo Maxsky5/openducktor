@@ -11,6 +11,7 @@ import {
   mcpToolMapper,
   planMapper,
   reasoningMapper,
+  sleepMapper,
   webSearchMapper,
 } from "./stream-parts";
 import { createSubagentMapper } from "./subagents";
@@ -31,6 +32,7 @@ export const createCodexEventMappers = (
     assistantMessageMapper,
     imageGenerationMapper,
     reasoningMapper,
+    sleepMapper,
     planMapper,
     commandToolMapper,
     fileChangeMapper,

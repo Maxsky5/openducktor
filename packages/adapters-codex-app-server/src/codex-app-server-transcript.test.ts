@@ -11,6 +11,66 @@ import { codexUserInputsFromItem, toCodexTurnInputList } from "./codex-user-inpu
 import { codexTurnFixture } from "./test-fixtures/codex-protocol";
 
 describe("Codex App Server transcript parsing", () => {
+  test("a partial answer never takes the final message timing", () => {
+    const partial = {
+      type: "agentMessage",
+      id: "partial",
+      text: "Working",
+      phase: "partial_answer",
+      memoryCitation: null,
+    } as const;
+    const final = { ...partial, id: "answer", text: "Done", phase: "final_answer" } as const;
+    const items = codexTurnItemsFromThreadRead({
+      thread: {
+        turns: [
+          codexTurnFixture({ id: "one", status: "completed", items: [partial] }),
+          codexTurnFixture({ id: "two", status: "completed", items: [final, partial] }),
+        ],
+      },
+    });
+    expect(items.filter((item) => item.isFinalAgentMessage).map((item) => item.item.id)).toEqual([
+      "answer",
+    ]);
+  });
+  test("keeps local audio and remote audio references out of message text", () => {
+    const message = toHistoryMessage({
+      type: "userMessage",
+      clientId: null,
+      id: "voice",
+      content: [
+        { type: "localAudio", path: "/tmp/voice.wav" },
+        { type: "audio", fileId: "file-1" },
+        { type: "audio", url: "data:audio/wav;base64,AABB" },
+      ],
+    });
+    expect(message?.text).toBe("");
+    expect(message?.displayParts).toMatchObject([
+      {
+        kind: "attachment",
+        attachment: { kind: "audio", name: "voice.wav", path: "/tmp/voice.wav" },
+      },
+      { kind: "attachment", attachment: { kind: "audio", localPreviewAvailable: false } },
+      { kind: "attachment", attachment: { kind: "audio", localPreviewAvailable: false } },
+    ]);
+  });
+  test("shows the requested sleep duration in history", () => {
+    const message = toHistoryMessage({
+      type: "sleep",
+      id: "wait",
+      durationMs: 2000,
+      startedAtMs: 1000,
+      completedAtMs: 1500,
+    });
+    expect(message?.parts).toMatchObject([
+      {
+        kind: "tool",
+        status: "completed",
+        input: { durationMs: 2000 },
+        startedAtMs: 1000,
+        endedAtMs: 1500,
+      },
+    ]);
+  });
   test("ignores malformed turn timestamps instead of throwing", () => {
     expect(
       timestampFromCodexTurn({ completedAt: Number.NaN, startedAt: null }, "completedAt"),

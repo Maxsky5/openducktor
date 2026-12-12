@@ -43,9 +43,31 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
   return exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error);
 };
 
+test("a generated file ID without bytes or a saved path has no local preview", async () => {
+  const [part] = await workers.prepareHistory([
+    {
+      item: {
+        type: "imageGeneration",
+        id: "generated",
+        status: "completed",
+        failure: null,
+        revisedPrompt: null,
+        fileId: "file-1",
+      },
+      context: {},
+    },
+  ]);
+  expect(part).toMatchObject({
+    status: "completed",
+    previewUnavailableReason: expect.stringContaining("file ID"),
+  });
+  expect(part?.output).toBeUndefined();
+});
+
 test("bounded history chunks preserve Unicode, oversized revisions, and native outcomes", async () => {
   const splitUnicode = `${"x".repeat(1024 * 1024 - 1)}😀end`;
-  const oversized = image("x".repeat(45 * 1024 * 1024));
+  const largeResult = "x".repeat(45 * 1024 * 1024);
+  const oversized = image(largeResult);
   const images = [
     image(),
     image(splitUnicode),
@@ -55,7 +77,7 @@ test("bounded history chunks preserve Unicode, oversized revisions, and native o
   ];
   const oversizedRevision = createHash("sha256")
     .update("inline\0")
-    .update(oversized.item.result)
+    .update(largeResult)
     .digest("hex");
   const lengths: number[] = [];
   const original = Worker.prototype.postMessage;

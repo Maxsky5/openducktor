@@ -128,35 +128,18 @@ export const codexItemTypeMatches = <Type extends CodexAppServerThreadItem["type
   expected: Type,
 ): item is Extract<CodexTimedThreadItem, { type: Type }> => item.type === expected;
 
-const codexAgentMessagePhase = (item: CodexAgentMessageItem): CodexAgentMessageItem["phase"] =>
-  item.phase;
-
-const isCodexFinalAnswerPhase = (phase: CodexAgentMessageItem["phase"]): boolean =>
-  phase === "final_answer";
-
-const isCodexCommentaryPhase = (phase: CodexAgentMessageItem["phase"]): boolean =>
-  phase === "commentary";
-
-const hasVisibleCodexAgentMessageText = (item: CodexAgentMessageItem): boolean => {
-  return codexAgentMessageText(item).trim().length > 0;
-};
-
-const codexAgentMessageText = (item: CodexAgentMessageItem): string => item.text;
-
 const selectCodexFinalAgentMessage = (
   items: CodexTimedThreadItem[],
 ): CodexAgentMessageItem | null => {
   const visibleAgentMessages = items.filter(
     (item): item is CodexAgentMessageItem =>
-      item.type === "agentMessage" && hasVisibleCodexAgentMessageText(item),
+      item.type === "agentMessage" &&
+      item.phase !== "partial_answer" &&
+      item.text.trim().length > 0,
   );
   return (
-    [...visibleAgentMessages]
-      .reverse()
-      .find((item) => isCodexFinalAnswerPhase(codexAgentMessagePhase(item))) ??
-    [...visibleAgentMessages]
-      .reverse()
-      .find((item) => !isCodexCommentaryPhase(codexAgentMessagePhase(item))) ??
+    visibleAgentMessages.findLast((item) => item.phase === "final_answer") ??
+    visibleAgentMessages.findLast((item) => item.phase !== "commentary") ??
     visibleAgentMessages.at(-1) ??
     null
   );
@@ -266,7 +249,7 @@ export const toHistoryMessage = (
     return historyMessage;
   }
   if (item.type === "agentMessage") {
-    const text = codexAgentMessageText(item);
+    const text = item.text;
     const partsOptions: Parameters<typeof toHistoryParts>[3] = {
       includeTextFallback: false,
     };
@@ -532,11 +515,12 @@ const codexReasoningStreamParts = (
   value: CodexReasoningItem,
   messageId: string,
   partId: string,
+  completed: boolean,
 ): AgentStreamPart[] => {
   const text = [...value.summary, ...value.content]
     .filter((entry) => entry.trim().length > 0)
     .join("\n");
-  return text ? [{ kind: "reasoning", messageId, partId, text, completed: true }] : [];
+  return text ? [{ kind: "reasoning", messageId, partId, text, completed }] : [];
 };
 
 const codexPlanStreamParts = (
@@ -706,6 +690,7 @@ const codexCollabAgentToolCallStreamParts = (
     title: `Collab ${tool}`,
     status: statusFromCodexStatus(value.status),
   };
+  if (value.status === "interrupted") part.error = "Interrupted";
 
   if (value.prompt) {
     part.input = { prompt: value.prompt };
@@ -801,7 +786,29 @@ export const toStreamPart = (
 ): AgentStreamPart[] => {
   const partId = value.id;
   if (codexItemTypeMatches(value, "reasoning")) {
-    return codexReasoningStreamParts(value, messageId, partId);
+    return codexReasoningStreamParts(value, messageId, partId, !timingOptions?.running);
+  }
+  if (value.type === "sleep") {
+    const running = timingOptions?.running === true;
+    const duration =
+      value.durationMs < 1000 ? `${value.durationMs} ms` : `${value.durationMs / 1000} s`;
+    const label = running ? `Sleeping for ${duration}` : `Sleep ended (requested ${duration})`;
+    const part: Extract<AgentStreamPart, { kind: "tool" }> = {
+      kind: "tool",
+      toolType: "generic",
+      tool: "sleep",
+      messageId,
+      partId,
+      callId: partId,
+      title: label,
+      displayLabel: label,
+      status: running ? "running" : "completed",
+      input: { durationMs: value.durationMs },
+    };
+    if (running) part.preview = "Send a steer message to wake the agent immediately.";
+    if (value.startedAtMs != null) part.startedAtMs = value.startedAtMs;
+    if (value.completedAtMs != null) part.endedAtMs = value.completedAtMs;
+    return [part];
   }
   if (codexItemTypeMatches(value, "plan")) {
     return codexPlanStreamParts(value, messageId, partId);

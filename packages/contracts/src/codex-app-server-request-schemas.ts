@@ -70,12 +70,14 @@ export const codexAppServerSandboxPolicySchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+const imageDetailSchema = z.enum(["auto", "low", "high", "original"]);
+
 const textElementSchema = z.strictObject({
   byteRange: z.strictObject({ start: codexUsizeSchema, end: codexUsizeSchema }),
   placeholder: z.string().nullable(),
 });
 
-export const codexAppServerUserInputSchema = z.discriminatedUnion("type", [
+export const codexAppServerUserInputSchema = z.union([
   z.strictObject({
     type: z.literal("text"),
     text: z.string(),
@@ -83,14 +85,20 @@ export const codexAppServerUserInputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("image"),
-    detail: z.enum(["auto", "low", "high", "original"]).nullable().optional(),
+    fileId: z.string(),
+    detail: imageDetailSchema.nullish(),
+  }),
+  z.strictObject({
+    type: z.literal("image"),
+    detail: imageDetailSchema.nullish(),
     url: z.string(),
   }),
   z.strictObject({
     type: z.literal("localImage"),
-    detail: z.enum(["auto", "low", "high", "original"]).nullable().optional(),
+    detail: imageDetailSchema.nullish(),
     path: z.string(),
   }),
+  z.strictObject({ type: z.literal("audio"), fileId: z.string() }),
   z.strictObject({ type: z.literal("audio"), url: z.string() }),
   z.strictObject({ type: z.literal("localAudio"), path: z.string() }),
   z.strictObject({ type: z.literal("mention"), name: z.string(), path: z.string() }),
@@ -104,7 +112,7 @@ const responseItemContentSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("input_image"),
     image_url: z.string(),
-    detail: z.enum(["auto", "low", "high", "original"]).optional(),
+    detail: imageDetailSchema.optional(),
   }),
   z.strictObject({ type: z.literal("input_audio"), audio_url: z.string() }),
   z.strictObject({ type: z.literal("output_text"), text: z.string() }),
@@ -115,18 +123,24 @@ const agentMessageInputContentSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("encrypted_content"), encrypted_content: z.string() }),
 ]);
 
-const functionCallOutputContentItemSchema = z.discriminatedUnion("type", [
+const functionCallOutputContentItemSchema = z.union([
+  z.strictObject({
+    type: z.literal("input_image"),
+    file_id: z.string(),
+    detail: imageDetailSchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("input_audio"), file_id: z.string() }),
   z.strictObject({ type: z.literal("input_text"), text: z.string() }),
   z.strictObject({
     type: z.literal("input_image"),
     image_url: z.string(),
-    detail: z.enum(["auto", "low", "high", "original"]).optional(),
+    detail: imageDetailSchema.optional(),
   }),
   z.strictObject({ type: z.literal("input_audio"), audio_url: z.string() }),
   z.strictObject({ type: z.literal("encrypted_content"), encrypted_content: z.string() }),
 ]);
 
-const functionCallOutputBodySchema = z.union([
+export const functionCallOutputBodySchema = z.union([
   z.string(),
   z.array(functionCallOutputContentItemSchema),
 ]);
@@ -166,7 +180,7 @@ export const codexAppServerResponseItemSchema = z.discriminatedUnion("type", [
     ...responseItemFields,
     role: z.string(),
     content: z.array(responseItemContentSchema),
-    phase: z.enum(["commentary", "final_answer"]).optional(),
+    phase: z.enum(["commentary", "partial_answer", "final_answer"]).optional(),
   }),
   z.strictObject({
     type: z.literal("agent_message"),
@@ -364,6 +378,10 @@ export const codexAppServerRequestParamsSchemas = {
     cwd: nullableString,
   }),
   "configRequirements/read": z.undefined(),
+  "experimentalFeature/list": z.strictObject({
+    threadId: z.string(),
+    cursor: nullableString,
+  }),
   "model/list": z.strictObject({
     cursor: nullableString,
     limit: nullableUint32,
@@ -505,6 +523,13 @@ export const codexAppServerRequestParamsSchemas = {
     threadId: nullableString,
     timeoutSecs: codexUint64Schema.nullable().optional(),
   }),
+  "turn/settings/update": z.strictObject({
+    threadId: z.string(),
+    turnId: z.string(),
+    model: nullableString,
+    effort: codexAppServerReasoningEffortSchema.nullish(),
+    serviceTier: nullableString,
+  }),
   "turn/start": z.strictObject({
     threadId: z.string(),
     clientUserMessageId: nullableString,
@@ -556,6 +581,10 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
   z.strictObject({
     method: z.literal("configRequirements/read"),
     params: codexAppServerRequestParamsSchemas["configRequirements/read"],
+  }),
+  z.strictObject({
+    method: z.literal("experimentalFeature/list"),
+    params: codexAppServerRequestParamsSchemas["experimentalFeature/list"],
   }),
   z.strictObject({
     method: z.literal("model/list"),
@@ -644,6 +673,10 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
   z.strictObject({
     method: z.literal("mcpServer/oauth/login"),
     params: codexAppServerRequestParamsSchemas["mcpServer/oauth/login"],
+  }),
+  z.strictObject({
+    method: z.literal("turn/settings/update"),
+    params: codexAppServerRequestParamsSchemas["turn/settings/update"],
   }),
   z.strictObject({
     method: z.literal("turn/start"),

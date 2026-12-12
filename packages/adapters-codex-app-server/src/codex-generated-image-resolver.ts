@@ -141,7 +141,8 @@ export class CodexGeneratedImageResolver {
       let retainedBytes = 0;
       const admittedImages: AgentGeneratedImageBatchInput["images"] = [];
       for (const { identity, result } of selections) {
-        const bytes = "preparation" in result ? result.preparation.item.result.length * 2 : 0;
+        const bytes =
+          "preparation" in result ? (result.preparation.item.result?.length ?? 0) * 2 : 0;
         if (retainedBytes + bytes > IMAGE_BATCH_RETAINED_BYTE_LIMIT) continue;
         retainedBytes += bytes;
         admittedImages.push(identity);
@@ -220,7 +221,7 @@ export class CodexGeneratedImageResolver {
         return { representation: "saved_file", path: item.savedPath, revision: input.revision };
       const [part] = await this.prepare([{ item, context: {} }], owner.signal);
       this.assertCurrent(owner);
-      if (!part?.output)
+      if (!part?.output || !item.result)
         throw unavailable(
           input.itemId,
           "the runtime returned no saved file or inline image. Check the runtime response.",
@@ -420,6 +421,8 @@ const selectImage = (
     );
   const { item } = selected;
   if (item.savedPath !== undefined) return { ...selected, item: { ...item, result: "" } };
+  if (!item.result)
+    throw unavailable(identity.itemId, "Codex provided no saved file or inline image.");
   if (
     item.result.length > LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT ||
     (item.result.length / 4) * 3 -

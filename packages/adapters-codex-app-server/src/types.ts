@@ -63,6 +63,7 @@ import type {
   CodexAppServerUserInput,
   RuntimeApprovalReplyOutcome,
   CodexAppServerRequestParamsMap,
+  CodexAppServerClientRequestMap,
 } from "@openducktor/contracts";
 import type {
   AgentEvent,
@@ -82,7 +83,11 @@ import type {
 export type CodexJsonRpcRequest = CodexAppServerClientRequest;
 
 export type CodexJsonRpcTransport = {
-  request(request: CodexJsonRpcRequest): Promise<CodexAppServerRequestResult>;
+  /** Mark the response in stream order, before forwarding any later events from the same read. */
+  request(
+    request: CodexJsonRpcRequest,
+    onResponse?: () => void,
+  ): Promise<CodexAppServerRequestResult>;
 };
 
 type CodexJsonRpcTransportFactory = (runtimeId: string) => CodexJsonRpcTransport;
@@ -163,6 +168,7 @@ export type CodexTextGenerationFolder = { repoPath: string };
 export type CodexTextGenerationInput = AgentTextGenerationInput & CodexTextGenerationFolder;
 
 export type CodexSessionState = {
+  awaitingResumedTurn?: boolean;
   summary: AgentSessionSummary;
   nativeName?: string | null;
   contextOwnerThreadId?: string;
@@ -191,7 +197,10 @@ export type CodexAppServerClient = {
   initialize(params: CodexAppServerInitializeParams): Promise<void>;
   configRead(params: CodexAppServerConfigReadParams): Promise<CodexAppServerConfigReadResponse>;
   configRequirementsRead(): Promise<CodexAppServerConfigRequirementsReadResponse>;
-  modelList(): Promise<CodexModelListResponse>;
+  experimentalFeatureList(
+    params: CodexAppServerRequestParamsMap["experimentalFeature/list"],
+  ): Promise<CodexAppServerClientRequestMap["experimentalFeature/list"]["result"]>;
+  modelList(params?: CodexAppServerRequestParamsMap["model/list"]): Promise<CodexModelListResponse>;
   skillsList(params: CodexSkillsListParams): Promise<CodexAppServerSkillsListResponse>;
   mcpServerStatusList(
     params: CodexAppServerMcpServerStatusListParams,
@@ -200,7 +209,10 @@ export type CodexAppServerClient = {
     params: CodexAppServerMcpServerOauthLoginParams,
   ): Promise<CodexAppServerMcpServerOauthLoginResponse>;
   threadStart(params: CodexThreadStartParams): Promise<CodexThreadStartResult>;
-  threadResume(params: CodexThreadResumeParams): Promise<CodexThreadResumeResult>;
+  threadResume(
+    params: CodexThreadResumeParams,
+    onResponse?: () => void,
+  ): Promise<CodexThreadResumeResult>;
   threadFork(params: CodexThreadForkParams): Promise<CodexThreadForkResult>;
   threadSetName(params: CodexThreadSetNameParams): Promise<CodexAppServerThreadSetNameResult>;
   threadCompactStart(
@@ -234,6 +246,9 @@ export type CodexAppServerClient = {
   threadBackgroundTerminalsClean(
     params: CodexAppServerThreadBackgroundTerminalsCleanParams,
   ): Promise<CodexAppServerThreadSetNameResult>;
+  turnSettingsUpdate(
+    params: CodexAppServerRequestParamsMap["turn/settings/update"],
+  ): Promise<CodexAppServerClientRequestMap["turn/settings/update"]["result"]>;
   turnStart(params: CodexTurnStartParams): Promise<CodexTurnStartResult>;
   turnSteer(params: CodexTurnSteerParams): Promise<CodexAppServerTurnSteerResult>;
   turnInterrupt(params: CodexTurnInterruptParams): Promise<CodexAppServerTurnInterruptResult>;

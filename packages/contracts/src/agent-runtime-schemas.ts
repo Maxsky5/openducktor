@@ -16,17 +16,6 @@ export {
   knownRuntimeKindValues,
 } from "./runtime-kind-schemas";
 
-export const codexReasoningEffortValues = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-] as const;
-export const codexReasoningEffortSchema = z.enum(codexReasoningEffortValues);
-export type CodexReasoningEffort = z.infer<typeof codexReasoningEffortSchema>;
-
 export const runtimeKindSchema = knownRuntimeKindSchema;
 export type RuntimeKind = KnownRuntimeKind;
 

@@ -15,20 +15,21 @@ import { fileDiffSchema, fileStatusSchema } from "./git-schemas";
 
 const nonEmptyStringSchema = z.string().trim().min(1);
 
+const attachmentFormatsSchema = z.object({
+  image: z.array(nonEmptyStringSchema).optional(),
+  audio: z.array(nonEmptyStringSchema).optional(),
+  video: z.array(nonEmptyStringSchema).optional(),
+  pdf: z.array(nonEmptyStringSchema).optional(),
+});
+
 export const agentModelAttachmentSupportSchema = z
   .object({
     image: z.boolean(),
     audio: z.boolean(),
     video: z.boolean(),
     pdf: z.boolean(),
-    mimeTypes: z
-      .object({
-        image: z.array(nonEmptyStringSchema).optional(),
-        audio: z.array(nonEmptyStringSchema).optional(),
-        video: z.array(nonEmptyStringSchema).optional(),
-        pdf: z.array(nonEmptyStringSchema).optional(),
-      })
-      .optional(),
+    mimeTypes: attachmentFormatsSchema.optional(),
+    fileExtensions: attachmentFormatsSchema.optional(),
   })
   .strict();
 export type AgentModelAttachmentSupport = z.infer<typeof agentModelAttachmentSupportSchema>;
@@ -42,6 +43,7 @@ export const agentModelDescriptorSchema = z
     modelName: nonEmptyStringSchema,
     aliases: z.array(nonEmptyStringSchema).optional(),
     variants: z.array(z.string()),
+    variantDescriptions: z.record(z.string(), z.string()).optional(),
     speedLevels: z.array(agentSpeedLevelSchema).optional(),
     contextWindow: z.number().int().positive().optional(),
     outputLimit: z.number().int().positive().optional(),

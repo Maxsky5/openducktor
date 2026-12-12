@@ -53,7 +53,7 @@ const streamPartMapper = (
     }
     const itemId = input.item.id;
     return streamPartEvents(name, ctx, input.item, itemId, undefined, {
-      allowStartedAtOnly: input.kind === "item_started",
+      running: input.kind === "item_started",
     });
   },
   fromThreadItem(input, ctx): CodexMappingResult {
@@ -61,14 +61,25 @@ const streamPartMapper = (
       return emptyCodexMappingResult();
     }
     const itemId = input.item.id;
-    return streamPartEvents(name, ctx, input.item, itemId, input.timestamp);
+    return streamPartEvents(name, ctx, input.item, itemId, input.timestamp, {
+      running:
+        (itemType === "sleep" || itemType === "reasoning") &&
+        input.turn?.status === "inProgress" &&
+        input.item.completedAtMs == null,
+    });
   },
 });
 
 export const fileChangeMapper: CodexEventMapper = {
-  name: "file_change",
-  createState: noCodexMapperState,
+  ...streamPartMapper("file_change", "fileChange"),
   fromLive(input, ctx): CodexMappingResult {
+    if (
+      input.kind === "item_started" &&
+      input.item.type === "fileChange" &&
+      input.item.changes.length > 0
+    ) {
+      return streamPartEvents(this.name, ctx, input.item, input.item.id);
+    }
     if (
       input.kind !== "notification" ||
       input.notification.method !== "item/fileChange/patchUpdated"
@@ -93,15 +104,9 @@ export const fileChangeMapper: CodexEventMapper = {
       itemId,
     );
   },
-  fromThreadItem(input, ctx): CodexMappingResult {
-    if (!codexItemTypeMatches(input.item, "fileChange")) {
-      return emptyCodexMappingResult();
-    }
-    const itemId = input.item.id;
-    return streamPartEvents(this.name, ctx, input.item, itemId, input.timestamp);
-  },
 };
 
+export const sleepMapper = streamPartMapper("sleep", "sleep");
 export const reasoningMapper = streamPartMapper("reasoning", "reasoning");
 export const planMapper = streamPartMapper("plan", "plan");
 export const commandToolMapper = streamPartMapper("command_tool", "commandExecution");

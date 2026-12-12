@@ -325,6 +325,7 @@ export type CodexGoalControlInput = SessionRef &
 
 // Conservative bounds from the native model catalog, clamped by the effective configuration.
 const CODEX_HANDOFF_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
+  ["gpt-6.3-astra", 272_000],
   ["gpt-6.2-sol", 500_000],
   ["gpt-6.2-astra", 272_000],
   ["gpt-6.1-terra", 500_000],

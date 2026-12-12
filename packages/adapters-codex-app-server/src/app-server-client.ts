@@ -39,8 +39,11 @@ export const createCodexAppServerClient = (
     async configRequirementsRead() {
       return requestCodex(transport, { method: "configRequirements/read", params: undefined });
     },
-    async modelList() {
-      return requestCodex(transport, { method: "model/list", params: {} });
+    async experimentalFeatureList(params) {
+      return requestCodex(transport, { method: "experimentalFeature/list", params });
+    },
+    async modelList(params = {}) {
+      return requestCodex(transport, { method: "model/list", params });
     },
     async skillsList(params: CodexSkillsListParams) {
       return requestCodex(transport, { method: "skills/list", params });
@@ -89,6 +92,9 @@ export const createCodexAppServerClient = (
     },
     async threadFork(params: CodexThreadForkParams) {
       return requestCodex(transport, { method: "thread/fork", params });
+    },
+    async turnSettingsUpdate(params) {
+      return requestCodex(transport, { method: "turn/settings/update", params });
     },
     async turnStart(params: CodexTurnStartParams) {
       return requestCodex(transport, { method: "turn/start", params });

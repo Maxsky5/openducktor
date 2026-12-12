@@ -221,6 +221,10 @@ export type CodexAppServerRequestResultMap = {
   initialize: CodexAppServerInitializeResponse;
   "config/read": CodexAppServerConfigReadResponse;
   "configRequirements/read": CodexAppServerConfigRequirementsReadResponse;
+  "experimentalFeature/list": {
+    data: { name: string; enabled: boolean }[];
+    nextCursor: string | null;
+  };
   "model/list": CodexAppServerModelListResponse;
   "thread/fork": CodexAppServerThreadForkResult;
   "thread/list": CodexAppServerThreadListResponse;
@@ -243,6 +247,7 @@ export type CodexAppServerRequestResultMap = {
   "skills/list": CodexAppServerSkillsListResponse;
   "mcpServerStatus/list": CodexAppServerMcpServerStatusListResponse;
   "mcpServer/oauth/login": CodexAppServerMcpServerOauthLoginResponse;
+  "turn/settings/update": { status: "applied" | "targetUnavailable" };
   "turn/start": CodexAppServerTurnStartResult;
   "turn/steer": CodexAppServerTurnSteerResult;
   "turn/interrupt": CodexAppServerTurnInterruptResult;
@@ -260,6 +265,10 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   initialize: codexAppServerInitializeResponseSchema,
   "config/read": codexAppServerConfigReadResponseSchema,
   "configRequirements/read": codexAppServerConfigRequirementsReadResponseSchema,
+  "experimentalFeature/list": z.object({
+    data: z.array(z.object({ name: z.string(), enabled: z.boolean() })),
+    nextCursor: z.string().nullable(),
+  }),
   "model/list": codexAppServerModelListResponseSchema,
   "thread/fork": codexAppServerThreadLaunchResultSchema,
   "thread/list": codexAppServerThreadListResponseSchema,
@@ -283,6 +292,7 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "skills/list": codexAppServerSkillsListResponseSchema,
   "mcpServerStatus/list": codexAppServerMcpServerStatusListResponseSchema,
   "mcpServer/oauth/login": codexAppServerMcpServerOauthLoginResponseSchema,
+  "turn/settings/update": z.object({ status: z.enum(["applied", "targetUnavailable"]) }),
   "turn/start": codexAppServerTurnStartResultSchema,
   "turn/steer": codexAppServerTurnSteerResultSchema,
   "turn/interrupt": codexAppServerEmptyResponseSchema,

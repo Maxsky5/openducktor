@@ -41,13 +41,13 @@ export const codexImageGenerationPart = (
   if (item.savedPath !== undefined) part.savedPath = item.savedPath;
   if (item.status === "completed") {
     part.status = "completed";
-    if (
-      preparedRevision !== undefined ||
-      (item.savedPath === undefined && item.result.length > 0)
-    ) {
-      part.output = {
-        revision: preparedRevision ?? inlineImageRevision(item.result),
-      };
+    if (preparedRevision !== undefined) {
+      part.output = { revision: preparedRevision };
+    } else if (item.savedPath === undefined && item.fileId !== undefined) {
+      part.previewUnavailableReason =
+        "Codex supplied only a file ID. Open the image in Codex to view it.";
+    } else if (item.savedPath === undefined && item.result) {
+      part.output = { revision: inlineImageRevision(item.result) };
     }
     return part;
   }

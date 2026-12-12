@@ -42,6 +42,70 @@ import {
 import { z } from "zod";
 
 describe("Codex app-server protocol", () => {
+  test("reads file references and function outputs in current thread items", () => {
+    const generation = {
+      type: "imageGeneration",
+      id: "generated",
+      status: "completed",
+      failure: null,
+      revisedPrompt: null,
+    };
+    const references = [
+      {
+        ...generation,
+        fileId: "file-1",
+        generationId: "generation",
+        imageMetadata: { size: "small" },
+        inputImages: [{ path: "a.png", sha256: "abc" }],
+      },
+      {
+        type: "functionCallOutput",
+        id: "output",
+        name: "result",
+        namespace: null,
+        output: [{ type: "input_text", text: "OK" }],
+      },
+      {
+        type: "userMessage",
+        id: "input",
+        clientId: null,
+        content: [
+          { type: "image", fileId: "file-1" },
+          { type: "audio", fileId: "file-2" },
+        ],
+      },
+    ];
+    expect(references.map((item) => codexAppServerThreadItemSchema.parse(item))).toEqual(
+      references,
+    );
+    expect(codexAppServerThreadItemSchema.safeParse(generation).success).toBe(false);
+  });
+  test.each(["openaiForm", "openai/form"])(
+    "reads %s elicitation with environment scope",
+    (mode) => {
+      const params = {
+        mode,
+        threadId: "thread",
+        turnId: null,
+        serverName: "server",
+        environmentId: "env",
+        _meta: null,
+        message: "Confirm",
+        requestedSchema: {},
+      };
+      expect(codexAppServerMcpServerElicitationRequestParamsSchema.parse(params)).toEqual(params);
+    },
+  );
+  test("accepts live settings and rejects unknown response statuses", () => {
+    const request = {
+      method: "turn/settings/update",
+      params: { threadId: "thread", turnId: "turn", effort: "persistent", serviceTier: null },
+    };
+    expect(parseCodexAppServerClientRequest(request)).toEqual(request);
+    expect(() =>
+      parseCodexAppServerRequestResult("turn/settings/update", { status: "unknown" }),
+    ).toThrow();
+  });
   test("keeps free-form thread sources distinct from structured session sources", () => {
     const threadSource: CodexAppServerThreadSource = "user-created-thread";
     const sessionSource: CodexAppServerSessionSource = { custom: "external-runtime" };
@@ -769,12 +833,14 @@ describe("Codex app-server protocol", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  test("accepts new error records even when Codex reuses a known HTTP error key", () => {
     const turn = {
       completedAt: null,
       durationMs: null,
       error: {
         message: "Unavailable",
-        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
         additionalDetails: null,
       },
       id: "turn-1",
@@ -783,25 +849,23 @@ describe("Codex app-server protocol", () => {
       startedAt: 1,
       status: "failed",
     } as const;
-    expect(codexAppServerTurnSchema.safeParse(turn).success).toBe(true);
-    expect(
-      codexAppServerTurnSchema.safeParse({
-        ...turn,
-        error: {
-          ...turn.error,
-          codexErrorInfo: { httpConnectionFailed: { httpStatusCode: -1 } },
-        },
-      }).success,
-    ).toBe(false);
-    expect(
-      codexAppServerTurnSchema.safeParse({
-        ...turn,
-        error: {
-          ...turn.error,
-          codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 65_536 } },
-        },
-      }).success,
-    ).toBe(false);
+    for (const httpStatusCode of [503, -1, 65_536, "future"]) {
+      const codexErrorInfo = { httpConnectionFailed: { httpStatusCode } };
+      expect(
+        codexAppServerTurnSchema.parse({
+          ...turn,
+          error: { ...turn.error, codexErrorInfo },
+        }).error?.codexErrorInfo,
+      ).toEqual(codexErrorInfo);
+    }
+    for (const codexErrorInfo of [true, 123, []]) {
+      expect(
+        codexAppServerTurnSchema.safeParse({
+          ...turn,
+          error: { ...turn.error, codexErrorInfo },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   test.each([
@@ -810,7 +874,15 @@ describe("Codex app-server protocol", () => {
     "modelNotFound",
     "policyCapacityUnavailable",
     "tooManyDenials",
-  ])("preserves Codex 0.166.0 failed-turn error %s", (codexErrorInfo) => {
+    "inferenceHookDenied",
+    "bioPolicy",
+    "apiKeySpendLimitExceeded",
+    "projectSpendLimitExceeded",
+    "organizationSpendLimitExceeded",
+    "gatewaySpendLimitExceeded",
+    "unknownError",
+    { futureFailure: { detail: 123 } },
+  ])("preserves failed-turn error %j", (codexErrorInfo) => {
     const notification = {
       method: "turn/completed",
       params: {
@@ -836,7 +908,7 @@ describe("Codex app-server protocol", () => {
           ...notification.params,
           turn: {
             ...notification.params.turn,
-            error: { ...notification.params.turn.error, codexErrorInfo: "unknownError" },
+            error: { ...notification.params.turn.error, codexErrorInfo: 42 },
           },
         },
       }).success,

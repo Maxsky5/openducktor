@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CodexAppServerAccountRateLimitsResponse } from "@openducktor/contracts";
 import {
+  isCodexUsageLimitTurn,
   codexUsageLimitHistoryNotice,
   codexUsageRecovery,
   readCodexLatestUsageLimitStop,
@@ -27,6 +28,16 @@ const usageLimitError = {
 };
 
 describe("Codex usage recovery", () => {
+  test.each([
+    "apiKeySpendLimitExceeded",
+    "projectSpendLimitExceeded",
+    "organizationSpendLimitExceeded",
+    "gatewaySpendLimitExceeded",
+  ])("does not schedule recovery for %s", (codexErrorInfo) => {
+    expect(
+      isCodexUsageLimitTurn({ status: "failed", error: { ...usageLimitError, codexErrorInfo } }),
+    ).toBe(false);
+  });
   test("only an allowed account read is a recovery", () => {
     expect(
       codexUsageRecovery(

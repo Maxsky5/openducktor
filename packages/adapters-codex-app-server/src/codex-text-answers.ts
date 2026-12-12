@@ -51,6 +51,7 @@ export class CodexTextAnswers {
       notification.method === "item/completed" &&
       notification.params.item.type === "agentMessage" &&
       notification.params.item.phase !== "commentary" &&
+      notification.params.item.phase !== "partial_answer" &&
       notification.params.item.delivery !== "async"
     ) {
       answer.text = notification.params.item.text;

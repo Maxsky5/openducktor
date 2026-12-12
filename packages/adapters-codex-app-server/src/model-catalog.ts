@@ -28,7 +28,8 @@ const validateModelSelection = (
   model: AgentModelSelection,
 ): void => {
   const record = catalog.data.find(
-    (candidate) => candidate.model === model.modelId || candidate.id === model.modelId,
+    (candidate) =>
+      !candidate.hidden && (candidate.model === model.modelId || candidate.id === model.modelId),
   );
   if (!record) {
     throw new Error(
@@ -38,7 +39,7 @@ const validateModelSelection = (
   const supportedEfforts = record.supportedReasoningEfforts.map((effort) => effort.reasoningEffort);
   if (model.variant !== undefined && !supportedEfforts.includes(model.variant)) {
     throw new Error(
-      `Codex model '${model.providerId}/${model.modelId}' does not support reasoning effort '${model.variant}'.`,
+      `Codex model '${model.providerId}/${model.modelId}' does not support reasoning effort '${model.variant}'. Select a model that supports this effort.`,
     );
   }
   if (model.speed !== undefined && !record.serviceTiers.some((tier) => tier.id === model.speed)) {
@@ -56,13 +57,26 @@ export const toTransportModelSelection = (model: AgentModelSelection) => {
     : { ...transport, effort: codexAppServerReasoningEffortSchema.parse(model.variant) };
 };
 
+export const CODEX_AUDIO_FORMATS: ReadonlyMap<string, string> = new Map([
+  [".wav", "audio/wav"],
+  [".mp3", "audio/mpeg"],
+  [".m4a", "audio/mp4"],
+  [".webm", "audio/webm"],
+  [".ogg", "audio/ogg"],
+]);
+
 const toAttachmentSupport = (inputModalities: string[]): AgentModelAttachmentSupport => {
-  return {
+  const support: AgentModelAttachmentSupport = {
     image: inputModalities.includes("image"),
-    audio: false,
+    audio: inputModalities.includes("audio"),
     video: false,
     pdf: false,
   };
+  if (support.audio) {
+    support.mimeTypes = { audio: [...CODEX_AUDIO_FORMATS.values()] };
+    support.fileExtensions = { audio: [...CODEX_AUDIO_FORMATS.keys()] };
+  }
+  return support;
 };
 
 const toModelDescriptor = (
@@ -75,6 +89,12 @@ const toModelDescriptor = (
     modelId: model.model,
     modelName: model.displayName,
     variants: model.supportedReasoningEfforts.map((effort) => effort.reasoningEffort),
+    variantDescriptions: Object.fromEntries(
+      model.supportedReasoningEfforts.map(({ reasoningEffort, description }) => [
+        reasoningEffort,
+        description,
+      ]),
+    ),
     attachmentSupport: toAttachmentSupport(model.inputModalities),
   };
   const speedLevels = model.serviceTiers
@@ -84,16 +104,25 @@ const toModelDescriptor = (
   return descriptor;
 };
 
-export const toCatalog = (response: CodexModelListResponse): AgentModelCatalog => ({
-  runtime: CODEX_RUNTIME_DESCRIPTOR,
-  models: response.data.map(toModelDescriptor),
-  defaultModelsByProvider: response.data.some((model) => model.isDefault)
-    ? {
-        [CODEX_MODEL_PROVIDER_ID]:
-          response.data.find((model) => model.isDefault)?.model ?? response.data[0]?.model ?? "",
-      }
-    : {},
-});
+export const toCatalog = (response: CodexModelListResponse): AgentModelCatalog => {
+  const visible = response.data.filter((model) => !model.hidden);
+  const preferred = visible.find((model) => model.isDefault);
+  return {
+    runtime: CODEX_RUNTIME_DESCRIPTOR,
+    models: visible.map(toModelDescriptor),
+    defaultModelsByProvider: preferred ? { [CODEX_MODEL_PROVIDER_ID]: preferred.model } : {},
+  };
+};
+
+const listModels = async (client: CodexAppServerClient): Promise<CodexModelListResponse> => {
+  const data: CodexModelListResponse["data"] = [];
+  let page = await client.modelList();
+  for (;;) {
+    data.push(...page.data);
+    if (page.nextCursor === null) return { data, nextCursor: null };
+    page = await client.modelList({ cursor: page.nextCursor });
+  }
+};
 
 type CachedCodexModelList = {
   value?: CodexModelListResponse;
@@ -117,7 +146,7 @@ export class CodexModels {
     if (cached?.pending) {
       return cached.pending;
     }
-    const pending = client.modelList().then(
+    const pending = listModels(client).then(
       (value) => {
         this.modelListByRuntimeId.set(runtimeId, { value, fetchedAtMs: Date.now() });
         return value;
@@ -140,7 +169,9 @@ export class CodexModels {
     client: CodexAppServerClient,
     runtimeId: string,
     model: AgentModelSelection,
-  ): Promise<void> {
-    validateModelSelection(await this.list(client, runtimeId), model);
+  ): Promise<CodexModelListResponse> {
+    const catalog = await this.list(client, runtimeId);
+    validateModelSelection(catalog, model);
+    return catalog;
   }
 }
