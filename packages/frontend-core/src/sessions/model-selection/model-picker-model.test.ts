@@ -303,28 +303,16 @@ describe("model-picker-model", () => {
         { id: "codex", runtimeKind: "codex", name: "Codex" },
         { id: "codex:work", runtimeKind: "codex", name: "Work" },
       ],
-      resources: [
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "codex",
-          catalog: codexCatalog,
-          isLoading: false,
-          isEnabled: true,
-          error: null,
-          unavailableReason: null,
-          retry: async () => {},
-        },
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "codex:work",
-          catalog: codexCatalog,
-          isLoading: false,
-          isEnabled: true,
-          error: null,
-          unavailableReason: null,
-          retry: async () => {},
-        },
-      ],
+      resources: ["codex", "codex:work"].map((runtimeProfileId) => ({
+        runtimeKind: "codex" as const,
+        runtimeProfileId,
+        catalog: codexCatalog,
+        isLoading: false,
+        isEnabled: true,
+        error: null,
+        unavailableReason: null,
+        retry: async () => {},
+      })),
     });
     const legacyDefaultFavorite: AgentModelFavorite = {
       runtimeKind: "codex",
@@ -372,7 +360,6 @@ describe("model-picker-model", () => {
       { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt-5" },
       workFavorite,
     ]);
-    // Every emitted picker item value must satisfy the strict host favorites schema.
     expect(
       agentModelFavoritesSchema.parse([...defaultItems, ...workItems].map((i) => i.value)),
     ).toHaveLength(4);

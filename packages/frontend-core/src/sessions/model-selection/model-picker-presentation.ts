@@ -1,9 +1,8 @@
-import {
-  resolveRuntimeProfileId,
-  type AgentModelFavorite,
-  type RuntimeDescriptor,
-  type RuntimeKind,
-  type RuntimeProfileId,
+import type {
+  AgentModelFavorite,
+  RuntimeDescriptor,
+  RuntimeKind,
+  RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   type AgentModelAttachmentSupport,
@@ -17,6 +16,7 @@ import { formatTokenCompact } from "../../lib/format-token-count";
 import { formatHarnessAndProfileName } from "../../lib/runtime-profile-labels";
 import type { SelectOption } from "../../lib/select-option";
 import {
+  hasAvailableModelPickerFavorites,
   matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
   type ModelPickerFavoriteState,
@@ -174,14 +174,6 @@ export const resolveModelTriggerSummary = ({
   };
 };
 
-const matchesFavoriteRuntime = (
-  runtime: ModelPickerRuntime,
-  favorite: AgentModelFavorite,
-): boolean =>
-  runtime.descriptor.kind === favorite.runtimeKind &&
-  modelPickerRuntimeProfileId(runtime) ===
-    resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
-
 /**
  * The view that a picker opens on: favorites when the runtimes have any, else the selected
  * model's runtime profile when editable, else the first usable runtime profile.
@@ -196,29 +188,20 @@ export const resolveModelPickerActiveView = (
   if (selectionPolicy.kind === "speed_only") {
     return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
-  const availableFavorites = favorites?.filter((favorite) =>
-    runtimes.some(
-      (runtime) => runtime.isEnabledForFavorites && matchesFavoriteRuntime(runtime, favorite),
-    ),
-  );
   if (selectionPolicy.kind === "runtime_locked") {
-    const lockedProfileId = resolveRuntimeProfileId(
-      selectionPolicy.runtimeKind,
-      selectionPolicy.runtimeProfileId,
-    );
     if (
-      availableFavorites?.some(
-        (favorite) =>
-          favorite.runtimeKind === selectionPolicy.runtimeKind &&
-          resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId) ===
-            lockedProfileId,
+      hasAvailableModelPickerFavorites(
+        runtimes,
+        favorites,
+        selectionPolicy.runtimeKind,
+        selectionPolicy.runtimeProfileId,
       )
     ) {
       return "favorites";
     }
-    return lockedProfileId;
+    return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
   }
-  if (availableFavorites?.length) {
+  if (hasAvailableModelPickerFavorites(runtimes, favorites)) {
     return "favorites";
   }
   const targetProfileId = selectedRuntimeProfileId ?? selectedRuntimeKind ?? null;

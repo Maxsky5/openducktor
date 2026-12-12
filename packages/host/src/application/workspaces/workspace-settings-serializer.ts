@@ -31,8 +31,8 @@ export const withSerializedConfigWrites = (
       serialize(service.updateRepoGitConfig(workspaceId, git)),
     saveSettingsSnapshotWith: (prepared, commit) =>
       serialize(service.saveSettingsSnapshotWith(prepared, commit)),
-    updateAgentModelFavorites: (favorites) =>
-      serialize(service.updateAgentModelFavorites(favorites)),
+    updateAgentModelFavorites: (favorites, options) =>
+      serialize(service.updateAgentModelFavorites(favorites, options)),
     updateKanbanTaskCardView: (taskCardView) =>
       serialize(service.updateKanbanTaskCardView(taskCardView)),
     updateSidebarSessionGrouping: (grouping) =>

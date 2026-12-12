@@ -2289,33 +2289,36 @@ describe("ModelPicker", () => {
         { id: "codex", runtimeKind: "codex", name: "Codex" },
         { id: "codex:work", runtimeKind: "codex", name: "Work" },
       ],
-      resources: [
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "codex",
-          catalog: astraCatalog,
-          isLoading: false,
-          isEnabled: true,
-          error: null,
-          unavailableReason: null,
-          retry: async () => {},
-        },
-        {
-          runtimeKind: "codex",
-          runtimeProfileId: "codex:work",
-          catalog: astraCatalog,
-          isLoading: false,
-          isEnabled: true,
-          error: null,
-          unavailableReason: null,
-          retry: async () => {},
-        },
-      ],
+      resources: ["codex", "codex:work"].map((runtimeProfileId) => ({
+        runtimeKind: "codex" as const,
+        runtimeProfileId,
+        catalog: astraCatalog,
+        isLoading: false,
+        isEnabled: true,
+        error: null,
+        unavailableReason: null,
+        retry: async () => {},
+      })),
     });
 
-    let storedFavorites: AgentModelFavorite[] = [
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-    ];
+    const existingFavorite: AgentModelFavorite = {
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+    };
+    const defaultAstraFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+    const workAstraFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      runtimeProfileId: "codex:work",
+      providerId: "codex",
+      modelId: "gpt-6.3-astra",
+    };
+
+    let storedFavorites: AgentModelFavorite[] = [existingFavorite];
     const hostClient = createHostClient(async (command, args, resultSchema) => {
       if (command === "workspace_get_settings_snapshot") {
         return resultSchema.parse(
@@ -2343,12 +2346,7 @@ describe("ModelPicker", () => {
       return (
         <ModelPicker
           runtimes={runtimes}
-          value={{
-            runtimeKind: "codex",
-            runtimeProfileId: "codex",
-            providerId: "codex",
-            modelId: "gpt-6.3-astra",
-          }}
+          value={{ ...defaultAstraFavorite, runtimeProfileId: "codex" }}
           favoriteState={favorites}
           selectionPolicy={{ kind: "editable" }}
           options={defaultOptions}
@@ -2382,15 +2380,7 @@ describe("ModelPicker", () => {
         screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }),
       ).toBeTruthy();
     });
-    expect(storedFavorites).toEqual([
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-    ]);
+    expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite]);
 
     // Switching to the Work profile shows the model unstarred until starred on Work itself.
     await act(async () => {
@@ -2406,21 +2396,7 @@ describe("ModelPicker", () => {
         screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }),
       ).toBeTruthy();
     });
-    expect(storedFavorites).toEqual([
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-    ]);
+    expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite, workAstraFavorite]);
 
     // Removing the favorite on the default profile keeps the Work profile favorite intact.
     await act(async () => {
@@ -2432,14 +2408,6 @@ describe("ModelPicker", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })).toBeTruthy();
     });
-    expect(storedFavorites).toEqual([
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        providerId: "codex",
-        modelId: "gpt-6.3-astra",
-      },
-    ]);
+    expect(storedFavorites).toEqual([existingFavorite, workAstraFavorite]);
   });
 });

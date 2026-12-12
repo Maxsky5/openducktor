@@ -68,6 +68,11 @@ export type WorkspaceSettingsError =
   | HostValidationErrorAggregate
   | SettingsConfigError;
 
+export type UpdateAgentModelFavoritesOptions = {
+  /** Keeps existing named-profile favorites untouched for remote clients without profile favorite support. */
+  readonly preserveNamedProfiles?: boolean;
+};
+
 export type WorkspaceSettingsService = {
   readRemoteAccessSettings(): Effect.Effect<RemoteAccessSettings, WorkspaceSettingsError>;
   saveRemoteAccessSettings(
@@ -175,6 +180,7 @@ export type WorkspaceSettingsService = {
   ): Effect.Effect<A, E | WorkspaceSettingsError>;
   updateAgentModelFavorites(
     favorites: AgentModelFavorite[],
+    options?: UpdateAgentModelFavoritesOptions,
   ): Effect.Effect<AgentModelFavorite[], WorkspaceSettingsError>;
   updateKanbanTaskCardView(
     taskCardView: KanbanTaskCardView,

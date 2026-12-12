@@ -200,13 +200,13 @@ describe("config-schemas", () => {
       globalPromptAppends: {},
     });
     const favorites = agentModelFavoritesSchema.parse([
-      { runtimeKind: "opencode", providerId: " openai ", modelId: " gpt-5 " },
       {
         runtimeKind: "opencode",
         runtimeProfileId: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
+        providerId: " openai ",
+        modelId: " gpt-5 ",
       },
+      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
       { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
       {
         runtimeKind: "codex",
@@ -230,20 +230,20 @@ describe("config-schemas", () => {
       },
       { runtimeKind: "opencode", providerId: "proxy", modelId: "gpt-5" },
     ]);
-    expect(agentModelFavoriteKey(favorites[0]!)).toBe(
+    expect(agentModelFavoriteKey(favorites[0])).toBe(
       "opencode\u0000opencode\u0000openai\u0000gpt-5",
     );
-    expect(agentModelFavoriteKey(favorites[2]!)).toBe(
+    expect(agentModelFavoriteKey(favorites[2])).toBe(
       "codex\u0000codex:work\u0000openai\u0000gpt-5",
     );
-    expect(isSameAgentModelFavorite(favorites[0]!, favorites[0]!)).toBe(true);
+    expect(isSameAgentModelFavorite(favorites[0], favorites[0])).toBe(true);
     expect(
-      isSameAgentModelFavorite(favorites[0]!, {
-        ...favorites[0]!,
+      isSameAgentModelFavorite(favorites[0], {
+        ...favorites[0],
         runtimeProfileId: "opencode",
       }),
     ).toBe(true);
-    expect(isSameAgentModelFavorite(favorites[1]!, favorites[2]!)).toBe(false);
+    expect(isSameAgentModelFavorite(favorites[1], favorites[2])).toBe(false);
     expect(isSameAgentModelFavorite(null, null)).toBe(true);
   });
 

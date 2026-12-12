@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { type RuntimeKind, runtimeKindSchema } from "./agent-runtime-schemas";
+import {
+  knownRuntimeKindValues,
+  type RuntimeKind,
+  runtimeKindSchema,
+} from "./agent-runtime-schemas";
 import { type RuntimeProfileId, runtimeProfileIdSchema } from "./runtime-profile-id-schema";
 
 export { type RuntimeProfileId, runtimeProfileIdSchema } from "./runtime-profile-id-schema";
@@ -19,6 +23,19 @@ export const resolveRuntimeProfileId = (
 
 export const isDefaultRuntimeProfileId = (kind: RuntimeKind, profileId: string): boolean =>
   profileId === defaultRuntimeProfileId(kind);
+
+const DEFAULT_RUNTIME_PROFILE_IDS = new Set<string>(knownRuntimeKindValues);
+
+/** True when `profileId` is the default profile ID of any known runtime kind. */
+export const isKnownDefaultRuntimeProfileId = (profileId: string): boolean =>
+  DEFAULT_RUNTIME_PROFILE_IDS.has(profileId);
+
+/** True when `profileId` is the default profile ID of a different runtime kind. */
+export const isMismatchedDefaultRuntimeProfileId = (
+  kind: RuntimeKind,
+  profileId: string,
+): boolean =>
+  !isDefaultRuntimeProfileId(kind, profileId) && isKnownDefaultRuntimeProfileId(profileId);
 
 /**
  * True when an optional session profile ID and optional model profile ID do not conflict.

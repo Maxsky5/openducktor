@@ -374,7 +374,6 @@ describe("adaptRemoteCommandArgs", () => {
         args: defaultFavoriteArgs,
         compactHistory: false,
         runtimeProfiles: true,
-        modelFavoriteProfiles: false,
       }),
     ).toEqual({
       favorites: [{ runtimeKind: "codex", providerId: "codex", modelId: "gpt-6.3-astra" }],
@@ -405,7 +404,7 @@ describe("adaptRemoteCommandArgs", () => {
         command: "workspace_update_agent_model_favorites",
         args: namedFavoriteArgs,
         compactHistory: false,
-        runtimeProfiles: true,
+        runtimeProfiles: false,
         modelFavoriteProfiles: true,
       }),
     ).toBe(namedFavoriteArgs);

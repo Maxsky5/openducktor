@@ -177,7 +177,6 @@ export const createRemoteHostClient = (
   /** The host of this admission cuts long tool details from history on request. */
   let compactHistory = false;
   let runtimeProfiles = false;
-  let modelFavoriteProfiles = false;
   /** When the host channel last delivered a message, heartbeats included. */
   let eventStreamBytesAt = 0;
   const eventStreamListeners = new Set<() => void>();
@@ -552,9 +551,6 @@ export const createRemoteHostClient = (
         runtimeProfiles =
           hello.optionalCapabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY) &&
           negotiatedProtocol.capabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY);
-        modelFavoriteProfiles =
-          hello.optionalCapabilities.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY) &&
-          negotiatedProtocol.capabilities.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY);
         state = {
           ...state,
           host: accepted.host,
@@ -687,7 +683,8 @@ export const createRemoteHostClient = (
         args,
         compactHistory,
         runtimeProfiles,
-        modelFavoriteProfiles,
+        modelFavoriteProfiles:
+          state.capabilities?.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY) === true,
         workflowDesigner:
           state.capabilities?.includes(REMOTE_WORKFLOW_DESIGNER_CAPABILITY) === true,
       });

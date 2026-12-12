@@ -1,8 +1,10 @@
 import path from "node:path";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
+  type AgentModelFavorite,
   HOST_COMMAND_NAMES,
   type HostCommandInputRecord,
+  isDefaultRuntimeProfileId,
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   compactTaskList,
@@ -73,11 +75,22 @@ type Connection = {
   clientId: string;
   token: string;
   compactTaskLists: boolean;
+  modelFavoriteProfiles: boolean;
   abort: AbortController;
   leases: TaskEventLeaseManager;
   activeStreams: number;
   expiry: ReturnType<typeof setTimeout> | null;
 };
+
+const defaultProfileFavoritesOnly = (
+  favorites: readonly AgentModelFavorite[],
+): AgentModelFavorite[] =>
+  favorites.flatMap((favorite) => {
+    if (favorite.runtimeProfileId === undefined) return [favorite];
+    if (!isDefaultRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId)) return [];
+    const { runtimeProfileId: _defaultProfileId, ...canonical } = favorite;
+    return [canonical];
+  });
 const MAX_CONNECTIONS = 128;
 const MAX_LEASES_PER_CONNECTION = 32;
 const MAX_NEGOTIATION_BYTES = 64 * 1024;
@@ -324,6 +337,9 @@ export const createRemoteWorkInterface = (
           compactTaskLists: hello.optionalCapabilities.includes(
             REMOTE_COMPACT_TASK_LIST_CAPABILITY,
           ),
+          modelFavoriteProfiles: hello.optionalCapabilities.includes(
+            REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
+          ),
           abort: new AbortController(),
           leases: createTaskEventLeaseManager({
             taskEventStream: services.taskEventStream,
@@ -352,7 +368,7 @@ export const createRemoteWorkInterface = (
     command: string,
     args: HostCommandInputRecord,
     signal: AbortSignal,
-    compactTaskLists: boolean,
+    connectionCapabilities: Pick<Connection, "compactTaskLists" | "modelFavoriteProfiles">,
   ): Promise<HostChannelReply> => {
     const refused = (code: RemoteFailure["code"], message: string, nextAction: string) => ({
       error: { kind: "refused" as const, failure: remoteFailure(code, message, nextAction) },
@@ -375,9 +391,30 @@ export const createRemoteWorkInterface = (
     }
     // Only a cancelled host read stops. Other accepted work outlives the socket and listener.
     try {
-      if (command === "tasks_list" && compactTaskLists) {
+      if (command === "tasks_list" && connectionCapabilities.compactTaskLists) {
         const cards = await Effect.runPromise(services.invoke(command, args), { signal });
         return { result: compactTaskList(cards) };
+      }
+      if (
+        command === "workspace_get_settings_snapshot" &&
+        !connectionCapabilities.modelFavoriteProfiles
+      ) {
+        const snapshot = await Effect.runPromise(services.invoke(command, args), { signal });
+        return {
+          result: {
+            ...snapshot,
+            agentModelFavorites: defaultProfileFavoritesOnly(snapshot.agentModelFavorites),
+          },
+        };
+      }
+      if (command === "workspace_update_agent_model_favorites") {
+        const { preserveNamedProfiles: _ignored, ...clientArgs } = args;
+        const forwardedArgs = connectionCapabilities.modelFavoriteProfiles
+          ? clientArgs
+          : { ...clientArgs, preserveNamedProfiles: true };
+        return {
+          result: await Effect.runPromise(services.invoke(command, forwardedArgs), { signal }),
+        };
       }
       return { result: await Effect.runPromise(services.invoke(command, args), { signal }) };
     } catch (cause) {
@@ -515,8 +552,7 @@ export const createRemoteWorkInterface = (
                   notifications: services.notificationStream,
                   leases: connection.leases,
                   maxLeases: MAX_LEASES_PER_CONNECTION,
-                  invoke: (command, args, signal) =>
-                    invoke(command, args, signal, connection.compactTaskLists),
+                  invoke: (command, args, signal) => invoke(command, args, signal, connection),
                   maxReplyBytes: REMOTE_MAX_REPLY_BYTES,
                   refusal: () =>
                     closed || connection.abort.signal.aborted

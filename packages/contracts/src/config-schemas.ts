@@ -18,7 +18,8 @@ import {
 } from "./agent-runtime-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import {
-  defaultRuntimeProfileId,
+  isDefaultRuntimeProfileId,
+  isMismatchedDefaultRuntimeProfileId,
   resolveRuntimeProfileId,
   runtimeProfileIdSchema,
   runtimeProfileSettingsSchema,
@@ -955,19 +956,22 @@ const persistedAgentRuntimesV2Schema = z
     claude: { enabled: false },
   }));
 
-export const agentModelFavoriteSchema = z
+const agentModelFavoriteObjectSchema = z
   .object({
     runtimeKind: runtimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
     providerId: trimmedRequiredString("Favorite provider id"),
     modelId: trimmedRequiredString("Favorite model id"),
   })
-  .strict()
+  .strict();
+
+export type AgentModelFavorite = z.infer<typeof agentModelFavoriteObjectSchema>;
+
+export const agentModelFavoriteSchema = agentModelFavoriteObjectSchema
   .superRefine((favorite, context) => {
     if (
       favorite.runtimeProfileId !== undefined &&
-      runtimeKindSchema.safeParse(favorite.runtimeProfileId).success &&
-      favorite.runtimeProfileId !== defaultRuntimeProfileId(favorite.runtimeKind)
+      isMismatchedDefaultRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId)
     ) {
       context.addIssue({
         code: "custom",
@@ -975,8 +979,17 @@ export const agentModelFavoriteSchema = z
         message: `Runtime profile "${favorite.runtimeProfileId}" does not match runtime "${favorite.runtimeKind}".`,
       });
     }
+  })
+  .transform((favorite): AgentModelFavorite => {
+    if (
+      favorite.runtimeProfileId === undefined ||
+      !isDefaultRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId)
+    ) {
+      return favorite;
+    }
+    const { runtimeProfileId: _defaultProfileId, ...canonical } = favorite;
+    return canonical;
   });
-export type AgentModelFavorite = z.infer<typeof agentModelFavoriteSchema>;
 
 export const agentModelFavoriteKey = (favorite: AgentModelFavorite): string => {
   const profileId = resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
@@ -987,19 +1000,13 @@ export const isSameAgentModelFavorite = (
   left: AgentModelFavorite | null,
   right: AgentModelFavorite | null,
 ): boolean => {
-  if (
-    left?.runtimeKind !== right?.runtimeKind ||
-    left?.providerId !== right?.providerId ||
-    left?.modelId !== right?.modelId
-  ) {
-    return false;
-  }
-  if (!left || !right) {
-    return true;
-  }
+  if (!left || !right) return left === right;
   return (
+    left.runtimeKind === right.runtimeKind &&
+    left.providerId === right.providerId &&
+    left.modelId === right.modelId &&
     resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId) ===
-    resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
+      resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
   );
 };
 
