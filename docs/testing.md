@@ -108,7 +108,7 @@ Run a slow file directly to see its case durations. Use the same command and wor
 
 ## Browser validation
 
-The web runner tab test uses `Bun.WebView` to check iframe sandbox support, focus, and retention in a real browser. The test runs in the default `bun run test` command. It uses system WebKit on macOS and an installed Chrome, Chromium, Edge, or Brave on Linux and Windows. Install a supported browser before running the suite on Linux or Windows. Set `BUN_CHROME_PATH` if Bun cannot find the executable. [Bun WebView](https://bun.com/docs/runtime/webview)
+The web runner tab test uses `Bun.WebView` to check iframe sandbox support, focus, and retention in a real browser. It also checks that the preview frame script attaches a resource frame and goes back and forward without an error. The test runs in the default `bun run test` command. It uses system WebKit on macOS and an installed Chrome, Chromium, Edge, or Brave on Linux and Windows. Install a supported browser before running the suite on Linux or Windows. Set `BUN_CHROME_PATH` if Bun cannot find the executable. [Bun WebView](https://bun.com/docs/runtime/webview)
 
 ```sh
 bun run --filter @openducktor/web test src/browser-tabs/browser-tab-content.browser.test.ts
