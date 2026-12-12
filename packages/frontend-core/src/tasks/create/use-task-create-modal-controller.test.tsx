@@ -828,6 +828,15 @@ describe("useTaskCreateModalController", () => {
       expect(harness.feedback.shownOf("info")).toEqual([]);
 
       await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([]);
+      expect(harness.getController().footerError).toBe(
+        "Wait for tasks to finish loading before saving an issue type change.",
+      );
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
         harness.setTasksAreCurrent(true);
         harness.setTasks([task]);
       });

@@ -230,6 +230,7 @@ function useExternalTaskSync({
 }
 
 function createTaskSubmit({
+  canClampIssueType,
   canEditIssueType,
   collectAssetIds,
   composer,
@@ -246,6 +247,7 @@ function createTaskSubmit({
   workflowId,
   workspace,
 }: {
+  canClampIssueType: boolean;
   canEditIssueType: boolean;
   collectAssetIds: (markdown: string) => Set<string>;
   composer: ComposerState;
@@ -266,6 +268,13 @@ function createTaskSubmit({
     if (isRecoveryBlocked) return;
     if (destinationError) {
       dispatch({ type: "submitBlocked", error: destinationError });
+      return;
+    }
+    if (mode === "edit" && task && !canClampIssueType && composer.issueType !== task.issueType) {
+      dispatch({
+        type: "submitBlocked",
+        error: "Wait for tasks to finish loading before saving an issue type change.",
+      });
       return;
     }
     if (descriptionAssetDraft.isUploading) {
@@ -501,6 +510,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   );
   // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
   const canEditIssueType = mode === "create" || liveTask?.status === TASK_OPEN_STATE;
+  const canClampIssueType =
+    editDestinationError === null && (liveTask !== undefined || tasksAreCurrent);
 
   const {
     step,
@@ -581,7 +592,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     task,
     taskId,
     canEditIssueType,
-    canClampIssueType: editDestinationError === null && (liveTask !== undefined || tasksAreCurrent),
+    canClampIssueType,
     initialTitle,
     initialEditSection,
     initialWorkflowId,
@@ -760,6 +771,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   // The form saves one change at a time, so a double tap creates one task.
   const saveFlight = useSingleFlight();
   const submitTask = createTaskSubmit({
+    canClampIssueType,
     canEditIssueType,
     collectAssetIds,
     composer,
