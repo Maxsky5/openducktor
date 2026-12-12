@@ -12,7 +12,7 @@ const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 
-export const formatTime = (timestamp: string): string => {
+export const formatTime = (timestamp: string | number): string => {
   const value = new Date(timestamp);
   if (Number.isNaN(value.getTime())) {
     return "";

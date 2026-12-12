@@ -77,7 +77,7 @@ describe("SubagentMessage", () => {
     );
   });
 
-  test("leads with the task and groups the run details after it", () => {
+  test("leads with the task and shows both duration and start time", () => {
     render(
       <Card
         parentSession={parentSession}
@@ -96,6 +96,8 @@ describe("SubagentMessage", () => {
         description: /Write a short poem.*general.*background.*Completed.*6\.5s.*10:36 PM/,
       }),
     ).toBeTruthy();
+    expect(screen.getByText("6.5s")).toBeTruthy();
+    expect(screen.getByText("10:36 PM").closest(".sr-only")).toBeNull();
   });
 
   test.each(["", "build"])("uses the agent name once for description %j", (description) => {

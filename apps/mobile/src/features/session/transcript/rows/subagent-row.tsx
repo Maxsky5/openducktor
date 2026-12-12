@@ -14,7 +14,10 @@ import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useSessionSelector } from "../../use-session-selector";
+import { ToolTiming } from "./row-parts";
 import { useTranscriptRows } from "../transcript-rows-context";
+
+const CHEVRON_SIZE = 16;
 
 const STATUS_ICONS = {
   pending: "clock",
@@ -24,14 +27,14 @@ const STATUS_ICONS = {
   warning: "triangle-alert",
 } as const;
 
-const RUNTIME_SIZE = 32;
-
 export const SubagentRow = memo(function SubagentRow({
   meta,
   pendingCount,
+  timeLabel,
 }: {
   meta: SubagentMeta;
   pendingCount: number;
+  timeLabel: string;
 }): ReactElement {
   const theme = useAppTheme();
   const { parentSession, onOpenSubagent } = useTranscriptRows();
@@ -54,40 +57,42 @@ export const SubagentRow = memo(function SubagentRow({
   const details = [task !== subagent.name && subagent.name, subagent.mode]
     .filter(Boolean)
     .join(" · ");
-  const label = [task, profile.ariaLabel, details, subagent.statusLabel, duration]
+  const label = [task, profile.ariaLabel, details, subagent.statusLabel, duration, timeLabel]
     .filter(Boolean)
     .join(", ");
+  const icon = <RuntimeIcon runtimeKind={runtime.runtimeKind} size={14} />;
   const content = (
-    <>
-      <View style={styles.runtime}>
-        <RuntimeIcon runtimeKind={runtime.runtimeKind} size={16} />
-      </View>
-      <View style={styles.facts}>
-        <View style={styles.identity}>
-          <Text variant="subhead" weight="medium" numberOfLines={2}>
+    <View style={styles.content}>
+      <View style={styles.identity}>
+        <View style={styles.line}>
+          {!details && icon}
+          <Text variant="subhead" weight="medium" numberOfLines={2} style={styles.shrink}>
             {task}
           </Text>
-          {details ? (
-            <Text variant="caption1" tone="secondary" numberOfLines={1}>
+        </View>
+        {details ? (
+          <View style={styles.line}>
+            {icon}
+            <Text variant="caption1" tone="secondary" numberOfLines={1} style={styles.shrink}>
               {details}
             </Text>
-          ) : null}
-        </View>
-        <View style={styles.status}>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.facts}>
+        <View style={styles.line}>
           {subagent.tone === "running" ? (
             <LoaderSpinner size={14} color={statusColor} />
           ) : (
             <Icon name={STATUS_ICONS[subagent.tone]} size={14} colorValue={statusColor} />
           )}
-          <Text variant="caption1" tone="secondary" tabular style={styles.shrink}>
+          <Text variant="caption1" weight="medium" style={{ color: statusColor }}>
             {subagent.statusLabel}
-            {duration && (meta.status === "completed" ? " in " : " · ")}
-            {duration}
           </Text>
         </View>
+        <ToolTiming activity={null} durationMs={subagent.durationMs} timeLabel={timeLabel} />
       </View>
-      {target ? <Icon name="chevron-right" size={16} color="secondaryLabel" /> : null}
-    </>
+    </View>
   );
   return (
     <View style={styles.card}>
@@ -102,9 +107,15 @@ export const SubagentRow = memo(function SubagentRow({
           style={styles.row}
         >
           {content}
+          <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" />
         </Touchable>
       ) : (
-        <View accessible accessibilityRole="text" accessibilityLabel={label} style={styles.row}>
+        <View
+          accessible
+          accessibilityRole="text"
+          accessibilityLabel={label}
+          style={[styles.row, styles.withoutChevron]}
+        >
           {content}
         </View>
       )}
@@ -119,6 +130,7 @@ export const SubagentRow = memo(function SubagentRow({
 
 const styles = StyleSheet.create((theme) => ({
   card: {
+    alignSelf: "stretch",
     marginVertical: theme.space.xs,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
@@ -132,28 +144,21 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
     gap: theme.space.sm,
   },
-  runtime: {
-    width: RUNTIME_SIZE,
-    height: RUNTIME_SIZE,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.desktop.muted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  facts: {
+  withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
+  content: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "center",
     flexWrap: "wrap",
+    alignItems: "center",
     columnGap: theme.space.sm,
     rowGap: theme.space.xs,
   },
-  identity: { flexGrow: 1, flexBasis: 160, flexShrink: 1, gap: theme.space.xxs },
-  status: { flexDirection: "row", alignItems: "center", gap: theme.space.xs, flexShrink: 1 },
+  identity: { flexGrow: 1, flexShrink: 1, flexBasis: 128, gap: theme.space.xxs },
+  line: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
+  facts: { marginStart: "auto", alignItems: "flex-end", gap: theme.space.xxs },
   shrink: { flexShrink: 1 },
   error: {
-    paddingStart: theme.space.md + RUNTIME_SIZE + theme.space.sm,
-    paddingEnd: theme.space.md,
+    paddingHorizontal: theme.space.md,
     paddingBottom: theme.space.sm,
     color: theme.desktop.destructive,
   },

@@ -9,7 +9,6 @@ import {
   subagentStatusLabel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import {
   ChevronRight,
   CircleCheck,
@@ -28,15 +27,16 @@ import {
   OpenSubagentContext,
 } from "@/features/session-panels/session-child-rows";
 import { cn } from "@/lib/utils";
+import { ToolMessageTiming } from "./agent-chat-tool-message-timing";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 
 const states = {
   pending: { icon: CircleDashed, color: "text-muted-foreground" },
-  running: { icon: LoaderCircle, color: "text-info-accent motion-safe:animate-spin" },
-  waiting: { icon: CirclePause, color: "text-warning-accent" },
-  completed: { icon: CircleCheck, color: "text-success-accent" },
-  cancelled: { icon: CircleSlash, color: "text-cancelled-accent" },
-  error: { icon: CircleX, color: "text-destructive-accent" },
+  running: { icon: LoaderCircle, color: "text-info-muted" },
+  waiting: { icon: CirclePause, color: "text-warning-muted" },
+  completed: { icon: CircleCheck, color: "text-success-muted" },
+  cancelled: { icon: CircleSlash, color: "text-cancelled-muted" },
+  error: { icon: CircleX, color: "text-destructive-muted" },
 };
 
 type SubagentMessageProps = {
@@ -52,24 +52,27 @@ function SubagentStatus({
   pendingCount,
 }: Pick<SubagentMessageProps, "meta" | "timeLabel" | "pendingCount">) {
   const waiting = isSubagentWaitingForInput(meta, pendingCount);
-  const { icon: StatusIcon, color } = states[waiting ? "waiting" : meta.status];
+  const state = waiting ? "waiting" : meta.status;
+  const { icon: StatusIcon, color } = states[state];
   const durationMs = readSubagentDurationMs(meta);
   const status = waiting ? SUBAGENT_WAITING_FOR_INPUT_LABEL : subagentStatusLabel(meta.status);
-  const timing = durationMs === null ? timeLabel : formatAgentDuration(durationMs);
-  const completedIn = meta.status === "completed" && durationMs !== null;
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-normal tabular-nums text-muted-foreground">
-      <StatusIcon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
-      <span>
+    <span className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
+      <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", color)}>
+        <StatusIcon
+          aria-hidden="true"
+          className={cn("size-3.5", state === "running" && "motion-safe:animate-spin")}
+        />
         {status}
-        {timing && (
-          <span className="whitespace-nowrap">
-            {completedIn ? " in " : " · "}
-            {timing}
-          </span>
-        )}
       </span>
-      {durationMs !== null && timeLabel && <span className="sr-only">{timeLabel}</span>}
+      {(durationMs !== null || timeLabel) && (
+        <ToolMessageTiming
+          activity={null}
+          durationMs={durationMs}
+          timeLabel={timeLabel}
+          className="font-normal tabular-nums text-muted-foreground"
+        />
+      )}
     </span>
   );
 }
@@ -89,34 +92,34 @@ export function SubagentMessage({
   const agent = subagentDisplayName(meta);
   const task = readSubagentSummary(meta) ?? agent;
   const details = [task !== agent && agent, meta.executionMode].filter(Boolean).join(" · ");
+  const icon = runtime ? (
+    <ChildRuntimeIcon runtime={runtime} />
+  ) : (
+    <Cpu className="size-3.5" aria-hidden="true" />
+  );
   const content = (
-    <span id={descriptionId} className="flex min-w-0 flex-1 items-center gap-3">
-      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
-        {runtime ? (
-          <ChildRuntimeIcon runtime={runtime} />
-        ) : (
-          <Cpu className="size-3.5" aria-hidden="true" />
-        )}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col items-start gap-1 @sm:flex-row @sm:items-center @sm:gap-4">
-        <span className="min-w-0 max-w-full @sm:flex-1">
-          <span className="line-clamp-2 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
+    <span id={descriptionId} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="min-w-0 flex-1 basis-32">
+        <span className="flex items-center gap-1.5">
+          {!details && icon}
+          <span className="min-w-0 line-clamp-2 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
             {task}
           </span>
-          {details && (
-            <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
-              {details}
-            </span>
-          )}
         </span>
-        <SubagentStatus meta={meta} timeLabel={timeLabel} pendingCount={pendingCount} />
+        {details && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+            {icon}
+            <span className="truncate">{details}</span>
+          </span>
+        )}
       </span>
+      <SubagentStatus meta={meta} timeLabel={timeLabel} pendingCount={pendingCount} />
     </span>
   );
 
-  const layout = "flex w-full items-center gap-3 px-3 py-2.5";
+  const layout = "flex w-full items-center gap-2 px-3 py-2.5";
   return (
-    <div className="rounded-lg bg-card">
+    <div className="w-full rounded-lg bg-card">
       {row?.target && open ? (
         <Button
           type="button"
@@ -136,10 +139,10 @@ export function SubagentMessage({
           />
         </Button>
       ) : (
-        <div className={layout}>{content}</div>
+        <div className={cn(layout, "pr-9")}>{content}</div>
       )}
       {error && (
-        <AgentChatTranscriptProse className="text-sm font-medium text-destructive pr-3 pb-2.5 pl-14">
+        <AgentChatTranscriptProse className="text-sm font-medium text-destructive px-3 pb-2.5">
           {error}
         </AgentChatTranscriptProse>
       )}
