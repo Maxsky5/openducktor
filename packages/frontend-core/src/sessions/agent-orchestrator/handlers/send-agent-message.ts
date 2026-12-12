@@ -347,6 +347,30 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
         postAcceptanceFailure: null,
       };
     } catch (error) {
+      const failure = error instanceof HostInvokeError ? error.failure : undefined;
+      const operation = failure?.kind === "session_operation" ? failure.observation : undefined;
+      const reportFailure = (message: string, removeCompaction = false) => {
+        // The live store owns the host notice, whether it arrives before or after this reply.
+        if (
+          operation?.kind === "submission" &&
+          operation.submissionId === submissionId &&
+          operation.failure
+        ) {
+          if (removeCompaction)
+            dependencies.updateSession(readySession, (current) => ({
+              ...current,
+              messages: removeRunningSessionCompactionNotices(current.messages),
+            }));
+          return;
+        }
+        appendSendFailureNotice(
+          readySession,
+          message,
+          dependencies.updateSession,
+          removeCompaction,
+          options?.errorAttentionId,
+        );
+      };
       const acceptedMessage =
         sentMessage ??
         (error instanceof HostInvokeError
@@ -369,13 +393,7 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
               dependencies.updateSession,
             );
           }
-          appendSendFailureNotice(
-            readySession,
-            errorMessage(error),
-            dependencies.updateSession,
-            false,
-            options?.errorAttentionId,
-          );
+          reportFailure(errorMessage(error));
         } catch (updateError) {
           console.error(updateError);
           dependencies.feedback.show(
@@ -393,19 +411,9 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
           postAcceptanceFailure: errorMessage(error),
         };
       }
-      if (
-        error instanceof HostInvokeError &&
-        error.failure?.kind === "session_operation" &&
-        error.failure.observation.nativeOutcome === "accepted"
-      ) {
+      if (operation?.nativeOutcome === "accepted") {
         acknowledgeAttempt();
-        appendSendFailureNotice(
-          readySession,
-          errorMessage(error),
-          dependencies.updateSession,
-          false,
-          options?.errorAttentionId,
-        );
+        reportFailure(errorMessage(error));
         return {
           outcome: "acknowledged",
           recipient: identity,
@@ -414,10 +422,9 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
         };
       }
       const confirmedRejection =
-        error instanceof HostInvokeError &&
-        (error.failure?.kind === "workflow_intent_rejected" ||
-          (error.failure?.kind === "session_operation" &&
-            ["not_issued", "refused"].includes(error.failure.observation.nativeOutcome)));
+        failure?.kind === "workflow_intent_rejected" ||
+        operation?.nativeOutcome === "not_issued" ||
+        operation?.nativeOutcome === "refused";
       if (!confirmedRejection) {
         const queued = dependencies.messageQueues
           .getQueue(runtimeSessionRef)
@@ -439,12 +446,9 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
       }
       settleOwnAttempt();
       acknowledgeAttempt();
-      appendSendFailureNotice(
-        readySession,
+      reportFailure(
         `Failed to send message: ${errorMessage(error)}`,
-        dependencies.updateSession,
         isManualCompactionSend && !sessionIsRunning,
-        options?.errorAttentionId,
       );
       const errorAttentionId = options?.errorAttentionId;
       const failedSession = dependencies.readSessionSnapshot(readySession);
