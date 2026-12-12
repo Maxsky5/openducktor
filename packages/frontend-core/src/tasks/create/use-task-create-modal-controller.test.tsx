@@ -6,21 +6,29 @@ import {
 } from "../../test-support/workflow-fixtures";
 import {
   compileWorkflowCatalog,
+  createTaskWorkflow,
   specPlanBuildWorkflow,
   taskWorkflowDescriptor,
 } from "@openducktor/workflows";
-import { createReviewTaskWorkflow, reviewTaskRoles } from "@openducktor/workflows/test-support";
+import {
+  createReviewTaskWorkflow,
+  reviewTaskDefinition,
+  reviewTaskPromptTemplates,
+  reviewTaskRoles,
+} from "@openducktor/workflows/test-support";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { TaskCreateInput } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
+import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act } from "@testing-library/react";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { TaskCreateWorkspace, TasksStateContextValue } from "../../types/state-slices";
 import {
+  activeWorkspace,
   createDocumentState,
+  otherWorkspace,
   renderController,
   specSavedAt,
 } from "./use-task-create-modal-controller.test-harness";
@@ -612,6 +620,287 @@ describe("useTaskCreateModalController", () => {
           options: { description: "The host is offline." },
         },
       ]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("lets an open task change its issue type and submits only the changed type", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const task = createTaskCardFixture({ id: "task-1", status: "open", issueType: "task" });
+    const harness = renderController({
+      task,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
+      act(() => {
+        const action = harness.getController().issueTypeAction;
+        if (action?.kind === "pick") action.select("feature");
+      });
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.getController().isTaskDraftDirty).toBe(true);
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([{ taskId: "task-1", patch: { issueType: "feature" } }]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test.each(["spec_ready", "in_progress", "closed"] as const)(
+    "blocks issue type edits when the task status is %s",
+    async (status) => {
+      const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+      const task = createTaskCardFixture({ id: "task-1", status, issueType: "task" });
+      const harness = renderController({
+        task,
+        updateTask: async (taskId, patch) => {
+          updateCalls.push({ taskId, patch });
+        },
+      });
+      try {
+        expect(harness.getController().issueTypeAction).toBeNull();
+        act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
+        expect(harness.getController().state.issueType).toBe("task");
+        expect(harness.feedback.shownOf("info")).toEqual([]);
+        await act(async () => {
+          await harness.getController().submit();
+        });
+        expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Updated" } }]);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test.each(["open", "reopened"] as const)(
+    "resets an unsaved issue type draft when a task leaves open in the %s editor",
+    async (editor) => {
+      const original = createTaskCardFixture({
+        id: "task-1",
+        status: "open",
+        issueType: "task",
+        title: "Original",
+      });
+      const started = createTaskCardFixture(original, {
+        status: "in_progress",
+        updatedAt: "2026-07-25T11:00:00.000Z",
+      });
+      let harness = renderController({ task: original });
+      const { feedback } = harness;
+      try {
+        act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+        expect(harness.getController().state.issueType).toBe("feature");
+        if (editor === "reopened") {
+          harness.unmount();
+          harness = renderController({ task: started, connection: harness.connection });
+        } else {
+          await act(async () => {
+            harness.replaceTask(started);
+          });
+        }
+        expect(harness.getController().issueTypeAction).toBeNull();
+        expect(harness.getController().state.issueType).toBe("task");
+        expect(harness.getController().state.title).toBe("Edited");
+        expect(feedback.shownOf("info")).toEqual([
+          {
+            kind: "info",
+            message: "Issue type reverted",
+            options: {
+              id: "task-issue-type-reverted:task-1",
+              description: "Only open tasks can change issue type. Kept the saved type.",
+            },
+          },
+        ]);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test("drops a pending issue type change when the live task leaves the board while retained", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const original = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task: original,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        harness.setTasks([]);
+      });
+
+      expect(harness.getController().issueTypeAction).toBeNull();
+      expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.getController().state.title).toBe("Edited");
+      expect(harness.feedback.shownOf("info")).toEqual([
+        {
+          kind: "info",
+          message: "Issue type reverted",
+          options: {
+            id: "task-issue-type-reverted:task-1",
+            description: "Only open tasks can change issue type. Kept the saved type.",
+          },
+        },
+      ]);
+
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Edited" } }]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("disables issue type changes when the task workflow declares only one issue type", () => {
+    const singleTypeWorkflow = createTaskWorkflow(
+      { ...reviewTaskDefinition(), issueTypes: [{ id: "bug", label: "Fix" }] },
+      reviewTaskPromptTemplates,
+      reviewTaskRoles,
+    );
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "bug",
+      workflow: singleTypeWorkflow.reference,
+      taskWorkflow: singleTypeWorkflow,
+    });
+    const harness = renderController({ task });
+    try {
+      expect(harness.getController().issueTypeAction).toBeNull();
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps a pending issue type edit while viewing another workspace and submits it after returning", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task,
+      destination: activeWorkspace,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        harness.setActiveWorkspace(otherWorkspace);
+        harness.setTasks([]);
+      });
+      expect(harness.getController().destinationError).not.toBeNull();
+      expect(harness.getController().issueTypeAction).toBeNull();
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.feedback.shownOf("info")).toEqual([]);
+
+      await act(async () => {
+        harness.setActiveWorkspace(activeWorkspace);
+        harness.setTasksAreCurrent(false);
+        harness.setTasks([]);
+      });
+      expect(harness.getController().destinationError).toBeNull();
+      expect(harness.getController().issueTypeAction).toBeNull();
+      expect(harness.getController().state.issueType).toBe("feature");
+      expect(harness.feedback.shownOf("info")).toEqual([]);
+
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([]);
+      expect(harness.getController().footerError).toBe(
+        "Wait for tasks to finish loading before saving an issue type change.",
+      );
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        harness.setTasksAreCurrent(true);
+        harness.setTasks([task]);
+      });
+      expect(harness.getController().destinationError).toBeNull();
+      expect(harness.getController().issueTypeAction?.kind).toBe("pick");
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([
+        { taskId: "task-1", patch: { title: "Edited", issueType: "feature" } },
+      ]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps a recovery lock active when a pending issue type edit is reverted", async () => {
+    const task = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task,
+      updateTask: async () => {
+        throw new HostInvokeError("Could not commit description images.", {
+          kind: "task_asset",
+          taskAssetFailure: {
+            operation: "update",
+            code: "partial_state",
+            taskId: "task-1",
+            assetIds: ["550e8400-e29b-41d4-a716-446655440000"],
+            failedPhase: "commit_assets",
+            durableState: "committed_cleanup_pending",
+            retryAllowed: false,
+            message: "Could not commit description images.",
+          },
+        });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ issueType: "feature" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().footerError).toContain("Could not commit description images.");
+
+      await act(async () => {
+        harness.replaceTask(
+          createTaskCardFixture(task, {
+            status: "in_progress",
+            title: "Changed on host",
+            updatedAt: "2026-07-25T11:00:00.000Z",
+          }),
+        );
+      });
+      expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.getController().state.title).toBe("Changed on host");
+      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().footerError).toContain("Could not commit description images.");
     } finally {
       harness.unmount();
     }

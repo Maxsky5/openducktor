@@ -9,6 +9,7 @@ import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
 import type { ComposerState, EditTaskSection } from "./task-composer-types";
+import { COMPOSER_STATE_FIELDS } from "./task-editor-drafts";
 import {
   type DocumentSection,
   EXTERNAL_DOCUMENT_CONFLICT_MESSAGE,
@@ -33,13 +34,33 @@ export const toTaskCreateInput = (state: ComposerState, workflowId?: string): Ta
   return input;
 };
 
-export const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
+const toTaskUpdatePatch = (state: ComposerState): TaskUpdatePatch => ({
   title: state.title.trim(),
+  issueType: state.issueType,
   removeWorktreeOnClose: state.removeWorktreeOnClose,
   priority: state.priority,
   description: state.description.trim(),
   labels: state.labels,
 });
+
+/** Only the fields that differ from `saved`, omitting `issueType` when type edits are locked. */
+export const diffTaskUpdatePatch = (
+  state: ComposerState,
+  saved: ComposerState,
+  canEditIssueType: boolean,
+): TaskUpdatePatch => {
+  const patch = toTaskUpdatePatch(state);
+  const baseline = toTaskUpdatePatch(saved);
+  for (const field of COMPOSER_STATE_FIELDS) {
+    if (
+      (field === "issueType" && !canEditIssueType) ||
+      JSON.stringify(patch[field]) === JSON.stringify(baseline[field])
+    ) {
+      delete patch[field];
+    }
+  }
+  return patch;
+};
 
 export const hasUnsavedDocumentChanges = (
   section: WorkflowDocumentCode | null,

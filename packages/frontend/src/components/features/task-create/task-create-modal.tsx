@@ -334,14 +334,13 @@ function TaskCreateModalSectionContent({
             }
           : undefined
       }
-      mode={controller.mode}
+      issueTypeAction={controller.issueTypeAction}
       disabled={controller.isSaveOrRecoveryLocked}
       state={controller.state}
       priorityOptions={controller.priorityOptions}
       knownLabels={controller.knownLabels}
       labelsError={controller.labelsError}
       onStateChange={controller.updateState}
-      onRequestTypeChange={() => controller.setStep("type")}
       workspaceId={controller.workspaceId}
       taskId={controller.taskId}
       issueImageContext={

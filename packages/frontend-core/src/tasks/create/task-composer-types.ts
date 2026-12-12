@@ -30,6 +30,15 @@ export type IssueTypeChoice = {
   disabledText?: string;
 };
 
+/** How the details form changes the issue type, or null when the type is fixed. */
+export type TaskIssueTypeAction =
+  | { readonly kind: "step"; readonly open: () => void }
+  | {
+      readonly kind: "pick";
+      readonly choices: readonly IssueTypeChoice[];
+      readonly select: (issueType: IssueType) => void;
+    };
+
 export type PriorityOption = {
   value: number;
   label: string;

@@ -1,6 +1,9 @@
 import { testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 /** The shared render harness of the New task and Edit task controller tests. */
-import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
+import {
+  createTasksStateFixture,
+  createWorkspaceRecordFixture,
+} from "../../test-support/shared-test-fixtures";
 import type { ClientConnection } from "../../connection/client-connection";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import {
@@ -21,7 +24,6 @@ import {
 } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
-import { createWorkspaceRecordFixture } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import type { DocumentStateContextValue, TasksStateContextValue } from "../../types/state-slices";
@@ -30,12 +32,11 @@ import type { TaskCreateDestination } from "./use-task-create-workspace";
 
 type TestImage = { name: string; type: string; size: number };
 
-const activeWorkspace: ActiveWorkspace = {
+export const activeWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
   workspaceName: "Workspace",
   checkout: testWorkspaceRecordCheckout("/repo"),
 };
-const activeWorkspaceState = { activeWorkspace, setActiveWorkspace: () => {} };
 
 export const otherWorkspace: ActiveWorkspace = {
   workspaceId: "workspace-2",
@@ -55,34 +56,6 @@ export const createDocumentState = (
       : { markdown: "", updatedAt: null },
   saveDocument: async () => ({ updatedAt: "2026-07-25T10:00:00.000Z" }),
   ...overrides,
-});
-
-const createTasksState = (
-  updateTask: TasksStateContextValue["updateTask"],
-  createTask: TasksStateContextValue["createTask"] = async () => {},
-): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks: [],
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  createTask,
-  updateTask,
-  setTaskTargetBranch: async () => {},
-  deleteTask: async () => {},
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
 });
 
 const readFileBase64 = async (_file: TestImage): Promise<string> => "AQID";
@@ -145,8 +118,16 @@ export const renderController = ({
     activeWorkspace: workspaces[0] ?? null,
   });
   let workspaceScope = scopeOf(initialWorkspaces);
-  const tasksState = createTasksState(updateTask, createTask);
+  const activeWorkspaceOf = (next: ActiveWorkspace | null) => ({
+    activeWorkspace: next,
+    setActiveWorkspace: () => {},
+  });
+  let activeWorkspaceState = activeWorkspaceOf(activeWorkspace);
+  const tasksStateOf = (tasksAreCurrent: boolean) =>
+    createTasksStateFixture({ createTask, updateTask, tasksAreCurrent });
+  let tasksState = tasksStateOf(true);
   let current = task;
+  let currentTasks: TaskCard[] | null = null;
   let isOpen = true;
   const destination =
     requestedDestination === undefined ? (task ? null : activeWorkspace) : requestedDestination;
@@ -159,11 +140,17 @@ export const renderController = ({
     builtinWorkspaceWorkflowsFixture,
   );
 
-  const Probe = ({ current }: { current: TaskCard | null }): null => {
+  const Probe = ({
+    current,
+    liveTasks,
+  }: {
+    current: TaskCard | null;
+    liveTasks: TaskCard[];
+  }): null => {
     latest = useTaskCreateModalController({
       open: isOpen,
       onOpenChange: () => {},
-      tasks: current ? [current] : [],
+      tasks: liveTasks,
       task: current,
       destination,
       initialTitle,
@@ -192,7 +179,8 @@ export const renderController = ({
     </ClientConnectionProvider>
   );
 
-  const view = render(providers(<Probe current={current} />));
+  const resolvedTasks = () => currentTasks ?? (current ? [current] : []);
+  const view = render(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
   return {
     feedback,
     connection,
@@ -204,15 +192,28 @@ export const renderController = ({
     },
     replaceTask: (next: TaskCard): void => {
       current = next;
-      view.rerender(providers(<Probe current={current} />));
+      currentTasks = null;
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setTasks: (next: TaskCard[]): void => {
+      currentTasks = next;
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     setOpen: (next: boolean): void => {
       isOpen = next;
-      view.rerender(providers(<Probe current={current} />));
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     setOpenWorkspaces: (next: WorkspaceRecord[]): void => {
       workspaceScope = scopeOf(next);
-      view.rerender(providers(<Probe current={current} />));
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setActiveWorkspace: (next: ActiveWorkspace | null): void => {
+      activeWorkspaceState = activeWorkspaceOf(next);
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setTasksAreCurrent: (next: boolean): void => {
+      tasksState = tasksStateOf(next);
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     unmount: view.unmount,
   };

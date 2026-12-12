@@ -1,11 +1,12 @@
+import type { TaskUpdatePatch } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import type { ComposerState } from "./task-composer-types";
 import {
+  diffTaskUpdatePatch,
   hasUnsavedDocumentChanges,
   isDocumentNewerOnHost,
   isDocumentSection,
   toTaskCreateInput,
-  toTaskUpdatePatch,
 } from "./task-create-modal-model";
 
 const baseState: ComposerState = {
@@ -41,7 +42,43 @@ describe("task-create-modal-model", () => {
     const expected = "---\r\ntitle: exact\r\n---\r\n\r\n-   item";
 
     expect(toTaskCreateInput(state).description).toBe(expected);
-    expect(toTaskUpdatePatch(state).description).toBe(expected);
+    expect(diffTaskUpdatePatch(state, { ...baseState, description: "" }, true).description).toBe(
+      expected,
+    );
+  });
+
+  test.each<{
+    name: string;
+    next: ComposerState;
+    canEditIssueType: boolean;
+    expected: TaskUpdatePatch;
+  }>([
+    {
+      name: "returns an empty patch when nothing changed",
+      next: baseState,
+      canEditIssueType: true,
+      expected: {},
+    },
+    {
+      name: "keeps only changed fields including issueType when allowed",
+      next: { ...baseState, title: "  New title  ", issueType: "bug" },
+      canEditIssueType: true,
+      expected: { title: "New title", issueType: "bug" },
+    },
+    {
+      name: "omits issueType when issue type edits are not allowed",
+      next: { ...baseState, title: "  New title  ", issueType: "bug" },
+      canEditIssueType: false,
+      expected: { title: "New title" },
+    },
+    {
+      name: "trims description and treats changed labels as dirty",
+      next: { ...baseState, description: "  line one  ", labels: ["backend"] },
+      canEditIssueType: true,
+      expected: { description: "line one", labels: ["backend"] },
+    },
+  ])("diffTaskUpdatePatch $name", ({ next, canEditIssueType, expected }) => {
+    expect(diffTaskUpdatePatch(next, baseState, canEditIssueType)).toEqual(expected);
   });
 
   test("reports unsaved document changes by active section", () => {

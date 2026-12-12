@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { issueTypeChoices } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { render, screen } from "@testing-library/react";
+import { specPlanBuildWorkflow } from "@openducktor/workflows";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import * as editorModule from "@/components/features/task-description-editor/task-description-editor";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
@@ -14,40 +17,83 @@ beforeEach(() => {
 });
 afterEach(() => editorSpy?.mockRestore());
 
+const BUILTIN_ISSUE_TYPE_CHOICES = issueTypeChoices(specPlanBuildWorkflow);
+
+const renderForm = (overrides: Partial<ComponentProps<typeof TaskDetailsForm>> = {}) => {
+  const connection = createTestClientConnection();
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.settingsSnapshot(),
+    createSettingsSnapshotFixture(),
+  );
+  return render(
+    <QueryProvider connection={connection}>
+      <TaskDetailsForm
+        issueTypeChoices={BUILTIN_ISSUE_TYPE_CHOICES}
+        issueTypeAction={{ kind: "step", open: () => {} }}
+        disabled={false}
+        state={{
+          issueType: "task",
+          removeWorktreeOnClose: null,
+          title: "",
+          priority: 2,
+          description: "",
+          labels: [],
+        }}
+        priorityOptions={[{ value: "2", label: "P2" }]}
+        knownLabels={[]}
+        onStateChange={() => {}}
+        workspaceId="repo"
+        taskId={null}
+        onDescriptionImageUpload={() => Promise.reject(new Error("No upload in this test."))}
+        descriptionAssetUploads={[]}
+        descriptionAssetPreviews={new Map()}
+        {...overrides}
+      />
+    </QueryProvider>,
+  );
+};
+
 describe("TaskDetailsForm", () => {
   test("names the priority field by its label", () => {
-    const connection = createTestClientConnection();
-    connection.queryClient.setQueryData(
-      workspaceQueryKeys.settingsSnapshot(),
-      createSettingsSnapshotFixture(),
-    );
-    render(
-      <QueryProvider connection={connection}>
-        <TaskDetailsForm
-          issueTypeChoices={[{ value: "task", label: "Task", description: "A task." }]}
-          mode="create"
-          disabled={false}
-          state={{
-            issueType: "task",
-            removeWorktreeOnClose: null,
-            title: "",
-            priority: 2,
-            description: "",
-            labels: [],
-          }}
-          priorityOptions={[{ value: "2", label: "P2" }]}
-          knownLabels={[]}
-          onStateChange={() => {}}
-          onRequestTypeChange={() => {}}
-          workspaceId="repo"
-          taskId={null}
-          onDescriptionImageUpload={() => Promise.reject(new Error("No upload in this test."))}
-          descriptionAssetUploads={[]}
-          descriptionAssetPreviews={new Map()}
-        />
-      </QueryProvider>,
-    );
+    renderForm();
 
     expect(screen.getByRole("button", { name: "Priority *" })).toBeTruthy();
+  });
+
+  test("lets an open edit task pick only from action.choices", async () => {
+    const selected: string[] = [];
+    renderForm({
+      taskId: "task-1",
+      issueTypeAction: {
+        kind: "pick",
+        choices: BUILTIN_ISSUE_TYPE_CHOICES.filter(({ value }) => value !== "bug"),
+        select: (issueType) => selected.push(issueType),
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change issue type" }));
+    const featureOption = await screen.findByRole("option", { name: /Feature/ });
+    expect(screen.queryByRole("option", { name: /Bug/ })).toBeNull();
+    fireEvent.click(featureOption);
+
+    expect(selected).toEqual(["feature"]);
+  });
+
+  test("hides the issue type change button in edit mode when the type cannot change", () => {
+    renderForm({
+      taskId: "task-1",
+      issueTypeAction: null,
+    });
+
+    expect(screen.queryByRole("button", { name: /Change/ })).toBeNull();
+  });
+
+  test("disables the create-mode issue type Change button when the form is disabled", () => {
+    renderForm({
+      disabled: true,
+      issueTypeAction: { kind: "step", open: () => {} },
+    });
+
+    expect(screen.getByRole("button", { name: "Change" }).hasAttribute("disabled")).toBe(true);
   });
 });

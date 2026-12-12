@@ -1,6 +1,6 @@
 import type { TaskAssetStageResult } from "@openducktor/contracts";
 import { ListTodo, Workflow } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useMemo } from "react";
 import { issueTypeOptions } from "@/components/features/task-composer/constants";
 import {
   REMOVE_WORKTREE_ON_CLOSE_LABEL,
@@ -19,15 +19,16 @@ import { cn } from "@/lib/utils";
 import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
 import { useGlobalRemoveWorktreeOnClose } from "@openducktor/frontend-core/queries/use-global-remove-worktree-on-close";
 import type {
-  ComposerMode,
   ComposerState,
+  TaskIssueTypeAction,
 } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 
 type TaskDetailsFormProps = {
   issueTypeChoices: Parameters<typeof issueTypeOptions>[0];
   /** The workflow that the user picked for a new task, or undefined when there was no choice. */
   workflow?: { readonly label: string; readonly fromRepository: boolean } | undefined;
-  mode: ComposerMode;
+  /** How the form changes the issue type, or null when the type is fixed. */
+  issueTypeAction: TaskIssueTypeAction | null;
   disabled: boolean;
   state: ComposerState;
   priorityOptions: ComboboxOption[];
@@ -35,7 +36,6 @@ type TaskDetailsFormProps = {
   /** Why the label suggestions could not load. */
   labelsError?: string | null;
   onStateChange: (patch: Partial<ComposerState>) => void;
-  onRequestTypeChange: () => void;
   workspaceId: string | null;
   taskId: string | null;
   issueImageContext?: IssueImageContext | undefined;
@@ -47,14 +47,13 @@ type TaskDetailsFormProps = {
 export function TaskDetailsForm({
   issueTypeChoices,
   workflow,
-  mode,
+  issueTypeAction,
   disabled,
   state,
   priorityOptions,
   knownLabels,
   labelsError = null,
   onStateChange,
-  onRequestTypeChange,
   workspaceId,
   taskId,
   issueImageContext,
@@ -62,15 +61,14 @@ export function TaskDetailsForm({
   descriptionAssetUploads,
   descriptionAssetPreviews,
 }: TaskDetailsFormProps): ReactElement {
-  const selectedType = issueTypeOptions(issueTypeChoices).find(
-    (option) => option.value === state.issueType,
-  );
+  const options = useMemo(() => issueTypeOptions(issueTypeChoices), [issueTypeChoices]);
+  const selectedType = options.find((option) => option.value === state.issueType);
   const SelectedIcon = selectedType?.icon ?? ListTodo;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-2">
-        <Label>{workflow ? "Type and workflow *" : "Issue type *"}</Label>
+        <Label id={ISSUE_TYPE_LABEL_ID}>{workflow ? "Type and workflow *" : "Issue type *"}</Label>
         <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-3">
           <div className="flex min-w-0 items-start gap-3">
             <span
@@ -97,11 +95,7 @@ export function TaskDetailsForm({
               </p>
             </div>
           </div>
-          {mode === "create" ? (
-            <Button type="button" size="sm" variant="outline" onClick={onRequestTypeChange}>
-              Change
-            </Button>
-          ) : null}
+          <IssueTypeAction action={issueTypeAction} value={state.issueType} disabled={disabled} />
         </div>
       </div>
 
@@ -170,7 +164,89 @@ export function TaskDetailsForm({
   );
 }
 
+const ISSUE_TYPE_LABEL_ID = "task-issue-type-label";
 const REMOVE_WORKTREE_ON_CLOSE_LABEL_ID = "task-remove-worktree-on-close-label";
+
+function IssueTypeAction({
+  action,
+  value,
+  disabled,
+}: {
+  action: TaskIssueTypeAction | null;
+  value: ComposerState["issueType"];
+  disabled: boolean;
+}): ReactElement | null {
+  if (!action) return null;
+  if (action.kind === "step") {
+    return (
+      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={action.open}>
+        Change
+      </Button>
+    );
+  }
+  return <IssueTypePicker action={action} value={value} disabled={disabled} />;
+}
+
+function IssueTypePicker({
+  action,
+  value,
+  disabled,
+}: {
+  action: Extract<TaskIssueTypeAction, { kind: "pick" }>;
+  value: ComposerState["issueType"];
+  disabled: boolean;
+}): ReactElement {
+  const options = useMemo(() => issueTypeOptions(action.choices), [action.choices]);
+  const comboboxOptions = useMemo<ComboboxOption[]>(
+    () =>
+      options.map((option) => {
+        const OptionIcon = option.icon;
+        return {
+          value: option.value,
+          label: option.label,
+          description: option.description,
+          icon: (
+            <span
+              className={cn(
+                "inline-flex size-6 items-center justify-center rounded-md",
+                option.iconClass,
+              )}
+            >
+              <OptionIcon className="size-3.5" aria-hidden="true" />
+            </span>
+          ),
+        };
+      }),
+    [options],
+  );
+  return (
+    <Combobox
+      value={value}
+      options={comboboxOptions}
+      searchable={false}
+      wrapOptionLabels
+      popoverAlign="end"
+      className="w-72"
+      triggerAriaLabelledBy={ISSUE_TYPE_LABEL_ID}
+      disabled={disabled}
+      onValueChange={(nextValue) => {
+        const option = options.find((entry) => entry.value === nextValue);
+        if (option) action.select(option.value);
+      }}
+      trigger={
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          aria-label="Change issue type"
+        >
+          Change
+        </Button>
+      }
+    />
+  );
+}
 
 function RemoveWorktreeOnCloseField({
   value,

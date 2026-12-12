@@ -517,7 +517,7 @@ function TaskFields({
   imageContext: ReturnType<typeof taskImageContext>;
   images: ReturnType<typeof useDescriptionImages>;
 }): ReactElement {
-  const { state, updateState, isFormDisabled, setStep, mode } = controller;
+  const { state, updateState, isFormDisabled } = controller;
   const editable = !isFormDisabled;
   const changeTitle = useCallback((title: string) => updateState({ title }), [updateState]);
   const changePriority = useCallback(
@@ -533,14 +533,13 @@ function TaskFields({
     [updateState],
   );
   const changeLabels = useCallback((labels: string[]) => updateState({ labels }), [updateState]);
-  const showTypeStep = useCallback(() => setStep("type"), [setStep]);
   return (
     <>
       <IssueTypeField
         issueType={state.issueType}
         choices={controller.issueTypeChoices}
         disabled={isFormDisabled}
-        onChange={mode === "create" ? showTypeStep : null}
+        action={controller.issueTypeAction}
       />
       <TitleField value={state.title} editable={editable} onChange={changeTitle} />
       <PriorityField value={state.priority} editable={editable} onChange={changePriority} />
@@ -576,12 +575,12 @@ const IssueTypeField = memo(function IssueTypeField({
   issueType,
   choices,
   disabled,
-  onChange,
+  action,
 }: {
   issueType: EditorController["state"]["issueType"];
   choices: EditorController["issueTypeChoices"];
   disabled: boolean;
-  onChange: (() => void) | null;
+  action: EditorController["issueTypeAction"];
 }): ReactElement {
   const choice = choices.find(({ value }) => value === issueType);
   if (!choice)
@@ -592,7 +591,7 @@ const IssueTypeField = memo(function IssueTypeField({
     );
   return (
     <FormField label="Issue Type" required>
-      <IssueTypeSummary choice={choice} disabled={disabled} onChange={onChange} />
+      <IssueTypeSummary choice={choice} disabled={disabled} action={action} />
     </FormField>
   );
 });

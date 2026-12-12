@@ -1,3 +1,4 @@
+import { TASK_OPEN_STATE } from "@openducktor/contracts";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
 import {
@@ -61,8 +62,10 @@ import type {
   ComposerState,
   ComposerStep,
   EditTaskSection,
+  TaskIssueTypeAction,
 } from "./task-composer-types";
 import {
+  diffTaskUpdatePatch,
   documentWorkflowBlocker,
   hasUnsavedDocumentChanges,
   isDocumentSection,
@@ -70,7 +73,6 @@ import {
   submitBlocker,
   taskEditorFooter,
   toTaskCreateInput,
-  toTaskUpdatePatch,
 } from "./task-create-modal-model";
 import { useTaskDocumentEditorState } from "./use-task-document-editor-state";
 import {
@@ -111,6 +113,8 @@ function useExternalTaskSync({
   open,
   task,
   taskId,
+  canEditIssueType,
+  canClampIssueType,
   initialTitle,
   initialEditSection,
   initialWorkflowId,
@@ -119,6 +123,7 @@ function useExternalTaskSync({
   dispatch,
   draftKey,
   drafts,
+  onIssueTypeEditReverted,
 }: {
   workspacePick: RetainedTaskWorkspace | null;
   draftKey: string | null;
@@ -126,11 +131,15 @@ function useExternalTaskSync({
   open: boolean;
   task: TaskCard | null;
   taskId: string | null;
+  canEditIssueType: boolean;
+  /** False while viewing another workspace or before its task list finishes loading. */
+  canClampIssueType: boolean;
   initialTitle: string;
   initialEditSection: EditTaskSection;
   initialWorkflowId: string | null;
   composer: ComposerState;
   dispatch: Dispatch<TaskCreateModalAction>;
+  onIssueTypeEditReverted: (taskId: string) => void;
 }): void {
   const previousModalContext = useRef<{
     open: boolean;
@@ -141,6 +150,16 @@ function useExternalTaskSync({
 
   useEffect(() => {
     const nextServerComposer = startComposer(task, initialTitle);
+    const clampIssueType = (rebased: ComposerState): ComposerState => {
+      if (
+        !canClampIssueType ||
+        canEditIssueType ||
+        rebased.issueType === nextServerComposer.issueType
+      )
+        return rebased;
+      if (taskId !== null) onIssueTypeEditReverted(taskId);
+      return { ...rebased, issueType: nextServerComposer.issueType };
+    };
     const contextChanged =
       previousModalContext.current?.open !== open ||
       previousModalContext.current?.taskId !== taskId ||
@@ -149,27 +168,30 @@ function useExternalTaskSync({
       previousModalContext.current = { open, taskId, draftKey };
       serverComposer.current = nextServerComposer;
       const retained = draftKey === null ? undefined : drafts.get(draftKey);
-      if (open)
+      if (open) {
+        const rebased = retained
+          ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
+          : nextServerComposer;
         dispatch({
           type: "resetForOpenTask",
           task,
           initialTitle,
           initialEditSection,
           initialWorkflowId,
-          composer: retained
-            ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
-            : startComposer(task, initialTitle),
+          composer: clampIssueType(rebased),
           workspacePick: retained?.workspacePick ?? null,
         });
+      }
       return;
     }
     if (!open) return;
 
     const previousServerComposer = serverComposer.current;
-    const nextComposer =
+    const rebased =
       previousServerComposer === null
         ? composer
         : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer);
+    const nextComposer = clampIssueType(rebased);
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
     if (draftKey !== null) {
@@ -182,9 +204,16 @@ function useExternalTaskSync({
           workspacePick,
         });
     }
-    if (!areComposerStatesEqual(composer, nextComposer))
-      dispatch({ type: "externalTaskApplied", composer: nextComposer });
+    if (!areComposerStatesEqual(composer, nextComposer)) {
+      dispatch({
+        type: "externalTaskApplied",
+        composer: nextComposer,
+        preserveFailure: nextComposer.issueType !== rebased.issueType,
+      });
+    }
   }, [
+    canClampIssueType,
+    canEditIssueType,
     composer,
     dispatch,
     draftKey,
@@ -192,6 +221,7 @@ function useExternalTaskSync({
     initialTitle,
     initialEditSection,
     initialWorkflowId,
+    onIssueTypeEditReverted,
     open,
     task,
     taskId,
@@ -200,6 +230,8 @@ function useExternalTaskSync({
 }
 
 function createTaskSubmit({
+  canClampIssueType,
+  canEditIssueType,
   collectAssetIds,
   composer,
   createTask,
@@ -215,6 +247,8 @@ function createTaskSubmit({
   workflowId,
   workspace,
 }: {
+  canClampIssueType: boolean;
+  canEditIssueType: boolean;
   collectAssetIds: (markdown: string) => Set<string>;
   composer: ComposerState;
   createTask: TasksStateContextValue["createTask"];
@@ -234,6 +268,13 @@ function createTaskSubmit({
     if (isRecoveryBlocked) return;
     if (destinationError) {
       dispatch({ type: "submitBlocked", error: destinationError });
+      return;
+    }
+    if (mode === "edit" && task && !canClampIssueType && composer.issueType !== task.issueType) {
+      dispatch({
+        type: "submitBlocked",
+        error: "Wait for tasks to finish loading before saving an issue type change.",
+      });
       return;
     }
     if (descriptionAssetDraft.isUploading) {
@@ -264,17 +305,7 @@ function createTaskSubmit({
       if (mode === "create") {
         await createTask(workspace, toTaskCreateInput(composer, workflowId), descriptionAssets);
       } else if (task) {
-        const patch = toTaskUpdatePatch(composer);
-        const baseline = toTaskUpdatePatch(toComposerState(task));
-        for (const field of [
-          "title",
-          "removeWorktreeOnClose",
-          "priority",
-          "description",
-          "labels",
-        ] as const) {
-          if (JSON.stringify(patch[field]) === JSON.stringify(baseline[field])) delete patch[field];
-        }
+        const patch = diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType);
         await updateTask(task.id, patch, descriptionAssets);
       }
       try {
@@ -456,7 +487,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   } = useTaskEditorWorkspace({ task, destination, workspacePick: modalState.workspacePick });
   // Only Edit task loads and saves documents, so only its destination error blocks them.
   const editDestinationError = target.mode === "edit" ? target.destinationError : null;
-  const { createTask, updateTask } = useRequiredContext(
+  const { createTask, updateTask, tasksAreCurrent } = useRequiredContext(
     TasksStateContext,
     "useTaskCreateModalController",
   );
@@ -471,6 +502,14 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const mode: ComposerMode = task ? "edit" : "create";
   const taskId = task?.id ?? null;
+  const liveTask = useMemo(
+    () => (mode === "edit" ? tasks.find((entry) => entry.id === taskId) : undefined),
+    [mode, taskId, tasks],
+  );
+  // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
+  const canEditIssueType = mode === "create" || liveTask?.status === TASK_OPEN_STATE;
+  const canClampIssueType =
+    editDestinationError === null && (liveTask !== undefined || tasksAreCurrent);
 
   const {
     step,
@@ -534,10 +573,22 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     retainedDrafts: retainedDrafts.documents,
   });
 
+  const reportIssueTypeEditReverted = useCallback(
+    (revertedTaskId: string): void => {
+      feedback.show("info", "Issue type reverted", {
+        id: `task-issue-type-reverted:${revertedTaskId}`,
+        description: "Only open tasks can change issue type. Kept the saved type.",
+      });
+    },
+    [feedback],
+  );
+
   useExternalTaskSync({
     open,
     task,
     taskId,
+    canEditIssueType,
+    canClampIssueType,
     initialTitle,
     initialEditSection,
     initialWorkflowId,
@@ -546,6 +597,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     dispatch,
     draftKey,
     drafts: retainedDrafts.fields,
+    onIssueTypeEditReverted: reportIssueTypeEditReverted,
   });
   // The task fields differ from the saved task, or from a new task: a type, priority, AI Review,
   // or label choice counts as an edit too.
@@ -660,11 +712,20 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     onDescriptionChange: (description) =>
       dispatch({ type: "composerPatched", patch: { description } }),
   });
-  // The field actions only dispatch, so they stay the same across renders and a memoized field
-  // renders only when its own value changes.
-  const updateState = useCallback((patch: Partial<ComposerState>): void => {
-    dispatch({ type: "composerPatched", patch });
-  }, []);
+  // The field actions only change when issue-type editability changes, so a memoized field renders
+  // only when its own value changes.
+  const updateState = useCallback(
+    (patch: Partial<ComposerState>): void => {
+      if (!canEditIssueType && patch.issueType !== undefined) {
+        const { issueType: _ignored, ...rest } = patch;
+        if (Object.keys(rest).length === 0) return;
+        dispatch({ type: "composerPatched", patch: rest });
+        return;
+      }
+      dispatch({ type: "composerPatched", patch });
+    },
+    [canEditIssueType],
+  );
 
   // A toast shows the failure on each section. The footer shows only the error of the open one.
   const reportStagedImageDiscardFailure = (message: string): void => {
@@ -706,6 +767,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   // The form saves one change at a time, so a double tap creates one task.
   const saveFlight = useSingleFlight();
   const submitTask = createTaskSubmit({
+    canClampIssueType,
+    canEditIssueType,
     collectAssetIds,
     composer,
     createTask,
@@ -783,14 +846,26 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     selectedCreateIssueType !== null,
   );
 
+  const resolvedIssueTypeChoices = useMemo(() => issueTypeChoices(taskWorkflow), [taskWorkflow]);
+  const issueTypeAction = useMemo<TaskIssueTypeAction | null>(() => {
+    if (mode === "create") return { kind: "step", open: () => setStep("type") };
+    if (canEditIssueType && resolvedIssueTypeChoices.length > 1) {
+      return {
+        kind: "pick",
+        choices: resolvedIssueTypeChoices,
+        select: (issueType) => updateState({ issueType }),
+      };
+    }
+    return null;
+  }, [canEditIssueType, mode, resolvedIssueTypeChoices, setStep, updateState]);
+
   return {
     taskWorkflow,
-    issueTypeChoices: issueTypeChoices(taskWorkflow),
+    issueTypeChoices: resolvedIssueTypeChoices,
+    issueTypeAction,
     /** The types of the first step: those of every offered workflow, or of the task workflow. */
     typeStepChoices:
-      offeredChoices.length > 0
-        ? issueTypeChoicesOf(offeredChoices)
-        : issueTypeChoices(taskWorkflow),
+      offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,
     workflowChoices: offeredChoices,
     /** The default workflow of the workspace, as the board shows it. */
     defaultWorkflowId: workflowRead.defaultWorkflow?.reference.id,
