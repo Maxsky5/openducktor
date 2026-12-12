@@ -125,6 +125,7 @@ describe("session send tracker", () => {
 
   const queueWith = (
     entries: ReadonlyArray<{ submissionId: string; state: "queued" | "sending" }>,
+    pause: { message: string } | null = null,
   ): AgentSessionLiveEnvelope => ({
     type: "message_queue_updated",
     queue: {
@@ -136,7 +137,7 @@ describe("session send tracker", () => {
         parts: [{ kind: "text" as const, text: "hi" }],
         queuedAt: "2026-12-01T00:00:00Z",
       })),
-      pause: null,
+      pause,
     },
   });
 
@@ -145,6 +146,23 @@ describe("session send tracker", () => {
     tracker.track("send-1", target, null);
     tracker.observe(queueWith([{ submissionId: "send-1", state: "queued" }]));
     tracker.observe(queueWith([]));
+    expect(tracker.get("send-1")).toEqual({ state: "removed", target });
+  });
+
+  test("marks a send that the user removes from a paused queue as removed", () => {
+    const tracker = createSessionSendTracker();
+    tracker.track("send-1", target, null);
+    const paused = { message: "You stopped the agent." };
+    tracker.observe(
+      queueWith(
+        [
+          { submissionId: "send-1", state: "queued" },
+          { submissionId: "other", state: "queued" },
+        ],
+        paused,
+      ),
+    );
+    tracker.observe(queueWith([{ submissionId: "other", state: "queued" }], paused));
     expect(tracker.get("send-1")).toEqual({ state: "removed", target });
   });
 

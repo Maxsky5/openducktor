@@ -242,13 +242,10 @@ export const createSessionSendTracker = (
         if (send.state !== "pending") continue;
         const queueState = queueStates.get(sendId);
         if (queueState !== undefined) send.queueState = queueState;
-        // A send that leaves the queue while it waits was removed. One that leaves while the
-        // queue delivers it reached the runtime, and its live user message follows, except for
-        // a command.
-        else if (
-          (send.queueState === "queued" || send.queueState === "editing") &&
-          queue.pause === null
-        )
+        // A send that leaves the queue while it waits was removed, also from a paused queue, which
+        // delivers nothing. One that leaves while the queue delivers it reached the runtime, and
+        // its live user message follows, except for a command.
+        else if (send.queueState === "queued" || send.queueState === "editing")
           setSend(sendId, { state: "removed", target });
         else if (send.queueState !== null && DELIVERING.has(send.queueState))
           acceptCommand(sendId, send);

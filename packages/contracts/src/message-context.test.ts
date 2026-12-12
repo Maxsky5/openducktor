@@ -65,7 +65,10 @@ describe("message context codec", () => {
       'Fix the error in [Terminal: Build (lines 3-10); ref=t1], as decided in [Session: Fix login bug · Builder; ref=s1] and [Session: Fix login bug · Builder; ref=s1].\n\n<openducktor_context version="1">',
     );
     expect(text.match(/<context kind="session"/g)).toHaveLength(1);
-    expect(text).toContain('Read it with odt_read_session({"session":"task:odt-42:ses_9"})');
+    // The link names the session in every workspace, also for an agent of another workspace.
+    expect(text).toContain(
+      'Read it with odt_read_session({"session":"openducktor://session?workspace=ws-1&kind=task&task=odt-42&session=ses_9&agent=build"})',
+    );
     expect(text).toEndWith("</openducktor_context>");
   });
 
