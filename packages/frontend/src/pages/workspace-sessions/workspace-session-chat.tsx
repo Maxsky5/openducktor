@@ -317,6 +317,7 @@ function useWorkspaceSessionChatSurface({
         runtimeDescriptor: descriptor,
         modelCatalog,
         messages: session?.messages.items,
+        runningTurnSelection: session?.runningTurnModel,
         isSessionWorking: chatState.isWorking,
         foregroundTurnActive: chatState.foregroundTurnActive,
         isWaitingInput,

@@ -77,6 +77,8 @@ export type ComposerPolicy = {
   placeholderHints: readonly string[] | null;
   supportsAttachments: boolean;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
+  /** Pickers can offer these additional kinds when the draft can steer a running turn. */
+  steerAttachmentSupport: AgentModelAttachmentSupport | undefined;
   attachmentErrors: Record<string, string>;
   hasSlashAttachmentConflict: boolean;
   sendInputBlocked: boolean;
@@ -181,6 +183,10 @@ const deriveComposerPolicy = ({
     placeholderHints: placeholder.hints,
     supportsAttachments,
     attachmentSupport,
+    steerAttachmentSupport:
+      canSteerForeground && model.steerBlockedReason === null
+        ? model.runningTurnModel?.attachmentSupport
+        : undefined,
     attachmentErrors,
     hasSlashAttachmentConflict,
     sendInputBlocked,

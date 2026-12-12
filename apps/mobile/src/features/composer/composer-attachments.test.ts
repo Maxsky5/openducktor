@@ -26,6 +26,27 @@ describe("resolveAttachmentPickers", () => {
     expect(attachmentKindsText(["image", "pdf"])).toBe("images and PDFs");
   });
 
+  test("offers files for both Queue and Steer while their models differ", () => {
+    const steerSupport = { image: false, audio: true, video: false, pdf: false };
+    const pickers = resolveAttachmentPickers({
+      runtimeSupportsAttachments: true,
+      support,
+      steerSupport,
+    });
+    expect(pickers.documentTypes).toEqual(["image/*", "audio/*", "application/pdf"]);
+    expect(
+      resolveAttachmentPickers({
+        runtimeSupportsAttachments: true,
+        support: undefined,
+        steerSupport,
+      }).documentTypes,
+    ).toEqual(["audio/*"]);
+    expect(
+      resolveAttachmentPickers({ runtimeSupportsAttachments: false, support, steerSupport })
+        .documentTypes,
+    ).toEqual([]);
+  });
+
   test("offers no picker and says why when the model takes no file", () => {
     expect(
       resolveAttachmentPickers({

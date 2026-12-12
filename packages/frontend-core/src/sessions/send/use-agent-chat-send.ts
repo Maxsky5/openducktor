@@ -6,6 +6,7 @@ import {
 } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
+  type AgentModelSelection,
   type AgentUserMessagePart,
   resolveRuntimeGoalAvailability,
   resolveRuntimeSteeringAvailability,
@@ -80,6 +81,7 @@ type UseAgentChatSendArgs = {
   modelCatalog: AgentModelCatalog | null;
   /** The session transcript. */
   messages: readonly AgentChatMessage[] | undefined;
+  runningTurnSelection?: AgentModelSelection | undefined;
   isSessionWorking: boolean;
   foregroundTurnActive?: boolean | undefined;
   isWaitingInput: boolean;
@@ -113,6 +115,7 @@ export function useAgentChatSend({
   runtimeDescriptor,
   modelCatalog,
   messages,
+  runningTurnSelection,
   isSessionWorking,
   foregroundTurnActive,
   isWaitingInput,
@@ -177,8 +180,8 @@ export function useAgentChatSend({
   }, [runtimeDescriptor, runtimeVersion, identity]);
 
   const runningTurnModel = useMemo(
-    () => findRunningTurnModelEntry(modelCatalog, messages ?? EMPTY_MESSAGES),
-    [messages, modelCatalog],
+    () => findRunningTurnModelEntry(modelCatalog, messages ?? EMPTY_MESSAGES, runningTurnSelection),
+    [messages, modelCatalog, runningTurnSelection],
   );
 
   const messageQueue = useMemo((): AgentChatMessageQueueModel | null => {

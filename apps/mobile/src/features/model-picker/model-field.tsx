@@ -82,7 +82,7 @@ export function EffortField({ effort }: { effort: EffortChoice }): ReactElement 
   if (kind === "track" && effort.value) {
     const chosen = effort.options.find((option) => option.value === effort.value);
     return (
-      <FormField label="Effort" value={chosen?.label}>
+      <FormField label="Effort" value={chosen?.label} hint={chosen?.description}>
         <EffortTrack
           options={effort.options}
           value={effort.value}

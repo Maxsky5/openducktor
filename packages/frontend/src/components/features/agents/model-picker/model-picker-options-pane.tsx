@@ -71,6 +71,8 @@ function EffortSliderSection({
   disabledReason: string | null;
   descriptionId: string;
 }): ReactElement {
+  const description =
+    disabledReason ?? effort.options.find((option) => option.value === value)?.description;
   const stops = useMemo<readonly StepTrackSliderStop[]>(
     () =>
       effort.options.map((option) => ({
@@ -93,15 +95,15 @@ function EffortSliderSection({
             value={value}
             fills={EFFORT_FILLS}
             ariaLabel="Effort"
-            ariaDescribedBy={disabledReason ? descriptionId : undefined}
+            ariaDescribedBy={description ? descriptionId : undefined}
             disabled={disabledReason !== null}
             onChange={effort.onSelect}
           />
         </div>
       </div>
-      {disabledReason ? (
+      {description ? (
         <p id={descriptionId} className="pt-1 text-[11px] leading-snug text-muted-foreground">
-          {disabledReason}
+          {description}
         </p>
       ) : null}
     </section>

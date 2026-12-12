@@ -179,7 +179,7 @@ function useSessionModelField({
     hint:
       modelSelection.handoffPending && targetLabel
         ? `${runtimeLabel} to ${targetLabel}. Sending can share earlier messages and some chat activity.`
-        : `Runtime: ${runtimeLabel}. Model changes apply to the next turn.`,
+        : `Runtime: ${runtimeLabel}`,
     onOpen: () => {
       setPickerOpen(true);
       refreshCatalog();

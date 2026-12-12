@@ -126,6 +126,20 @@ const registerWorkflowSession = (
   });
 };
 
+test("keeps the active model separate from a deferred choice until the turn ends", () => {
+  const model = { providerId: "provider", modelId: "next" };
+  const runningTurnModel = { ...model, modelId: "running" };
+  const current = build({
+    snapshots: [snapshot("live", { activity: "running", model, runningTurnModel })],
+  });
+  expect(getAgentSession(current, identity("live"))).toMatchObject({
+    selectedModel: model,
+    runningTurnModel,
+  });
+  const idle = build({ current, snapshots: [snapshot("live", { model })] });
+  expect(getAgentSession(idle, identity("live"))?.runningTurnModel).toBeUndefined();
+});
+
 describe("projectSessionSnapshotActivity", () => {
   test.each([
     { activity: "running", status: "running" },

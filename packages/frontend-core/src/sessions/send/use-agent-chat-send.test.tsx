@@ -419,6 +419,53 @@ describe("useAgentChatSend", () => {
       }
     });
 
+    test("follows a live model switch for an audio steer without a new user message", async () => {
+      const audio = {
+        ...PDF_MODEL,
+        id: "openai/audio",
+        modelId: "audio",
+        attachmentSupport: { ...NO_FILES, audio: true },
+      };
+      const props = {
+        identity: SESSION,
+        isSessionWorking: true,
+        modelCatalog: { ...MODEL_CATALOG, models: [PDF_MODEL, audio] },
+        messages: [userMessageWithModel(PDF_MODEL.modelId)],
+        selectedModelDescriptor: audio,
+        target: { canSend: true, resolve: existingSession },
+      };
+      const draft = textDraft("Listen");
+      draft.attachments = [
+        createComposerAttachment(
+          {
+            name: "clip.wav",
+            kind: "audio",
+            mime: "audio/wav",
+            file: new File(["audio"], "clip.wav", { type: "audio/wav" }),
+          },
+          "voice",
+        ),
+      ];
+      const { view, sendAgentMessage } = renderChatSend(props, {
+        stageAttachment: async () => "/staged/clip.wav",
+      });
+      try {
+        await act(async () => {
+          expect(await view.result.current.onSend(draft, "steer")).toBe(false);
+        });
+        view.rerender({
+          ...props,
+          runningTurnSelection: { providerId: audio.providerId, modelId: audio.modelId },
+        });
+        await act(async () => {
+          expect(await view.result.current.onSend(draft, "steer")).toBe(true);
+        });
+        expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+      } finally {
+        view.unmount();
+      }
+    });
+
     test("checks a steer against the model of the running turn", async () => {
       const textOnly = {
         ...PDF_MODEL,

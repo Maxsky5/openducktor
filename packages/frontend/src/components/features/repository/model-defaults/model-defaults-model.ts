@@ -1,3 +1,4 @@
+import { modelEffortOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 import { type AgentModelCatalog, STANDARD_SPEED } from "@openducktor/core";
 import { catalogModelOptionValue } from "@openducktor/frontend-core/sessions/model-selection/catalog-select-options";
@@ -98,7 +99,7 @@ export const toVariantOptionsForModelKey = (
 ): ComboboxOption[] => {
   const model = findCatalogModel(catalog, modelKey);
   if (!model) return [];
-  return model.variants.map((variant) => ({ value: variant, label: variant }));
+  return modelEffortOptions(model);
 };
 
 export const toRoleVariantOptions = (

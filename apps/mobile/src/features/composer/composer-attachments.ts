@@ -39,15 +39,16 @@ export type AttachmentPickers = {
 };
 
 /**
- * Offers only the Attachment kinds that the selected model supports. A runtime without
- * attachments, or a model without capability data, offers none and says why.
+ * The draft can go to either Queue or Steer. Each action checks its own model on send.
  */
 export const resolveAttachmentPickers = ({
   runtimeSupportsAttachments,
   support,
+  steerSupport,
 }: {
   runtimeSupportsAttachments: boolean;
   support: AgentModelAttachmentSupport | null | undefined;
+  steerSupport?: AgentModelAttachmentSupport | undefined;
 }): AttachmentPickers => {
   if (!runtimeSupportsAttachments) {
     return {
@@ -57,7 +58,7 @@ export const resolveAttachmentPickers = ({
       unavailableReason: "The runtime of this session takes no attachments.",
     };
   }
-  if (!support) {
+  if (!support && !steerSupport) {
     return {
       library: false,
       documentTypes: [],
@@ -65,9 +66,9 @@ export const resolveAttachmentPickers = ({
       unavailableReason: "The selected model does not say which attachments it takes.",
     };
   }
-  const kinds = ATTACHMENT_KINDS.filter((kind) => support[kind]);
+  const kinds = ATTACHMENT_KINDS.filter((kind) => support?.[kind] || steerSupport?.[kind]);
   return {
-    library: support.image,
+    library: kinds.includes("image"),
     documentTypes: kinds.map((kind) => CHAT_ATTACHMENT_PICKER_TYPES[kind]),
     kinds,
     unavailableReason: kinds.length === 0 ? "The selected model takes no attachments." : null,
