@@ -173,6 +173,12 @@ Send an explicit standard value to the runtime, so a native default cannot selec
 |---|---|
 | `messageDelivery.minimumSteeringRuntimeVersion` | Lowest runtime version that supports steering. Use `null` when no version supports it. |
 
+The Codex adapter sends the selected effort in `thread/start` and requests `features.step_model_switching` in the thread configuration. During a turn it sends model, effort, and speed changes with `turn/settings/update`. If the thread disables this feature or Codex returns `targetUnavailable`, the adapter shows a notice and keeps the selection for the next turn.
+
+Use `runningTurnModel` in the live snapshot to report the model that accepts steers. The mobile file picker offers the attachment kinds that Queue or Steer can accept. The composer checks steer attachments against the running model and queued attachments against the next model. If the runtime omits this field, the composer uses the last user message that names a model. The `model` field still gives the selection for the next turn.
+
+Use `attachmentSupport.fileExtensions` when the runtime selects a decoder by file name. The extension list takes precedence over `mimeTypes` for that attachment kind. Codex accepts audio paths that end in `.wav`, `.mp3`, `.m4a`, `.webm`, or `.ogg`.
+
 Send messages only to an existing prepared session using its current settings. Keep catalog reads and model or effort changes in separate operations.
 
 A runtime without steering can still use the host queue. See [Queue and steering](#queue-and-steering).
@@ -194,7 +200,7 @@ The runtime owns the goal state. OpenDucktor stores no goal data and runs no goa
 
 | Runtime | Native goal | Stop | Restore |
 |---|---|---|---|
-| Codex | `thread/goal/*` requests and notifications | Pauses the goal, then interrupts the turn | Codex sends the goal after `thread/resume` |
+| Codex | Persistent turn or saved `thread/goal/*` goal | Pauses a saved goal before it interrupts the turn | Codex sends saved goals after `thread/resume` |
 | OpenCode 2.2.1 or later | `opencode.goal` plugin, `/goal` command, `rpc.opencode.goal.changed` event | OpenCode pauses the goal with "Stopped by the user" | Plugin `get` |
 | Claude | `/goal` input and `goal_status` transcript records | Keeps the goal; the next message continues it | Last `goal_status` record of the resumed chain |
 | Antigravity 1.5.14 or later | `/goal <objective>` prompt and the goal markers of the reply | Keeps the goal; the next message continues it | Last `/goal` message and goal markers of the `session/load` replay |
@@ -204,7 +210,9 @@ The runtime owns the goal state. OpenDucktor stores no goal data and runs no goa
 - Claude runs a `/goal clear` as a command turn that does not work on the goal. Until that clear ends, the Claude adapter shows the goal as `waiting_for_message`, not `active`. Claude `controlGoal` writes this status itself.
 - Antigravity sends no goal state over ACP. It tells the agent of a `/goal` request to end its reply with `<!-- GOAL_COMPLETE -->`, or with `<!-- GOAL_CANCELLED -->` when the user asks it to stop. The adapter reads these markers live and in the replay, and removes them from the reply text. A stream holds back an end of the text that can still grow into a marker, so no part of a marker shows.
 - Antigravity has no command that clears a goal. Clear removes a goal that the agent already ended with no runtime call. Otherwise it sends the stop message that the Antigravity documentation names, and the goal leaves when the agent cancels it. Until then, the row shows `waiting_for_message`. A cancel without that stop message ends the goal, so the row shows `ended`. A new `/goal` replaces the goal.
-- Codex starts goal turns itself with the thread settings. Before a goal set or resume, the Codex adapter sends `thread/settings/update` with the selected model, effort, and speed. Codex has no request that changes the workflow context of those turns.
+- For a new Codex session, the adapter disables saved goals if any visible model supports Persistent effort. A goal starts one Persistent turn with the objective as input and the current workflow instructions as context. The turn reports its effort in the transcript. Later turns keep the selected effort. Select a model with Persistent support before setting a goal.
+- Resume and fork requests leave `features.goals` unchanged. The adapter keeps existing saved goals. When a thread has no saved goal, the adapter reads its effective `goals` setting with `experimentalFeature/list`. A loaded thread can keep its original settings after reattachment. Select a different effort before starting or resuming a saved goal.
+- Codex starts saved goal turns itself with the thread settings. Before a goal set or resume, the Codex adapter sends `thread/settings/update` with the selected model, effort, and speed. Codex has no request that changes the workflow context of those turns.
 - Codex marks the goal `blocked` when a turn fails, so the session goes idle. After an interrupt that did not pause the goal, Codex starts the next goal turn when the thread is idle.
 - A release does not end a goal. Before task cleanup releases its sessions, it sends Stop to each session with an active goal. If a Stop fails, the cleanup releases no session.
 - The OpenCode goal plugin `opencode.goal` is not a protected plugin, so a config entry `"-opencode.goal"` in `plugins` turns it off. The goal read then fails with `rpc.unavailable`, and the adapter reports no goal. A `/goal` command fails with `CommandNotFoundError`, and the adapter names the config entry in the reason.
@@ -418,7 +426,13 @@ Report a shell call that exits with an error code as failed, with the exit code 
 
 The Usage page is the one exception to the public history rule. It must work without a running runtime or its executable, so its readers in `packages/host/src/adapters/usage` read the native history files and the OpenCode database read-only. They stay apart from the runtime adapters and never change live state. See [Usage](usage.md).
 
-Codex sends the output of a running command in `item/commandExecution/outputDelta`. The Codex adapter shows it on the running command at most once each `RUNNING_TOOL_UPDATE_INTERVAL_MS`, the interval at which a client shows running tool updates. It keeps only the last 16 KB, because each update sends all of the kept output. It stops at the end of the turn, because a running update after the turn shows the session as working again. The completed item gives all of the output. Codex starts to send output after the command starts, so the running output can miss the first lines. OpenCode V2 writes running shell output to a file and sends no running output. The Claude Agent SDK sends only the run time of a running tool in `tool_progress`, so a running Claude command has no output. `optionalSurfaces.supportsRunningCommandOutput` of each runtime descriptor says whether the runtime sends running output. The tool details show the `Live` label only for such a runtime.
+The Codex adapter requests the latest turn with `itemsView: "notLoaded"` to get its ID before the first item starts. Codex replays unfinished items after `thread/resume`. Context loads need full turns to recover token usage. For these loads, Codex includes unfinished items in the response. The host marks the response in stream order. The adapter applies earlier events before restoring the active turn and its unfinished items. It skips updates that those items already include. It then applies later events in order. A turn completion clears only the command buffers of that turn.
+
+Codex indexes reasoning summaries and details separately. The adapter updates each section at the reported index and sends the full reasoning part with the summaries first.
+
+During import, the adapter holds notifications and server requests in order until the workspace registers the session. If the import fails, it discards them. The adapter uses each started item as the current text, reasoning, plan, file changes, command output, or sleep state. A running sleep shows its requested duration. A steer message wakes the agent.
+
+Codex sends the output of a running command in `item/commandExecution/outputDelta`. The Codex adapter shows it on the running command at most once each `RUNNING_TOOL_UPDATE_INTERVAL_MS`, the interval at which a client shows running tool updates. It keeps the last 24,576 Unicode code points so that a new chunk can follow the 20,000 code points from `thread/resume`. The adapter limits the output because each update sends all of the kept output. It stops at the end of the turn, because a running update after the turn shows the session as working again. The completed item gives all of the output. Codex starts to send output after the command starts, so the running output can miss the first lines. OpenCode V2 writes running shell output to a file and sends no running output. The Claude Agent SDK sends only the run time of a running tool in `tool_progress`, so a running Claude command has no output. `optionalSurfaces.supportsRunningCommandOutput` of each runtime descriptor says whether the runtime sends running output. The tool details show the `Live` label only for such a runtime.
 
 Keep the original tool ID and reason for success, failure, and denial. Read applied file edits from structured results or supported hooks. Keep previews from tool input separate from confirmed file changes. Do not reconstruct applied changes from private transcripts.
 

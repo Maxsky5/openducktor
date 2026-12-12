@@ -21,8 +21,9 @@ import {
 const requestCodex = async <Method extends CodexJsonRpcRequest["method"]>(
   transport: CodexJsonRpcTransport,
   request: Extract<CodexJsonRpcRequest, { method: Method }>,
+  onResponse?: () => void,
 ): Promise<CodexAppServerClientRequestMap[Method]["result"]> => {
-  const result = await transport.request(request);
+  const result = await transport.request(request, onResponse);
   return parseCodexAppServerRequestResult(request.method, result);
 };
 
@@ -87,8 +88,20 @@ export const createCodexAppServerClient = (
     async threadBackgroundTerminalsClean(params) {
       return requestCodex(transport, { method: "thread/backgroundTerminals/clean", params });
     },
-    async threadResume(params: CodexThreadResumeParams) {
-      return requestCodex(transport, { method: "thread/resume", params });
+    async threadResume(params: CodexThreadResumeParams, onResponse) {
+      // Request only the latest turn metadata. Full items would suppress unfinished-item replay.
+      const resume =
+        params.excludeTurns && !params.initialTurnsPage
+          ? {
+              ...params,
+              initialTurnsPage: {
+                limit: 1,
+                sortDirection: "desc" as const,
+                itemsView: "notLoaded" as const,
+              },
+            }
+          : params;
+      return requestCodex(transport, { method: "thread/resume", params: resume }, onResponse);
     },
     async threadFork(params: CodexThreadForkParams) {
       return requestCodex(transport, { method: "thread/fork", params });

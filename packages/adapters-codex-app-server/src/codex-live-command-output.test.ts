@@ -31,7 +31,7 @@ const createTimers = () => {
   return { timers, advance, pendingCount: () => pending.size };
 };
 
-const SESSION = { runtimeId: "runtime-1", threadId: "thread-1" };
+const SESSION = { runtimeId: "runtime-1", threadId: "thread-1", turnId: "turn-1" };
 const OTHER_SESSION = { ...SESSION, threadId: "thread-2" };
 
 /** A queue that runs each update at once, as an empty runtime event queue does. */
@@ -97,6 +97,20 @@ describe("CodexLiveCommandOutputs", () => {
     expect(shown).toEqual(["one\n", "one\ntwo\nthree\n"]);
   });
 
+  test("preserves 20,000 replayed code points and cuts only between characters", () => {
+    const { timers, advance } = createTimers();
+    const outputs = new CodexLiveCommandOutputs(runNow, timers);
+    const shown: string[] = [];
+    const replay = "😀".repeat(20_000);
+    outputs.start(SESSION, "command", (output) => shown.push(output), replay);
+    outputs.append(SESSION, "command", "!");
+    expect(shown[0]).toBe(replay + "!");
+    advance(LIVE_COMMAND_OUTPUT_INTERVAL_MS);
+    const tail = "😀".repeat(LIVE_COMMAND_OUTPUT_TAIL_LENGTH - 1) + "x";
+    outputs.append(SESSION, "command", tail);
+    expect(shown[1]).toBe(LIVE_COMMAND_OUTPUT_CUT_NOTICE + tail);
+  });
+
   test("shows only the end of a long output", () => {
     const { timers } = createTimers();
     const outputs = new CodexLiveCommandOutputs(runNow, timers);
@@ -116,6 +130,18 @@ describe("CodexLiveCommandOutputs", () => {
     expect(output?.length).toBe(
       LIVE_COMMAND_OUTPUT_CUT_NOTICE.length + LIVE_COMMAND_OUTPUT_TAIL_LENGTH,
     );
+  });
+
+  test("an earlier turn ending leaves the next turn's command running", () => {
+    const outputs = new CodexLiveCommandOutputs(runNow, createTimers().timers);
+    const next = { ...SESSION, turnId: "turn-2" };
+    const shown: string[] = [];
+    outputs.start(SESSION, "command", (output) => shown.push(output));
+    outputs.start(next, "command", (output) => shown.push(output), "base");
+    outputs.finishAll(SESSION.runtimeId, SESSION.threadId, SESSION.turnId);
+    outputs.append(SESSION, "command", "late");
+    outputs.append(next, "command", "X");
+    expect(shown).toEqual(["baseX"]);
   });
 
   test("forgets the commands of a released session", () => {

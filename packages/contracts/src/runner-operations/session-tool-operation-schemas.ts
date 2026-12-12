@@ -70,7 +70,7 @@ export const SESSION_IMPORT_OPERATIONS = {
   },
   /**
    * Reads one native conversation for an import. The runner keeps the source of the last read
-   * until `sessionImport.attach`, because the server runs one import at a time.
+   * until the server attaches or releases it. The server runs one import at a time.
    */
   "sessionImport.inspect": {
     input: z.strictObject({
@@ -82,12 +82,18 @@ export const SESSION_IMPORT_OPERATIONS = {
     }),
     result: z.strictObject({
       inspectionId: inspectionIdSchema,
+      canDispose: z.boolean().optional(),
       metadata: workspaceSessionExternalSchema,
       selectedModel: agentSessionModelSelectionSchema.nullable(),
     }),
   },
   /** Opens the live session of the source that `sessionImport.inspect` read. */
   "sessionImport.attach": {
+    input: z.strictObject({ inspectionId: inspectionIdSchema }),
+    result: voidOperationResultSchema,
+  },
+  /** Releases a source that advertised `canDispose`. An attached source is already free. */
+  "sessionImport.dispose": {
     input: z.strictObject({ inspectionId: inspectionIdSchema }),
     result: voidOperationResultSchema,
   },

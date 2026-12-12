@@ -31,6 +31,7 @@ type PendingResponseInput = {
   pending: Map<number, PendingCodexAppServerRequest>;
   keepLateRequestId(id: number): void;
   scheduleTimeout?: ScheduleTimeout;
+  onResponse?: (() => void) | undefined;
 };
 
 export const acquirePendingResponse = ({
@@ -40,6 +41,7 @@ export const acquirePendingResponse = ({
   requestTimeoutMs,
   pending,
   keepLateRequestId,
+  onResponse,
   scheduleTimeout: scheduleRequestTimeout = scheduleTimeout,
 }: PendingResponseInput): Effect.Effect<PendingResponse> =>
   Effect.sync(() => {
@@ -91,6 +93,8 @@ export const acquirePendingResponse = ({
     pending.set(id, {
       method,
       resolve: (value) => {
+        // Promise settlement deliberately waits for the rest of the batch.
+        onResponse?.();
         release();
         resolveAfterQueuedMessages((resolvedValue) => finish(Effect.succeed(resolvedValue)), value);
       },

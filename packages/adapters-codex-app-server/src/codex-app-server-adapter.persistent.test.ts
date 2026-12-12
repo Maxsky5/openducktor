@@ -17,7 +17,10 @@ import {
   flushCodexAdapterWork,
   RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
-import { codexCollabAgentToolCallFixture } from "./test-fixtures/codex-protocol";
+import {
+  codexAgentMessageItemFixture,
+  codexCollabAgentToolCallFixture,
+} from "./test-fixtures/codex-protocol";
 import type { CodexJsonRpcRequest } from "./types";
 
 const model = { providerId: "codex", modelId: "gpt-6.3-astra", variant: "medium" };
@@ -284,6 +287,322 @@ describe("Persistent reasoning", () => {
     expect(snapshots()).toEqual(before);
     expect(failures).toEqual([]);
     expect(events.some((event) => event.type === "session_error")).toBe(false);
+    unsubscribe();
+    await adapter.releaseRuntime("runtime-live");
+  });
+  test("keeps the replay sent with the resume response before the session registers", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const ref = { ...codexStartSessionInput(), externalSessionId: "same-batch" };
+    const transcript: AgentEvent[] = [];
+    class ResumeTransport extends RecordingTransport {
+      async request(request: CodexJsonRpcRequest) {
+        const response = await super.request(request);
+        if (request.method === "thread/resume") {
+          queueMicrotask(() =>
+            stream.emitNotification({
+              method: "item/started",
+              params: {
+                threadId: ref.externalSessionId,
+                turnId: "active",
+                startedAtMs: 1000,
+                item: z
+                  .json()
+                  .parse(codexAgentMessageItemFixture({ id: "partial", text: "Already running" })),
+              },
+            }),
+          );
+        }
+        return response;
+      }
+    }
+    const { adapter } = createHarness({
+      transportFactory: () => new ResumeTransport("runtime-live", false),
+      subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation: async (mutation) => {
+        transcript.push(...mutation.transcriptEvents);
+      },
+    });
+    await adapter.resumeSession(ref);
+    await flushCodexAdapterWork();
+    expect(transcript.find((event) => event.type === "assistant_part")).toMatchObject({
+      part: { text: "Already running", completed: false },
+    });
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("holds native import replay and subsequent changes until authorized attachment", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const ref = {
+      ...codexStartSessionInput({ sessionScope: { kind: "repository", workspaceId: "repo" } }),
+      externalSessionId: "native",
+    };
+    const ids = { threadId: ref.externalSessionId, turnId: "sleeping" };
+    const transcript: AgentEvent[] = [];
+    class SleepingTransport extends RecordingTransport {
+      async request(request: CodexJsonRpcRequest) {
+        const response = await super.request(request);
+        if (request.method === "thread/resume")
+          stream.emitNotification({
+            method: "item/started",
+            params: {
+              ...ids,
+              item: { type: "sleep", id: "sleep", durationMs: 60000 },
+              startedAtMs: 1000,
+            },
+          });
+        return response;
+      }
+    }
+    const transport = new SleepingTransport("runtime-live", false);
+    const faults: string[] = [];
+    const { adapter } = createHarness({
+      transportFactory: () => transport,
+      subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation: ({ transcriptEvents, fault }) => {
+        if (fault) faults.push(fault);
+        transcript.push(...transcriptEvents);
+      },
+    });
+    const ask = (id: number) =>
+      stream.emitServerRequest({
+        id,
+        method: "item/tool/requestUserInput",
+        params: {
+          ...ids,
+          itemId: `question-${id}`,
+          isBlocking: true,
+          autoResolutionMs: null,
+          questions: [
+            {
+              id: "continue",
+              header: "Confirm",
+              question: "Continue?",
+              isOther: false,
+              isSecret: false,
+              options: null,
+            },
+          ],
+        },
+      });
+    const abandoned = await adapter.openExistingSession(ref);
+    ask(10);
+    abandoned.dispose?.();
+    const handle = await adapter.openExistingSession(ref);
+    ask(11);
+    stream.emitServerRequest({
+      id: 12,
+      method: "mcpServer/elicitation/request",
+      params: {
+        ...ids,
+        serverName: "semble",
+        mode: "form",
+        message: "Allow search?",
+        requestedSchema: { type: "object", properties: {} },
+        _meta: { codex_approval_kind: "mcp_tool_call", tool_title: "search", persist: ["session"] },
+      },
+    });
+    stream.emitNotification({
+      method: "item/agentMessage/delta",
+      params: { ...ids, itemId: "reply", delta: "after resume" },
+    });
+    await flushCodexAdapterWork();
+    expect(transcript).toEqual([]);
+    expect(adapter.listLiveSessionSnapshots("runtime-live")).toEqual([]);
+    await handle.attach();
+    await flushCodexAdapterWork();
+    expect(faults).toEqual([]);
+    const snapshot = adapter.listLiveSessionSnapshots("runtime-live")[0];
+    expect(snapshot?.pendingQuestions).toHaveLength(1);
+    expect(snapshot?.pendingApprovals).toHaveLength(1);
+    expect(transcript).toMatchObject([
+      { type: "assistant_part", part: { title: "Sleeping for 60 s", status: "running" } },
+      {
+        type: "assistant_part",
+        part: { title: "Question", preview: "Continue?", status: "running" },
+      },
+      { type: "assistant_delta", delta: "after resume" },
+    ]);
+    await adapter.updateSessionModel({
+      ...ref,
+      model: { providerId: "codex", modelId: "gpt-5", variant: "high" },
+    });
+    expect(transport.calls.at(-1)).toMatchObject({ method: "turn/settings/update", params: ids });
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("binds a resumed turn before it has any items", async () => {
+    class WaitingTransport extends RecordingTransport {
+      async request(request: CodexJsonRpcRequest) {
+        const response = await super.request(request);
+        if (request.method !== "thread/resume") return response;
+        expect(request.params.initialTurnsPage).toEqual({
+          limit: 1,
+          itemsView: "notLoaded",
+          sortDirection: "desc",
+        });
+        const turn = codexTurnFixture({
+          id: "waiting",
+          status: "inProgress",
+          items: [],
+          itemsView: "notLoaded",
+        });
+        return {
+          ...parseCodexAppServerRequestResult("thread/resume", response),
+          initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+        };
+      }
+    }
+    const transport = new WaitingTransport("runtime-live", false);
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    const ref = { ...codexStartSessionInput(), externalSessionId: "no-items" };
+    await adapter.resumeSession(ref);
+    await adapter.updateSessionModel({
+      ...ref,
+      model: { providerId: "codex", modelId: "gpt-5", variant: "high" },
+    });
+    expect(transport.calls.at(-1)).toMatchObject({
+      method: "turn/settings/update",
+      params: { threadId: "no-items", turnId: "waiting", effort: "high" },
+    });
+    transport.turnSettingsError = codexRpcError("invalid model");
+    await expect(
+      adapter.updateSessionModel({
+        ...ref,
+        model: { providerId: "codex", modelId: "gpt-5", variant: "medium" },
+      }),
+    ).rejects.toThrow("invalid model");
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("updates indexed reasoning sections without appending to the last section", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const events: AgentEvent[] = [];
+    const { adapter } = createHarness({
+      subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation: ({ transcriptEvents }) => {
+        events.push(...transcriptEvents);
+      },
+    });
+    const ids = { threadId: "resumed", turnId: "running" };
+    await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: ids.threadId });
+    stream.emitNotification({
+      method: "item/started",
+      params: {
+        ...ids,
+        startedAtMs: 1000,
+        item: { type: "reasoning", id: "thought", summary: ["Summary"], content: ["Detail"] },
+      },
+    });
+    const part = { ...ids, itemId: "thought" };
+    stream.emitNotification({
+      method: "item/reasoning/summaryTextDelta",
+      params: { ...part, summaryIndex: 0, delta: " updated" },
+    });
+    stream.emitNotification({
+      method: "item/reasoning/textDelta",
+      params: { ...part, contentIndex: 2, delta: "Conclusion" },
+    });
+    stream.emitNotification({
+      method: "item/reasoning/textDelta",
+      params: { ...part, contentIndex: 0, delta: " updated" },
+    });
+    stream.emitNotification({
+      method: "item/reasoning/summaryTextDelta",
+      params: { ...part, summaryIndex: 1, delta: "Next" },
+    });
+    await flushCodexAdapterWork();
+    expect(
+      events.flatMap((event) =>
+        event.type === "assistant_part" && event.part.kind === "reasoning" ? [event.part.text] : [],
+      ),
+    ).toEqual([
+      "Summary\nDetail",
+      "Summary updated\nDetail",
+      "Summary updated\nDetail\nConclusion",
+      "Summary updated\nDetail updated\nConclusion",
+      "Summary updated\nNext\nDetail updated\nConclusion",
+    ]);
+    expect(events.some((event) => event.type === "assistant_delta")).toBe(false);
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("restores unfinished items and steers a sleeping turn by its replayed ID", async () => {
+    const stream = createRuntimeStreamSubscription();
+    const errors: unknown[] = [];
+    const { adapter, transports } = createHarness({
+      subscribeEvents: stream.subscribeEvents,
+      onRuntimeEventQueueFailure: ({ error }) => {
+        errors.push(error);
+      },
+    });
+    const ref = { ...codexStartSessionInput(), externalSessionId: "resumed" };
+    await adapter.resumeSession(ref);
+    const events: AgentEvent[] = [];
+    const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
+    const ids = { threadId: ref.externalSessionId, turnId: "running" };
+    const sleep = { type: "sleep", id: "sleep", durationMs: 60000 } as const;
+    for (const item of [
+      codexAgentMessageItemFixture({ id: "reply", text: "So far", phase: "partial_answer" }),
+      { type: "reasoning", id: "thinking", summary: ["Checking"], content: [] },
+      { type: "plan", id: "plan", text: "First" },
+      {
+        type: "fileChange",
+        id: "edit",
+        status: "inProgress",
+        changes: [{ path: "a.txt", kind: { type: "add" }, diff: "hello" }],
+      },
+      sleep,
+    ] as const)
+      stream.emitNotification({
+        method: "item/started",
+        params: { ...ids, item: z.json().parse(item), startedAtMs: 1000 },
+      });
+    stream.emitNotification({
+      method: "item/plan/delta",
+      params: { ...ids, itemId: "plan", delta: " step" },
+    });
+    stream.emitNotification({
+      method: "item/agentMessage/delta",
+      params: { ...ids, itemId: "reply", delta: " so good" },
+    });
+    await flushCodexAdapterWork();
+    const parts = () =>
+      events.flatMap((event) => (event.type === "assistant_part" ? [event.part] : []));
+    expect(errors).toEqual([]);
+    expect(parts()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "text", text: "So far", completed: false }),
+        expect.objectContaining({ kind: "reasoning", text: "Checking", completed: false }),
+        expect.objectContaining({ kind: "tool", preview: "First step", status: "running" }),
+        expect.objectContaining({ kind: "tool", partId: "edit", status: "running" }),
+        expect.objectContaining({
+          kind: "tool",
+          title: "Sleeping for 60 s",
+          status: "running",
+          preview: expect.stringContaining("steer"),
+        }),
+      ]),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "assistant_delta", messageId: "reply", delta: " so good" }),
+    );
+    await adapter.sendUserMessage(
+      codexUserMessageInput({
+        externalSessionId: ref.externalSessionId,
+        parts: [{ kind: "text", text: "Wake up" }],
+        delivery: "steer",
+      }),
+    );
+    expect(transports.get("runtime-live")?.calls.at(-1)).toMatchObject({
+      method: "turn/steer",
+      params: { expectedTurnId: "running" },
+    });
+    stream.emitNotification({
+      method: "item/completed",
+      params: { ...ids, item: sleep, completedAtMs: 3000 },
+    });
+    await flushCodexAdapterWork();
+    expect(parts().at(-1)).toMatchObject({ partId: "sleep", status: "completed", endedAtMs: 3000 });
     unsubscribe();
     await adapter.releaseRuntime("runtime-live");
   });

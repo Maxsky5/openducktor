@@ -7,9 +7,11 @@ import {
 import { CodexLiveImagePreparation } from "./codex-live-image-preparation";
 import {
   agentSessionTranscriptEventSchema,
+  codexAppServerConsumedRuntimeNotificationSchema,
   type AgentSessionLiveRef,
   type AgentSessionTranscriptEvent,
   type CodexAppServerRequestId,
+  type CodexAppServerThreadResumeResult,
   isAgentSessionTranscriptEventType,
 } from "@openducktor/contracts";
 import type {
@@ -48,6 +50,7 @@ import { parseCodexAsyncQuestionItem } from "./codex-async-questions";
 import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
 import type { CodexSessionLookup } from "./codex-local-session-state";
 import type { CodexPendingInputState } from "./codex-pending-input-state";
+import { CodexResumeReplay } from "./codex-resume-replay";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
 import {
   CodexRuntimeEventSubscriptions,
@@ -202,6 +205,7 @@ export class CodexRuntimeSessionEvents {
   private readonly syntheticUserMessageEchoesByThreadId = new Map<string, CodexUserMessageEcho[]>();
   private readonly completedAgentMessagesByTurnKey = new Map<string, CompletedAgentMessage>();
   private readonly tokenUsageByTurnKey = new Map<string, CodexTokenUsageTotals>();
+  private readonly reasoningByTurnKey: CodexStreamingContext["reasoningByTurnKey"] = new Map();
   private readonly modelByTurnKey = new Map<string, AgentModelSelection>();
   private readonly startedItemTimestampsByRuntimeId = new Map<
     string,
@@ -210,6 +214,7 @@ export class CodexRuntimeSessionEvents {
   private readonly latestTodosBySessionId = new Map<string, AgentSessionTodoItem[]>();
   private readonly threadDiffsByRuntimeId = new Map<string, Map<string, CodexThreadDiffState>>();
   private readonly runtimeEventProcessingByRuntimeId = new Map<string, Promise<void>>();
+  readonly resumeReplay: CodexResumeReplay;
   private readonly runtimeEventGenerationByRuntimeId = new Map<string, symbol>();
   private readonly activeMutationByRuntimeId = new Map<string, CodexRuntimeLiveSessionMutation>();
   private readonly eventMapperPipeline: ReturnType<typeof createCodexEventMapperPipeline>;
@@ -242,6 +247,7 @@ export class CodexRuntimeSessionEvents {
   private readonly rateLimitsByRuntimeId = new Map<string, CodexAppServerRateLimitSnapshot>();
 
   constructor(private readonly deps: CodexRuntimeSessionEventsDeps) {
+    this.resumeReplay = new CodexResumeReplay(deps.sessions);
     this.liveImages = new CodexLiveImagePreparation(deps.prepareImageGenerations);
     this.eventMapperPipeline = createCodexEventMapperPipeline(
       createCodexEventMappers(deps.subagents),
@@ -295,9 +301,12 @@ export class CodexRuntimeSessionEvents {
       generation = Symbol(runtimeId);
       this.runtimeEventGenerationByRuntimeId.set(runtimeId, generation);
     }
-    return this.runtimeEventSubscriptions.ensure(runtimeId, (event) => {
-      this.enqueueRuntimeStreamEvent(event, generation, onRuntimeEventQueueFailure);
-    });
+    return this.runtimeEventSubscriptions.ensure(
+      runtimeId,
+      this.resumeReplay.route((event) =>
+        this.enqueueRuntimeStreamEvent(event, generation, onRuntimeEventQueueFailure),
+      ),
+    );
   }
 
   stopRuntimeEventSubscription(runtimeId: string): void {
@@ -363,9 +372,13 @@ export class CodexRuntimeSessionEvents {
   loadSessionContextUsage(
     runtimeId: string,
     threadId: string,
-    resumeWithTurns: () => Promise<void>,
+    resumeWithTurns: (onResponse: () => void) => Promise<void>,
   ): Promise<CodexSessionContextUsage | null> {
-    return this.contextUsage.load(runtimeId, threadId, resumeWithTurns);
+    return this.contextUsage.load(runtimeId, threadId, async () => {
+      await this.resumeReplay.withHold(threadId, resumeWithTurns);
+      // Apply token usage received with the response before the tracker reads it.
+      await this.inRuntimeEventOrder(runtimeId, () => undefined);
+    });
   }
 
   notifyDeferredSettings(
@@ -649,6 +662,7 @@ export class CodexRuntimeSessionEvents {
     this.clearTurnScopedMap(this.completedAgentMessagesByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.tokenUsageByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.modelByTurnKey, externalSessionId);
+    this.clearTurnScopedMap(this.reasoningByTurnKey, externalSessionId);
   }
 
   readRunningTurnModel(
@@ -865,11 +879,64 @@ export class CodexRuntimeSessionEvents {
     return true;
   }
 
+  restoreResumedTurn(session: CodexSessionState, response: CodexAppServerThreadResumeResult): void {
+    const { runtimeId, threadId } = session;
+    const turn = response.initialTurnsPage?.data[0] ?? response.thread.turns.at(-1);
+    const active = response.thread.status.type === "active";
+    if (!active || turn?.status !== "inProgress") {
+      session.awaitingResumedTurn = active;
+      return;
+    }
+    const startedAtMs = turn.startedAt === null ? Date.now() : turn.startedAt * 1000;
+    const restore = () => {
+      session.awaitingResumedTurn = true;
+      this.observeTurnStarted(session, turn.id, startedAtMs);
+    };
+    if (turn.itemsView !== "full") {
+      restore();
+      return;
+    }
+    // A full resume includes unfinished items instead of sending item/started for them.
+    const generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
+    const { onRuntimeEventQueueFailure } = this.deps;
+    if (!generation || !onRuntimeEventQueueFailure) return;
+    const receivedAt = new Date().toISOString();
+    const unfinished = turn.items.filter(
+      (item) => item.startedAtMs != null && item.completedAtMs == null,
+    );
+    this.resumeReplay.flushBeforeSnapshot(threadId, turn.id, unfinished);
+    this.enqueueLiveUpdate(runtimeId, () => {
+      if (!this.isRetainedSession(session)) return;
+      restore();
+      this.markSnapshotChanged(runtimeId, threadId);
+    });
+    for (const item of unfinished) {
+      this.enqueueRuntimeStreamEvent(
+        {
+          runtimeId,
+          receivedAt,
+          kind: "notification",
+          message: codexAppServerConsumedRuntimeNotificationSchema.parse({
+            method: "item/started",
+            params: { threadId, turnId: turn.id, item, startedAtMs: item.startedAtMs },
+          }),
+        },
+        generation,
+        onRuntimeEventQueueFailure,
+      );
+    }
+  }
+
   private observeTurnStarted(session: CodexSessionState, turnId: string, startedAtMs: number) {
     if (!this.isRetainedSession(session)) return;
     this.stopWaitingForGoalTurn(session);
-    // Only a goal turn starts without a request of OpenDucktor.
-    if (!this.goalState.isActive(session.runtimeId, session.threadId)) return;
+    // A resumed turn can first appear in the replay of its unfinished items.
+    if (
+      !session.awaitingResumedTurn &&
+      !this.goalState.isActive(session.runtimeId, session.threadId)
+    )
+      return;
+    delete session.awaitingResumedTurn;
     if (this.deps.activeTurnsBySessionId.has(session.threadId) || !session.model) return;
     const turn = createActiveCodexTurn(this.deps.activeTurnsBySessionId, session, session.model);
     turn.turnId = turnId;
@@ -1100,7 +1167,7 @@ export class CodexRuntimeSessionEvents {
       // Codex sends output in many small chunks. A chunk only adds to the running output, which
       // the buffer shows at its interval, so it skips the event mappers.
       this.liveCommandOutputs.append(
-        owner.targetSession,
+        { runtimeId: event.runtimeId, threadId, turnId: notification.params.turnId },
         notification.params.itemId,
         notification.params.delta,
       );
@@ -1474,6 +1541,7 @@ export class CodexRuntimeSessionEvents {
       completedAgentMessagesByTurnKey: this.completedAgentMessagesByTurnKey,
       tokenUsageByTurnKey: this.tokenUsageByTurnKey,
       modelByTurnKey: this.modelByTurnKey,
+      reasoningByTurnKey: this.reasoningByTurnKey,
       latestTodosBySessionId: this.latestTodosBySessionId,
       eventMapperPipeline: this.eventMapperPipeline,
       asyncQuestions: this.deps.asyncQuestions,

@@ -133,7 +133,7 @@ export const reviewedThreadClient = (
   return {
     ...client,
     threadStart: (params) => reviewed(client.threadStart(params)),
-    threadResume: (params) => reviewed(client.threadResume(params)),
+    threadResume: (params, onResponse) => reviewed(client.threadResume(params, onResponse)),
     threadFork: (params) => reviewed(client.threadFork(params)),
   };
 };

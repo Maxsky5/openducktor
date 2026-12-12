@@ -1,4 +1,4 @@
-import type { CodexSessionState } from "./types";
+import type { CodexSessionState, CodexThreadResumeResult } from "./types";
 
 export type CodexSessionLookup = {
   get(externalSessionId: string): CodexSessionState | undefined;
@@ -12,6 +12,7 @@ type CodexLocalSessionStateDeps = {
   subagents: { clearSession(externalSessionId: string, runtimeId?: string): void };
   threadStatusOverrides: { clear(runtimeId: string, threadId: string): void };
   runtimeEvents: {
+    restoreResumedTurn(session: CodexSessionState, response: CodexThreadResumeResult): void;
     clearSession(externalSessionId: string, runtimeId?: string): void;
   };
 };
@@ -29,8 +30,9 @@ export class CodexLocalSessionState implements CodexSessionLookup {
     return this.sessions.has(externalSessionId);
   }
 
-  remember(session: CodexSessionState): void {
+  remember(session: CodexSessionState, resume?: CodexThreadResumeResult): void {
     this.sessions.set(session.threadId, session);
+    if (resume) this.deps.runtimeEvents.restoreResumedTurn(session, resume);
   }
 
   values(): IterableIterator<CodexSessionState> {

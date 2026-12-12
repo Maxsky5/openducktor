@@ -210,11 +210,7 @@ export const deltaMapper: CodexEventMapper = {
     if (input.kind !== "notification") {
       return emptyCodexMappingResult();
     }
-    const method = input.notification.method;
-    const isText = method === "item/agentMessage/delta";
-    const isReasoning =
-      method === "item/reasoning/textDelta" || method === "item/reasoning/summaryTextDelta";
-    if (!isText && !isReasoning) {
+    if (input.notification.method !== "item/agentMessage/delta") {
       return emptyCodexMappingResult();
     }
     const delta = readCodexString(input.notification.params.delta);
@@ -227,7 +223,7 @@ export const deltaMapper: CodexEventMapper = {
       source: ctx.source,
       mapper: "delta",
       threadId: ctx.threadId,
-      channel: isText ? "text" : "reasoning",
+      channel: "text",
       delta,
     };
     if (ctx.timestamp) {

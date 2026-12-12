@@ -268,6 +268,42 @@ describe("agent-orchestrator session event batching rules", () => {
     expect(second.deferredEvents).toHaveLength(1);
   });
 
+  test("a delta waits for its rate-limited text replacement without delaying other messages", () => {
+    let now = 0;
+    const batcher = createSessionEventBatcher({ nowMs: () => now });
+    const base = { externalSessionId: "session-1", timestamp: "2026-02-22T08:00:01.000Z" };
+    const part = {
+      kind: "text",
+      messageId: "reply",
+      partId: "reply-text",
+      text: "Before",
+      completed: false,
+    } as const;
+    const replay = {
+      ...base,
+      type: "assistant_part",
+      part: { ...part, text: "Before and " },
+    } as const;
+    const delta = {
+      ...base,
+      type: "assistant_delta",
+      channel: "text",
+      messageId: part.messageId,
+      delta: "after",
+    } as const;
+    const unrelated = { ...delta, messageId: "other" };
+
+    prepareQueuedEvents(batcher, [{ ...base, type: "assistant_part", part }]);
+    now = 40;
+    const pending = prepareQueuedEvents(batcher, [replay, delta, unrelated]);
+    expect(pending.readyEvents).toEqual([unrelated]);
+    expect(pending.nextDelayMs).toBe(60);
+    now = 100;
+    const flushed = prepareQueuedEvents(batcher, pending.deferredEvents);
+    expect(flushed.readyEvents).toEqual([replay, delta]);
+    expect(flushed.deferredEvents).toEqual([]);
+  });
+
   test("gates assistant streaming by real elapsed time, not event timestamps", () => {
     let now = 10_000;
     const batcher = createSessionEventBatcher({

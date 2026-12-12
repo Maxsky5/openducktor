@@ -355,6 +355,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
       cwd: "/repo",
       developerInstructions: "Carry forward the plan.",
       excludeTurns: true,
+      initialTurnsPage: { limit: 1, itemsView: "notLoaded", sortDirection: "desc" },
       model: "gpt-5",
     });
     expect(transports.get("runtime-live")?.calls[2]?.params).toEqual({

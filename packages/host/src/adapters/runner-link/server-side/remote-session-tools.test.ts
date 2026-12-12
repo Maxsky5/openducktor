@@ -217,7 +217,12 @@ describe("session import reads", () => {
     sessionScope: { kind: "repository" as const, workspaceId: "repo" },
   };
 
-  const importAdapter = (runtimeId: string, attached: string[], signals: AbortSignal[]) =>
+  const importAdapter = (
+    runtimeId: string,
+    attached: string[],
+    signals: AbortSignal[],
+    disposed: string[] = [],
+  ) =>
     createAgentSessionRuntimeAdapterTestDouble(
       { ...binding, runtimeId },
       {
@@ -239,6 +244,9 @@ describe("session import reads", () => {
             Effect.succeed({
               metadata: row,
               selectedModel: null,
+              dispose: Effect.sync(() => {
+                disposed.push(runtimeId);
+              }),
               attach: Effect.sync(() => {
                 attached.push(runtimeId);
               }),
@@ -271,6 +279,28 @@ describe("session import reads", () => {
     expect(attached).toEqual(["runtime-1"]);
     const again = await run(Effect.flip(source.attach));
     expect(again).toBeInstanceOf(HostValidationError);
+  });
+
+  test("releases an abandoned inspection before the server retries the import", async () => {
+    const { link, registry } = await openRunner();
+    const disposed: string[] = [];
+    const attached: string[] = [];
+    await run(registry.register(importAdapter("runtime-1", attached, [], disposed)));
+    const adapter = await run(
+      createRemoteSessionImportAdapters(link.runner).resolveForScope({
+        ...scope,
+        runtimeProfileId: "codex",
+      }),
+    );
+    const first = await run(adapter.sessionImport.inspectSession(request));
+    await run(first.dispose ?? Effect.void);
+    expect(disposed).toEqual(["runtime-1"]);
+    expect(await run(Effect.flip(first.attach))).toBeInstanceOf(HostValidationError);
+    const retry = await run(adapter.sessionImport.inspectSession(request));
+    await run(retry.attach);
+    await run(retry.dispose ?? Effect.void);
+    expect(attached).toEqual(["runtime-1"]);
+    expect(disposed).toEqual(["runtime-1", "runtime-1"]);
   });
 
   test("fails a read of a runtime that restarted", async () => {

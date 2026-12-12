@@ -743,6 +743,7 @@ export class CodexAppServerAdapter
         )
           throw new Error("Codex resumed a different conversation or directory.");
         markAgentWorkAccepted(input);
+        this.runtimeEvents.restoreResumedTurn(current, response);
         const previousTitleState = this.freshTitleState.get(current);
         this.freshTitleState.set(current, "pending");
         let firstTurnCompleted: boolean;
@@ -763,10 +764,16 @@ export class CodexAppServerAdapter
         });
         return { ...current.summary, firstTurnCompleted };
       }
-      const { client, response, session } = await this.resumeExistingThread(input);
-      markAgentWorkAccepted(input);
-      this.localSessions.remember(session);
-      this.freshTitleState.set(session, "pending");
+      const { client, response, session } = await this.runtimeEvents.resumeReplay.withHold(
+        input.externalSessionId,
+        async () => {
+          const resumed = await this.resumeExistingThread(input);
+          markAgentWorkAccepted(input);
+          this.localSessions.remember(resumed.session, resumed.response);
+          this.freshTitleState.set(resumed.session, "pending");
+          return resumed;
+        },
+      );
       let firstTurnCompleted: boolean;
       try {
         firstTurnCompleted = await this.readFirstTurnCompleted(
@@ -828,11 +835,17 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput);
-    const session = sessionStateFromThreadResume(input, runtimeId, model, response);
-    markAgentWorkAccepted(input);
-    if (!current) this.localSessions.remember(session);
-    if (checkFirstTurn) this.freshTitleState.set(session, "pending");
+    const { response, session } = await this.runtimeEvents.resumeReplay.withHold(
+      input.externalSessionId,
+      async () => {
+        const response = await client.threadResume(threadResumeInput);
+        const session = sessionStateFromThreadResume(input, runtimeId, model, response);
+        markAgentWorkAccepted(input);
+        if (!current) this.localSessions.remember(session, response);
+        if (checkFirstTurn) this.freshTitleState.set(session, "pending");
+        return { response, session };
+      },
+    );
     let firstTurnCompleted = true;
     try {
       if (checkFirstTurn)
@@ -847,7 +860,7 @@ export class CodexAppServerAdapter
     }
     this.clearThreadInventory(runtimeId);
     const repositoryTitle = sessionPolicy.kind === "repository" ? sessionPolicy.title : undefined;
-    this.localSessions.remember(session);
+    if (current) this.localSessions.remember(session, response);
     if (firstTurnCompleted) this.freshTitleState.delete(session);
     await this.applyRepositoryTitle(input, session, repositoryTitle);
 
@@ -1875,14 +1888,22 @@ export class CodexAppServerAdapter
   async openExistingSession(
     input: RuntimePolicyBoundSessionRef,
   ): Promise<RuntimeSessionImportSource> {
-    const { metadata, session } = await this.resumeExistingThread(input);
-    return {
-      metadata,
-      selectedModel: session.model ? { ...session.model, runtimeKind: "codex" } : null,
-      attach: async () => {
-        this.localSessions.remember(session);
-      },
-    };
+    const { release } = this.runtimeEvents.resumeReplay.hold(input.externalSessionId);
+    try {
+      const { metadata, session, response } = await this.resumeExistingThread(input);
+      return {
+        metadata,
+        selectedModel: session.model ? { ...session.model, runtimeKind: "codex" } : null,
+        attach: async () => {
+          this.localSessions.remember(session, response);
+          release();
+        },
+        dispose: release,
+      };
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   private resolveInputMcpOverrides(
@@ -2097,21 +2118,23 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput);
-    const session = sessionStateFromExistingThread(input, runtimeId, model, response);
-    if (sessionPolicy.kind === "repository") {
-      session.preserveNativeSettings = preserveNativeSettings;
-      await this.applyRepositoryTitle(input, session, sessionPolicy.title, {
-        tolerateFailure: true,
-      });
-    }
-    const { summary } = session;
-    const existingThreadSession = preserveRuntimeContextForExistingThread(
-      session,
-      this.localSessions.get(summary.externalSessionId),
-    );
-    this.localSessions.remember(existingThreadSession);
-    return summary;
+    return this.runtimeEvents.resumeReplay.withHold(input.externalSessionId, async () => {
+      const response = await client.threadResume(threadResumeInput);
+      const session = sessionStateFromExistingThread(input, runtimeId, model, response);
+      if (sessionPolicy.kind === "repository") {
+        session.preserveNativeSettings = preserveNativeSettings;
+        await this.applyRepositoryTitle(input, session, sessionPolicy.title, {
+          tolerateFailure: true,
+        });
+      }
+      const { summary } = session;
+      const existingThreadSession = preserveRuntimeContextForExistingThread(
+        session,
+        this.localSessions.get(summary.externalSessionId),
+      );
+      this.localSessions.remember(existingThreadSession, response);
+      return summary;
+    });
   }
 
   private async readFirstTurnCompleted(

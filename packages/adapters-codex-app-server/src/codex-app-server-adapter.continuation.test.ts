@@ -226,6 +226,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
       config: expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
       threadId: "thread-1",
       excludeTurns: true,
+      initialTurnsPage: { limit: 1, itemsView: "notLoaded", sortDirection: "desc" },
     });
     expect(methodsOf(calls)).not.toContain("thread/name/set");
     const turnStart = calls.find((call) => call.method === "turn/start");

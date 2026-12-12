@@ -32,6 +32,7 @@ export type ActiveCodexTurn = {
   handledRequestKeys: Set<string>;
   model: AgentModelSelection;
   turnId?: string;
+  plan?: { id: string; text: string };
 };
 
 export type CodexLiveEventPump = {

@@ -24,6 +24,7 @@ export const createRuntimeSessionImportAdapter = (
       Effect.map((source) => ({
         metadata: source.metadata,
         selectedModel: source.selectedModel,
+        dispose: Effect.sync(() => source.dispose?.()),
         attach: Effect.tryPromise({
           try: () => source.attach(),
           catch: (cause) => toHostOperationError(cause, "sessionImport.attach"),

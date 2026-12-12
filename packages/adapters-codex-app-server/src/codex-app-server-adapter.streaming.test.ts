@@ -1299,54 +1299,60 @@ describe("CodexAppServerAdapter streaming", () => {
     },
   );
 
-  test("shows the output of a running command before the command ends", async () => {
-    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({ subscribeEvents });
+  test.each(["", "x".repeat(20_000)])(
+    "appends command output after an empty or replayed start",
+    async (prefix) => {
+      const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
+      const { adapter } = createHarness({ subscribeEvents });
 
-    await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
-    );
-    await flushCodexAdapterWork();
+      await adapter.startSession(codexStartSessionInput());
+      const events: AgentEvent[] = [];
+      const unsubscribe = await adapter.subscribeEvents(
+        codexSessionRuntimeRef("thread/start-runtime-live"),
+        (event) => events.push(event),
+      );
+      await flushCodexAdapterWork();
 
-    emitNotification({
-      method: "item/started",
-      params: {
-        threadId: "thread/start-runtime-live",
-        turnId: "turn-live",
-        startedAtMs: 1_783_196_401_000,
-        item: codexCommandExecutionItemFixture({
-          id: "command-1",
-          status: "inProgress",
-          exitCode: null,
-          aggregatedOutput: null,
-        }),
-      },
-    });
-    emitNotification({
-      method: "item/commandExecution/outputDelta",
-      params: {
-        threadId: "thread/start-runtime-live",
-        turnId: "turn-live",
-        itemId: "command-1",
-        delta: "first line\n",
-      },
-    });
-    await flushCodexAdapterWork();
+      emitNotification({
+        method: "item/started",
+        params: {
+          threadId: "thread/start-runtime-live",
+          turnId: "turn-live",
+          startedAtMs: 1_783_196_401_000,
+          item: codexCommandExecutionItemFixture({
+            id: "command-1",
+            status: "inProgress",
+            exitCode: null,
+            aggregatedOutput: prefix || null,
+          }),
+        },
+      });
+      emitNotification({
+        method: "item/commandExecution/outputDelta",
+        params: {
+          threadId: "thread/start-runtime-live",
+          turnId: "turn-live",
+          itemId: "command-1",
+          delta: "first line\n",
+        },
+      });
+      await flushCodexAdapterWork();
 
-    const commandParts = events.flatMap((event) =>
-      event.type === "assistant_part" &&
-      event.part.kind === "tool" &&
-      event.part.callId === "command-1"
-        ? [event.part]
-        : [],
-    );
-    expect(commandParts.at(-1)).toMatchObject({ status: "running", output: "first line\n" });
-    expect(events).not.toContainEqual(expect.objectContaining({ type: "session_error" }));
-    unsubscribe();
-  });
+      const commandParts = events.flatMap((event) =>
+        event.type === "assistant_part" &&
+        event.part.kind === "tool" &&
+        event.part.callId === "command-1"
+          ? [event.part]
+          : [],
+      );
+      expect(commandParts.at(-1)).toMatchObject({
+        status: "running",
+        output: prefix + "first line\n",
+      });
+      expect(events).not.toContainEqual(expect.objectContaining({ type: "session_error" }));
+      unsubscribe();
+    },
+  );
 
   test("sends the running output that waited for the interval to the host", async () => {
     const ref = codexSessionRuntimeRef("thread/start-runtime-live");

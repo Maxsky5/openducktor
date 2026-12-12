@@ -396,7 +396,7 @@ export const createCodexAppServerTransport = (
   });
 
   return {
-    request(input: CodexAppServerClientRequest) {
+    request(input: CodexAppServerClientRequest, onResponse?: () => void) {
       return Effect.gen(function* () {
         yield* ensureOpenEffect();
         const id = nextRequestId++;
@@ -404,6 +404,7 @@ export const createCodexAppServerTransport = (
           acquirePendingResponse({
             id,
             method: input.method,
+            onResponse,
             pending,
             keepLateRequestId,
             requestTimeoutMs,

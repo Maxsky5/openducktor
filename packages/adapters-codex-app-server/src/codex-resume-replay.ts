@@ -1,0 +1,104 @@
+import type { CodexSessionLookup } from "./codex-local-session-state";
+import {
+  type CodexRuntimeStreamEvent,
+  threadIdFromRuntimeStreamEvent,
+} from "./codex-runtime-events";
+
+type Enqueue = (event: CodexRuntimeStreamEvent) => void;
+
+type PendingReplay = {
+  events: Array<{ event: CodexRuntimeStreamEvent; enqueue: Enqueue }>;
+  responseIndex?: number;
+};
+
+const coveredByResume = (
+  event: CodexRuntimeStreamEvent,
+  turnId: string,
+  unfinished: ReadonlySet<string>,
+): boolean => {
+  if (event.kind !== "notification") return false;
+  const { message } = event;
+  switch (message.method) {
+    case "item/started":
+      return message.params.turnId === turnId && unfinished.has(message.params.item.id);
+    case "item/agentMessage/delta":
+    case "item/plan/delta":
+    case "item/commandExecution/outputDelta":
+    case "item/reasoning/textDelta":
+    case "item/reasoning/summaryTextDelta":
+    case "item/fileChange/patchUpdated":
+      return message.params.turnId === turnId && unfinished.has(message.params.itemId);
+    default:
+      return false;
+  }
+};
+
+export class CodexResumeReplay {
+  private readonly byThread = new Map<string, PendingReplay>();
+
+  constructor(private readonly sessions: CodexSessionLookup) {}
+
+  route(enqueue: Enqueue): Enqueue {
+    return (event) => {
+      if (this.byThread.size > 0) {
+        const threadId = threadIdFromRuntimeStreamEvent(event);
+        const pending = threadId && this.byThread.get(threadId);
+        if (pending) {
+          pending.events.push({ event, enqueue });
+          return;
+        }
+      }
+      enqueue(event);
+    };
+  }
+
+  // The resume response and replay can arrive in one read. An import registers its
+  // owner only after the workspace accepts the source.
+  hold(threadId: string) {
+    if (this.byThread.has(threadId))
+      throw new Error("This Codex thread is already being attached. Wait for it to open.");
+    const pending: PendingReplay = { events: [] };
+    this.byThread.set(threadId, pending);
+    const release = () => {
+      if (this.byThread.get(threadId) !== pending) return;
+      this.byThread.delete(threadId);
+      if (this.sessions.get(threadId)) {
+        for (const { event, enqueue } of pending.events) enqueue(event);
+      }
+    };
+    return {
+      release,
+      markResponse: () => {
+        pending.responseIndex = pending.events.length;
+      },
+    };
+  }
+
+  async withHold<T>(
+    threadId: string,
+    resume: (markResponse: () => void) => Promise<T>,
+  ): Promise<T> {
+    const { release, markResponse } = this.hold(threadId);
+    try {
+      return await resume(markResponse);
+    } finally {
+      release();
+    }
+  }
+
+  // Queue earlier turn transitions and requests before the snapshot. Release handles later events.
+  flushBeforeSnapshot(
+    threadId: string,
+    turnId: string,
+    unfinished: readonly { id: string }[],
+  ): void {
+    const pending = this.byThread.get(threadId);
+    if (!pending) return;
+    const boundary = pending.responseIndex ?? pending.events.length;
+    if (boundary === 0) return;
+    const ids = new Set(unfinished.map((item) => item.id));
+    for (const { event, enqueue } of pending.events.splice(0, boundary)) {
+      if (!coveredByResume(event, turnId, ids)) enqueue(event);
+    }
+  }
+}

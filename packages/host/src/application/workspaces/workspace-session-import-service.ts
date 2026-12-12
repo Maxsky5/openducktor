@@ -397,7 +397,10 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
               const { source, saved } = yield* lifecycle.runWorktreeRead(
                 canonical,
                 Effect.gen(function* () {
-                  const source = yield* adapter.sessionImport.inspectSession(request);
+                  const source = yield* Effect.acquireRelease(
+                    adapter.sessionImport.inspectSession(request),
+                    (prepared) => prepared.dispose ?? Effect.void,
+                  );
                   if (
                     source.metadata.externalSessionId !== input.externalSessionId ||
                     source.metadata.workingDirectory !== input.workingDirectory ||
@@ -454,7 +457,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                   ? `The session was saved, but opening failed: ${causeMessage(opened.cause)}. Open the saved session to retry.`
                   : null,
               };
-            }),
+            }).pipe(Effect.scoped),
           );
         }),
       );
