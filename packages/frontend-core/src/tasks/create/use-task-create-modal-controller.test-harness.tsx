@@ -146,6 +146,7 @@ export const renderController = ({
   let workspaceScope = scopeOf(initialWorkspaces);
   const tasksState = createTasksState(updateTask, createTask);
   let current = task;
+  let currentTasks: TaskCard[] | null = null;
   let isOpen = true;
   const destination =
     requestedDestination === undefined ? (task ? null : activeWorkspace) : requestedDestination;
@@ -158,11 +159,17 @@ export const renderController = ({
     builtinWorkspaceWorkflowsFixture,
   );
 
-  const Probe = ({ current }: { current: TaskCard | null }): null => {
+  const Probe = ({
+    current,
+    liveTasks,
+  }: {
+    current: TaskCard | null;
+    liveTasks: TaskCard[];
+  }): null => {
     latest = useTaskCreateModalController({
       open: isOpen,
       onOpenChange: () => {},
-      tasks: current ? [current] : [],
+      tasks: liveTasks,
       task: current,
       destination,
       initialTitle,
@@ -191,7 +198,8 @@ export const renderController = ({
     </ClientConnectionProvider>
   );
 
-  const view = render(providers(<Probe current={current} />));
+  const resolvedTasks = () => currentTasks ?? (current ? [current] : []);
+  const view = render(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
   return {
     feedback,
     connection,
@@ -203,15 +211,20 @@ export const renderController = ({
     },
     replaceTask: (next: TaskCard): void => {
       current = next;
-      view.rerender(providers(<Probe current={current} />));
+      currentTasks = null;
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+    },
+    setTasks: (next: TaskCard[]): void => {
+      currentTasks = next;
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     setOpen: (next: boolean): void => {
       isOpen = next;
-      view.rerender(providers(<Probe current={current} />));
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     setOpenWorkspaces: (next: WorkspaceRecord[]): void => {
       workspaceScope = scopeOf(next);
-      view.rerender(providers(<Probe current={current} />));
+      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
     unmount: view.unmount,
   };

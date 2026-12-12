@@ -108,13 +108,13 @@ export type TaskCreateModalControllerOptions<F extends TaskDescriptionImageFile>
   removeAssetImages: (markdown: string, assetIds: ReadonlySet<string>) => string;
 };
 
-/** A task that left `open` keeps its saved issue type even if an older draft changed it. */
+/** An edited task that is not currently open keeps its saved issue type even if a draft changed it. */
 const clampTaskComposerIssueType = (
   composer: ComposerState,
   serverComposer: ComposerState,
-  task: TaskCard | null,
+  canEditIssueType: boolean,
 ): ComposerState =>
-  task && task.status !== TASK_OPEN_STATE && composer.issueType !== serverComposer.issueType
+  !canEditIssueType && composer.issueType !== serverComposer.issueType
     ? { ...composer, issueType: serverComposer.issueType }
     : composer;
 
@@ -122,6 +122,7 @@ function useExternalTaskSync({
   open,
   task,
   taskId,
+  canEditIssueType,
   initialTitle,
   initialEditSection,
   initialWorkflowId,
@@ -137,6 +138,7 @@ function useExternalTaskSync({
   open: boolean;
   task: TaskCard | null;
   taskId: string | null;
+  canEditIssueType: boolean;
   initialTitle: string;
   initialEditSection: EditTaskSection;
   initialWorkflowId: string | null;
@@ -171,7 +173,7 @@ function useExternalTaskSync({
             ? clampTaskComposerIssueType(
                 rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer),
                 nextServerComposer,
-                task,
+                canEditIssueType,
               )
             : startComposer(task, initialTitle),
           workspacePick: retained?.workspacePick ?? null,
@@ -186,7 +188,7 @@ function useExternalTaskSync({
         ? composer
         : rebaseTaskComposer(composer, previousServerComposer, nextServerComposer),
       nextServerComposer,
-      task,
+      canEditIssueType,
     );
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
@@ -203,6 +205,7 @@ function useExternalTaskSync({
     if (!areComposerStatesEqual(composer, nextComposer))
       dispatch({ type: "externalTaskApplied", composer: nextComposer });
   }, [
+    canEditIssueType,
     composer,
     dispatch,
     draftKey,
@@ -218,6 +221,7 @@ function useExternalTaskSync({
 }
 
 function createTaskSubmit({
+  canEditIssueType,
   collectAssetIds,
   composer,
   createTask,
@@ -233,6 +237,7 @@ function createTaskSubmit({
   workflowId,
   workspace,
 }: {
+  canEditIssueType: boolean;
   collectAssetIds: (markdown: string) => Set<string>;
   composer: ComposerState;
   createTask: TasksStateContextValue["createTask"];
@@ -294,7 +299,7 @@ function createTaskSubmit({
         ] as const) {
           if (JSON.stringify(patch[field]) === JSON.stringify(baseline[field])) delete patch[field];
         }
-        if (task.status !== TASK_OPEN_STATE) delete patch.issueType;
+        if (!canEditIssueType) delete patch.issueType;
         await updateTask(task.id, patch, descriptionAssets);
       }
       try {
@@ -493,6 +498,9 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const mode: ComposerMode = task ? "edit" : "create";
   const taskId = task?.id ?? null;
+  // Require a live `open` card in `tasks` so a retained card after a close/delete cannot change type.
+  const liveTask = task ? (tasks.find((entry) => entry.id === task.id) ?? null) : null;
+  const canEditIssueType = mode === "create" || liveTask?.status === TASK_OPEN_STATE;
 
   const {
     step,
@@ -562,6 +570,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     open,
     task,
     taskId,
+    canEditIssueType,
     initialTitle,
     initialEditSection,
     initialWorkflowId,
@@ -730,6 +739,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   // The form saves one change at a time, so a double tap creates one task.
   const saveFlight = useSingleFlight();
   const submitTask = createTaskSubmit({
+    canEditIssueType,
     collectAssetIds,
     composer,
     createTask,
@@ -809,7 +819,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const resolvedIssueTypeChoices = issueTypeChoices(taskWorkflow);
   const canChangeIssueType =
-    mode === "create" || (task?.status === TASK_OPEN_STATE && resolvedIssueTypeChoices.length > 1);
+    mode === "create" || (canEditIssueType && resolvedIssueTypeChoices.length > 1);
 
   return {
     taskWorkflow,

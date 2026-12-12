@@ -704,6 +704,42 @@ describe("useTaskCreateModalController", () => {
     },
   );
 
+  test("drops a pending issue type change when the live task leaves the board while retained", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const original = createTaskCardFixture({
+      id: "task-1",
+      status: "open",
+      issueType: "task",
+      title: "Original",
+    });
+    const harness = renderController({
+      task: original,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      act(() => harness.getController().updateState({ title: "Edited", issueType: "feature" }));
+      expect(harness.getController().canChangeIssueType).toBe(true);
+      expect(harness.getController().state.issueType).toBe("feature");
+
+      await act(async () => {
+        harness.setTasks([]);
+      });
+
+      expect(harness.getController().canChangeIssueType).toBe(false);
+      expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.getController().state.title).toBe("Edited");
+
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Edited" } }]);
+    } finally {
+      harness.unmount();
+    }
+  });
+
   test("disables issue type changes when the task workflow declares only one issue type", () => {
     const singleTypeWorkflow = createTaskWorkflow(
       { ...reviewTaskDefinition(), issueTypes: [{ id: "bug", label: "Fix" }] },
