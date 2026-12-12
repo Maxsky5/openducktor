@@ -150,12 +150,13 @@ Native HTTP requests can omit Origin; browser headers do not identify a device.
 
 ## Compatibility
 
-The current remote protocol is `22`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
+The current remote protocol is `23`, as `REMOTE_PROTOCOL_VERSION` in `packages/contracts` sets.
 A host and a client connect only when they use the same protocol version.
 The protocol version is independent of app release versions.
 A host and a client can use different app versions in the same protocol version.
 Version 21 adds tolerant reads of host data. A client of an earlier version cannot connect to a version 21 host.
 Version 22 removes `displayRules` from workflow steps. Clients work out the step display from review verdicts and the `blocked` state.
+Version 23 names a workspace by `workspaceId` only and names each resource of a machine by its `runnerId`: sessions, terminals, worktrees, files, browser tabs, and HTML previews. Commands and events no longer carry `repoPath` as an identity. Each runner command sends a top-level `runnerId`, and `RUNNER_COMMAND_NAMES` in `packages/contracts` lists these commands. A machine command without a workspace, such as the platform, process, runtime, browser, usage, PATH, and Git reads, sends the `runnerId` of the embedded runner. Workspace records and repository settings carry the folder of a workspace in their `checkout` object. The `runners_list` read lists the runners of the host and marks the embedded runner. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
 
 Read [remote protocol versioning](remote-protocol-versioning.md) for the change rules and the tolerant reads of host data.
 
@@ -177,7 +178,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
 | `git.pull_request_search.v1` | The host serves `repo_pull_requests_search`, the read of the `#` pull request picker of the composer. A client without it shows the picker with a notice to update the host. |
 | `workflows.designer.v1` | The host has the built-in `Workflow designer` role. It reads `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. |
-| `runtime.profiles.v1` | The host supports named runtime profiles, optional `runtimeProfileId` fields on runtime and session commands, `runtimeProfiles` in settings and runtime status, and `usageSourceId` / `sources` / `bySource` on usage reports. Older clients without this capability continue on protocol 22 using the default profile projection. |
+| `runtime.profiles.v1` | The host supports named runtime profiles, optional `runtimeProfileId` fields on runtime and session commands, `runtimeProfiles` in settings and runtime status, and `usageSourceId` / `sources` / `bySource` on usage reports. Older clients without this capability use the default profile projection. |
 | `repository.shared_files.v1` | The host reads and writes the shared files of a checkout: `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`, `workspace_set_shared_repo_settings_trust`, `workflow_repository_save`, `workflow_repository_versions`, and `workflow_repository_remove`. A client hides the repository controls on a host without it. |
 | `session.mcp_servers.v1` | The host serves `session_mcp_options`, `agent_runtime_load_session_mcp_servers`, and `workspace_session_set_draft_mcp_servers`, accepts optional `mcpServerOverrides` on session launch and fork commands, accepts optional `workingDirectory` on `agent_assets_mcp_connections`, and publishes optional `mcpNotices` on live session snapshots. Clients require both `agent.assets.v1` and `session.mcp_servers.v1` to show per-session MCP controls. |
 
@@ -195,7 +196,7 @@ Negotiation sends this client hello:
 ```json
 {
   "appVersion": "mobile-release",
-  "supportedProtocolVersions": [22],
+  "supportedProtocolVersions": [23],
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
@@ -243,10 +244,11 @@ Launcher shutdown, installation, and updater controls have no remote routes.
 
 Socket upgrades offer the route protocol, `openducktor-connection.<connectionId>`, and `openducktor-authorization.<connectionToken>`. The route protocol is `openducktor-channel.v1` for `R/channel` and `openducktor-terminal.v3` for `R/terminal`. The server verifies both tags and selects only the route protocol. HTTP connection and authorization fields, when present, must agree with the tags. Browser and native WebSockets use the live token in the tags. Saved credentials never enter subprotocols or URLs.
 Native upgrades can omit Origin or use the configured public endpoint origin.
-Use the same terminal ID and last consumed sequence to attach to a surviving PTY.
+Use the same runner ID, terminal ID, and last consumed sequence to attach to a surviving PTY.
 Keep terminal protocol backpressure, replay, screen restore, overflow, and lost-handle meanings unchanged.
+Terminal IDs are local to a runner. Each terminal frame that names a terminal also names its `runnerId`, and the host refuses a frame of a runner that it does not run with a `protocol_error`.
 
-Terminal list observers use `observe_list` with a transient `subscriptionId` and an existing `TerminalListFilter`. The host sends `list_snapshot_start`, one `list_updated` per summary, and `list_snapshot_end`, then sends summary updates and `list_removed` until `unobserve_list` or connection close. A `list_updated` frame carries validated summary JSON in its binary body, because retained Action output can exceed the header limit. A connection can hold at most 32 list subscriptions. List observation attaches to no output and inspects no process. Reconnect sends a replacement snapshot before list recovery completes.
+Terminal list observers use `observe_list` with a transient `subscriptionId`, the `runnerId` of the terminals, and an existing `TerminalListFilter`. The host sends `list_snapshot_start`, one `list_updated` per summary, and `list_snapshot_end`, then sends summary updates and `list_removed` until `unobserve_list` or connection close. A `list_updated` frame carries validated summary JSON in its binary body, because retained Action output can exceed the header limit. A connection can hold at most 32 list subscriptions. List observation attaches to no output and inspects no process. Reconnect sends a replacement snapshot before list recovery completes.
 
 Each host instance assigns a monotonic revision to terminal metadata changes. List responses, snapshot starts, updates, and removals carry that revision. Successful create, Action start, and close replies include the complete list for the terminal's canonical scope. Clients apply the newest revision to their scoped query cache. They discard older HTTP replies and buffered snapshots. A partial summary never advances the list past an earlier unrelated update unless a complete snapshot already includes that update.
 
@@ -303,6 +305,44 @@ A client can also go away without a close, for example when a phone loses its ne
 The host compresses frames of 1 KiB or more when the client negotiated `permessage-deflate`. Task frames wait while the socket buffers 1 MiB or more and resume when it drains. A client that lets 64 MiB of events queue up cannot keep up, so the host closes its channel with code 1013, and the client reconnects and replays.
 
 A client can stop waiting for a request with an `AbortSignal`, for example at a diagnostics deadline. The client drops the request at once, holds no connection for it, and sends `{ "type": "cancel", "id": ... }`. The host interrupts a running command of `HOST_READ_COMMAND_NAMES`, which runs its cleanup, and sends no answer. A closed socket also interrupts its running reads. A command that can change host state keeps running after a cancel or a socket loss, because an interrupted change can leave partial state. The diagnostics checks `path_check`, `git_check`, and `task_store_check` refresh or prepare host state, so they also keep running.
+
+## Runner protocol
+
+The server and each runner talk through the runner protocol. The server is the part of the host that keeps tasks and shared data. A runner does the machine work, such as Git, terminals, and runtimes. The host process has one embedded runner, and it uses the runner protocol over an in-memory link. See [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md).
+
+`packages/contracts/src/runner-protocol-schemas.ts` defines the messages. The `@openducktor/contracts/runner-link` subpath exports the messages, the runner operations, and the server requests. The root export of `@openducktor/contracts` does not include them, because the clients do not use them. `RUNNER_PROTOCOL_VERSION` sets the version of this build, and `SUPPORTED_RUNNER_PROTOCOL_VERSIONS` sets the range that this build can use.
+
+The runner protocol uses the frames of the [host channel](#host-channel): one JSON header, then an optional body after the first line feed. Each end sends requests to the other end. Each request has a numeric `id`, and the other end answers with a `result` frame, `result_part` frames, or an `error` frame, as on the host channel. Each end can send a `cancel` frame. A cancel stops an operation that its schema marks `cancellable` and a relayed client command of `HOST_READ_COMMAND_NAMES`. Other work keeps running.
+
+The first request of a runner is `runner.hello`. It has `runnerId`, `appVersion`, `supportedProtocolVersions` as a `{ min, max }` range, and `optionalCapabilities`. The server refuses each other request before `runner.hello` with `invalid_protocol`.
+
+The server answers with a welcome: `protocolVersion`, the highest version in both ranges, and the `optionalCapabilities` of the server. The server registers the runner by the `runnerId` of its `runner.hello`. A runner that the server knows keeps its record.
+
+When the two ranges do not overlap, the server answers with `protocol_mismatch` and closes the link. The message gives both ranges. The next action names the side to update: the side with the older range updates to the OpenDucktor version of the other side.
+
+An `invoke` request has a `command` and `args`:
+
+- The server calls a runner operation of `RUNNER_OPERATIONS` in `packages/contracts/src/runner-operation-schemas.ts`.
+- The runner calls a server request of `SERVER_REQUESTS` in the same file.
+- `SERVER_RUN_RUNNER_COMMANDS` in `packages/contracts/src/runner-command-names.ts` lists the runner commands that the server runs, such as `git_create_worktree`, whose copy paths are server settings. The server relays each other runner command, the commands of `RELAYED_RUNNER_COMMANDS`, to the runner unchanged. The server first checks the command input with the strict contract input in `RUNNER_COMMAND_INPUT_SCHEMAS`.
+
+Each operation and each server request has an input schema and a result schema. Each end reads the request frames, the input, and the result of the other end with `readWire`, so it skips a field that it does not know. The runner reads the input of a relayed command in the same way, with its schema in `RUNNER_COMMAND_INPUT_SCHEMAS`. An input with a value that the receiving end does not know, such as a new enum value, fails with a `HostValidationError` that names the operation or the command and tells the user to update. The host channel between a client and the server keeps its strict input schemas. A failed operation sends its typed host error as `hostErrorTag`, `hostErrorClass`, and `hostErrorFields`. The calling end makes the same error class again from these fields. An error of a class that it does not know, a refusal, and a lost link become `RunnerOperationError`, which keeps the error response of the other end. A remote port wraps a failure of another error type in a `HostOperationError` that keeps the failure as its cause, so a client gets the error response of the runner unchanged.
+
+An operation can have an event schema, such as the progress steps of a worktree start. The caller asks for the events with `events: true` in its `invoke` request. Without it, the operation runs without events. The other end sends each event as an `operation_event` frame with the request `id` in the header and the event as the JSON body. The transport keeps the frame order, so each event arrives before the answer of its request. The caller reads each event with the event schema and `readWire`. It skips an event of a kind that it does not know, and an event that it cannot read fails the request.
+
+A worktree preparation, such as `worktreeStart.prepareTask`, sends its outcome as a `prepared` or `failed` event, so its caller always asks for the events. The operation is `cancellable`. A cancel before the outcome interrupts the preparation, and the runner rolls back what the preparation created. The runner stop interrupts each preparation without an outcome in the same way, before it stops the terminals. The operation continues after the outcome until each worktree action that continues in its terminal has its result.
+
+A hold keeps a resource of the runner for the life of its call. `worktreeGate.hold` holds worktree gates. `runtimeAdmission.hold` holds a runtime admission. `runtimeHost.holdSettingsChange` holds the reservation of a runtime settings change. A hold is `cancellable`. It sends an event when the runner holds the resource. The server ends a hold with a cancel. A closed link also ends each hold, so the runner keeps no resource for a server that is gone. A runtime lifecycle action that cancels a held admission sends `cancelled` with the error of the cancel, and waits until the server stops its work and cancels the call. During a held settings change, the server calls `runtimeHost.checkSettingsChange` and `runtimeHost.applySettingsChange` with the `changeId` of the `reserved` event, so it can write its settings between the check and the apply.
+
+A runner holds a resource of the server in the same way. `admission.processStartHold` counts a process start of a workspace on the server. The server sends `admitted` when it counts the start. The runner cancels the call when the start ends. A closed link also ends the call. Then the server no longer counts the start.
+
+The server decides the role policy of each workflow session. `live.startSession`, `live.forkSession`, and `live.resumeSession` send it in `rolePolicy`. The runner binds it to the session that the control starts or resumes. A failed resume gets its previous policy back. A resume with a null `rolePolicy` keeps the policy that the session has.
+
+The runner sends the host events of its sessions, terminals, and browser in `host_event` frames, with the envelope as the body. The server sends them to its clients. It skips an event that it cannot read. The runner sends the live changes of one adapter batch between a `host_event_batch` frame with `boundary: "start"` and one with `boundary: "end"`. These frames have no body. A batch that starts while another batch is open joins it. The batch frames are not session facts, so the journal cursors do not count them.
+
+The runner sends its session facts as a journal. Each fact goes in a `journal_frame` frame: the header has the `cursor` of the fact, and the body has the fact. The cursors start at 1 at each start of the runner and have no gaps. The server applies the facts in cursor order. It skips a fact that it cannot read, but it counts the fact as applied. When a cursor is not higher than the last cursor, the server closes the link.
+
+`RUNNER_PROTOCOL_VERSION` changes only for a breaking change. The runner protocol uses the [change rules](remote-protocol-versioning.md#change-rules) and the tolerant reads of the remote protocol, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. A new runner operation or server request needs an optional capability, because an older end answers it with `function_unavailable`.
 
 ## Reply size and compact reads
 

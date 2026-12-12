@@ -22,11 +22,32 @@ Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtim
 - The host resolves the ID only to a task or an active Workspace Session of the same workspace and runtime kind.
 - Agent tools open no network endpoint and give no CDP access.
 
+## Runner and server
+
+The runner of a machine serves the MCP host bridge. The server owns the tasks, the workflows, and the saved owners of the sessions. [External MCP](external-mcp.md#runner-and-server) lists where each tool runs.
+
+- The bridge listens only on `127.0.0.1`, on an ephemeral port.
+- Each `/invoke` request needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
+- The runner checks the body limits of a request before it forwards the call.
+- The runner sends a forwarded call with the `mcp.toolInvoke` server request and reads a saved owner with `owner.read`. Only the runner link carries these requests. No client host command reaches them.
+- The agent environment gets only `ODT_HOST_URL` and `ODT_HOST_TOKEN` of the bridge. It never gets a credential of the runner link or the server.
+
+The server checks a caller chain of a runner as follows:
+
+- The link identity is the trust anchor. The server reads the runner ID from the handshake of the link, not from the caller chain.
+- The workspace of the call must have a checkout.
+- The server reads owners by runtime kind, session IDs, and runner. A runner cannot claim a session that another runner saved.
+- The server cannot check the live parent links and the caller bindings, because they are live state of the runner. A runner speaks for its own sessions only.
+- Tool input never names the caller. The runner sends the caller beside the body, and the strict tool schemas refuse a `caller` field in the body.
+- The native caller of a caller chain must use the runtime kind of the chain.
+- The runner sends a caller that it could not read or resolve as `rejected`. A rejected caller can only fail.
+- The server applies the own-task, role, and Workflow designer checks.
+
 ## Session tool callers
 
 Every agent can read and message every session of its workspace. This is a user decision, so the session tools have no task lock.
 
-- A send names the calling root session as its sender. The host resolves the caller as it does for task tools.
+- A send names the calling root session as its sender. The server resolves the caller chain of the runner as it does for task tools.
 - The target acts with its own role and permissions. A read-only agent can ask a Builder to change code, and the Builder decides with its own permissions.
 - Any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.
 - A session cannot send to itself, so a message cannot start turns without end.

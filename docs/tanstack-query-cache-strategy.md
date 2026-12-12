@@ -30,7 +30,7 @@ A runtime read can fail for a short time, such as when the computer wakes from s
 
 The online state of TanStack Query is the local host connection state, not the browser network state. `createShellConnection` sets it with `followHostConnection` from `packages/frontend-core/src/connection/query-online-state.ts`. A remote host stays online, because the remote client waits for its own reconnect and its recovery barrier before it sends a read. Browser network events never pause a host read. Host queries use the default `networkMode: "online"`. A read that starts while the host is not connected waits. A read that fails because it lost the connection runs again after the reconnect. It keeps its last data and shows no error. Any other failed host read settles as an error so the UI can show it. A read that code awaits, such as `fetchQuery` or `ensureQueryData`, waits in the same way. A mutation fails at once, also while the host is not connected, so it never waits in a queue.
 
-Each host connection creates its own query client with `createClientQueryClient()`. A query function reads the host from its context with `connectionHost(client)`, so a cache and its reads always use the same host connection. Two hosts with identical repository paths therefore never share cache entries. Code outside a query function receives the query client or the host client as a parameter. A component or hook reads them with `useQueryClient`, `useHostClient`, or `useClientConnection`.
+Each host connection creates its own query client with `createClientQueryClient()`. A query function reads the host from its context with `connectionHost(client)`, so a cache and its reads always use the same host connection. Two hosts with identical workspace or runner IDs therefore never share cache entries. Code outside a query function receives the query client or the host client as a parameter. A component or hook reads them with `useQueryClient`, `useHostClient`, or `useClientConnection`.
 
 ## Stale times
 
@@ -45,8 +45,10 @@ Invalidate these read-mostly values after a write.
 | Workspace list | 5 min |
 | Runtime definitions | 30 min |
 | Runtime catalog | 30 min |
+| Runner list (`runners_list`) | Infinity, kept for the life of the connection |
 
-Query modules: `workspace.ts`, `runtime.ts`, and `runtime-catalog.ts` under `packages/frontend-core/src/queries`.
+Query modules: `workspace.ts`, `runtime.ts`, `runtime-catalog.ts`, and `runners.ts` under `packages/frontend-core/src/queries`.
+The runner list names the embedded runner of the host. A host has the same embedded runner for its whole life, so the list never becomes stale. Machine reads without a workspace, such as the platform, Open In tools, and the process list, take the runner ID from it inside their query function. Keys of runner reads, such as Git, files, history, and the runtime catalog, contain the `runnerId`. Keys of workspace reads contain only the `workspaceId`.
 The runtime catalog and repository config load on the first visit to a workspace. They have no timed cache eviction while that workspace is open. A later visit shows the cached data at once and reads stale data again in the background. Closing or removing a workspace cancels pending reads and removes its runtime catalogs and repository config. Model catalog previews outside an open workspace keep their 60-minute inactive lifetime.
 
 Runtime catalog reads follow these rules:

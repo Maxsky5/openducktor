@@ -1,12 +1,13 @@
 # Host database
 
-OpenDucktor stores shared workspace data and execution settings in `<config-root>/database.sqlite`. [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md) records this decision.
+OpenDucktor stores shared workspace data and settings in `<config-root>/database.sqlite`, the server database. [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md) records this decision. The machine-local data of the embedded runner is in `<config-root>/runner.sqlite`, the runner store. [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) records the split.
 
 ## Storage ownership
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspace registration, settings and lifecycle; task data with the workflow and version of each task; agent session turns and pending message queues; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime profiles and runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
+| `database.sqlite` | Workspace registration, settings and lifecycle; the registered runners; task data with the workflow, version, and runner of each task; session records and handoffs with their runner; agent session turns and pending message queues; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
+| `runner.sqlite` | The runner ID; the checkout of each workspace with its folder, worktree folder override, shared-files trust, and pending removal worktree; task branch claims; runtime profiles. Only the runner opens it. The server reads and changes its data through the runner. |
 | `config.json` | Theme, appearance, chat, Kanban, general UI, notifications, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
@@ -21,7 +22,8 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 ### Agent session turns
 
 - `agent_session_turns` stores one row for each user message that a runtime accepted, for every runtime. The runtime kind, the native session ID, and the user message ID are its key. A steer has its own row.
-- The host writes the rows from the ordered live stream, not from adapters. A row keeps the user message time, a fingerprint of its text, and the model. The row of the last message of a run also keeps the end time, the duration since the first message of the run, the outcome, the final reply ID, and the stop notice of a run that the user stopped.
+- The runner detects each turn in the ordered live stream of its sessions, not in adapters, and journals it as a session fact. The server writes the rows from these runner journal facts, as [the session fact journal](agent-orchestrator-module-map.md#session-fact-journal) tells. A row keeps the user message time, a fingerprint of its text, and the model. The row of the last message of a run also keeps the end time, the duration since the first message of the run, the outcome, the final reply ID, and the stop notice of a run that the user stopped.
+- Each fact write is idempotent or monotonic: a turn start keeps the first row, and a turn end writes the same values again. Two processes that observe the same native session thus write the same rows.
 - A history read adds the saved facts where the runtime history has only approximate times. A row applies only when the history has its user message ID with the same text fingerprint.
 - Each row keeps the runtime and the model of its turn, so turns of several runtime sessions can form one conversation.
 - Workspace removal deletes the rows of the workspace. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
@@ -34,7 +36,7 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 
 ### Session message queues
 
-The host saves the waiting messages and pause state of saved task and workspace sessions in SQLite. Each queued message keeps a copy of its local attachments in `<config-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The host deletes that folder when the message leaves the queue.
+The host saves the waiting messages and pause state of saved task and workspace sessions in SQLite. Each queued message keeps a copy of its local attachments in `<config-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The host deletes that folder when the message leaves the queue. The runner keeps these files next to its staged attachments, and the server changes them with the `queueAttachments.*` runner operations. A recovered queue gets the runner of the session that owns it.
 
 A saved message waits until its session reattaches in the current host run. If delivery started before the host stopped, the recovered queue shows **Delivery unknown** and stays paused. Check the conversation before you dismiss the entry or send its contents again. A host shutdown during a running turn pauses the queue of that session, so the next message does not follow the interrupted turn by itself.
 
@@ -54,21 +56,24 @@ Startup moves every saved delivery that started to **Delivery unknown**. When a 
 
 ### Runtime profiles
 
-- `runtime_profiles` stores one row for each runtime profile, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
+- The runner store table `runtime_profiles` stores one row for each runtime profile of the runner, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
 - `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by a hash of the resolved configuration directory and the profile ID, with no plain-file fallback.
-- `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration.
+- `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration. Each runner has its own profiles, so these columns have no foreign key to a profile. A launch with a removed, disabled, or unknown profile fails.
+- The `enabled` state and executable of a runtime kind are the values of its default profile in the runner store. The server database keeps the runtime policy.
+- The settings of the server hold only server values. A server view that shows a checkout or a runtime machine value reads it from the runner where it needs it, with one runner operation. A runner joins its own checkouts and runtime machine values with the server settings that it reads.
+- A settings save writes the runtime profiles, the runtime machine values, and the checkouts of the runner in one runner store transaction.
 - Permission policies in `agent_runtime_settings.policy_json` remain per runtime kind and apply to every profile of that kind.
 
 ### Shared repository files
 
 A team can keep repository settings and custom workflows in the registered checkout. This is a narrow exception to [ADR 0013](adr/0013-use-one-host-database-for-shared-data.md): the files supply only the values that a team shares. Registration, local values, trust, overrides, and task data stay in this database.
 
-- `workspaces.shared_files_trusted_repo_path` holds the checkout path that the user trusted. Trust applies only while it equals `repo_path`, so a repoint ends it. A settings save never changes it.
-- `workspaces.shared_files_trusted_commands_digest` holds the digest of the shared commands that the user trusted: the canonical JSON of the `actions` and `beforeWorktreeRemoval` values of the settings file. An absent field has its own value, so added commands change the digest. A trust grant stores the digest of the review, a save of the shared file from Repository Settings stores the digest of the saved commands, and a revoke clears it. When a trusted file defines commands with another digest, the resolver blocks only `actions` and `beforeWorktreeRemoval`, and the other shared settings still apply.
-- The repository config that clients read does not contain these two columns. Only the host reads and writes them, through `readSharedFilesTrust` and `updateSharedFilesTrust` of the settings port. A workspace settings save does not write them.
+- The runner store column `checkouts.trusted_repo_path` holds the checkout path that the user trusted. Trust applies only while it equals `repo_path`, so a repoint ends it. A settings save never changes it.
+- `checkouts.trusted_commands_digest` holds the digest of the shared commands that the user trusted: the canonical JSON of the `actions` and `beforeWorktreeRemoval` values of the settings file. An absent field has its own value, so added commands change the digest. A trust grant stores the digest of the review, a save of the shared file from Repository Settings stores the digest of the saved commands, and a revoke clears it. When a trusted file defines commands with another digest, the resolver blocks only `actions` and `beforeWorktreeRemoval`, and the other shared settings still apply.
+- The repository config that clients read does not contain these two columns. Only the runner reads and writes them. The server uses the `checkouts.readTrust` and `checkouts.updateTrust` runner operations, and the runner applies a trust change in its own transaction. A workspace settings save does not write them.
 - `workspace_shared_setting_overrides` stores one row for each shared setting key with an explicit local override. A key is a JSON array, such as `["branchPrefix"]`, `["agentDefaults","build"]`, or `["actions","<action id>"]`. Each action of the `actions` list of the file is one keyed entry. The effective actions are the repository actions in file order, then the local actions whose IDs the file does not have. `workspaces.default_action_id` holds the local default action. It can name a local action or an action of the file, so it has no foreign key. The local default applies when it names an effective action, else the first action is the default. `effectiveDefaultActionId` in `packages/contracts` owns this rule. When the user deletes the local action that the column names, `withLocalAction` clears the column. A value that names no effective action, such as a repository action that the file no longer has, stays and has no effect.
 - `repository_workflow_versions` stores each version of a workflow file that a context read or a task create admitted. `workflow_id` is the host ID `repository:<workspaceId>:<authored ID>`, and the bundled roles have host IDs of the same form. A version never changes. A new version needs content that differs from the latest version. `tasks.workflow_id` and `tasks.workflow_version` name the version of a task, as for host workflows.
-- `task_branch_claims` stores the exact branches that the worktree setup of each task created. See [Related local branches](task-workflow-actions.md#related-local-branches).
+- The runner store table `task_branch_claims` stores the exact branches that the worktree setup of each task created. See [Related local branches](task-workflow-actions.md#related-local-branches).
 - Local settings of a repository workflow, such as the model default of a bundled role, use the existing workspace rows with the host IDs.
 
 Each operation reads the settings of its workspace once with `readRepoSettings`, which reads the current settings file of a trusted checkout. The operation then calls `requireShared` with the settings that it needs, before its first change. The result types only those shared fields, so a read of another shared field does not compile. Add the needs of a new operation to `packages/host/src/application/workspaces/shared-setting-needs.ts`. An invalid or unreadable trusted file stops the operations that need a setting without a local override. A local override covers one scalar setting or one entry of a keyed setting, so an operation that needs a whole keyed setting stops until the user fixes the file or revokes trust. `workspace_get_repo_config` does not fail for a broken file: it returns the effective settings, and `blockedSharedSettings` names the settings that keep their local values. Workspace removal deletes these rows through `ON DELETE CASCADE`.
@@ -104,7 +109,9 @@ Settings writes compare each group with its current value and replace only chang
 5. If the database import fails, Electron shows the error, the named source, and the log location. Correct the named source or restore a compatible backup and restart. Original sources remain intact. If the file step fails after the database commit, startup stops with the file error. A restart finishes that step without importing data again.
 6. Later starts use the root database and never import retained copies over current data. Original task-store databases remain in place. The JSON version and existing database completion marker control recovery; no second marker is stored.
 
-A missing legacy workspace database represents an empty store. Unregistered directories remain untouched. An unreadable, corrupt, invalid, or unsupported existing source stops the import.
+A missing legacy workspace database represents an empty store. Unregistered directories remain untouched.
+
+The import gives the embedded runner to each task that has a session or a folder at `<effective worktree base>/<taskId>`, as migration `0015_runner_split` does. The import reads the worktree bases before its write transaction. An unreadable, corrupt, invalid, or unsupported existing source stops the import.
 
 Migration preserves the data and migration history from `main`. Earlier schemas from this development branch are not supported upgrade sources.
 
@@ -114,15 +121,26 @@ Pull request and direct merge dates are also integer milliseconds. Their public 
 
 ## Backup and downgrade
 
-For a compatible backup, stop all hosts and copy `database.sqlite` and `config.json`. Back up external asset files and `message-queue-attachments` separately.
+The host makes no backup of `database.sqlite` before it applies a migration. Before you upgrade, and for each compatible backup, stop all hosts and copy `database.sqlite`, `runner.sqlite` when it exists, and `config.json`. Back up external asset files and `message-queue-attachments` separately.
 
 An older binary cannot use the host database and rejects preferences version 5. To run an older version, stop all hosts and restore `config.json.backup` as `config.json`. The original task-store databases are still in `task-stores`. Changes made after the upgrade are only in `database.sqlite`, so the older version does not show them.
+
+Migration `0015_runner_split` copies the machine-local data to `runner.sqlite` in the transaction of the migration, with the runner store attached. Both files use rollback journal mode, so they commit together or roll back together.
+
+A version before migration `0015_runner_split` rejects a database that has this migration. To run such a version:
+
+1. Stop all hosts that use the config root.
+2. Restore the copy of `database.sqlite` that you made before the upgrade. The changes after the upgrade are lost.
+3. Restore the copy of `runner.sqlite` from the same backup. If the backup has no `runner.sqlite`, delete `runner.sqlite`. A version before `0015_runner_split` does not open it.
+4. Start the older version.
+
+When you upgrade again, migration `0015_runner_split` runs again on the restored `database.sqlite`. Its data step replaces the checkouts, task branch claims, and runtime profiles in `runner.sqlite` with the values of `database.sqlite`. It keeps the runner ID. A new `runner.sqlite` gets a new runner ID.
 
 When you upgrade again, the host database is already complete, so the host does not import changes that the older version made. If `config.json` is an older version again and differs from `config.json.backup`, startup stops and names both files. Keep the settings you need, move one file aside, then restart.
 
 ## Concurrent database access
 
-Hosts acquire write ownership before reading values used by a mutation. Independent field edits merge against current rows. For valid edits to the same field, the last committed save wins. A stale save cannot recreate a removed target.
+Hosts acquire write ownership before reading values used by a mutation. The runner store uses the same connection rules as the server database: no exclusive lock, rollback journal mode, and an immediate write lock for each write. All instances that share one config root use the same runner ID and runner store. Independent field edits merge against current rows. For valid edits to the same field, the last committed save wins. A stale save cannot recreate a removed target.
 
 Processes use the same database without synchronization. Explicit reads return current committed rows. Another process's changes do not automatically refresh an open view. Use an explicit reload or later read to obtain them. Local commands keep the existing task and workspace-session events.
 
@@ -141,4 +159,4 @@ Runtime sessions and worktree activity are local to each host. When one host clo
 
 ## Source owners
 
-Typed schema modules are in `packages/host/src/adapters/sqlite`. Root migrations are in `drizzle-host`; `drizzle` remains only for legacy source normalization. `sqlite-host-database-import.ts` owns atomic import, and `host-database-import-worker.ts` runs it on a worker thread. `sqlite-task-repository-context.ts` owns the shared connection and applies the workspace access policy from `domain/workspace-access.ts`.
+Typed schema modules are in `packages/host/src/adapters/sqlite`. Root migrations are in `drizzle-host`, and runner store migrations are in `drizzle-runner` (`bun run db:generate:runner`); `drizzle` remains only for legacy source normalization. `sqlite-host-database-import.ts` owns atomic import, and `host-database-import-worker.ts` runs it on a worker thread. `sqlite-task-repository-context.ts` owns the shared connection and applies the workspace access policy from `domain/workspace-access.ts`.

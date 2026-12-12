@@ -41,7 +41,7 @@ flowchart TD
 
 Each live tab has one host CDP session. That session keeps the URL, title, favicon, history, and load state current, records console messages, and turns dialogs and file choosers into prompts.
 
-Each shell gives its engine to `createNodeHostDefaultPorts` through the `browserEngine` factory. The web runner gives `createChromeForTestingBrowserEngine` from `@openducktor/host/chrome-for-testing`. Electron gives its native page view engine.
+Each shell gives its engine to `createNodeMachinePorts` through the `browserEngine` factory. The web runner gives `createChromeForTestingBrowserEngine` from `@openducktor/host/chrome-for-testing`. Electron gives its native page view engine.
 
 ## Saved data
 

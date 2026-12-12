@@ -2,7 +2,7 @@
 
 `@openducktor/mcp` exposes the `openducktor` MCP server outside the desktop app. It validates MCP calls and sends them to the OpenDucktor host. It never reads SQLite directly.
 
-The host owns task-store readiness, task rules, and artifact writes. Desktop-managed and external MCP clients use the same host bridge.
+The runner of the machine owns the MCP host bridge. The server owns task-store readiness, task rules, and artifact writes. Desktop-managed and external MCP clients use the same bridge.
 
 ## Configure a client
 
@@ -51,7 +51,7 @@ Environment variables:
 
 ## Host discovery
 
-The host starts the bridge and writes the discovery file during host startup. If this fails, the host logs the cause and continues to start runtimes. The host publishes each bridge state (`starting`, `ready`, or `failed`) on `openducktor://runtime-changed`, and Diagnostics shows it with the cause of a failure. Operations that need the bridge fail with the same cause. The host does not try to start the bridge again. Fix the cause, then restart OpenDucktor.
+The runner starts the bridge and writes the discovery file during host startup. If this fails, the runner logs the cause, and the host continues to start runtimes. The runner publishes each bridge state (`starting`, `ready`, or `failed`) on `openducktor://runtime-changed`, and Diagnostics shows it with the cause of a failure. Operations that need the bridge fail with the same cause. The host does not try to start the bridge again. Fix the cause, then restart OpenDucktor.
 
 Production discovery reads `runtime/mcp-bridge.json`. Development discovery requires both `OPENDUCKTOR_CHANNEL=dev` and `OPENDUCKTOR_DEV_INSTANCE`, then reads `runtime/dev-instances/<instanceId>/mcp-bridge.json`.
 
@@ -64,6 +64,29 @@ Connect a client to a development server with:
 ```sh
 OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE=<instance-id> bunx @openducktor/mcp@latest
 ```
+
+## Runner and server
+
+The embedded runner of the host serves the bridge. The server of the host runs the task, session, and workflow tools. They talk only through the runner link.
+
+| Command or tool | Runs on | Caller |
+|---|---|---|
+| `/health`, `odt_workflows_mcp_ready`, `odt_workflows_mcp_connected` | Runner | None |
+| `odt_browser_*`, `odt_publish_html` | Runner, which reads the saved owner with `owner.read` | Required |
+| `odt_mcp_ready`, `odt_list_workspaces` | Server, through `mcp.toolInvoke` | None |
+| `odt_create_task`, `odt_update_task`, `odt_search_tasks`, `odt_set_pull_request`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
+| `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Caller chain, rejected caller, or none |
+| `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. Only a send uses it |
+| Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
+
+- The runner reads the calling session and its live parent sessions into a caller chain. The server finds the saved owner in the chain.
+- The server checks the tool input before the caller, so an input error comes first.
+- The runner sends the error payload of the server to the client unchanged.
+- If the runner cannot reach the server, a forwarded tool fails with `The OpenDucktor server is not reachable` and the cause.
+- When the client closes its request, the runner stops the server work of the call.
+- The runner consumes the one-time approval of an OpenCode approval tool before it forwards the call. A call that the server then refuses has used its approval.
+
+[MCP runtime security](mcp-runtime-security.md#runner-and-server) describes the trust boundary between the runner and the server.
 
 ## Startup
 
@@ -156,7 +179,7 @@ The results hold what the agent can use, so a long list or read does not fill it
 
 A sent message starts with a sender note: the agent of the named session sent it, or it came through OpenDucktor tools. The [Message Context](../CONTEXT.md) codec in `packages/contracts/src/message-context.ts` writes and reads this note. The target acts with its own role, model, permissions, and working directory. A send never changes the task status or the workflow artifacts.
 
-The host keeps each `sendId` in memory. A host restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
+The server keeps each `sendId` in memory. A server restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
 
 ## Tool listing
 
@@ -180,7 +203,7 @@ The `odt_browser_*` tools let an agent use the browser tabs of its task or Works
 
 The server lists a browser tool only when `ODT_ALLOWED_TOOLS` names it. A client without `ODT_ALLOWED_TOOLS` gets every other tool. Managed runtimes always set `ODT_ALLOWED_TOOLS`.
 
-The host finds the task or Workspace Session of a call from the runtime session that made it. Tool input never selects it. The MCP server reads the calling session from the runtime.
+The runner finds the task or Workspace Session of a call from the runtime session that made it, and the server reads its saved owner. Tool input never selects it. The MCP server reads the calling session from the runtime.
 
 The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP server reads it for `ODT_RUNTIME_KIND` and needs no runtime-specific code.
 
@@ -192,7 +215,7 @@ The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP
 | `antigravity` | `ODT_RUNTIME_CALLER_BINDING_ID` of the MCP process. Antigravity starts one MCP process for each session activation before it returns the session ID, so the host gives the process a binding ID and resolves it to the session that holds it. An unknown binding fails as an unmanaged caller. |
 
 - A call without a calling session fails with an error that says that browser tools need a managed OpenDucktor session.
-- The host follows the live parent links of a subagent session to its root session.
+- The runner follows the live parent links of a subagent session to its root session.
 - The root session must belong to a task or to an active Workspace Session of the call workspace, with the same runtime kind. Otherwise the call fails with `browser_unmanaged_caller`.
 
 The bridge request body is the tool input plus `workspaceId` and `caller: { runtime, runtimeSessionId }`, or `caller: { runtime, callerBindingId }` for a runtime that names a caller binding. Browser calls wait up to 35 seconds for the host, which ends each call within 30 seconds. Other tools wait up to 10 seconds.
@@ -201,7 +224,7 @@ Browser tools have no MCP `outputSchema` or `structuredContent`. The result has 
 
 ## List workspaces
 
-Call `odt_list_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input. It returns the `workspaceId`, the `name`, and the `repoPath` of each workspace.
+Call `odt_list_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input. It returns the `workspaceId` and the `name` of each workspace. A folder path belongs to the checkout of a runner, so entries have none.
 
 ```json
 {
@@ -209,12 +232,9 @@ Call `odt_list_workspaces` when the process has no default workspace or when the
     {
       "workspaceId": "my-workspace",
       "workspaceName": "My Workspace",
-      "repoPath": "/Users/maxsky5/code/my-repo",
-      "isActive": true,
-      "hasConfig": true,
-      "configuredWorktreeBasePath": null,
-      "defaultWorktreeBasePath": null,
-      "effectiveWorktreeBasePath": null
+      "abbreviation": "MW",
+      "tileColor": null,
+      "isActive": true
     }
   ]
 }
@@ -370,7 +390,7 @@ Set returns `{ artifact }` with the saved artifact's public metadata, including 
 
 Artifact ownership checks require the requested workspace and task. Managed artifact writes also require the native caller's root session, lock task agents to their own task, and enforce the role for workflow codes. The removed specialized workflow writers have no aliases.
 
-The MCP bridge uses version 4. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
+The MCP bridge uses version 5. Version 5 replaced `odt_get_workspaces` with `odt_list_workspaces`, whose entries have no folder fields. Update incompatible clients and hosts together. The removed `odt_read_task_documents`, `odt_build_blocked`, `odt_build_resumed`, and `odt_build_completed` tools have no alias. Custom prompt overrides remain user-owned and must use the new tool names.
 
 The MCP stdio input cap is 64 MiB to accept escaped text within the decoded limit. The adapter sends content as base64 to the host. Set bridge requests have a 16 MiB envelope; other requests keep their 1 MiB limit. Each artifact response stays below 10 MiB of serialized JSON-RPC bytes, including all requested artifacts, without truncating original content. If a response exceeds the limit, request fewer artifacts or open a single oversized artifact in the app.
 
@@ -397,6 +417,7 @@ The host commits the event through the same workflow event commit as the other e
 ## Ownership
 
 - `packages/openducktor-mcp` owns MCP transport, request and response checks, image-block conversion, the calling session of browser tools, and packaging.
-- The workflows package defines workflow rules. The host applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and browser tool call ownership.
+- The workflows package defines workflow rules. The server applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and the saved owners of tool callers.
+- The runner owns the bridge, its token and discovery file, the caller chains, the browser tools, and `odt_publish_html`.
 - The bridge mirrors MCP tool names so all MCP clients use one execution path.
 - The host bridge sends task images as a checked base64 DTO. Only the MCP adapter converts it to image blocks.

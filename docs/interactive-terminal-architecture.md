@@ -29,7 +29,7 @@ An open request made during discovery waits for that result and creates at most 
 
 Each terminal summary has `startedBy`. The value is `user` for a shell or an action that the user starts, and `host` for a terminal that OpenDucktor starts without a user request, such as a worktree-creation action. Until the user opens or closes the bottom panel for an owner, the bottom panel opens when it holds a terminal that the user started. A `host` terminal stays in the tab list and does not open the bottom panel. When the user opens the bottom panel, the tab shows the retained output.
 
-Discovery failure appears in the bottom panel, and in any panel that shows a terminal tab, with `Retry terminal discovery`. Retry refetches the owner query. A failed refresh keeps existing tabs and their mounted viewports. Discovery does not poll or retry automatically. The live terminal transport feeds owner-scoped list snapshots, summary changes, and removals into the same query cache. Each observer has a transient subscription ID. Reconnect replaces its snapshot, and disconnect releases its host observer. List observation does not attach to output. A background refresh keeps ready rows and creation controls usable.
+Discovery failure appears in the bottom panel, and in any panel that shows a terminal tab, with `Retry terminal discovery`. Retry refetches the owner query. A failed refresh keeps existing tabs and their mounted viewports. Discovery does not poll or retry automatically. The live terminal transport feeds owner-scoped list snapshots, summary changes, and removals into the same query cache. Terminal IDs are local to a runner, so each list query key, list subscription, and attachment names the runner of its owner. Two runners never share a list entry or an attachment. Each observer has a transient subscription ID. Reconnect replaces its snapshot, and disconnect releases its host observer. List observation does not attach to output. A background refresh keeps ready rows and creation controls usable.
 
 ## Terminal tabs in session panels
 
@@ -134,7 +134,9 @@ The runner waits up to 5 minutes for each waiting action. Each failure has its o
 | Terminal process failed | `WorktreeActionTerminalFailedError` |
 | Terminal did not start | `WorktreeActionStartError` |
 
-The task start, workspace session create, and workspace session restore callers create the run for the new worktree and branch before the setup starts. The run records each terminal in the same step that starts it. Each rollback, also after an interruption, calls `stopTerminals` before it removes the new worktree. A terminal that already exited counts as stopped.
+The task start, the workspace session create, and the workspace session restore prepare the new worktree in one cancellable runner operation: `worktreeStart.prepareTask`, `worktreeStart.prepareWorkspace`, or `worktreeStart.restoreWorkspace`. The operation creates the worktree, starts the worktree-creation actions, and waits for the waiting actions. It sends the startup steps as operation events. Then it sends `prepared` with the terminal IDs of the actions, or `failed` after its rollback. After that, it sends the result steps of the actions that continue in their terminals, and it ends when each started action has its result.
+
+The run records each terminal in the same step that starts it. A failure, or a cancel before `prepared`, rolls back on the runner. Each rollback calls `stopTerminals` before it removes the new worktree. When the start fails after `prepared`, the server rolls back with one more runner operation, which stops the terminals by their IDs first. A terminal that already exited counts as stopped.
 
 When a terminal cannot stop, the rollback keeps the worktree and branch and fails with `WorktreeKeptForRunningActionsError`. Its message tells the user to close the terminal or restart OpenDucktor, then remove the worktree and the branch. Task and workspace session rollbacks show the same message.
 
@@ -182,7 +184,7 @@ Task close, delete, reset, and merged-worktree cleanup take a terminal cleanup l
 
 A fresh list from the same host also removes tabs that the viewport marked as lost before it received the terminal list. Tabs lost because the host restarted stay visible.
 
-Workspace Session archive checks for an active runtime turn first and asks for Stop consent when needed. It stops an active turn, takes a lease for that workspace and session pair, waits for pending starts, and stops only that session's terminals before worktree removal. A terminal stop failure leaves the terminal owned by the host and prevents worktree removal. New terminals for that session fail during archive. After final consent, the dialog closes and a toast shows progress. A failed archive shows its cleanup results and keeps any consented file edit for recovery.
+Workspace Session archive checks for an active runtime turn first and asks for Stop consent when needed. It stops an active turn. Then it releases the live agent session, also when the session is idle, so no agent process stays. It takes a lease for that workspace and session pair, waits for pending starts, and stops only that session's terminals before worktree removal. A terminal stop failure leaves the terminal owned by the host and prevents worktree removal. New terminals for that session fail during archive. After final consent, the dialog closes and a toast shows progress. A failed archive shows its cleanup results and keeps any consented file edit for recovery.
 
 Host shutdown stops admission, stops all PTYs and process trees, then continues host cleanup. An exited session can stay in memory for bounded replay until time or count limits remove it.
 

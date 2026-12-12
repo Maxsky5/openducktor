@@ -28,6 +28,10 @@ This guide covers the desktop app, the browser runner, and the mobile app. Read 
 
 The host supplies one `RuntimeDriver` per runtime kind to the shared orchestrator, which runs at most one instance per enabled runtime profile. [ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md) defines this boundary. Both shells use the remote host package. Read [the remote host protocol](remote-host-protocol.md) before you change that transport.
 
+The host has a server core and a runner core that share no service instance, as [ADR 0015](adr/0015-split-the-host-into-a-server-and-runners.md) defines. The `no-restricted-imports` overrides in `.oxlintrc.json` set the folders that each core can import.
+
+The runner owns the paths of its machine. `application/runner-steps/worktrees/worktree-locations.ts` holds the only rule of the managed worktree base, the task worktree, and the Workspace Session folder. The runner applies the rule with its own checkout records and its `MachinePathsPort` (`ports/machine-paths-port.ts`), and its other services get the rule through `WorktreeBasesPort` (`ports/worktree-bases-port.ts`). A runner operation names a worktree by its workspace ID and its task ID. The server gets a worktree path only in the result of a runner operation, and it keeps that value, for example as the working directory of a session record. `runnerSettings.readValues` reports the default and the effective worktree base of each checkout, and the workspace records show these values.
+
 ## Shell startup
 
 `packages/frontend` exports `bootstrapOpenDucktorShell(...)` and the `ShellBridge` contract. The bootstrap creates one `ClientConnection` for the selected host, reads settings for the theme, selects browser or hash routing, and renders the app under `ClientConnectionProvider`. A host change from a local host first saves drafts and stays on the page when a save fails. A remote host keeps its drafts in page memory, so its host change does not wait for them. Its UI layout, such as the session panels, uses `ClientConnection.layoutStorage`. That is device storage with a key prefix for each remote host, so the layout stays after a reload and does not mix with other hosts. Then the host change unmounts the app, disposes the connection, and reloads the document. See [the frontend core](#frontend-core).
@@ -283,7 +287,7 @@ For an agent tool:
 5. The tool result enters the session stream.
 6. The frontend sees the completed mutation tool and refreshes tasks.
 
-Managed and external MCP clients use the same bridge. The host alone owns SQLite. Repository sessions get all `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`, but not `odt_list_workspaces`.
+Managed and external MCP clients use the same bridge. The host alone owns SQLite. Repository sessions get all `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`. Every session also gets `odt_list_workspaces` and the session tools.
 
 ## Generate a pull request
 

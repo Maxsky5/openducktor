@@ -65,27 +65,18 @@ Use a service for a replaceable port, adapter dependency, runtime, config source
 Define the service with `Context.Service`:
 
 ```ts
-import type { GlobalConfig } from "@openducktor/contracts";
 import { Context, type Effect } from "effect";
-import type {
-  HostOperationError,
-  HostPathAccessError,
-  HostValidationError,
-} from "../effect/host-errors";
+import type { HostOperationError, HostPathAccessError } from "../effect/host-errors";
 
-export type SettingsConfigError = HostOperationError | HostPathAccessError | HostValidationError;
-
-export type SettingsConfigPort = {
-  readConfig(): Effect.Effect<GlobalConfig | null, SettingsConfigError>;
-  canonicalizePath(path: string): Effect.Effect<string, HostOperationError>;
-  pathExists(path: string): Effect.Effect<boolean, HostPathAccessError>;
+export type FilesystemPort = {
+  canonicalize(path: string): Effect.Effect<string, HostOperationError>;
+  exists(path: string): Effect.Effect<boolean, HostPathAccessError>;
   join(...paths: Array<string>): string;
 };
 
-export class SettingsConfigPortTag extends Context.Service<
-  SettingsConfigPortTag,
-  SettingsConfigPort
->()("@openducktor/host/SettingsConfigPort") {}
+export class FilesystemPortTag extends Context.Service<FilesystemPortTag, FilesystemPort>()(
+  "@openducktor/host/FilesystemPort",
+) {}
 ```
 
 Provide the implementation at the composition root:
@@ -93,10 +84,7 @@ Provide the implementation at the composition root:
 ```ts
 import { Layer } from "effect";
 
-export const SettingsConfigPortLive = Layer.succeed(
-  SettingsConfigPortTag,
-  createSettingsConfigAdapter({ configPath, sharedSettings }),
-);
+export const FilesystemPortLive = Layer.succeed(FilesystemPortTag, createFilesystemAdapter());
 ```
 
 A small local factory can pass a dependency as an argument. Use layers when the app dependency graph needs one visible setup point.
@@ -109,7 +97,7 @@ Rules:
 - Tests provide local fakes or test layers.
 - A required capability belongs in the port. Do not probe for an optional method at runtime.
 
-References: `packages/host/src/ports/*` and `packages/host/src/composition/node/node-host-default-ports.ts`.
+References: `packages/host/src/ports/*` and `packages/host/src/composition/node/runner/node-machine-ports.ts`.
 
 ## Error model
 
@@ -186,9 +174,9 @@ import { HostPathNotFoundError } from "../effect/host-errors";
 
 const loadWorkspace = (repoPath: string) =>
   Effect.gen(function* () {
-    const settings = yield* SettingsConfigPortTag;
-    const canonicalPath = yield* settings.canonicalizePath(repoPath);
-    const exists = yield* settings.pathExists(canonicalPath);
+    const filesystem = yield* FilesystemPortTag;
+    const canonicalPath = yield* filesystem.canonicalize(repoPath);
+    const exists = yield* filesystem.exists(canonicalPath);
 
     if (!exists) {
       return yield* new HostPathNotFoundError({
@@ -271,9 +259,9 @@ await Effect.runPromise(program);
 Provide a test layer for services:
 
 ```ts
-const TestSettingsConfig = Layer.succeed(SettingsConfigPortTag, fakeSettingsConfig);
+const TestFilesystem = Layer.succeed(FilesystemPortTag, fakeFilesystem);
 
-await Effect.runPromise(program.pipe(Effect.provide(TestSettingsConfig)));
+await Effect.runPromise(program.pipe(Effect.provide(TestFilesystem)));
 ```
 
 - Use `TestClock.adjust(...)` for controlled time. Provide `TestClock.layer()` from `effect/testing`.
@@ -324,4 +312,4 @@ The migration is complete when one full path uses Effect from its public adapter
 - Pure code stays synchronous.
 - Tests control time, streams, fibers, and scopes.
 
-Current examples are in `packages/host/src/ports/*`, `packages/host/src/effect/host-errors.ts`, `packages/host/src/adapters/attachments/local-attachment-adapter.ts`, `packages/host/src/composition/node/node-host-default-ports.ts`, `packages/host/src/interface/router/*`, `packages/host/src/composition/host-lifecycle.ts`, `packages/runtime-orchestration/src/application/runtime-registry.ts`, and `packages/host/src/adapters/mcp/mcp-host-bridge-server.ts`.
+Current examples are in `packages/host/src/ports/*`, `packages/host/src/effect/host-errors.ts`, `packages/host/src/adapters/attachments/local-attachment-adapter.ts`, `packages/host/src/composition/node/runner/node-machine-ports.ts`, `packages/host/src/interface/router/*`, `packages/host/src/composition/host-lifecycle.ts`, `packages/runtime-orchestration/src/application/runtime-registry.ts`, and `packages/host/src/adapters/mcp/mcp-host-bridge-server.ts`.

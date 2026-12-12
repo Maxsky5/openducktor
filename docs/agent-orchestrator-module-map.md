@@ -104,13 +104,25 @@ One command module owns session control. Task and workspace policy adapters supp
 
 `WorkspaceSessionStorePort.recordAcceptedMessage` validates and saves the generated title, monotonic `lastActivityAt`, and optional accepted model in one existing SQLite transaction. The workspace persistence policy publishes the returned record after commit. A publication failure cannot undo the save. Model-settings changes retain the stored `profileId`, including after compensation.
 
-`agent-session-activity-persistence.ts` saves task and workspace activity from the ordered live stream. It tracks parent links, new input requests, status changes, and the latest final message. It keeps no transcript. Task saves publish the committed session list through `task_session_records_updated`; workspace saves use the existing updated-record event. Neither path reads native metadata or history.
+### Session fact journal
+
+Files: `packages/host/src/application/agent-sessions/session-fact-producer.ts`, `agent-session-turn-recorder.ts`, `session-fact-consumer.ts`, `packages/host/src/infrastructure/runner-link/runner-session-journal.ts`, `server-session-journal.ts`, `packages/host/src/composition/node/runner/session-fact-runner-services.ts`, `packages/host/src/interface/runner-link/runner/session-fact-operation-handlers.ts`, and `packages/host/src/adapters/runner-link/server-side/remote-session-facts.ts`.
+
+The runner detects the durable facts of its live sessions, and the server saves them. A live publication never waits for the server.
+
+- `session-fact-producer.ts` reads the ordered live stream at the persistence hook of the live publisher. It tracks parent links, new input requests, status changes, and the latest final message, and keeps no transcript. It reports the activity of each root session, and the turn recorder reports each accepted message and each turn end. The accepted message carries the text that names a chat.
+- The runner journal sends each fact at once with the next cursor. [Runner protocol](remote-host-protocol.md#runner-protocol) gives the frame format.
+- The server journal applies the facts one at a time, in cursor order. A failed fact also counts as applied. `session-fact-consumer.ts` saves task and Workspace Session activity, the turns, and the accepted message of a chat with its title jobs. A failed save is a fault of its session: the server logs it and the runner publishes the fault.
+- After a task activity save, the runner publishes the committed session list through `task_session_records_updated`, without its live observers. Workspace saves use the existing updated-record event of the server.
+- The send path still saves the accepted message and goal on the server after `live.sendUserMessage`, so the caller gets the typed failure. A later fact of the same message saves the same values.
+- A history read waits until the server applied the facts that the runner journaled before the read.
+- The host shutdown seals the journal after the runtimes stop, and the server applies the last fact before the database closes.
 
 ## Message queues
 
-Files: `packages/host/src/application/agent-sessions/agent-message-delivery-service.ts`, `agent-message-send-outcome.ts`, `agent-message-queue-registry.ts`, `agent-message-queue-model.ts`, `agent-message-session-conditions.ts`, `agent-session-live-change-publisher.ts`, `packages/host/src/composition/node/node-message-delivery.ts`, `packages/frontend-core/src/sessions/agent-message-queues-store.ts`, `handlers/message-queue-actions.ts`, `packages/frontend-core/src/sessions/send/use-agent-chat-send.ts`, `packages/frontend-core/src/sessions/send/agent-chat-send-draft.ts`, `agent-chat-message-queue.tsx`, `agent-chat-queued-message-stack.tsx`, `agent-chat-queued-message-editor.tsx`, `packages/frontend-core/src/drafts/agent-chat-queued-message-drafts.ts`, `pages/agents/session-actions/use-agent-studio-send-target.ts`, and `packages/frontend-core/src/lib/use-async-activity-tracker.ts`.
+Files: `packages/host/src/application/agent-sessions/agent-message-delivery-service.ts`, `agent-message-send-outcome.ts`, `agent-message-queue-registry.ts`, `agent-message-queue-model.ts`, `agent-message-session-conditions.ts`, `agent-session-live-change-publisher.ts`, `packages/host/src/composition/node/server/node-message-delivery.ts`, `packages/frontend-core/src/sessions/agent-message-queues-store.ts`, `handlers/message-queue-actions.ts`, `packages/frontend-core/src/sessions/send/use-agent-chat-send.ts`, `packages/frontend-core/src/sessions/send/agent-chat-send-draft.ts`, `agent-chat-message-queue.tsx`, `agent-chat-queued-message-stack.tsx`, `agent-chat-queued-message-editor.tsx`, `packages/frontend-core/src/drafts/agent-chat-queued-message-drafts.ts`, `pages/agents/session-actions/use-agent-studio-send-target.ts`, and `packages/frontend-core/src/lib/use-async-activity-tracker.ts`.
 
-The host owns each message queue, its order, its pause, and its automatic delivery. The queue lives in host memory for the app lifetime. [Queue and steering](runtime-integration-guide.md#queue-and-steering) states the adapter contract. The renderer store only projects the queue snapshots of the host.
+The server owns each message queue, its order, its pause, and its automatic delivery. It saves each queue in the server database, as [Session message queues](host-database.md#session-message-queues) tells. The server reads each live change of the runner when it forwards the host event to its clients, one event at a time in their order. The runner sends the live changes of one adapter batch in one host event batch. The queues read the changes of a batch at its end. A failed or interrupted turn pauses its queue with the earlier changes of its batch, before the server sends the failure to the clients. So a pause applies before a release of the same batch. The server fills the queues of each live snapshot, and the result of a resume tells it that a recovered queue can deliver. A queue update has no live sequence, because the runner owns that sequence. Its revision orders it. [Queue and steering](runtime-integration-guide.md#queue-and-steering) states the adapter contract. The renderer store only projects the queue snapshots of the host.
 
 - A send goes to the end of the queue when the queue has messages or the adapter reports active work. Otherwise it starts a new turn.
 - An explicit steer sends one message and does not change the queue. When steering is not available, it tries a new turn. An issued steer never turns into a new turn.
@@ -121,7 +133,7 @@ The host owns each message queue, its order, its pause, and its automatic delive
 - A queued message uses the session's accepted settings when delivery starts. Queued messages do not store a model choice.
 - `agent-message-send-outcome.ts` classifies the result of each send once. Every queue path reads that outcome, and `settle` ends every send.
 - `agent-message-session-conditions.ts` reads running work, blocking input, and runtime loss from each published session, also from a refresh snapshot.
-- `agent-session-live-change-publisher.ts` publishes adapter changes in order. The queues then read each change that the renderer received, also when a later publication fails.
+- `agent-session-live-change-publisher.ts` publishes adapter changes in order, in one host event batch. `server-message-queue-live.ts` gives the changes of each batch to the queues. The queues read each change that the renderer received, also when a later publication fails.
 - `node-message-delivery.ts` runs automatic delivery in a fiber set. Host shutdown interrupts it before the runtimes stop.
 - `AgentMessageQueuesStore.observe` applies the queue part of each live envelope. The read model calls it after the transcript step, so an accepted message and the removal of its queued card change in one render.
 - The renderer does not predict whether the host queues a send. A send to an idle session shows it as running until the host answers. A `queued` answer restores the previous state.
@@ -207,6 +219,8 @@ One metadata subscription updates each shared query cache. Keep events that arri
 Workspace navigation requires an exact stored runtime kind, external session ID, and working directory.
 
 The host detects shared notifications for all open workspaces. Shells deliver the selected occurrences.
+
+The server observer of each workspace projects the live changes that the runner publishes. It reads each change when its host event arrives, before the result of a later live attach. The observer attaches the workspace after its task and owner baselines, and drains the changes of the startup without owners, so requests that resolve during startup do not alert. A baseline `session_upsert` carries `provenance: "baseline"`, so the observer seeds it without an alert. The observer adds the task title, the workspace name, the role copy, and the chat label, and then selects each occurrence.
 
 ## Runtime readiness
 

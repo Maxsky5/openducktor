@@ -32,7 +32,7 @@ Discovery returns one row for each runtime. Validation returns one row for each 
 | Descriptors and search order | `packages/host/src/adapters/system/tool-discovery.ts` |
 | `PATH`, `PATHEXT`, and executable checks | `packages/host/src/infrastructure/process/process-command-resolution.ts` |
 | Command path and version port | `packages/host/src/adapters/system/system-command-runner.ts` |
-| Electron and web host setup | `packages/host/src/composition/node/node-host-default-ports.ts` |
+| Electron and web host setup | `packages/host/src/composition/node/shared/node-host-environment.ts`, `packages/host/src/composition/node/runner/node-machine-ports.ts` |
 | Runtime path setup and migration | `packages/host/src/application/runtimes/runtime-config-initializer.ts` |
 | Saved path check | `packages/host/src/application/runtimes/runtime-executable-check-service.ts` |
 | Distribution input | `packages/host/src/adapters/runtimes/runtime-distribution.ts` |
@@ -43,7 +43,7 @@ Use `@openducktor/path-support` to parse a user path. Supply home directory and 
 
 ## Host startup
 
-`createNodeHostDefaultPorts` builds these values in order:
+`createNodeHostEnvironment` and then `createNodeMachinePorts` build these values in order:
 
 1. `userEnvironment` from one asynchronous interactive login shell probe on POSIX, or from platform environment rules on Windows.
 2. `systemCommands` that read the current environment for each command.
@@ -64,7 +64,7 @@ A forced runtime check runs the probe again. The Refresh action in Diagnostics s
 
 Tool discovery keeps the tool paths that it found before. A refresh does not search again for those tools. It only lets a tool that was not found before be found.
 
-If the host cannot find an executable login shell, or the probe cannot start, exits with an error, returns invalid output, exceeds the output limit, or times out, the host records a `ProcessEnvironmentError` and removes the inherited GUI `PATH` from the shared environment. System diagnostics show the error. Runtime starts, model catalog previews, and runtime config initialization fail with the error and do not start a child process. The guards for these operations are in `packages/host/src/composition/node/user-path-guards.ts`. After a refresh resolves `PATH`, the user restarts the failed runtimes from Diagnostics.
+If the host cannot find an executable login shell, or the probe cannot start, exits with an error, returns invalid output, exceeds the output limit, or times out, the host records a `ProcessEnvironmentError` and removes the inherited GUI `PATH` from the shared environment. System diagnostics show the error. Runtime starts, model catalog previews, and runtime config initialization fail with the error and do not start a child process. The guards for these operations are in `packages/host/src/composition/node/shared/user-path-guards.ts`. After a refresh resolves `PATH`, the user restarts the failed runtimes from Diagnostics.
 
 A failed refresh also removes `PATH` from the shared environment, even when the previous probe was successful. Git commands and system commands then run without the user `PATH` until a refresh is successful.
 
