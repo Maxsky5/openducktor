@@ -18,6 +18,8 @@ import {
 } from "./agent-runtime-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import {
+  defaultRuntimeProfileId,
+  resolveRuntimeProfileId,
   runtimeProfileIdSchema,
   runtimeProfileSettingsSchema,
   runtimeProfilesPatchSchema,
@@ -956,22 +958,50 @@ const persistedAgentRuntimesV2Schema = z
 export const agentModelFavoriteSchema = z
   .object({
     runtimeKind: runtimeKindSchema,
+    runtimeProfileId: runtimeProfileIdSchema.optional(),
     providerId: trimmedRequiredString("Favorite provider id"),
     modelId: trimmedRequiredString("Favorite model id"),
   })
-  .strict();
+  .strict()
+  .superRefine((favorite, context) => {
+    if (
+      favorite.runtimeProfileId !== undefined &&
+      runtimeKindSchema.safeParse(favorite.runtimeProfileId).success &&
+      favorite.runtimeProfileId !== defaultRuntimeProfileId(favorite.runtimeKind)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["runtimeProfileId"],
+        message: `Runtime profile "${favorite.runtimeProfileId}" does not match runtime "${favorite.runtimeKind}".`,
+      });
+    }
+  });
 export type AgentModelFavorite = z.infer<typeof agentModelFavoriteSchema>;
 
-export const agentModelFavoriteKey = (favorite: AgentModelFavorite): string =>
-  `${favorite.runtimeKind}\u0000${favorite.providerId}\u0000${favorite.modelId}`;
+export const agentModelFavoriteKey = (favorite: AgentModelFavorite): string => {
+  const profileId = resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
+  return `${favorite.runtimeKind}\u0000${profileId}\u0000${favorite.providerId}\u0000${favorite.modelId}`;
+};
 
 export const isSameAgentModelFavorite = (
   left: AgentModelFavorite | null,
   right: AgentModelFavorite | null,
-): boolean =>
-  left?.runtimeKind === right?.runtimeKind &&
-  left?.providerId === right?.providerId &&
-  left?.modelId === right?.modelId;
+): boolean => {
+  if (
+    left?.runtimeKind !== right?.runtimeKind ||
+    left?.providerId !== right?.providerId ||
+    left?.modelId !== right?.modelId
+  ) {
+    return false;
+  }
+  if (!left || !right) {
+    return true;
+  }
+  return (
+    resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId) ===
+    resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
+  );
+};
 
 export const agentModelFavoritesSchema = z
   .array(agentModelFavoriteSchema)

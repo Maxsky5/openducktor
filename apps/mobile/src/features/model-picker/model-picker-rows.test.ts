@@ -134,6 +134,60 @@ describe("modelPickerTabs", () => {
       null,
     ]);
   });
+
+  test("scopes the Favorites tab and rows to each runtime profile", () => {
+    const profiledRuntimes: ModelPickerRuntime[] = [
+      {
+        descriptor: CODEX_RUNTIME_DESCRIPTOR,
+        runtimeProfileId: "codex",
+        profileLabel: "Codex",
+        resource: { status: "ready", catalog: codexCatalog },
+        isEnabledForFavorites: true,
+      },
+      {
+        descriptor: CODEX_RUNTIME_DESCRIPTOR,
+        runtimeProfileId: "codex:work",
+        profileLabel: "Work",
+        resource: { status: "ready", catalog: codexCatalog },
+        isEnabledForFavorites: true,
+      },
+    ];
+    const defaultCodexFavorite: AgentModelFavorite = {
+      runtimeKind: "codex",
+      providerId: "openai",
+      modelId: "gpt-5-codex",
+    };
+
+    expect(
+      modelPickerTabs(profiledRuntimes, [defaultCodexFavorite], {
+        runtimeKind: "codex",
+        runtimeProfileId: "codex:work",
+        reason: "Locked to Work.",
+      }).map((tab) => tab.view),
+    ).toEqual(["codex", "codex:work"]);
+
+    expect(
+      modelPickerTabs(profiledRuntimes, [defaultCodexFavorite], {
+        runtimeKind: "codex",
+        runtimeProfileId: "codex",
+        reason: "Locked to Codex.",
+      }).map((tab) => tab.view),
+    ).toEqual(["favorites", "codex", "codex:work"]);
+
+    const favoriteRows = buildModelPickerRows({
+      items: buildModelPickerItems({
+        runtimes: profiledRuntimes,
+        favorites: [defaultCodexFavorite],
+        activeView: "favorites",
+        searchQuery: "",
+        lockedRuntimeKind: null,
+      }),
+      view: "favorites",
+      searching: false,
+      selectedValue: null,
+    });
+    expect(summary(favoriteRows)).toEqual(["# Codex", "GPT-5 Codex"]);
+  });
 });
 
 describe("model picker view", () => {

@@ -70,6 +70,8 @@ export const modelPickerTabs = (
       (runtime) =>
         runtime.isEnabledForFavorites &&
         runtime.descriptor.kind === favorite.runtimeKind &&
+        modelPickerRuntimeProfileId(runtime) ===
+          resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId) &&
         matchesRuntimeProfileLock(runtime, lock?.runtimeKind, lock?.runtimeProfileId),
     ),
   );

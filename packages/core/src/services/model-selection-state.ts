@@ -256,7 +256,7 @@ export const resolveModelSelectionForPair = ({
   currentSelection: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   selectedModel: AgentModelSelection | null;
-  value: AgentModelFavorite & { runtimeProfileId?: RuntimeProfileId | undefined };
+  value: AgentModelFavorite;
 }): ResolvedModelPair | null => {
   if (!catalog || (catalog.runtime?.kind && catalog.runtime.kind !== value.runtimeKind)) {
     return null;

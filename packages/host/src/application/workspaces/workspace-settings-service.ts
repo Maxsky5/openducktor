@@ -1,11 +1,13 @@
 import {
   agentModelFavoritesSchema,
+  isSameAgentModelFavorite,
   repoConfigSchema,
   type RuntimeProfileSettings,
   type UsageSource,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
+import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { RuntimeProfileSettingsPort } from "../runtimes/runtime-profile-settings";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import {
@@ -349,6 +351,58 @@ const createSettingsService = (
     updateAgentModelFavorites(rawFavorites) {
       return Effect.gen(function* () {
         const favorites = yield* parseConfig(agentModelFavoritesSchema, rawFavorites);
+        if (favorites.some((favorite) => favorite.runtimeProfileId !== undefined)) {
+          const activeProfiles = yield* runtimeProfiles.listActiveProfiles();
+          const profilesById = new Map<
+            string,
+            Pick<RuntimeProfileSettings, "runtimeKind" | "name">
+          >(activeProfiles.map((profile) => [profile.id, profile]));
+          if (
+            favorites.some(
+              (favorite) =>
+                favorite.runtimeProfileId !== undefined &&
+                !profilesById.has(favorite.runtimeProfileId),
+            )
+          ) {
+            const removedProfiles = yield* runtimeProfiles.listRemovedSummaries();
+            for (const profile of removedProfiles) {
+              if (!profilesById.has(profile.id)) {
+                profilesById.set(profile.id, profile);
+              }
+            }
+          }
+          const missingEntries: Array<{
+            readonly index: number;
+            readonly favorite: (typeof favorites)[number];
+          }> = [];
+          for (const [index, favorite] of favorites.entries()) {
+            if (!favorite.runtimeProfileId) continue;
+            const profile = profilesById.get(favorite.runtimeProfileId);
+            if (!profile) {
+              missingEntries.push({ index, favorite });
+              continue;
+            }
+            const mismatch = checkRuntimeProfileKindMatch(
+              profile,
+              favorite.runtimeKind,
+              `${index}.runtimeProfileId`,
+            );
+            if (mismatch) {
+              return yield* mismatch;
+            }
+          }
+          if (missingEntries.length > 0) {
+            const currentFavorites = (yield* settingsConfig.readGlobalConfig()).agentModelFavorites;
+            for (const { index, favorite } of missingEntries) {
+              if (!currentFavorites.some((saved) => isSameAgentModelFavorite(saved, favorite))) {
+                return yield* new HostValidationError({
+                  field: `${index}.runtimeProfileId`,
+                  message: `Runtime profile "${favorite.runtimeProfileId}" does not exist.`,
+                });
+              }
+            }
+          }
+        }
         return yield* settingsConfig
           .updatePreferences((current) => ({
             ...current,

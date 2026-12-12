@@ -1,8 +1,9 @@
-import type {
-  AgentModelFavorite,
-  RuntimeDescriptor,
-  RuntimeKind,
-  RuntimeProfileId,
+import {
+  resolveRuntimeProfileId,
+  type AgentModelFavorite,
+  type RuntimeDescriptor,
+  type RuntimeKind,
+  type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   type AgentModelAttachmentSupport,
@@ -173,6 +174,14 @@ export const resolveModelTriggerSummary = ({
   };
 };
 
+const matchesFavoriteRuntime = (
+  runtime: ModelPickerRuntime,
+  favorite: AgentModelFavorite,
+): boolean =>
+  runtime.descriptor.kind === favorite.runtimeKind &&
+  modelPickerRuntimeProfileId(runtime) ===
+    resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
+
 /**
  * The view that a picker opens on: favorites when the runtimes have any, else the selected
  * model's runtime profile when editable, else the first usable runtime profile.
@@ -189,17 +198,25 @@ export const resolveModelPickerActiveView = (
   }
   const availableFavorites = favorites?.filter((favorite) =>
     runtimes.some(
-      (runtime) =>
-        runtime.isEnabledForFavorites && runtime.descriptor.kind === favorite.runtimeKind,
+      (runtime) => runtime.isEnabledForFavorites && matchesFavoriteRuntime(runtime, favorite),
     ),
   );
   if (selectionPolicy.kind === "runtime_locked") {
+    const lockedProfileId = resolveRuntimeProfileId(
+      selectionPolicy.runtimeKind,
+      selectionPolicy.runtimeProfileId,
+    );
     if (
-      availableFavorites?.some((favorite) => favorite.runtimeKind === selectionPolicy.runtimeKind)
+      availableFavorites?.some(
+        (favorite) =>
+          favorite.runtimeKind === selectionPolicy.runtimeKind &&
+          resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId) ===
+            lockedProfileId,
+      )
     ) {
       return "favorites";
     }
-    return selectionPolicy.runtimeProfileId ?? selectionPolicy.runtimeKind;
+    return lockedProfileId;
   }
   if (availableFavorites?.length) {
     return "favorites";

@@ -21,6 +21,7 @@ const SETTINGS_PROFILE_COMMANDS = new Set([
 ]);
 const EXECUTABLE_CHECK_COMMAND = "runtime_executables_check";
 const USAGE_REPORT_READ_COMMAND = "usage_report_read";
+const FAVORITES_UPDATE_COMMAND = "workspace_update_agent_model_favorites";
 
 const DEFAULT_PROFILE_IDS = new Set<string>(knownRuntimeKindValues);
 const stringSchema = z.string();
@@ -42,7 +43,18 @@ const unsupportedNamedProfilesError = () =>
     "Update the host or select a default runtime profile.",
   );
 
-const assertDefaultProfileMatchesRecord = (profileId: string, record: JsonObject): void => {
+const unsupportedPerProfileFavoritesError = () =>
+  remoteError(
+    "capability_missing",
+    "This host does not support per-profile favorite models.",
+    "Update the host or save favorites on a default runtime profile.",
+  );
+
+const assertDefaultProfileMatchesRecord = (
+  profileId: string,
+  record: JsonObject,
+  onUnsupported: () => Error,
+): void => {
   const siblingRuntimeKind = stringSchema.safeParse(record.runtimeKind);
   if (siblingRuntimeKind.success) {
     const parsedKind = runtimeKindSchema.safeParse(siblingRuntimeKind.data);
@@ -56,10 +68,10 @@ const assertDefaultProfileMatchesRecord = (profileId: string, record: JsonObject
         "Select a runtime profile for the chosen harness.",
       );
     }
-    throw unsupportedNamedProfilesError();
+    throw onUnsupported();
   }
   if (!DEFAULT_PROFILE_IDS.has(profileId)) {
-    throw unsupportedNamedProfilesError();
+    throw onUnsupported();
   }
 };
 
@@ -67,12 +79,13 @@ const assertStrippableProfileEntry = (
   entry: JsonValue,
   record: JsonObject,
   allowSetOrClear: boolean,
+  onUnsupported: () => Error,
 ): void => {
   if (entry === undefined || entry === null || entry === "") return;
 
   const stringEntry = stringSchema.safeParse(entry);
   if (stringEntry.success) {
-    assertDefaultProfileMatchesRecord(stringEntry.data, record);
+    assertDefaultProfileMatchesRecord(stringEntry.data, record, onUnsupported);
     return;
   }
 
@@ -80,45 +93,59 @@ const assertStrippableProfileEntry = (
     const patchEntry = runtimeProfileIdPatchSchema.safeParse(entry);
     if (patchEntry.success) {
       if (patchEntry.data.type === "clear") return;
-      assertDefaultProfileMatchesRecord(patchEntry.data.value, record);
+      assertDefaultProfileMatchesRecord(patchEntry.data.value, record, onUnsupported);
       return;
     }
   }
 
-  throw unsupportedNamedProfilesError();
+  throw onUnsupported();
 };
 
-const stripProfileIdFromValue = (value: JsonValue, allowSetOrClear: boolean): AdaptedJsonValue => {
+const stripProfileIdFromValue = (
+  value: JsonValue,
+  allowSetOrClear: boolean,
+  onUnsupported: () => Error,
+): AdaptedJsonValue => {
   if (Array.isArray(value)) {
     let changed = false;
     const next = value.map((item) => {
-      const adapted = stripProfileIdFromValue(item, allowSetOrClear);
+      const adapted = stripProfileIdFromValue(item, allowSetOrClear, onUnsupported);
       if (adapted.changed) changed = true;
       return adapted.value;
     });
     return changed ? { value: next, changed: true } : { value, changed: false };
   }
   if (!isJsonObject(value)) return { value, changed: false };
-  return stripProfileIdFromRecord(value, allowSetOrClear);
+  return stripProfileIdFromRecord(value, allowSetOrClear, onUnsupported);
 };
 
 const stripProfileIdFromRecord = (
   record: JsonObject,
   allowSetOrClear: boolean,
+  onUnsupported: () => Error = unsupportedNamedProfilesError,
 ): AdaptedJsonObject => {
   let changed = false;
   const next: Record<string, JsonValue> = {};
   for (const [key, entry] of Object.entries(record)) {
     if (key === "runtimeProfileId") {
-      assertStrippableProfileEntry(entry, record, allowSetOrClear);
+      assertStrippableProfileEntry(entry, record, allowSetOrClear, onUnsupported);
       changed = true;
       continue;
     }
-    const adapted = stripProfileIdFromValue(entry, allowSetOrClear);
+    const adapted = stripProfileIdFromValue(entry, allowSetOrClear, onUnsupported);
     if (adapted.changed) changed = true;
     next[key] = adapted.value;
   }
   return changed ? { value: next, changed: true } : { value: record, changed: false };
+};
+
+const adaptLegacyFavoriteProfileArgs = (args: HostCommandArgs): HostCommandArgs => {
+  if (!args) return args;
+  // SAFETY: Remote host command arguments are JSON payloads serialized over the host channel.
+  const payload = args as JsonValue;
+  if (!isJsonObject(payload)) return args;
+  const adapted = stripProfileIdFromRecord(payload, false, unsupportedPerProfileFavoritesError);
+  return adapted.changed ? adapted.value : args;
 };
 
 const adaptLegacyRuntimeProfileArgs = (command: string, args: HostCommandArgs): HostCommandArgs => {
@@ -184,12 +211,14 @@ export const adaptRemoteCommandArgs = ({
   args,
   compactHistory,
   runtimeProfiles,
+  modelFavoriteProfiles = runtimeProfiles,
   workflowDesigner = true,
 }: {
   command: string;
   args: HostCommandArgs;
   compactHistory: boolean;
   runtimeProfiles: boolean;
+  modelFavoriteProfiles?: boolean;
   workflowDesigner?: boolean;
 }): HostCommandArgs => {
   const compacted =
@@ -198,5 +227,11 @@ export const adaptRemoteCommandArgs = ({
     command === DRAFT_SAVE_COMMAND && !workflowDesigner
       ? withoutDraftBaseline(compacted)
       : compacted;
-  return runtimeProfiles ? draftAdapted : adaptLegacyRuntimeProfileArgs(command, draftAdapted);
+  const favoritesAdapted =
+    command === FAVORITES_UPDATE_COMMAND && !modelFavoriteProfiles
+      ? adaptLegacyFavoriteProfileArgs(draftAdapted)
+      : draftAdapted;
+  return runtimeProfiles
+    ? favoritesAdapted
+    : adaptLegacyRuntimeProfileArgs(command, favoritesAdapted);
 };

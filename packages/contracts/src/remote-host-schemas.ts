@@ -49,6 +49,11 @@ export const REMOTE_WORKFLOW_DESIGNER_CAPABILITY = "workflows.designer.v1";
  */
 export const REMOTE_RUNTIME_PROFILES_CAPABILITY = "runtime.profiles.v1";
 /**
+ * The optional capability of a host that accepts and stores `runtimeProfileId` on
+ * `workspace_update_agent_model_favorites` entries.
+ */
+export const REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY = "model.favorite_profiles.v1";
+/**
  * The optional capability of a host that reads and writes the shared files of a checkout:
  * `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`,
  * `workspace_set_shared_repo_settings_trust`, `workflow_repository_save`,

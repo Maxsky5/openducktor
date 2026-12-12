@@ -201,8 +201,19 @@ describe("config-schemas", () => {
     });
     const favorites = agentModelFavoritesSchema.parse([
       { runtimeKind: "opencode", providerId: " openai ", modelId: " gpt-5 " },
-      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+      {
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+      },
       { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+      {
+        runtimeKind: "codex",
+        runtimeProfileId: "codex:work",
+        providerId: "openai",
+        modelId: "gpt-5",
+      },
       { runtimeKind: "opencode", providerId: "proxy", modelId: "gpt-5" },
     ]);
 
@@ -211,15 +222,32 @@ describe("config-schemas", () => {
     expect(favorites).toEqual([
       { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
       { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+      {
+        runtimeKind: "codex",
+        runtimeProfileId: "codex:work",
+        providerId: "openai",
+        modelId: "gpt-5",
+      },
       { runtimeKind: "opencode", providerId: "proxy", modelId: "gpt-5" },
     ]);
-    expect(agentModelFavoriteKey(favorites[0])).toBe("opencode\u0000openai\u0000gpt-5");
-    expect(isSameAgentModelFavorite(favorites[0], favorites[0])).toBe(true);
-    expect(isSameAgentModelFavorite(favorites[0], favorites[1])).toBe(false);
+    expect(agentModelFavoriteKey(favorites[0]!)).toBe(
+      "opencode\u0000opencode\u0000openai\u0000gpt-5",
+    );
+    expect(agentModelFavoriteKey(favorites[2]!)).toBe(
+      "codex\u0000codex:work\u0000openai\u0000gpt-5",
+    );
+    expect(isSameAgentModelFavorite(favorites[0]!, favorites[0]!)).toBe(true);
+    expect(
+      isSameAgentModelFavorite(favorites[0]!, {
+        ...favorites[0]!,
+        runtimeProfileId: "opencode",
+      }),
+    ).toBe(true);
+    expect(isSameAgentModelFavorite(favorites[1]!, favorites[2]!)).toBe(false);
     expect(isSameAgentModelFavorite(null, null)).toBe(true);
   });
 
-  test("rejects blank agent model favorite identifiers", () => {
+  test("rejects blank or cross-runtime agent model favorite identifiers", () => {
     expect(() =>
       agentModelFavoritesSchema.parse([
         { runtimeKind: "opencode", providerId: "   ", modelId: "gpt-5" },
@@ -230,6 +258,20 @@ describe("config-schemas", () => {
         { runtimeKind: "opencode", providerId: "openai", modelId: "   " },
       ]),
     ).toThrow("Favorite model id cannot be blank.");
+    const mismatch = agentModelFavoritesSchema.safeParse([
+      {
+        runtimeKind: "codex",
+        runtimeProfileId: "claude",
+        providerId: "codex",
+        modelId: "gpt-6.3-astra",
+      },
+    ]);
+    expect(mismatch.success).toBe(false);
+    if (!mismatch.success) {
+      expect(mismatch.error.issues[0]?.message).toBe(
+        'Runtime profile "claude" does not match runtime "codex".',
+      );
+    }
   });
 
   test("defaults actions to an empty list with no default", () => {
