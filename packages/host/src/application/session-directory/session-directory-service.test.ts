@@ -50,7 +50,13 @@ const native = (externalSessionId: string) => ({
 
 const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] = []) =>
   createSessionDirectory({
-    workspaceScope: (workspaceId) => Effect.succeed({ workspaceId, repoPath: "/repo" }),
+    workspaceScope: (workspaceId) =>
+      Effect.succeed({ workspaceId, workspaceName: `Name of ${workspaceId}`, repoPath: "/repo" }),
+    workspaceScopes: () =>
+      Effect.succeed([
+        { workspaceId: "other", workspaceName: "Other", repoPath: "/other" },
+        { workspaceId: "ws", workspaceName: "Main", repoPath: "/repo" },
+      ]),
     listTaskReferences: () =>
       Effect.succeed([
         { id: "odt-42", title: "Fix login bug" },
@@ -152,6 +158,30 @@ describe("session directory", () => {
       "task:odt-42:old": "task:odt-42:new",
       "task:odt-42:new": "task:odt-42:new",
     });
+  });
+
+  test("searches every workspace, the sessions of the own workspace first", async () => {
+    const result = await run(
+      directory().search({
+        workspaceId: "ws",
+        query: "login",
+        allWorkspaces: true,
+        order: "relevance",
+        limit: 10,
+      }),
+    );
+    expect(
+      result.entries.map(({ address, workspaceName, displayName }) => [
+        address.workspaceId,
+        workspaceName,
+        displayName,
+      ]),
+    ).toEqual([
+      ["ws", "Main", "Login plan"],
+      ["other", "Other", "Login plan"],
+      ["ws", "Main", "Fix login bug · Builder"],
+      ["other", "Other", "Fix login bug · Builder"],
+    ]);
   });
 
   test("reads archived chats only when the request needs them", async () => {

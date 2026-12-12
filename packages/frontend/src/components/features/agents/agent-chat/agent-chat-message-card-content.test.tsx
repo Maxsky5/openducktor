@@ -271,6 +271,7 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
       sessionId: "chat:chat-7",
       link: formatSessionLink(address),
       address,
+      workspaceName: "Workspace",
       displayName: "Release plan (renamed)",
       kind: "workspace",
       runtimeKind: "codex",

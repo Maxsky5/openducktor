@@ -63,6 +63,7 @@ describe("agent party title", () => {
       sessionId: "workspace:5ef8",
       link: "openducktor://session/ws/workspace/5ef8",
       address: { kind: "workspace", workspaceSessionId: "5ef8", workspaceId: "ws" },
+      workspaceName: "Workspace",
       displayName: "Login decision",
       kind: "workspace",
       runtimeKind: "opencode",

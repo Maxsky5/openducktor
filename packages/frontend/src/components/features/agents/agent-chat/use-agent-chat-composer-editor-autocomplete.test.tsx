@@ -388,6 +388,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     sessionId: "chat:c-1",
     link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
     address: { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+    workspaceName: "Workspace",
     displayName: "Login decision",
     kind: "workspace",
     runtimeKind: "codex",

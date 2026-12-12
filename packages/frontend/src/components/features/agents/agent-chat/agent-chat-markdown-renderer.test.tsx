@@ -433,6 +433,7 @@ describe("chat file links", () => {
       sessionId: "chat:c-1",
       link,
       address,
+      workspaceName: "Workspace",
       displayName: "Login decision",
       kind: "workspace",
       runtimeKind: "codex",

@@ -640,6 +640,7 @@ describe("AgentChatComposerEditor", () => {
       sessionId: "chat:c-1",
       link: formatSessionLink(renamed),
       address: renamed,
+      workspaceName: "Workspace",
       displayName: "Renamed plan",
       kind: "workspace",
       runtimeKind: "opencode",

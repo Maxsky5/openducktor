@@ -27,7 +27,10 @@ export const sessionDirectoryQueryKeys = {
     ["session-directory", workspaceId, "entry", sessionId] as const,
 };
 
-/** Sessions of the workspace that match the text, best matches first. Archived chats are not here. */
+/**
+ * Sessions of every open workspace that match the text, best matches first, and the sessions of
+ * `workspaceId` first among equal matches. Archived chats are not here.
+ */
 export const sessionDirectorySearchQueryOptions = (
   queryClient: QueryClient,
   workspaceId: string,
@@ -40,6 +43,7 @@ export const sessionDirectorySearchQueryOptions = (
         await connectionHost(queryClient).sessionDirectoryList({
           workspaceId,
           query,
+          allWorkspaces: true,
           order: "relevance",
           limit: SESSION_SEARCH_LIMIT,
         })

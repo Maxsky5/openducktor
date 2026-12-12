@@ -74,8 +74,9 @@ const harness = (
     workspaceScope: (workspaceId) =>
       Effect.sync(() => {
         scopes.push(workspaceId);
-        return { workspaceId, repoPath: "/repo" };
+        return { workspaceId, workspaceName: workspaceId, repoPath: "/repo" };
       }),
+    workspaceScopes: () => Effect.succeed([]),
     listTaskReferences: () =>
       Effect.succeed(
         input.tasks?.map(({ id, title }) => ({ id, title })) ?? [

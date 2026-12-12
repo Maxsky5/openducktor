@@ -32,6 +32,8 @@ export const sessionDirectoryEntrySchema = z.strictObject({
   sessionId: z.string().min(1),
   link: z.string().min(1),
   address: sessionAddressSchema,
+  /** The name of the workspace of the session, as the workspace list shows it. */
+  workspaceName: z.string(),
   displayName: z.string(),
   kind: z.enum(["task", "workspace"]),
   taskId: z.string().min(1).optional(),
@@ -57,6 +59,11 @@ export const sessionDirectoryListInputSchema = z.strictObject({
   /** OpenDucktor session IDs. An ID without an entry in the result is not available. */
   sessionIds: z.array(z.string().min(1)).max(SESSION_DIRECTORY_MAX_LIMIT).optional(),
   includeArchived: z.boolean().optional(),
+  /**
+   * Searches the sessions of every open workspace. The sessions of `workspaceId` come first among
+   * equal matches. A lookup by `sessionIds` ignores it.
+   */
+  allWorkspaces: z.boolean().optional(),
   order: z.enum(["relevance", "recent"]),
   limit: z.number().int().min(1).max(SESSION_DIRECTORY_MAX_LIMIT),
   cursor: z.string().min(1).optional(),

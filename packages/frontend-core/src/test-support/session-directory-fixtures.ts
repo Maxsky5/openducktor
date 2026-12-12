@@ -18,6 +18,7 @@ export const sessionEntryFixture = (
   sessionId: formatSessionId(address),
   link: formatSessionLink(address),
   address,
+  workspaceName: "Workspace",
   displayName,
   kind: address.kind,
   runtimeKind: "opencode",

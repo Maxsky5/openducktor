@@ -233,6 +233,7 @@ describe("readComposerTrigger", () => {
       sessionId: "task:odt-42:ses_9",
       link: formatSessionLink(session),
       address: session,
+      workspaceName: "Workspace",
       displayName: "Fix login bug · Builder",
       kind: "task",
       taskId: "odt-42",

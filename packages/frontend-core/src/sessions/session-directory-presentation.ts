@@ -11,12 +11,12 @@ export const SESSION_PLACEHOLDER_LABEL = "Session";
 export const sessionDirectoryKindLabel = (entry: Pick<SessionDirectoryEntry, "kind">): string =>
   entry.kind === "task" ? "Task session" : "Chat";
 
-/** The kind of a session and the time since its last activity, such as `Chat · 6m ago`. */
+/** The workspace and kind of a session and the time since its last activity, such as `fairnest · Chat · 6m ago`. */
 export const sessionDirectoryEntrySubtitle = (
-  entry: Pick<SessionDirectoryEntry, "kind" | "lastActivityAt">,
+  entry: Pick<SessionDirectoryEntry, "workspaceName" | "kind" | "lastActivityAt">,
   now: number,
 ): string => {
-  const kind = sessionDirectoryKindLabel(entry);
+  const kind = `${entry.workspaceName} · ${sessionDirectoryKindLabel(entry)}`;
   const lastActivity = Date.parse(entry.lastActivityAt);
   return Number.isNaN(lastActivity) ? kind : `${kind} · ${formatElapsedAgo(now - lastActivity)}`;
 };

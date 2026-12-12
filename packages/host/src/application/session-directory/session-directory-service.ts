@@ -36,11 +36,16 @@ export type SessionDirectoryError =
   | TaskServiceError
   | WorkspaceSettingsError;
 
+/** An open workspace, with the name that its entries show. */
+type DirectoryScope = WorkspaceRef & { readonly workspaceName: string };
+
 /** The reads that the Session Directory joins. Each one exists for another host read. */
 export type SessionDirectoryDependencies = {
   readonly workspaceScope: (
     workspaceId: string,
-  ) => Effect.Effect<WorkspaceRef, SessionDirectoryError>;
+  ) => Effect.Effect<DirectoryScope, SessionDirectoryError>;
+  /** Every open workspace, for a search of all workspaces. */
+  readonly workspaceScopes: () => Effect.Effect<DirectoryScope[], SessionDirectoryError>;
   readonly listTaskReferences: (
     scope: WorkspaceRef,
   ) => Effect.Effect<TaskReference[], SessionDirectoryError>;
@@ -195,6 +200,7 @@ const directoryModel = (
 /** Builds the entries of one workspace: one for each chat and each handoff chain of a task. */
 const buildSessionDirectorySources = (input: {
   workspaceId: string;
+  workspaceName: string;
   tasks: readonly TaskReference[];
   taskSessions: readonly TaskAgentSessions[];
   chats: readonly WorkspaceSession[];
@@ -222,6 +228,7 @@ const buildSessionDirectorySources = (input: {
       };
       sources.push({
         entry: directoryEntry(address, record.externalSessionId, {
+          workspaceName: input.workspaceName,
           displayName: `${title} · ${input.roleLabels.get(record.role) ?? record.role}`,
           runtimeKind: record.runtimeKind,
           ...(record.runtimeProfileId && { runtimeProfileId: record.runtimeProfileId }),
@@ -249,6 +256,7 @@ const buildSessionDirectorySources = (input: {
     };
     sources.push({
       entry: directoryEntry(address, chat.externalSessionId, {
+        workspaceName: input.workspaceName,
         displayName: displayTitle(chat),
         runtimeKind: chat.runtimeKind,
         ...(chat.runtimeProfileId && { runtimeProfileId: chat.runtimeProfileId }),
@@ -266,12 +274,17 @@ const buildSessionDirectorySources = (input: {
   return sources;
 };
 
-/** Filters, orders, and pages the entries of one workspace. */
+/**
+ * Filters, orders, and pages the entries of a search. The sessions of the workspace of the search
+ * come first among equal matches.
+ */
 const searchPage = (
   sources: readonly DirectorySource[],
-  input: Omit<SessionDirectorySearch, "workspaceId" | "cursor">,
+  input: Omit<SessionDirectorySearch, "cursor">,
   offset: number,
 ): SessionDirectoryListResult => {
+  const otherWorkspace = (entry: SessionDirectoryEntry): number =>
+    entry.address.workspaceId === input.workspaceId ? 0 : 1;
   const query = fold(input.query?.trim() ?? "");
   const candidates = sources.flatMap(({ entry }) => {
     if (entry.archived && input.includeArchived !== true) return [];
@@ -284,6 +297,7 @@ const searchPage = (
     .toSorted(
       (left, right) =>
         (input.order === "relevance" ? left.rank - right.rank : 0) ||
+        otherWorkspace(left.entry) - otherWorkspace(right.entry) ||
         right.entry.lastActivityAt.localeCompare(left.entry.lastActivityAt) ||
         left.entry.sessionId.localeCompare(right.entry.sessionId),
     )
@@ -341,7 +355,7 @@ const lookupReads = (sessionIds: readonly string[]): DirectoryReads => {
  * chats, archived chats included. Subagent sessions are not saved, so they never show.
  */
 export const createSessionDirectory = (deps: SessionDirectoryDependencies): SessionDirectory => {
-  const sourcesFor = (scope: WorkspaceRef, reads: DirectoryReads) =>
+  const sourcesFor = (scope: DirectoryScope, reads: DirectoryReads) =>
     Effect.gen(function* () {
       const tasks = reads.taskIds === null ? [] : yield* deps.listTaskReferences(scope);
       const taskIds = tasks.flatMap(({ id }) =>
@@ -365,6 +379,7 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
       );
       return buildSessionDirectorySources({
         workspaceId: scope.workspaceId,
+        workspaceName: scope.workspaceName,
         tasks,
         taskSessions,
         chats: [...activeChats, ...archivedChats],
@@ -376,8 +391,15 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
     search: (input) =>
       Effect.gen(function* () {
         const offset = yield* readCursor(input.cursor);
-        const scope = yield* deps.workspaceScope(input.workspaceId);
-        return searchPage(yield* sourcesFor(scope, searchReads(input)), input, offset);
+        const scopes = input.allWorkspaces
+          ? yield* deps.workspaceScopes()
+          : [yield* deps.workspaceScope(input.workspaceId)];
+        const sources = yield* Effect.forEach(
+          scopes,
+          (scope) => sourcesFor(scope, searchReads(input)),
+          { concurrency: "unbounded" },
+        );
+        return searchPage(sources.flat(), input, offset);
       }),
     lookup: (workspaceId, sessionIds) =>
       Effect.gen(function* () {

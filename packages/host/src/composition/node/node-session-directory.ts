@@ -31,7 +31,10 @@ type TaskSessions = ReturnType<
 
 type RouterServices = {
   readonly eventBus: HostEventBusPort | undefined;
-  readonly workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
+  readonly workspaceSettingsService: Pick<
+    WorkspaceSettingsService,
+    "getLocalRepoConfig" | "listWorkspaces"
+  >;
   readonly workspaceWorkflows: Pick<WorkspaceWorkflowPort, "catalog">;
   readonly settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   readonly messageDelivery: {
@@ -75,9 +78,23 @@ export const createNodeSessionDirectory = (
   const { taskService, agentRuntimeQueries, agentSessionCommandService } = taskSessions;
   const directory = createSessionDirectory({
     workspaceScope: (workspaceId) =>
-      router.workspaceSettingsService
-        .getLocalRepoConfig(workspaceId)
-        .pipe(Effect.map(({ workspaceId: id, repoPath }) => ({ workspaceId: id, repoPath }))),
+      router.workspaceSettingsService.getLocalRepoConfig(workspaceId).pipe(
+        Effect.map(({ workspaceId: id, workspaceName, repoPath }) => ({
+          workspaceId: id,
+          workspaceName,
+          repoPath,
+        })),
+      ),
+    workspaceScopes: () =>
+      router.workspaceSettingsService.listWorkspaces().pipe(
+        Effect.map((workspaces) =>
+          workspaces.map(({ workspaceId, workspaceName, repoPath }) => ({
+            workspaceId,
+            workspaceName,
+            repoPath,
+          })),
+        ),
+      ),
     listTaskReferences: (scope) => taskService.listTaskReferences(scope),
     listTaskSessions: (scope) => taskService.agentSessionsListForTasks(scope),
     listActiveChats: (scope) => workspaceSessions.store.listActive(scope),
