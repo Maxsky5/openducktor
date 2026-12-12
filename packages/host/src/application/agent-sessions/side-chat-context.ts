@@ -1,3 +1,4 @@
+import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentChatRef,
   AgentMessageTarget,
@@ -17,8 +18,8 @@ import type {
 } from "./runtime-handoff-command-types";
 import {
   prepareRuntimeHandoffHistory,
-  readInheritedItems,
   type InheritedHistory,
+  type ReadInheritedHistory,
 } from "./runtime-handoff-history";
 import { sideChatRange } from "./side-chat-history";
 
@@ -53,7 +54,7 @@ export const createSideChatContext = (
     | "digestPrefix"
     | "admission"
   > & {
-    readInheritedHistory: RuntimeHandoffCommandDependencies["readHistory"];
+    readInheritedHistory: ReadInheritedHistory<AgentMessageTarget>;
   },
 ) => {
   const pending = new Map<
@@ -85,27 +86,36 @@ export const createSideChatContext = (
       );
     });
 
-  const inherit = (row: SideChatRow) =>
+  const inherit = (row: SideChatRow, members: readonly AgentMessageTarget[]) =>
     Effect.gen(function* () {
-      if (!row.copy) return undefined;
+      if (!row.copy) return { inherited: undefined, copied: undefined };
       const { context, partialHistory } = row.copy;
       if ("member" in context) {
         if (!row.firstMessageId) return yield* changed();
-        const owner = yield* deps.resolveOwner(row.child);
-        const messages = yield* deps.readInheritedHistory({
+        const saved = {
           ...context.member,
           runnerId: deps.runnerId,
           workspaceId: row.child.workspaceId,
-          sessionScope: owner.scope,
-        });
-        const items = readInheritedItems(
-          messages,
-          row.firstMessageId,
-          context.prefix,
-          deps.digestPrefix,
+        };
+        const index = members.findIndex(
+          (member) =>
+            agentSessionRefsEqual(member, saved) &&
+            (!saved.runtimeProfileId ||
+              resolveRuntimeProfileId(member.runtimeKind, member.runtimeProfileId) ===
+                saved.runtimeProfileId),
         );
-        if (!items) return yield* changed();
-        return { items, partialHistory };
+        const ref = members[index];
+        if (!ref) return yield* changed();
+        const history = yield* deps.readInheritedHistory(ref, {
+          firstMessageId: row.firstMessageId,
+          prefix: context.prefix,
+          digest: deps.digestPrefix,
+        });
+        if (!history) return yield* changed();
+        return {
+          inherited: { items: history.items, partialHistory },
+          copied: { index, messages: history.messages },
+        };
       }
       const range = sideChatRange(
         yield* readSegments(row.parent, yield* deps.resolveOwner(row.parent), context.source),
@@ -113,7 +123,7 @@ export const createSideChatContext = (
         context,
       );
       if (!range) return yield* changed();
-      return { ...range.history, partialHistory };
+      return { inherited: { ...range.history, partialHistory }, copied: undefined };
     }).pipe(Effect.mapError(sideChatError));
 
   const prepare = (
@@ -162,7 +172,7 @@ export const createSideChatContext = (
     pending,
     prepareFirst: (row: SideChatRow, request: AgentSessionControlSendInput) =>
       Effect.gen(function* () {
-        const inherited = yield* inherit(row);
+        const { inherited } = yield* inherit(row, [request]);
         if (!inherited) {
           pending.set(agentSessionRefKey(request), { request });
           return request;

@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
 import type { ContentBlock } from "@agentclientprotocol/sdk/unstable";
 import {
   type AgentAttachmentKind,
@@ -15,6 +16,8 @@ import {
   pathStartsWith,
 } from "@openducktor/path-support";
 import { readStagedAttachmentOriginalName } from "../../application/attachments/local-attachment-index";
+import { readAntigravityHandoffFrame } from "../../application/agent-sessions/runtime-handoff-history";
+import { readAntigravityGoalObjective } from "./antigravity-goal";
 import { isAntigravitySkillName } from "./antigravity-session-updates";
 import type { AntigravityUserMessage } from "./antigravity-transcript";
 
@@ -83,6 +86,19 @@ export const toAntigravityUserMessage = (
   messageParts: AgentUserMessagePart[],
 ): AntigravityUserMessage => {
   const parts = toAntigravityParts(messageParts);
+  const text = serializeAgentUserMessagePartsToText(parts);
+  const objective = readAntigravityGoalObjective(text);
+  const frame = objective && readAntigravityHandoffFrame(objective);
+  if (frame) {
+    // Restore the prefix position used by receipt verification, both live and on replay.
+    const goalMessage = `/${GOAL_SLASH_COMMAND.trigger} ${objective.slice(frame.prefix.length)}`;
+    const framed = frame.prefix + goalMessage;
+    return {
+      text: framed,
+      displayParts: withSourceText(framed, splitSkillMentions(framed)),
+      goalMessage,
+    };
+  }
   const displayParts: AgentUserMessageDisplayPart[] = [];
   let previous: AgentUserMessagePart | null = null;
   for (const part of parts) {
@@ -104,7 +120,6 @@ export const toAntigravityUserMessage = (
     }
     previous = part;
   }
-  const text = serializeAgentUserMessagePartsToText(parts);
   return {
     text,
     displayParts: withSourceText(

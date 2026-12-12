@@ -39,7 +39,6 @@ export const useTaskRuntimeHandoff = (
   const linked = sideChats.find(
     (chat) =>
       chat.kind === "task_session" &&
-      chat.parent.kind === "task_session" &&
       chat.parent.taskId === scope.taskId &&
       chat.records.some((entry) => matchesAgentSessionIdentity(entry, identity)),
   );

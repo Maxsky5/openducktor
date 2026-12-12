@@ -31,9 +31,8 @@ export const missingSideChat = () =>
     message: "This side chat no longer exists. Reopen its parent session.",
   });
 
-export const sideChatFields = ({ id, parent, copy, firstMessageId }: SideChatRow) => ({
+export const sideChatFields = ({ id, copy, firstMessageId }: SideChatRow) => ({
   id,
-  parent,
   used: firstMessageId !== null,
   copy: copy ? { partialHistory: copy.partialHistory } : undefined,
 });
@@ -105,19 +104,27 @@ export const readSideChatRecords = (
     );
     const result: SideChat[] = [];
     for (const link of links) {
-      const { id, child, taskTitle } = link;
+      const { id, child, parent, taskTitle } = link;
       const fields = sideChatFields(link);
       if (child.kind === "workspace_session") {
         const record = owners.get(child.sessionId);
-        if (!record) return yield* missingSideChat();
-        result.push({ ...fields, kind: child.kind, record, readOnly: record.archivedAt !== null });
-      } else {
-        const owner = taskOwners.get(child.taskId);
-        const records = owner?.records.get(id);
-        if (!owner || !records?.length || !taskTitle) return yield* missingSideChat();
+        if (!record || parent.kind !== "workspace_session") return yield* missingSideChat();
         result.push({
           ...fields,
           kind: child.kind,
+          parent,
+          record,
+          readOnly: record.archivedAt !== null,
+        });
+      } else {
+        const owner = taskOwners.get(child.taskId);
+        const records = owner?.records.get(id);
+        if (!owner || !records?.length || !taskTitle || parent.kind !== "task_session")
+          return yield* missingSideChat();
+        result.push({
+          ...fields,
+          kind: child.kind,
+          parent,
           records,
           title: taskTitle,
           readOnly: owner.readOnly,

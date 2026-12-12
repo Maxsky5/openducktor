@@ -13,7 +13,7 @@ import type {
   AgentUserMessageDisplayPart,
 } from "@openducktor/core";
 import { ANTIGRAVITY_COMPACT_COMMAND, compactionNotice } from "./antigravity-compaction";
-import { readAntigravityHandoffId } from "../../application/agent-sessions/runtime-handoff-history";
+import { readAntigravityHandoffFrame } from "../../application/agent-sessions/runtime-handoff-history";
 import {
   AntigravityGoalTracker,
   pendingAntigravityGoalMarkerLength,
@@ -45,6 +45,8 @@ type OpenItem = {
 export type AntigravityUserMessage = {
   readonly text: string;
   readonly displayParts: AgentUserMessageDisplayPart[];
+  /** A native goal command without the copied context in its argument. */
+  readonly goalMessage?: string;
 };
 
 /** A live user message and the events that closed the item before it. */
@@ -101,7 +103,7 @@ export class AntigravityTranscript {
     const ordinalId = this.startTurn();
     const messageId = input.messageId ?? ordinalId;
     const timestamp = input.sentAt ?? this.now();
-    this.goals.noteMessage(input.message.text);
+    this.goals.noteMessage(input.message.goalMessage ?? input.message.text);
     const event: AcceptedAgentUserMessage = {
       type: "user_message",
       externalSessionId: this.sessionId,
@@ -298,7 +300,7 @@ export class AntigravityTranscript {
     if (!open) return;
     this.openUserMessage = null;
     const message = this.readUserChunks(open.blocks);
-    this.goals.noteMessage(message.text);
+    this.goals.noteMessage(message.goalMessage ?? message.text);
     // History keeps a finished compaction as its notice, as the live view shows it.
     if (message.text.trim() === ANTIGRAVITY_COMPACT_COMMAND) {
       this.history.push(
@@ -308,7 +310,8 @@ export class AntigravityTranscript {
     }
     this.history.push({
       messageId:
-        (this.turn === 1 ? readAntigravityHandoffId(message.text) : undefined) ?? open.messageId,
+        (this.turn === 1 ? readAntigravityHandoffFrame(message.text)?.admissionId : undefined) ??
+        open.messageId,
       role: "user",
       timestamp: this.now(),
       timestampIsApproximate: true,

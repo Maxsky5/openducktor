@@ -410,10 +410,12 @@ export const createSqliteSideChatStore = (
             sessionId: record.id,
           });
           if (!link) return false;
+          if (link.parent.kind !== "workspace_session") return yield* missingSideChat();
           if (!staged.has(link.id))
             publish?.(scope, link.id, {
               ...sideChatFields(link),
               kind: "workspace_session",
+              parent: link.parent,
               record,
               readOnly: record.archivedAt !== null,
             });

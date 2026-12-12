@@ -2,6 +2,7 @@ import {
   resolveRuntimeProfileId,
   type AgentChatRef,
   type AgentMessageSubmitResult,
+  type AgentMessageTarget,
   type AgentSessionLiveRef,
   type SideChat,
   type SideChatDiscardUnused,
@@ -23,6 +24,7 @@ import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import type { RuntimeOwnershipScopeDependencies } from "../workspaces/workspace-session-import-owners";
 import type { AgentMessageDeliveryService } from "./agent-message-delivery-service";
 import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
+import type { ReadInheritedHistory } from "./runtime-handoff-history";
 import { handoffChatKey } from "./runtime-handoff-result";
 import type { RuntimeHandoffCommandDependencies } from "./runtime-handoff-command-types";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
@@ -66,7 +68,7 @@ export type SideChatCommandDependencies = SideChatServices &
     readWorkflowRolePolicy: (
       scope: WorkflowRolePolicyScope,
     ) => Effect.Effect<WorkflowRolePolicy, HostError>;
-    readInheritedHistory: RuntimeHandoffCommandDependencies["readHistory"];
+    readInheritedHistory: ReadInheritedHistory<AgentMessageTarget>;
     hasPendingHandoff: (chat: AgentChatRef) => boolean;
   };
 
@@ -74,8 +76,7 @@ const childOwner = (chat: SideChat): AgentChatRef => {
   const { workspaceId } = chat.parent;
   if (chat.kind === "workspace_session")
     return { workspaceId, kind: "workspace_session", sessionId: chat.record.id };
-  if (chat.parent.kind !== "task_session" || !chat.records[0])
-    throw new Error("Missing side chat task owner.");
+  if (!chat.records[0]) throw new Error("Missing side chat task owner.");
   return { ...chat.parent, first: nativeMember(chat.records[0]) };
 };
 
@@ -208,10 +209,10 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
     discard,
     list: (scope: WorkspaceRef) => store.list(scope).pipe(Effect.mapError(sideChatError)),
     ...messageDelivery,
-    inheritance: (chat: AgentChatRef) =>
+    inheritance: (chat: AgentChatRef, members: readonly AgentMessageTarget[]) =>
       Effect.gen(function* () {
         const row = yield* store.find(chat);
-        return row ? { row, inherited: yield* context.inherit(row) } : null;
+        return row ? { row, ...(yield* context.inherit(row, members)) } : null;
       }).pipe(Effect.mapError(sideChatError)),
   };
 }

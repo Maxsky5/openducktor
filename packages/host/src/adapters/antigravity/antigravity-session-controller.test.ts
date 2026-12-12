@@ -1,6 +1,7 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import { describe, expect, jest, spyOn, test } from "bun:test";
@@ -147,11 +148,13 @@ const handoffParts = [{ kind: "text", text: "Continue." }] as const;
 const sendHandoff = (
   harness: Harness,
   ref: Awaited<ReturnType<typeof startBuildSession>>["ref"],
+  parts: readonly import("@openducktor/core").AgentUserMessagePart[] = handoffParts,
 ) => {
   const history = prepareRuntimeHandoffHistory({
     segments: [],
-    parts: handoffParts,
-    contextWindow: 1000,
+    parts,
+    inherited: { items: [{ author: "User", text: "Parent question" }], partialHistory: false },
+    contextWindow: 4096,
     usedTokens: 0,
     antigravityAdmissionId: admissionId,
     digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
@@ -159,7 +162,7 @@ const sendHandoff = (
   if (!history?.prefix) throw new Error("Expected a handoff frame.");
   return harness.controller.sendUserMessage({
     ...ref,
-    parts: [...handoffParts],
+    parts: [...parts],
     delivery: "new_turn",
     handoff: { admissionId, historyPrefix: history.prefix },
   });
@@ -403,6 +406,46 @@ describe("AntigravitySessionController", () => {
     ]);
     const replay = await harness.controller.loadHistory(ref);
     expect(replay).toMatchObject([{ role: "user", messageId: admissionId, text: content.text }]);
+  });
+
+  test("keeps /goal first on ACP and hides the copied context from the goal on replay", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendHandoff(harness, ref, [
+      { kind: "slash_command", command: GOAL_SLASH_COMMAND },
+      { kind: "text", text: "Summarize it" },
+    ]);
+    const prompt = await harness.fake.waitForPrompts(1);
+    const [content] = prompt.params.prompt;
+    if (content?.type !== "text") throw new Error("Expected a text prompt.");
+    expect(content.text).toStartWith("/goal ");
+    expect(content.text).toContain("Parent question");
+    expect(content.text).toEndWith("Summarize it");
+    prompt.respond({ stopReason: "end_turn" });
+    const accepted = await sent;
+    expect(accepted.messageId).toBe(admissionId);
+    expect(accepted.message).toEndWith("/goal Summarize it");
+    await settle();
+    expect(lastSnapshot(harness)?.goal?.objective).toBe("Summarize it");
+
+    await harness.controller.releaseSession(ref);
+    harness.fake.replays.set(ref.externalSessionId, [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/goal" } },
+      {
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: content.text.slice(5) },
+      },
+    ]);
+    await harness.controller.reattachSession({ ...ref, sessionScope: workflowScope("build") });
+    expect(lastSnapshot(harness)?.goal?.objective).toBe("Summarize it");
+    expect(await harness.controller.loadHistory(ref)).toMatchObject([
+      {
+        role: "user",
+        messageId: admissionId,
+        text: accepted.message,
+        displayParts: accepted.parts,
+      },
+    ]);
   });
 
   test("an Antigravity prompt refusal before admission leaves no handoff message", async () => {

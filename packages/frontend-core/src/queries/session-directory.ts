@@ -184,7 +184,7 @@ export const invalidateSideChatDirectory = (
     if (!chat) continue;
     if (chat.kind === "workspace_session") {
       ids.add(formatSessionId({ kind: "workspace", workspaceSessionId: chat.record.id }));
-    } else if (chat.parent.kind === "task_session") {
+    } else {
       for (const record of chat.records) {
         ids.add(
           formatSessionId({

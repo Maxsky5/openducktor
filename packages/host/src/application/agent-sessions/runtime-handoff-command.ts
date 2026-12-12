@@ -26,7 +26,11 @@ import {
   requireHandoffSourceReady,
   unsupportedHandoffParts,
 } from "./runtime-handoff-readiness";
-import { prepareRuntimeHandoffHistory, projectHandoffEnvelope } from "./runtime-handoff-history";
+import {
+  prepareRuntimeHandoffHistory,
+  projectHandoffEnvelope,
+  readRuntimeHandoffHistory,
+} from "./runtime-handoff-history";
 import {
   handoffChatKey,
   handoffFailure as failure,
@@ -141,25 +145,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         return yield* invalid(unsupported.map(({ reason }) => reason).join(" "));
       }
       const parts = yield* deps.resolveParts(input.parts);
-      const side = yield* deps.sideChats
-        ? deps.sideChats.inheritance(input.chat)
-        : Effect.succeed(null);
-      const members = [...owner.links.map(({ from }) => from), owner.active];
-      const segments = yield* Effect.forEach(members, (ref, index) => {
-        return deps
-          .readHistory({
-            ...ref,
-            runnerId: source.runnerId,
-            workspaceId: source.workspaceId,
-            sessionScope: owner.scope,
-          })
-          .pipe(
-            Effect.map((messages) => ({
-              messages,
-              knownOmissions: !!side && owner.links[index - 1]?.partialHistory === true,
-            })),
-          );
-      });
+      const { side, segments } = yield* readRuntimeHandoffHistory(deps, input.chat, owner);
       const destination = {
         ...(yield* prepareHandoffModel(models, input.destination)),
         runtimeProfileId: targetProfileId,

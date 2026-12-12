@@ -7,9 +7,17 @@ import {
   type AgentSessionControlSendInput,
   type SideChat,
   type WorkspaceSession,
+  GOAL_SLASH_COMMAND,
   sideChatStartResultSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
+import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
+import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
+import { createSessionGoalCommands } from "./session-goal-commands";
+import { createSessionOperationOwner } from "./session-operation-owner";
+import { createSessionCommandReadiness } from "./session-command-readiness";
+import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
 import type { SideChatForkSource } from "../../ports/agent-session-live-adapter-port";
 import { AgentSessionAcceptanceUnknownError } from "../../ports/agent-session-send-error";
 import {
@@ -31,7 +39,10 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import { projectSavedHandoffHistory } from "./runtime-handoff-history";
+import { projectSavedHandoffHistory, readRuntimeHandoffHistory } from "./runtime-handoff-history";
+import { createRuntimeHistoryInput } from "../runtimes/session-runtime-policy";
+import { createAgentRuntimeQueryService } from "../runtimes/agent-runtime-query-service";
+import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import {
   createSideChatCommands,
   type SideChatCommands,
@@ -60,7 +71,9 @@ afterEach(async () => {
   await db.cleanup();
 });
 
-const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "normal") => {
+const setup = async (
+  mode: "normal" | "refused" | "queued" | "fork" | "fork-failure" = "normal",
+) => {
   const { workspaceId, repoPath } = db;
   const runnerId = TEST_RUNNER_ID;
   const parent = { ...db.scope, kind: "workspace_session" as const, sessionId: "parent" };
@@ -141,6 +154,39 @@ const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "n
       }),
     );
   const acknowledgements: unknown[] = [];
+  const receipt = createSqliteRuntimeHandoffStore(db.contextProvider);
+  const historyReads: string[] = [];
+  const histories = new Map([
+    [expectedActive.externalSessionId, source],
+    ["task-native", source],
+    [current.externalSessionId, native],
+  ]);
+  const historyInput = createRuntimeHistoryInput({
+    settingsConfig: { readGlobalConfig: () => Effect.die("unexpected Codex policy") },
+    readWorkflowRolePolicy: () => Effect.die("unexpected Codex policy"),
+  });
+  const queries = createAgentRuntimeQueryService({
+    reads: {
+      ...unexpectedRuntimeQueries,
+      loadSessionHistory: (ref) =>
+        Effect.sync(() => {
+          historyReads.push(ref.externalSessionId);
+          return {
+            history: histories.get(ref.externalSessionId)!,
+            exposesCompletionState: true,
+          };
+        }),
+    },
+    settingsConfig: { readRepoConfig: () => Effect.succeed(repoConfigFixture(db.scope)) },
+    taskReader: db.store,
+    sessionTurns: { listTurns: () => Effect.succeed([]) },
+    projectHandoffHistory: (ref, messages) =>
+      projectSavedHandoffHistory(
+        messages,
+        (candidate) => receipt.prefix({ ...ref, candidate }),
+        digestHandoffPrefix,
+      ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "test"))),
+  });
   const deps: SideChatCommandDependencies = {
     runnerId,
     store,
@@ -233,7 +279,9 @@ const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "n
           session: {
             ref,
             activity:
-              mode !== "fork-failure" && ref.externalSessionId === "parent-native"
+              mode !== "fork" &&
+              mode !== "fork-failure" &&
+              ref.externalSessionId === "parent-native"
                 ? "running"
                 : "idle",
             title: "Parent",
@@ -255,8 +303,9 @@ const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "n
         }),
       retainOperation: () => Effect.void,
     },
-    readHistory: () => Effect.succeed(source),
-    readInheritedHistory: () => Effect.succeed(native),
+    readHistory: (ref) => historyInput(ref).pipe(Effect.flatMap(queries.loadSessionHistory)),
+    readInheritedHistory: (ref, copy) =>
+      historyInput(ref).pipe(Effect.flatMap((input) => queries.loadInheritedHistory(input, copy))),
     queries: { loadRuntimeCatalog: () => Effect.succeed({}) },
     digestPrefix: digestHandoffPrefix,
     admission: nativeHandoffAdmission,
@@ -268,7 +317,10 @@ const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "n
           starts.push(request.systemPrompt);
           return { ...current, runnerId, startedAt: timestamp, status: "idle" as const };
         }),
-      forkSession: () => Effect.fail(new HostValidationError({ message: "Fork failed." })),
+      forkSession: () =>
+        mode === "fork"
+          ? Effect.succeed({ ...current, runnerId, startedAt: timestamp, status: "idle" as const })
+          : Effect.fail(new HostValidationError({ message: "Fork failed." })),
     },
     readWorkflowRolePolicy: () => Effect.die("unexpected"),
     hasPendingHandoff: () => false,
@@ -284,6 +336,8 @@ const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "n
   return {
     commands,
     acknowledgements,
+    historyReads,
+    histories,
     deps,
     events,
     queues,
@@ -321,22 +375,142 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
     kind: "accepted",
     acceptedMessage: { message: "What did you see?" },
   });
-  const receipt = createSqliteRuntimeHandoffStore(db.contextProvider);
-  const projected = await Effect.runPromise(
-    projectSavedHandoffHistory(
-      h.native,
-      (candidate) => receipt.prefix({ ...db.scope, ...h.target, candidate }),
-      digestHandoffPrefix,
-    ),
-  );
-  expect(projected[0]?.text).toBe("What did you see?");
   h.source.push(user("later", "Parent changes"));
-  const inheritance = await Effect.runPromise(h.commands.inheritance(h.child));
-  expect(inheritance?.inherited?.items.map((i) => i.text)).toEqual(["Read the project.", "A café"]);
+  h.historyReads.length = 0;
+  const owner = await Effect.runPromise(h.deps.resolveOwner(h.child));
+  const { side, segments } = await Effect.runPromise(
+    readRuntimeHandoffHistory({ ...h.deps, sideChats: h.commands }, h.child, owner),
+  );
+  expect(h.historyReads).toEqual(["child-native"]);
+  expect(segments[0]?.messages[0]?.text).toBe("What did you see?");
+  expect(side?.inherited?.items.map((i) => i.text)).toEqual(["Read the project.", "A café"]);
   h.native[0]!.text = "Changed";
-  await expect(Effect.runPromise(h.commands.inheritance(h.child))).rejects.toThrow(
+  await expect(Effect.runPromise(h.commands.inheritance(h.child, [h.target]))).rejects.toThrow(
     "source messages",
   );
+});
+
+test.each(["normal", "fork"] as const)(
+  "a first Antigravity goal keeps the child only after prompt acceptance (%s)",
+  async (mode) => {
+    const h = await setup(mode);
+    await h.start();
+    const unexpected = () => Effect.die("Unexpected operation");
+    const policy: AgentSessionOperationPolicy = {
+      run: (_ref, _op, work) => work,
+      runSend: (_ref, work) => work,
+      validateRef: unexpected,
+      prepareForkSource: unexpected,
+      prepareDelivery: unexpected,
+      prepareSend: unexpected,
+      prepareResume: unexpected,
+      prepareModelUpdate: unexpected,
+      recordAcceptedMessage: () => Effect.void,
+      recordAcceptedGoal: () => Effect.void,
+    };
+    const owner = createSessionOperationOwner({
+      resolveRoot: () => Effect.succeed(h.target),
+      policyFor: () => policy,
+      publish: h.deps.runtime.publishOperation,
+      retain: h.deps.runtime.retainOperation,
+    });
+    const goals = createSessionGoalCommands({
+      goalRules: allowAllGoalCommands,
+      sideChats: h.commands,
+      owner,
+      turnPreparation: commandPreparationFixture,
+      checkPending: createSessionCommandReadiness(h.deps.runtime).checkPending,
+      policyFor: () => policy,
+      runtime: {
+        controlGoal: () => Effect.succeed(GOAL_COMMAND_ACCEPTED),
+        sendUserMessage: (input) => {
+          h.sent.push(input);
+          if (input.submissionId === "refused")
+            return Effect.fail(new HostValidationError({ message: "Goal refused." }));
+          const message = (input.handoff?.historyPrefix ?? "") + "/goal Summarize it";
+          return Effect.succeed({
+            type: "user_message",
+            externalSessionId: input.externalSessionId,
+            timestamp,
+            messageId: input.handoff?.admissionId ?? "direct",
+            message,
+            state: "read",
+            parts: [{ kind: "text", text: message }],
+          });
+        },
+      },
+    });
+    const parts = [
+      { kind: "slash_command" as const, command: GOAL_SLASH_COMMAND },
+      { kind: "text" as const, text: "Summarize it" },
+    ];
+    const send = (submissionId: string) =>
+      Effect.runPromise(
+        goals.send(
+          { ...h.target, submissionId, parts },
+          { kind: "set", objective: "Summarize it" },
+          false,
+        ),
+      );
+    const clear = {
+      ...h.target,
+      submissionId: "clear",
+      parts: [parts[0]!, { kind: "text" as const, text: "clear" }],
+    };
+    expect(await Effect.runPromise(goals.send(clear, { kind: "clear" }, false))).toEqual(
+      GOAL_COMMAND_ACCEPTED,
+    );
+    expect((await Effect.runPromise(h.commands.list(db.scope)))[0]?.used).toBe(false);
+    await expect(send("refused")).rejects.toThrow("Goal refused.");
+    expect((await Effect.runPromise(h.commands.list(db.scope)))[0]?.used).toBe(false);
+    expect(await send("first")).toMatchObject({
+      type: "user_message",
+      message: "/goal Summarize it",
+    });
+    expect(h.sent[1]?.parts).toEqual(parts);
+    if (mode === "fork") expect(h.sent[1]?.handoff).toBeUndefined();
+    else expect(h.sent[1]?.handoff?.historyPrefix).toContain("A café");
+    expect(await send("later")).toEqual(GOAL_COMMAND_ACCEPTED);
+    await Effect.runPromise(h.commands.discard({ ...db.scope, id: "child" }));
+    expect(await Effect.runPromise(h.commands.list(db.scope))).toMatchObject([
+      { used: true, record: { generatedTitle: "Summarize it" } },
+    ]);
+  },
+);
+
+test("a later handoff reads the original copy and each subsequent session once", async () => {
+  const h = await setup();
+  await h.start(question);
+  const owner = await Effect.runPromise(h.deps.resolveOwner(h.child));
+  const active = {
+    ...owner.active,
+    externalSessionId: "later",
+    runtimeKind: "claude" as const,
+    runtimeProfileId: "claude",
+  };
+  h.histories.set(active.externalSessionId, [user("later-first", "Keep reviewing.")]);
+  h.historyReads.length = 0;
+  const { segments, side } = await Effect.runPromise(
+    readRuntimeHandoffHistory({ ...h.deps, sideChats: h.commands }, h.child, {
+      ...owner,
+      links: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          from: owner.active,
+          to: active,
+          firstMessageId: "later-first",
+          partialHistory: true,
+        },
+      ],
+      active,
+    }),
+  );
+  expect(h.historyReads).toEqual(["child-native", "later"]);
+  expect(segments).toMatchObject([
+    { messages: [{ text: "What did you see?" }], knownOmissions: false },
+    { messages: [{ text: "Keep reviewing." }], knownOmissions: true },
+  ]);
+  expect(side?.inherited?.items.map((item) => item.text)).toEqual(["Read the project.", "A café"]);
 });
 
 test("an empty chat keeps a UTF-8 cutoff while the parent streams", async () => {
@@ -345,7 +519,8 @@ test("an empty chat keeps a UTF-8 cutoff while the parent streams", async () => 
   expect(result.delivery).toBeNull();
   h.source[1]!.text += " on a later street";
   expect(
-    (await Effect.runPromise(h.commands.inheritance(h.child)))?.inherited?.items.at(-1)?.text,
+    (await Effect.runPromise(h.commands.inheritance(h.child, [h.target])))?.inherited?.items.at(-1)
+      ?.text,
   ).toBe("A café");
   h.source[0]!.text = "Changed";
   await expect(
@@ -479,7 +654,9 @@ test.each(["before queue insertion", "after recovery"])(
     });
     h.native.push(user(handoff.admissionId, raw));
     expect(
-      (await Effect.runPromise(h.commands.inheritance(h.child)))?.inherited?.items.at(-1)?.text,
+      (await Effect.runPromise(h.commands.inheritance(h.child, [h.target])))?.inherited?.items.at(
+        -1,
+      )?.text,
     ).toBe("A café");
   },
 );

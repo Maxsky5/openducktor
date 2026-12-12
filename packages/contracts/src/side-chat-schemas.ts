@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { agentChatRefSchema, handoffNativeSessionSchema } from "./agent-chat-handoff-schemas";
+import {
+  agentChatRefSchema,
+  handoffNativeSessionSchema,
+  taskChatRefSchema,
+  workspaceChatRefSchema,
+} from "./agent-chat-handoff-schemas";
 import { agentMessageSubmitResultSchema } from "./agent-message-delivery-schemas";
 import {
   agentSessionMessageContentFields,
@@ -12,7 +17,6 @@ import { workspaceSessionSchema } from "./workspace-session-schemas";
 const id = z.string().trim().min(1);
 const fields = {
   id,
-  parent: agentChatRefSchema,
   used: z.boolean(),
   readOnly: z.boolean(),
   copy: z.strictObject({ partialHistory: z.boolean() }).optional(),
@@ -20,13 +24,15 @@ const fields = {
 export const sideChatSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...fields,
-    kind: z.literal("task_session"),
+    kind: taskChatRefSchema.shape.kind,
+    parent: taskChatRefSchema,
     records: z.array(agentSessionRecordSchema).min(1),
     title: id,
   }),
   z.strictObject({
     ...fields,
-    kind: z.literal("workspace_session"),
+    kind: workspaceChatRefSchema.shape.kind,
+    parent: workspaceChatRefSchema,
     record: workspaceSessionSchema,
   }),
 ]);

@@ -122,8 +122,10 @@ export const createAgentSessionCommandService = ({
     runtime,
     turnPreparation,
   });
+  const sideChats = handoff?.sideChats;
   const goals = createSessionGoalCommands({
     goalRules,
+    sideChats,
     owner,
     runtime,
     turnPreparation,
@@ -145,7 +147,6 @@ export const createAgentSessionCommandService = ({
       }),
     );
 
-  const sideChats = handoff?.sideChats;
   return {
     ...runtime,
     handoff,
@@ -428,10 +429,8 @@ export const createAgentSessionCommandService = ({
               owner,
               ref,
               (guard) =>
-                handoff?.sideChats
-                  ? handoff.sideChats.send(request, (prepared) =>
-                      runtime.sendUserMessage(prepared, guard),
-                    )
+                sideChats
+                  ? sideChats.send(request, (prepared) => runtime.sendUserMessage(prepared, guard))
                   : runtime.sendUserMessage(request, guard),
               options?.onSent,
             );

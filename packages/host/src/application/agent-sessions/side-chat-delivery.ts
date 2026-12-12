@@ -1,5 +1,6 @@
 import {
   isAcceptedUserMessage,
+  textAfterLeadingGoalCommand,
   type AgentSessionLiveEnvelope,
   type AcceptedAgentInput,
   type AcceptedAgentUserMessage,
@@ -58,7 +59,8 @@ export function createSideChatDelivery(
     parts: readonly AgentSessionUserMessagePart[],
   ) =>
     Effect.gen(function* () {
-      const text = visibleMessageText(parts);
+      const visible = visibleMessageText(parts);
+      const text = textAfterLeadingGoalCommand(visible) ?? visible;
       const title = shortenWorkspaceSessionTitle(text);
       if (!title) return;
       const ref = { ...row.child, id: row.id };
@@ -179,13 +181,14 @@ export function createSideChatDelivery(
       request: AgentSessionControlSendInput,
       send: (
         prepared: AgentSessionControlSendInput,
+        firstSideChatMessage: boolean,
       ) => Effect.Effect<AcceptedAgentInput, HostError>,
     ) =>
       Effect.gen(function* () {
         const row = yield* store
           .findBySession({ ...request, workspaceId: request.sessionScope.workspaceId })
           .pipe(Effect.mapError(sideChatError));
-        if (!row || row.firstMessageId) return yield* send(request);
+        if (!row || row.firstMessageId) return yield* send(request, false);
         const prepared = yield* context.prepareFirst(row, request);
         const visible = (message: AcceptedAgentUserMessage) => {
           const prefix = prepared.handoff?.historyPrefix;
@@ -204,7 +207,7 @@ export function createSideChatDelivery(
             Effect.as(accepted),
           );
         };
-        const result = yield* Effect.result(send(prepared));
+        const result = yield* Effect.result(send(prepared, true));
         if (result._tag === "Failure") {
           const failure = result.failure;
           if (!(failure instanceof AgentSessionMessageAcceptedError)) {

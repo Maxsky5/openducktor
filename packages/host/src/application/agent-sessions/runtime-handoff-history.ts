@@ -1,4 +1,5 @@
 import {
+  type AgentChatRef,
   agentSessionTodoPayloadListSchema,
   type AgentSessionHistoryMessage,
   type AgentSessionLiveEnvelope,
@@ -10,6 +11,11 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { RuntimeQueryError } from "../../ports/runtime-query-error";
+import type {
+  RuntimeHandoffCommandDependencies,
+  RuntimeHandoffOwner,
+} from "./runtime-handoff-command-types";
 import type { HostError } from "../../effect/host-errors";
 
 const HISTORY_LIMIT = 16_000;
@@ -93,6 +99,40 @@ const decoder = new TextDecoder("utf8", { ignoreBOM: true });
 const byteCount = (text: string) => encoder.encode(text).length;
 export type HandoffPrefixDigest = (bytes: Uint8Array) => string;
 
+export type ReadInheritedHistory<Input> = (
+  input: Input,
+  source: { firstMessageId: string; prefix: HandoffContextPrefix; digest: HandoffPrefixDigest },
+) => Effect.Effect<
+  { items: HistoryItem[]; messages: AgentSessionHistoryMessage[] } | null,
+  RuntimeQueryError
+>;
+
+export const readRuntimeHandoffHistory = (
+  deps: Pick<RuntimeHandoffCommandDependencies, "runnerId" | "sideChats" | "readHistory">,
+  chat: AgentChatRef,
+  owner: RuntimeHandoffOwner,
+) =>
+  Effect.gen(function* () {
+    const members = [...owner.links.map(({ from }) => from), owner.active].map((member) => ({
+      ...member,
+      runnerId: deps.runnerId,
+      workspaceId: chat.workspaceId,
+      sessionScope: owner.scope,
+    }));
+    const side = deps.sideChats ? yield* deps.sideChats.inheritance(chat, members) : null;
+    const segments = yield* Effect.forEach(members, (member, index) =>
+      Effect.gen(function* () {
+        const messages =
+          side?.copied?.index === index ? side.copied.messages : yield* deps.readHistory(member);
+        return {
+          messages,
+          knownOmissions: !!side && owner.links[index - 1]?.partialHistory === true,
+        };
+      }),
+    );
+    return { side, segments };
+  });
+
 export const prepareRuntimeHandoffHistory = (input: {
   segments: readonly { messages: readonly AgentSessionHistoryMessage[]; knownOmissions: boolean }[];
   parts: readonly AgentSessionUserMessagePart[];
@@ -174,21 +214,28 @@ export const prepareRuntimeHandoffHistory = (input: {
   };
 };
 
+const framedPrefix = (text: string) => {
+  if (!text.startsWith(INTRO)) return null;
+  const end = text.slice(0, HISTORY_LIMIT).indexOf(END, INTRO.length);
+  return end < 0 ? null : text.slice(0, end + END.length);
+};
+
 /** Antigravity's ACP replay has no client ID. The first prompt frame carries it as text. */
-export const readAntigravityHandoffId = (text: string): string | undefined =>
-  text.startsWith(INTRO) && text.slice(0, HISTORY_LIMIT).includes(END)
-    ? HANDOFF_ID_LINE.exec(text.slice(INTRO.length))?.[1]
-    : undefined;
+export const readAntigravityHandoffFrame = (text: string) => {
+  const prefix = framedPrefix(text);
+  if (!prefix) return;
+  const admissionId = HANDOFF_ID_LINE.exec(prefix.slice(INTRO.length))?.[1];
+  if (admissionId) return { admissionId, prefix };
+};
 
 /** A copied native message can have a different ID. Match the complete framed prefix to a saved receipt. */
 export const readFramedHandoffReceipt = (
   text: string,
   digest: HandoffPrefixDigest,
 ): HandoffContextPrefix | null => {
-  if (!text.startsWith(INTRO)) return null;
-  const end = text.slice(0, HISTORY_LIMIT).indexOf(END, INTRO.length);
-  if (end < 0) return null;
-  const bytes = encoder.encode(text.slice(0, end + END.length));
+  const prefix = framedPrefix(text);
+  if (!prefix) return null;
+  const bytes = encoder.encode(prefix);
   return { version: 1, utf8Bytes: bytes.length, digest: digest(bytes) };
 };
 

@@ -331,8 +331,10 @@ export const composeRuntimeHandoff = (deps: {
       ...deps.sideChatServices,
       creation,
       readWorkflowRolePolicy: deps.readWorkflowRolePolicy,
-      readInheritedHistory: (ref) =>
-        historyInput(ref).pipe(Effect.flatMap(deps.queries.loadInheritedHistory)),
+      readInheritedHistory: (ref, source) =>
+        historyInput(ref).pipe(
+          Effect.flatMap((input) => deps.queries.loadInheritedHistory(input, source)),
+        ),
       hasPendingHandoff: (chat): boolean => commands.hasUnresolvedHandoff(chat),
     });
     const commands = createRuntimeHandoffCommands({ ...shared, sideChats });

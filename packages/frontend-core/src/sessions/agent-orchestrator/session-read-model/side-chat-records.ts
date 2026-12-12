@@ -30,7 +30,7 @@ export function applySideChatRecords(
     if (chat.kind === "workspace_session") {
       const session = projectWorkspaceSessionRecord(next ?? current, chat.record, workspaceId);
       if (session) retain(agentSessionIdentityKey(session), { ...session, sideChatId: chat.id });
-    } else if (chat.parent.kind === "task_session") {
+    } else {
       for (const record of chat.records) {
         const key = agentSessionIdentityKey(record);
         const session = toPersistedSessionView({

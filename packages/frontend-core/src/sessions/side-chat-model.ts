@@ -88,19 +88,17 @@ export function sideChatIdentity(sideChat: SideChat): AgentSessionIdentity {
 }
 
 export function sideChatAddress(sideChat: SideChat): SessionAddress {
-  const { parent } = sideChat;
   if (sideChat.kind === "workspace_session")
     return {
       kind: "workspace",
-      workspaceId: parent.workspaceId,
+      workspaceId: sideChat.parent.workspaceId,
       workspaceSessionId: sideChat.record.id,
     };
-  if (parent.kind !== "task_session") throw new Error("The side chat has no parent task.");
   const { role, externalSessionId } = activeTaskSession(sideChat).record;
   return {
     kind: "task",
-    workspaceId: parent.workspaceId,
-    taskId: parent.taskId,
+    workspaceId: sideChat.parent.workspaceId,
+    taskId: sideChat.parent.taskId,
     role,
     externalSessionId,
   };

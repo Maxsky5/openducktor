@@ -206,7 +206,7 @@ export type ResumeAgentSessionInput = PolicyBoundSessionControlRef;
 export type ContinueInterruptedAgentTurnInput = PolicyBoundSessionControlRef;
 
 export type ForkAgentSessionInput = StartAgentSessionInput & {
-  /** A current native snapshot must include this accepted user input. */
+  /** A snapshot must include this accepted input. Antigravity instead targets this completed turn end. */
   activeForkMessageId?: string;
   parentExternalSessionId: ExternalSessionId;
   sourceWorkingDirectory?: string;
