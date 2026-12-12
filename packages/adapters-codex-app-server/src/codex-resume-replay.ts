@@ -36,7 +36,10 @@ const coveredByResume = (
 export class CodexResumeReplay {
   private readonly byThread = new Map<string, PendingReplay>();
 
-  constructor(private readonly sessions: CodexSessionLookup) {}
+  constructor(
+    private readonly sessions: CodexSessionLookup,
+    private readonly waitForEvents: (runtimeId: string) => Promise<void>,
+  ) {}
 
   route(enqueue: Enqueue): Enqueue {
     return (event) => {
@@ -62,12 +65,18 @@ export class CodexResumeReplay {
     const release = () => {
       if (this.byThread.get(threadId) !== pending) return;
       this.byThread.delete(threadId);
-      if (this.sessions.get(threadId)) {
-        for (const { event, enqueue } of pending.events) enqueue(event);
-      }
+      const session = this.sessions.get(threadId);
+      if (!session) return;
+      for (const { event, enqueue } of pending.events) enqueue(event);
+      return session.runtimeId;
     };
     return {
       release,
+      // Callers can steer the turn as soon as the session opens.
+      finish: async () => {
+        const runtimeId = release();
+        if (runtimeId) await this.waitForEvents(runtimeId);
+      },
       markResponse: () => {
         pending.responseIndex = pending.events.length;
       },
@@ -78,11 +87,14 @@ export class CodexResumeReplay {
     threadId: string,
     resume: (markResponse: () => void) => Promise<T>,
   ): Promise<T> {
-    const { release, markResponse } = this.hold(threadId);
+    const { release, finish, markResponse } = this.hold(threadId);
     try {
-      return await resume(markResponse);
-    } finally {
+      const result = await resume(markResponse);
+      await finish();
+      return result;
+    } catch (error) {
       release();
+      throw error;
     }
   }
 

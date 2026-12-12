@@ -89,7 +89,7 @@ export const createCodexAppServerClient = (
       return requestCodex(transport, { method: "thread/backgroundTerminals/clean", params });
     },
     async threadResume(params: CodexThreadResumeParams, onResponse) {
-      // Request only the latest turn metadata. Full items would suppress unfinished-item replay.
+      // Codex can omit unfinished items from the stream when we request only turn metadata.
       const resume =
         params.excludeTurns && !params.initialTurnsPage
           ? {
@@ -97,7 +97,7 @@ export const createCodexAppServerClient = (
               initialTurnsPage: {
                 limit: 1,
                 sortDirection: "desc" as const,
-                itemsView: "notLoaded" as const,
+                itemsView: "full" as const,
               },
             }
           : params;

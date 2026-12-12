@@ -498,7 +498,7 @@ describe("CodexAppServerAdapter repository sessions", () => {
       config: repositoryThreadConfig,
       threadId: "thread-resume",
       excludeTurns: true,
-      initialTurnsPage: { limit: 1, itemsView: "notLoaded", sortDirection: "desc" },
+      initialTurnsPage: { limit: 1, itemsView: "full", sortDirection: "desc" },
     });
     expect(transport.calls.find((call) => call.method === "thread/name/set")).toEqual({
       method: "thread/name/set",
@@ -751,7 +751,7 @@ describe("CodexAppServerAdapter repository sessions", () => {
       config: repositoryThreadConfig,
       threadId: "thread-history",
       excludeTurns: true,
-      initialTurnsPage: { limit: 1, itemsView: "notLoaded", sortDirection: "desc" },
+      initialTurnsPage: { limit: 1, itemsView: "full", sortDirection: "desc" },
     });
     expect(transport.calls.find((call) => call.method === "thread/name/set")).toEqual({
       method: "thread/name/set",
@@ -1017,7 +1017,7 @@ describe("CodexAppServerAdapter repository sessions", () => {
         config: repositoryThreadConfig,
         threadId: "thread-history",
         excludeTurns: true,
-        initialTurnsPage: { limit: 1, itemsView: "notLoaded", sortDirection: "desc" },
+        initialTurnsPage: { limit: 1, itemsView: "full", sortDirection: "desc" },
         developerInstructions: "Use the repo rules.",
       },
     );

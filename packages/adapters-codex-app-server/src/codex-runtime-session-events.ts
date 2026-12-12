@@ -246,7 +246,9 @@ export class CodexRuntimeSessionEvents {
   private readonly rateLimitsByRuntimeId = new Map<string, CodexAppServerRateLimitSnapshot>();
 
   constructor(private readonly deps: CodexRuntimeSessionEventsDeps) {
-    this.resumeReplay = new CodexResumeReplay(deps.sessions);
+    this.resumeReplay = new CodexResumeReplay(deps.sessions, (runtimeId) =>
+      this.inRuntimeEventOrder(runtimeId, () => undefined),
+    );
     this.liveImages = new CodexLiveImagePreparation(deps.prepareImageGenerations);
     this.eventMapperPipeline = createCodexEventMapperPipeline(
       createCodexEventMappers(deps.subagents),
@@ -373,11 +375,9 @@ export class CodexRuntimeSessionEvents {
     threadId: string,
     resumeWithTurns: (onResponse: () => void) => Promise<void>,
   ): Promise<CodexSessionContextUsage | null> {
-    return this.contextUsage.load(runtimeId, threadId, async () => {
-      await this.resumeReplay.withHold(threadId, resumeWithTurns);
-      // Apply token usage received with the response before the tracker reads it.
-      await this.inRuntimeEventOrder(runtimeId, () => undefined);
-    });
+    return this.contextUsage.load(runtimeId, threadId, () =>
+      this.resumeReplay.withHold(threadId, resumeWithTurns),
+    );
   }
 
   notifyDeferredSettings(

@@ -115,8 +115,8 @@ describe("CodexAppServerAdapter context loading", () => {
     });
   });
 
-  test.each(["cold", "retained", "transition"])(
-    "restores unfinished items before deltas on a %s context load",
+  test.each(["cold context", "retained context", "transition", "resume", "import"])(
+    "restores unfinished items before deltas on %s",
     async (mode) => {
       const stream = createRuntimeStreamSubscription();
       const transport = new RecordingTransport("runtime-live", false);
@@ -130,12 +130,13 @@ describe("CodexAppServerAdapter context loading", () => {
       });
       const ref = codexSessionRef();
       const threadId = ref.externalSessionId;
-      if (mode !== "cold")
+      const paged = mode === "resume" || mode === "import";
+      if (mode === "retained context" || mode === "transition")
         await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
       const request = transport.request.bind(transport);
       transport.request = async (input, onResponse?: () => void) => {
         if (input.method !== "thread/resume") return request(input);
-        expect(input.params.excludeTurns).toBe(false);
+        expect(input.params.excludeTurns).toBe(paged);
         const result = codexThreadStartResultFixture(threadId, "thread/resume");
         const command = codexCommandExecutionItemFixture({
           id: "command",
@@ -193,12 +194,24 @@ describe("CodexAppServerAdapter context loading", () => {
           method: "item/commandExecution/outputDelta",
           params: { threadId, turnId: turn.id, itemId: "command", delta: "after" },
         });
+        if (paged)
+          return {
+            ...result,
+            initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+          };
         return { ...result, thread: { ...result.thread, turns: [turn] } };
       };
-      await expect(adapter.loadSessionContextUsage(ref)).resolves.toMatchObject({
-        totalTokens: 1000,
-      });
-      await flushCodexAdapterWork();
+      if (mode === "resume") {
+        await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: threadId });
+      } else if (mode === "import") {
+        const handle = await adapter.openExistingSession(ref);
+        expect(events).toEqual([]);
+        await handle.attach();
+      } else {
+        await expect(adapter.loadSessionContextUsage(ref)).resolves.toMatchObject({
+          totalTokens: 1000,
+        });
+      }
       const parts = events.flatMap((event) =>
         event.type === "assistant_part" && event.part.kind === "tool" ? [event.part] : [],
       );

@@ -536,14 +536,14 @@ describe("Persistent reasoning", () => {
         if (request.method !== "thread/resume") return response;
         expect(request.params.initialTurnsPage).toEqual({
           limit: 1,
-          itemsView: "notLoaded",
+          itemsView: "full",
           sortDirection: "desc",
         });
         const turn = codexTurnFixture({
           id: "waiting",
           status: "inProgress",
           items: [],
-          itemsView: "notLoaded",
+          itemsView: "full",
         });
         return {
           ...parseCodexAppServerRequestResult("thread/resume", response),
