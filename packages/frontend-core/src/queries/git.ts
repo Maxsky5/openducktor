@@ -72,13 +72,15 @@ export const continuedCheckoutRead = (queryKey: QueryKey, checkoutIdentity: stri
 };
 
 /** The Git reads whose key names a working directory, or the repository folder for the branch. */
-type GitDirectoryReadKind =
-  | "comparison-target"
-  | "current-branch"
-  | "history"
-  | "local-changes"
-  | "worktree-branch"
-  | "worktree-status";
+const GIT_DIRECTORY_READ_KINDS = [
+  "comparison-target",
+  "current-branch",
+  "history",
+  "local-changes",
+  "worktree-branch",
+  "worktree-status",
+] as const;
+type GitDirectoryReadKind = (typeof GIT_DIRECTORY_READ_KINDS)[number];
 
 /**
  * A key that names a directory starts with the prefix of `directory`, so a filter can match the
@@ -299,6 +301,28 @@ export const refreshGitWorkingDirectory = async (
   workingDir: string,
 ): Promise<void> => {
   const filter = gitWorkingDirectoryFilter(checkout, workingDir, { branch: true });
+  // A hidden read that started before the change must not mark its old result fresh.
+  await queryClient.cancelQueries({ ...filter, type: "inactive" });
+  await queryClient.invalidateQueries({ ...filter, refetchType: "active" });
+};
+
+/**
+ * Reads the Git data of every directory of a workspace again, on each runner. A task operation,
+ * such as Reset Implementation, changes the task worktree, other worktrees, and branches. A view
+ * that shows one of these directories reads now, and other views read when they show. The shown
+ * data stays until the new results arrive.
+ */
+export const refreshGitWorkspaceQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+): Promise<void> => {
+  const kinds: readonly unknown[] = GIT_DIRECTORY_READ_KINDS;
+  // A directory read key is [git, kind, runnerId, workspaceId, directory, ...].
+  const filter = {
+    queryKey: gitQueryKeys.all,
+    predicate: ({ queryKey }: { queryKey: QueryKey }) =>
+      kinds.includes(queryKey[1]) && queryKey[3] === workspaceId,
+  };
   // A hidden read that started before the change must not mark its old result fresh.
   await queryClient.cancelQueries({ ...filter, type: "inactive" });
   await queryClient.invalidateQueries({ ...filter, refetchType: "active" });
