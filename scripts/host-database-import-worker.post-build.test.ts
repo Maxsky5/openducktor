@@ -7,9 +7,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { createDefaultGlobalConfig } from "../packages/host/src/config/global-config";
 import { repoConfigFixture } from "../packages/host/src/test-support/repo-config-fixture";
+import { TEST_RUNNER_ID } from "../packages/host/src/test-support/runner-id";
 import {
   createLegacyTaskStore,
   insertLegacyTask,
+  toLegacyGlobalConfig,
 } from "../packages/host/src/adapters/sqlite/sqlite-task-store-test-support";
 
 const run = promisify(execFile);
@@ -36,7 +38,7 @@ describe.each(["apps/electron", "packages/openducktor-web"])("%s", (shell) => {
       const config = createDefaultGlobalConfig();
       config.workspaces[workspaceId] = repoConfigFixture({
         workspaceId,
-        repoPath: path.join(configRoot, "repo"),
+        checkout: { runnerId: TEST_RUNNER_ID, repoPath: path.join(configRoot, "repo") },
       });
       const sourcePath = path.join(configRoot, "task-stores", workspaceId, "database.sqlite");
       await createLegacyTaskStore(sourcePath, 9);
@@ -45,7 +47,12 @@ describe.each(["apps/electron", "packages/openducktor-web"])("%s", (shell) => {
       const databasePath = path.join(configRoot, "database.sqlite");
       const { stdout } = await run(
         runtime,
-        ["-e", runner, worker.href, JSON.stringify({ config, configRoot, databasePath })],
+        [
+          "-e",
+          runner,
+          worker.href,
+          JSON.stringify({ config: toLegacyGlobalConfig(config), configRoot, databasePath }),
+        ],
         { cwd: configRoot },
       );
 
