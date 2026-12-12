@@ -845,39 +845,36 @@ function SessionPanelTabTrigger({
     .filter(Boolean)
     .join(", ");
   const ariaLabel = hasUnsavedEdits ? `${baseAriaLabel}, unsaved changes` : baseAriaLabel;
+  const trigger = (
+    <TabsTrigger
+      value={entryId}
+      {...tabLinkIds(idBase, entryId).trigger}
+      aria-label={showsPromptMark ? `${ariaLabel}, ${PROMPTS_DESCRIPTION}` : ariaLabel}
+      className={cn(PANEL_TAB_TRIGGER_CLASS_NAME, "pr-7")}
+    >
+      <PanelTabIcon presentation={presentation} showsPromptMark={showsPromptMark}>
+        {view?.indicator}
+      </PanelTabIcon>
+      <span ref={labelRef} className={cn("min-w-0 truncate", presentation.isPreview && "italic")}>
+        {presentation.label}
+        {presentation.detail ? (
+          <span className="ml-1.5 font-normal text-muted-foreground">{presentation.detail}</span>
+        ) : null}
+      </span>
+      {hasUnsavedEdits ? (
+        <span
+          aria-hidden="true"
+          data-panel-tab-mark="unsaved"
+          className="size-1.5 shrink-0 rounded-full bg-foreground"
+        />
+      ) : null}
+      {presentation.badge ? <PanelTabBadgeView badge={presentation.badge} /> : null}
+    </TabsTrigger>
+  );
+  if (presentation.tooltip === false) return trigger;
   return (
     <Tooltip open={isTooltipOpen} onOpenChange={onTooltipOpenChange}>
-      <TooltipTrigger asChild>
-        <TabsTrigger
-          value={entryId}
-          {...tabLinkIds(idBase, entryId).trigger}
-          aria-label={showsPromptMark ? `${ariaLabel}, ${PROMPTS_DESCRIPTION}` : ariaLabel}
-          className={cn(PANEL_TAB_TRIGGER_CLASS_NAME, "pr-7")}
-        >
-          <PanelTabIcon presentation={presentation} showsPromptMark={showsPromptMark}>
-            {view?.indicator}
-          </PanelTabIcon>
-          <span
-            ref={labelRef}
-            className={cn("min-w-0 truncate", presentation.isPreview && "italic")}
-          >
-            {presentation.label}
-            {presentation.detail ? (
-              <span className="ml-1.5 font-normal text-muted-foreground">
-                {presentation.detail}
-              </span>
-            ) : null}
-          </span>
-          {hasUnsavedEdits ? (
-            <span
-              aria-hidden="true"
-              data-panel-tab-mark="unsaved"
-              className="size-1.5 shrink-0 rounded-full bg-foreground"
-            />
-          ) : null}
-          {presentation.badge ? <PanelTabBadgeView badge={presentation.badge} /> : null}
-        </TabsTrigger>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent side={tooltipSide} className="max-w-80 break-words">
         {presentation.label}
         {presentation.isPreview ? <span className="opacity-80"> (preview)</span> : null}

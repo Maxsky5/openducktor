@@ -1,5 +1,7 @@
 import { AgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
+import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import {
   buildMessage,
   buildApprovalRequest,
@@ -17,6 +19,50 @@ import { act, render, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import { SessionPanel } from "./session-panel";
+import { sideChatEntry } from "./session-panel-layout";
+
+const renderChildPanel = (panel: ReturnType<typeof createSessionPanelFixture>) =>
+  render(
+    <ActiveWorkspaceContext
+      value={{
+        activeWorkspace: {
+          workspaceId: "workspace",
+          workspaceName: "Project",
+          checkout: testWorkspaceRecordCheckout(),
+        },
+        setActiveWorkspace: () => {},
+      }}
+    >
+      <button type="button">Elsewhere</button>
+      <AgentSessionsContext value={createAgentSessionsStore("workspace")}>
+        <SessionPanel model={panel} />
+      </AgentSessionsContext>
+    </ActiveWorkspaceContext>,
+    { wrapper: QueryProvider },
+  );
+
+test("opening a side chat focuses its tab without a tooltip, even for a clipped title", async () => {
+  const row = sideChatRow(
+    {
+      kind: "workspace_session",
+      parent: { kind: "workspace_session", workspaceId: "workspace", sessionId: "parent" },
+      record: workspaceSessionRecord("child", { generatedTitle: "Check signature" }),
+      id: "child",
+      used: true,
+      readOnly: false,
+    },
+    undefined,
+  );
+  const tab = { ...sideChatEntry(row.sideChat.id), row };
+  const panel = createSessionPanelFixture({ tabs: [tab], selectedTabId: tab.id });
+  const view = renderChildPanel(panel);
+  const trigger = view.getByRole("tab", { name: "Check signature, Idle, Codex runtime" });
+  Object.defineProperty(view.getByText("Check signature"), "scrollWidth", { value: 240 });
+  act(() => panel.contentFocus.request(tab.id));
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  expect(view.queryByRole("tooltip")).toBeNull();
+  expect(trigger.querySelector("[title]")).toBeNull();
+});
 
 test("opening the same child twice focuses its tab on both requests", async () => {
   const row = nativeRow(
@@ -44,24 +90,7 @@ test("opening the same child twice focuses its tab on both requests", async () =
     ],
     selectedTabId: "child",
   });
-  const view = render(
-    <ActiveWorkspaceContext
-      value={{
-        activeWorkspace: {
-          workspaceId: "workspace",
-          workspaceName: "Project",
-          checkout: testWorkspaceRecordCheckout(),
-        },
-        setActiveWorkspace: () => {},
-      }}
-    >
-      <button type="button">Elsewhere</button>
-      <AgentSessionsContext value={createAgentSessionsStore("workspace")}>
-        <SessionPanel model={panel} />
-      </AgentSessionsContext>
-    </ActiveWorkspaceContext>,
-    { wrapper: QueryProvider },
-  );
+  const view = renderChildPanel(panel);
   try {
     const child = view.getByRole("tab", { name: /Review code, Running, .*Codex/i });
     for (let visit = 0; visit < 2; visit++) {

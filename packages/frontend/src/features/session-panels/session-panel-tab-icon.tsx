@@ -1,4 +1,5 @@
-import { ChildRuntimeIcon, childState } from "./session-child-rows";
+import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { childState } from "./session-child-rows";
 import type { ReactElement, ReactNode } from "react";
 import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ export function PanelTabIcon({
     <span className="relative inline-flex shrink-0">
       {presentation.child ? (
         <>
-          <ChildRuntimeIcon runtime={presentation.child} />
+          <AgentRuntimeIcon runtimeKind={presentation.child.runtimeKind} className="size-3.5" />
           <span
             className={cn(
               "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-panel",
