@@ -8,17 +8,17 @@ type SubagentMessage = AgentChatMessage & {
   meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "subagent" }>;
 };
 
-const loadHistory = (history: History): AgentChatMessage[] =>
+const loadHistory = (history: History): readonly AgentChatMessage[] =>
   historyToChatMessages(history, {
     role: "build",
   });
 
-const readSubagentMessages = (messages: AgentChatMessage[]): SubagentMessage[] =>
+const readSubagentMessages = (messages: readonly AgentChatMessage[]): SubagentMessage[] =>
   messages.filter(
     (entry): entry is SubagentMessage => entry.role === "system" && entry.meta?.kind === "subagent",
   );
 
-const expectSingleSubagent = (messages: AgentChatMessage[]): SubagentMessage => {
+const expectSingleSubagent = (messages: readonly AgentChatMessage[]): SubagentMessage => {
   const subagents = readSubagentMessages(messages);
   expect(subagents).toHaveLength(1);
   const [subagent] = subagents;

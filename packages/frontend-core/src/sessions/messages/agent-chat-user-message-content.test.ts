@@ -3,9 +3,12 @@ import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures"
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
 import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
+import { formatMessageContextText, formatSessionLink } from "@openducktor/contracts";
 import {
+  buildQueuedMessageContent,
   buildUserMessageContent,
   isUserMessageReferencePart,
+  queuedMessagePreview,
   readUserMessageSummary,
 } from "./agent-chat-user-message-content";
 
@@ -113,8 +116,8 @@ describe("buildUserMessageContent", () => {
         },
       }),
     );
-    expect(content.originLabel).toBe("Automation · Nightly check");
-    expect(buildUserMessageContent(buildMessage("user", "Hello")).originLabel).toBeNull();
+    expect(content.origin).toEqual({ kind: "automation", name: "Nightly check" });
+    expect(buildUserMessageContent(buildMessage("user", "Hello")).origin).toBeNull();
   });
 
   test("tells reference parts from other parts", () => {
@@ -254,5 +257,104 @@ describe("user message citations", () => {
     const message = userMessage(block, [{ kind: "text", text: block }]);
     expect(buildUserMessageContent(message).nodes).toBeNull();
     expect(readUserMessageSummary(message)).toBe("Quote: Use @src/app.ts here.");
+  });
+});
+
+describe("message context content", () => {
+  const session = {
+    workspaceId: "ws-1",
+    kind: "workspace" as const,
+    workspaceSessionId: "c-1",
+  };
+  const sent = formatMessageContextText({
+    sender: {
+      kind: "session",
+      displayName: "Plan",
+      sessionId: "chat:c-2",
+      link: formatSessionLink({ ...session, workspaceSessionId: "c-2" }),
+    },
+    body: [
+      { kind: "text", text: "Read " },
+      { kind: "context", context: { kind: "session", session, title: "Login" } },
+      { kind: "text", text: " then " },
+    ],
+  });
+
+  test("shows inline chips and the sender of an agent message", () => {
+    const content = buildUserMessageContent(
+      buildMessage("user", sent, {
+        meta: { kind: "user", state: "read", parts: [{ kind: "text", text: sent }] },
+      }),
+    );
+    expect(content.nodes?.map((node) => node.kind)).toEqual(["text", "session", "text"]);
+    expect(content.nodes?.[1]).toMatchObject({ kind: "session", session, title: "Login" });
+    expect(content.origin).toEqual({
+      kind: "session",
+      session: { ...session, workspaceSessionId: "c-2" },
+      sessionId: "chat:c-2",
+      displayName: "Plan",
+    });
+  });
+
+  test("resolves markers of a text part whose envelope ends another part", () => {
+    const text = formatMessageContextText({
+      sender: null,
+      body: [
+        { kind: "context", context: { kind: "session", session, title: "Login" } },
+        { kind: "text", text: " and " },
+      ],
+    });
+    const markerEnd = text.indexOf("]") + 1;
+    const nodes = nodesOf(text, [
+      { kind: "text", text: text.slice(0, markerEnd) },
+      file,
+      { kind: "text", text: text.slice(markerEnd) },
+    ]);
+    expect(nodes?.map((node) => node.kind)).toEqual(["session", "reference", "text"]);
+  });
+
+  test("shows a session link in plain text as a session chip", () => {
+    const link = formatSessionLink(session);
+    const nodes = nodesOf(`See [the plan](${link}).`, []);
+    expect(nodes?.map((node) => node.kind)).toEqual(["text", "session", "text"]);
+    expect(nodes?.[1]).toMatchObject({ session, title: "the plan" });
+  });
+
+  test("reads queued message parts in the same way", () => {
+    const content = buildQueuedMessageContent([
+      { kind: "text", text: sent },
+      { kind: "file_reference", file: file.file },
+    ]);
+    expect(content.items.map((item) => item.kind)).toEqual(["text", "session", "text", "part"]);
+    expect(content.origin?.kind).toBe("session");
+    expect(content).toMatchObject({ fromAgent: true, hasBody: true });
+  });
+
+  test("previews a queued message on one line, after its sender, without the envelope", () => {
+    const preview = queuedMessagePreview(buildQueuedMessageContent([{ kind: "text", text: sent }]));
+    expect(preview).toBe("From Plan: Read Login then");
+  });
+
+  test("puts the space between a command and its argument into the queued items", () => {
+    const content = buildQueuedMessageContent([
+      {
+        kind: "slash_command",
+        command: { id: "review", trigger: "review", title: "review", hints: [] },
+      },
+      { kind: "text", text: "main" },
+    ]);
+    expect(content.items.map((item) => (item.kind === "text" ? item.text : item.kind))).toEqual([
+      "part",
+      " ",
+      "main",
+    ]);
+  });
+
+  test("summarizes the visible text with chip labels", () => {
+    expect(
+      readUserMessageSummary(
+        buildMessage("user", sent, { meta: { kind: "user", state: "read", parts: [] } }),
+      ),
+    ).toBe("Read Login then");
   });
 });

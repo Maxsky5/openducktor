@@ -1,5 +1,5 @@
 import type { AgentSlashCommand } from "@openducktor/core";
-import { ChevronRight, LoaderCircle, Terminal } from "lucide-react";
+import { ChevronRight, Terminal } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,18 +34,9 @@ export function AgentChatComposerSlashMenu({
       label="Slash commands"
       activeIndex={activeIndex}
       items={commands}
-      isBusy={isSlashCommandsLoading && commands.length === 0}
+      loading={isSlashCommandsLoading ? "Loading slash commands" : null}
       feedback={
         <>
-          {isSlashCommandsLoading ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-muted-foreground"
-            >
-              <LoaderCircle className="size-4 animate-spin" />
-              <span>Loading slash commands…</span>
-            </div>
-          ) : null}
           {slashCommandsError ? (
             <div
               role="alert"

@@ -5,9 +5,14 @@ import {
   readHtmlPreviewToolCall,
 } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
 import { resolveInstructionsMessage } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
+import {
+  readSessionToolLine,
+  type SessionToolLine,
+} from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { AGENT_SESSION_SYSTEM_PROMPT_PREFIX } from "@openducktor/core";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { isAgentExchangeLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 
 /** Resolves how the runtime presents a tool, such as a workflow tool or a task tool. */
 export type PresentToolCall = (
@@ -40,6 +45,12 @@ export type MessageRowKind =
       operation: ArtifactToolPresentation["operation"];
     }
   | { kind: "tool"; meta: MetaOf<"tool">; displayName: string }
+  | {
+      kind: "session_exchange";
+      meta: MetaOf<"tool">;
+      line: SessionToolLine;
+      displayName: string;
+    }
   | { kind: "html_preview"; meta: MetaOf<"tool">; preview: HtmlPreviewToolCall }
   | { kind: "subagent"; meta: MetaOf<"subagent"> }
   | { kind: "notice"; meta: MetaOf<"session_notice"> }
@@ -102,6 +113,17 @@ const resolveMessageRowKind = (
           meta,
           displayName: presentation.displayName,
           odtTool: presentation.odtTool,
+        };
+      }
+      // A send to another agent, its wait, and the reply show as messages between agents. A
+      // failed call keeps its tool line with the error.
+      const sessionLine = readSessionToolLine(meta);
+      if (sessionLine && isAgentExchangeLine(sessionLine) && meta.status !== "error") {
+        return {
+          kind: "session_exchange",
+          meta,
+          line: sessionLine,
+          displayName: presentation.displayName,
         };
       }
       return { kind: "tool", meta, displayName: presentation.displayName };

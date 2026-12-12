@@ -8,7 +8,13 @@ import {
   type ReactNode,
   useCallback,
 } from "react";
-import { type StyleProp, View, type ViewStyle } from "react-native";
+import {
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+  type StyleProp,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
@@ -24,28 +30,34 @@ import { useDisclosure } from "./disclosure";
 import { ToolCallIcon, ToolRunningBars } from "./tool-status";
 import type { ToolActivity } from "./tool-status-presentation";
 
-/** The marker of a desktop `<details>` summary: a small chevron that turns down when open. */
+/**
+ * The marker of a desktop `<details>` summary: a small chevron that turns down when open. A
+ * `down` marker points down and turns up when open.
+ */
 export function DisclosureMarker({
   open,
   animated,
   color,
   size = 11,
+  direction = "right",
 }: {
   open: boolean;
   animated: boolean;
   color: string;
   size?: number;
+  direction?: "right" | "down";
 }): ReactElement {
   const reducedMotion = useReducedMotion();
+  const openTurn = direction === "down" ? "180deg" : "90deg";
   const turn: CSSStyle<ViewStyle> = {
-    transform: [{ rotate: open ? "90deg" : "0deg" }],
+    transform: [{ rotate: open ? openTurn : "0deg" }],
     transitionProperty: "transform",
     transitionDuration: animated && !reducedMotion ? motion.fast : 0,
     transitionTimingFunction: motion.easeOut,
   };
   return (
     <Animated.View style={turn}>
-      <Icon name="chevron-right" size={size} colorValue={color} />
+      <Icon name={`chevron-${direction}`} size={size} colorValue={color} />
     </Animated.View>
   );
 }
@@ -169,17 +181,23 @@ export const ToolLine = memo(function ToolLine({
   phase,
   name,
   summary,
+  summaryContent,
   summaryEllipsis = "tail",
   preparing,
   durationMs,
   timeLabel,
   onPress,
   accessibilityLabel,
+  accessibilityHint,
+  accessibilityActions,
+  onAccessibilityAction,
 }: {
   meta: Pick<ToolMeta, "tool" | "toolType">;
   phase: ToolLifecyclePhase;
   name: string;
   summary: string;
+  /** Content in place of the summary text, such as the session chip of a session tool. */
+  summaryContent?: ReactNode;
   /** "middle" keeps both ends of a path in view. */
   summaryEllipsis?: "tail" | "middle" | undefined;
   preparing: boolean;
@@ -188,6 +206,11 @@ export const ToolLine = memo(function ToolLine({
   /** Opens the details of the call in the tool details sheet, or null for a call without any. */
   onPress?: (() => void) | null | undefined;
   accessibilityLabel: string;
+  /** What the status of the call means, such as why a message is queued. */
+  accessibilityHint?: string | undefined;
+  /** Screen reader actions of the controls in the summary content. */
+  accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
+  onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
 }): ReactElement {
   const { desktop } = useAppTheme();
   const quiet = withAlpha(desktop.foreground, 0.75);
@@ -201,7 +224,9 @@ export const ToolLine = memo(function ToolLine({
       >
         {name}
       </Text>
-      {summary.length > 0 ? (
+      {summaryContent ? (
+        <View style={[styles.lineSummary, styles.lineSummaryContent]}>{summaryContent}</View>
+      ) : summary.length > 0 ? (
         <Text
           numberOfLines={1}
           ellipsizeMode={summaryEllipsis}
@@ -222,7 +247,10 @@ export const ToolLine = memo(function ToolLine({
         accessible
         accessibilityRole="text"
         accessibilityLabel={accessibilityLabel}
+        accessibilityHint={accessibilityHint}
         accessibilityState={{ busy }}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
       >
         {content}
       </View>
@@ -234,8 +262,12 @@ export const ToolLine = memo(function ToolLine({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint="Shows the details."
+      accessibilityHint={
+        accessibilityHint ? `${accessibilityHint} Shows the details.` : "Shows the details."
+      }
       accessibilityState={{ busy }}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       containerStyle={styles.lineTouch}
       style={[styles.line, preparing && styles.linePreparing]}
     >
@@ -397,6 +429,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   lineText: { ...sansWeight("regular"), fontSize: 13, lineHeight: 18, flexShrink: 0 },
   lineSummary: { flex: 1, flexShrink: 1, minWidth: 0 },
+  lineSummaryContent: { flexDirection: "row", alignItems: "center", gap: 6 },
   lineSpacer: { flex: 1 },
   // Under the tool name: the line padding, the 14-point icon, and the gap.
   errorPreview: {

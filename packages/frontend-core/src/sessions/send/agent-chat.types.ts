@@ -10,7 +10,7 @@ import type {
 import type { AgentModelCatalog } from "@openducktor/core";
 import type {
   AgentChatComposerAttachment,
-  AgentChatComposerDraft,
+  OutgoingComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
 import type {
   ModelPickerFavoriteState,
@@ -122,7 +122,7 @@ export type AgentChatMessageQueueModel = {
   /** `editId` names the edit that the host reserved, so a stale Save cannot end a newer edit. */
   onSaveEdit: (
     edit: { readonly submissionId: string; readonly editId: string },
-    draft: AgentChatComposerDraft,
+    draft: OutgoingComposerDraft,
   ) => Promise<void>;
 };
 
@@ -136,7 +136,7 @@ export type AgentChatSend = {
   isSending: boolean;
   canSend?: boolean;
   onSend: (
-    draft: AgentChatComposerDraft,
+    draft: OutgoingComposerDraft,
     mode: AgentMessageSubmitMode,
   ) => Promise<AgentChatSendResult>;
 };

@@ -14,10 +14,8 @@ import {
   type AttachmentToCheck,
   runningTurnAttachmentBlockedReason,
 } from "../../drafts/agent-chat-attachments";
-import {
-  type AgentChatComposerDraft,
-  segmentsToUserMessageParts,
-} from "../../drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { segmentsToUserMessageParts } from "../../drafts/agent-chat-composer-message-parts";
 import { isReusablePromptSlashCommand } from "./agent-chat-reusable-prompts";
 
 /** The session state that decides whether a queued message can steer the running work. */

@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  type GetWorkspacesResult,
+  type ListWorkspacesResult,
   isOdtBrowserToolName,
+  isOdtSessionToolName,
   isOdtWorkflowDesignerToolName,
   type OdtBrowserToolResult,
   type OdtHostBridgeReady,
@@ -16,6 +17,7 @@ import { Effect } from "effect";
 import type {
   OdtMcpBridgeService,
   OdtMcpTaskToolName,
+  OdtSessionToolResult,
   WorkspaceScopedOdtToolResult,
 } from "../../application/mcp/odt-mcp-bridge-service";
 import type { OdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
@@ -35,10 +37,11 @@ type BridgeHttpResponse = {
 
 type BridgeHttpPayload =
   | { readonly ok: true }
-  | GetWorkspacesResult
+  | ListWorkspacesResult
   | OdtBrowserToolResult
   | OdtHostBridgeReady
   | OdtToolErrorPayload
+  | OdtSessionToolResult
   | OdtWorkflowsHostBridgeReady
   | OdtWorkflowDesignerToolResults[keyof OdtWorkflowDesignerToolResults]
   | WorkspaceScopedOdtToolResult;
@@ -47,6 +50,7 @@ const APP_TOKEN_HEADER = "x-openducktor-app-token";
 
 const isTaskToolName = (command: string): command is OdtMcpTaskToolName =>
   !isOdtBrowserToolName(command) &&
+  !isOdtSessionToolName(command) &&
   ODT_WORKSPACE_SCOPED_TOOL_NAMES.some((toolName) => toolName === command);
 
 const bridgeHttpResponse = (
@@ -105,8 +109,8 @@ export const createBridgeRequestHandler =
       if (command === "odt_mcp_ready") {
         return bridgeHttpResponse(200, yield* bridgeService.ready(body));
       }
-      if (command === "odt_get_workspaces") {
-        return bridgeHttpResponse(200, yield* bridgeService.getWorkspaces(body));
+      if (command === "odt_list_workspaces") {
+        return bridgeHttpResponse(200, yield* bridgeService.listWorkspaces(body));
       }
       // The `openducktor_workflows` server checks the bridge before it starts. After the MCP
       // initialization, a server with a caller binding reports that it is connected.
@@ -124,6 +128,9 @@ export const createBridgeRequestHandler =
       // Browser tools resolve their task or Workspace Session from the calling session.
       if (isOdtBrowserToolName(command)) {
         return bridgeHttpResponse(200, yield* bridgeService.invokeBrowserTool(command, body));
+      }
+      if (isOdtSessionToolName(command)) {
+        return bridgeHttpResponse(200, yield* bridgeService.invokeSessionTool(command, body));
       }
       if (!isTaskToolName(command)) {
         return bridgeHttpResponse(

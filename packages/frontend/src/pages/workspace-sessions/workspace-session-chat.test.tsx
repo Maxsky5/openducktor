@@ -1648,7 +1648,7 @@ test("workspace checks a new blocking question before submitting a staged attach
         {
           identity: h.session,
           selectedModelDescriptor: catalog.models[0],
-          draftRules: { reusablePrompts: [], supportsAttachments: true },
+          draftRules: { reusablePrompts: [], supportsAttachments: true, sessionMentionScope: null },
         },
       );
     },

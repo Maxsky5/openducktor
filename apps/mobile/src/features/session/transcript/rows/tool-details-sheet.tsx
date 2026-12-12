@@ -9,6 +9,10 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
+  isAgentExchangeLine,
+  readSessionToolLine,
+} from "@openducktor/frontend-core/sessions/messages/session-tool-call";
+import {
   countTextLines,
   isShellCommandCall,
   EMPTY_SHELL_OUTPUT,
@@ -50,6 +54,7 @@ import {
   ToolCallInputOutput,
 } from "./tool-details-parts";
 import { QuestionToolDetails } from "./tool-question-details";
+import { SessionToolDetails } from "./tool-session-details";
 
 /**
  * The desktop tool details panel, in a sheet over the transcript: the status and timing of a call,
@@ -79,6 +84,11 @@ function ShownToolDetails({ meta, ...timing }: { meta: ToolMeta } & DetailsTimin
   if (isShellCommandCall(meta)) return <ShellCommandDetails meta={meta} {...timing} />;
   if (meta.toolType === "file_edit" && hasFileEditChanges(meta, workingDirectory)) {
     return <FileEditDetails meta={meta} {...timing} />;
+  }
+  // A read of a session, a message to it, and the wait for its reply show their text as Markdown.
+  const sessionLine = readSessionToolLine(meta);
+  if (sessionLine && (isAgentExchangeLine(sessionLine) || sessionLine.kind === "read")) {
+    return <SessionToolDetails meta={meta} line={sessionLine} {...timing} />;
   }
   // Parsed questions show as cards. Other question calls show their input and output.
   const questions = buildQuestionDetailEntries(meta);

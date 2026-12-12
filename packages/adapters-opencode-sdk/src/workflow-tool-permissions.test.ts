@@ -110,7 +110,7 @@ describe("workflow-tool-permissions", () => {
       ]) {
         expect(findFinalExactAction(rules, permission)).toBe("allow");
       }
-      expect(findFinalExactAction(rules, "odt_get_workspaces")).toBe("deny");
+      expect(findFinalExactAction(rules, "odt_list_workspaces")).toBe("allow");
     }
   });
 
@@ -144,17 +144,17 @@ describe("workflow-tool-permissions", () => {
       action: "deny",
     });
     expect(rules).toContainEqual({
-      permission: "odt_get_workspaces",
+      permission: "odt_list_workspaces",
       pattern: "*",
       action: "deny",
     });
     expect(rules).toContainEqual({
-      permission: "openducktor_odt_get_workspaces",
+      permission: "openducktor_odt_list_workspaces",
       pattern: "*",
       action: "deny",
     });
     expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_get_workspaces",
+      permission: "functions.openducktor_odt_list_workspaces",
       pattern: "*",
       action: "deny",
     });
@@ -289,7 +289,7 @@ test.each([
     ];
     for (const prefix of ["", "openducktor_", "functions.openducktor_"]) {
       expect(effectiveAction(rules, `${prefix}odt_future_tool`)).toBe("deny");
-      expect(effectiveAction(rules, `${prefix}odt_get_workspaces`)).toBe("deny");
+      expect(effectiveAction(rules, `${prefix}odt_list_workspaces`)).toBe("allow");
       expect(effectiveAction(rules, `${prefix}${eligible}`)).toBe("allow");
     }
     expect(effectiveAction(rules, "other_mcp_tool")).toBe("allow");

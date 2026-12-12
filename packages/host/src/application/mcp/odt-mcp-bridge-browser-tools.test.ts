@@ -1,3 +1,4 @@
+import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
@@ -62,6 +63,7 @@ const createBridge = ({
     sessionHtmlPreviews: {
       publish: () => Effect.die(new Error("Browser tools never publish HTML previews.")),
     },
+    sessionTools: unexpectedSessionTools,
     taskService: {
       ...createTaskServiceTestDouble({}),
     },

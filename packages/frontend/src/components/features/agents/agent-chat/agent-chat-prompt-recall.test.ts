@@ -1,13 +1,17 @@
 import { describe, expect, mock, test } from "bun:test";
-import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
+import {
+  formatMessageContextText,
+  formatSessionLink,
+  GOAL_SLASH_COMMAND,
+} from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
   createEmptyComposerDraft,
   createFileReferenceSegment,
   createTextSegment,
-  draftToSerializedText,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { promoteTypedGoalCommand } from "@openducktor/frontend-core/sessions/goals/goal-send-rules";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { renderHook } from "@testing-library/react";
@@ -151,6 +155,33 @@ describe("agent-chat-prompt-recall", () => {
     ]);
   });
 
+  test("restores session mentions as chips and session links of the text as text", () => {
+    const mentioned = {
+      workspaceId: "ws-1",
+      kind: "workspace" as const,
+      workspaceSessionId: "c-1",
+    };
+    const elsewhere = formatSessionLink({
+      workspaceId: "ws-2",
+      kind: "workspace",
+      workspaceSessionId: "c-2",
+    });
+    const content = formatMessageContextText({
+      sender: null,
+      body: [
+        { kind: "text", text: "Use " },
+        { kind: "context", context: { kind: "session", session: mentioned, title: "Plan" } },
+        { kind: "text", text: ` and ${elsewhere}` },
+      ],
+    });
+    const draft = mapUserMessageToRecallDraft(userMessage("u1", content));
+    expect(
+      draft?.segments.map((segment) =>
+        segment.kind === "text" ? segment.text : `${segment.kind}`,
+      ),
+    ).toEqual(["Use ", "session_mention", ` and ${elsewhere}`]);
+  });
+
   test("maps /goal messages to leading /goal text that send promotes back to the goal command", () => {
     const file = buildFileSearchResult({ path: "src/app.ts", name: "app.ts" });
 
@@ -198,8 +229,19 @@ describe("agent-chat-prompt-recall", () => {
     );
   });
 
-  test("excludes non-user, automation, attachment-only, browser-annotation-only, and empty messages", () => {
+  test("excludes non-user, automation, agent-sent, attachment-only, browser-annotation-only, and empty messages", () => {
     expect(mapUserMessageToRecallDraft(assistantMessage("a-1", "reply"))).toBeNull();
+    expect(
+      mapUserMessageToRecallDraft(
+        userMessage(
+          "agent-1",
+          formatMessageContextText({
+            sender: { kind: "tools" },
+            body: [{ kind: "text", text: "Check the build" }],
+          }),
+        ),
+      ),
+    ).toBeNull();
     expect(
       mapUserMessageToRecallDraft(
         userMessage("auto-1", "Run nightly check", {

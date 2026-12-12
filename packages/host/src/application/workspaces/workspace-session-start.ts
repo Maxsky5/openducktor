@@ -1,3 +1,4 @@
+import { chatSystemPrompt } from "../../domain/workspace-sessions/workspace-session-system-prompt";
 import {
   defaultRuntimeProfileId,
   type AgentSessionControlStartInput,
@@ -24,10 +25,7 @@ import {
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import {
-  repositoryScopeForSession,
-  resolveWorkspaceSessionSystemPrompt,
-} from "../../domain/workspace-sessions/workspace-session-role";
+import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import {
   validateWorkspaceSessionTarget,
   type WorkspaceSessionTargetValidationDependencies,
@@ -154,7 +152,7 @@ const runStartAndBind = (
               session.roleSnapshot?.id,
               runtimeTitle(session),
             ),
-            systemPrompt: resolveWorkspaceSessionSystemPrompt(session.roleSnapshot),
+            systemPrompt: chatSystemPrompt(session),
             mcpPlan,
             preLaunchMcpNotices,
           };

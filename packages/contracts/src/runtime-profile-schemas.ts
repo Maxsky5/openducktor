@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { type RuntimeKind, runtimeKindSchema } from "./agent-runtime-schemas";
+import { type RuntimeProfileId, runtimeProfileIdSchema } from "./runtime-profile-id-schema";
+
+export { type RuntimeProfileId, runtimeProfileIdSchema } from "./runtime-profile-id-schema";
 
 export const RUNTIME_PROFILE_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-export const runtimeProfileIdSchema = z.string().trim().min(1).max(64);
-export type RuntimeProfileId = z.infer<typeof runtimeProfileIdSchema>;
 
 export const runtimeProfileNameSchema = z.string().trim().min(1).max(64);
 

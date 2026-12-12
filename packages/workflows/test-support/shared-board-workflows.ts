@@ -21,9 +21,11 @@ export const workflowRoleCatalog = (
 ): readonly AgentRoleDefinition[] => {
   const roles = new Map<string, AgentRoleDefinition>();
   for (const workflow of workflows)
-    for (const { writes: _writes, defaultArtifact: _defaultArtifact, ...role } of workflow.roles)
-      if (!roles.has(role.id))
-        roles.set(role.id, agentRoleDefinitionSchema.parse(structuredClone(role)));
+    for (const { id } of workflow.roles) {
+      const role = workflow.catalogRole(id);
+      if (role && !roles.has(id))
+        roles.set(id, agentRoleDefinitionSchema.parse(structuredClone(role)));
+    }
   return [...roles.values()];
 };
 

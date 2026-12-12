@@ -89,6 +89,7 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       onCatalogMenuOpen: () => {},
       searchFiles: async () => [],
       pullRequestSource: null,
+      sessionMentionScope: null,
       agentOptions: [],
       modelPicker: {
         runtimes: [],

@@ -65,6 +65,7 @@ const chatHandlers = (): PaletteChatHandlers => ({
   rename: () => {},
   archive: () => {},
   copy: () => {},
+  copyLink: () => {},
 });
 const main: CommandPaletteMainList = {
   groups: [],
@@ -131,6 +132,7 @@ describe("rowListOf", () => {
     expect(list.actions.map((entry) => entry.label)).toEqual([
       "Copy working directory",
       "Copy external session ID",
+      "Copy session link",
     ]);
   });
 

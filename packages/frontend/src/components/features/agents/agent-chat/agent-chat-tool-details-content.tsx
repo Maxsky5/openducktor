@@ -8,8 +8,9 @@ import {
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
-import { TriangleAlert } from "lucide-react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, useMemo } from "react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -111,7 +112,7 @@ const DetailsStatusLine = ({
 };
 
 /** The input and the output of a call, each in a block that the reader can copy. */
-export const ToolCallInputOutput = ({
+const ToolCallInputOutput = ({
   meta,
   workingDirectory,
 }: {
@@ -140,6 +141,32 @@ export const ToolCallInputOutput = ({
         </DetailsBlock>
       ) : null}
     </>
+  );
+};
+
+/** The raw input and output of the call, closed at first, for a reader who needs the exact data. */
+export const RawCallData = ({
+  meta,
+  workingDirectory,
+}: {
+  meta: ToolMeta;
+  workingDirectory: string | null;
+}): ReactNode => {
+  const { hasInput, hasOutput } = readToolDetailAvailability(meta);
+  if (!hasInput && !hasOutput) return null;
+  return (
+    <Collapsible className="group/raw space-y-2">
+      <CollapsibleTrigger className="-ml-1 flex h-7 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 transition-transform group-data-[state=open]/raw:rotate-90"
+        />
+        Raw input and output
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-4">
+        <ToolCallInputOutput meta={meta} workingDirectory={workingDirectory} />
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
 

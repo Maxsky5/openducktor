@@ -1,4 +1,5 @@
-import { Archive, Copy, Folder, Mail, MailOpen, Pencil, Trash2 } from "lucide-react";
+import { formatSessionLink } from "@openducktor/contracts";
+import { Archive, Copy, Folder, Link, Mail, MailOpen, Pencil, Trash2 } from "lucide-react";
 import { useRef, type ReactElement } from "react";
 import { useCommandPaletteCommands } from "@/features/command-palette/command-palette-registry-context";
 import { paletteChatKey } from "@/features/command-palette/command-palette-row-keys";
@@ -12,7 +13,10 @@ import {
   useSessionUnread,
   useSetSessionUnread,
 } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
-import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import {
+  sessionEntryAddress,
+  sessionEntryLocation,
+} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { useSessionMenu } from "./session-menu-provider";
@@ -56,33 +60,16 @@ function SessionMenuItems({
 }): ReactElement {
   const unread = useSessionUnread(entry);
   const setUnread = useSetSessionUnread();
-  const { requestDialog, requestDiscardDraft, copyToClipboard } = useSessionMenu();
+  const { requestDialog } = useSessionMenu();
   const pageCommands = useCommandPaletteCommands();
-  const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
-  if (workspaceDraft) {
-    const { isStarting } = workspaceDraft;
+  if (entry.context.kind === "workspace_draft") {
     return (
-      <ContextMenuGroup>
-        <ShortcutMenuItem
-          shortcutId={undefined}
-          className="cursor-pointer text-destructive focus:text-destructive"
-          disabled={isStarting}
-          onSelect={() => {
-            if (isStarting) return;
-            if (workspaceDraft.lifecycle !== "untouched") onOpenDialog();
-            requestDiscardDraft({
-              workspace: entry.workspace,
-              draftId: workspaceDraft.draftId,
-              lifecycle: workspaceDraft.lifecycle,
-              isStarting,
-              onCloseAutoFocus,
-            });
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          Discard draft
-        </ShortcutMenuItem>
-      </ContextMenuGroup>
+      <DraftMenuItems
+        entry={entry}
+        draft={entry.context}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onOpenDialog={onOpenDialog}
+      />
     );
   }
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
@@ -95,7 +82,6 @@ function SessionMenuItems({
         command.target.key === paletteChatKey(entry.workspace.workspaceId, workspaceSession.id),
     ),
   );
-  const { externalSessionId, workingDirectory } = sessionEntryLocation(entry);
   const ReadIcon = unread ? MailOpen : Mail;
   const openDialog = (action: "rename" | "archive") => {
     if (!workspaceSession) return;
@@ -130,30 +116,7 @@ function SessionMenuItems({
         )}
       </ContextMenuGroup>
       <ContextMenuSeparator />
-      <ContextMenuGroup>
-        <ShortcutMenuItem
-          shortcutId={shortcutAvailable ? "chat-copy-path" : undefined}
-          className="cursor-pointer"
-          disabled={!workingDirectory}
-          onSelect={() => {
-            if (workingDirectory) void copyToClipboard(workingDirectory);
-          }}
-        >
-          <Folder aria-hidden="true" />
-          {SESSION_MENU_LABELS.copyWorkingDirectory}
-        </ShortcutMenuItem>
-        <ShortcutMenuItem
-          shortcutId={shortcutAvailable ? "chat-copy-id" : undefined}
-          className="cursor-pointer"
-          disabled={!externalSessionId}
-          onSelect={() => {
-            if (externalSessionId) void copyToClipboard(externalSessionId);
-          }}
-        >
-          <Copy aria-hidden="true" />
-          {SESSION_MENU_LABELS.copyExternalSessionId}
-        </ShortcutMenuItem>
-      </ContextMenuGroup>
+      <SessionCopyMenuItems entry={entry} shortcutAvailable={shortcutAvailable} />
       {workspaceSession && (
         <>
           <ContextMenuSeparator />
@@ -170,5 +133,99 @@ function SessionMenuItems({
         </>
       )}
     </>
+  );
+}
+
+type WorkspaceDraftContext = Extract<
+  SessionNavigationEntry["context"],
+  { kind: "workspace_draft" }
+>;
+
+/** The menu of a chat draft: only Discard draft. */
+function DraftMenuItems({
+  entry,
+  draft,
+  onCloseAutoFocus,
+  onOpenDialog,
+}: {
+  entry: SessionNavigationEntry;
+  draft: WorkspaceDraftContext;
+  onCloseAutoFocus: (event: Event) => void;
+  onOpenDialog: () => void;
+}): ReactElement {
+  const { requestDiscardDraft } = useSessionMenu();
+  const { isStarting } = draft;
+  return (
+    <ContextMenuGroup>
+      <ShortcutMenuItem
+        shortcutId={undefined}
+        className="cursor-pointer text-destructive focus:text-destructive"
+        disabled={isStarting}
+        onSelect={() => {
+          if (isStarting) return;
+          if (draft.lifecycle !== "untouched") onOpenDialog();
+          requestDiscardDraft({
+            workspace: entry.workspace,
+            draftId: draft.draftId,
+            lifecycle: draft.lifecycle,
+            isStarting,
+            onCloseAutoFocus,
+          });
+        }}
+      >
+        <Trash2 aria-hidden="true" />
+        Discard draft
+      </ShortcutMenuItem>
+    </ContextMenuGroup>
+  );
+}
+
+/** Copy the working directory, the external session ID, and the session link. */
+function SessionCopyMenuItems({
+  entry,
+  shortcutAvailable,
+}: {
+  entry: SessionNavigationEntry;
+  shortcutAvailable: boolean;
+}): ReactElement {
+  const { copyToClipboard, copySessionLink } = useSessionMenu();
+  const { externalSessionId, workingDirectory } = sessionEntryLocation(entry);
+  const address = sessionEntryAddress(entry);
+  return (
+    <ContextMenuGroup>
+      <ShortcutMenuItem
+        shortcutId={shortcutAvailable ? "chat-copy-path" : undefined}
+        className="cursor-pointer"
+        disabled={!workingDirectory}
+        onSelect={() => {
+          if (workingDirectory) void copyToClipboard(workingDirectory);
+        }}
+      >
+        <Folder aria-hidden="true" />
+        {SESSION_MENU_LABELS.copyWorkingDirectory}
+      </ShortcutMenuItem>
+      <ShortcutMenuItem
+        shortcutId={shortcutAvailable ? "chat-copy-id" : undefined}
+        className="cursor-pointer"
+        disabled={!externalSessionId}
+        onSelect={() => {
+          if (externalSessionId) void copyToClipboard(externalSessionId);
+        }}
+      >
+        <Copy aria-hidden="true" />
+        {SESSION_MENU_LABELS.copyExternalSessionId}
+      </ShortcutMenuItem>
+      <ShortcutMenuItem
+        shortcutId={shortcutAvailable ? "chat-copy-link" : undefined}
+        className="cursor-pointer"
+        disabled={!address}
+        onSelect={() => {
+          if (address) void copySessionLink(formatSessionLink(address));
+        }}
+      >
+        <Link aria-hidden="true" />
+        {SESSION_MENU_LABELS.copySessionLink}
+      </ShortcutMenuItem>
+    </ContextMenuGroup>
   );
 }

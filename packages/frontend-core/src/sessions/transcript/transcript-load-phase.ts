@@ -21,10 +21,16 @@ export type TranscriptWait =
 
 const NO_WAIT: TranscriptWait = Object.freeze({ kind: "none" });
 const FAILED_WAIT: TranscriptWait = Object.freeze({ kind: "failed" });
+const SESSIONS_WAIT: TranscriptWait = Object.freeze({
+  kind: "pending",
+  label: LOADING_SESSION_LABEL,
+  sessionLoads: true,
+});
 
 /**
- * The wait of a transcript. A transcript with rows waits for nothing; its notice, such as a
- * history warning, shows above the rows. Without rows, a load notice names the wait. Rows that
+ * The wait of a transcript. A transcript with rows waits only for the sessions that its chips
+ * show, from `useTranscriptSessionGate`; its notice, such as a history warning, shows above the
+ * rows. Without rows, a load notice names the wait. Rows that
  * build for a loaded session come next, also under a warning. Then an error notice ends the wait
  * as a failure. Last, a load without a notice waits under "Loading session".
  *
@@ -36,6 +42,7 @@ export const readTranscriptWait = ({
   hasRows,
   rowsBuilding,
   transcriptLoading,
+  sessionsLoading,
 }: {
   notice: AgentChatTranscriptNotice | null;
   /** True when the transcript has its rows to show, also when the session has no messages. */
@@ -44,8 +51,10 @@ export const readTranscriptWait = ({
   rowsBuilding: boolean;
   /** True when the transcript state loads, also without a load notice. */
   transcriptLoading: boolean;
+  /** True while the first rows wait for the sessions that their chips show. */
+  sessionsLoading: boolean;
 }): TranscriptWait => {
-  if (hasRows) return NO_WAIT;
+  if (hasRows) return sessionsLoading ? SESSIONS_WAIT : NO_WAIT;
   if (notice && TRANSCRIPT_LOAD_NOTICE_KINDS.has(notice.kind))
     return { kind: "pending", label: notice.title, sessionLoads: !rowsBuilding };
   if (rowsBuilding) return { kind: "pending", label: LOADING_SESSION_LABEL, sessionLoads: false };

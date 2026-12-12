@@ -3,6 +3,7 @@ import {
   isWindowsChatPath,
   parseChatFileLink,
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import { parseSessionLink } from "@openducktor/contracts";
 import { escapeHtml } from "@pierre/words/html";
 import { memo, type ReactElement, useMemo } from "react";
 import { toast } from "sonner";
@@ -11,6 +12,7 @@ import type { MarkdownRendererVariant } from "@/components/ui/markdown-renderer"
 import { MarkdownStreamRenderer } from "@/components/ui/markdown-stream-renderer";
 import { cn } from "@/lib/utils";
 import { useChatFileLinks } from "./agent-chat-file-link-context";
+import { AgentChatSessionChip } from "./agent-chat-session-chip";
 import { getAgentChatFileReferenceIconMarkup } from "./agent-chat-file-reference-icon-markup";
 
 const MARKDOWN_PROSE_WRAPPING_CLASSES =
@@ -70,6 +72,12 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
                 ? labelHtml
                 : compactFileLabel(labelHtml, iconPath, href, windows),
           };
+        },
+        sessionLink: (href, label) => {
+          const address = parseSessionLink(href);
+          return address ? (
+            <AgentChatSessionChip address={address} title={label} className="h-5" />
+          ) : null;
         },
         open: (destination, anchor) => {
           if (fileLinks) fileLinks.openFile(destination, anchor);

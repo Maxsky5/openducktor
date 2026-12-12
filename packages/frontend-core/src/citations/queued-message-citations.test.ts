@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowEditorChatContext } from "@openducktor/contracts";
+import { appendTextToDraft } from "../drafts/agent-chat-composer-draft";
 import {
-  appendTextToDraft,
   draftToSerializedText,
   draftToUserMessageParts,
   userMessagePartsToComposerDraft,
-} from "../drafts/agent-chat-composer-draft";
+} from "../drafts/agent-chat-composer-message-parts";
 import {
   appendWorkflowEditorContextToParts,
   restoreWorkflowEditorContext,

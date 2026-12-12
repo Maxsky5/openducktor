@@ -56,6 +56,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "runtime_definitions_list",
   "runtime_restart_impact",
   "runtime_status",
+  "session_directory_list",
   "session_html_preview_read",
   "session_mcp_options",
   "system_get_platform",

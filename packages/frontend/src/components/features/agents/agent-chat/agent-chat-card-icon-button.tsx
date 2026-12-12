@@ -1,5 +1,5 @@
 import type { ShortcutActionId } from "@openducktor/contracts";
-import type { ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
@@ -19,7 +19,7 @@ export function CardIconButton({
   hint?: string;
   describedBy?: string | undefined;
   disabled: boolean;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }): ReactElement {
   return (

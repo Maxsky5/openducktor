@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import type { PropsWithChildren, ReactElement } from "react";
 import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
 
@@ -78,6 +81,8 @@ const createAutocompleteProps = (
   > & {
     skills?: typeof skills;
     subagents?: typeof subagents;
+    /** The session search of the host. With it, the composer has a session mention scope. */
+    searchSessions?: (query: string) => Promise<SessionDirectoryEntry[]>;
   } = {},
 ): AutocompleteProps => ({
   disabled: options.disabled ?? false,
@@ -90,16 +95,35 @@ const createAutocompleteProps = (
   subagents: options.subagents ? [...options.subagents] : [],
   searchFiles,
   pullRequestSource: null,
+  sessionMentionScope: options.searchSessions
+    ? { workspaceId: "ws-1", currentSessionId: null }
+    : null,
 });
 
 const createHarness = (
   searchFiles: (query: string) => Promise<ReturnType<typeof buildFileSearchResult>[]>,
   options: Parameters<typeof createAutocompleteProps>[1] = {},
 ) => {
+  const { searchSessions } = options;
+  const connection = createTestClientConnection(
+    searchSessions
+      ? {
+          client: {
+            sessionDirectoryList: async ({ query = "" }) => {
+              const entries = await searchSessions(query);
+              return { entries, nextCursor: null, total: entries.length };
+            },
+          },
+        }
+      : {},
+  );
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <QueryProvider connection={connection}>{children}</QueryProvider>
+  );
   return createHookHarness(
     useAgentChatComposerEditorAutocomplete,
     createAutocompleteProps(searchFiles, options),
-    { wrapper: QueryProvider },
+    { wrapper: Wrapper },
   );
 };
 
@@ -113,6 +137,14 @@ const FILE_SEARCH_LOADING_DELAY_MS = 500;
 
 const advanceTimers = (ms: number): void => {
   jest.advanceTimersByTime(ms);
+};
+
+/** Lets the session search query settle: its fetch and the batched notifications of the cache. */
+const settleSessionSearch = async (): Promise<void> => {
+  for (let step = 0; step < 5; step += 1) {
+    await Promise.resolve();
+    jest.advanceTimersByTime(0);
+  }
 };
 
 describe("useAgentChatComposerEditorAutocomplete", () => {
@@ -348,6 +380,93 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
       "docs",
     ]);
     expect(searchFiles).not.toHaveBeenCalled();
+
+    await harness.unmount();
+  });
+
+  const sessionEntry: SessionDirectoryEntry = {
+    sessionId: "chat:c-1",
+    link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
+    address: { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+    displayName: "Login decision",
+    kind: "workspace",
+    runtimeKind: "codex",
+    externalSessionId: "native-1",
+    workingDirectory: "/repo",
+    status: "idle",
+    lastActivityAt: "2026-12-06T10:00:00.000Z",
+    archived: false,
+  };
+
+  test("lists matching sessions before subagents and files after one character", async () => {
+    const searchFiles = mock(async () => [buildFileSearchResult()]);
+    const searchSessions = mock(async () => [sessionEntry]);
+    const harness = createHarness(searchFiles, {
+      supportsSubagentReferences: true,
+      subagents,
+      searchSessions,
+    });
+    await harness.mount();
+
+    await harness.run((state) => {
+      state.syncMenusForSelectionTarget(buildDraft("@lo"), { segmentId: "segment-1", offset: 3 });
+    });
+    await harness.run(() => advanceTimers(FILE_SEARCH_DEBOUNCE_MS));
+    await harness.run(settleSessionSearch);
+
+    expect(searchSessions).toHaveBeenCalledWith("lo");
+    expect(harness.getLatest().referenceMenuItems.map((item) => item.kind)).toEqual([
+      "session",
+      "file",
+    ]);
+
+    await harness.unmount();
+  });
+
+  test("keeps the menu of today for a bare @, and offers sessions without file search or subagents", async () => {
+    const searchFiles = mock(async () => [buildFileSearchResult()]);
+    const searchSessions = mock(async () => [sessionEntry]);
+    const harness = createHarness(searchFiles, {
+      supportsFileSearch: false,
+      supportsSubagentReferences: false,
+      searchSessions,
+    });
+    await harness.mount();
+
+    await harness.run((state) => {
+      state.syncMenusForSelectionTarget(buildDraft("@"), { segmentId: "segment-1", offset: 1 });
+    });
+    expect(harness.getLatest().showReferenceMenu).toBe(false);
+
+    await harness.run((state) => {
+      state.syncMenusForSelectionTarget(buildDraft("@log"), { segmentId: "segment-1", offset: 4 });
+    });
+    await harness.run(() => advanceTimers(FILE_SEARCH_DEBOUNCE_MS));
+    await harness.run(settleSessionSearch);
+
+    expect(harness.getLatest().showReferenceMenu).toBe(true);
+    expect(harness.getLatest().referenceMenuItems.map((item) => item.kind)).toEqual(["session"]);
+    expect(searchFiles).not.toHaveBeenCalled();
+
+    await harness.unmount();
+  });
+
+  test("reports a failed session search without dropping the file results", async () => {
+    const searchFiles = mock(async () => [buildFileSearchResult()]);
+    const searchSessions = mock(async () => {
+      throw new Error("Host offline.");
+    });
+    const harness = createHarness(searchFiles, { searchSessions });
+    await harness.mount();
+
+    await harness.run((state) => {
+      state.syncMenusForSelectionTarget(buildDraft("@lo"), { segmentId: "segment-1", offset: 3 });
+    });
+    await harness.run(() => advanceTimers(FILE_SEARCH_DEBOUNCE_MS));
+    await harness.run(settleSessionSearch);
+
+    expect(harness.getLatest().sessionSearchError).toBe("Failed to search sessions. Host offline.");
+    expect(harness.getLatest().referenceMenuItems.map((item) => item.kind)).toEqual(["file"]);
 
     await harness.unmount();
   });

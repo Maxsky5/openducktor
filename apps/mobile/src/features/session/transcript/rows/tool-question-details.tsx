@@ -3,7 +3,6 @@ import {
   type QuestionDetailEntry,
   readQuestionAnswerChoices,
   readQuestionAnswerText,
-  readToolDetailAvailability,
   readToolDetailsError,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
@@ -15,16 +14,8 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
-import { Touchable } from "@/ui/touchable";
 import { optionIcon } from "../../pending-input/question-option-icon";
-import { useDisclosure } from "./disclosure";
-import { DisclosureMarker, Reveal } from "./row-parts";
-import {
-  DetailsError,
-  type DetailsTiming,
-  StatusLine,
-  ToolCallInputOutput,
-} from "./tool-details-parts";
+import { DetailsError, type DetailsTiming, RawCallData, StatusLine } from "./tool-details-parts";
 
 /**
  * The desktop `QuestionToolDetails`: the status and run facts of a question tool, its error, each
@@ -37,9 +28,6 @@ export function QuestionToolDetails({
   messageTimestamp,
   timeLabel,
 }: { meta: ToolMeta; questions: QuestionDetailEntry[] } & DetailsTiming): ReactElement {
-  const { desktop } = useAppTheme();
-  const raw = useDisclosure(false, `${meta.callId}:raw`);
-  const { hasInput, hasOutput } = readToolDetailAvailability(meta);
   const error = readToolDetailsError(meta);
   return (
     <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
@@ -60,33 +48,7 @@ export function QuestionToolDetails({
           position={questions.length > 1 ? `${index + 1} of ${questions.length}` : null}
         />
       ))}
-      {hasInput || hasOutput ? (
-        <View style={styles.block}>
-          <Touchable
-            feedback="opacity"
-            onPress={raw.toggle}
-            accessibilityRole="button"
-            accessibilityLabel="Raw input and output"
-            accessibilityState={{ expanded: raw.open }}
-            style={styles.sectionLabel}
-          >
-            <DisclosureMarker
-              open={raw.open}
-              animated={raw.pressed}
-              color={desktop.mutedForeground}
-              size={13}
-            />
-            <Text style={[styles.sectionTitle, { color: desktop.mutedForeground }]}>
-              Raw input and output
-            </Text>
-          </Touchable>
-          {raw.open ? (
-            <Reveal animate={raw.pressed} style={styles.rawBlocks}>
-              <ToolCallInputOutput meta={meta} />
-            </Reveal>
-          ) : null}
-        </View>
-      ) : null}
+      <RawCallData meta={meta} />
     </ScrollView>
   );
 }
@@ -214,13 +176,9 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.space.sm,
     paddingBottom: theme.space.lg,
   },
-  sectionLabel: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 28 },
   fill: { flex: 1, minWidth: 0 },
   meta: { ...sansWeight("regular"), fontSize: 12.5, lineHeight: 18 },
-  sectionTitle: { ...sansWeight("medium"), fontSize: 13, lineHeight: 18 },
   block: { gap: 6 },
-  // The input and output keep the gap of the blocks of the details.
-  rawBlocks: { gap: theme.space.md },
   questionCard: {
     gap: theme.space.sm,
     borderWidth: 1,

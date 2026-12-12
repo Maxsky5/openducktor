@@ -4,8 +4,8 @@ import {
   appendTerminalExcerptToDraft,
   createEmptyComposerDraft,
   createTextSegment,
-  draftToUserMessageParts,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftToUserMessageParts } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
@@ -22,7 +22,7 @@ import {
   useComposerTerminalTarget,
   usePublishComposerTerminalTarget,
 } from "./agent-chat-terminal-target";
-import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
+import { buildUserMessageContent } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 
 afterEach(cleanup);
 
@@ -46,6 +46,7 @@ const EMPTY_CATALOG: AgentChatComposerEditorCatalog = {
   onCatalogMenuOpen: () => {},
   searchFiles: async () => [],
   pullRequestSource: null,
+  sessionMentionScope: null,
 };
 
 function InlineComposerHarness({
@@ -260,12 +261,11 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
       meta: { kind: "user", state: "read", parts: displayParts },
     };
 
-    const display = readUserMessageDisplayContent(message);
-    expect(display.nodes).toEqual([
-      { kind: "text", key: "text-t-0", text: "Why did " },
+    const display = buildUserMessageContent(message);
+    expect(display.nodes).toMatchObject([
+      { kind: "text", text: "Why did " },
       {
         kind: "terminal_excerpt",
-        key: "text-ex-1",
         excerpt: {
           terminalName: "vitest",
           firstRow: 12,
@@ -273,7 +273,7 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
           text: "FAIL src/app.test.ts\n  Error: boom\n",
         },
       },
-      { kind: "text", key: "text-t-8", text: " fail?" },
+      { kind: "text", text: " fail?" },
     ]);
 
     const recalled = mapUserMessageToRecallDraft(message);

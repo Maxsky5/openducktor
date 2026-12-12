@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { formatSessionLink, type SessionDirectoryEntry } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   appendTerminalExcerptToDraft,
@@ -8,15 +9,16 @@ import {
   createSlashCommandSegment,
   createSubagentReferenceSegment,
   createTextSegment,
+  createSessionMentionSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { referenceChipColors } from "@/features/session/reference-chip-paint";
 import { withAlpha } from "@/theme/color-alpha";
 import { desktopChipRecipes, desktopColors, paletteColors } from "@/theme/desktop-colors";
 import {
   buildComposerTokens,
-  composerDraftPreview,
   insertSuggestionEdit,
   readComposerTrigger,
+  toReferenceSuggestion,
 } from "./composer-segments";
 
 const allSupport = {
@@ -25,11 +27,27 @@ const allSupport = {
   supportsSubagentReferences: true,
   supportsSkillReferences: true,
   supportsPullRequestReferences: true,
+  supportsSessionMentions: true,
 };
 
 const file = { id: "src/app.ts", path: "src/app.ts", name: "app.ts", kind: "code" as const };
 
 describe("buildComposerTokens", () => {
+  test("draws a session chip with its display and keeps the title of the draft", () => {
+    const session = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const draft = {
+      segments: [createSessionMentionSegment(session, "Old plan", "chip-1")],
+      attachments: [],
+    };
+    expect(buildComposerTokens(draft)[0]).toMatchObject({ label: "Old plan", unavailable: false });
+    expect(
+      buildComposerTokens(draft, {
+        "chip-1": { label: "Session not available", unavailable: true },
+      })[0],
+    ).toMatchObject({ label: "Session not available", unavailable: true });
+    expect(draft.segments[0]).toMatchObject({ label: "Old plan" });
+  });
+
   test("keeps segment order and labels each chip as the desktop chip", () => {
     const draft: AgentChatComposerDraft = {
       segments: [
@@ -69,7 +87,6 @@ describe("buildComposerTokens", () => {
       chip: "file",
       fileKind: "code",
     });
-    expect(composerDraftPreview(draft)).toBe("/review check app.ts with @worker $lint");
   });
 
   test("includes terminal excerpts as inline chip tokens in segment order", () => {
@@ -93,10 +110,10 @@ describe("buildComposerTokens", () => {
         label: "Build lines 12-14",
         text: "Build (lines 12-14)",
         fileKind: "default",
+        unavailable: false,
       },
       expect.objectContaining({ kind: "text", text: "" }),
     ]);
-    expect(composerDraftPreview(draft)).toBe("Explain Build (lines 12-14)");
     expect(
       referenceChipColors(
         {
@@ -186,8 +203,66 @@ describe("readComposerTrigger", () => {
         ...allSupport,
         supportsFileSearch: false,
         supportsSubagentReferences: false,
+        supportsSessionMentions: false,
       }),
     ).toBeNull();
+  });
+
+  test("offers `@` for sessions also without files and subagents", () => {
+    expect(
+      readComposerTrigger(draftWith("see @login"), "t0", 10, {
+        ...allSupport,
+        supportsFileSearch: false,
+        supportsSubagentReferences: false,
+      }),
+    ).toMatchObject({ kind: "reference", query: "login" });
+  });
+
+  test("replaces the trigger text with the chip of a picked session", () => {
+    const draft = draftWith("see @login now");
+    const trigger = readComposerTrigger(draft, "t0", 10, allSupport);
+    if (!trigger) throw new Error("Expected a reference trigger.");
+    const session = {
+      workspaceId: "ws-1",
+      kind: "task",
+      taskId: "odt-42",
+      role: "build",
+      externalSessionId: "ses_9",
+    } as const;
+    const entry: SessionDirectoryEntry = {
+      sessionId: "task:odt-42:ses_9",
+      link: formatSessionLink(session),
+      address: session,
+      displayName: "Fix login bug · Builder",
+      kind: "task",
+      taskId: "odt-42",
+      role: "build",
+      runtimeKind: "opencode",
+      externalSessionId: "ses_9",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-12-06T10:00:00.000Z",
+      archived: false,
+    };
+
+    const result = applyComposerDraftEdit(
+      draft,
+      insertSuggestionEdit(
+        trigger,
+        toReferenceSuggestion({ kind: "session", id: `session:${entry.sessionId}`, entry }),
+      ),
+    );
+
+    expect(result ? buildComposerTokens(result.draft) : null).toMatchObject([
+      { kind: "text", text: "see " },
+      {
+        kind: "chip",
+        chip: "session_task",
+        label: "Fix login bug · Builder",
+        sessionRole: "build",
+      },
+      { kind: "text", text: " now" },
+    ]);
   });
 
   test("replaces the trigger text with the chosen chip", () => {

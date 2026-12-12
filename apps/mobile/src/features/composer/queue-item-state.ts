@@ -5,18 +5,19 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { validateComposerAttachments } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
-import {
-  type AgentChatComposerDraft,
-  draftHasMeaningfulContent,
-  userMessagePartsToComposerDraft,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
   type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { readQueuedMessage } from "@openducktor/frontend-core/citations/queued-message-citations";
-import { composerDraftPreview } from "./composer-segments";
+import {
+  buildQueuedMessageContent,
+  type QueuedMessageContent,
+  queuedMessagePreview,
+} from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 
 /** What one Message Queue card shows and which actions it offers. */
 export type QueueItemView = {
@@ -26,6 +27,8 @@ export type QueueItemView = {
   parts: readonly AgentSessionUserMessagePart[];
   /** The cited passages that the message carries. */
   citations: readonly SentChatCitation[];
+  /** The text, chips, attached contexts, and sender of the message, as the transcript reads it. */
+  content: QueuedMessageContent;
   /** The text of the message without its citations block, with chips as their labels. */
   preview: string;
   attachmentNames: string[];
@@ -116,7 +119,7 @@ export const buildQueueItemView = (
   },
 ): QueueItemView => {
   const { parts, citations } = readQueuedMessage(entry.parts);
-  const draft = userMessagePartsToComposerDraft(parts);
+  const content = buildQueuedMessageContent(parts);
   const isQueued = entry.state === "queued";
   const idle = isQueued && commandsOpen && !actionRuns;
   const steerBlockedReason = isQueued ? queuedMessageSteerBlockedReason(entry, steerContext) : null;
@@ -125,8 +128,11 @@ export const buildQueueItemView = (
     state: entry.state,
     parts,
     citations,
-    preview: composerDraftPreview(draft),
-    attachmentNames: (draft.attachments ?? []).map((attachment) => attachment.name),
+    content,
+    preview: queuedMessagePreview(content),
+    attachmentNames: parts.flatMap((part) =>
+      part.kind === "attachment" ? [part.attachment.name] : [],
+    ),
     statusLabel: STATUS_LABELS[entry.state],
     note: entry.state === "acceptance_unknown" ? DELIVERY_UNKNOWN_NOTE : null,
     isEditing: entry.state === "editing",

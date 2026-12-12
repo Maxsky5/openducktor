@@ -37,6 +37,7 @@ import {
 } from "../../queries/workspace-sessions";
 import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useSessionPromptInput } from "../../sessions/composer/prompt-input/use-session-prompt-input";
+import { useSessionMentionScope } from "../../sessions/composer/session-mentions";
 import { useAgentSessionsContext } from "../../sessions/session-contexts";
 import { repoDefaultModelSelectionFor } from "../../sessions/session-start-selection";
 import { startupIsPending } from "../../sessions/startup/startup-navigation";
@@ -437,6 +438,8 @@ export function useNewSessionDraftLaunch({
   const sessions = useAgentSessionsContext();
   const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const { options } = choices;
+  // A new session has no session yet, so every session of the workspace can be mentioned.
+  const sessionMentionScope = useSessionMentionScope(workspaceId, null);
 
   const [isLaunching, setIsLaunching] = useState(false);
   const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
@@ -570,6 +573,7 @@ export function useNewSessionDraftLaunch({
           modelDescriptor: selectedModelEntry,
           supportsAttachments,
           goals,
+          sessionMentionScope,
           buildLaunchRequest: current.validation.buildLaunchRequest,
           onPreSaveError: setPreSaveError,
         };
@@ -590,6 +594,7 @@ export function useNewSessionDraftLaunch({
       launchDraftId,
       reusablePrompts,
       selectedModelEntry,
+      sessionMentionScope,
       sessions,
       setPreSaveError,
       supportsAttachments,
@@ -604,6 +609,7 @@ export function useNewSessionDraftLaunch({
     validation,
     startup,
     submit,
+    sessionMentionScope,
     preSaveError,
     setPreSaveError,
     hostValidationError,
@@ -763,6 +769,7 @@ export function useWorkspaceSessionDraftCore({
     optionsModel,
     startup,
     actions,
+    sessionMentionScope: launch.sessionMentionScope,
     preSaveError: launch.preSaveError,
     setPreSaveError,
     hostValidationError: launch.hostValidationError,

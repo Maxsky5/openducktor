@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { AgentChatFileEditCard } from "./agent-chat-file-edit-card";
 import { QuestionToolAnswers } from "./agent-chat-question-tool-answers";
 import { RegularToolSummary } from "./agent-chat-regular-tool-summary";
+import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
+import { hasSessionToolChip } from "./session-tool-chip";
 import { ToolDenialNotice } from "./agent-chat-tool-denial";
 import { useToolDetailsRow } from "./agent-chat-tool-details-store";
 import { TOOL_ROW_HOVER, TOOL_ROW_SELECTED } from "./agent-chat-tool-row-states";
@@ -26,8 +28,8 @@ type RegularToolMessageProps = {
 
 /**
  * One compact line of a tool call. A press on a call with input, output, or an error shows them
- * in the tool details panel. Question answers, file edit cards, and why a policy blocked the call
- * show under the line.
+ * in the tool details panel. The message of a send to another session or its reply, question
+ * answers, file edit cards, and why a policy blocked the call show under the line.
  */
 export const RegularToolMessage = ({
   meta,
@@ -39,6 +41,7 @@ export const RegularToolMessage = ({
   displayName,
 }: RegularToolMessageProps): ReactElement => {
   const details = useToolDetailsRow(messageId);
+  const sessionLine = readSessionToolLine(meta);
   const hasDetails = hasExpandableToolDetails(readToolDetailAvailability(meta));
   const { edits: fileEditData, diffUnavailable: fileDiffUnavailable } = readToolFileEdits(
     meta,
@@ -59,19 +62,14 @@ export const RegularToolMessage = ({
   return (
     <div className="space-y-1 px-1 py-0.5">
       {details ? (
-        <button
-          type="button"
-          disabled={!hasDetails}
-          aria-pressed={hasDetails ? details.isShown : undefined}
-          className={cn(
-            "relative -mx-2 block w-[calc(100%+1rem)] rounded-[7px] px-2 text-left text-inherit outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-            hasDetails && "cursor-pointer",
-            hasDetails && (details.isShown ? TOOL_ROW_SELECTED : TOOL_ROW_HOVER),
-          )}
-          onClick={hasDetails ? details.onClick : undefined}
+        <ToolLinePress
+          details={details}
+          hasDetails={hasDetails}
+          coverChips={hasSessionToolChip(sessionLine?.target ?? null)}
+          label={`${displayName} details`}
         >
           {summaryRow}
-        </button>
+        </ToolLinePress>
       ) : (
         summaryRow
       )}
@@ -90,3 +88,58 @@ export const RegularToolMessage = ({
     </div>
   );
 };
+
+const PRESS_FOCUS_CLASS_NAME =
+  "rounded-[7px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+
+/**
+ * The press area of a tool line that shows its details. A line that holds chips keeps them out of
+ * the button, so each chip stays a button of its own: the button then covers the line under them,
+ * as on a workflow card.
+ */
+function ToolLinePress({
+  details,
+  hasDetails,
+  coverChips,
+  label,
+  children,
+}: {
+  details: NonNullable<ReturnType<typeof useToolDetailsRow>>;
+  hasDetails: boolean;
+  coverChips: boolean;
+  label: string;
+  children: ReactElement;
+}): ReactElement {
+  const pressProps = {
+    type: "button" as const,
+    disabled: !hasDetails,
+    "aria-pressed": hasDetails ? details.isShown : undefined,
+    onClick: hasDetails ? details.onClick : undefined,
+  };
+  const stateClassName = hasDetails && (details.isShown ? TOOL_ROW_SELECTED : TOOL_ROW_HOVER);
+  if (!coverChips) {
+    return (
+      <button
+        {...pressProps}
+        className={cn(
+          "relative -mx-2 block w-[calc(100%+1rem)] px-2 text-left text-inherit",
+          PRESS_FOCUS_CLASS_NAME,
+          hasDetails && "cursor-pointer",
+          stateClassName,
+        )}
+      >
+        {children}
+      </button>
+    );
+  }
+  return (
+    <div className={cn("relative -mx-2 rounded-[7px] px-2", stateClassName)}>
+      <button
+        {...pressProps}
+        aria-label={label}
+        className={cn("absolute inset-0", PRESS_FOCUS_CLASS_NAME, hasDetails && "cursor-pointer")}
+      />
+      <div className="pointer-events-none relative">{children}</div>
+    </div>
+  );
+}

@@ -3,6 +3,12 @@ import type {
   AgentChatUserMessageAnchor,
 } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import {
+  ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
+  ODT_WAIT_SESSION_REPLY_TOOL_NAME,
+} from "@openducktor/contracts";
+import { readOdtToolName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
+import { readSessionSendId } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
+import {
   countFailedCalls,
   type EarlierCalls,
   groupToolRuns,
@@ -131,9 +137,18 @@ export type ToolRunItem = {
 } & EarlierCalls &
   ToolRunSummary;
 
+/** A message that this agent sent to another agent and the wait for its reply, as one item. */
+export type AgentExchangeItem = {
+  kind: "agent_exchange";
+  key: string;
+  send: AgentChatTranscriptRow & { kind: "message" };
+  wait: AgentChatTranscriptRow & { kind: "message" };
+};
+
 export type AgentChatTurnItem =
   | { kind: "row"; key: string; row: AgentChatTranscriptRow }
-  | ToolRunItem;
+  | ToolRunItem
+  | AgentExchangeItem;
 
 const NO_EARLIER_CALLS: EarlierCalls = { earlierCallCount: 0, shownEarlierCount: 0 };
 
@@ -175,10 +190,67 @@ const readToolRunItem = (
   return item;
 };
 
+/** The send ID of a session tool call of this kind that did not fail, or null for other rows. */
+const readExchangeSendId = (
+  row: AgentChatTranscriptRow,
+  tool: typeof ODT_SEND_SESSION_MESSAGE_TOOL_NAME | typeof ODT_WAIT_SESSION_REPLY_TOOL_NAME,
+): string | null => {
+  if (row.kind !== "message") return null;
+  const meta = row.message.meta;
+  if (meta?.kind !== "tool" || meta.status === "error" || meta.denial) return null;
+  return readOdtToolName(meta.tool) === tool ? readSessionSendId(meta) : null;
+};
+
+// An exchange keeps its item while its two rows do not change, so its group compares it at once.
+const knownExchanges = new WeakMap<AgentChatTranscriptRow, AgentExchangeItem>();
+
+const readExchangeItem = (
+  send: AgentChatTranscriptRow & { kind: "message" },
+  wait: AgentChatTranscriptRow & { kind: "message" },
+): AgentExchangeItem => {
+  const previous = knownExchanges.get(send);
+  if (previous && previous.wait === wait) return previous;
+  const item: AgentExchangeItem = {
+    kind: "agent_exchange",
+    key: `${send.key}:agent-exchange`,
+    send,
+    wait,
+  };
+  knownExchanges.set(send, item);
+  return item;
+};
+
 /**
- * The rows of a turn in the row window, with each tool run as one item. With
- * `collapseFinishedRuns`, a run whose calls all ended and that another row follows folds, unless
- * the reader opened it.
+ * Joins a send to another agent and the wait that follows it for the same message into one item,
+ * so the transcript shows them as one conversation.
+ */
+const joinAgentExchanges = (items: AgentChatTurnItem[]): AgentChatTurnItem[] => {
+  const joined: AgentChatTurnItem[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const next = items[index + 1];
+    if (item?.kind === "row" && next?.kind === "row") {
+      const sendId = readExchangeSendId(item.row, ODT_SEND_SESSION_MESSAGE_TOOL_NAME);
+      if (
+        sendId !== null &&
+        item.row.kind === "message" &&
+        next.row.kind === "message" &&
+        readExchangeSendId(next.row, ODT_WAIT_SESSION_REPLY_TOOL_NAME) === sendId
+      ) {
+        joined.push(readExchangeItem(item.row, next.row));
+        index += 1;
+        continue;
+      }
+    }
+    if (item) joined.push(item);
+  }
+  return joined;
+};
+
+/**
+ * The rows of a turn in the row window, with each tool run and each exchange between agents as
+ * one item. With `collapseFinishedRuns`, a run whose calls all ended and that another row follows
+ * folds, unless the reader opened it.
  */
 export const buildTurnItems = (
   rows: readonly AgentChatTranscriptRow[],
@@ -186,12 +258,14 @@ export const buildTurnItems = (
   folds: ToolRunFolds,
   collapseFinishedRuns: boolean,
 ): AgentChatTurnItem[] =>
-  rows.map((row) => {
-    const run = windowRows.runs.get(row.key);
-    if (!run) return { kind: "row", key: row.key, row };
-    const foldsByDefault = collapseFinishedRuns && windowRows.settledRunKeys.has(run.runKey);
-    return readToolRunItem(run, folds, foldsByDefault);
-  });
+  joinAgentExchanges(
+    rows.map((row) => {
+      const run = windowRows.runs.get(row.key);
+      if (!run) return { kind: "row", key: row.key, row };
+      const foldsByDefault = collapseFinishedRuns && windowRows.settledRunKeys.has(run.runKey);
+      return readToolRunItem(run, folds, foldsByDefault);
+    }),
+  );
 
 /** The items of rows that show without a row window, as in the tour. */
 export const buildToolRunItems = (

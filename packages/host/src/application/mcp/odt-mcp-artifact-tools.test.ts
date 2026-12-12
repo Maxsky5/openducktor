@@ -1,3 +1,4 @@
+import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { createTaskSyncService } from "../tasks/sync/task-sync-service";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -153,6 +154,7 @@ const bridgeWith = (
     } satisfies ManagedCallerResolver,
     taskAssetReadService: { readBatch: () => Effect.die("Unexpected task asset read") },
     sessionHtmlPreviews: { publish: () => Effect.die("Unexpected HTML preview publish") },
+    sessionTools: unexpectedSessionTools,
     workspaceSettingsService: {
       listWorkspaces: () => Effect.die("Unexpected workspace scan"),
       getLocalRepoConfig: (workspace) => {

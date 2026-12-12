@@ -2,6 +2,7 @@ import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/ta
 import {
   odtCallerSchema,
   type OdtBrowserToolName,
+  type OdtSessionToolName,
   type OdtToolName,
   type WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
@@ -41,8 +42,11 @@ export const ODT_MCP_READ_TOOL_NAMES = [
 
 export type OdtMcpReadToolName = (typeof ODT_MCP_READ_TOOL_NAMES)[number];
 
-/** Workspace tools that act on tasks. Browser tools also need the calling session. */
-export type OdtMcpTaskToolName = Exclude<WorkspaceScopedOdtToolName, OdtBrowserToolName>;
+/** Workspace tools that act on tasks. Browser and session tools have their own handlers. */
+export type OdtMcpTaskToolName = Exclude<
+  WorkspaceScopedOdtToolName,
+  OdtBrowserToolName | OdtSessionToolName
+>;
 
 export type OdtMcpMutationToolName = Exclude<OdtMcpTaskToolName, OdtMcpReadToolName>;
 
@@ -77,6 +81,7 @@ export type CreateOdtMcpToolContextInput = {
   browserCallers: BrowserCallerResolver;
   managedCallers: ManagedCallerResolver;
   sessionHtmlPreviews: Pick<SessionHtmlPreviewService, "publish">;
+  sessionTools: import("../session-directory/session-tools").SessionTools;
   taskAssetReadService: OdtMcpTaskAssetReadService;
   taskService: OdtMcpTaskService;
   workspaceSettingsService: OdtMcpWorkspaceSettingsService;
@@ -89,6 +94,7 @@ export const createOdtMcpToolContext = ({
   browserCallers,
   managedCallers,
   sessionHtmlPreviews,
+  sessionTools,
   taskAssetReadService,
   taskService,
   workspaceSettingsService,
@@ -131,6 +137,7 @@ export const createOdtMcpToolContext = ({
     browserCallers,
     managedCallers,
     sessionHtmlPreviews,
+    sessionTools,
     taskAssetReadService,
     taskService,
     workspaceSettingsService,

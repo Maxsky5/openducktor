@@ -1,8 +1,9 @@
-import type { PullRequestSearchItem } from "@openducktor/contracts";
+import type { PullRequestSearchItem, SessionDirectoryEntry } from "@openducktor/contracts";
 import type { AgentFileSearchResult } from "@openducktor/core";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   buildReferenceMenuItems,
+  referenceMenuError,
   filterSkills,
   filterSlashCommands,
   filterSubagents,
@@ -15,6 +16,11 @@ import {
   pullRequestPickerNoticeText,
 } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { usePullRequestPicker } from "@openducktor/frontend-core/sessions/composer/use-pull-request-picker";
+import {
+  type SessionMentionResults,
+  type SessionMentionScope,
+  useSessionMentionResults,
+} from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { useEffect, useMemo, useState } from "react";
 import { REPOSITORY_SETTINGS_ELSEWHERE } from "@/features/repository-settings-elsewhere";
 import {
@@ -25,7 +31,7 @@ import {
 
 /** The rows that the suggestion list shows at most. Typing narrows a long catalog. */
 const MAX_SUGGESTIONS = 30;
-const FILE_SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_DEBOUNCE_MS = 150;
 
 export type ComposerSuggestions = {
   items: ComposerSuggestion[];
@@ -93,85 +99,127 @@ export const pullRequestListStatus = (
   }
 };
 
-type FileSearch = {
+type Search<Result> = {
   query: string;
-  results: AgentFileSearchResult[];
+  results: Result[];
   error: string | null;
   pending: boolean;
 };
 
 /**
- * The suggestions for the trigger at the caret: slash commands, skills, or subagents and files.
- * The file search waits a moment after the last key, so fast typing sends one search. The rows
- * change only with the trigger and the catalogs, so a composer render keeps the rows and their
- * memoized views.
+ * The results of a search for the query, sent a moment after the last key, so fast typing sends
+ * one search. A null query or search sends none. A new query keeps the last results, marked as
+ * pending, until its own results arrive.
  */
-export function useComposerSuggestions(
-  trigger: ComposerTrigger | null,
-  promptInput: SessionPromptInput,
-): ComposerSuggestions {
-  const { slashCommands, skills, subagents, searchFiles, support } = promptInput;
-  const { supportsFileSearch, supportsSubagentReferences } = support;
-  const fileQuery = trigger?.kind === "reference" && supportsFileSearch ? trigger.query : null;
-  const [fileSearch, setFileSearch] = useState<FileSearch | null>(null);
-
+function useDebouncedSearch<Result>(
+  query: string | null,
+  search: ((query: string) => Promise<Result[]>) | null,
+  failure: string,
+): Search<Result> | null {
+  const [state, setState] = useState<Search<Result> | null>(null);
   useEffect(() => {
-    if (fileQuery === null) return;
+    if (query === null || search === null) return;
     let active = true;
     const timer = setTimeout(() => {
-      setFileSearch({ query: fileQuery, results: [], error: null, pending: true });
-      searchFiles(fileQuery).then(
+      // The rows of the last search stay until the new results arrive, so the menu never jumps.
+      setState((previous) => ({
+        query,
+        results: previous?.results ?? [],
+        error: null,
+        pending: true,
+      }));
+      search(query).then(
         (results) => {
-          if (active) setFileSearch({ query: fileQuery, results, error: null, pending: false });
+          if (active) setState({ query, results, error: null, pending: false });
         },
         (cause: Error) => {
           if (active) {
-            setFileSearch({
-              query: fileQuery,
+            setState({
+              query,
               results: [],
-              error: `Failed to search files. ${errorMessage(cause)}`,
+              error: `${failure} ${errorMessage(cause)}`,
               pending: false,
             });
           }
         },
       );
-    }, FILE_SEARCH_DEBOUNCE_MS);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [fileQuery, searchFiles]);
+  }, [failure, query, search]);
+  if (query === null || search === null || state === null) return null;
+  // While the new query waits for its search, the last results show as pending.
+  return state.query === query ? state : { ...state, query, error: null, pending: true };
+}
+
+/**
+ * The suggestions for the trigger at the caret: slash commands, skills, or sessions, subagents,
+ * and files. The file and session searches wait a moment after the last key, so fast typing
+ * sends one search. The rows change only with the trigger and the catalogs, so a composer render
+ * keeps the rows and their memoized views.
+ */
+export function useComposerSuggestions(
+  trigger: ComposerTrigger | null,
+  promptInput: SessionPromptInput,
+  sessionMentionScope: SessionMentionScope | null,
+): ComposerSuggestions {
+  const { slashCommands, skills, subagents, searchFiles, support } = promptInput;
+  const { supportsFileSearch, supportsSubagentReferences } = support;
+  const referenceQuery = trigger?.kind === "reference" ? trigger.query : null;
+  const current = useDebouncedSearch<AgentFileSearchResult>(
+    supportsFileSearch ? referenceQuery : null,
+    searchFiles,
+    "Failed to search files.",
+  );
+  // A bare `@` keeps the menu of files and subagents. Sessions need at least one character.
+  const sessions = useSessionMentionResults(sessionMentionScope, referenceQuery);
 
   const commandCatalog = slashCommands.slashCommands;
   const skillCatalog = skills.skills;
   const subagentCatalog = subagents.subagents;
-  const current =
-    trigger?.kind === "reference" && fileSearch?.query === trigger.query ? fileSearch : null;
-  const items = useMemo((): ComposerSuggestion[] => {
-    if (!trigger || trigger.kind === "pull_request") return [];
-    if (trigger.kind === "slash") {
-      return filterSlashCommands(commandCatalog, trigger.query)
-        .slice(0, MAX_SUGGESTIONS)
-        .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
-    }
-    if (trigger.kind === "skill") {
-      return filterSkills(skillCatalog, trigger.query)
-        .slice(0, MAX_SUGGESTIONS)
-        .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
-    }
-    const subagentMatches = supportsSubagentReferences
-      ? filterSubagents(subagentCatalog, trigger.query)
-      : [];
-    return buildReferenceMenuItems(subagentMatches, current?.results ?? [], trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map(toReferenceSuggestion);
-  }, [commandCatalog, current, skillCatalog, subagentCatalog, supportsSubagentReferences, trigger]);
+  const items = useMemo(
+    (): ComposerSuggestion[] =>
+      trigger && trigger.kind !== "pull_request"
+        ? suggestionItems(trigger, {
+            commands: commandCatalog,
+            skills: skillCatalog,
+            subagents: supportsSubagentReferences ? subagentCatalog : null,
+            files: current?.results ?? [],
+            sessions: sessions.entries,
+          })
+        : [],
+    [
+      commandCatalog,
+      current,
+      sessions,
+      skillCatalog,
+      subagentCatalog,
+      supportsSubagentReferences,
+      trigger,
+    ],
+  );
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
+  return {
+    ...NONE,
+    items,
+    ...triggerStatus(trigger, promptInput, { files: current, sessions }),
+  };
+}
+
+/** Whether the rows of a trigger load, and why they failed. */
+const triggerStatus = (
+  trigger: ComposerTrigger,
+  { slashCommands, skills, subagents, support }: SessionPromptInput,
+  searches: {
+    files: Search<AgentFileSearchResult> | null;
+    sessions: SessionMentionResults;
+  },
+): Pick<ComposerSuggestions, "isLoading" | "error" | "retry"> => {
   if (trigger.kind === "slash") {
     return {
-      ...NONE,
-      items,
       isLoading: slashCommands.isSlashCommandsLoading,
       error: slashCommands.slashCommandsError,
       retry: slashCommands.retrySlashCommands,
@@ -179,22 +227,71 @@ export function useComposerSuggestions(
   }
   if (trigger.kind === "skill") {
     return {
-      ...NONE,
-      items,
       isLoading: skills.isSkillsLoading,
       error: skills.skillsError,
       retry: skills.retrySkills,
     };
   }
+  const { files, sessions } = searches;
+  const filesPending = support.supportsFileSearch && (files === null || files.pending);
   return {
-    ...NONE,
-    items,
-    isLoading:
-      subagents.isSubagentsLoading || (supportsFileSearch && (current === null || current.pending)),
-    error: current?.error ?? subagents.subagentsError,
-    retry: current?.error ? null : subagents.retrySubagents,
+    isLoading: subagents.isSubagentsLoading || filesPending || sessions.isPending,
+    ...referenceFailure(files?.error ?? null, sessions.error, subagents),
   };
-}
+};
+
+/** The error of the `@` menu, and its retry, which only the subagent catalog has. */
+const referenceFailure = (
+  fileError: string | null,
+  sessionError: string | null,
+  subagents: SessionPromptInput["subagents"],
+): Pick<ComposerSuggestions, "error" | "retry"> => {
+  const failure = referenceMenuError({
+    files: fileError,
+    sessions: sessionError,
+    subagents: subagents.subagentsError,
+  });
+  if (failure === null) return { error: null, retry: null };
+  return {
+    error: failure.error,
+    retry: failure.source === "subagents" ? subagents.retrySubagents : null,
+  };
+};
+
+/** The rows of a trigger. */
+const suggestionItems = (
+  trigger: ComposerTrigger,
+  catalogs: {
+    commands: SessionPromptInput["slashCommands"]["slashCommands"];
+    skills: SessionPromptInput["skills"]["skills"];
+    /** Null when the runtime has no subagent references. */
+    subagents: SessionPromptInput["subagents"]["subagents"] | null;
+    files: AgentFileSearchResult[];
+    sessions: readonly SessionDirectoryEntry[];
+  },
+): ComposerSuggestion[] => {
+  if (trigger.kind === "slash") {
+    return filterSlashCommands(catalogs.commands, trigger.query)
+      .slice(0, MAX_SUGGESTIONS)
+      .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
+  }
+  if (trigger.kind === "skill") {
+    return filterSkills(catalogs.skills, trigger.query)
+      .slice(0, MAX_SUGGESTIONS)
+      .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
+  }
+  const subagentMatches = catalogs.subagents
+    ? filterSubagents(catalogs.subagents, trigger.query)
+    : [];
+  return buildReferenceMenuItems({
+    sessions: catalogs.sessions,
+    subagents: subagentMatches,
+    files: catalogs.files,
+    query: trigger.query,
+  })
+    .map(toReferenceSuggestion)
+    .slice(0, MAX_SUGGESTIONS);
+};
 
 /** The `#` pull request picker of a trigger, or null for a trigger of another kind. */
 export function usePullRequestSuggestions(

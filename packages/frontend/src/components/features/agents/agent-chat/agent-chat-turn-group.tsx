@@ -1,5 +1,6 @@
 import { memo, type ReactElement } from "react";
 import { AgentChatThreadRow } from "./agent-chat-thread-row";
+import { AgentExchangeGroup } from "./agent-chat-agent-exchange-group";
 import { ToolRunGroup } from "./agent-chat-tool-run";
 import {
   type AgentChatTurnRowProps,
@@ -48,7 +49,9 @@ export const AgentChatTurnGroup = memo(function AgentChatTurnGroup({
   return (
     <div>
       {turn.items.map((item) =>
-        item.kind === "tool_run" ? (
+        item.kind === "agent_exchange" ? (
+          <AgentExchangeGroup key={item.key} item={item} />
+        ) : item.kind === "tool_run" ? (
           <ToolRunGroup
             key={item.key}
             item={item}

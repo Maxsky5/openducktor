@@ -48,7 +48,16 @@ import {
   citationQuoteLine,
   type UserAttachmentPart,
   type UserMessageContentNode,
+  type UserMessageOrigin,
+  userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import { AgentChatSessionChip } from "./agent-chat-session-chip";
+import { AgentMessageSender, type AgentParty } from "./agent-chat-agent-message";
+import { SessionExchange } from "./agent-chat-session-tool-message";
+import {
+  isAgentExchangeLine,
+  readSessionToolLine,
+} from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { readUserMessageDisplayContent } from "./agent-chat-user-message-display";
 import { AgentChatTranscriptProse } from "./agent-chat-transcript-prose";
 import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
@@ -164,6 +173,9 @@ const renderUserMessageInlineContent = (
         }
         if (node.kind === "pull_request") {
           return renderUserMessagePullRequestChip(node.pullRequest, node.key);
+        }
+        if (node.kind === "session") {
+          return <AgentChatSessionChip key={node.key} address={node.session} title={node.title} />;
         }
         return renderUserMessageReferenceChip(node.part, node.key);
       })}
@@ -298,11 +310,11 @@ type UserMessageDisplay = {
   annotations: SentBrowserAnnotation[];
   attachments: UserAttachmentPart[];
   isUnread: boolean;
-  originLabel: string | null;
+  origin: UserMessageOrigin | null;
 };
 
 const readUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
-  const { nodes, citations, reviewComments, annotations, attachments, isUnread, originLabel } =
+  const { nodes, citations, reviewComments, annotations, attachments, isUnread, origin } =
     readUserMessageDisplayContent(message);
   return {
     inline: renderUserMessageInlineContent(nodes),
@@ -311,7 +323,7 @@ const readUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay =
     annotations: annotations ?? [],
     attachments,
     isUnread,
-    originLabel,
+    origin,
   };
 };
 
@@ -413,6 +425,18 @@ const UserMessageMeta = ({
   </div>
 );
 
+/** The sender of a message that another agent or the OpenDucktor tools sent, or null. */
+const readAgentParty = (origin: UserMessageOrigin | null): AgentParty | null => {
+  if (!origin || origin.kind === "automation") return null;
+  if (origin.kind === "tools") return { kind: "tools" };
+  return {
+    kind: "session",
+    session: origin.session,
+    label: origin.displayName,
+    title: origin.displayName,
+  };
+};
+
 const UserMessage = ({
   message,
   timeLabel,
@@ -421,10 +445,14 @@ const UserMessage = ({
   timeLabel: string;
 }): ReactElement => {
   const display = readUserMessageDisplay(message);
-  const { isUnread, originLabel } = display;
+  const { isUnread, origin } = display;
+  // A message that another agent or the tools sent names its sender above the bubble.
+  const agentParty = readAgentParty(origin);
+  const originLabel = origin && !agentParty ? userMessageOriginLabel(origin) : null;
 
   return (
     <>
+      {agentParty ? <AgentMessageSender party={agentParty} /> : null}
       {hasUserMessageDisplay(display) ? (
         <UserMessageBubble isUnread={isUnread}>
           <UserMessageDisplayContent display={display} />
@@ -458,6 +486,24 @@ type ToolMessageBodyProps = {
   timeLabel: string;
   sessionWorkingDirectory?: string | null | undefined;
   toolCallPresentation: AgentChatToolCallPresentation | null;
+};
+
+/**
+ * A send to another agent or a wait for its reply that the transcript does not pair, as a
+ * conversation of its own. A failed call keeps its tool line with the error.
+ */
+const renderLoneSessionExchange = (
+  message: AgentChatMessage,
+  meta: ToolMeta,
+): ReactElement | null => {
+  const line = readSessionToolLine(meta);
+  if (!line || !isAgentExchangeLine(line) || meta.status === "error") return null;
+  const call = { message, meta, line };
+  return line.kind === "send" ? (
+    <SessionExchange send={call} wait={null} />
+  ) : (
+    <SessionExchange send={null} wait={call} />
+  );
 };
 
 const ToolMessageBody = ({
@@ -494,6 +540,8 @@ const ToolMessageBody = ({
   if (preview !== null) {
     return <AgentChatHtmlPreview preview={preview} />;
   }
+  const exchange = renderLoneSessionExchange(message, meta);
+  if (exchange) return exchange;
   if (!toolCallPresentation) {
     throw new Error(`Tool Call presentation is missing for ${meta.tool}.`);
   }

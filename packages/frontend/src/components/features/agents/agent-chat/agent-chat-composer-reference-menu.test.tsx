@@ -59,13 +59,15 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
     expect(rendered.container.firstChild).toBeNull();
   });
 
-  test("announces reference loading while the controlled listbox is busy", () => {
+  test("announces reference loading in the menu header while the listbox is busy", () => {
     render(
       <AgentChatComposerReferenceMenu
         listboxId={LISTBOX_ID}
@@ -80,6 +82,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -87,10 +91,8 @@ describe("AgentChatComposerReferenceMenu", () => {
     const loadingFeedback = screen.getAllByRole("status");
     expect(listbox.id).toBe(LISTBOX_ID);
     expect(listbox.getAttribute("aria-busy")).toBe("true");
-    expect(loadingFeedback.map((element) => element.textContent)).toEqual([
-      "Loading subagents",
-      "Searching files",
-    ]);
+    // The header names the first read that runs, so the rows below never move.
+    expect(loadingFeedback.map((element) => element.textContent)).toEqual(["Loading subagents"]);
     expect(loadingFeedback.every((element) => !listbox.contains(element))).toBe(true);
   });
 
@@ -109,6 +111,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -131,6 +135,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -153,6 +159,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -189,6 +197,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onRetrySubagents={null}
         onSelectFile={onSelectFile}
         onSelectSubagent={onSelectSubagent}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -214,6 +224,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -244,6 +256,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -274,6 +288,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={onRetrySubagents}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 
@@ -297,6 +313,8 @@ describe("AgentChatComposerReferenceMenu", () => {
         onSelectFile={() => {}}
         onRetrySubagents={null}
         onSelectSubagent={() => {}}
+        onSelectSession={() => {}}
+        sessionSearchError={null}
       />,
     );
 

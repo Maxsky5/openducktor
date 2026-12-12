@@ -312,6 +312,22 @@ _Avoid_: session state overlay, runtime data hydration, transcript store
 The durable reference used to ask a **Runtime** about one **Agent Session**: runtime kind, repository path, working directory, and external session id, plus task or role context when a user sends or replies. A **Runtime Session Reference** is not a live route.
 _Avoid_: runtime attachment, runtime endpoint, runtime route
 
+**Message Context**:
+The text that OpenDucktor adds to a user message: an inline marker for each chip, one `<openducktor_context>` envelope at the end, and an optional sender note at the start. Runtime history keeps it, so every client and the host read chips back from the message text.
+_Avoid_: context records, message metadata
+
+**Session Mention**:
+A chip in a message that points at another root session of the same workspace. The agent receives a pointer and reads the session on demand.
+_Avoid_: session reference, thread reference
+
+**Session Link**:
+The copyable `openducktor://session?…` address of one root session. It holds no title, so a rename keeps it valid.
+_Avoid_: session reference, session URL
+
+**OpenDucktor Session ID**:
+The compact session identity that the session tools take and return: `task:<taskId>:<sessionId>` or `chat:<chatId>`, with percent-encoded parts. The Session Directory of the workspace resolves it.
+_Avoid_: external session ID, runtime session ID
+
 **Runtime Route Resolution**:
 The low-level registry step that resolves a **Runtime Session Reference** to the live **Runtime Route** only when an adapter call needs to reach the **Runtime Instance**. **Runtime Route Resolution** must fail fast when the matching runtime is unavailable.
 _Avoid_: runtime recovery, repo default fallback, persisted endpoint

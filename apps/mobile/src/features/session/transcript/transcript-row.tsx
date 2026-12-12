@@ -16,23 +16,24 @@ import { NoticeRow } from "./rows/notice-row";
 import { ReasoningPartRow, ReasoningRow } from "./rows/reasoning-row";
 import { RowLayoutProvider } from "./rows/disclosure";
 import { SeparatorRow } from "./rows/separator-row";
+import { AgentExchangeRow, SessionExchangeRow } from "./rows/session-exchange-row";
 import { SubagentRow } from "./rows/subagent-row";
 import { SystemRow } from "./rows/system-row";
 import { TaskToolRow } from "./rows/task-tool-row";
 import { ToolCallRow } from "./rows/tool-call-row";
 import { ToolRunListRow } from "./rows/tool-run-rows";
-import type { ToolRunListItem } from "./transcript-list-items";
+import type { AgentExchangeListItem, ToolRunListItem } from "./transcript-list-items";
 import { UserMessageRow } from "./rows/user-message-row";
 import { ArtifactToolRow, WorkflowToolRow } from "./rows/workflow-tool-row";
 import { useMessageStreaming, useSubagentPendingCount } from "./transcript-row-state";
 import type { MessagePartItem } from "./transcript-message-parts";
-import { messageRowKind } from "./transcript-row-type";
+import { type MessageRowKind, messageRowKind } from "./transcript-row-type";
 import { useTranscriptRows } from "./transcript-rows-context";
 import { messageTimeLabel } from "./transcript-text";
 import { RuntimeHandoffIndicator } from "../runtime-handoff-indicator";
 
 export type TranscriptRowProps = {
-  item: AgentChatTranscriptRow | MessagePartItem | ToolRunListItem;
+  item: AgentChatTranscriptRow | MessagePartItem | ToolRunListItem | AgentExchangeListItem;
 };
 
 /**
@@ -71,6 +72,8 @@ function renderItem(
   switch (item.kind) {
     case "tool_run":
       return <ToolRunListRow item={item} />;
+    case "agent_exchange":
+      return <AgentExchangeRow item={item} />;
     case "message_part":
       return item.look === "reasoning" ? (
         <ReasoningPartRow part={item} />
@@ -95,26 +98,43 @@ function renderItem(
   }
 }
 
-/** The desktop `MessageBody`: the row of each message kind. */
-function MessageRow({
+type ToolRowKind = Extract<
+  MessageRowKind,
+  {
+    kind:
+      | "computer_use"
+      | "task_tool"
+      | "workflow_tool"
+      | "artifact_tool"
+      | "tool"
+      | "session_exchange";
+  }
+>;
+
+const TOOL_ROW_KINDS: ReadonlySet<MessageRowKind["kind"]> = new Set([
+  "computer_use",
+  "task_tool",
+  "workflow_tool",
+  "artifact_tool",
+  "tool",
+  "session_exchange",
+]);
+
+const isToolRowKind = (row: MessageRowKind): row is ToolRowKind => TOOL_ROW_KINDS.has(row.kind);
+
+/** The row of a tool call: its own row for each kind of tool. */
+function ToolRow({
+  row,
   message,
   rowKey,
-  isStreaming,
-  subagentPendingCount,
+  timeLabel,
 }: {
+  row: ToolRowKind;
   message: AgentChatMessage;
   rowKey: string;
-  isStreaming: boolean;
-  subagentPendingCount: number;
+  timeLabel: string;
 }): ReactElement {
-  const { presentToolCall } = useTranscriptRows();
-  const row = messageRowKind(message, presentToolCall);
-  const timeLabel = messageTimeLabel(message);
   switch (row.kind) {
-    case "image":
-      return <ImageGenerationRow part={row.meta} rowKey={rowKey} />;
-    case "reasoning":
-      return <ReasoningRow message={message} rowKey={rowKey} />;
     case "computer_use":
       return (
         <ComputerUseRow
@@ -172,21 +192,48 @@ function MessageRow({
           rowKey={rowKey}
         />
       );
+    case "session_exchange":
+      return <SessionExchangeRow row={row} message={message} />;
+  }
+}
+
+/** The desktop `MessageBody`: the row of each message kind. */
+function MessageRow({
+  message,
+  rowKey,
+  isStreaming,
+  subagentPendingCount,
+}: {
+  message: AgentChatMessage;
+  rowKey: string;
+  isStreaming: boolean;
+  subagentPendingCount: number;
+}): ReactElement {
+  const { presentToolCall } = useTranscriptRows();
+  const row = messageRowKind(message, presentToolCall);
+  const timeLabel = messageTimeLabel(message);
+  if (isToolRowKind(row)) {
+    return <ToolRow row={row} message={message} rowKey={rowKey} timeLabel={timeLabel} />;
+  }
+  switch (row.kind) {
+    case "image":
+      return <ImageGenerationRow part={row.meta} rowKey={rowKey} />;
+    case "reasoning":
+      return <ReasoningRow message={message} rowKey={rowKey} />;
     case "html_preview":
       return <HtmlPreviewRow meta={row.meta} preview={row.preview} rowKey={rowKey} />;
     case "subagent":
       return <SubagentRow meta={row.meta} pendingCount={subagentPendingCount} />;
     case "notice":
-      if (row.meta.reason === "runtime_handoff") {
-        return (
-          <RuntimeHandoffIndicator
-            direction={row.meta.direction}
-            title={row.meta.title}
-            detail={row.meta.contextNote}
-          />
-        );
-      }
-      return <NoticeRow message={message} meta={row.meta} timeLabel={timeLabel} />;
+      return row.meta.reason === "runtime_handoff" ? (
+        <RuntimeHandoffIndicator
+          direction={row.meta.direction}
+          title={row.meta.title}
+          detail={row.meta.contextNote}
+        />
+      ) : (
+        <NoticeRow message={message} meta={row.meta} timeLabel={timeLabel} />
+      );
     case "user":
       return <UserMessageRow message={message} rowKey={rowKey} timeLabel={timeLabel} />;
     case "assistant":

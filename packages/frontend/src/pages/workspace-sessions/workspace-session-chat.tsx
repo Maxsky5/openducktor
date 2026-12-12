@@ -1,3 +1,4 @@
+import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import {
   useSessionGoalRow,
@@ -125,6 +126,10 @@ function useWorkspaceSessionChatSurface({
   const session = useAgentSession(identity);
   useWorkspaceSessionToolRefresh(session, onToolRefresh);
   const chatDrafts = useClientConnection().drafts.chat;
+  const sessionMentionScope = useSessionMentionScope(workspace.workspaceId, {
+    kind: "workspace",
+    workspaceSessionId: record.id,
+  });
   const draftPersistence = useMemo(
     () => createWorkspaceSessionChatDraftPersistence(chatDrafts, workspace.workspaceId, record.id),
     [chatDrafts, workspace.workspaceId, record.id],
@@ -314,7 +319,11 @@ function useWorkspaceSessionChatSurface({
         foregroundTurnActive: chatState.foregroundTurnActive,
         isWaitingInput,
         selectedModelDescriptor: picker.selectedModelEntry,
-        draftRules: { reusablePrompts, supportsAttachments: support.supportsAttachments },
+        draftRules: {
+          reusablePrompts,
+          supportsAttachments: support.supportsAttachments,
+          sessionMentionScope,
+        },
         sendAgentMessage: operations.sendAgentMessage,
         target,
         decorateParts: decorateOutgoingParts,
@@ -400,6 +409,7 @@ function useWorkspaceSessionChatSurface({
       contextUsage,
       stopSession: operations.stopAgentSession,
       pullRequestSource,
+      sessionMentionScope,
     }),
   });
   const pendingSubmittedComposer =

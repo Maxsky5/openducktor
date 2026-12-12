@@ -1,23 +1,34 @@
 import {
+  type AgentMessageSender,
   type AgentSessionUserMessagePart,
   findPullRequestReferences,
+  findSessionLinks,
+  formatTerminalExcerptSource,
+  isGoalSlashCommand,
+  type MessageContextBodyPart,
+  type MessageContextOpaquePart,
+  parseMessageContextParts,
+  parseSessionLink,
   type PullRequestReference,
+  readMessageContextVisibleText,
+  type SessionAddress,
   shortenPullRequestReferences,
   splitPullRequestReferences,
   textAfterLeadingGoalCommand,
 } from "@openducktor/contracts";
-import type { AgentUserMessageDisplayPart } from "@openducktor/core";
+import {
+  type AgentUserMessageDisplayPart,
+  shouldInsertSyntheticSpaceBeforePart,
+} from "@openducktor/core";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { TerminalExcerpt } from "../../terminals/terminal-excerpt";
+import { pullRequestChipLabel } from "../../tasks/pull-requests/pull-request-presentation";
+import { SESSION_PLACEHOLDER_LABEL } from "../session-directory-presentation";
+import { awaitsRuntime } from "./user-message-state";
 import type { SentChatCitation } from "../../citations/chat-citation-block";
 import type { SentReviewComment } from "../../drafts/review-comment-message";
-import {
-  formatTerminalExcerptSource,
-  splitTextWithTerminalExcerpts,
-  type TerminalExcerpt,
-} from "../../terminals/terminal-excerpt";
 import { withoutTextRange } from "./message-text-range";
 import { readSentMessageBlocks } from "./sent-message-blocks";
-import { awaitsRuntime } from "./user-message-state";
 
 const USER_MESSAGE_REFERENCE_KINDS = [
   "file_reference",
@@ -48,16 +59,144 @@ type DisplayReferencePart = Extract<
 export type UserAttachmentPart = Extract<AgentUserMessageDisplayPart, { kind: "attachment" }>;
 
 /**
- * One piece of a user message: plain text, a reference that shows as a chip, a pull request that
- * the message text names, or the `/goal` command that starts a goal message and shows as a goal
- * chip.
+ * Text, a terminal excerpt chip, a session chip, or a pull request chip of a message text. A
+ * session chip comes from a session mention or a session link. `title` is the name at send time,
+ * or the label of a Markdown link. Clients show the current name of the session instead.
+ * `linkText` is the text of a session link that the message holds as text, or null for a session
+ * mention.
+ */
+export type MessageTextContentNode =
+  | { kind: "text"; key: string; text: string }
+  | { kind: "terminal_excerpt"; key: string; excerpt: TerminalExcerpt }
+  | {
+      kind: "session";
+      key: string;
+      session: SessionAddress;
+      title: string | null;
+      linkText: string | null;
+    }
+  | { kind: "pull_request"; key: string; pullRequest: PullRequestReference };
+
+/**
+ * One piece of a user message: plain text, a chip, or the `/goal` command that starts a goal
+ * message and shows as a goal chip.
  */
 export type UserMessageContentNode =
-  | { kind: "text"; key: string; text: string }
+  | MessageTextContentNode
   | { kind: "reference"; key: string; part: DisplayReferencePart }
-  | { kind: "pull_request"; key: string; pullRequest: PullRequestReference }
-  | { kind: "goal_command"; key: string }
-  | { kind: "terminal_excerpt"; key: string; excerpt: TerminalExcerpt };
+  | { kind: "goal_command"; key: string };
+
+/** Who sent a message that the user did not type in this session. */
+export type UserMessageOrigin =
+  | {
+      kind: "session";
+      /** The address of the sender session, or null when its link is not valid. */
+      session: SessionAddress | null;
+      sessionId: string;
+      /** The name of the sender session at send time. */
+      displayName: string;
+    }
+  | { kind: "tools" }
+  | { kind: "automation"; name: string };
+
+/** True for a message that another agent or outside tools sent, which shows as an agent message. */
+const isFromAgent = (origin: UserMessageOrigin | null): boolean =>
+  origin?.kind === "session" || origin?.kind === "tools";
+
+/** The words before the sender of a queued message that another agent or the tools sent. */
+export const QUEUED_AGENT_MESSAGE_SENDER_PREFIX = "From";
+
+/** The sender of a message that came through the OpenDucktor tools from outside an agent session. */
+export const TOOLS_SENDER_NAME = "OpenDucktor tools";
+
+/**
+ * The text of who sent a message: the sender session name, "Sent through OpenDucktor tools", or
+ * the automation. A session sender shows as a chip where a client can.
+ */
+export const userMessageOriginLabel = (origin: UserMessageOrigin): string => {
+  if (origin.kind === "session") return origin.displayName;
+  if (origin.kind === "tools") return "Sent through OpenDucktor tools";
+  return `Automation · ${origin.name}`;
+};
+
+/** The text and chips of plain message text: pull request references, then session links. */
+const linkNodes = (text: string, key: string): MessageTextContentNode[] => {
+  const pieces = splitPullRequestReferences(text);
+  // A text without pull requests keeps its key.
+  if (pieces.length <= 1 && pieces[0]?.kind !== "pull_request") return sessionLinkNodes(text, key);
+  return pieces.flatMap((piece): MessageTextContentNode[] =>
+    piece.kind === "text"
+      ? sessionLinkNodes(piece.text, `${key}-${piece.start}`)
+      : [
+          {
+            kind: "pull_request",
+            key: `${key}-pull-request-${piece.start}`,
+            pullRequest: piece.reference,
+          },
+        ],
+  );
+};
+
+const sessionLinkNodes = (text: string, key: string): MessageTextContentNode[] => {
+  const links = findSessionLinks(text);
+  if (links.length === 0) return text.length > 0 ? [{ kind: "text", key, text }] : [];
+  const nodes: MessageTextContentNode[] = [];
+  let cursor = 0;
+  for (const link of links) {
+    if (link.start > cursor) {
+      nodes.push({ kind: "text", key: `${key}-t${cursor}`, text: text.slice(cursor, link.start) });
+    }
+    nodes.push({
+      kind: "session",
+      key: `${key}-l${link.start}`,
+      session: link.address,
+      title: link.label,
+      linkText: text.slice(link.start, link.end),
+    });
+    cursor = link.end;
+  }
+  if (cursor < text.length) {
+    nodes.push({ kind: "text", key: `${key}-t${cursor}`, text: text.slice(cursor) });
+  }
+  return nodes;
+};
+
+/** The nodes of one text piece of a parsed message: its text with links, and its context chips. */
+const textPieceNodes = (
+  body: readonly MessageContextBodyPart[],
+  key: string,
+): MessageTextContentNode[] =>
+  body.flatMap((piece, index): MessageTextContentNode[] => {
+    const pieceKey = index === 0 ? key : `${key}-${index}`;
+    if (piece.kind === "text") return linkNodes(piece.text, pieceKey);
+    const { context } = piece;
+    if (context.kind === "terminal") {
+      return [{ kind: "terminal_excerpt", key: pieceKey, excerpt: context.excerpt }];
+    }
+    if (context.kind === "session") {
+      return [
+        {
+          kind: "session",
+          key: pieceKey,
+          session: context.session,
+          title: context.title,
+          linkText: null,
+        },
+      ];
+    }
+    return [];
+  });
+
+const senderOrigin = (sender: AgentMessageSender | null): UserMessageOrigin | null => {
+  if (sender === null) return null;
+  if (sender.kind === "tools") return { kind: "tools" };
+  return {
+    kind: "session",
+    session: parseSessionLink(sender.link),
+    sessionId: sender.sessionId,
+    displayName: sender.displayName,
+  };
+};
 
 /**
  * Every runtime reports a `/goal` message as text, live and in history, so the chat finds the
@@ -76,13 +215,17 @@ const withGoalCommandNode = (
 };
 
 export type UserMessageContent = {
-  /** The text and reference chips in reading order, or null when the message has no text. */
+  /** The text and chips in reading order, or null when the message has no text. */
   nodes: UserMessageContentNode[] | null;
   attachments: UserAttachmentPart[];
   /** True while the host queues the message and the agent has not read it. */
   isUnread: boolean;
   /** Who sent a message that the user did not type, or null for a message of the user. */
-  originLabel: string | null;
+  origin: UserMessageOrigin | null;
+  /** True when another agent or outside tools sent the message: it shows as an agent message. */
+  fromAgent: boolean;
+  /** True when the message shows a bubble: text, chips, or files. */
+  hasBody: boolean;
   /** The cited passages that the message carries after its text. */
   citations: SentChatCitation[];
   /** The Git diff comments that the message carries after its text. */
@@ -128,48 +271,8 @@ const canUseOrderedParts = (parts: readonly AgentUserMessageDisplayPart[]): bool
   return hasReference;
 };
 
-type TextContentNode = Extract<UserMessageContentNode, { kind: "text" | "pull_request" }>;
-
-/** The text and pull request chips of one message text, such as a text part in the queue. */
-export const buildTextContentNodes = (text: string, key: string): TextContentNode[] => {
-  const pieces = splitPullRequestReferences(text);
-  // A text without pull requests keeps its key.
-  const textKey = (start: number): string => (pieces.length === 1 ? key : `${key}-${start}`);
-  return pieces.map((piece): TextContentNode => {
-    if (piece.kind === "text") return { kind: "text", key: textKey(piece.start), text: piece.text };
-    return {
-      kind: "pull_request",
-      key: `${key}-pull-request-${piece.start}`,
-      pullRequest: piece.reference,
-    };
-  });
-};
-
-/**
- * The nodes of a transcript text. Terminal excerpts come first, so a pull request link inside the
- * output of a terminal stays part of its excerpt.
- */
 const pushText = (nodes: UserMessageContentNode[], text: string, key: string): void => {
-  const pieces = splitTextWithTerminalExcerpts(text);
-  if (!pieces.some((piece) => piece.kind === "terminal_excerpt")) {
-    nodes.push(...buildTextContentNodes(text, key));
-    return;
-  }
-  let textOffset = 0;
-  let excerptCount = 0;
-  for (const piece of pieces) {
-    if (piece.kind === "text") {
-      nodes.push(...buildTextContentNodes(piece.text, `${key}-t-${textOffset}`));
-      textOffset += piece.text.length;
-    } else {
-      excerptCount += 1;
-      nodes.push({
-        kind: "terminal_excerpt",
-        key: `${key}-ex-${excerptCount}`,
-        excerpt: piece.excerpt,
-      });
-    }
-  }
+  if (text.length > 0) nodes.push({ kind: "text", key, text });
 };
 
 const buildOrderedNodes = (
@@ -344,9 +447,9 @@ const readUserMessageBody = (
 };
 
 /**
- * The text, reference chips, attachments, citations, and queue state of a user message. A
- * `textEnd` from `readUserMessageText` cuts the text there, so the client can show the rest in
- * another way.
+ * The text, chips, attachments, citations, review comments, queue state, and sender of a user
+ * message. A `textEnd` from `readUserMessageText` cuts the text there, so the client can show the
+ * rest in another way.
  */
 export const buildUserMessageContent = (
   message: AgentChatMessage,
@@ -354,14 +457,150 @@ export const buildUserMessageContent = (
 ): UserMessageContent => {
   const meta = message.meta?.kind === "user" ? message.meta : null;
   const { text, parts, citations, reviewComments } = readUserMessageBody(message, textEnd);
+  const sourceNodes = buildUserMessageContentNodes(text, parts) ?? [];
+  // One parse reads the sender note, the envelope, and the markers of every text node.
+  const parsed = parseMessageContextParts(
+    sourceNodes.map((node) =>
+      node.kind === "text" ? { kind: "text" as const, text: node.text } : opaqueNode(node),
+    ),
+  );
+  const nodes = parsed.parts.flatMap((piece, index): UserMessageContentNode[] => {
+    if (piece.kind === "opaque") return [piece.value];
+    return textPieceNodes(piece.body, sourceNodes[index]?.key ?? `text-${index}`);
+  });
+  const origin =
+    senderOrigin(parsed.sender) ??
+    (meta?.origin ? { kind: "automation" as const, name: meta.origin.name } : null);
+  const contentNodes = withGoalCommandNode(nodes.length > 0 ? nodes : null);
+  const attachments = readUserMessageParts(message).filter(isAttachmentPart);
   return {
-    nodes: withGoalCommandNode(buildUserMessageContentNodes(text, parts)),
-    attachments: readUserMessageParts(message).filter(isAttachmentPart),
+    nodes: contentNodes,
+    attachments,
     isUnread: meta ? awaitsRuntime(meta.state) : false,
-    originLabel: meta?.origin ? `Automation · ${meta.origin.name}` : null,
+    origin,
+    fromAgent: isFromAgent(origin),
+    hasBody: contentNodes !== null || attachments.length > 0,
     citations,
     reviewComments,
   };
+};
+
+/** A piece of a message for the codec: text, or a part that it keeps in its place. */
+type MessagePiece<Value> = { kind: "text"; text: string } | MessageContextOpaquePart<Value>;
+
+const opaqueNode = <Value>(value: Value): MessageContextOpaquePart<Value> => ({
+  kind: "opaque",
+  value,
+});
+
+/** A structured part of a queued message that shows as a chip: a command or a reference. */
+export type QueuedMessageChipPart = Exclude<
+  AgentSessionUserMessagePart,
+  { kind: "text" | "attachment" }
+>;
+
+type QueuedInlinePart = Exclude<AgentSessionUserMessagePart, { kind: "attachment" }>;
+
+type QueuedMessageItem =
+  | MessageTextContentNode
+  | { kind: "part"; key: string; part: QueuedMessageChipPart };
+
+export type QueuedMessageContent = {
+  /**
+   * The text and chips in reading order, with the space between a command and its argument, as
+   * the runtime reads them. Attachments are not here.
+   */
+  items: QueuedMessageItem[];
+  origin: UserMessageOrigin | null;
+  /** True when another agent or outside tools sent the message. */
+  fromAgent: boolean;
+  /** True when the message has text, chips, or files to show. */
+  hasBody: boolean;
+};
+
+/** The message part that an item reads as, for the space after a command. */
+const itemMessagePart = (item: QueuedMessageItem): QueuedInlinePart | null => {
+  if (item.kind === "part") return item.part;
+  if (item.kind === "text") return { kind: "text", text: item.text };
+  return null;
+};
+
+/** The items with a space after a command that the runtime reads before its argument. */
+const withCommandSpaces = (items: readonly QueuedMessageItem[]): QueuedMessageItem[] => {
+  const spaced: QueuedMessageItem[] = [];
+  let previous: QueuedInlinePart | null = null;
+  for (const item of items) {
+    const part = itemMessagePart(item);
+    if (
+      part &&
+      previous?.kind === "slash_command" &&
+      !isGoalSlashCommand(previous.command) &&
+      shouldInsertSyntheticSpaceBeforePart(previous, part)
+    ) {
+      spaced.push({ kind: "text", key: `${item.key}-space`, text: " " });
+    }
+    spaced.push(item);
+    previous = part;
+  }
+  return spaced;
+};
+
+/** The content of a queued message, read in the same way as a sent message. */
+export const buildQueuedMessageContent = (
+  parts: readonly AgentSessionUserMessagePart[],
+): QueuedMessageContent => {
+  const parsed = parseMessageContextParts<QueuedMessageChipPart>(
+    parts.flatMap((part): Array<MessagePiece<QueuedMessageChipPart>> => {
+      if (part.kind === "attachment") return [];
+      return part.kind === "text" ? [part] : [opaqueNode(part)];
+    }),
+  );
+  const items = withCommandSpaces(
+    parsed.parts.flatMap((piece, index): QueuedMessageItem[] =>
+      piece.kind === "opaque"
+        ? [{ kind: "part", key: `${piece.value.kind}-${index}`, part: piece.value }]
+        : textPieceNodes(piece.body, `text-${index}`),
+    ),
+  );
+  const origin = senderOrigin(parsed.sender);
+  return {
+    items,
+    origin,
+    fromAgent: isFromAgent(origin),
+    hasBody: items.length > 0 || parts.some((part) => part.kind === "attachment"),
+  };
+};
+
+/** The text of one queued item as a compact row reads it: chips read as their labels. */
+const queuedItemText = (item: QueuedMessageItem): string => {
+  switch (item.kind) {
+    case "text":
+      return item.text;
+    case "session":
+      return item.title ?? SESSION_PLACEHOLDER_LABEL;
+    case "pull_request":
+      return pullRequestChipLabel(item.pullRequest);
+    case "terminal_excerpt":
+      return formatTerminalExcerptSource(item.excerpt);
+    case "part":
+      return item.part.kind === "slash_command"
+        ? `/${item.part.command.trigger}`
+        : userMessageReferenceLabel(item.part);
+  }
+};
+
+/** The sender of a queued message as text, before the message. */
+const queuedOriginText = (origin: UserMessageOrigin): string =>
+  origin.kind === "session"
+    ? `${QUEUED_AGENT_MESSAGE_SENDER_PREFIX} ${origin.displayName}`
+    : userMessageOriginLabel(origin);
+
+/** The text of a queued message on one line, with each chip as its label, after its sender. */
+export const queuedMessagePreview = (content: QueuedMessageContent): string => {
+  const text = content.items.map(queuedItemText).join(" ").replace(/\s+/g, " ").trim();
+  return [content.origin === null ? null : queuedOriginText(content.origin), text]
+    .filter(Boolean)
+    .join(": ");
 };
 
 const USER_MESSAGE_SUMMARY_MAX_LENGTH = 120;
@@ -374,16 +613,14 @@ export const citationQuoteLine = (citations: readonly SentChatCitation[]): strin
 
 /**
  * The start of the first line of a user message as plain text, for an accessible name. A message
- * without text names its attachments, and an empty message gives an empty string.
+ * without text names its first citation, its first review comment, or its attachments, and an
+ * empty message gives an empty string.
  */
 export const readUserMessageSummary = (message: AgentChatMessage): string => {
   const { text, citations, reviewComments } = readUserMessageBody(message, null);
-  // A terminal excerpt reads as its source text, and a pull request as its chip text, such as
-  // `#42`, not as its link.
-  const readable = splitTextWithTerminalExcerpts(text)
-    .map((part) => (part.kind === "text" ? part.text : formatTerminalExcerptSource(part.excerpt)))
-    .join("");
-  const firstLine = shortenPullRequestReferences(readable)
+  // A context reads as its label, and a pull request as its chip text, such as `#42`.
+  const readable = shortenPullRequestReferences(readMessageContextVisibleText(text));
+  const firstLine = readable
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line.length > 0);

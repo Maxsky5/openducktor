@@ -64,6 +64,9 @@ const invocationOf = (
 ): Invocation | null => {
   // The palette is a dialog too, so other dialogs count only while it is closed.
   const overlayOpen = !state.paletteOpen && hasOpenDialog();
+  // The default keys of a command that runs while typing can be a terminal chord, such as
+  // Ctrl+Shift+C on Linux. The focused terminal keeps them.
+  if (binding.terminalKeys && focus?.closest(".xterm")) return null;
   if (binding.command.id === "palette")
     return overlayOpen ? null : { owner: null, run: state.togglePalette };
   const owner = resolveShortcutOwner(binding.command, {

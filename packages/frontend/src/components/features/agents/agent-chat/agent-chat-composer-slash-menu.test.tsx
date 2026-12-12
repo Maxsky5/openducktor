@@ -73,7 +73,7 @@ describe("AgentChatComposerSlashMenu", () => {
     expect(screen.getByText("custom")).toBeTruthy();
   });
 
-  test("announces loading while the empty controlled listbox is busy", () => {
+  test("announces loading in the menu header while the empty listbox is busy", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
@@ -91,7 +91,7 @@ describe("AgentChatComposerSlashMenu", () => {
 
     expect(listbox.getAttribute("aria-busy")).toBe("true");
     expect(listbox.contains(loadingFeedback)).toBe(false);
-    expect(loadingFeedback.textContent).toBe("Loading slash commands…");
+    expect(loadingFeedback.textContent).toBe("Loading slash commands");
   });
 
   test("retries a failed runtime command read from the error row", () => {

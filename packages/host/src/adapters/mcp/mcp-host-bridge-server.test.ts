@@ -20,6 +20,7 @@ import {
   repoConfig,
   requestJson,
   unexpectedBrowserTool,
+  unexpectedSessionTool,
   unexpectedTaskTool,
 } from "./test-support/mcp-host-bridge-test-support";
 
@@ -41,6 +42,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.sync(() => {
             return {
@@ -50,7 +52,7 @@ describe("createMcpHostBridgeServer", () => {
             };
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.tryPromise({
             try: async () => {
               return { workspaces: [] };
@@ -120,6 +122,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.sync(() => {
             return {
@@ -129,7 +132,7 @@ describe("createMcpHostBridgeServer", () => {
             };
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.tryPromise({
             try: async () => {
               return { workspaces: [] };
@@ -213,6 +216,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.fail(
             new HostOperationError({
@@ -222,7 +226,7 @@ describe("createMcpHostBridgeServer", () => {
             }),
           );
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.succeed({ workspaces: [] });
         },
         invoke() {
@@ -267,6 +271,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
@@ -274,7 +279,7 @@ describe("createMcpHostBridgeServer", () => {
             activeStatuses: ["open"],
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.succeed({ workspaces: [] });
         },
         invoke() {
@@ -314,6 +319,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
@@ -321,7 +327,7 @@ describe("createMcpHostBridgeServer", () => {
             activeStatuses: ["open"],
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.succeed({ workspaces: [] });
         },
         invoke() {
@@ -363,6 +369,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
@@ -370,7 +377,7 @@ describe("createMcpHostBridgeServer", () => {
             activeStatuses: ["open"],
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.succeed({ workspaces: [] });
         },
         invoke() {
@@ -427,6 +434,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.sync(() => {
             return {
@@ -436,7 +444,7 @@ describe("createMcpHostBridgeServer", () => {
             };
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.tryPromise({
             try: async () => {
               return { workspaces: [] };
@@ -505,6 +513,7 @@ describe("createMcpHostBridgeServer", () => {
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeSessionTool: unexpectedSessionTool,
         ready() {
           return Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
@@ -512,7 +521,7 @@ describe("createMcpHostBridgeServer", () => {
             activeStatuses: ["open"],
           });
         },
-        getWorkspaces() {
+        listWorkspaces() {
           return Effect.succeed({ workspaces: [] });
         },
         invoke() {
@@ -565,13 +574,14 @@ describe("createMcpHostBridgeServer", () => {
       onStatusChanged: () => {},
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
+        invokeSessionTool: unexpectedSessionTool,
         ready: () =>
           Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
             toolNames: [...ODT_MCP_TOOL_NAMES],
             activeStatuses: ["open"],
           }),
-        getWorkspaces: () => Effect.succeed({ workspaces: [] }),
+        listWorkspaces: () => Effect.succeed({ workspaces: [] }),
         invoke: unexpectedTaskTool,
         invokeBrowserTool(toolName, input) {
           return Effect.sync(() => {
@@ -615,13 +625,14 @@ describe("createMcpHostBridgeServer", () => {
       onStatusChanged: () => {},
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
+        invokeSessionTool: unexpectedSessionTool,
         ready: () =>
           Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
             toolNames: [...ODT_MCP_TOOL_NAMES],
             activeStatuses: ["open"],
           }),
-        getWorkspaces: () => Effect.succeed({ workspaces: [] }),
+        listWorkspaces: () => Effect.succeed({ workspaces: [] }),
         invoke: unexpectedTaskTool,
         invokeBrowserTool: () =>
           Effect.fail(
@@ -680,13 +691,14 @@ describe("createMcpHostBridgeServer", () => {
       onStatusChanged: () => {},
       workflowsService: unexpectedWorkflowsService,
       bridgeService: {
+        invokeSessionTool: unexpectedSessionTool,
         ready: () =>
           Effect.succeed({
             bridgeVersion: ODT_MCP_BRIDGE_VERSION,
             toolNames: [...ODT_MCP_TOOL_NAMES],
             activeStatuses: ["open"],
           }),
-        getWorkspaces: () => Effect.succeed({ workspaces: [] }),
+        listWorkspaces: () => Effect.succeed({ workspaces: [] }),
         invoke: unexpectedTaskTool,
         invokeBrowserTool: () =>
           Effect.sync(() => started.resolve()).pipe(
@@ -730,13 +742,14 @@ test("artifact setters use a bounded 16 MiB envelope while other bridge requests
     onStatusChanged: () => {},
     workflowsService: unexpectedWorkflowsService,
     bridgeService: {
+      invokeSessionTool: unexpectedSessionTool,
       ready: () =>
         Effect.succeed({
           bridgeVersion: ODT_MCP_BRIDGE_VERSION,
           toolNames: [...ODT_MCP_TOOL_NAMES],
           activeStatuses: ["open"],
         }),
-      getWorkspaces: () => Effect.succeed({ workspaces: [] }),
+      listWorkspaces: () => Effect.succeed({ workspaces: [] }),
       invokeBrowserTool: unexpectedBrowserTool,
       invoke: (tool) => {
         calls.push(tool);

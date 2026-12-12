@@ -440,6 +440,7 @@ describe("sessionMenuItems", () => {
       "rename",
       "copy_working_directory",
       "copy_external_session_id",
+      "copy_session_link",
       "archive",
     ]);
     expect(sessionMenuItems(chatEntry, true).map((item) => item.title)).toEqual([
@@ -447,19 +448,23 @@ describe("sessionMenuItems", () => {
       "Rename Session",
       "Copy Working Directory",
       "Copy External Session ID",
+      "Copy Session Link",
       "Archive Session",
     ]);
     expect(sessionMenuItems(task, false).map((item) => [item.id, item.disabled ?? false])).toEqual([
       ["toggle_read", false],
       ["copy_working_directory", false],
       ["copy_external_session_id", false],
+      ["copy_session_link", false],
     ]);
+    // A blocked task without a saved session has no session link.
     expect(
       sessionMenuItems(blocked, false).map((item) => [item.id, item.disabled ?? false]),
     ).toEqual([
       ["toggle_read", false],
       ["copy_working_directory", true],
       ["copy_external_session_id", true],
+      ["copy_session_link", true],
     ]);
     expect(parseSessionMenuAction("archive")).toBe("archive");
     expect(parseSessionMenuAction("discard_draft")).toBe("discard_draft");

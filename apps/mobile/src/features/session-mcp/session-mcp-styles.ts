@@ -38,21 +38,5 @@ export const sessionMcpStyles = StyleSheet.create((theme) => ({
   rowHeader: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.space.xs },
   rowName: { flexShrink: 1 },
   footerNote: { textAlign: "center" },
-  composerTrigger: {
-    width: 28,
-    height: 28,
-    borderRadius: theme.radius.lg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  noticeDot: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.colors.amber,
-  },
   recoveryCard: { paddingTop: theme.space.xs },
 }));

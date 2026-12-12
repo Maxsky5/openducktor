@@ -1,6 +1,10 @@
+import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
+import { sessionDirectoryEntrySubtitle } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { sessionRoleOf } from "@openducktor/frontend-core/sessions/session-role-icon";
+import { SessionRoleGlyph } from "@/features/session/session-role-glyph";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { type AppTheme, touchSlop } from "@/theme/tokens";
@@ -44,17 +48,26 @@ const LOADING_LABELS = {
  * The icon of a row: the chip icon of the suggestion. A Slash Command chip has no icon, so its
  * row shows the desktop terminal icon. A pull request row shows the icon of its state.
  */
-const iconFor = (suggestion: ComposerSuggestion): IconName =>
-  suggestion.kind === "pull_request"
-    ? pullRequestPaint(suggestion.pullRequest).icon
-    : (referenceChipIcon(
-        suggestion.kind,
-        suggestion.kind === "file" ? suggestion.file.kind : "default",
-      ) ?? "terminal");
+const iconFor = (suggestion: ComposerSuggestion): IconName => {
+  if (suggestion.kind === "pull_request") return pullRequestPaint(suggestion.pullRequest).icon;
+  if (suggestion.kind === "session")
+    return referenceChipIcon("session_chat", "default") ?? "message-square";
+  return (
+    referenceChipIcon(
+      suggestion.kind,
+      suggestion.kind === "file" ? suggestion.file.kind : "default",
+    ) ?? "terminal"
+  );
+};
+
+/** The kind of a session row and the time since its last activity, such as `Chat · 6m ago`. */
+const sessionSubtitle = (suggestion: ComposerSuggestion, now: number): string | null =>
+  suggestion.kind === "session" ? sessionDirectoryEntrySubtitle(suggestion.entry, now) : null;
 
 /**
  * The colors of the round icon tile of a row: muted for commands and files, the purple family
- * for skills, and the teal family for subagents. The mobile palette has no purple or teal family,
+ * for skills, the teal family for subagents, and the indigo family of the session chips for
+ * sessions. The mobile palette has no purple or teal family,
  * so the tiles use violet and cyan, as the reference chips.
  */
 const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
@@ -75,6 +88,11 @@ const tileColors = (theme: AppTheme, suggestion: ComposerSuggestion) => {
       return {
         backgroundColor: dark ? withAlpha(palette.emerald950, 0.5) : palette.emerald100,
         color: dark ? palette.emerald200 : palette.emerald700,
+      };
+    case "session":
+      return {
+        backgroundColor: dark ? withAlpha(palette.indigo950, 0.5) : palette.indigo100,
+        color: dark ? palette.indigo200 : palette.indigo700,
       };
     case "slash_command":
     case "file":
@@ -115,23 +133,31 @@ export function ComposerSuggestionList({
   return (
     <View style={styles.panel} accessibilityLabel={label}>
       <View style={styles.header}>
-        <Text variant="footnote" weight="medium" style={styles.muted}>
-          {label}
-        </Text>
+        {/* A read shows in the header, so the rows never move while it runs. */}
+        <View style={styles.headerTitle}>
+          <Text variant="footnote" weight="medium" style={styles.muted}>
+            {label}
+          </Text>
+          {isLoading ? (
+            <View
+              style={styles.headerLoading}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={LOADING_LABELS[trigger.kind]}
+            >
+              <LoaderSpinner size={12} color={theme.desktop.mutedForeground} />
+              <Text variant="footnote" numberOfLines={1} style={[styles.muted, styles.shrink]}>
+                {LOADING_LABELS[trigger.kind]}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         {items.length > 0 ? (
           <Text variant="footnote" tabular style={styles.muted}>
             {`${activeIndex + 1} / ${items.length}`}
           </Text>
         ) : null}
       </View>
-      {isLoading ? (
-        <View style={styles.feedback} accessibilityRole="progressbar">
-          <LoaderSpinner size={16} color={theme.desktop.mutedForeground} />
-          <Text variant="callout" style={styles.muted}>
-            {LOADING_LABELS[trigger.kind]}
-          </Text>
-        </View>
-      ) : null}
       {error ? (
         <View style={[styles.feedback, styles.between]} accessibilityLiveRegion="polite">
           <Text variant="callout" selectable style={[styles.error, styles.grow]}>
@@ -233,7 +259,9 @@ const SuggestionRow = memo(function SuggestionRow({
   onPick: (suggestion: ComposerSuggestion) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const { title, subtitle, description, source, accessibilityLabel } = suggestionText(suggestion);
+  const text = suggestionText(suggestion);
+  const { title, description, source, accessibilityLabel } = text;
+  const subtitle = useMinuteClockLabel((now) => sessionSubtitle(suggestion, now)) ?? text.subtitle;
   const tile = tileColors(theme, suggestion);
   return (
     <Touchable
@@ -249,7 +277,15 @@ const SuggestionRow = memo(function SuggestionRow({
       style={styles.row}
     >
       <View style={[styles.tile, { backgroundColor: tile.backgroundColor }]}>
-        <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
+        {suggestion.kind === "session" && suggestion.entry.kind === "task" ? (
+          <SessionRoleGlyph
+            role={sessionRoleOf(suggestion.entry.address)}
+            size={14}
+            color={tile.color}
+          />
+        ) : (
+          <Icon name={iconFor(suggestion)} size={14} colorValue={tile.color} />
+        )}
       </View>
       <View style={styles.grow}>
         <View style={styles.titleLine}>
@@ -308,6 +344,15 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: 1,
     borderBottomColor: theme.desktop.border,
   },
+  headerTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  headerLoading: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
+  shrink: { flexShrink: 1 },
   muted: { color: theme.desktop.mutedForeground },
   feedback: {
     flexDirection: "row",

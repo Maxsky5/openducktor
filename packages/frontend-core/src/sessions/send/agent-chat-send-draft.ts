@@ -3,11 +3,13 @@ import type { AgentModelCatalog, AgentUserMessagePart } from "@openducktor/core"
 import { validateComposerAttachments } from "../../drafts/agent-chat-attachments";
 import {
   type AgentChatComposerAttachment,
-  type AgentChatComposerDraft,
-  draftHasMeaningfulContent,
+  type OutgoingComposerDraft,
   draftHasSlashCommandSegment,
-  resolveDraftToUserMessageParts,
 } from "../../drafts/agent-chat-composer-draft";
+import {
+  draftHasMeaningfulContent,
+  resolveDraftToUserMessageParts,
+} from "../../drafts/agent-chat-composer-message-parts";
 import { resolveReusablePromptDraftToUserMessageParts } from "./agent-chat-reusable-prompts";
 import type { AttachmentStager } from "../../platform/device-file";
 
@@ -16,7 +18,7 @@ export type StageAgentChatSendAttachment = (
 ) => Promise<string>;
 
 export type AgentChatSendDraftInput = {
-  draft: AgentChatComposerDraft;
+  draft: OutgoingComposerDraft;
   reusablePrompts: ReusablePrompt[];
   /** The model that checks the attachments: the turn model for a steer, else the selected one. */
   modelDescriptor: AgentModelCatalog["models"][number] | null | undefined;
@@ -39,6 +41,11 @@ export const createAgentChatSendAttachmentStager =
     throw new Error(`Attachment "${attachment.name}" is missing local file data.`);
   };
 
+/**
+ * The message parts of a draft, or null when the draft cannot be sent. A composer with session
+ * mentions resolves the session references of the draft first, with
+ * `resolveDraftSessionReferences`.
+ */
 export const resolveAgentChatSendDraftParts = ({
   draft,
   reusablePrompts,

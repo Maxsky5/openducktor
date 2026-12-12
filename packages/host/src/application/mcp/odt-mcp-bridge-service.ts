@@ -1,5 +1,5 @@
 import {
-  type GetWorkspacesResult,
+  type ListWorkspacesResult,
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
   ODT_MCP_TOOL_NAMES,
@@ -8,6 +8,7 @@ import {
   type OdtBrowserToolName,
   type OdtBrowserToolResult,
   type OdtHostBridgeReady,
+  type OdtSessionToolName,
   type WorkflowDescriptor,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -20,6 +21,11 @@ import { parseResponse, parseToolInput } from "./odt-mcp-bridge-model";
 import { executeOdtMcpMutationTool } from "./odt-mcp-bridge-mutation-tools";
 import { executeOdtMcpReadTool } from "./odt-mcp-bridge-read-tools";
 import {
+  executeOdtMcpSessionTool,
+  type OdtMcpSessionToolsError,
+  type OdtSessionToolResult,
+} from "./odt-mcp-bridge-session-tools";
+import {
   createOdtMcpToolContext,
   type CreateOdtMcpToolContextInput,
   ODT_MCP_READ_TOOL_NAMES,
@@ -29,6 +35,7 @@ import {
 } from "./odt-mcp-bridge-tool-context";
 
 export type { OdtMcpBrowserBridgeError } from "./odt-mcp-bridge-browser-tools";
+export type { OdtMcpSessionToolsError, OdtSessionToolResult } from "./odt-mcp-bridge-session-tools";
 export type { OdtMcpTaskToolName } from "./odt-mcp-bridge-tool-context";
 
 export type WorkspaceScopedOdtToolResult = z.output<
@@ -37,7 +44,7 @@ export type WorkspaceScopedOdtToolResult = z.output<
 
 export type OdtMcpBridgeService = {
   ready(input?: JSONType): Effect.Effect<OdtHostBridgeReady, OdtMcpBridgeError>;
-  getWorkspaces(input?: JSONType): Effect.Effect<GetWorkspacesResult, OdtMcpBridgeError>;
+  listWorkspaces(input?: JSONType): Effect.Effect<ListWorkspacesResult, OdtMcpBridgeError>;
   invoke(
     toolName: OdtMcpTaskToolName,
     input: JSONType,
@@ -47,6 +54,11 @@ export type OdtMcpBridgeService = {
     toolName: OdtBrowserToolName,
     input: JSONType,
   ): Effect.Effect<OdtBrowserToolResult, OdtMcpBrowserBridgeError>;
+  /** `input` is the tool input plus `workspaceId` and, for a managed session, its caller. */
+  invokeSessionTool(
+    toolName: OdtSessionToolName,
+    input: JSONType,
+  ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError>;
 };
 export const createOdtMcpBridgeService = (
   input: CreateOdtMcpToolContextInput,
@@ -64,15 +76,21 @@ export const createOdtMcpBridgeService = (
         })),
       );
     },
-    getWorkspaces(input) {
+    listWorkspaces(input) {
       return Effect.gen(function* () {
         yield* parseToolInput(
-          "odt_get_workspaces",
-          ODT_TOOL_SCHEMAS.odt_get_workspaces,
+          "odt_list_workspaces",
+          ODT_TOOL_SCHEMAS.odt_list_workspaces,
           input ?? {},
         );
-        return yield* parseResponse("odt_get_workspaces", RESPONSE_SCHEMAS.odt_get_workspaces, {
-          workspaces: yield* context.workspaceSettingsService.listWorkspaces(),
+        return yield* parseResponse("odt_list_workspaces", RESPONSE_SCHEMAS.odt_list_workspaces, {
+          workspaces: (yield* context.workspaceSettingsService.listWorkspaces()).map(
+            ({ workspaceId, workspaceName, repoPath }) => ({
+              workspaceId,
+              name: workspaceName,
+              repoPath,
+            }),
+          ),
         });
       });
     },
@@ -86,6 +104,9 @@ export const createOdtMcpBridgeService = (
     },
     invokeBrowserTool(toolName, input) {
       return executeOdtMcpBrowserTool(context, toolName, input);
+    },
+    invokeSessionTool(toolName, input) {
+      return executeOdtMcpSessionTool(context, toolName, input);
     },
   };
 };

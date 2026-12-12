@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { type AcceptedAgentUserMessage, appendWorkflowEditorContext } from "@openducktor/contracts";
+import {
+  type AcceptedAgentUserMessage,
+  appendWorkflowEditorContext,
+  formatMessageContextParts,
+  formatMessageContextText,
+} from "@openducktor/contracts";
 import {
   acceptedMessageInput,
   buildWorkspaceSessionTitle,
@@ -148,4 +153,55 @@ test("names a pull request reference by its number without its URL", () => {
       ]),
     ),
   ).toBe("Review #42 and #7 now");
+});
+
+test("names a chat by the chip labels of its Message Context", () => {
+  const text = formatMessageContextText({
+    sender: null,
+    body: [
+      { kind: "text", text: "Use the decision of " },
+      {
+        kind: "context",
+        context: {
+          kind: "session",
+          title: "Login fix · Builder",
+          session: {
+            workspaceId: "ws",
+            kind: "task",
+            taskId: "odt-1",
+            role: "build",
+            externalSessionId: "ses",
+          },
+        },
+      },
+    ],
+  });
+  expect(titleOf(message([{ kind: "text", text }]))).toBe(
+    "Use the decision of Login fix · Builder",
+  );
+});
+
+test("names a chat by a chip whose envelope ends a later text part", () => {
+  const file = {
+    kind: "file_reference" as const,
+    file: { id: "f1", path: "docs/notes.md", name: "notes.md", kind: "default" as const },
+  };
+  const parts = formatMessageContextParts({
+    sender: null,
+    body: [
+      {
+        kind: "context",
+        context: {
+          kind: "session",
+          title: "Login decision",
+          session: { workspaceId: "ws", kind: "workspace", workspaceSessionId: "chat-1" },
+        },
+      },
+      { kind: "text", text: " " },
+      { kind: "opaque", value: file },
+    ],
+  }).map((part) =>
+    part.kind === "text" ? { kind: "text" as const, text: part.text } : part.value,
+  );
+  expect(titleOf(message(parts))).toBe("Login decision notes.md");
 });

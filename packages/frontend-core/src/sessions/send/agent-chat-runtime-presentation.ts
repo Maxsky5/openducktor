@@ -18,6 +18,7 @@ import {
   readOdtToolName,
   readOdtWorkflowsToolCallName,
 } from "../messages/odt-tool-call";
+import { SESSION_TOOL_DISPLAY_NAMES } from "../messages/session-tool-call";
 import type { AgentChatTaskToolName, AgentChatRuntimePresentation } from "./agent-chat.types";
 
 const BROWSER_TOOL_PREFIX = "odt_browser_";
@@ -105,6 +106,11 @@ const buildRuntimePresentation = ({
       // the regular row with this display name.
       if (odtTool === ODT_HTML_PREVIEW_TOOL_NAME) {
         return { kind: "regular", displayName: "HTML Preview" };
+      }
+      const sessionToolName =
+        odtTool === null ? undefined : SESSION_TOOL_DISPLAY_NAMES.get(odtTool);
+      if (sessionToolName) {
+        return { kind: "regular", displayName: sessionToolName };
       }
       const odtCard = odtTool === null ? undefined : ODT_TOOL_CARDS.get(odtTool);
       if (odtCard) {

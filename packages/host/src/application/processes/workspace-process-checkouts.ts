@@ -6,7 +6,7 @@ import type {
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { HostError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type {
@@ -235,7 +235,7 @@ const linkOwners = (
         kind: "workspace_session",
         workspaceId: workspace.workspaceId,
         sessionId: session.id,
-        title: runtimeTitle(session) ?? "Untitled session",
+        title: displayTitle(session),
       });
     });
     return { roots, issues };

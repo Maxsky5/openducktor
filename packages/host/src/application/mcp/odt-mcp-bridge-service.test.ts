@@ -1,3 +1,4 @@
+import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
@@ -131,6 +132,7 @@ type TestOdtMcpBridgeServiceInput = Omit<
   | "browserAgentTools"
   | "browserCallers"
   | "managedCallers"
+  | "sessionTools"
   | "taskWorkflows"
   | "workspaceWorkflows"
 > & {
@@ -153,6 +155,7 @@ const createOdtMcpBridgeServiceForTest = (input: TestOdtMcpBridgeServiceInput) =
     browserAgentTools: {
       runAgentTool: () => Effect.die(new Error("Task tools never run browser tools.")),
     },
+    sessionTools: unexpectedSessionTools,
     managedCallers: {
       resolve: () => Effect.die(new Error("This tool does not resolve managed callers.")),
     },
@@ -183,7 +186,7 @@ describe("createOdtMcpBridgeService", () => {
         "human_review",
       ],
     });
-    await expect(Effect.runPromise(service.getWorkspaces({}))).resolves.toMatchObject({
+    await expect(Effect.runPromise(service.listWorkspaces({}))).resolves.toMatchObject({
       workspaces: [{ workspaceId: "repo", repoPath: "/repo" }],
     });
   });

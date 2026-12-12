@@ -1,10 +1,10 @@
 import type { WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
-  type AgentChatComposerDraft,
   draftHasMeaningfulContent,
   draftToSerializedText,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { WorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { useDraftViewLease } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -25,6 +25,7 @@ import {
   composerModelText,
   sendButtonState,
 } from "@/features/composer/composer-presentation";
+import { useSessionMentions } from "@/features/composer/use-session-mentions";
 import { useComposerDraftEditor } from "@/features/composer/use-composer-draft-editor";
 import { useComposerInteractions } from "@/features/composer/use-composer-interactions";
 import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
@@ -91,11 +92,6 @@ export function useNewChatDraftController({
     scope: draftScope,
     visibility: draftFlushVisibility,
   });
-  const editor = useComposerDraftEditor({
-    draft: draftState.draft,
-    commitDraft: draftState.commitDraft,
-  });
-
   const core = useWorkspaceSessionDraftCore({
     workspaceId: workspace.workspaceId,
     repoPath: workspace.repoPath,
@@ -103,6 +99,13 @@ export function useNewChatDraftController({
     composer: draftState.draft,
     isHostConnected: gate.open,
     resolveModelReadiness: resolveNewChatModelReadiness,
+  });
+
+  const sessionMentions = useSessionMentions(core.sessionMentionScope, draftState.draft);
+  const editor = useComposerDraftEditor({
+    draft: draftState.draft,
+    commitDraft: draftState.commitDraft,
+    sessionMentions,
   });
 
   const repoSettingsError = core.optionsModel.repoConfig.error
@@ -150,6 +153,7 @@ export function useNewChatDraftController({
     steerBlockedReason: null,
     supportsFileSearch: core.promptInput.support.supportsFileSearch,
     supportsSubagentReferences: core.promptInput.support.supportsSubagentReferences,
+    sessionMentionScope: sessionMentions.scope,
     supportsSlashCommands: core.promptInput.slashCommands.supportsSlashCommands,
     supportsSkillReferences: core.promptInput.support.supportsSkillReferences,
     pullRequestSource,
@@ -273,6 +277,7 @@ export function useNewChatDraftController({
     attachmentsEnabled: !core.startup.showingTranscript && !policy.isComposerInputDisabled,
     sendDisabled: policy.sendDisabled,
     onSend: sendDraft,
+    sessionMentions,
   });
 
   const keyboardPadding = useBottomEdgePadding(8);

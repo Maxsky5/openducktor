@@ -1,4 +1,10 @@
-import type { AgentMessageSubmitMode } from "@openducktor/contracts";
+import type { AgentMessageSubmitMode, SessionDirectoryEntry } from "@openducktor/contracts";
+import {
+  convertPastedSessionLinks,
+  SESSION_LINK_CHECK_FAILED_TITLE,
+  sessionLinkCheckFailedDescription,
+} from "@openducktor/frontend-core/drafts/session-link-paste";
+import { toast } from "sonner";
 import type {
   AgentFileSearchResult,
   AgentSkillReference,
@@ -14,9 +20,10 @@ import {
 } from "react";
 import { z } from "zod";
 import { classifyAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
-import type {
-  AgentChatComposerDraft,
-  applyComposerDraftEdit,
+import {
+  type AgentChatComposerDraft,
+  type AgentChatComposerSegment,
+  type applyComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   handleComposerEditorKeyDown,
@@ -34,7 +41,7 @@ import {
   type SkillMenuState,
   type SlashMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
-import { type ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import {
   deriveTextSelectionTargetAfterInput,
   parseComposerDraftFromRoot,
@@ -186,6 +193,9 @@ type UseAgentChatComposerEditorEventsArgs = {
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectSubagentReference: (subagent: AgentSubagentReference) => void;
   selectFileSearchResult: (result: AgentFileSearchResult) => void;
+  selectSessionMention: (entry: SessionDirectoryEntry) => void;
+  /** Turns the session links of pasted text into chips, or null when the composer offers no sessions. */
+  resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
 
@@ -223,6 +233,8 @@ export const useAgentChatComposerEditorEvents = ({
   selectSkillReference,
   selectSubagentReference,
   selectFileSearchResult,
+  selectSessionMention,
+  resolvePastedText,
   promptRecall,
 }: UseAgentChatComposerEditorEventsArgs) => {
   const handleEditorInput = useCallback(
@@ -260,6 +272,43 @@ export const useAgentChatComposerEditorEvents = ({
       syncMenusForSelectionTarget(nextDraft, nextSelectionTarget);
     },
     [latestDraftRef, onDraftChange, onEditorInput, selection, syncMenusForSelectionTarget],
+  );
+
+  /**
+   * Turns the session links of text that the user just pasted into the chips that the host
+   * confirms. The text is already in the draft, so a send during the check sends it as text.
+   */
+  const convertPastedText = useCallback(
+    (text: string, resolve: (text: string) => Promise<AgentChatComposerSegment[] | null>) => {
+      const caretAtPaste = resolveTextSelectionTarget(
+        latestDraftRef.current,
+        selection.getRememberedSelectionTarget(),
+      );
+      if (!caretAtPaste) return;
+      void convertPastedSessionLinks({
+        text,
+        draftAtPaste: latestDraftRef.current,
+        caretAtPaste,
+        resolve,
+        readCurrent: () => ({
+          draft: latestDraftRef.current,
+          caret: resolveTextSelectionTarget(
+            latestDraftRef.current,
+            selection.getRememberedSelectionTarget(),
+          ),
+        }),
+      }).then(
+        (result) => {
+          if (result) applyEditResult(result);
+        },
+        (error) => {
+          toast.error(SESSION_LINK_CHECK_FAILED_TITLE, {
+            description: sessionLinkCheckFailedDescription(error),
+          });
+        },
+      );
+    },
+    [applyEditResult, latestDraftRef, selection],
   );
 
   const handleEditorPaste = useCallback(
@@ -325,16 +374,21 @@ export const useAgentChatComposerEditorEvents = ({
         closePullRequestMenu,
       });
       handleEditorInput(event.currentTarget);
+      if (resolvePastedText) {
+        convertPastedText(plainText, resolvePastedText);
+      }
     },
     [
       closeReferenceMenu,
       closeSkillMenu,
       closePullRequestMenu,
       closeSlashMenu,
+      convertPastedText,
       disabled,
       handleEditorInput,
       latestDraftRef,
       onAddFiles,
+      resolvePastedText,
       selection,
     ],
   );
@@ -497,6 +551,7 @@ export const useAgentChatComposerEditorEvents = ({
         selectSkillReference,
         selectSubagentReference,
         selectFileSearchResult,
+        selectSessionMention,
         applyEditResult,
         promptRecall,
       });
@@ -526,6 +581,7 @@ export const useAgentChatComposerEditorEvents = ({
       promptRecall,
       pullRequestMenu,
       selectFileSearchResult,
+      selectSessionMention,
       selectSlashCommand,
       selectSkillReference,
       selectSubagentReference,

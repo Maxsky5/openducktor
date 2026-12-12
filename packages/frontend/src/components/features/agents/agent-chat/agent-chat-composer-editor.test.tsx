@@ -1,18 +1,30 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import {
+  formatSessionLink,
+  type SessionDirectoryEntry,
   GOAL_SLASH_COMMAND,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RepositoryGitProviderContext,
 } from "@openducktor/contracts";
 import type { AgentFileSearchResult } from "@openducktor/core";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { type ReactElement, useReducer } from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
+import { type ReactElement, type ReactNode, useReducer } from "react";
+import { MemoryRouter } from "react-router";
 import { resolveRuntimePromptInputSupport } from "@openducktor/frontend-core/sessions/composer/prompt-input/runtime-prompt-input-support";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
   createFileReferenceSegment,
+  createSessionMentionSegment,
   createSkillReferenceSegment,
   createSlashCommandSegment,
   createSubagentReferenceSegment,
@@ -22,11 +34,19 @@ import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
 import { buildFileSearchResult, createComposerDraft } from "./agent-chat-test-fixtures";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { SessionChipCardHost } from "./session-chip-card-host";
+import {
+  sessionDirectoryWorkspaceConnection,
+  sessionEntryFixture,
+} from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
 
 const actualComposerSelectionModule = await import("./agent-chat-composer-selection");
 type RestorableSpy = { mockRestore(): void };
@@ -197,6 +217,8 @@ const EditorHarness = ({
   onCatalogMenuOpen = () => {},
   connection,
   pullRequestSource = null,
+  sessionMentionScope = null,
+  children = null,
 }: {
   slashCommandsError: string | null;
   slashCommands: typeof COMMANDS;
@@ -219,6 +241,9 @@ const EditorHarness = ({
   onCatalogMenuOpen?: () => void;
   connection?: ClientConnection;
   pullRequestSource?: PullRequestPickerSource | null;
+  sessionMentionScope?: { workspaceId: string; currentSessionId: string | null } | null;
+  /** Rendered under the query client of the editor, such as the session card host. */
+  children?: ReactNode;
 }): ReactElement => {
   const [localDraft, setDraft] = useReducer(
     (_current: AgentChatComposerDraft, next: AgentChatComposerDraft) => next,
@@ -255,6 +280,7 @@ const EditorHarness = ({
           isSlashCommandsLoading: false,
           searchFiles,
           pullRequestSource,
+          sessionMentionScope,
           supportsSkillReferences,
           skills,
           skillsError,
@@ -270,6 +296,7 @@ const EditorHarness = ({
         onAddFiles={onAddFiles ?? (() => {})}
       />
       <output data-testid="draft-state">{JSON.stringify(draft)}</output>
+      {children}
     </QueryProvider>
   );
 };
@@ -604,6 +631,119 @@ describe("AgentChatComposerEditor", () => {
     );
     expect(onSend).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(editor);
+  });
+
+  test("draws session chips with the current title, or as not available", async () => {
+    const renamed = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const gone = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-2" };
+    const entry: SessionDirectoryEntry = {
+      sessionId: "chat:c-1",
+      link: formatSessionLink(renamed),
+      address: renamed,
+      displayName: "Renamed plan",
+      kind: "workspace",
+      runtimeKind: "opencode",
+      externalSessionId: "ext-1",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-12-01T00:00:00Z",
+      archived: false,
+    };
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: () => true,
+        client: {
+          sessionDirectoryList: async () => ({
+            entries: [entry],
+            nextCursor: null,
+            total: 1,
+            matches: { "chat:c-1": "chat:c-1" },
+          }),
+        },
+      }),
+    });
+    const rendered = render(
+      <MemoryRouter>
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          connection={connection}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          initialDraft={{
+            segments: [
+              createTextSegment("See "),
+              createSessionMentionSegment(renamed, "Old plan", "chip-1"),
+              createTextSegment(" and "),
+              createSessionMentionSegment(gone, "Gone plan", "chip-2"),
+              createTextSegment(""),
+            ],
+            attachments: [],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const chipText = () =>
+      Array.from(rendered.container.querySelectorAll("[data-session-mention-segment-id]")).map(
+        (chip) => chip.textContent,
+      );
+    await waitFor(() => expect(chipText()).toEqual(["Renamed plan", "Session not available"]), {
+      timeout: COMPOSER_WAIT_TIMEOUT_MS,
+    });
+  });
+
+  test("opens the card of a session chip after the pointer rests on it, and keeps the caret in the editor", async () => {
+    const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const entry: SessionDirectoryEntry = {
+      ...sessionEntryFixture(address, "Queue receiver"),
+      model: { providerId: "openai", modelId: "gpt-5", variant: "high" },
+    };
+    const rendered = render(
+      <MemoryRouter>
+        <EditorHarness
+          slashCommands={COMMANDS}
+          slashCommandsError={null}
+          connection={sessionDirectoryWorkspaceConnection("ws-1", [entry], {
+            gitGetCurrentBranch: async () => ({ name: "main", detached: false }),
+          })}
+          sessionMentionScope={{ workspaceId: "ws-1", currentSessionId: null }}
+          initialDraft={{
+            segments: [
+              createTextSegment("Ask "),
+              createSessionMentionSegment(address, "Queue receiver", "chip-1"),
+              createTextSegment(""),
+            ],
+            attachments: [],
+          }}
+        >
+          <SessionChipCardHost />
+        </EditorHarness>
+      </MemoryRouter>,
+    );
+    const editor = getEditorRoot(rendered.container);
+    editor.focus();
+    // The editor draws the chip again once its directory entry loads, with its card attributes.
+    await waitFor(
+      () =>
+        expect(
+          rendered.container
+            .querySelector("[data-session-card-session]")
+            ?.getAttribute("aria-label"),
+        ).toBe("Open session: Queue receiver"),
+      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+    );
+    const chip = rendered.container.querySelector("[data-session-card-session]");
+    if (!(chip instanceof HTMLElement)) throw new Error("Expected the session chip.");
+
+    fireEvent.pointerOver(chip, { pointerType: "mouse" });
+    expect(screen.queryByTestId("session-hover-card")).toBeNull();
+
+    const card = await screen.findByTestId("session-hover-card");
+    for (const fact of ["Queue receiver", "gpt-5", "high", "main"])
+      expect(card.textContent).toContain(fact);
+    expect(document.activeElement).toBe(editor);
+
+    fireEvent.pointerOut(chip, { pointerType: "mouse", relatedTarget: editor });
+    await waitForElementToBeRemoved(card);
   });
 
   describe("pull request picker", () => {

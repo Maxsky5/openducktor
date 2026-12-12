@@ -60,13 +60,18 @@ describe("OpenCode approval authorization at the host reply boundary", () => {
           allowed: true,
         },
         { permission: "odt_browser_snapshot", mutation: "unknown" as const, allowed: true },
-        {
-          permission: role === "build" ? "odt_get_workspaces" : "odt_apply_workflow_event",
-          mutation: "mutating" as const,
-          allowed: false,
-        },
+        // The Builder role has every OpenDucktor tool, so only the other roles miss one.
+        ...(role === "build"
+          ? []
+          : [
+              {
+                permission: "odt_apply_workflow_event",
+                mutation: "mutating" as const,
+                allowed: false,
+              },
+            ]),
         { permission: "openducktor_odt_future_tool", mutation: "unknown" as const, allowed: false },
-        { permission: "odt_get_workspaces", mutation: "read_only" as const, allowed: false },
+        { permission: "odt_list_workspaces", mutation: "read_only" as const, allowed: true },
         { permission: "edit", mutation: "mutating" as const, allowed: role === "build" },
         { permission: "shell", mutation: "mutating" as const, allowed: role === "build" },
         { permission: "subagent", mutation: "unknown" as const, allowed: true },

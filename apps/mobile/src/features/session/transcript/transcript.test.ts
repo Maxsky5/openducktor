@@ -205,6 +205,40 @@ describe("transcript rows", () => {
     expect(messageRowKind(message("running"), presentToolCall).kind).toBe("tool");
   });
 
+  test("dispatch a send, a wait, and a reply to agent messages and other session tools to lines", () => {
+    const sessionTool = (tool: string, status: "running" | "error" = "running"): AgentChatMessage =>
+      buildMessage("tool", "", {
+        id: tool,
+        meta: {
+          kind: "tool",
+          partId: `${tool}-part`,
+          callId: tool,
+          tool,
+          toolType: "generic",
+          status,
+          input: { session: "chat:c-1", message: "Check the build." },
+        },
+      });
+    const rows = [
+      "openducktor_odt_send_session_message",
+      "odt_wait_session_reply",
+      "odt_read_session",
+      "odt_list_sessions",
+    ].map((tool) => messageRowKind(sessionTool(tool), presentToolCall));
+    expect(rows.map((row) => [row.kind, "displayName" in row ? row.displayName : null])).toEqual([
+      ["session_exchange", "Send Message"],
+      ["session_exchange", "Wait for Reply"],
+      ["tool", "Read Session"],
+      ["tool", "List Sessions"],
+    ]);
+    // A failed send or wait keeps its tool line with the error.
+    expect(
+      ["odt_send_session_message", "odt_wait_session_reply"].map(
+        (tool) => messageRowKind(sessionTool(tool, "error"), presentToolCall).kind,
+      ),
+    ).toEqual(["tool", "tool"]);
+  });
+
   test("resolve the tool presentation of a message once, however often the list asks", () => {
     const tool = buildMessage("tool", "", {
       id: "t1",

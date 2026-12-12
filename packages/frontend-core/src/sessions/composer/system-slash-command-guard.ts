@@ -9,10 +9,8 @@ import {
   newSessionSystemCommandProblem,
   type AgentUserMessagePart,
 } from "@openducktor/core";
-import {
-  draftToUserMessageParts,
-  type AgentChatComposerDraft,
-} from "../../drafts/agent-chat-composer-draft";
+import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { draftToUserMessageParts } from "../../drafts/agent-chat-composer-message-parts";
 import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 
 const systemCommandTrigger = (kind: "manual_session_compaction" | "goal"): string =>

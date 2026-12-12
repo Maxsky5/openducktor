@@ -7,7 +7,6 @@ import {
   type AgentSessionUserMessagePart,
   isGoalSlashCommand,
 } from "@openducktor/contracts";
-import { shouldInsertSyntheticSpaceBeforePart } from "@openducktor/core";
 import { CardIconButton } from "./agent-chat-card-icon-button";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import {
@@ -24,7 +23,6 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
-  Fragment,
   type FocusEvent,
   type ReactElement,
   type ReactNode,
@@ -55,11 +53,18 @@ import {
   renderUserMessageReferenceChip,
 } from "./agent-chat-user-message-reference-chip";
 import {
-  buildTextContentNodes,
+  buildQueuedMessageContent,
   citationQuoteLine,
   isUserMessageReferencePart,
+  type QueuedMessageContent,
+  type UserMessageOrigin,
+  QUEUED_AGENT_MESSAGE_SENDER_PREFIX,
+  TOOLS_SENDER_NAME,
+  userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
+import { AgentChatSessionChip } from "./agent-chat-session-chip";
+import { AgentChatTerminalExcerptChip } from "./agent-chat-terminal-excerpt-chip";
 
 export type QueuedMessageEntryAction = Exclude<AgentChatMessageQueueAction, { kind: "resume" }>;
 
@@ -350,43 +355,64 @@ const glyphFor = (entry: AgentQueuedMessage, isPaused: boolean, warns: boolean):
   return <Glyph className={className} aria-hidden="true" />;
 };
 
-/** Keys by part kind and occurrence, because message parts have no stable ID of their own. */
-const keyedParts = (
-  parts: readonly AgentSessionUserMessagePart[],
-): Array<{ key: string; part: AgentSessionUserMessagePart }> => {
-  const occurrences = new Map<string, number>();
-  return parts.map((part) => {
-    const occurrence = (occurrences.get(part.kind) ?? 0) + 1;
-    occurrences.set(part.kind, occurrence);
-    return { key: `${part.kind}-${occurrence}`, part };
-  });
-};
+type QueuedMessageItem = QueuedMessageContent["items"][number];
 
-/** Text and commands read as in the transcript. References use the transcript chips, made small. */
-const renderInlinePart = (
-  key: string,
-  part: Exclude<AgentSessionUserMessagePart, { kind: "attachment" }>,
-): ReactElement => {
-  if (isUserMessageReferencePart(part)) {
-    return renderUserMessageReferenceChip(part, key, "compact");
-  }
-  if (part.kind === "slash_command" && isGoalSlashCommand(part.command)) {
-    return <AgentChatGoalChip key={key} size="compact" />;
-  }
-  if (part.kind === "text") {
+/** Text, commands, and chips read as in the transcript, with the chips made small. */
+const renderQueuedItem = (item: QueuedMessageItem): ReactElement => {
+  if (item.kind === "text") return <span key={item.key}>{item.text}</span>;
+  if (item.kind === "terminal_excerpt") {
     return (
-      <Fragment key={key}>
-        {buildTextContentNodes(part.text, key).map((node) =>
-          node.kind === "pull_request" ? (
-            renderUserMessagePullRequestChip(node.pullRequest, node.key, "compact")
-          ) : (
-            <span key={node.key}>{node.text}</span>
-          ),
-        )}
-      </Fragment>
+      <AgentChatTerminalExcerptChip
+        key={item.key}
+        excerpt={item.excerpt}
+        className="mx-0.5 h-5 align-middle"
+      />
     );
   }
-  return <span key={key}>{`/${part.command.trigger}`}</span>;
+  if (item.kind === "session") {
+    return (
+      <AgentChatSessionChip
+        key={item.key}
+        address={item.session}
+        title={item.title}
+        className="h-5"
+      />
+    );
+  }
+  if (item.kind === "pull_request") {
+    return renderUserMessagePullRequestChip(item.pullRequest, item.key, "compact");
+  }
+  const { part } = item;
+  if (isUserMessageReferencePart(part)) {
+    return renderUserMessageReferenceChip(part, item.key, "compact");
+  }
+  if (isGoalSlashCommand(part.command)) {
+    return <AgentChatGoalChip key={item.key} size="compact" />;
+  }
+  return <span key={item.key}>{`/${part.command.trigger}`}</span>;
+};
+
+/** Who sent a queued message that the user did not type: the sender session chip or a label. */
+const QueuedMessageSender = ({ origin }: { origin: UserMessageOrigin }): ReactElement => {
+  if (origin.kind === "automation") {
+    return (
+      <span data-testid="queued-message-sender" className="font-medium text-foreground">
+        {`${userMessageOriginLabel(origin)}: `}
+      </span>
+    );
+  }
+  return (
+    <span data-testid="queued-message-sender" className="mr-1 font-medium text-muted-foreground">
+      {`${QUEUED_AGENT_MESSAGE_SENDER_PREFIX} `}
+      {origin.kind === "session" && origin.session ? (
+        <AgentChatSessionChip address={origin.session} title={origin.displayName} className="h-5" />
+      ) : (
+        <span className="text-foreground">
+          {origin.kind === "session" ? origin.displayName : TOOLS_SENDER_NAME}
+        </span>
+      )}
+    </span>
+  );
 };
 
 /** The start of the message on one line, or the whole message with its attachments. */
@@ -399,37 +425,14 @@ function QueuedMessageBody({
   showsFull: boolean;
   unavailableAttachmentIds?: string[] | undefined;
 }): ReactElement {
-  const inline: ReactNode[] = [];
-  const attachments: ReactElement[] = [];
-  const attachmentNames: string[] = [];
   const { parts: messageParts, citations } = message;
   const unavailable = new Set(unavailableAttachmentIds);
-  let previousInline: AgentSessionUserMessagePart | null = null;
-  for (const { key, part } of keyedParts(messageParts)) {
-    if (part.kind !== "attachment") {
-      // A command and its argument read as "/review main", as the runtime reads them. Chips have
-      // their own space around them.
-      if (
-        previousInline?.kind === "slash_command" &&
-        !isGoalSlashCommand(previousInline.command) &&
-        shouldInsertSyntheticSpaceBeforePart(previousInline, part)
-      )
-        inline.push(" ");
-      inline.push(renderInlinePart(key, part));
-      previousInline = part;
-      continue;
-    }
-    attachmentNames.push(part.attachment.name);
-    attachments.push(
-      <AgentChatAttachmentChip
-        key={key}
-        variant="transcript"
-        attachment={toTranscriptAttachment(part.attachment)}
-        error={unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null}
-        className="w-32"
-      />,
-    );
-  }
+  const { items, origin } = buildQueuedMessageContent(messageParts);
+  const inline: ReactNode[] = items.map(renderQueuedItem);
+  const attachmentParts = messageParts.filter(
+    (part): part is Extract<AgentSessionUserMessagePart, { kind: "attachment" }> =>
+      part.kind === "attachment",
+  );
   return (
     <div className="min-w-0 flex-1">
       {/* A long message scrolls inside its card, so the open stack stays inside the chat. */}
@@ -440,11 +443,27 @@ function QueuedMessageBody({
             : "truncate"
         }
       >
-        {inline.length > 0 ? inline : (citationQuoteLine(citations) ?? attachmentNames.join(", "))}
+        {origin ? <QueuedMessageSender origin={origin} /> : null}
+        {inline.length > 0
+          ? inline
+          : (citationQuoteLine(citations) ??
+            attachmentParts.map((part) => part.attachment.name).join(", "))}
       </p>
       {showsFull ? <SentFeedbackRow citations={citations} className="mt-1.5" /> : null}
-      {showsFull && attachments.length > 0 ? (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">{attachments}</div>
+      {showsFull && attachmentParts.length > 0 ? (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {attachmentParts.map((part) => (
+            <AgentChatAttachmentChip
+              key={part.attachment.id}
+              variant="transcript"
+              attachment={toTranscriptAttachment(part.attachment)}
+              error={
+                unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null
+              }
+              className="w-32"
+            />
+          ))}
+        </div>
       ) : null}
     </div>
   );

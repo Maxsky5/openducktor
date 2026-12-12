@@ -11,18 +11,28 @@ import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
+import {
+  sessionDirectoryWorkspaceConnection,
+  sessionEntryFixture,
+} from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "@openducktor/frontend-core/types/session-slices";
 import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { MemoryRouter } from "react-router";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
+import { AgentExchangeGroup } from "./agent-chat-agent-exchange-group";
 import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
 import { readOdtToolName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
+import { SESSION_READ_CUT_NOTE } from "@openducktor/frontend-core/sessions/messages/session-read-page";
+import { SESSION_REPLY_CUT_NOTE } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { ToolRunGroup } from "./agent-chat-tool-run";
 import { buildToolRunItems } from "./agent-chat-tool-run-layout";
 import { AgentChatToolDetailsBeside, useShownToolCallTab } from "./agent-chat-tool-details-panel";
@@ -100,7 +110,9 @@ function Transcript({
     <ToolDetailsStoreContext value={store}>
       <ToolCallSourceContext value={transcript}>
         {buildToolRunItems(rows, readToolRunClassifier(presentation.presentToolCall)).map((item) =>
-          item.kind === "tool_run" ? (
+          item.kind === "agent_exchange" ? (
+            <AgentExchangeGroup key={item.key} item={item} />
+          ) : item.kind === "tool_run" ? (
             <ToolRunGroup
               key={item.key}
               item={item}
@@ -137,6 +149,15 @@ function Transcript({
     </ToolDetailsStoreContext>
   );
 }
+
+/** A workspace whose directory knows the session that the session tool calls name. */
+const directoryConnection = () =>
+  sessionDirectoryWorkspaceConnection("ws-1", [
+    sessionEntryFixture(
+      { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+      "Login decision",
+    ),
+  ]);
 
 const pressRow = (name: RegExp): void => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -414,6 +435,119 @@ describe("AgentChatToolDetailsBeside", () => {
     expect(details.getByText("works").tagName).toBe("STRONG");
     expect(details.getByText("Input")).toBeTruthy();
     expect(panel().textContent).toContain("ODT_HOST_BRIDGE_ERROR");
+  });
+
+  test("shows a message to another agent and its reply each in its own details, as Markdown", () => {
+    render(
+      <QueryProvider connection={directoryConnection()}>
+        <ActiveWorkspaceContext
+          value={{
+            activeWorkspace: { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" },
+            setActiveWorkspace: () => {},
+          }}
+        >
+          <TooltipProvider>
+            <MemoryRouter>
+              <Transcript
+                messages={[
+                  toolMessage("send", {
+                    tool: "odt_send_session_message",
+                    toolType: "workflow",
+                    input: { session: "chat:c-1", message: "Please **check** the build." },
+                    output: JSON.stringify({ sendId: "send-1", delivery: "started" }),
+                  }),
+                  toolMessage("wait", {
+                    tool: "odt_wait_session_reply",
+                    toolType: "generic",
+                    input: { session: "chat:c-1", sendId: "send-1" },
+                    output: JSON.stringify({
+                      status: "completed",
+                      reply: { text: "Use **OAuth**.", messageId: "m-1", nextTextOffset: 4_000 },
+                    }),
+                  }),
+                ]}
+              />
+            </MemoryRouter>
+          </TooltipProvider>
+        </ActiveWorkspaceContext>
+      </QueryProvider>,
+    );
+
+    pressRow(/^Message details$/);
+    let details = within(panel());
+    expect(details.getByText("check").tagName).toBe("STRONG");
+    expect(details.queryByText("Reply")).toBeNull();
+
+    pressRow(/^Reply details$/);
+    details = within(panel());
+    expect(details.getByText("OAuth").tagName).toBe("STRONG");
+    expect(details.getByText("Reply")).toBeTruthy();
+    expect(details.getByText(SESSION_REPLY_CUT_NOTE)).toBeTruthy();
+  });
+
+  test("shows the messages that a read of a session got, with their senders, as Markdown", () => {
+    render(
+      <QueryProvider connection={directoryConnection()}>
+        <ActiveWorkspaceContext
+          value={{
+            activeWorkspace: { workspaceId: "ws-1", workspaceName: "Repo", repoPath: "/repo" },
+            setActiveWorkspace: () => {},
+          }}
+        >
+          <TooltipProvider>
+            <MemoryRouter>
+              <Transcript
+                messages={[
+                  toolMessage("read", {
+                    tool: "odt_read_session",
+                    toolType: "generic",
+                    input: { session: "chat:c-1", limit: 10 },
+                    output: JSON.stringify({
+                      session: {
+                        link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
+                        title: "Login decision",
+                        type: "chat",
+                        runtimeKind: "opencode",
+                        status: "idle",
+                        lastActivityAt: "2026-11-09T08:00:00.000Z",
+                      },
+                      messages: [
+                        {
+                          sender: { kind: "user" },
+                          createdAt: "2026-11-09T07:58:00.000Z",
+                          text: "Which login?",
+                        },
+                        {
+                          sender: { kind: "agent" },
+                          createdAt: "2026-11-09T07:59:00.000Z",
+                          text: "Use **OAuth**.",
+                          messageId: "m-5",
+                          nextTextOffset: 500,
+                        },
+                      ],
+                      beforePosition: 4,
+                      afterPosition: null,
+                    }),
+                  }),
+                ]}
+              />
+            </MemoryRouter>
+          </TooltipProvider>
+        </ActiveWorkspaceContext>
+      </QueryProvider>,
+    );
+
+    pressRow(/odt_read_session details/);
+
+    const details = within(panel());
+    const messages = within(details.getByRole("region", { name: "Messages" }));
+    expect(messages.getByText("2 messages")).toBeTruthy();
+    expect(messages.getByText("Earlier messages are not in this read.")).toBeTruthy();
+    expect(messages.getByText("User")).toBeTruthy();
+    expect(messages.getByText("Agent")).toBeTruthy();
+    expect(messages.getByText("OAuth").tagName).toBe("STRONG");
+    expect(messages.getByText(SESSION_READ_CUT_NOTE)).toBeTruthy();
+    expect(details.queryByText("Output")).toBeNull();
   });
 
   test("shows each question of a question tool with its options and answers, under the tool name", () => {

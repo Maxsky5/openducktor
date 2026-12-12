@@ -100,6 +100,7 @@ const chatShortcutIds = {
   archive: "chat-archive",
   "copy-working-directory": "chat-copy-path",
   "copy-external-session-id": "chat-copy-id",
+  "copy-session-link": "chat-copy-link",
 } as const;
 
 const chatCommandId = (

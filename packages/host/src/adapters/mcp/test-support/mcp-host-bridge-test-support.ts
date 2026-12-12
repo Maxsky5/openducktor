@@ -25,6 +25,8 @@ export const unexpectedBrowserTool: OdtMcpBridgeService["invokeBrowserTool"] = (
   Effect.die(new Error("unexpected browser tool invocation"));
 export const unexpectedTaskTool: OdtMcpBridgeService["invoke"] = () =>
   Effect.die(new Error("unexpected scoped tool invocation"));
+export const unexpectedSessionTool: OdtMcpBridgeService["invokeSessionTool"] = () =>
+  Effect.die(new Error("unexpected session tool invocation"));
 export const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
     getLocalRepoConfigByRepoPath(repoPath: string) {

@@ -3,7 +3,13 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render as renderView, waitFor } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { formatSessionLink, type SessionDirectoryEntry } from "@openducktor/contracts";
+import { MemoryRouter } from "react-router";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { ChatFileLinkContext } from "./agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
@@ -418,5 +424,49 @@ describe("chat file links", () => {
     } finally {
       toastError.mockRestore();
     }
+  });
+
+  test("shows session links as chips with the current title", async () => {
+    const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
+    const link = formatSessionLink(address);
+    const entry: SessionDirectoryEntry = {
+      sessionId: "chat:c-1",
+      link,
+      address,
+      displayName: "Login decision",
+      kind: "workspace",
+      runtimeKind: "codex",
+      externalSessionId: "native-1",
+      workingDirectory: "/repo",
+      status: "idle",
+      lastActivityAt: "2026-12-06T10:00:00.000Z",
+      archived: false,
+    };
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: () => true,
+        client: {
+          workspaceList: async () => [createWorkspaceRecordFixture({ workspaceId: "ws-1" })],
+          sessionDirectoryList: async ({ sessionIds = [] }) => ({
+            entries: [entry],
+            nextCursor: null,
+            total: 1,
+            matches: Object.fromEntries(sessionIds.map((id) => [id, entry.sessionId])),
+          }),
+        },
+      }),
+    });
+    const view = renderView(
+      <MemoryRouter>
+        <QueryProvider connection={connection}>
+          {chat(`See [the plan](${link}) and ${link}. Not \`${link}\`.`)}
+        </QueryProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(view.getAllByRole("button", { name: "Open session: Login decision" })).toHaveLength(2),
+    );
+    expect(view.container.querySelector("code")?.textContent).toBe(link);
   });
 });

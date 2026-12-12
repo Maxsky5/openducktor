@@ -287,6 +287,13 @@ const BUILTIN_COMMANDS = {
   "chat-read": { label: "Mark read", group: "Chat", scope: CHAT },
   "chat-unread": { label: "Mark unread", group: "Chat", scope: CHAT },
   "chat-copy-id": { label: "Copy chat ID", group: "Chat", scope: CHAT },
+  "chat-copy-link": {
+    label: "Copy session link",
+    group: "Chat",
+    scope: CHAT,
+    defaultKeys: chord("c", { mod: true, shift: true }),
+    allowInput: true,
+  },
   "chat-copy-path": { label: "Copy worktree path", group: "Chat", scope: CHAT },
   "session-send": { label: "Send message", group: "Session", scope: SESSION },
   "session-stop": { label: "Stop run", group: "Session", scope: SESSION },

@@ -19,6 +19,7 @@ import { ResourceFilesProvider } from "@/platform/resource-files-context";
 import { clearHostContentCaches } from "@/rich-content/lru-cache";
 import { StartupPresentationProvider } from "@/features/session-startup/startup-presentation";
 import { StartupProgressHost } from "@/features/session-startup/startup-progress-host";
+import { SessionLinksProvider } from "@/features/session/session-links-provider";
 
 /**
  * Everything that belongs to one host connection. The owner unmounts this tree before it disposes
@@ -39,7 +40,7 @@ export function ConnectionTree({
           <ResourceFilesProvider connectionKey={session.sessionKey} onRelease={onDemoRelease}>
             <MobileAppStateProvider>
               <StartupPresentationProvider>
-                {children}
+                <SessionLinksProvider>{children}</SessionLinksProvider>
                 <StartupProgressHost />
               </StartupPresentationProvider>
             </MobileAppStateProvider>

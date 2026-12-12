@@ -91,6 +91,7 @@ const createBaseArgs = (): BuildArgs => {
     isSessionWorking: false,
     isWaitingInput: false,
     messageDelivery: createAgentChatSendFixture(),
+    sessionMentionScope: null,
     canUseKickoffPrompt: false,
     kickoffLabel: "Kickoff",
     canStopSession: false,

@@ -30,7 +30,7 @@ describe("MCP server tool results", () => {
       expect(readToolInputProperties(listing, "odt_set_task_artifact")).not.toHaveProperty(
         "workspaceId",
       );
-      expect(readToolInputProperties(listing, "odt_get_workspaces")).not.toHaveProperty(
+      expect(readToolInputProperties(listing, "odt_list_workspaces")).not.toHaveProperty(
         "workspaceId",
       );
       expect(readToolInputProperties(listing, "odt_read_task_assets")).not.toHaveProperty(
@@ -61,7 +61,7 @@ describe("MCP server tool results", () => {
       expect(error.details).toEqual({ toolName: "odt_read_task" });
       expect(bridge.requests).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
-        { url: "/invoke/odt_get_workspaces", body: {} },
+        { url: "/invoke/odt_list_workspaces", body: {} },
       ]);
     } finally {
       await client.close();
@@ -342,29 +342,22 @@ describe("MCP server tool results", () => {
     }
   });
 
-  test("odt_get_workspaces keeps structuredContent for workspace discovery payloads", async () => {
+  test("odt_list_workspaces keeps structuredContent for workspace discovery payloads", async () => {
     const bridge = await startMockBridge();
     const transport = await createTransport(bridge.url);
     const client = new Client({ name: "odt-mcp-test", version: "1.0.0" });
 
     try {
       await client.connect(transport);
-      const result = await client.callTool({ name: "odt_get_workspaces", arguments: {} });
+      const result = await client.callTool({ name: "odt_list_workspaces", arguments: {} });
       const contentResult = result;
 
       expect(contentResult.structuredContent).toEqual({
         workspaces: [
           {
             workspaceId: "repo",
-            workspaceName: "Repo",
-            abbreviation: null,
-            tileColor: null,
+            name: "Repo",
             repoPath: "/repo",
-            isActive: true,
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: null,
-            effectiveWorktreeBasePath: null,
           },
         ],
       });
@@ -372,21 +365,14 @@ describe("MCP server tool results", () => {
         workspaces: [
           {
             workspaceId: "repo",
-            workspaceName: "Repo",
-            abbreviation: null,
-            tileColor: null,
+            name: "Repo",
             repoPath: "/repo",
-            isActive: true,
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: null,
-            effectiveWorktreeBasePath: null,
           },
         ],
       });
       expect(bridge.requests).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
-        { url: "/invoke/odt_get_workspaces", body: {} },
+        { url: "/invoke/odt_list_workspaces", body: {} },
       ]);
     } finally {
       await client.close();
@@ -463,7 +449,7 @@ describe("MCP server tool results", () => {
       ]);
       expect(bridge.requests).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
-        { url: "/invoke/odt_get_workspaces", body: {} },
+        { url: "/invoke/odt_list_workspaces", body: {} },
         {
           url: "/invoke/odt_read_task_assets",
           body: { workspaceId: "repo", taskId: "task-1", assetIds },
@@ -496,7 +482,7 @@ describe("MCP server tool results", () => {
       expect(contentResult.structuredContent).toEqual(taskReadPayload);
       expect(bridge.requests).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
-        { url: "/invoke/odt_get_workspaces", body: {} },
+        { url: "/invoke/odt_list_workspaces", body: {} },
         {
           url: "/invoke/odt_read_task",
           body: {

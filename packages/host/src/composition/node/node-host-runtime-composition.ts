@@ -1,10 +1,6 @@
 import { homedir } from "node:os";
-import {
-  defaultRuntimeProfileId,
-  resolveCodexEffectivePolicy,
-  type RuntimeKind,
-} from "@openducktor/contracts";
-import { requireCodexPolicy } from "../../application/runtimes/codex-session-policy";
+import { defaultRuntimeProfileId, type RuntimeKind } from "@openducktor/contracts";
+import { createCodexSessionPolicyResolver } from "../../application/runtimes/session-runtime-policy";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
 import {
   createRuntimeOrchestrator,
@@ -37,7 +33,7 @@ import type { TaskSessionLifecycleCoordinator } from "../../application/tasks/wo
 import type { GitPort } from "../../ports/git-port";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import { type WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-model";
-import { toHostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
+import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { HostEventBusPort } from "../../events/host-event-bus";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
 import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
@@ -154,22 +150,10 @@ export const createNodeHostRuntimeComposition = ({
       codexAppServer,
       onBackgroundFailure,
       resolveMcpServerConfig: mcpServerConfigFor("codex"),
-      resolveRuntimePolicy: ({ sessionScope, externalSessionId }) =>
-        settingsConfig.readGlobalConfig().pipe(
-          Effect.flatMap(({ agentRuntimes: { codex } }) =>
-            Effect.try({
-              try: () =>
-                sessionScope.kind === "workflow"
-                  ? resolveCodexEffectivePolicy(
-                      codex,
-                      sessionScope.role,
-                      !resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).readOnly,
-                    )
-                  : resolveCodexEffectivePolicy(codex, null, false),
-              catch: (cause) => toHostOperationError(cause, "codex.resolve-runtime-policy"),
-            }).pipe(Effect.flatMap(requireCodexPolicy)),
-          ),
-        ),
+      resolveRuntimePolicy: createCodexSessionPolicyResolver({
+        settingsConfig,
+        resolveWorkflowRolePolicy,
+      }),
       resolveWorkflowRolePolicy,
     }),
     readEnv,

@@ -142,20 +142,13 @@ describe("resolveStoreContext", () => {
           activeStatuses: TEST_ACTIVE_STATUSES,
         });
       }
-      if (url.endsWith("/invoke/odt_get_workspaces")) {
+      if (url.endsWith("/invoke/odt_list_workspaces")) {
         return jsonResponse({
           workspaces: [
             {
               workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
+              name: "Repo",
               repoPath: "/repo",
-              isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
             },
           ],
         });
@@ -182,7 +175,7 @@ describe("resolveStoreContext", () => {
         body: {},
       },
       {
-        url: "http://127.0.0.1:14327/invoke/odt_get_workspaces",
+        url: "http://127.0.0.1:14327/invoke/odt_list_workspaces",
         body: {},
       },
     ]);
@@ -264,20 +257,13 @@ describe("resolveStoreContext", () => {
           activeStatuses: TEST_ACTIVE_STATUSES,
         });
       }
-      if (url.endsWith("/invoke/odt_get_workspaces")) {
+      if (url.endsWith("/invoke/odt_list_workspaces")) {
         return jsonResponse({
           workspaces: [
             {
               workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
+              name: "Repo",
               repoPath: "/repo",
-              isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
             },
           ],
         });
@@ -370,21 +356,14 @@ describe("resolveStoreContext", () => {
           activeStatuses: TEST_ACTIVE_STATUSES,
         });
       }
-      if (url === "http://127.0.0.1:14327/invoke/odt_get_workspaces") {
+      if (url === "http://127.0.0.1:14327/invoke/odt_list_workspaces") {
         observedHostTokens.push(readHeader(init?.headers, "x-openducktor-app-token"));
         return jsonResponse({
           workspaces: [
             {
               workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
+              name: "Repo",
               repoPath: "/repo",
-              isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
             },
           ],
         });
@@ -533,7 +512,7 @@ describe("resolveStoreContext", () => {
           activeStatuses: TEST_ACTIVE_STATUSES,
         });
       }
-      if (url.endsWith("/invoke/odt_get_workspaces")) {
+      if (url.endsWith("/invoke/odt_list_workspaces")) {
         return jsonResponse({ workspaces: [] });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -567,20 +546,13 @@ describe("resolveStoreContext", () => {
           activeStatuses: TEST_ACTIVE_STATUSES,
         });
       }
-      if (url.endsWith("/invoke/odt_get_workspaces")) {
+      if (url.endsWith("/invoke/odt_list_workspaces")) {
         return jsonResponse({
           workspaces: [
             {
               workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
+              name: "Repo",
               repoPath: "/repo",
-              isActive: true,
-              hasConfig: true,
-              configuredWorktreeBasePath: null,
-              defaultWorktreeBasePath: null,
-              effectiveWorktreeBasePath: null,
             },
           ],
         });

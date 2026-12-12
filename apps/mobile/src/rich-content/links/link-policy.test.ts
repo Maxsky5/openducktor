@@ -26,8 +26,23 @@ describe("classifyLink", () => {
   ])("rejects %s with a reason", (href) => {
     expect(classifyLink(href)).toEqual({
       kind: "rejected",
-      reason: "This kind of link does not open on this device. Web, email, and file links open.",
+      reason:
+        "This kind of link does not open on this device. Session, web, email, and file links open.",
     });
+  });
+
+  test("opens session links in the app, also as a browser address", () => {
+    const session = {
+      workspaceId: "ws-1",
+      kind: "workspace",
+      workspaceSessionId: "chat-7",
+    } as const;
+    expect(
+      classifyLink("openducktor://session?workspace=ws-1&kind=workspace&session=chat-7"),
+    ).toEqual({ kind: "session", session });
+    expect(
+      classifyLink("http://127.0.0.1:4000/sessions?workspace=ws-1&kind=workspace&session=chat-7"),
+    ).toEqual({ kind: "session", session });
   });
 
   test("rejects empty, fragment, and malformed links with a reason", () => {
