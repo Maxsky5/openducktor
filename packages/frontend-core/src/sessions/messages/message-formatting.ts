@@ -20,6 +20,64 @@ export const formatTime = (timestamp: string): string => {
   return MESSAGE_TIME_FORMATTER.format(value);
 };
 
+const isJsonWhitespace = (ch: string): boolean =>
+  ch === " " || ch === "\t" || ch === "\r" || ch === "\n";
+
+const JSON_DELIMITERS = new Set([" ", "\t", "\r", "\n", "{", "}", "[", "]", ",", ":", '"']);
+
+// Formats already-validated JSON without round-tripping through JS Number so large integers keep
+// every digit.
+const formatValidatedJson = (json: string): string => {
+  const out: string[] = [];
+  let depth = 0;
+  let i = 0;
+  while (i < json.length) {
+    const ch = json.charAt(i);
+    if (isJsonWhitespace(ch)) {
+      i += 1;
+    } else if (ch === '"') {
+      const start = i;
+      i += 1;
+      while (i < json.length) {
+        const next = json.charAt(i);
+        if (next === "\\") i += 2;
+        else if (next === '"') {
+          i += 1;
+          break;
+        } else i += 1;
+      }
+      out.push(json.slice(start, i));
+    } else if (ch === "{" || ch === "[") {
+      let look = i + 1;
+      while (look < json.length && isJsonWhitespace(json.charAt(look))) look += 1;
+      const close = ch === "{" ? "}" : "]";
+      if (json.charAt(look) === close) {
+        out.push(ch + close);
+        i = look + 1;
+      } else {
+        depth += 1;
+        out.push(`${ch}\n${"  ".repeat(depth)}`);
+        i += 1;
+      }
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+      out.push(`\n${"  ".repeat(depth)}${ch}`);
+      i += 1;
+    } else if (ch === ",") {
+      out.push(`,\n${"  ".repeat(depth)}`);
+      i += 1;
+    } else if (ch === ":") {
+      out.push(": ");
+      i += 1;
+    } else {
+      const start = i;
+      while (i < json.length && !JSON_DELIMITERS.has(json.charAt(i))) i += 1;
+      out.push(json.slice(start, i));
+    }
+  }
+  return out.join("");
+};
+
 export const formatRawJsonLikeText = (value: string): string => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
@@ -27,7 +85,8 @@ export const formatRawJsonLikeText = (value: string): string => {
   }
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
-      return JSON.stringify(JSON.parse(trimmed), null, 2);
+      JSON.parse(trimmed);
+      return formatValidatedJson(trimmed);
     } catch {
       return value;
     }
