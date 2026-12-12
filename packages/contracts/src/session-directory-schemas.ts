@@ -26,12 +26,15 @@ export const sessionDirectoryModelSchema = z.strictObject({
 export type SessionDirectoryModel = z.infer<typeof sessionDirectoryModelSchema>;
 
 /**
- * One root session of a workspace: a task session or a chat. A runtime handoff chain is one
+ * One managed session of a workspace: a task session or a chat. A runtime handoff chain is one
  * entry, for its active session.
  */
 export const sessionDirectoryEntrySchema = z.strictObject({
   sessionId: z.string().min(1),
   link: z.string().min(1),
+  sideChat: z
+    .strictObject({ id: z.string().min(1), parent: sessionAddressSchema, parentTitle: z.string() })
+    .optional(),
   address: sessionAddressSchema,
   /** The name of the workspace of the session, as the workspace list shows it. */
   workspaceName: z.string(),
@@ -61,6 +64,7 @@ export const sessionDirectoryListInputSchema = z.strictObject({
   taskId: z.string().trim().min(1).optional(),
   /** OpenDucktor session IDs. An ID without an entry in the result is not available. */
   sessionIds: z.array(z.string().min(1)).max(SESSION_DIRECTORY_MAX_LIMIT).optional(),
+  includeSideChats: z.boolean().optional(),
   includeArchived: z.boolean().optional(),
   /**
    * Searches the sessions of every open workspace. The sessions of `workspaceId` come first among

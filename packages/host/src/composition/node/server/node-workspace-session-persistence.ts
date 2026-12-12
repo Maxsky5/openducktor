@@ -1,3 +1,4 @@
+import type { SideChatStorePort } from "../../../ports/side-chat-store-port";
 import { Effect } from "effect";
 import type { WorkspaceSessionStorePort } from "../../../ports/workspace-session-store-port";
 import type { AgentSessionLiveRef } from "@openducktor/contracts";
@@ -30,7 +31,7 @@ export const createNodeWorkspaceSessionPersistence = ({
   eventBus,
   faultLog,
   taskStore,
-  stores: { workspaceSessionStore: store, agentSessionTurnStore: sessionTurns },
+  stores: { workspaceSessionStore: store, agentSessionTurnStore: sessionTurns, sideChats },
   naming,
   ...dependencies
 }: Omit<
@@ -49,6 +50,7 @@ export const createNodeWorkspaceSessionPersistence = ({
   /** The saved Workspace Sessions and the turns of every runtime session. */
   stores: {
     workspaceSessionStore: WorkspaceSessionStorePort;
+    sideChats: SideChatStorePort;
     agentSessionTurnStore: AgentSessionTurnStorePort;
   };
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog" | "readRepoSettings">;
@@ -64,26 +66,33 @@ export const createNodeWorkspaceSessionPersistence = ({
   const sessionTitleGate = createWorkspaceSessionOperationGate();
   const publishLiveEnvelope = createLiveSessionPublisher(eventBus);
   const publishUpdated: WorkspaceSessionUpdatedPublisher = (workspaceId, session) =>
-    Effect.try({
-      try: () => {
-        if (!eventBus)
-          throw new HostResourceError({
-            resource: "host-event-bus",
-            operation: "workspaceSession.publish",
-            message: "Workspace Session updates require a configured host event bus.",
+    Effect.gen(function* () {
+      if (
+        session.externalSessionId &&
+        (yield* sideChats.publishWorkspaceUpdate({ workspaceId }, session))
+      )
+        return;
+      yield* Effect.try({
+        try: () => {
+          if (!eventBus)
+            throw new HostResourceError({
+              resource: "host-event-bus",
+              operation: "workspaceSession.publish",
+              message: "Workspace Session updates require a configured host event bus.",
+            });
+          eventBus.publish({
+            channel: "openducktor://workspace-session-updated",
+            payload: { workspaceId, session },
           });
-        eventBus.publish({
-          channel: "openducktor://workspace-session-updated",
-          payload: { workspaceId, session },
-        });
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "workspaceSession.publish",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
-    });
+        },
+        catch: (cause) =>
+          new HostOperationError({
+            operation: "workspaceSession.publish",
+            message: cause instanceof Error ? cause.message : String(cause),
+            cause,
+          }),
+      });
+    }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "workspaceSession.publish")));
   const reportRenameFailure: WorkspaceSessionRenameFailureReporter = (ref, message, operation) =>
     Effect.try({
       try: () => {
@@ -158,6 +167,7 @@ export const createNodeWorkspaceSessionPersistence = ({
   return {
     persistence,
     createFactConsumer,
+    reportRenameFailure,
     store,
     readSessionRootRefs,
     publishUpdated,

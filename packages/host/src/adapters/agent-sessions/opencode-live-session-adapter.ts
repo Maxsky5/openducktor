@@ -1,3 +1,4 @@
+import { sideChatForkFromHistory } from "./side-chat-fork";
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
@@ -337,6 +338,14 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         ...unsupportedGeneratedImageOperations,
         resolveGeneratedImageSource: unsupportedGeneratedImageSource,
         supportsSessionControl: true,
+        sideChatFork: (source) =>
+          sideChatForkFromHistory(source, () =>
+            queries.loadSessionHistory({
+              ...source,
+              runtimeKind: "opencode",
+              runtimePolicy: { kind: "opencode" },
+            }),
+          ),
         binding,
         refreshSnapshots,
         listSnapshots: () =>

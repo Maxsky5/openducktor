@@ -36,7 +36,7 @@ process.stdin.on("data", (chunk) => {
         protocolVersion: mode === "v2" ? 2 : 1,
         agentCapabilities: {
           loadSession: true,
-          sessionCapabilities: { list: {}, close: {} },
+          sessionCapabilities: { list: {}, close: {}, fork: {} },
           _meta: { antigravity: { systemPrompt: { append: true } } },
         },
         agentInfo: { name: "Antigravity ACP Server", version: "1.5.14" },
@@ -170,6 +170,7 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
     let failure: Error;
     try {
       const handle = await Effect.runPromise(start);
+      expect(handle.antigravitySessionFork).toBe(true);
       const adapter = registered[0];
       if (!adapter?.supportsSessionControl) throw new Error("Expected a session adapter.");
       failure = await Effect.runPromise(

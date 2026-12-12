@@ -1,11 +1,18 @@
-import { remoteFailure, type RemoteFailure } from "@openducktor/contracts";
 import {
+  hostCommandInputRecordSchema,
+  remoteFailure,
+  type RemoteFailure,
+} from "@openducktor/contracts";
+import {
+  RUNNER_SIDE_CHATS_CAPABILITY,
+  type RunnerChannelRequest,
   runnerWelcomeSchema,
   selectRunnerProtocolVersion,
   SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
   type RunnerProtocolRange,
   type RunnerWelcome,
 } from "@openducktor/contracts/runner-link";
+import { HostChannelRequestError } from "@openducktor/contracts/channel";
 import { readWire } from "@openducktor/contracts/wire-reader";
 import type { HostChannelReply } from "../../ports/runner-link-channel-port";
 import {
@@ -42,6 +49,14 @@ const unknownControl = refusal(
   ),
 );
 
+function needsSideChats(request: RunnerChannelRequest): boolean {
+  if (request.method !== "invoke") return false;
+  if (request.command === "live.sideChatFork") return true;
+  if (request.command !== "live.forkSession") return false;
+  const input = hostCommandInputRecordSchema.safeParse(request.args.input);
+  return input.success && input.data.activeForkMessageId !== undefined;
+}
+
 type LinkEndInput = Pick<RunnerLinkEndOptions, "transport" | "responder" | "reportFailure">;
 
 export type ServerRunnerLink = {
@@ -66,6 +81,7 @@ export const acceptRunnerLink = ({
   onJournalFrame(frame: { cursor: number; body: Uint8Array }): void;
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
+  let sideChats = false;
   let resolveWelcomed: (runnerId: string) => void = () => {};
   let rejectWelcomed: (cause: unknown) => void = () => {};
   const welcomed = new Promise<string>((resolve, reject) => {
@@ -99,8 +115,12 @@ export const acceptRunnerLink = ({
         return refusal(failure);
       }
       runnerId = request.runnerId;
+      sideChats = request.optionalCapabilities.includes(RUNNER_SIDE_CHATS_CAPABILITY);
       resolveWelcomed(runnerId);
-      const welcome: RunnerWelcome = { protocolVersion, optionalCapabilities: [] };
+      const welcome: RunnerWelcome = {
+        protocolVersion,
+        optionalCapabilities: sideChats ? [RUNNER_SIDE_CHATS_CAPABILITY] : [],
+      };
       return { result: welcome };
     },
     onHostEvent,
@@ -108,7 +128,27 @@ export const acceptRunnerLink = ({
     onJournalFrame,
     onClose: rejectWelcomed,
   });
-  return { end, welcomed };
+  return {
+    welcomed,
+    end: {
+      ...end,
+      request(request, options) {
+        if (!sideChats && needsSideChats(request)) {
+          return Promise.reject(
+            new HostChannelRequestError({
+              kind: "refused",
+              failure: remoteFailure(
+                "function_unavailable",
+                "The runner does not support side chats.",
+                "Update the runner to the server version.",
+              ),
+            }),
+          );
+        }
+        return end.request(request, options);
+      },
+    },
+  };
 };
 
 /**
@@ -133,7 +173,7 @@ export const connectRunnerLink = async ({
     runnerId,
     appVersion,
     supportedProtocolVersions: SUPPORTED_RUNNER_PROTOCOL_VERSIONS,
-    optionalCapabilities: [],
+    optionalCapabilities: [RUNNER_SIDE_CHATS_CAPABILITY],
   });
   if (readWire(runnerWelcomeSchema, reply).status !== "read") {
     end.close(new Error("The server sent an invalid runner welcome."));

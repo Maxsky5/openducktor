@@ -629,7 +629,7 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "task_metadata_get",
-        input: { workspaceId: "repo", taskId: "task-1" },
+        input: { workspaceId: "repo", rootsOnly: true, taskId: "task-1" },
       },
       {
         command: "agent_session_delete",
@@ -646,11 +646,11 @@ describe("createTaskCommandHandlers", () => {
       },
       {
         command: "agent_sessions_list",
-        input: { workspaceId: "repo", taskId: "task-1" },
+        input: { workspaceId: "repo", rootsOnly: true, taskId: "task-1" },
       },
       {
         command: "agent_sessions_list_for_tasks",
-        input: { workspaceId: "repo", taskIds: ["task-2", "task-1"] },
+        input: { workspaceId: "repo", rootsOnly: true, taskIds: ["task-2", "task-1"] },
       },
       {
         command: "task_approval_context_get",

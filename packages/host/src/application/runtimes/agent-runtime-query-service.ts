@@ -39,6 +39,7 @@ type QueryMethod = keyof AgentRuntimeQueryPort;
 type LoadSessionHistory = AgentRuntimeQueryPort["loadSessionHistory"];
 type StagedHandoffHistoryInput = Parameters<LoadSessionHistory>[0] & AgentMessageTarget;
 type AgentRuntimeQueryService = AgentRuntimeQueryPort & {
+  loadInheritedHistory: LoadSessionHistory;
   loadStagedHandoffHistory: (input: StagedHandoffHistoryInput) => ReturnType<LoadSessionHistory>;
 };
 
@@ -169,6 +170,12 @@ export const createAgentRuntimeQueryService = (
               ),
             );
         }),
+      ),
+    loadInheritedHistory: (input) =>
+      read("loadSessionHistory", input, (access) =>
+        dependencies.reads
+          .loadSessionHistory(input, access)
+          .pipe(Effect.map(({ history }) => history)),
       ),
     loadStagedHandoffHistory: (input) =>
       requireWorkspace("loadSessionHistory", input).pipe(

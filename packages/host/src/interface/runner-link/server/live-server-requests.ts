@@ -117,30 +117,42 @@ export type RunnerHostEventForwarder = Pick<
 export const createRunnerHostEventForwarder = ({
   publish,
   messageQueues,
+  confirmQueued,
   observeLive,
   reportFailure,
 }: {
   publish: (envelope: HostEventEnvelope) => void;
   messageQueues: ForwardedMessageQueues;
+  confirmQueued?:
+    | ((envelope: AgentSessionLiveEnvelope) => Effect.Effect<AgentSessionLiveEnvelope, HostError>)
+    | undefined;
   observeLive: (envelope: AgentSessionLiveEnvelope) => void;
   reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
 }): RunnerHostEventForwarder => {
   const queueFeed = createLiveChangeQueueFeed(messageQueues);
-  const forward = (envelope: HostEventEnvelope): Effect.Effect<void> => {
+  const forward = (envelope: HostEventEnvelope): Effect.Effect<void, HostError> => {
     if (envelope.channel !== "openducktor://agent-session-live-event")
       return Effect.sync(() => publish(envelope));
-    // The forwarder reads the queues of a snapshot when it forwards the snapshot.
-    const payload =
-      envelope.payload.type === "snapshot"
-        ? { ...envelope.payload, messageQueues: messageQueues.listQueues(envelope.payload) }
-        : envelope.payload;
-    return queueFeed.publish(
-      payload,
-      Effect.sync(() => {
-        publish({ channel: envelope.channel, payload });
-        observeLive(payload);
-      }),
-    );
+    return Effect.gen(function* () {
+      let payload = envelope.payload;
+      if (payload.type === "snapshot") {
+        payload = { ...payload, messageQueues: messageQueues.listQueues(payload) };
+      } else if (
+        confirmQueued &&
+        payload.type === "transcript_event" &&
+        payload.event.type === "user_message"
+      ) {
+        // Match a late receipt before the queue removes the submission.
+        payload = yield* confirmQueued(payload);
+      }
+      yield* queueFeed.publish(
+        payload,
+        Effect.sync(() => {
+          publish({ channel: envelope.channel, payload });
+          observeLive(payload);
+        }),
+      );
+    });
   };
   const forwardReported = (item: HostEventEnvelope | "start" | "end"): Effect.Effect<void> =>
     (item === "start"

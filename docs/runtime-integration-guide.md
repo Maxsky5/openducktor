@@ -68,7 +68,7 @@ A shared process must not give every workspace the same workspace ID. Bind the m
 | OpenCode | Before a session uses workflow tools, `mcp.add` for the session directory with the bridge environment of its workspace. A directory keeps one binding, and a conflicting workspace fails the operation. |
 | Codex | Each `thread/start`, `thread/resume`, and `thread/fork` request sends `mcp_servers.openducktor.*` overrides with the bridge environment of the session workspace. |
 | Claude | Each session resolves the bridge from its own repository. |
-| Antigravity | Each `session/new` and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
+| Antigravity | Each `session/new`, `session/fork`, and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
 
 ### Calling session of browser tools
 
@@ -156,6 +156,21 @@ Each enabled `RuntimeDescriptor.capabilities` field needs a working adapter path
 Set `usageLimit.resetsAtEpochMs` on a `turn_error` only from a structured reset time. Do not parse it from error text. A runtime that sets `supportsUsageLimitAutoResume` implements `readLatestUsageLimitStop` and `readUsageLimitRecovery` on its query adapter. The stop ID is the same as the live `turn_error.messageId`. Other runtimes fail both reads with `unsupported_operation`.
 
 Expose a transient `forkPoint: { messageId }` in live events and history only after the final assistant reply's turn completes. Fork through that exact reply into a distinct idle child. Preserve the source and copy no pending inputs or queued messages. Honor separate source and destination directories. Fail if the runtime cannot meet this contract.
+
+#### Native fork points
+
+The selected profile determines fork support. Side chats use the end of the last completed turn when the runtime can fork there. A bounded copy includes eligible tool results after the last text reply and before the next turn. During the first turn, a native snapshot must include the accepted prompt and leave the child idle. When the source has no usable point, choose bounded context transfer before creation. A failed fork ends the attempt.
+
+| Runtime | Completed reply | Running source without an exact turn boundary |
+|---|---|---|
+| Codex | Use `thread/fork` with `lastTurnId`. | Defer goal continuation and check that only the child ended its unfinished turn. |
+| OpenCode | Use the end of the session or the point before the next user message. | OpenCode copies settled history. Check the admitted input and child activity. |
+| Claude Code | Fork the saved chain through the inclusive reply UUID. | Require the saved user UUID and a chain with no unanswered tool calls. |
+| Antigravity | Use the idle end or a cursor with `capabilities.fork` at the exact reply. | Use a bounded copy for side chats. Hide whole-session forks until the turn ends. |
+
+The Antigravity starter reads `sessionCapabilities.fork` from ACP `initialize`. Only a ready profile with `antigravitySessionFork: true` offers forks. An older host that omits the field offers none. The client advertises `session.cursors`. The adapter maps cursor anchors to history entries and keeps cursor IDs private. When a tool call ends the turn, a side chat needs a forkable cursor after that call. An ordinary reply fork still stops at the selected reply. A cursor capability update can remove a target.
+
+Send `session/fork` with the source ID, destination directory, managed MCP servers and role instructions. Omit `cursorId` for the whole session. Antigravity does not replay the fork, so load the distinct child with its own caller binding and apply its mode and model before publication.
 
 ### Session speed
 

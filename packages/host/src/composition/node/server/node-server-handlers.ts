@@ -114,6 +114,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     filesystem: runner.filesystem,
     taskSessions,
     workspaceSessions: workspaceSessions.store,
+    sideChats: assets.sideChats,
     live: runner.live,
     startChat: services.workspaceChats.workspaceSessionService.start,
   });
@@ -186,6 +187,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
   const hostEvents = createRunnerHostEventForwarder({
     publish: (envelope) => eventBus?.publish(envelope),
     messageQueues: messageDelivery,
+    confirmQueued: agentSessionCommandService.sideChats?.confirmQueued,
     observeLive: (envelope) => {
       observeWorkflowOperation(envelope);
       if (envelope.type === "session_removed")

@@ -187,6 +187,7 @@ export * from "./notification-schemas";
 export * from "./odt-browser-tool-schemas";
 export * from "./odt-session-tool-schemas";
 export * from "./session-link";
+export * from "./side-chat-schemas";
 export * from "./session-directory-schemas";
 export * from "./message-context";
 export * from "./agent-message-sender-schemas";

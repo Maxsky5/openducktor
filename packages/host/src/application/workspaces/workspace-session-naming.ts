@@ -67,6 +67,23 @@ export type WorkspaceSessionNamingDependencies = {
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
 };
 
+export const generateChatTitle = (
+  naming: WorkspaceSessionNamingDependencies,
+  workspaceId: string,
+  text: string,
+) =>
+  Effect.gen(function* () {
+    const repoConfig = yield* requireShared(
+      yield* naming.settings.readRepoSettings(workspaceId),
+      NAMING_SETTINGS,
+    );
+    return yield* naming.service.generate({
+      repoConfig,
+      kind: "title",
+      workText: chatNamingWorkText(text),
+    });
+  });
+
 /**
  * Owns model-generated title naming for chats created by this host whose branch was not named
  * with a title up front.
@@ -137,15 +154,7 @@ export const createWorkspaceSessionNaming = ({
   ) =>
     Effect.gen(function* () {
       if (!text) return;
-      const repoConfig = yield* requireShared(
-        yield* naming.settings.readRepoSettings(ref.workspaceId),
-        NAMING_SETTINGS,
-      );
-      const outcome = yield* naming.service.generate({
-        repoConfig,
-        kind: "title",
-        workText: chatNamingWorkText(text),
-      });
+      const outcome = yield* generateChatTitle(naming, ref.workspaceId, text);
       if (outcome.status === "failed")
         return yield* reportRenameFailure(
           runtimeRef,

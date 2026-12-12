@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createSessionGoalRules } from "../../../application/agent-sessions/session-goal-rules";
 import { createWorkflowReads } from "../../../application/tasks/workflow-reads";
 import { agentSessionRefKey } from "@openducktor/core";
@@ -76,6 +77,7 @@ export const createNodeTaskSessionServices = ({
   runtimeAdmission,
   workspaceSessions: {
     persistence: repositoryPolicy,
+    reportRenameFailure,
     readSessionRootRefs: readSavedRoots,
     publishUpdated,
   },
@@ -116,6 +118,7 @@ export const createNodeTaskSessionServices = ({
   /** The workspace session composition. */
   workspaceSessions: {
     persistence: AgentSessionOperationPolicy;
+    reportRenameFailure: import("../../../application/workspaces/workspace-session-persistence-callbacks").WorkspaceSessionRenameFailureReporter;
     publishUpdated: WorkspaceSessionUpdatedPublisher;
     readSessionRootRefs: Parameters<
       typeof createAgentSessionCommandService
@@ -125,8 +128,8 @@ export const createNodeTaskSessionServices = ({
   workflowLaunch: Pick<Parameters<typeof createWorkflowLaunchService>[0], "resolveParts"> & {
     /** The message queues of the server. Queued messages also block a runtime handoff. */
     messageDelivery: Pick<
-      import("../../../application/agent-sessions/agent-message-delivery-service").AgentMessageDeliveryService,
-      "submit" | "listQueues"
+      ReturnType<typeof import("./node-message-delivery").createNodeMessageDelivery>,
+      "submit" | "listQueues" | "runBackground" | "matchingSubmission"
     >;
     /** The runtime query reads of the runner, through runner operations. */
     queryReads: AgentRuntimeQueryDependencies["reads"];
@@ -141,6 +144,7 @@ export const createNodeTaskSessionServices = ({
     | "workspaceSessionStore"
     | "taskOwnership"
     | "runtimeHandoffs"
+    | "sideChats"
     | "taskStore"
     | "agentSessionTurnStore"
   >;
@@ -222,9 +226,13 @@ export const createNodeTaskSessionServices = ({
     input,
     candidate,
   ) =>
-    savedSessions.runtimeHandoffs
-      .prefix({ ...input, candidate })
-      .pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.read-prefix")));
+    Effect.gen(function* () {
+      const pending = agentSessionCommandService.sideChats?.pendingPrefix(input, candidate);
+      if (pending) return pending;
+      return yield* savedSessions.runtimeHandoffs
+        .prefix({ ...input, candidate })
+        .pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.read-prefix")));
+    });
   const agentRuntimeQueryInput: Parameters<typeof createAgentRuntimeQueryService>[0] = {
     reads: workflowLaunch.queryReads,
     sessionTurns: savedSessions.agentSessionTurnStore,
@@ -291,6 +299,20 @@ export const createNodeTaskSessionServices = ({
     createHandoff: composeRuntimeHandoff({
       runnerId,
       assets: savedSessions,
+      sideChatServices: {
+        store: savedSessions.sideChats,
+        turns: savedSessions.agentSessionTurnStore,
+        settings: taskServiceInput.workspaceSettingsService,
+        checkoutReads: taskServiceInput.checkoutReads,
+        admissionGate: runtimeAdmission,
+        sessionMcp,
+        naming: { service: naming, settings: taskServiceInput.workspaceSettingsService },
+        report: reportRenameFailure,
+        runBackground: workflowLaunch.messageDelivery.runBackground,
+        delivery: workflowLaunch.messageDelivery,
+        sideChatFork: live.sideChatFork,
+        newId: randomUUID,
+      },
       taskWorkflows: taskServiceInput.taskWorkflows,
       readWorkflowRolePolicy,
       prepareRolePolicy,

@@ -1,5 +1,6 @@
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "./workspace-id-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
+import { sideChatSchema } from "./side-chat-schemas";
 import { z } from "zod";
 import { agentMessageQueueSnapshotSchema } from "./agent-message-delivery-schemas";
 import { agentSessionGoalSchema } from "./agent-session-goal-schemas";
@@ -282,6 +283,12 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
     type: z.literal("runtime_notice"),
     scope: agentSessionLiveScopeSchema,
     message: nonEmptyStringSchema,
+  }),
+  runnerWorkspaceRefSchema.extend({
+    type: z.literal("side_chat_record_changed"),
+    id: nonEmptyStringSchema,
+    record: sideChatSchema.nullable(),
+    sequence: liveStateSequenceSchema.optional(),
   }),
   taskAgentSessionsSchema
     .extend({

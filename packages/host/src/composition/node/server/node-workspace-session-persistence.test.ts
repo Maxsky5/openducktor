@@ -1,6 +1,7 @@
 import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
+import { createSqliteSideChatStore } from "../../../adapters/sqlite/sqlite-side-chat-store";
 import { expect, test } from "bun:test";
 import { createMemoryAgentSessionTurnStore } from "../../../ports/agent-session-turn-store.test-support";
 import { disabledNamingService } from "../../../test-support/naming-test-doubles";
@@ -146,6 +147,7 @@ const createHarness = async () => {
     taskStore: database.store,
     stores: {
       workspaceSessionStore: createSqliteWorkspaceSessionStore(database),
+      sideChats: createSqliteSideChatStore(database.contextProvider),
       agentSessionTurnStore: createMemoryAgentSessionTurnStore().store,
     },
     settings: {

@@ -767,6 +767,9 @@ test("reads cold history without a live snapshot and requires task ownership whe
     expect(
       (await Effect.runPromise(Effect.flip(h.service.loadSessionHistory(input)))).failure.code,
     ).toBe("scope_mismatch");
+    expect(
+      (await Effect.runPromise(Effect.flip(h.service.loadInheritedHistory(input)))).failure.code,
+    ).toBe("scope_mismatch");
   }
   expect(h.calls).toHaveLength(2);
 });

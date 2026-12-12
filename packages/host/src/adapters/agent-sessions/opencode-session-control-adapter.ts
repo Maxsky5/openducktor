@@ -290,6 +290,7 @@ export const createOpenCodeSessionControlAdapter = ({
     },
     forkSession: (input) => {
       const request: Parameters<typeof connection.forkSession>[0] = {
+        ...(input.activeForkMessageId && { activeForkMessageId: input.activeForkMessageId }),
         runnerId: input.runnerId,
         workspaceId: input.workspaceId,
         runtimeKind: "opencode",

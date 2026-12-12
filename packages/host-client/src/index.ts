@@ -361,6 +361,10 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentSessionLiveClient.agentSessionControlResume.bind(agentSessionLiveClient),
     agentSessionMessageSubmit:
       agentSessionLiveClient.agentSessionMessageSubmit.bind(agentSessionLiveClient),
+    sideChatStart: agentSessionLiveClient.sideChatStart.bind(agentSessionLiveClient),
+    sideChatsList: agentSessionLiveClient.sideChatsList.bind(agentSessionLiveClient),
+    sideChatDiscardUnused:
+      agentSessionLiveClient.sideChatDiscardUnused.bind(agentSessionLiveClient),
     agentChatHandoffSend: agentSessionLiveClient.agentChatHandoffSend.bind(agentSessionLiveClient),
     agentChatHandoffCheck:
       agentSessionLiveClient.agentChatHandoffCheck.bind(agentSessionLiveClient),

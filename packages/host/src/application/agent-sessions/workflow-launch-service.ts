@@ -220,6 +220,7 @@ export const createWorkflowLaunchService = (
       if (publish) {
         yield* startupStep({ id: "publish", label: "Publish saved session" }, publish);
         const agentSessions = yield* deps.tasks.agentSessionsList({
+          rootsOnly: true,
           workspaceId: request.workspaceId,
           taskId: request.taskId,
         });

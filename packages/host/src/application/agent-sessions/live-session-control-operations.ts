@@ -40,6 +40,7 @@ export type LiveSessionControlOperations = Pick<
   | "resumeSession"
   | "continueInterruptedTurn"
   | "forkSession"
+  | "sideChatFork"
   | "sendUserMessage"
   | "controlGoal"
   | "updateSessionModel"
@@ -108,6 +109,7 @@ export const createLiveSessionControlOperations = ({
   continueInterruptedTurn: wrapMcpLaunch(
     createLiveContinuation(adapterRegistry, engagement, lifecycle.requireAttached),
   ),
+  sideChatFork: (input) => runControl(input, (adapter) => adapter.sideChatFork(input)),
   forkSession: wrapMcpLaunch((input, runtimeProfileId) =>
     runResolvedControl(input, runtimeProfileId, (adapter) => adapter.forkSession(input)),
   ),

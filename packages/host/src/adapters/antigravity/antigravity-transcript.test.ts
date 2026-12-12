@@ -7,7 +7,7 @@ import { AntigravityTranscript } from "./antigravity-transcript";
 
 const NOW = "2026-11-21T10:00:00.000Z";
 
-const createTranscript = () =>
+const createTranscript = (supportsFork = false) =>
   new AntigravityTranscript(
     "session-1",
     (blocks) => ({
@@ -15,14 +15,28 @@ const createTranscript = () =>
       displayParts: [],
     }),
     () => NOW,
+    supportsFork,
   );
 
 const text = (
   sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" | "user_message_chunk",
   value: string,
+  messageId?: string,
 ): SessionUpdate => ({
   sessionUpdate,
+  ...(messageId && { messageId }),
   content: { type: "text", text: value },
+});
+
+const cursor = (
+  type: "agent_message" | "user_message",
+  position: "before" | "after",
+  messageId: string,
+): SessionUpdate => ({
+  sessionUpdate: "cursor_update",
+  cursorId: `${position}-${messageId}`,
+  anchor: { type, messageId, position },
+  capabilities: { fork: {} },
 });
 
 const turnUpdates: SessionUpdate[] = [
@@ -68,6 +82,63 @@ const replayUpdates: SessionUpdate[] = [
 ];
 
 describe("AntigravityTranscript", () => {
+  test("forks the full idle reply and requires its last native message for an active fork", () => {
+    const live = createTranscript(true);
+    live.addLiveUserMessage({ message: { text: "Question", displayParts: [] } });
+    live.applyUpdate(text("agent_message_chunk", "First. ", "first"), "live");
+    live.applyUpdate(cursor("agent_message", "after", "first"), "live");
+    live.applyUpdate(text("agent_message_chunk", "Second.", "second"), "live");
+    live.finishTurn("completed");
+    live.forks.refresh(false);
+    const messageId = "session-1:t1:i1";
+    const reply = live.history.at(-1);
+    expect(reply).toMatchObject({ text: "First. Second.", forkPoint: { messageId } });
+    expect(live.forks.resolve(messageId, false)).toBeUndefined();
+
+    live.addLiveUserMessage({ message: { text: "More", displayParts: [] } });
+    live.forks.refresh(true);
+    expect(reply).not.toHaveProperty("forkPoint");
+    expect(live.forks.hasCursor(messageId)).toBe(false);
+    expect(() => live.forks.resolve(messageId, true)).toThrow("cannot fork");
+    live.applyUpdate(cursor("agent_message", "after", "second"), "live");
+    live.forks.refresh(true);
+    expect(live.forks.resolve(messageId, true)).toBe("after-second");
+  });
+
+  test("an unnamed continuation invalidates a cursor, but chunks with the same ID keep it", () => {
+    for (const id of ["reply", undefined]) {
+      const replay = createTranscript(true);
+      replay.applyUpdate(text("user_message_chunk", "Question"), "replay");
+      replay.applyUpdate(text("agent_message_chunk", "Part", "reply"), "replay");
+      replay.applyUpdate(text("agent_message_chunk", " two", id), "replay");
+      replay.applyUpdate(cursor("agent_message", "after", "reply"), "replay");
+      replay.finishReplay();
+      const messageId = "session-1:t1:i1";
+      expect(replay.forks.hasCursor(messageId)).toBe(id === "reply");
+      expect(replay.forks.resolve(messageId, false)).toBeUndefined();
+    }
+  });
+
+  test("only a cursor before the first native message of a replayed row ends the prior reply", () => {
+    const replay = createTranscript(true);
+    for (const update of [
+      text("user_message_chunk", "Question"),
+      text("agent_message_chunk", "Done."),
+      text("user_message_chunk", "/guide", "command"),
+      text("user_message_chunk", " more", "arguments"),
+    ])
+      replay.applyUpdate(update, "replay");
+    replay.applyUpdate(cursor("user_message", "before", "arguments"), "replay");
+    replay.finishReplay();
+    expect(replay.history.at(-1)?.text).toBe("/guide more");
+    expect(replay.history[1]).not.toHaveProperty("forkPoint");
+    const messageId = "session-1:t1:i1";
+    expect(() => replay.forks.resolve(messageId, false)).toThrow("cannot fork");
+    replay.applyUpdate(cursor("user_message", "before", "command"), "live");
+    replay.forks.refresh(false);
+    expect(replay.forks.resolve(messageId, false)).toBe("before-command");
+  });
+
   test("gives a live turn and its replay the same history", () => {
     const live = createTranscript();
     live.addLiveUserMessage({ message: { text: "List it", displayParts: [] } });

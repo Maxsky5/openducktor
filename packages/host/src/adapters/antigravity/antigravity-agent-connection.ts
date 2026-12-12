@@ -14,7 +14,14 @@ export class AntigravityAgentConnection {
     private readonly redact: (text: string) => string = (text) => text,
   ) {}
 
-  attach(connection: ClientConnection): void {
+  private canFork = false;
+
+  get supportsFork(): boolean {
+    return this.canFork && !this.released && !this.transportClosed();
+  }
+
+  attach(connection: ClientConnection, supportsFork = false): void {
+    this.canFork = supportsFork;
     this.connection = connection;
   }
 

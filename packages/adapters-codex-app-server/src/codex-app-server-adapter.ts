@@ -1066,12 +1066,24 @@ export class CodexAppServerAdapter
     );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     await this.models.validate(client, runtimeId, model);
-    const source = input.forkPoint
-      ? await this.threadInventory.readThreadHistory(client, {
-          externalSessionId: input.parentExternalSessionId,
-          workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
-        })
-      : undefined;
+    const source =
+      input.forkPoint || input.activeForkMessageId
+        ? await this.threadInventory.readThreadHistory(client, {
+            externalSessionId: input.parentExternalSessionId,
+            workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
+          })
+        : undefined;
+    if (
+      input.activeForkMessageId &&
+      !source?.thread.turns.some((turn) =>
+        turn.items.some(
+          (item) => item.type === "userMessage" && item.id === input.activeForkMessageId,
+        ),
+      )
+    )
+      throw new Error(
+        "Codex has not saved this input. Wait for the turn to finish before forking.",
+      );
     const replyBoundary =
       source && input.forkPoint
         ? resolveCodexReplyForkBoundary(source, input.forkPoint.messageId)
@@ -1104,18 +1116,36 @@ export class CodexAppServerAdapter
     };
     if (replyBoundary) {
       request.lastTurnId = replyBoundary.lastTurnId;
-      request.deferGoalContinuation = true;
     }
+    if (replyBoundary || input.activeForkMessageId) request.deferGoalContinuation = true;
     const response = await client.threadFork(request);
     const childThreadId = response.thread.id;
     const isRegistered = this.localSessions.has(childThreadId);
     const ownsReplyFork =
-      replyBoundary !== undefined &&
+      (replyBoundary !== undefined || input.activeForkMessageId !== undefined) &&
       childThreadId !== input.parentExternalSessionId &&
       !isRegistered &&
       response.thread.forkedFromId === input.parentExternalSessionId;
     try {
       this.clearThreadInventory(runtimeId);
+      if (input.activeForkMessageId) {
+        if (!ownsReplyFork)
+          throw new Error("Codex did not return a distinct child of the selected session.");
+        const { thread } = await this.threadInventory.readThreadHistory(client, {
+          externalSessionId: childThreadId,
+          workingDirectory: input.workingDirectory,
+        });
+        if (
+          thread.status.type !== "idle" ||
+          thread.turns.some((turn) => turn.status === "inProgress") ||
+          !thread.turns.some((turn) =>
+            turn.items.some(
+              (item) => item.type === "userMessage" && item.id === input.activeForkMessageId,
+            ),
+          )
+        )
+          throw new Error("Codex did not return an idle snapshot containing the selected input.");
+      }
       const preparedResponse = replyBoundary
         ? await prepareCodexReplyForkChild({
             client,

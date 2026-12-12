@@ -8,6 +8,7 @@ import type {
 } from "@openducktor/contracts";
 import type { WithRuntimeSessionScope } from "@openducktor/core";
 import { Effect, Fiber } from "effect";
+import { sideChatForkFromHistory } from "../../agent-sessions/side-chat-fork";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
 import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import {
@@ -78,13 +79,17 @@ const sendInput: SendInput = {
 
 const unexpected = (name: string) => () => Effect.die(new Error(`Unexpected ${name}`));
 
-/** A live state of the runner with one OpenCode runtime, which `send` and `resume` control. */
+/** A runner with one OpenCode runtime and the controls under test. */
 const remoteLive = async ({
   send = () => Effect.succeed(accepted),
   resume = unexpected("resume"),
+  sideChatFork = unexpected("sideChatFork"),
+  forkSession = unexpected("forkSession"),
 }: {
   send?: Send;
   resume?: AgentSessionRuntimeAdapterPort["resumeSession"];
+  sideChatFork?: AgentSessionRuntimeAdapterPort["sideChatFork"];
+  forkSession?: AgentSessionRuntimeAdapterPort["forkSession"];
 }) => {
   const adapter: AgentSessionRuntimeAdapterPort = {
     queries: unexpectedRuntimeQueries,
@@ -110,7 +115,8 @@ const remoteLive = async ({
     startSession: unexpected("startSession"),
     resumeSession: resume,
     continueInterruptedTurn: unexpected("continueInterruptedTurn"),
-    forkSession: unexpected("forkSession"),
+    sideChatFork,
+    forkSession,
     sendUserMessage: send,
     updateSessionModel: unexpected("updateSessionModel"),
     controlGoal: unexpected("controlGoal"),
@@ -169,6 +175,64 @@ describe("remote live sessions", () => {
     expect(read).toMatchObject({ type: "live", session: { ref, activity: "idle" } });
     expect(expected).toEqual(["runtime-1"]);
     expect(await Effect.runPromise(remote.list(ref))).toHaveLength(1);
+  });
+
+  test("keeps the active side chat fork target through selection and launch on the runner", async () => {
+    const { workspaceId, runtimeKind, runnerId, workingDirectory } = ref;
+    const sessionScope = sendInput.sessionScope;
+    let forkedAt: string | undefined;
+    const { remote } = await remoteLive({
+      sideChatFork: (source) =>
+        sideChatForkFromHistory(source, () =>
+          Effect.succeed([
+            {
+              role: "user",
+              messageId: "prompt",
+              text: "Check it.",
+              displayParts: [],
+              timestamp: snapshot.startedAt,
+              parts: [],
+              state: "read",
+            },
+          ]),
+        ),
+      forkSession: (input) => {
+        forkedAt = input.activeForkMessageId;
+        return Effect.succeed({
+          runnerId,
+          runtimeKind,
+          workingDirectory,
+          startedAt: snapshot.startedAt,
+          status: "idle",
+          externalSessionId: "child",
+        });
+      },
+    });
+    const source = {
+      ...ref,
+      sessionScope,
+      runtimeProfileId: runtimeKind,
+      active: true,
+      acceptedMessageId: "prompt",
+    };
+    expect(
+      await Effect.runPromise(remote.sideChatFork({ ...source, acceptedMessageId: "missing" })),
+    ).toBeNull();
+    const selection = await Effect.runPromise(remote.sideChatFork(source));
+    expect(selection).toEqual({ activeForkMessageId: "prompt" });
+    await Effect.runPromise(
+      remote.forkSession({
+        runnerId,
+        workspaceId,
+        runtimeKind,
+        workingDirectory,
+        sessionScope,
+        systemPrompt: "Build.",
+        parentExternalSessionId: ref.externalSessionId,
+        ...selection,
+      }),
+    );
+    expect(forkedAt).toBe("prompt");
   });
 
   test("publishes server records and operations through the runner live state", async () => {

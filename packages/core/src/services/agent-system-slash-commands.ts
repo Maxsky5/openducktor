@@ -32,9 +32,10 @@ const RESERVED_SYSTEM_SLASH_COMMANDS = [
  * The triggers of the OpenDucktor system commands. A reusable prompt never uses one. A runtime
  * catalog command uses one only when OpenDucktor does not run that trigger for its runtime.
  */
-export const RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS: ReadonlySet<string> = new Set(
-  RESERVED_SYSTEM_SLASH_COMMANDS.map(({ descriptor }) => descriptor.trigger),
-);
+export const RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS: ReadonlySet<string> = new Set([
+  "side",
+  ...RESERVED_SYSTEM_SLASH_COMMANDS.map(({ descriptor }) => descriptor.trigger),
+]);
 
 export const reservedSystemSlashCommandMessage = (trigger: string): string =>
   `/${trigger} is a reserved system slash command.`;

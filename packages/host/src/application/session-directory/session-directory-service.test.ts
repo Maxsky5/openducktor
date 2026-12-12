@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type {
   AgentSessionLiveSnapshot,
+  SideChat,
   AgentSessionRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
@@ -51,7 +52,11 @@ const native = (externalSessionId: string) => ({
   workingDirectory: "/repo/wt",
 });
 
-const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] = []) =>
+const directory = (
+  snapshots: AgentSessionLiveSnapshot[] = [],
+  reads: string[] = [],
+  children: SideChat[] = [],
+) =>
   createSessionDirectory({
     workspaceScope: (workspaceId) =>
       Effect.succeed({ workspaceId, workspaceName: `Name of ${workspaceId}` }),
@@ -60,6 +65,11 @@ const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] =
         { workspaceId: "other", workspaceName: "Other" },
         { workspaceId: "ws", workspaceName: "Main" },
       ]),
+    listSideChats: (_, filter) => {
+      if (filter?.chats) reads.push("workspace children");
+      for (const id of filter?.taskIds ?? []) reads.push("children of " + id);
+      return Effect.succeed(children);
+    },
     listTaskReferences: () =>
       Effect.succeed([
         { id: "odt-42", title: "Fix login bug" },
@@ -122,6 +132,94 @@ const directory = (snapshots: AgentSessionLiveSnapshot[] = [], reads: string[] =
 const run = <A>(effect: Effect.Effect<A, unknown>) => Effect.runPromise(effect);
 
 describe("session directory", () => {
+  test("only opted-in searches include used side chats, but direct lookups can open empty children", async () => {
+    const parent = {
+      kind: "workspace_session" as const,
+      workspaceId: "ws",
+      sessionId: "c1",
+    };
+    const d = directory(
+      [],
+      [],
+      [
+        {
+          kind: "workspace_session",
+          id: "empty",
+          parent,
+          record: chat("empty"),
+          used: false,
+          readOnly: false,
+        },
+        {
+          kind: "workspace_session",
+          id: "used",
+          parent,
+          record: chat("used", { manualTitle: "Ask about login" }),
+          used: true,
+          readOnly: false,
+        },
+      ],
+    );
+    const input = { workspaceId: "ws", query: "Ask", order: "relevance" as const, limit: 1 };
+    expect((await run(d.search(input))).total).toBe(0);
+    const page = await run(d.search({ ...input, includeSideChats: true }));
+    expect(page.entries[0]).toMatchObject({
+      displayName: "Ask about login",
+      sideChat: { id: "used", parentTitle: "Login plan", parent: { workspaceSessionId: "c1" } },
+    });
+    const ids = ["chat:empty"];
+    expect((await run(d.lookup("ws", ids))).entryOf("chat:empty")).toBeUndefined();
+    expect((await run(d.lookup("ws", ids, true))).entryOf("chat:empty")?.sideChat?.id).toBe(
+      "empty",
+    );
+    const all = await run(d.search({ ...input, query: "", limit: 100, includeSideChats: true }));
+    expect(all.entries.some((entry) => entry.sideChat?.id === "empty")).toBe(false);
+  });
+
+  test("resolves both ends of a side chat after separate task handoffs", async () => {
+    const d = directory(
+      [],
+      [],
+      [
+        {
+          kind: "task_session",
+          id: "child",
+          used: true,
+          readOnly: false,
+          title: "Check cookies",
+          parent: {
+            kind: "task_session",
+            workspaceId: "ws",
+            taskId: "odt-42",
+            role: "build",
+            first: native("old"),
+          },
+          records: [
+            record("a", "build", "2026-11-02T00:00:00Z", {
+              links: [
+                {
+                  runnerId: TEST_RUNNER_ID,
+                  from: native("a"),
+                  to: native("b"),
+                  firstMessageId: "m",
+                  partialHistory: false,
+                },
+              ],
+            }),
+            record("b", "build", "2026-11-03T00:00:00Z"),
+          ],
+        },
+      ],
+    );
+    const old = "task:odt-42:a";
+    const lookup = await run(d.lookup("ws", [old], true));
+    expect(lookup.entryOf(old)).toMatchObject({
+      displayName: "Check cookies",
+      externalSessionId: "b",
+      sideChat: { parentTitle: "Fix login bug · Builder", parent: { externalSessionId: "new" } },
+    });
+  });
+
   test("lists one entry for each handoff chain and chat, without drafts or archived chats", async () => {
     const result = await run(directory().search({ workspaceId: "ws", order: "recent", limit: 10 }));
     expect(result.entries.map(({ displayName }) => displayName)).toEqual([
@@ -185,6 +283,30 @@ describe("session directory", () => {
       ["other", "Other", "Login plan"],
       ["ws", "Main", "Fix login bug · Builder"],
       ["other", "Other", "Fix login bug · Builder"],
+    ]);
+  });
+
+  test("limits side chat reads to the requested tasks and workspace chats", async () => {
+    const reads: string[] = [];
+    const d = directory([], reads);
+    await run(
+      d.search({
+        workspaceId: "ws",
+        taskId: "odt-42",
+        order: "recent",
+        limit: 10,
+        includeSideChats: true,
+      }),
+    );
+    expect(reads).toEqual(["role labels", "children of odt-42"]);
+    reads.length = 0;
+    await run(d.lookup("ws", ["task:odt-7:spec-1", "chat:c1"], true));
+    expect(reads).toEqual([
+      "active chats",
+      "archived chats",
+      "role labels",
+      "workspace children",
+      "children of odt-7",
     ]);
   });
 

@@ -218,9 +218,11 @@ export type AgentSessionLiveStateService = {
       AgentWorkStartOptions &
       AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
+  readonly sideChatFork: import("../../ports/agent-session-live-adapter-port").AgentSessionRuntimeAdapterPort["sideChatFork"];
   readonly forkSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlForkInput> &
-      AgentWorkStartOptions &
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & {
+      activeForkMessageId?: string | undefined;
+    } & AgentWorkStartOptions &
       AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly sendUserMessage: (

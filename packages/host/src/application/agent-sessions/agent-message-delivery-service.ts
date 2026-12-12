@@ -48,7 +48,7 @@ import {
   findAcceptedEntry,
   findEntry,
   type MessageQueue,
-  removeEntry,
+  removeAcceptedEntry,
   type SubmittedContent,
 } from "./agent-message-queue-model";
 import {
@@ -108,6 +108,10 @@ export type AgentMessageDeliveryService = {
   readonly manage: (
     input: AgentMessageQueueManageInput,
   ) => Effect.Effect<AgentMessageQueueManageResult, HostError>;
+  readonly matchingSubmission: (
+    ref: AgentSessionLiveRef,
+    message: AcceptedAgentUserMessage,
+  ) => SubmittedContent | undefined;
   /** Lists the queues of one workspace checkout for a connection snapshot. */
   readonly listQueues: (scope: RunnerWorkspaceRef) => AgentMessageQueueSnapshot[];
   /** Reads live changes in their published order. A completed turn delivers the next message. */
@@ -319,17 +323,7 @@ export const createAgentMessageDeliveryService = (
       const queue = registry.findFor(ref);
       if (!queue) return;
       const entry = yield* mutateObserved(queue, (draft) =>
-        Effect.sync(() => {
-          const entry = findAcceptedEntry(draft, acceptedMessage);
-          if (!entry) return undefined;
-          removeEntry(draft, entry);
-          if (
-            draft.pause?.cause === "acceptance_unknown" &&
-            !draft.entries.some((candidate) => candidate.state === "acceptance_unknown")
-          )
-            draft.pause = { cause: "acceptance_confirmed" };
-          return entry;
-        }),
+        Effect.sync(() => removeAcceptedEntry(draft, acceptedMessage)),
       );
       if (entry) publish(queue);
     });
@@ -396,6 +390,10 @@ export const createAgentMessageDeliveryService = (
           action.kind === "steer" ? action.submissionId : undefined,
         );
       }),
+    matchingSubmission: (ref, message) => {
+      const queue = registry.findFor(ref);
+      return queue && findAcceptedEntry(queue, message)?.content;
+    },
     listQueues: registry.list,
     holdsSubmission: (ref, submissionId) =>
       registry

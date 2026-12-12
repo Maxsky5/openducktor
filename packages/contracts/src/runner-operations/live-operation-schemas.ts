@@ -5,6 +5,7 @@ import { runnerIdSchema } from "../runner-id-schemas";
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "../workspace-id-schemas";
 import {
   agentSessionLiveRefSchema,
+  agentSessionForkPointSchema,
   agentSessionRepositoryScopeSchema,
   agentSessionWorkflowScopeSchema,
 } from "../agent-session-schemas";
@@ -125,6 +126,7 @@ const startInputSchema = z.object({
 });
 const forkInputSchema = z.object({
   ...agentSessionControlForkInputSchema.shape,
+  activeForkMessageId: nonEmptyStringSchema.optional(),
   sessionScope: runtimeSessionScopeSchema,
   ...mcpLaunchFields,
 });
@@ -202,6 +204,24 @@ export const LIVE_OPERATIONS = {
   "live.loadContext": {
     input: z.strictObject({ input: loadContextInputSchema }),
     result: agentSessionContextUsageSchema.nullable(),
+  },
+  /** Null selects bounded context transfer. A whole-session fork has no target fields. */
+  "live.sideChatFork": {
+    input: z.strictObject({
+      input: agentSessionAuthorizedRootSchema.extend({
+        runtimeProfileId: runtimeProfileIdSchema,
+        active: z.boolean(),
+        lastCompleted: agentSessionForkPointSchema.optional(),
+        completedTurnEndId: nonEmptyStringSchema.optional(),
+        acceptedMessageId: nonEmptyStringSchema,
+      }),
+    }),
+    result: z
+      .strictObject({
+        forkPoint: agentSessionForkPointSchema.optional(),
+        activeForkMessageId: nonEmptyStringSchema.optional(),
+      })
+      .nullable(),
   },
   "live.loadSessionDiff": {
     input: z.strictObject({ input: z.object(agentSessionLiveLoadDiffInputSchema.shape) }),

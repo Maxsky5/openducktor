@@ -1,4 +1,8 @@
 import type {
+  RunnerOperationInput,
+  RunnerOperationResult,
+} from "@openducktor/contracts/runner-link";
+import type {
   AgentGeneratedImageSource,
   AgentSessionGoalCommand,
   AgentSessionMcpLaunchPlan,
@@ -247,6 +251,9 @@ export type AgentSessionControlLaunchSummary = AgentSessionControlSummary & {
   readonly mcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
 };
 
+export type SideChatForkSource = RunnerOperationInput<"live.sideChatFork">["input"];
+export type SideChatNativeFork = NonNullable<RunnerOperationResult<"live.sideChatFork">>;
+
 export type AgentSessionControlAdapterPort = {
   readonly startSession: (
     input: WithRuntimeSessionScope<AgentSessionControlStartInput> &
@@ -264,8 +271,9 @@ export type AgentSessionControlAdapterPort = {
       AgentSessionMcpStartOptions,
   ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly forkSession: (
-    input: WithRuntimeSessionScope<AgentSessionControlForkInput> &
-      AgentWorkStartOptions &
+    input: WithRuntimeSessionScope<AgentSessionControlForkInput> & {
+      activeForkMessageId?: string | undefined;
+    } & AgentWorkStartOptions &
       AgentSessionMcpStartOptions,
   ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly sendUserMessage: (
@@ -312,6 +320,9 @@ export type AgentSessionControlAdapterPort = {
 export type AgentSessionRuntimeAdapterPort = AgentSessionLiveAdapterBase &
   AgentSessionControlAdapterPort & {
     readonly supportsSessionControl: true;
+    readonly sideChatFork: (
+      source: SideChatForkSource,
+    ) => Effect.Effect<SideChatNativeFork | null, HostError>;
   };
 
 export type AgentSessionLiveAdapterPort =

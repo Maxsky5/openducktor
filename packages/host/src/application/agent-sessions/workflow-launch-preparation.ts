@@ -1,3 +1,4 @@
+import { runtimeDescriptorForProfile } from "@openducktor/contracts";
 import {
   defaultRuntimeProfileId,
   type AgentSessionModelSelection,
@@ -215,6 +216,7 @@ export const prepareWorkflowLaunch = (
     } else {
       const source = decision.sourceSession;
       const records = yield* deps.tasks.agentSessionsList({
+        rootsOnly: true,
         workspaceId: request.workspaceId,
         taskId: request.taskId,
       });
@@ -289,7 +291,11 @@ export const prepareWorkflowLaunch = (
       runtimeKind,
       workflow.role(action.role),
     );
-    if (!descriptor.capabilities.sessionLifecycle.supportedStartModes.includes(decision.startMode))
+    const effective = runtimeDescriptorForProfile(
+      descriptor,
+      runtimeKind === "antigravity" ? yield* deps.registry.status(runtimeProfileId) : null,
+    );
+    if (!effective.capabilities.sessionLifecycle.supportedStartModes.includes(decision.startMode))
       return yield* launchValidationError(
         `Runtime '${runtimeKind}' does not support '${decision.startMode}'. Select a supported launch mode.`,
       );

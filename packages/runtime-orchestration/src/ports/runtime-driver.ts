@@ -28,6 +28,7 @@ export type RuntimeStartContext = {
 
 /** One started runtime. Only the orchestrator stops it. */
 export type RuntimeHandle = {
+  antigravitySessionFork?: boolean;
   runtime: RuntimeInstanceSummary;
   configuredExecutablePath: string;
   effectiveExecutablePath: string;

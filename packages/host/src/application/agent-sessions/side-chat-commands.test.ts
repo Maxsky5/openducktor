@@ -1,0 +1,625 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  type AgentSessionHistoryMessage,
+  type AgentMessageQueueSnapshot,
+  type AgentMessageSubmitInput,
+  type AgentSessionControlSendInput,
+  type SideChat,
+  type WorkspaceSession,
+  sideChatStartResultSchema,
+} from "@openducktor/contracts";
+import { Effect } from "effect";
+import type { SideChatForkSource } from "../../ports/agent-session-live-adapter-port";
+import { AgentSessionAcceptanceUnknownError } from "../../ports/agent-session-send-error";
+import {
+  createSqliteTaskStoreHarness,
+  insertRawTask,
+  type SqliteTaskStoreTestHarness,
+} from "../../adapters/sqlite/sqlite-task-store-test-support";
+import { createSqliteWorkspaceSessionStore } from "../../adapters/sqlite/sqlite-workspace-session-store";
+import { createSqliteSideChatStore } from "../../adapters/sqlite/sqlite-side-chat-store";
+import { createSqliteRuntimeHandoffStore } from "../../adapters/sqlite/sqlite-runtime-handoffs";
+import { nativeHandoffAdmission } from "../../composition/node/server/native-handoff-admission";
+import { digestHandoffPrefix } from "../../composition/node/shared/handoff-prefix-digest";
+import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
+import { disabledNamingService } from "../../test-support/naming-test-doubles";
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import {
+  createTaskSessionLifecycleCoordinator,
+  createWorktreeGates,
+} from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { projectSavedHandoffHistory } from "./runtime-handoff-history";
+import {
+  createSideChatCommands,
+  type SideChatCommands,
+  type SideChatCommandDependencies,
+} from "./side-chat-commands";
+
+const timestamp = "2026-01-01T00:00:00.000Z";
+const user = (messageId: string, text: string): AgentSessionHistoryMessage => ({
+  role: "user",
+  messageId,
+  timestamp,
+  text,
+  displayParts: [],
+  parts: [],
+  state: "read",
+});
+const question = {
+  submissionId: "question",
+  parts: [{ kind: "text" as const, text: "What did you see?" }],
+};
+let db: SqliteTaskStoreTestHarness;
+beforeEach(async () => {
+  db = await createSqliteTaskStoreHarness();
+});
+afterEach(async () => {
+  await db.cleanup();
+});
+
+const setup = async (mode: "normal" | "refused" | "queued" | "fork-failure" = "normal") => {
+  const { workspaceId, repoPath } = db;
+  const runnerId = TEST_RUNNER_ID;
+  const parent = { ...db.scope, kind: "workspace_session" as const, sessionId: "parent" };
+  const expectedActive = {
+    workingDirectory: repoPath,
+    runtimeKind: "antigravity" as const,
+    runtimeProfileId: "antigravity",
+    externalSessionId: "parent-native",
+  };
+  const model = {
+    runtimeKind: expectedActive.runtimeKind,
+    providerId: "gemini",
+    modelId: "gemini",
+    variant: "high",
+  };
+  const session: WorkspaceSession = {
+    id: parent.sessionId,
+    runnerId,
+    runtimeKind: expectedActive.runtimeKind,
+    runtimeProfileId: expectedActive.runtimeProfileId,
+    externalSessionId: expectedActive.externalSessionId,
+    executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
+    roleSnapshot: { id: "reviewer", name: "Reviewer", systemPrompt: "Review only." },
+    selectedModel: model,
+    generatedTitle: "Parent",
+    manualTitle: null,
+    targetBranch: null,
+    createdAt: 1,
+    updatedAt: 1,
+    archivedAt: null,
+  };
+  const owners = createSqliteWorkspaceSessionStore(db);
+  await Effect.runPromise(
+    owners.create({
+      ...db.scope,
+      session,
+      ownershipScope: { catalogRevision: 0, workspaces: [db.scope] },
+    }),
+  );
+  const events: (SideChat | null)[] = [];
+  const store = createSqliteSideChatStore(db.contextProvider, (_scope, _id, chat) =>
+    events.push(chat),
+  );
+  const current = { ...expectedActive, externalSessionId: "child-native" };
+  const source: AgentSessionHistoryMessage[] = [
+    user("first", "Read the project."),
+    {
+      role: "assistant",
+      messageId: "streaming",
+      text: "A café",
+      timestamp,
+      parts: [],
+    },
+  ];
+  const sent: AgentSessionControlSendInput[] = [];
+  const releases: string[] = [];
+  const native: AgentSessionHistoryMessage[] = [];
+  const queues: AgentMessageQueueSnapshot[] = [];
+  const starts: string[] = [];
+  const forkRequests: SideChatForkSource[] = [];
+  const staged: SideChat[][] = [];
+  const send = (input: AgentMessageSubmitInput) =>
+    commands.send({ ...input, delivery: "new_turn" }, (prepared) =>
+      Effect.sync(() => {
+        sent.push(prepared);
+        const message = (prepared.handoff?.historyPrefix ?? "") + "What did you see?";
+        const messageId = prepared.handoff?.admissionId ?? "direct";
+        native.push(user(messageId, message));
+        return {
+          type: "user_message",
+          externalSessionId: current.externalSessionId,
+          timestamp,
+          messageId,
+          message,
+          state: "read",
+          parts: [{ kind: "text" as const, text: message }],
+        };
+      }),
+    );
+  const acknowledgements: unknown[] = [];
+  const deps: SideChatCommandDependencies = {
+    runnerId,
+    store,
+    turns: { listTurns: () => Effect.succeed([]) },
+    naming: {
+      settings: savedRepoSettingsReads(repoConfigFixture(db.scope)),
+      service: disabledNamingService,
+    },
+    settings: {
+      getWorkspaceCatalog: () =>
+        Effect.succeed({
+          catalogRevision: 0,
+          openWorkspaces: [
+            {
+              ...db.scope,
+              workspaceName: "Repo",
+              abbreviation: null,
+              tileColor: null,
+              isActive: true,
+              checkout: {
+                runnerId,
+                repoPath,
+                hasConfig: true,
+                configuredWorktreeBasePath: null,
+                defaultWorktreeBasePath: null,
+                effectiveWorktreeBasePath: null,
+              },
+            },
+          ],
+          closedWorkspaces: [],
+          incompleteRemovals: [],
+        }),
+    },
+    checkoutReads: {
+      readCommonDirectories: () => Effect.succeed({ current: repoPath, peers: [] }),
+    },
+    report: () => Effect.void,
+    runBackground: (work) => Effect.runSync(work),
+    admissionGate: { admit: (_profile, work) => work },
+    sessionMcp: passthroughSessionMcpService(),
+    delivery: {
+      submit: (input) =>
+        Effect.gen(function* () {
+          staged.push(
+            yield* store
+              .list(db.scope)
+              .pipe(Effect.mapError((c) => toHostOperationError(c, "test"))),
+          );
+          if (mode === "refused")
+            return yield* new HostValidationError({ message: "Refused by child." });
+          if (mode === "queued") {
+            const queue: AgentMessageQueueSnapshot = {
+              target: input,
+              revision: 1,
+              entries: [{ ...question, queuedAt: timestamp, state: "acceptance_unknown" }],
+              pause: null,
+            };
+            queues.push(queue);
+            return { kind: "queued" as const, queue };
+          }
+          return { kind: "accepted" as const, acceptedMessage: yield* send(input) };
+        }),
+      listQueues: () => queues,
+      matchingSubmission: () => undefined,
+    },
+    sideChatFork: (input) => {
+      forkRequests.push(input);
+      return Effect.succeed(input.active ? null : {});
+    },
+    newId: () => "child",
+    withRootLock: (_target, work) => work,
+    policyFor: () => ({ run: (_ref, _operation, work) => work }),
+    resolveOwner: (chat) =>
+      Effect.succeed({
+        active:
+          chat.kind === "workspace_session" && chat.sessionId === "parent"
+            ? expectedActive
+            : current,
+        links: [],
+        scope: { kind: "repository", workspaceId },
+        record: session,
+        requireWritable: Effect.void,
+        prepareSend: Effect.succeed("Review only."),
+      }),
+    worktreeReads: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+    runtime: {
+      read: (ref) =>
+        Effect.succeed({
+          type: "live",
+          session: {
+            ref,
+            activity:
+              mode !== "fork-failure" && ref.externalSessionId === "parent-native"
+                ? "running"
+                : "idle",
+            title: "Parent",
+            startedAt: timestamp,
+            pendingApprovals: [],
+            pendingQuestions: [],
+            contextUsage: null,
+          },
+        }),
+      list: () => Effect.succeed([]),
+      sendUserMessage: () => Effect.die("unexpected"),
+      releaseSession: (ref) =>
+        Effect.sync(() => {
+          releases.push(ref.externalSessionId);
+        }),
+      publishOperation: (envelope) =>
+        Effect.sync(() => {
+          acknowledgements.push(envelope);
+        }),
+      retainOperation: () => Effect.void,
+    },
+    readHistory: () => Effect.succeed(source),
+    readInheritedHistory: () => Effect.succeed(native),
+    queries: { loadRuntimeCatalog: () => Effect.succeed({}) },
+    digestPrefix: digestHandoffPrefix,
+    admission: nativeHandoffAdmission,
+    readDestinationBudget: (_target, model) =>
+      Effect.succeed({ contextWindow: model.modelId === "tiny" ? 300 : 64000, usedTokens: 0 }),
+    creation: {
+      startSession: (request) =>
+        Effect.sync(() => {
+          starts.push(request.systemPrompt);
+          return { ...current, runnerId, startedAt: timestamp, status: "idle" as const };
+        }),
+      forkSession: () => Effect.fail(new HostValidationError({ message: "Fork failed." })),
+    },
+    readWorkflowRolePolicy: () => Effect.die("unexpected"),
+    hasPendingHandoff: () => false,
+  };
+  const commands: SideChatCommands = createSideChatCommands(deps);
+  const child = { ...parent, sessionId: "child" };
+  const target = {
+    ...current,
+    workspaceId,
+    runnerId,
+    sessionScope: { kind: "repository" as const, workspaceId },
+  };
+  return {
+    commands,
+    acknowledgements,
+    deps,
+    events,
+    queues,
+    starts,
+    staged,
+    source,
+    native,
+    sent,
+    model,
+    releases,
+    target,
+    send,
+    child,
+    forkRequests,
+    start: (draft?: typeof question) =>
+      Effect.runPromise(commands.start({ parent, expectedActive, question: draft })),
+  };
+};
+
+test("a first-turn copy hides the prefix and reuses only the frozen context at handoff", async () => {
+  const h = await setup();
+  const result = sideChatStartResultSchema.parse(await h.start(question));
+  expect(h.staged).toEqual([[]]);
+  expect(h.starts).toEqual(["Review only."]);
+  expect(h.sent[0]?.handoff?.historyPrefix).toContain('Assistant: "A café"');
+  expect(result.sideChat).toMatchObject({
+    used: true,
+    record: {
+      generatedTitle: "What did you see?",
+      selectedModel: { variant: "high" },
+      roleSnapshot: { id: "reviewer" },
+    },
+  });
+  expect(result.delivery).toMatchObject({
+    kind: "accepted",
+    acceptedMessage: { message: "What did you see?" },
+  });
+  const receipt = createSqliteRuntimeHandoffStore(db.contextProvider);
+  const projected = await Effect.runPromise(
+    projectSavedHandoffHistory(
+      h.native,
+      (candidate) => receipt.prefix({ ...db.scope, ...h.target, candidate }),
+      digestHandoffPrefix,
+    ),
+  );
+  expect(projected[0]?.text).toBe("What did you see?");
+  h.source.push(user("later", "Parent changes"));
+  const inheritance = await Effect.runPromise(h.commands.inheritance(h.child));
+  expect(inheritance?.inherited?.items.map((i) => i.text)).toEqual(["Read the project.", "A café"]);
+  h.native[0]!.text = "Changed";
+  await expect(Effect.runPromise(h.commands.inheritance(h.child))).rejects.toThrow(
+    "source messages",
+  );
+});
+
+test("an empty chat keeps a UTF-8 cutoff while the parent streams", async () => {
+  const h = await setup();
+  const result = await h.start();
+  expect(result.delivery).toBeNull();
+  h.source[1]!.text += " on a later street";
+  expect(
+    (await Effect.runPromise(h.commands.inheritance(h.child)))?.inherited?.items.at(-1)?.text,
+  ).toBe("A café");
+  h.source[0]!.text = "Changed";
+  await expect(
+    Effect.runPromise(h.send({ ...h.target, ...question, mode: "default" })),
+  ).rejects.toThrow("source messages");
+  expect(h.sent).toHaveLength(0);
+  await Effect.runPromise(h.commands.discard({ ...db.scope, id: "child" }));
+  expect(h.releases).toEqual(["child-native"]);
+  expect(await Effect.runPromise(h.commands.list(db.scope))).toEqual([]);
+});
+
+test("a refused question removes the staged child and never publishes it", async () => {
+  const h = await setup("refused");
+  await expect(h.start(question)).rejects.toThrow("Refused by child");
+  expect(h.releases).toEqual(["child-native"]);
+  expect(h.events).toEqual([]);
+  expect(await Effect.runPromise(h.commands.list(db.scope))).toEqual([]);
+});
+
+test("a queued question blocks a duplicate start and discard until the queue settles", async () => {
+  const h = await setup("queued");
+  const result = await h.start(question);
+  expect(result.sideChat.used).toBe(false);
+  await expect(h.start(question)).rejects.toThrow("pending side chat delivery");
+  await expect(Effect.runPromise(h.commands.discard({ ...db.scope, id: "child" }))).rejects.toThrow(
+    "outstanding",
+  );
+  h.queues.length = 0;
+  await Effect.runPromise(h.commands.discard({ ...db.scope, id: "child" }));
+  expect(h.events.at(-1)).toBeNull();
+});
+
+test("a failed native fork never starts a copy", async () => {
+  const h = await setup("fork-failure");
+  await expect(h.start()).rejects.toThrow("Fork failed");
+  expect(h.starts).toEqual([]);
+  expect(h.releases).toEqual([]);
+});
+
+test("an empty start releases a child that cannot fit the context", async () => {
+  const h = await setup();
+  h.model.modelId = "tiny";
+  await expect(h.start()).rejects.toThrow("Earlier messages do not fit");
+  expect(h.releases).toEqual(["child-native"]);
+  expect(h.events).toEqual([]);
+});
+
+test("the first send checks the current model after an empty start", async () => {
+  const h = await setup();
+  await h.start();
+  h.model.modelId = "tiny";
+  await expect(
+    Effect.runPromise(h.send({ ...h.target, ...question, mode: "default" })),
+  ).rejects.toThrow("Earlier messages do not fit");
+  expect(h.sent).toHaveLength(0);
+  expect((await Effect.runPromise(h.commands.list(db.scope)))[0]?.used).toBe(false);
+  h.model.modelId = "gemini";
+  await Effect.runPromise(h.send({ ...h.target, ...question, mode: "default" }));
+  expect(h.sent[0]?.handoff?.historyPrefix).toContain("Read the project.");
+});
+
+test.each(["before queue insertion", "after recovery"])(
+  "a late receipt by message ID %s",
+  async (phase) => {
+    const h = await setup();
+    await h.start();
+    await Effect.runPromise(
+      Effect.result(
+        h.commands.send({ ...h.target, ...question, delivery: "new_turn" }, (prepared) => {
+          h.sent.push(prepared);
+          return Effect.fail(
+            new AgentSessionAcceptanceUnknownError({
+              message: "Lost connection",
+              messageId: prepared.handoff!.admissionId,
+              cause: null,
+            }),
+          );
+        }),
+      ),
+    );
+    const handoff = h.sent[0]!.handoff!;
+    const raw = handoff.historyPrefix + "What did you see?";
+    const recovered = phase === "after recovery";
+
+    const commands = recovered
+      ? createSideChatCommands({
+          ...h.deps,
+          delivery: {
+            ...h.deps.delivery,
+            matchingSubmission: (_ref, event) =>
+              event.messageId === handoff.admissionId ? { ...h.target, ...question } : undefined,
+          },
+        })
+      : h.commands;
+    // The runner strips a pending transfer, but has no receipt after a server restart.
+    const message = recovered ? raw : "What did you see?";
+    const confirm = (messageId: string) =>
+      Effect.runPromise(
+        commands.confirmQueued({
+          type: "transcript_event",
+          event: {
+            type: "user_message",
+            sessionRef: h.target,
+            externalSessionId: h.target.externalSessionId,
+            messageId,
+            timestamp,
+            message,
+            parts: [{ kind: "text", text: message }],
+            state: "read",
+          },
+        }),
+      );
+    await confirm("unrelated");
+    expect((await Effect.runPromise(h.commands.list(db.scope)))[0]?.used).toBe(false);
+    expect(await confirm(handoff.admissionId)).toMatchObject({
+      event: {
+        submissionId: question.submissionId,
+        message: "What did you see?",
+        parts: question.parts,
+      },
+    });
+    expect(h.acknowledgements).toMatchObject([
+      {
+        type: "submission_acknowledged",
+        acknowledgement: { submissionId: question.submissionId, messageId: handoff.admissionId },
+      },
+    ]);
+    expect((await Effect.runPromise(h.commands.list(db.scope)))[0]).toMatchObject({
+      used: true,
+      record: { generatedTitle: "What did you see?" },
+    });
+    h.native.push(user(handoff.admissionId, raw));
+    expect(
+      (await Effect.runPromise(h.commands.inheritance(h.child)))?.inherited?.items.at(-1)?.text,
+    ).toBe("A café");
+  },
+);
+
+test.each(["fork point", "stop marker"])(
+  "an active copy keeps completed tool output after the previous %s",
+  async (boundary) => {
+    const h = await setup();
+    h.source.splice(
+      1,
+      0,
+      {
+        ...h.source[1]!,
+        role: "assistant",
+        messageId: "done",
+        text: "First answer",
+        ...(boundary === "fork point"
+          ? { forkPoint: { messageId: "done" }, parts: [] }
+          : {
+              parts: [
+                {
+                  kind: "step" as const,
+                  messageId: "done",
+                  partId: "end",
+                  phase: "finish" as const,
+                  reason: "stop",
+                },
+              ],
+            }),
+      },
+      {
+        role: "assistant",
+        messageId: "tool",
+        text: "",
+        timestamp,
+        parts: [
+          {
+            kind: "tool",
+            messageId: "tool",
+            partId: "result",
+            callId: "check",
+            tool: "bash",
+            toolType: "bash",
+            status: "completed",
+            input: { command: "cat color" },
+            output: "blue",
+          },
+        ],
+      },
+      user("active", "Start another turn"),
+      user("steer", "Do this first"),
+    );
+    await h.start(question);
+    expect(h.forkRequests[0]).toMatchObject({
+      lastCompleted: boundary === "fork point" ? { messageId: "done" } : undefined,
+      completedTurnEndId: "tool",
+      acceptedMessageId: "steer",
+    });
+    const prefix = h.sent[0]?.handoff?.historyPrefix;
+    expect(prefix).toContain('Assistant: "First answer"');
+    expect(prefix).toContain("Command: cat color");
+    expect(prefix).toContain("blue");
+    expect(prefix).not.toContain("Start another turn");
+    expect(prefix).not.toContain("Do this first");
+    expect(prefix).not.toContain("A café");
+  },
+);
+
+test("queued input stays with the parent and rules out a native fork", async () => {
+  const h = await setup();
+  h.source.push({
+    ...user("queued", "Exclude me"),
+    role: "user",
+    displayParts: [],
+    state: "queued",
+  });
+  await h.start(question);
+  expect(h.forkRequests).toEqual([]);
+  expect(h.sent[0]?.handoff?.historyPrefix).not.toContain("Exclude me");
+});
+
+test.each(["copy", "fork"])(
+  "a task %s uses the exact live parent policy on its runner",
+  async (path) => {
+    const h = await setup();
+    const scope = { ...db.scope, taskId: "task", role: "editor" };
+    const first = {
+      runtimeKind: "antigravity" as const,
+      runtimeProfileId: "antigravity",
+      externalSessionId: "task-native",
+      workingDirectory: db.repoPath,
+    };
+    const record = {
+      ...first,
+      runnerId: TEST_RUNNER_ID,
+      role: scope.role,
+      startedAt: timestamp,
+      selectedModel: h.model,
+    };
+    insertRawTask({
+      databasePath: db.databasePath,
+      taskId: scope.taskId,
+      agentSessionsJson: JSON.stringify([record]),
+    });
+    const rolePolicy = { readOnly: true, tools: [] };
+    const launch: SideChatCommandDependencies["creation"]["startSession"] = (request) => {
+      expect(request).toMatchObject({
+        runnerId: TEST_RUNNER_ID,
+        rolePolicy,
+        sessionScope: { kind: "workflow", ...scope },
+      });
+      return h.deps.creation.startSession(request);
+    };
+    const commands = createSideChatCommands({
+      ...h.deps,
+      resolveOwner: () =>
+        Effect.succeed({
+          active: first,
+          links: [],
+          scope: { kind: "workflow", ...scope },
+          record,
+          requireWritable: Effect.void,
+          prepareSend: Effect.succeed("Read only."),
+        }),
+      readWorkflowRolePolicy: (session) => {
+        expect(session).toMatchObject({ ...scope, externalSessionId: first.externalSessionId });
+        return Effect.succeed(rolePolicy);
+      },
+      sideChatFork: () => Effect.succeed(path === "fork" ? {} : null),
+      creation: {
+        startSession: path === "copy" ? launch : () => Effect.die("unexpected copy"),
+        forkSession: path === "fork" ? launch : () => Effect.die("unexpected fork"),
+      },
+    });
+    const result = await Effect.runPromise(
+      commands.start({ parent: { kind: "task_session", ...scope, first }, expectedActive: first }),
+    );
+    expect(result.sideChat).toMatchObject({
+      kind: "task_session",
+      records: [{ runnerId: TEST_RUNNER_ID, role: scope.role }],
+    });
+  },
+);

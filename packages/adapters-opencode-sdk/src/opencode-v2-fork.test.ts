@@ -39,10 +39,17 @@ const input = () => ({
 });
 
 describe("OpenCode reply forks", () => {
-  test.each(["earlier", "terminal"] as const)(
-    "forks the exact %s reply while leaving source activity and input alone",
+  test.each(["earlier", "terminal", "current"] as const)(
+    "forks the %s boundary while leaving source activity and input alone",
     async (position) => {
       const messages = transcript();
+      if (position === "current")
+        messages.splice(1, 2, {
+          ...reply(),
+          id: "msg_running",
+          finish: undefined,
+          time: { created: 3 },
+        });
       if (position === "earlier")
         messages.push(
           { id: "msg_next", type: "user", text: "Later turn", time: { created: 5 } },
@@ -51,7 +58,10 @@ describe("OpenCode reply forks", () => {
       const boundary =
         position === "earlier"
           ? { type: "before" as const, messageID: "msg_next" }
-          : { type: "through" as const, messageID: "msg_idle" };
+          : {
+              type: "through" as const,
+              messageID: position === "current" ? "msg_running" : "msg_idle",
+            };
       const child = session({
         id: "ses_fork",
         fork: { sessionID: ref.externalSessionId, boundary },
@@ -70,7 +80,10 @@ describe("OpenCode reply forks", () => {
         if (url.pathname === "/api/session/ses_fork") return response(child);
         throw new Error(`Unexpected reply fork request ${method} ${url.pathname}`);
       });
-      const summary = await controller.forkSession(input());
+      const { forkPoint: _point, ...whole } = input();
+      const summary = await controller.forkSession(
+        position === "current" ? { ...whole, activeForkMessageId: "msg_user" } : input(),
+      );
       expect(summary).toMatchObject({ externalSessionId: "ses_fork", status: "idle" });
       const nativeFork = requests.find(({ url }) => url.pathname.endsWith("/fork"));
       expect(nativeFork?.body).toEqual(position === "earlier" ? { before: "msg_next" } : {});

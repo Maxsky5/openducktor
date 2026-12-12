@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentSessionForkPoint } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, SessionRef } from "@openducktor/core";
@@ -16,25 +17,77 @@ type ClaudeReplyForkHelpers = Pick<
 
 type ClaudeReplyForkInput = {
   source: SessionRef;
-  forkPoint: AgentSessionForkPoint;
+  forkPoint?: AgentSessionForkPoint | undefined;
+  activeForkMessageId?: string | undefined;
   history: readonly AgentSessionHistoryMessage[];
   messages: readonly ClaudeHistoryMessage[];
   completedReplyChainIds?: ReadonlyMap<string, string> | undefined;
   sdkHelpers?: ClaudeReplyForkHelpers | undefined;
 };
 
+const savedMessage = z.object({
+  content: z.union([
+    z.string(),
+    z.array(
+      z.object({
+        type: z.string(),
+        id: z.string().optional(),
+        tool_use_id: z.string().optional(),
+      }),
+    ),
+  ]),
+});
+
+type SavedMessages = Awaited<ReturnType<ClaudeSdkHelpers["getSessionMessages"]>>;
+
+const currentChainEnd = (messages: SavedMessages, acceptedMessageId: string): string | null => {
+  const pending = new Set<string>();
+  let admitted = false;
+  let last: string | null = null;
+  for (const entry of messages) {
+    if (entry.type === "system") continue;
+    if (entry.type === "user" && entry.uuid === acceptedMessageId) admitted = true;
+    const { content } = savedMessage.parse(entry.message);
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === "tool_use" && block.id) pending.add(block.id);
+        if (block.type === "tool_result" && block.tool_use_id) pending.delete(block.tool_use_id);
+      }
+    }
+    last = entry.uuid;
+  }
+  return admitted && !pending.size ? last : null;
+};
+
+export const readClaudeCurrentFork = async (
+  source: SessionRef,
+  acceptedMessageId: string,
+  sdk: Pick<ClaudeSdkHelpers, "getSessionMessages"> = defaultDirectClaudeSdkHelpers,
+) =>
+  currentChainEnd(
+    await sdk.getSessionMessages(source.externalSessionId, { dir: source.workingDirectory }),
+    acceptedMessageId,
+  );
+
 export const forkClaudeReplySession = async (input: ClaudeReplyForkInput): Promise<string> => {
   const { source, forkPoint } = input;
   const sdkHelpers = input.sdkHelpers ?? defaultDirectClaudeSdkHelpers;
-  const chainUuid = findReplyUuid(input);
   const messages = await sdkHelpers.getSessionMessages(source.externalSessionId, {
     dir: source.workingDirectory,
   });
-  const boundaryIndex = messages.findIndex((message) => message.uuid === chainUuid);
-  if (boundaryIndex < 0 || messages[boundaryIndex]?.type !== "assistant") {
+  const chainUuid = forkPoint
+    ? findReplyUuid({ ...input, forkPoint })
+    : currentChainEnd(messages, input.activeForkMessageId ?? "");
+  if (!chainUuid)
     throw new HostValidationError({
       field: "forkPoint",
-      message: `Claude cannot resolve reply '${forkPoint.messageId}' in its saved conversation chain. Reload the conversation and select another completed reply.`,
+      message: "Claude has no saved fork point for this input. Wait for the turn to finish.",
+    });
+  const boundaryIndex = messages.findIndex((message) => message.uuid === chainUuid);
+  if (boundaryIndex < 0 || (forkPoint && messages[boundaryIndex]?.type !== "assistant")) {
+    throw new HostValidationError({
+      field: "forkPoint",
+      message: `Claude cannot resolve reply '${forkPoint?.messageId ?? chainUuid}' in its saved conversation chain. Reload the conversation and select another completed reply.`,
     });
   }
   const result = await sdkHelpers.forkSession(source.externalSessionId, {
@@ -91,7 +144,9 @@ export const discardClaudeReplyFork = async (
   }
 };
 
-const findReplyUuid = (input: ClaudeReplyForkInput): string => {
+const findReplyUuid = (
+  input: ClaudeReplyForkInput & { forkPoint: AgentSessionForkPoint },
+): string => {
   const { forkPoint } = input;
   let chainUuid = input.completedReplyChainIds?.get(forkPoint.messageId);
   let previousAssistantUuid: string | undefined;

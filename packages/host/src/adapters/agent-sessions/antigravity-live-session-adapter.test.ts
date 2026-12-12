@@ -1,7 +1,12 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { methods, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk/unstable";
+import {
+  methods,
+  PROTOCOL_VERSION,
+  RequestError,
+  type SessionUpdate,
+} from "@agentclientprotocol/sdk/unstable";
 import {
   type AntigravityMode,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -19,6 +24,7 @@ import { AntigravityRuntimeSessions } from "../antigravity/antigravity-runtime-s
 import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "../antigravity/antigravity-native-contract";
 import { createFakeAntigravityAgent } from "../antigravity/antigravity-test-agent.test-support";
 import { createAntigravityLiveSessionAdapterPreparer } from "./antigravity-live-session-adapter";
+import { sideChatTurnBoundary } from "../../application/agent-sessions/side-chat-history";
 import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 
 const antigravityWorkspace1Scope = {
@@ -101,11 +107,14 @@ const prepareAdapter = async ({
   );
   const fake = createFakeAntigravityAgent();
   const connection = createAntigravityClientApp(prepared.acp.handlers).connect(fake.app);
-  await connection.agent.request(methods.agent.initialize, {
+  const init = await connection.agent.request(methods.agent.initialize, {
     protocolVersion: PROTOCOL_VERSION,
     clientCapabilities: ANTIGRAVITY_CLIENT_CAPABILITIES,
   });
-  prepared.acp.attachConnection(connection);
+  prepared.acp.attachConnection(
+    connection,
+    Boolean(init.agentCapabilities?.sessionCapabilities?.fork),
+  );
   await Effect.runPromise(prepared.startForwarding());
   return {
     prepared,
@@ -156,6 +165,103 @@ describe("Antigravity live session adapter", () => {
     expect(snapshots.map((snapshot) => snapshot.ref.externalSessionId)).toEqual([
       summary.externalSessionId,
     ]);
+  });
+
+  test("forks a side chat after the last tool and an ordinary session at the reply", async () => {
+    const { adapter, fake } = await prepareAdapter();
+    const { externalSessionId } = await startSession(adapter);
+    const target = {
+      ...antigravityWorkspace1Scope,
+      workingDirectory: "/repo/worktree",
+      externalSessionId,
+      sessionScope,
+    };
+    const send = (text: string) =>
+      Effect.runPromise(
+        adapter.sendUserMessage({
+          ...target,
+          parts: [{ kind: "text", text }],
+          delivery: "new_turn",
+        }),
+      );
+    await send("Check the color");
+    const prompt = await fake.waitForPrompts(1);
+    const notify = (update: SessionUpdate) =>
+      prompt.client.notify(methods.client.session.update, { sessionId: externalSessionId, update });
+    await notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "text",
+      content: { type: "text", text: "I will check it." },
+    });
+    await notify({
+      sessionUpdate: "cursor_update",
+      cursorId: "after-text",
+      anchor: { type: "agent_message", messageId: "text", position: "after" },
+      capabilities: { fork: {} },
+    });
+    await notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "check",
+      title: "cat color",
+      name: "run_command",
+      kind: "execute",
+      status: "completed",
+      rawInput: { CommandLine: "cat color" },
+      rawOutput: { output: "blue", exit_code: 0 },
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await send("Continue");
+    const active = await fake.waitForPrompts(2);
+    const history = await Effect.runPromise(
+      adapter.queries.loadSessionHistory({
+        ...target,
+        runtimePolicy: { kind: "antigravity" },
+      }),
+    );
+    const boundary = sideChatTurnBoundary(history, [], true);
+    const select = () =>
+      Effect.runPromise(
+        adapter.sideChatFork({
+          ...target,
+          lastCompleted: boundary.lastCompleted,
+          completedTurnEndId: boundary.completedTurnEndId,
+          runtimeProfileId: "antigravity",
+          active: true,
+          acceptedMessageId: boundary.acceptedMessageId!,
+        }),
+      );
+    expect(await select()).toBeNull();
+    await notify({
+      sessionUpdate: "cursor_update",
+      cursorId: "after-tool",
+      anchor: { type: "tool_call", toolCallId: "check", position: "after" },
+      capabilities: { fork: {} },
+    });
+    const selection = await select();
+    expect(selection).not.toBeNull();
+    const fork = { ...target, parentExternalSessionId: externalSessionId, systemPrompt: "Help." };
+    await Effect.runPromise(adapter.forkSession({ ...fork, ...selection }));
+    expect(fake.forked[0]?.cursorId).toBe("after-tool");
+    const toolFork = await Effect.runPromise(
+      Effect.flip(
+        adapter.forkSession({
+          ...fork,
+          forkPoint: { messageId: boundary.completedTurnEndId! },
+        }),
+      ),
+    );
+    expect(toolFork.message).toContain("cannot fork at this reply");
+    await notify({ sessionUpdate: "cursor_update", cursorId: "after-tool", capabilities: null });
+    const stale = await Effect.runPromise(
+      Effect.flip(adapter.forkSession({ ...fork, ...selection })),
+    );
+    expect(stale.message).toContain("can no longer fork at this turn");
+    expect(fake.forked).toHaveLength(1);
+    fake.settings.forkId = "fork-2";
+    await Effect.runPromise(adapter.forkSession({ ...fork, forkPoint: boundary.lastCompleted }));
+    expect(fake.forked[1]?.cursorId).toBe("after-text");
+    active.respond({ stopReason: "end_turn" });
   });
 
   test("lists the command list and the skills of a session directory in the runtime catalog", async () => {

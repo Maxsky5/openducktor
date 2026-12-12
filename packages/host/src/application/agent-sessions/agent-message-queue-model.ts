@@ -176,6 +176,21 @@ export const removeEntry = (queue: MessageQueue, entry: QueueEntry): void => {
   endPauseIfEmpty(queue);
 };
 
+export const removeAcceptedEntry = (
+  draft: MessageQueue,
+  acceptedMessage: AcceptedAgentUserMessage,
+) => {
+  const entry = findAcceptedEntry(draft, acceptedMessage);
+  if (!entry) return undefined;
+  removeEntry(draft, entry);
+  if (
+    draft.pause?.cause === "acceptance_unknown" &&
+    !draft.entries.some((candidate) => candidate.state === "acceptance_unknown")
+  )
+    draft.pause = { cause: "acceptance_confirmed" };
+  return entry;
+};
+
 const blockedActionMessage = (state: QueueEntry["state"]): string => {
   switch (state) {
     case "sending":

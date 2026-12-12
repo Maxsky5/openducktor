@@ -38,7 +38,7 @@ export type RuntimeOwnerFilter = {
 export type WorktreeOwnershipChat = Pick<
   WorkspaceSession,
   "id" | "runtimeKind" | "externalSessionId" | "generatedTitle" | "manualTitle" | "archivedAt"
-> & { workspaceId: string; workingDirectory: string };
+> & { workspaceId: string; workingDirectory: string; sideChatParentKey?: string };
 
 export type RuntimeSessionMatch = WorkspaceSessionStoreScope & { session: WorkspaceSession };
 
@@ -72,6 +72,8 @@ export type WorkspaceSessionStorePort = {
   ): Result<{ session: WorkspaceSession; created: boolean }>;
 
   get(input: WorkspaceSessionStoreRef): Result;
+  /** Requires a root owner before any checkout or archive change. */
+  listSideChatIds(input: WorkspaceSessionStoreRef): Result<string[]>;
   listIds(input: WorkspaceSessionStoreScope): Result<string[]>;
   listActive(input: WorkspaceSessionStoreScope): Result<WorkspaceSession[]>;
   /** Reads all saved chats without an archive limit. Allows closed workspaces and unavailable roots. */

@@ -158,7 +158,9 @@ Every managed session gets the four session tools, whatever its role. Custom rol
 
 Every session also gets `odt_list_workspaces`, which lists the workspaces of the host: one repository each. A session can then reach the sessions of another repository, such as the backend of its frontend.
 
-The tools act on the root sessions of every workspace: task sessions of every task, closed tasks included, and chats. `odt_list_sessions` lists the workspace of its `workspaceId`, or else the startup workspace of a managed session. It is the only workspace-scoped tool that a managed session can point at another workspace. The tools have no task lock.
+The tools act on task sessions, chats and side chats in each workspace. You can read sessions of closed tasks. Native subagents stay private to their sessions.
+
+`odt_list_sessions` includes a side chat after its first accepted message. A direct link also works for an empty side chat until you discard it. List and read results give the parent link in `sideChat.parentLink`. A send or wait uses the child’s session link. `odt_list_sessions` lists the workspace of its `workspaceId`, or else the startup workspace of a managed session. It is the only workspace-scoped tool that a managed session can point at another workspace. The tools have no task lock.
 
 The `session` input takes an OpenDucktor Session ID, such as `task:<taskId>:<sessionId>` or `chat:<chatId>`, or a Session Link. A Session ID names a session of the workspace of the call. A Session Link names its own workspace, so it reaches a session of another workspace. A send looks up its caller in the workspace of the call. An ID of an earlier member of a runtime handoff chain names the active session of the chain.
 

@@ -43,7 +43,7 @@ export const verifyAntigravityAcp = (
   acp: AntigravityAcpProcess,
   executablePath: string,
   clientVersion: string,
-): Effect.Effect<void, RuntimeExecutableProbeError> =>
+): Effect.Effect<boolean, RuntimeExecutableProbeError> =>
   initializeAntigravityAcp(acp, clientVersion).pipe(
     Effect.mapError((cause) =>
       runtimeExecutableStartError({
@@ -57,7 +57,7 @@ export const verifyAntigravityAcp = (
     Effect.flatMap((result) => {
       const refusal = checkAntigravityAgentContract(result);
       return refusal === null
-        ? Effect.void
+        ? Effect.succeed(Boolean(result.agentCapabilities?.sessionCapabilities?.fork))
         : Effect.fail(
             new RuntimeExecutableIncompatibleError({
               message: incompatibleRuntimeExecutableMessage(
@@ -88,7 +88,7 @@ export const createAntigravityExecutableProbe = ({
           handlers: idleHandlers,
         }),
       ),
-      (acp) => verifyAntigravityAcp(acp, executablePath, clientVersion),
+      (acp) => verifyAntigravityAcp(acp, executablePath, clientVersion).pipe(Effect.asVoid),
       (acp) => stopAntigravityAcp(acp, "Antigravity executable probe").pipe(Effect.orDie),
     ),
 });

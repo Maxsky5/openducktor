@@ -1,3 +1,11 @@
+import {
+  type SideChatStart,
+  type SideChatDiscardUnused,
+  type WorkspaceRef,
+  sideChatStartSchema,
+  sideChatDiscardUnusedSchema,
+  workspaceRefSchema,
+} from "@openducktor/contracts";
 import { type WorkflowLaunchRequest, workflowLaunchRequestSchema } from "@openducktor/contracts";
 import {
   type AgentGeneratedImageBatch,
@@ -165,6 +173,18 @@ export class HostAgentSessionLiveClient {
       "agent_session_message_queue_manage",
       agentMessageQueueManageInputSchema.parse(input),
     );
+  }
+
+  async sideChatStart(input: SideChatStart) {
+    return this.invokeFn("side_chat_start", sideChatStartSchema.parse(input));
+  }
+
+  async sideChatsList(input: WorkspaceRef, options?: InvokeOptions) {
+    return this.invokeFn("side_chats_list", workspaceRefSchema.parse(input), options);
+  }
+
+  async sideChatDiscardUnused(input: SideChatDiscardUnused) {
+    return this.invokeFn("side_chat_discard_unused", sideChatDiscardUnusedSchema.parse(input));
   }
 
   async agentChatHandoffSend(input: AgentChatHandoffSendInput, options?: InvokeOptions) {

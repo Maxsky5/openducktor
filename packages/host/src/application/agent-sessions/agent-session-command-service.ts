@@ -145,9 +145,17 @@ export const createAgentSessionCommandService = ({
       }),
     );
 
+  const sideChats = handoff?.sideChats;
   return {
     ...runtime,
     handoff,
+    sideChats: sideChats && {
+      ...sideChats,
+      start: (input: import("@openducktor/contracts").SideChatStart) =>
+        owner.supervise(sideChats.start(input)),
+      discard: (input: import("@openducktor/contracts").SideChatDiscardUnused) =>
+        owner.supervise(sideChats.discard(input)),
+    },
     runMessageOperation: <A, E>(
       input: AgentMessageTarget,
       effect: Effect.Effect<A, E>,
@@ -419,7 +427,12 @@ export const createAgentSessionCommandService = ({
             const accepted = yield* deliverWithOwner(
               owner,
               ref,
-              (guard) => runtime.sendUserMessage(request, guard),
+              (guard) =>
+                handoff?.sideChats
+                  ? handoff.sideChats.send(request, (prepared) =>
+                      runtime.sendUserMessage(prepared, guard),
+                    )
+                  : runtime.sendUserMessage(request, guard),
               options?.onSent,
             );
             if (accepted.type === "command_accepted") return accepted;

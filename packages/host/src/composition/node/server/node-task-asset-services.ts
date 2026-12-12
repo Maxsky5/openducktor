@@ -1,3 +1,8 @@
+import type { HostEventBusPort } from "../../../events/host-event-bus";
+import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
+import { createSqliteSideChatStore } from "../../../adapters/sqlite/sqlite-side-chat-store";
+import type { SideChatStorePort } from "../../../ports/side-chat-store-port";
+import type { SideChatPublisher } from "../../../adapters/sqlite/sqlite-side-chat-records";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import type { ClearedQueues } from "../../../ports/session-message-queue-store-port";
 import type { AgentSessionTurnStorePort } from "../../../ports/agent-session-turn-store-port";
@@ -61,6 +66,7 @@ const unsupportedIssueImportStore: IssueImportStorePort = {
 };
 
 export type NodeTaskAssetServices = {
+  sideChats: SideChatStorePort;
   runtimeHandoffs: ReturnType<typeof createSqliteRuntimeHandoffStore>;
   workspaceSessionStore: WorkspaceSessionStorePort;
   agentSessionTurnStore: AgentSessionTurnStorePort;
@@ -83,6 +89,7 @@ export const createNodeTaskAssetServices = ({
   isWorkspaceBlocked,
   onBackgroundFailure,
   onQueuesCleared,
+  sessionEvents,
   workspaceSettingsService,
 }: {
   configDir: OpenDucktorConfigDir;
@@ -92,6 +99,7 @@ export const createNodeTaskAssetServices = ({
   configuredTaskStore?: TaskStorePort | undefined;
   isWorkspaceBlocked?: (workspaceId: string) => boolean;
   onQueuesCleared?: (result: ClearedQueues) => void;
+  sessionEvents?: { eventBus: HostEventBusPort | undefined; runnerId: string };
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
   workspaceSettingsService: WorkspaceSettingsService;
 }): NodeTaskAssetServices => {
@@ -131,11 +139,24 @@ export const createNodeTaskAssetServices = ({
   const registry = createSqliteTaskAssetRegistry({
     contextProvider,
   });
+  const publishLive = createLiveSessionPublisher(sessionEvents?.eventBus);
+  const publishSideChat: SideChatPublisher | undefined = sessionEvents
+    ? ({ workspaceId }, id, record) =>
+        publishLive({
+          type: "side_chat_record_changed",
+          workspaceId,
+          runnerId: sessionEvents.runnerId,
+          id,
+          record,
+        })
+    : undefined;
+  const sideChats = createSqliteSideChatStore(contextProvider, publishSideChat, onQueuesCleared);
   const inner =
     configuredTaskStore ??
     createSqliteTaskRepository({
       contextProvider,
       onQueuesCleared,
+      publishSideChat,
     });
   const taskAssetReadService = createTaskAssetReadService({
     filePort,
@@ -156,9 +177,11 @@ export const createNodeTaskAssetServices = ({
   return {
     agentSessionTurnStore: createSqliteAgentSessionTurnStore(contextManager),
     runtimeHandoffs: createSqliteRuntimeHandoffStore(contextProvider),
+    sideChats,
     workspaceSessionStore: createSqliteWorkspaceSessionStore({
       contextProvider,
       onQueuesCleared,
+      publishSideChat,
       workspacesProvider,
     }),
     taskOwnership: createSqliteTaskOwnershipReader(workspacesProvider),

@@ -118,6 +118,27 @@ const forkInput = () => ({
 });
 
 describe("Codex completed reply forks", () => {
+  test("takes a current snapshot only when it contains the accepted user input", async () => {
+    const transport = new ReplyForkTransport();
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    const first = completedTurn();
+    first.items = first.items.slice(0, 1);
+    transport.source.turns = [{ ...first, status: "inProgress" }];
+    transport.child.turns = [{ ...first, status: "interrupted" }];
+    const { forkPoint: _point, ...request } = forkInput();
+    const missing = await adapter
+      .forkSession({ ...request, activeForkMessageId: "missing" })
+      .catch((cause: Error) => cause.message);
+    expect(missing).toContain("has not saved");
+    expect(transport.calls.some((call) => call.method === "thread/fork")).toBe(false);
+    const child = await adapter.forkSession({ ...request, activeForkMessageId: "user-selected" });
+    expect(child.status).toBe("idle");
+    const fork = transport.calls.find((call) => call.method === "thread/fork");
+    expect(fork?.params).toMatchObject({ deferGoalContinuation: true });
+    expect(fork?.params).not.toHaveProperty("lastTurnId");
+    expect(transport.calls.some((call) => call.method === "turn/interrupt")).toBe(false);
+  });
+
   test("forks an exact completed prefix into the destination and preserves pending source input", async () => {
     const transport = new ReplyForkTransport();
     const stream = createRuntimeStreamSubscription();

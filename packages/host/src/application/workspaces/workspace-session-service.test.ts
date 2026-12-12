@@ -4,6 +4,7 @@ import { createMachinePathsTestDouble } from "../../test-support/worktree-bases"
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
+import { createSqliteSideChatStore } from "../../adapters/sqlite/sqlite-side-chat-store";
 import { requireShared } from "./shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -2126,6 +2127,49 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.calls).toEqual(callsBefore);
     },
   );
+
+  test("one archive confirmation stops both running side chats of an idle parent", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const parent = { ...database.scope, kind: "workspace_session" as const, sessionId: session.id };
+    const started = await Effect.runPromise(h.service.start(parent));
+    const side = createSqliteSideChatStore(database.contextProvider);
+    const ownershipScope = { catalogRevision: 0, workspaces: [database.scope] };
+    for (const id of ["one", "two"])
+      await Effect.runPromise(
+        side.create({
+          parent,
+          child: { ...parent, sessionId: id },
+          id,
+          ownershipScope,
+          session: { ...started.session, id, externalSessionId: id },
+        }),
+      );
+    const preview = await Effect.runPromise(h.service.archivePreview(parent));
+    expect(preview.sharedWith).toEqual([]);
+    const read = h.dependencies.live.read;
+    h.state.observation = "running";
+    const { archive } = createWorkspaceSessionService({
+      ...h.dependencies,
+      live: {
+        ...h.dependencies.live,
+        read: (ref) =>
+          ref.externalSessionId === started.session.externalSessionId
+            ? Effect.succeed({ type: "missing", ref })
+            : read(ref),
+      },
+    });
+    const request = { ...parent, removeWorktree: false, confirmStop: false };
+    await expect(Effect.runPromise(archive(request))).rejects.toThrow("Confirm Stop");
+    expect(h.calls).not.toContain("stop");
+    await Effect.runPromise(archive({ ...request, confirmStop: true }));
+    expect(h.calls.filter((call) => call === "stop")).toHaveLength(2);
+    expect(h.calls.filter((call) => call === "release")).toHaveLength(2);
+    expect(await Effect.runPromise(side.list(parent))).toMatchObject([
+      { readOnly: true },
+      { readOnly: true },
+    ]);
+  });
 
   test("requires confirmation to stop before archive and retains state after Stop or observation failure", async () => {
     const h = setup();

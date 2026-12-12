@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * One saved root session of a workspace. It uses the query keys of the Sessions page address, so
+ * One saved session of a workspace. It uses the query keys of the Sessions page address, so
  * a session link opens the same page in every client.
  */
 export const sessionAddressSchema = z.discriminatedUnion("kind", [

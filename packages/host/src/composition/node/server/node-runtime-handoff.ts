@@ -2,6 +2,7 @@ import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
   defaultRuntimeProfileId,
+  resolveRuntimeProfileId,
   type AgentChatRef,
   type AgentSessionLiveRef,
   type AgentSessionScope,
@@ -15,6 +16,11 @@ import {
   type WorkflowRolePolicyScope,
 } from "@openducktor/core";
 import { Effect } from "effect";
+import {
+  createSideChatCommands,
+  type SideChatServices,
+} from "../../../application/agent-sessions/side-chat-commands";
+import { findWorkflowSession } from "../../../application/agent-sessions/task-workflow-session-storage";
 import { createRuntimeHandoffCommands } from "../../../application/agent-sessions/runtime-handoff-command";
 import { validateTaskSessionWorkflowAvailable } from "../../../application/tasks/support/task-session-workflow-validation";
 import type { NodeTaskAssetServices } from "./node-task-asset-services";
@@ -69,6 +75,7 @@ export const stagedHandoffOwners = (
 export const composeRuntimeHandoff = (deps: {
   /** The embedded runner, which runs both sessions of a handoff. */
   runnerId: string;
+  sideChatServices: SideChatServices;
   assets: Pick<NodeTaskAssetServices, "workspaceSessionStore" | "runtimeHandoffs" | "taskStore">;
   taskWorkflows: TaskWorkflowResolver;
   /** The role policy that a live session keeps on the runner. */
@@ -88,7 +95,7 @@ export const composeRuntimeHandoff = (deps: {
   queries: CommandDependencies["queries"] &
     Pick<
       ReturnType<typeof createAgentRuntimeQueryService>,
-      "loadSessionHistory" | "loadStagedHandoffHistory"
+      "loadSessionHistory" | "loadStagedHandoffHistory" | "loadInheritedHistory"
     >;
   resolveParts: CommandDependencies["resolveParts"];
   worktreeReads: CommandDependencies["worktreeReads"];
@@ -111,26 +118,31 @@ export const composeRuntimeHandoff = (deps: {
   const historyInput = createRuntimeHistoryInput(deps);
 
   return (
-    creation: CommandDependencies["creation"],
+    creation: Pick<
+      import("../../../application/agent-sessions/agent-session-live-state-service").AgentSessionLiveControlPort,
+      "startSession" | "forkSession"
+    >,
     policyFor: (scope: AgentSessionScope) => ReturnType<CommandDependencies["policyFor"]>,
     withRootLock: CommandDependencies["withRootLock"],
-  ) =>
-    createRuntimeHandoffCommands({
+  ) => {
+    const shared: CommandDependencies = {
       ...deps,
       creation: {
-        startSession: (input) => {
+        startSession: (input, inheritFrom) => {
           const scope = input.sessionScope;
           if (scope.kind !== "workflow") return creation.startSession(input);
-          return deps
-            .prepareRolePolicy(scope)
-            .pipe(Effect.flatMap((rolePolicy) => creation.startSession({ ...input, rolePolicy })));
+          return (
+            inheritFrom
+              ? deps.readWorkflowRolePolicy({ ...scope, externalSessionId: inheritFrom })
+              : deps.prepareRolePolicy(scope)
+          ).pipe(Effect.flatMap((rolePolicy) => creation.startSession({ ...input, rolePolicy })));
         },
       },
       policyFor,
       withRootLock,
       requireDestinationAdmission: (kind, runtimeProfileId) =>
         kind === "codex"
-          ? deps.runtimeStatus(runtimeProfileId ?? defaultRuntimeProfileId(kind)).pipe(
+          ? deps.runtimeStatus(resolveRuntimeProfileId(kind, runtimeProfileId)).pipe(
               Effect.flatMap((status) => {
                 const version = status?.version ?? null;
                 // Codex 0.136.0 supports clientUserMessageId on send and returns clientId in history.
@@ -167,6 +179,7 @@ export const composeRuntimeHandoff = (deps: {
             });
             const title = record.manualTitle ?? record.generatedTitle;
             return {
+              record,
               scope: repositoryScopeForSession(
                 chat.workspaceId,
                 record.roleSnapshot?.id,
@@ -176,8 +189,10 @@ export const composeRuntimeHandoff = (deps: {
               prepareSend: Effect.succeed(resolveWorkspaceSessionSystemPrompt(record.roleSnapshot)),
               active: {
                 runtimeKind: record.runtimeKind,
-                runtimeProfileId:
-                  record.runtimeProfileId ?? defaultRuntimeProfileId(record.runtimeKind),
+                runtimeProfileId: resolveRuntimeProfileId(
+                  record.runtimeKind,
+                  record.runtimeProfileId,
+                ),
                 workingDirectory: record.executionTarget.workingDirectory,
                 externalSessionId: record.externalSessionId,
               },
@@ -201,10 +216,7 @@ export const composeRuntimeHandoff = (deps: {
           const links = record.handoff?.links ?? [];
           const active = links.at(-1)?.to ?? {
             ...chat.first,
-            runtimeProfileId:
-              record.runtimeProfileId ??
-              chat.first.runtimeProfileId ??
-              defaultRuntimeProfileId(record.runtimeKind),
+            runtimeProfileId: resolveRuntimeProfileId(record.runtimeKind, record.runtimeProfileId),
           };
           const scope = {
             kind: "workflow" as const,
@@ -229,7 +241,10 @@ export const composeRuntimeHandoff = (deps: {
             });
             return prompt ?? "";
           }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.prepare-send")));
+          const current = findWorkflowSession(agentSessions, chat.role, active);
+          if (!current) return yield* noOwner();
           return {
+            record: current,
             scope,
             prepareSend,
             requireWritable: Effect.void,
@@ -299,13 +314,28 @@ export const composeRuntimeHandoff = (deps: {
           .commit(input)
           .pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.commit"))),
       publishOwner: (chat) =>
-        (chat.kind === "workspace_session"
-          ? workspaceSessionStore
-              .get(chat)
-              .pipe(Effect.flatMap((record) => deps.publishWorkspace(chat.workspaceId, record)))
-          : taskStore
-              .getTaskMetadata(chat)
-              .pipe(Effect.flatMap(({ agentSessions }) => deps.publishTask(chat, agentSessions)))
-        ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.publish"))),
+        Effect.gen(function* () {
+          const linked = yield* deps.sideChatServices.store.find(chat);
+          if (linked) return yield* deps.sideChatServices.store.publish({ ...chat, id: linked.id });
+          yield* chat.kind === "workspace_session"
+            ? workspaceSessionStore
+                .get(chat)
+                .pipe(Effect.flatMap((record) => deps.publishWorkspace(chat.workspaceId, record)))
+            : taskStore
+                .getTaskMetadata({ ...chat, rootsOnly: true })
+                .pipe(Effect.flatMap(({ agentSessions }) => deps.publishTask(chat, agentSessions)));
+        }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.publish"))),
+    };
+    const sideChats = createSideChatCommands({
+      ...shared,
+      ...deps.sideChatServices,
+      creation,
+      readWorkflowRolePolicy: deps.readWorkflowRolePolicy,
+      readInheritedHistory: (ref) =>
+        historyInput(ref).pipe(Effect.flatMap(deps.queries.loadInheritedHistory)),
+      hasPendingHandoff: (chat): boolean => commands.hasUnresolvedHandoff(chat),
     });
+    const commands = createRuntimeHandoffCommands({ ...shared, sideChats });
+    return commands;
+  };
 };

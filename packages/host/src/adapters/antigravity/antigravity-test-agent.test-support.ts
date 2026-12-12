@@ -2,6 +2,7 @@ import {
   type AgentContext,
   agent,
   type ClientConnection,
+  type ForkSessionRequest,
   type LoadSessionRequest,
   type McpServer,
   methods,
@@ -37,6 +38,7 @@ import {
   findListedAntigravitySession,
 } from "./antigravity-native-sessions";
 import {
+  type AntigravityForkInput,
   type AntigravityReattachInput,
   AntigravitySessionController,
   type AntigravitySessionControllerOptions,
@@ -69,6 +71,7 @@ export const createFakeAntigravityAgent = (
   readiness?: Pick<WorkflowsMcpReadiness, "markReady">,
 ) => {
   const created: NewSessionRequest[] = [];
+  const forked: ForkSessionRequest[] = [];
   const loaded: LoadSessionRequest[] = [];
   const closed: string[] = [];
   const cancelled: string[] = [];
@@ -80,7 +83,7 @@ export const createFakeAntigravityAgent = (
   /** Config values that `session/set_config_option` refuses. */
   const refusedConfigValues = new Set(["unknown-model"]);
   /** `omitOpenConfigOptions` makes `session/new` answer without config options, as ACP allows. */
-  const settings = { omitOpenConfigOptions: false, workflowsServerStarts: true };
+  const settings = { forkId: "fork-1", omitOpenConfigOptions: false, workflowsServerStarts: true };
   const startMcpServers = (servers: McpServer[]) => {
     const binding = workflowsServerBinding(servers);
     if (binding !== undefined && settings.workflowsServerStarts) readiness?.markReady(binding);
@@ -127,7 +130,7 @@ export const createFakeAntigravityAgent = (
       protocolVersion: 1,
       agentCapabilities: {
         loadSession: true,
-        sessionCapabilities: { list: {}, close: {} },
+        sessionCapabilities: { list: {}, close: {}, fork: {} },
         _meta: { antigravity: { systemPrompt: { append: true } } },
       },
       agentInfo: { name: "Antigravity ACP Server", version: "1.5.14" },
@@ -145,6 +148,10 @@ export const createFakeAntigravityAgent = (
       });
       const configOptions = configOptionsOf(sessionId);
       return settings.omitOpenConfigOptions ? { sessionId } : { sessionId, configOptions };
+    })
+    .onRequest(methods.agent.session.fork, ({ params }) => {
+      forked.push(params);
+      return { sessionId: settings.forkId };
     })
     .onRequest(methods.agent.session.load, async ({ params, client }) => {
       loaded.push(params);
@@ -211,6 +218,7 @@ export const createFakeAntigravityAgent = (
   return {
     app,
     created,
+    forked,
     loaded,
     closed,
     cancelled,
@@ -286,7 +294,7 @@ export const createConnectedController = async (
     protocolVersion: PROTOCOL_VERSION,
     clientCapabilities: ANTIGRAVITY_CLIENT_CAPABILITIES,
   });
-  agentConnection.attach(connection);
+  agentConnection.attach(connection, true);
   const runtime = {
     startSession: (
       input: Omit<AntigravityStartInput, "managedMcpServer" | "mode"> & {
@@ -296,6 +304,13 @@ export const createConnectedController = async (
       controller.startSession({
         mode: "auto",
         ...input,
+        managedMcpServer: managedMcpServer(input.sessionScope.workspaceId),
+      }),
+    forkSession: (input: Omit<AntigravityForkInput, "managedMcpServer" | "mode" | "knownIds">) =>
+      controller.forkSession({
+        knownIds: new Set(fake.sessions.map((session) => session.sessionId)),
+        ...input,
+        mode: "auto",
         managedMcpServer: managedMcpServer(input.sessionScope.workspaceId),
       }),
     reattachSession: async (

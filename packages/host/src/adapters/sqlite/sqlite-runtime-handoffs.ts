@@ -1,3 +1,5 @@
+import type { SideChatCopy } from "../../ports/side-chat-store-port";
+import { acceptSideChat, readSideChatLink, readSideChatLinks } from "./sqlite-side-chat-links";
 import {
   handoffContextPrefixSchema,
   handoffLinkSchema,
@@ -14,6 +16,7 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { SqliteTaskRepositoryContextProvider } from "./sqlite-task-repository-context";
 import {
   runtimeHandoffs,
+  sideChats,
   tasks,
   taskSessions,
   workspaceSessions,
@@ -260,6 +263,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
     model: AgentSessionModelSelection;
     acceptedAt: number;
     contextPrefix: HandoffContextPrefix | null;
+    sideChatCopy?: SideChatCopy | undefined;
   }) =>
     database(input.chat, "runtimeHandoffs.commit", ({ session }) =>
       session.transaction("runtimeHandoffs.commit", (tx) =>
@@ -313,6 +317,8 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
           yield* chat.kind === "workspace_session"
             ? saveWorkspaceBinding(tx, chat, link, model, acceptedAt)
             : saveTaskBinding(tx, chat, link, model, acceptedAt);
+          const side = yield* readSideChatLink(tx, chat);
+          if (side) yield* acceptSideChat(tx, side, link.firstMessageId, input.sideChatCopy);
         }),
       ),
     ),
@@ -339,19 +345,38 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
                 ),
           ),
         );
-        return row
-          ? yield* Effect.try({
-              try: () => ({
-                firstMessageId: row.firstMessageId,
-                receipt: handoffContextPrefixSchema.parse(row.contextPrefix),
-              }),
-              catch: (cause) =>
-                new HostValidationError({
-                  message: "The saved handoff context receipt is invalid.",
-                  cause,
-                }),
-            })
-          : null;
+        if (!row) {
+          const [side] = yield* readSideChatLinks(
+            session,
+            input,
+            and(
+              sql`json_extract(${sideChats.copy}, '$.context.member.runtimeKind') = ${input.runtimeKind}`,
+              input.candidate
+                ? and(
+                    sql`json_extract(${sideChats.copy}, '$.context.prefix.digest') = ${input.candidate.digest}`,
+                    sql`json_extract(${sideChats.copy}, '$.context.prefix.utf8Bytes') = ${input.candidate.utf8Bytes}`,
+                  )
+                : and(
+                    sql`json_extract(${sideChats.copy}, '$.context.member.externalSessionId') = ${input.externalSessionId}`,
+                    sql`json_extract(${sideChats.copy}, '$.context.member.workingDirectory') = ${input.workingDirectory}`,
+                  ),
+            ),
+          );
+          return side?.firstMessageId && side.copy && "prefix" in side.copy.context
+            ? { firstMessageId: side.firstMessageId, receipt: side.copy.context.prefix }
+            : null;
+        }
+        return yield* Effect.try({
+          try: () => ({
+            firstMessageId: row.firstMessageId,
+            receipt: handoffContextPrefixSchema.parse(row.contextPrefix),
+          }),
+          catch: (cause) =>
+            new HostValidationError({
+              message: "The saved handoff context receipt is invalid.",
+              cause,
+            }),
+        });
       }),
     ),
 });

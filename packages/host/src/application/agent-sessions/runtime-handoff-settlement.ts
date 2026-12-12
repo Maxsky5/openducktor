@@ -1,3 +1,5 @@
+import { readFramedHandoffReceipt, type projectHandoffEnvelope } from "./runtime-handoff-history";
+import type { RuntimeHandoffCommandDependencies } from "./runtime-handoff-command-types";
 import type {
   AgentChatHandoffSendInput,
   AgentChatRef,
@@ -23,6 +25,11 @@ import {
 } from "./runtime-handoff-result";
 
 export type PendingHandoff = {
+  firstSideChat?: {
+    row: import("../../ports/side-chat-store-port").SideChatRow;
+    parts: AgentChatHandoffSendInput["parts"];
+  };
+  sideChatCopy?: import("../../ports/side-chat-store-port").SideChatCopy;
   result: HandoffSendResult;
   staged?: WithRuntimeSessionScope<AgentMessageTarget> & {
     runtimeProfileId?: RuntimeProfileId | undefined;
@@ -35,12 +42,34 @@ export type PendingHandoff = {
   acceptedFailure?: WorkflowFailure;
 };
 
+export const createHandoffReceiptReader =
+  (
+    byChat: ReadonlyMap<string, PendingHandoff>,
+    deps: Pick<RuntimeHandoffCommandDependencies, "readPrefix" | "digestPrefix">,
+  ): Parameters<typeof projectHandoffEnvelope>[1] =>
+  (event) =>
+    Effect.gen(function* () {
+      const attempt = [...byChat.values()].find(
+        ({ staged, admissionId }) =>
+          staged &&
+          agentSessionRefsEqual(staged, event.sessionRef) &&
+          admissionId === event.messageId,
+      );
+      if (attempt?.receipt) return attempt.receipt;
+      const own = yield* deps.readPrefix(event.sessionRef);
+      if (own?.firstMessageId === event.messageId) return own.receipt;
+      const candidate = readFramedHandoffReceipt(event.message, deps.digestPrefix);
+      const match = candidate ? yield* deps.readPrefix(event.sessionRef, candidate) : null;
+      return match?.receipt ?? null;
+    });
+
 export type HandoffCommit = (input: {
   chat: AgentChatRef;
   link: HandoffLink;
   model: AgentChatHandoffSendInput["destination"];
   contextPrefix: HandoffContextPrefix | null;
   acceptedAt: number;
+  sideChatCopy?: import("../../ports/side-chat-store-port").SideChatCopy | undefined;
 }) => Effect.Effect<void, HostError>;
 
 export const releaseStagedHandoff = (
@@ -110,6 +139,7 @@ export function findAcceptedHandoffDestination(
 export const settleAcceptedHandoff =
   (deps: {
     commit: HandoffCommit;
+    nameSideChat?: import("./side-chat-commands").SideChatCommands["name"] | undefined;
     publishOwner: (chat: AgentChatRef) => Effect.Effect<void, HostError>;
     publish: (attempt: PendingHandoff) => Effect.Effect<void, HostError>;
     onCommit: (chat: AgentChatRef) => void;
@@ -156,6 +186,7 @@ export const settleAcceptedHandoff =
           link,
           acceptedAt: attempt.acceptedAt,
           contextPrefix: attempt.receipt ?? null,
+          ...(attempt.sideChatCopy && { sideChatCopy: attempt.sideChatCopy }),
         }),
       );
       attempt.result.pending = false;
@@ -168,7 +199,19 @@ export const settleAcceptedHandoff =
       } else {
         attempt.result.handoff.committed = true;
         deps.onCommit(result.handoff.chat);
-        const publication = yield* Effect.result(deps.publishOwner(result.handoff.chat));
+        const publication = yield* Effect.result(
+          Effect.gen(function* () {
+            yield* deps.publishOwner(result.handoff.chat);
+            if (attempt.firstSideChat && deps.nameSideChat) {
+              yield* deps.nameSideChat(
+                attempt.firstSideChat.row,
+                staged,
+                attempt.firstSideChat.parts,
+              );
+              delete attempt.firstSideChat;
+            }
+          }),
+        );
         if (publication._tag === "Failure")
           attempt.result.failure = keepAcceptedFailure(
             attempt.acceptedFailure,

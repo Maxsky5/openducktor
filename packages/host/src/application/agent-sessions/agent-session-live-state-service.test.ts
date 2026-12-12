@@ -133,6 +133,7 @@ const titleControlAdapter = (
   ...fakeAdapter({ runtimeId: "runtime-1", snapshots: () => [liveSnapshot("session-1")] }),
   queries: unexpectedRuntimeQueries,
   supportsSessionControl: true,
+  sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
   startSession: () => Effect.die(new Error("unexpected start")),
   resumeSession: () => Effect.die(new Error("unexpected resume")),
   continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
@@ -604,6 +605,7 @@ test("a launch failure stays in session snapshots and notifies once until an acc
       ...titleControlAdapter(() => Effect.die(new Error("unexpected title update"))),
       ...fakeAdapter({ runtimeId: "launch-runtime", snapshots: () => [current, other] }),
       supportsSessionControl: true,
+      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       binding,
       sendUserMessage: (input) =>
         Effect.succeed({
@@ -2196,6 +2198,7 @@ describe("createAgentSessionLiveStateService", () => {
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
+      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: (input) =>
         Effect.sync(() => {
@@ -2252,6 +2255,7 @@ describe("createAgentSessionLiveStateService", () => {
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
+      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),
       continueInterruptedTurn: (input: { externalSessionId: string; workingDirectory: string }) => {
@@ -2372,6 +2376,7 @@ describe("createAgentSessionLiveStateService", () => {
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
       supportsSessionControl: true,
+      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),
       continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
@@ -2582,6 +2587,7 @@ test("rejects conflicting explicit runtimeProfileId for a persisted or started s
         { runtimeId: "rt-work", runtimeKind: "codex", runtimeProfileId: "codex-work" },
         {
           supportsSessionControl: true,
+          sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
           listSnapshots: () => Effect.succeed([]),
           resumeSession: (input) =>
             Effect.sync(() => {

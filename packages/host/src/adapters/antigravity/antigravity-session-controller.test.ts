@@ -166,6 +166,142 @@ const sendHandoff = (
 };
 
 describe("AntigravitySessionController", () => {
+  test("forks only the latest idle reply without a cursor and reloads the child with its role", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendText(harness, ref, "First");
+    const prompt = await harness.fake.waitForPrompts(1);
+    await sent;
+    const update: SessionUpdate = {
+      sessionUpdate: "agent_message_chunk",
+      messageId: "native-id",
+      content: { type: "text", text: "Done" },
+    };
+    await prompt.client.notify(methods.client.session.update, {
+      sessionId: ref.externalSessionId,
+      update,
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await settle();
+    const forkPoint = { messageId: `${ref.externalSessionId}:t1:i1` };
+    const source = await harness.controller.loadHistory(ref);
+    expect(source.at(-1)).toMatchObject({ forkPoint });
+    harness.fake.replays.set("fork-1", [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "First" } },
+      update,
+    ]);
+    const input = {
+      source: ref,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
+      workingDirectory: "/repo/other",
+      sessionScope: workflowScope("qa"),
+      systemPrompt: "Review.",
+      forkPoint,
+    };
+    const child = await harness.controller.forkSession(input);
+    expect(child.externalSessionId).toBe("fork-1");
+    expect(child.status).toBe("idle");
+    expect(harness.fake.forked[0]).toMatchObject({
+      sessionId: ref.externalSessionId,
+      cwd: "/repo/other",
+      _meta: { antigravity: { systemPrompt: { append: "Review." } } },
+    });
+    expect(harness.fake.forked[0]).not.toHaveProperty("cursorId");
+    expect(harness.fake.loaded.map((entry) => entry.sessionId)).toEqual(["fork-1"]);
+    expect(mcpServerEnvs(harness.fake.loaded[0]?.mcpServers)[0]?.env.ODT_ALLOWED_TOOLS).toBe(
+      "odt_read_task",
+    );
+    expect(await harness.controller.loadHistory(ref)).toEqual(source);
+    expect(
+      (
+        await harness.controller.loadHistory({
+          ...ref,
+          workingDirectory: "/repo/other",
+          externalSessionId: "fork-1",
+        })
+      ).at(-1)?.text,
+    ).toBe("Done");
+    harness.fake.settings.forkId = ref.externalSessionId;
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("distinct");
+    expect(harness.fake.closed).toEqual([]);
+  });
+
+  test("a failed model write closes only the new Antigravity fork", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const result = await harness.controller
+      .forkSession({
+        source: ref,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
+        workingDirectory: ref.workingDirectory,
+        sessionScope: workflowScope("build"),
+        systemPrompt: "Build.",
+        model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "unknown-model" },
+      })
+      .catch((cause: Error) => cause.message);
+    expect(result).toContain("unknown-model");
+    expect(harness.fake.closed).toEqual(["fork-1"]);
+    expect(harness.controller.listSnapshots().map((entry) => entry.ref)).toEqual([ref]);
+    expect(
+      harness.changes.some((change) => change.admittedRoot?.externalSessionId === "fork-1"),
+    ).toBe(false);
+  });
+
+  test("tracks exact cursor grants and removals during the next turn", async () => {
+    const harness = await createConnectedController();
+    const { ref } = await startBuildSession(harness);
+    const sent = sendText(harness, ref, "One");
+    const prompt = await harness.fake.waitForPrompts(1);
+    await sent;
+    const notify = (update: SessionUpdate) =>
+      prompt.client.notify(methods.client.session.update, {
+        sessionId: ref.externalSessionId,
+        update,
+      });
+    await notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "native",
+      content: { type: "text", text: "One" },
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await settle();
+    const second = sendText(harness, ref, "Two");
+    const active = await harness.fake.waitForPrompts(2);
+    await second;
+    const input = {
+      source: ref,
+      runnerId: ref.runnerId,
+      workspaceId: ref.workspaceId,
+      workingDirectory: ref.workingDirectory,
+      sessionScope: workflowScope("build"),
+      systemPrompt: "Build.",
+      forkPoint: { messageId: `${ref.externalSessionId}:t1:i1` },
+    };
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("cannot fork");
+    const cursor = { sessionUpdate: "cursor_update" as const, cursorId: "opaque" };
+    await notify({
+      ...cursor,
+      anchor: { type: "agent_message", messageId: "native", position: "after" },
+      capabilities: { fork: {} },
+    });
+    await settle();
+    await harness.controller.forkSession(input);
+    expect(harness.fake.forked[0]?.cursorId).toBe("opaque");
+    await notify({ ...cursor, capabilities: null });
+    await settle();
+    expect(
+      await harness.controller.forkSession(input).catch((cause: Error) => cause.message),
+    ).toContain("cannot fork");
+    expect(harness.controller.hasRunningTurn(ref.externalSessionId)).toBe(true);
+    active.respond({ stopReason: "end_turn" });
+    await settle();
+  });
   test("starts a session in its directory with the role tools, caller binding, and instructions", async () => {
     const harness = await createConnectedController();
     const { summary, ref } = await startBuildSession(harness);

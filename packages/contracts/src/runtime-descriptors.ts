@@ -498,3 +498,29 @@ export const defaultRuntimeProfileFromSetting = (
   arguments: [],
   environment: [],
 });
+
+/** ACP negotiates forks per connection. Never infer support from a different profile. */
+export const runtimeDescriptorForProfile = (
+  descriptor: RuntimeDescriptor,
+  status: import("./host-runtime-schemas").HostRuntimeStatus | null | undefined,
+): RuntimeDescriptor => {
+  if (
+    descriptor.kind !== "antigravity" ||
+    status?.kind !== descriptor.kind ||
+    status.state !== "ready" ||
+    status.antigravitySessionFork !== true
+  )
+    return descriptor;
+  return {
+    ...descriptor,
+    capabilities: {
+      ...descriptor.capabilities,
+      sessionLifecycle: {
+        ...descriptor.capabilities.sessionLifecycle,
+        supportedStartModes: ["fresh", "reuse", "fork"],
+        supportsSessionFork: true,
+        forkTargets: ["session", "message"],
+      },
+    },
+  };
+};

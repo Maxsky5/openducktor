@@ -342,7 +342,7 @@ const defineBrowserTool = (name: OdtBrowserToolName): OdtToolDefinition<OdtBrows
 /** Adapted from the T3 Code thread tools: `t3_thread_list`, `_read`, `_send`, and `_wait`. */
 const SESSION_TOOL_DESCRIPTIONS = {
   odt_list_sessions:
-    "List the task sessions and chats of a workspace, newest activity first. Page with `cursor`. Other workspaces: `odt_list_workspaces`; reach their sessions by `link`.",
+    "List task sessions, chats and used side chats, newest activity first. Each side chat gives its parent in `sideChat.parentLink`. Page with `cursor`. Use `odt_list_workspaces` to find other workspaces and `link` to reach their sessions.",
   odt_read_session:
     "Read a session and its messages. Newest page first; older: `beforePosition`; from the start: `afterPosition=-1`, then the `afterPosition` of each result. Cut text: `messageId` and `textOffset=nextTextOffset`. In your reply, name the session by its `link`, verbatim.",
   odt_send_session_message:

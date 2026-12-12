@@ -1,3 +1,5 @@
+import { sideChats } from "./sqlite-host-database-schema";
+import { indexTaskSideChats, readSideChatLinks } from "./sqlite-side-chat-links";
 import {
   pullRequestSchema,
   directMergeRecordSchema,
@@ -30,6 +32,7 @@ export const taskMetadata = (
   session: HostDatabaseSession,
   row: TaskRow,
   workflow: TaskWorkflow,
+  roots?: { workspaceId: string; taskId: string },
 ): Effect.Effect<TaskMetadataPayload, SqliteTaskStoreReadError> =>
   Effect.gen(function* () {
     const artifacts: Record<string, TaskMetadataArtifact> = {};
@@ -46,7 +49,14 @@ export const taskMetadata = (
       const artifactRow = artifactsByCode.get(code);
       if (artifactRow) artifacts[code] = toMetadataArtifact(artifactRow);
     }
-    const agentSessions = yield* readTaskSessions(session, row.workspaceId, row.id);
+    const records = yield* readTaskSessions(session, row.workspaceId, row.id);
+    const agentSessions = roots
+      ? indexTaskSideChats(
+          yield* readSideChatLinks(session, roots, eq(sideChats.taskId, row.id)),
+          roots,
+          records,
+        ).roots()
+      : records;
     const delivery = yield* taskDelivery(session, row.workspaceId, row.id);
     const targetBranch = yield* taskTargetBranchFromRow(row, row.workspaceId);
     return yield* validateWithSchema(

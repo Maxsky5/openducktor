@@ -72,6 +72,14 @@ export class AntigravitySessionRegistry {
     return null;
   }
 
+  owns(sessionId: string): boolean {
+    return (
+      this.sessionsById.has(sessionId) ||
+      this.sideSessions.has(sessionId) ||
+      this.gates.has(sessionId)
+    );
+  }
+
   get(sessionId: string): AntigravityLiveSession | undefined {
     return this.sessionsById.get(sessionId);
   }

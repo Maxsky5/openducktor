@@ -165,7 +165,11 @@ export const createAntigravityRuntimeStarter = ({
         connectionClosed = true;
         reportUnexpectedEnd(CONNECTION_CLOSED);
       });
-      yield* verifyAntigravityAcp(started, executablePath, clientVersion).pipe(
+      const antigravitySessionFork = yield* verifyAntigravityAcp(
+        started,
+        executablePath,
+        clientVersion,
+      ).pipe(
         Effect.mapError((cause) =>
           cause instanceof RuntimeExecutableIncompatibleError
             ? new HostValidationError({
@@ -182,11 +186,12 @@ export const createAntigravityRuntimeStarter = ({
               ),
         ),
       );
-      prepared.acp.attachConnection(started.connection);
+      prepared.acp.attachConnection(started.connection, antigravitySessionFork);
       yield* liveSession.attach;
       startupComplete = true;
       return {
         runtime,
+        antigravitySessionFork,
         configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: executablePath,
         stop: () =>

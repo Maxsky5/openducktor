@@ -22,7 +22,7 @@ export const createSessionDirectoryCommandHandlers = (directory: SessionDirector
         "session_directory_list",
       );
       if (sessionIds === undefined) return directory.search(search);
-      return directory.lookup(search.workspaceId, sessionIds).pipe(
+      return directory.lookup(search.workspaceId, sessionIds, search.includeSideChats).pipe(
         Effect.map(({ entryOf }): SessionDirectoryListResult => {
           const matches: Record<string, string> = {};
           const entries = new Map<string, SessionDirectoryEntry>();

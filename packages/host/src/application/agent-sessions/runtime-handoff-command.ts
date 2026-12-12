@@ -1,5 +1,4 @@
 import {
-  type HandoffContextPrefix,
   defaultRuntimeProfileId,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
@@ -17,20 +16,17 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
-import { type HostError, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import type { createSessionCreationPreparation } from "./session-creation-preparation";
+import { nativeMember } from "./side-chat-context";
 import { sendOutcome } from "./agent-message-send-outcome";
 import {
   prepareHandoffModel,
   requireHandoffSourceReady,
   unsupportedHandoffParts,
 } from "./runtime-handoff-readiness";
-import {
-  prepareRuntimeHandoffHistory,
-  projectHandoffEnvelope,
-  readFramedHandoffReceipt,
-} from "./runtime-handoff-history";
+import { prepareRuntimeHandoffHistory, projectHandoffEnvelope } from "./runtime-handoff-history";
 import {
   handoffChatKey,
   handoffFailure as failure,
@@ -40,6 +36,7 @@ import {
   unknownHandoffSubmission,
 } from "./runtime-handoff-result";
 import {
+  createHandoffReceiptReader,
   settleAcceptedHandoff,
   releaseStagedHandoff,
   findAcceptedHandoffDestination,
@@ -87,6 +84,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
 
   const settleAccepted = settleAcceptedHandoff({
     commit: deps.commit,
+    nameSideChat: deps.sideChats?.name,
     publishOwner: deps.publishOwner,
     publish,
     onCommit: (chat) => {
@@ -143,22 +141,24 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         return yield* invalid(unsupported.map(({ reason }) => reason).join(" "));
       }
       const parts = yield* deps.resolveParts(input.parts);
+      const side = yield* deps.sideChats
+        ? deps.sideChats.inheritance(input.chat)
+        : Effect.succeed(null);
       const members = [...owner.links.map(({ from }) => from), owner.active];
-      const segments = yield* Effect.forEach(members, (ref) => {
-        const historyTarget: AgentMessageTarget & {
-          runtimeProfileId?: RuntimeProfileId | undefined;
-        } = {
-          ...ref,
-          runnerId: source.runnerId,
-          workspaceId: source.workspaceId,
-          sessionScope: owner.scope,
-        };
-        if (ref.runtimeProfileId) {
-          historyTarget.runtimeProfileId = ref.runtimeProfileId;
-        }
+      const segments = yield* Effect.forEach(members, (ref, index) => {
         return deps
-          .readHistory(historyTarget)
-          .pipe(Effect.map((messages) => ({ messages, knownOmissions: false })));
+          .readHistory({
+            ...ref,
+            runnerId: source.runnerId,
+            workspaceId: source.workspaceId,
+            sessionScope: owner.scope,
+          })
+          .pipe(
+            Effect.map((messages) => ({
+              messages,
+              knownOmissions: !!side && owner.links[index - 1]?.partialHistory === true,
+            })),
+          );
       });
       const destination = {
         ...(yield* prepareHandoffModel(models, input.destination)),
@@ -166,7 +166,10 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       };
       attempt.result.handoff.destination = destination;
       yield* deps.requireDestinationAdmission(target.runtimeKind, targetProfileId);
-      const started = yield* deps.creation.startSession({ ...target, model: destination });
+      const started = yield* deps.creation.startSession(
+        { ...target, model: destination },
+        side ? source.externalSessionId : undefined,
+      );
       const staged: WithRuntimeSessionScope<AgentMessageTarget> & {
         runtimeProfileId: RuntimeProfileId;
       } = {
@@ -184,6 +187,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       const budget = yield* deps.readDestinationBudget(staged, destination, model.contextWindow);
       const history = prepareRuntimeHandoffHistory({
         segments,
+        inherited: side?.inherited,
         parts,
         antigravityAdmissionId: staged.runtimeKind === "antigravity" ? admissionId : undefined,
         ...budget,
@@ -193,6 +197,18 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         return yield* invalid(
           "Earlier messages do not fit this model's available context. Choose a larger model or shorten the draft.",
         );
+      if (side && !side.row.firstMessageId) {
+        attempt.firstSideChat = { row: side.row, parts: input.parts };
+        if (side.row.copy && history.receipt) {
+          attempt.sideChatCopy = {
+            partialHistory: history.partialHistory,
+            context: {
+              member: nativeMember(staged),
+              prefix: history.receipt,
+            },
+          };
+        }
+      }
       attempt.receipt = history.receipt;
       attempt.partialHistory = history.partialHistory;
       yield* requireHandoffSourceReady(source, deps.runtime, deps.ensureNoScheduledWork);
@@ -246,24 +262,9 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       return yield* invalid(outcome.error.message);
     });
 
-  const readReceipt = (
-    event: Parameters<Parameters<typeof projectHandoffEnvelope>[1]>[0],
-  ): Effect.Effect<HandoffContextPrefix | null, HostError> =>
-    Effect.gen(function* () {
-      const attempt = [...byChat.values()].find(
-        ({ staged, admissionId }) =>
-          staged &&
-          agentSessionRefsEqual(staged, event.sessionRef) &&
-          admissionId === event.messageId,
-      );
-      if (attempt?.receipt) return attempt.receipt;
-      const own = yield* deps.readPrefix(event.sessionRef);
-      if (own?.firstMessageId === event.messageId) return own.receipt;
-      const candidate = readFramedHandoffReceipt(event.message, deps.digestPrefix);
-      const match = candidate ? yield* deps.readPrefix(event.sessionRef, candidate) : null;
-      return match?.receipt ?? null;
-    });
+  const readReceipt = createHandoffReceiptReader(byChat, deps);
   return {
+    sideChats: deps.sideChats,
     send: (input: AgentChatHandoffSendInput) =>
       workers
         .run(

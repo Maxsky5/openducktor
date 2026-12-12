@@ -206,6 +206,8 @@ export type ResumeAgentSessionInput = PolicyBoundSessionControlRef;
 export type ContinueInterruptedAgentTurnInput = PolicyBoundSessionControlRef;
 
 export type ForkAgentSessionInput = StartAgentSessionInput & {
+  /** A current native snapshot must include this accepted user input. */
+  activeForkMessageId?: string;
   parentExternalSessionId: ExternalSessionId;
   sourceWorkingDirectory?: string;
   forkPoint?: AgentSessionForkPoint;
