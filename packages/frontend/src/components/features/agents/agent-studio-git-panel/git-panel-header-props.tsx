@@ -18,7 +18,6 @@ export function getGitInfoHeaderProps(
     comparisonUnavailableReason: model.comparisonUnavailableReason ?? null,
     comparisonPending: model.comparisonPending ?? false,
     branchKnown: model.branchKnown ?? true,
-    comparisonReference: model.comparisonReference ?? null,
     pullRequest: model.pullRequest ?? null,
     branch: model.branch,
     targetBranch: model.targetBranch,

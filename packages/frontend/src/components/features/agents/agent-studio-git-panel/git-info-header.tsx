@@ -23,7 +23,6 @@ export type GitInfoHeaderProps = Pick<
   | "comparisonPending"
   | "branchKnown"
   | "comparisonUnavailableReason"
-  | "comparisonReference"
   | "pullRequest"
   | "branch"
   | "targetBranch"
@@ -175,7 +174,7 @@ function getGitInfoHeaderView(props: GitInfoHeaderProps) {
       ? (props.repositoryBranchControl ?? null)
       : null,
     comparison: comparisonShown ? (props.commitsAheadBehind ?? null) : null,
-    rebaseTooltip: `${state.rebaseTooltip}: ${props.comparisonReference ?? props.targetBranch}`,
+    rebaseTooltip: `${state.rebaseTooltip}: ${state.targetBranchLabel}`,
     actionState: {
       canPull: state.canPull,
       canPush: state.canPush,
