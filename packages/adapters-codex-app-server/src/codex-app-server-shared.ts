@@ -30,9 +30,8 @@ export type ActiveCodexTurn = {
   isTurnSettled: () => boolean;
   markTurnSettled: () => void;
   handledRequestKeys: Set<string>;
-  model: AgentModelSelection;
+  model: AgentModelSelection | undefined;
   turnId?: string;
-  plan?: { id: string; text: string };
 };
 
 export type CodexLiveEventPump = {

@@ -257,7 +257,16 @@ const steerRunningTurn = async (
   message: AcceptedAgentUserMessage,
   echoProvesAcceptance: boolean,
 ): Promise<AdmittedCodexMessage> => {
-  const steeredMessage = { ...message, model: runningTurn.model };
+  if (
+    !runningTurn.model &&
+    input.some((part) => part.type === "localImage" || part.type === "localAudio")
+  )
+    throw new AgentSessionMessageRefusedError(
+      new Error("The running model is unknown. Queue the attachment or send it in a new turn."),
+    );
+  const steeredMessage = { ...message };
+  if (runningTurn.model) steeredMessage.model = runningTurn.model;
+  else delete steeredMessage.model;
   const echo = context.expectUserMessageEcho(steeredMessage, input);
   let turnId: string;
   try {
@@ -298,6 +307,7 @@ const startNewTurn = async (
   readonly echo: CodexExpectedEcho;
 }> => {
   const model = requireModelSelection(requestedModel ?? session.model);
+  context.assertCurrent?.();
   const turn = registerActiveTurn(context, session, model);
   const client = context.clientForRuntime(session.runtimeId);
   let policy: CodexEffectivePolicy;
@@ -340,7 +350,6 @@ const startNewTurn = async (
     turnInput.approvalsReviewer = codexApprovalsReviewer(policy);
     turnInput.sandboxPolicy = sandboxPolicy;
   }
-  context.assertCurrent?.();
   const turnStartPromise = client
     .turnStart(turnInput)
     .then((result) => {
@@ -420,7 +429,7 @@ const registerActiveTurn = (
 export const createActiveCodexTurn = (
   activeTurnsBySessionId: Map<string, ActiveCodexTurn>,
   session: CodexSessionState,
-  model: AgentModelSelection,
+  model: AgentModelSelection | undefined,
 ): ActiveCodexTurn => {
   let settled = false;
   const turn: ActiveCodexTurn = {

@@ -1,4 +1,4 @@
-import { CodexLiveCommandOutputs } from "./codex-live-command-output";
+import { CodexLiveItemUpdates } from "./codex-live-item-updates";
 import type { CodexAppServerRateLimitSnapshot } from "@openducktor/contracts";
 import {
   CodexImageGenerationState,
@@ -205,7 +205,6 @@ export class CodexRuntimeSessionEvents {
   private readonly syntheticUserMessageEchoesByThreadId = new Map<string, CodexUserMessageEcho[]>();
   private readonly completedAgentMessagesByTurnKey = new Map<string, CompletedAgentMessage>();
   private readonly tokenUsageByTurnKey = new Map<string, CodexTokenUsageTotals>();
-  private readonly reasoningByTurnKey: CodexStreamingContext["reasoningByTurnKey"] = new Map();
   private readonly modelByTurnKey = new Map<string, AgentModelSelection>();
   private readonly startedItemTimestampsByRuntimeId = new Map<
     string,
@@ -226,7 +225,7 @@ export class CodexRuntimeSessionEvents {
   >();
   private readonly contextUsage: CodexContextUsageTracker;
   private readonly goalState = new CodexGoalState();
-  private readonly liveCommandOutputs = new CodexLiveCommandOutputs((runtimeId, update) =>
+  private readonly liveItemUpdates = new CodexLiveItemUpdates((runtimeId, update) =>
     this.enqueueLiveUpdate(runtimeId, update),
   );
   /** The answers of text generation threads, which have no session. */
@@ -318,7 +317,7 @@ export class CodexRuntimeSessionEvents {
   }
 
   clearRuntime(runtimeId: string): void {
-    this.liveCommandOutputs.finishAll(runtimeId);
+    this.liveItemUpdates.finishAll(runtimeId);
     this.deniedActions.clearRuntime(runtimeId);
     this.backgroundTerminalsByRuntimeId
       .get(runtimeId)
@@ -638,13 +637,13 @@ export class CodexRuntimeSessionEvents {
     if (runtimeId !== undefined) {
       const ancestorIds = this.threadAndAncestorIds(runtimeId, externalSessionId).slice(1);
       this.clearStartedItemTimestampsForSession(runtimeId, externalSessionId);
-      this.liveCommandOutputs.finishAll(runtimeId, externalSessionId);
+      this.liveItemUpdates.finishAll(runtimeId, externalSessionId);
       for (const threadId of routedDescendantThreadIds) {
         this.liveImages.cancel(runtimeId, threadId);
         this.imageGenerations.clearSession(threadId, runtimeId);
         this.deniedActions.clearThread(runtimeId, threadId);
         this.clearStartedItemTimestampsForSession(runtimeId, threadId);
-        this.liveCommandOutputs.finishAll(runtimeId, threadId);
+        this.liveItemUpdates.finishAll(runtimeId, threadId);
       }
       // The ancestors cannot confirm the end of the unresolved work of the released threads.
       const lost = this.backgroundTerminals(runtimeId).releaseThreads(
@@ -662,7 +661,6 @@ export class CodexRuntimeSessionEvents {
     this.clearTurnScopedMap(this.completedAgentMessagesByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.tokenUsageByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.modelByTurnKey, externalSessionId);
-    this.clearTurnScopedMap(this.reasoningByTurnKey, externalSessionId);
   }
 
   readRunningTurnModel(
@@ -671,7 +669,7 @@ export class CodexRuntimeSessionEvents {
     turnId: string,
   ): AgentModelSelection | undefined {
     const active = this.deps.activeTurnsBySessionId.get(threadId);
-    return active &&
+    return active?.model &&
       active.session.runtimeId === runtimeId &&
       active.turnId === turnId &&
       !active.isTurnSettled()
@@ -705,7 +703,8 @@ export class CodexRuntimeSessionEvents {
     } else if (didBind) {
       activeTurn.startedAtMs = Date.now();
     }
-    this.modelByTurnKey.set(codexTurnKey(activeTurn.session.threadId, turnId), activeTurn.model);
+    if (activeTurn.model)
+      this.modelByTurnKey.set(codexTurnKey(activeTurn.session.threadId, turnId), activeTurn.model);
   }
 
   bindPendingInputToActiveTurn(externalSessionId: string, activeTurn: ActiveCodexTurn): void {
@@ -767,6 +766,7 @@ export class CodexRuntimeSessionEvents {
 
   private endTurnCommands(session: CodexSessionState, turnId?: string): void {
     const { runtimeId, threadId } = session;
+    this.liveItemUpdates.finishAll(runtimeId, threadId, turnId);
     const terminals = this.backgroundTerminals(runtimeId);
     if (!terminals.markTurnEnded(threadId, turnId)) return;
     this.markBackgroundTerminalsChanged(runtimeId, threadId);
@@ -936,12 +936,14 @@ export class CodexRuntimeSessionEvents {
       !this.goalState.isActive(session.runtimeId, session.threadId)
     )
       return;
+    // A resume reports thread defaults. A turn-only model change can differ from them.
+    const model = session.awaitingResumedTurn ? undefined : session.model;
     delete session.awaitingResumedTurn;
-    if (this.deps.activeTurnsBySessionId.has(session.threadId) || !session.model) return;
-    const turn = createActiveCodexTurn(this.deps.activeTurnsBySessionId, session, session.model);
+    if (this.deps.activeTurnsBySessionId.has(session.threadId)) return;
+    const turn = createActiveCodexTurn(this.deps.activeTurnsBySessionId, session, model);
     turn.turnId = turnId;
     turn.startedAtMs = startedAtMs;
-    this.modelByTurnKey.set(codexTurnKey(session.threadId, turnId), turn.model);
+    if (model) this.modelByTurnKey.set(codexTurnKey(session.threadId, turnId), model);
   }
 
   /** Codex reports the goal of every loaded thread, also before its session registers. */
@@ -1166,7 +1168,7 @@ export class CodexRuntimeSessionEvents {
     if (notification?.method === "item/commandExecution/outputDelta") {
       // Codex sends output in many small chunks. A chunk only adds to the running output, which
       // the buffer shows at its interval, so it skips the event mappers.
-      this.liveCommandOutputs.append(
+      this.liveItemUpdates.append(
         { runtimeId: event.runtimeId, threadId, turnId: notification.params.turnId },
         notification.params.itemId,
         notification.params.delta,
@@ -1535,13 +1537,12 @@ export class CodexRuntimeSessionEvents {
 
   private streamingContext(scopedSession?: CodexSessionState): CodexStreamingContext {
     return {
-      liveCommandOutputs: this.liveCommandOutputs,
+      liveItemUpdates: this.liveItemUpdates,
       activeTurnsBySessionId: this.deps.activeTurnsBySessionId,
       syntheticUserMessageEchoesByThreadId: this.syntheticUserMessageEchoesByThreadId,
       completedAgentMessagesByTurnKey: this.completedAgentMessagesByTurnKey,
       tokenUsageByTurnKey: this.tokenUsageByTurnKey,
       modelByTurnKey: this.modelByTurnKey,
-      reasoningByTurnKey: this.reasoningByTurnKey,
       latestTodosBySessionId: this.latestTodosBySessionId,
       eventMapperPipeline: this.eventMapperPipeline,
       asyncQuestions: this.deps.asyncQuestions,

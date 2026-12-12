@@ -185,6 +185,9 @@ describe("findRunningTurnModelEntry", () => {
   });
 
   test("returns null when the model of the running turn is unknown", () => {
+    expect(
+      findRunningTurnModelEntry(catalog, [userMessage("previous", "claude-sonnet")], null),
+    ).toBeNull();
     expect(findRunningTurnMessage([userMessage("no model")])).toBeNull();
     expect(findRunningTurnModelEntry(catalog, [userMessage("no model")])).toBeNull();
     expect(findRunningTurnModelEntry(catalog, [userMessage("other", "claude-opus")])).toBeNull();

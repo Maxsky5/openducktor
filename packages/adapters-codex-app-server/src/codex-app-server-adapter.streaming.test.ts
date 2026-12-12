@@ -42,7 +42,7 @@ import {
   parseCodexAsyncQuestionSkipIds,
 } from "./codex-async-questions";
 import { toCodexTurnInputList } from "./codex-user-inputs";
-import { LIVE_COMMAND_OUTPUT_INTERVAL_MS } from "./codex-live-command-output";
+import { LIVE_ITEM_UPDATE_INTERVAL_MS } from "./codex-live-item-updates";
 
 const observeSessionState = async (
   adapter: CodexAppServerAdapter,
@@ -1408,7 +1408,7 @@ describe("CodexAppServerAdapter streaming", () => {
         });
       }
       await setImmediate();
-      jest.advanceTimersByTime(LIVE_COMMAND_OUTPUT_INTERVAL_MS - 1);
+      jest.advanceTimersByTime(LIVE_ITEM_UPDATE_INTERVAL_MS - 1);
       await setImmediate();
       expect(outputs()).toEqual(["one\n"]);
 

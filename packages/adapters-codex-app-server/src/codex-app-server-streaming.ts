@@ -1,4 +1,4 @@
-import type { CodexLiveCommandOutputs } from "./codex-live-command-output";
+import type { CodexLiveItemUpdates } from "./codex-live-item-updates";
 import type { CodexAppServerRateLimitSnapshot } from "@openducktor/contracts";
 import { codexTurnUsageLimit, isCodexUsageLimitTurn } from "./codex-usage-limit";
 import type { CodexImageGenerationEnd } from "./codex-image-generation-state";
@@ -51,7 +51,6 @@ import type { CodexNotificationRecord, CodexSessionState, CodexUserInput } from 
 import { type CodexAsyncQuestionState, parseCodexAsyncQuestionItem } from "./codex-async-questions";
 import type { CodexBackgroundTerminals } from "./codex-background-terminals";
 
-type CodexReasoningItem = Extract<CodexTimedThreadItem, { type: "reasoning" }>;
 type CodexAgentMessageItem = Extract<CodexTimedThreadItem, { type: "agentMessage" }>;
 
 const CODEX_SAFETY_BUFFERING_MESSAGE =
@@ -86,14 +85,12 @@ export type CodexExpectedEcho = {
 
 export type CodexStreamingContext = {
   subagentRole?: string;
-  /** The output of running commands, which Codex streams before the command ends. */
-  liveCommandOutputs: CodexLiveCommandOutputs;
+  liveItemUpdates: CodexLiveItemUpdates;
   activeTurnsBySessionId: Map<string, ActiveCodexTurn>;
   syntheticUserMessageEchoesByThreadId: Map<string, CodexUserMessageEcho[]>;
   completedAgentMessagesByTurnKey: Map<string, CompletedAgentMessage>;
   tokenUsageByTurnKey: Map<string, CodexTokenUsageTotals>;
   modelByTurnKey: Map<string, AgentModelSelection>;
-  reasoningByTurnKey: Map<string, Map<string, CodexReasoningItem>>;
   latestTodosBySessionId: Map<string, AgentSessionTodoItem[]>;
   eventMapperPipeline: CodexEventMapperPipeline;
   asyncQuestions: CodexAsyncQuestionState;
@@ -664,7 +661,6 @@ const clearTurnScopedStreamingState = (
   context.completedAgentMessagesByTurnKey.delete(turnKey);
   context.tokenUsageByTurnKey.delete(turnKey);
   context.modelByTurnKey.delete(turnKey);
-  context.reasoningByTurnKey.delete(turnKey);
 };
 
 const flushBufferedFinalAgentMessage = (
@@ -696,16 +692,6 @@ const flushBufferedFinalAgentMessage = (
   );
 };
 
-const reasoningItems = (context: CodexStreamingContext, threadId: string, turnId: string) => {
-  const key = codexTurnKey(threadId, turnId);
-  let items = context.reasoningByTurnKey.get(key);
-  if (!items) {
-    items = new Map<string, CodexReasoningItem>();
-    context.reasoningByTurnKey.set(key, items);
-  }
-  return items;
-};
-
 export const handleCodexPendingNotifications = async (
   context: CodexStreamingContext,
   session: CodexSessionState,
@@ -728,7 +714,7 @@ export const handleCodexPendingNotifications = async (
       );
     }
     const timestamp = timestampFromCodexNotification(notification);
-    context.liveCommandOutputs.follow(session, notification, (item, turnId) =>
+    context.liveItemUpdates.follow(session, notification, (item, turnId) =>
       emitStartedItem(context, session, item, timestamp, turnId),
     );
     const notificationTurnId = codexNotificationTurnId(notification);
@@ -1000,14 +986,6 @@ export const handleCodexPendingNotifications = async (
       continue;
     }
 
-    if (notification.method === "item/plan/delta") {
-      const { itemId, turnId, delta } = notification.params;
-      if (activeTurn?.turnId === turnId && activeTurn.plan?.id === itemId) {
-        activeTurn.plan.text += delta;
-        emitStartedItem(context, session, { type: "plan", ...activeTurn.plan }, timestamp, turnId);
-      }
-      continue;
-    }
     if (notification.method === "item/agentMessage/delta") {
       if (notification.params.delta) {
         emitCodexSessionEvent(context, session.threadId, {
@@ -1022,41 +1000,9 @@ export const handleCodexPendingNotifications = async (
       continue;
     }
 
-    if (
-      notification.method === "item/reasoning/textDelta" ||
-      notification.method === "item/reasoning/summaryTextDelta"
-    ) {
-      const { threadId, turnId, itemId, delta } = notification.params;
-      const summary = notification.method === "item/reasoning/summaryTextDelta";
-      const index = summary ? notification.params.summaryIndex : notification.params.contentIndex;
-      // Match the index bound in Codex live_thread_projection::append_indexed_text.
-      if (!delta || index < 0 || index >= 1024) continue;
-      const items = reasoningItems(context, threadId, turnId);
-      let item = items.get(itemId);
-      if (!item) {
-        item = { type: "reasoning", id: itemId, summary: [], content: [] };
-        items.set(itemId, item);
-      }
-      const section = summary ? item.summary : item.content;
-      while (section.length <= index) section.push("");
-      section[index] += delta;
-      emitStartedItem(context, session, item, timestamp, turnId);
-      continue;
-    }
-
     if (notification.method === "item/started") {
-      const { item, turnId, startedAtMs } = notification.params;
+      const { turnId, startedAtMs } = notification.params;
       if (session.awaitingResumedTurn) context.observeTurnStarted(session, turnId, startedAtMs);
-      const turn = context.activeTurnsBySessionId.get(session.threadId);
-      if (item.type === "reasoning") {
-        reasoningItems(context, session.threadId, turnId).set(item.id, {
-          ...item,
-          summary: [...item.summary],
-          content: [...item.content],
-        });
-      }
-      if (item.type === "plan" && turn?.turnId === turnId)
-        turn.plan = { id: item.id, text: item.text };
       context
         .backgroundTerminals(session.runtimeId)
         .observeStarted(session.threadId, notification.params.turnId, notification.params.item);
@@ -1072,12 +1018,6 @@ export const handleCodexPendingNotifications = async (
     }
 
     if (notification.method === "item/completed") {
-      if (notification.params.item.type === "reasoning") {
-        context.reasoningByTurnKey
-          .get(codexTurnKey(session.threadId, notification.params.turnId))
-          ?.delete(notification.params.item.id);
-      }
-      if (activeTurn?.plan?.id === notification.params.item.id) delete activeTurn.plan;
       const endedBackgroundTerminal = context
         .backgroundTerminals(session.runtimeId)
         .observeCompleted(session.threadId, notification.params.item.id);

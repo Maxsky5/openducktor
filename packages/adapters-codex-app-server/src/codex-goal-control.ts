@@ -1,6 +1,14 @@
-import { type AgentSessionGoalCommand, AgentSessionMessageRefusedError } from "@openducktor/core";
+import {
+  type AcceptedAgentUserMessage,
+  type AgentSessionGoalCommand,
+  AgentSessionMessageRefusedError,
+} from "@openducktor/core";
 import { z } from "zod";
-import type { CodexAppServerClient } from "./types";
+import type { CodexAppServerClient, CodexSessionState } from "./types";
+import { createCodexAcceptedUserMessage } from "./codex-app-server-streaming";
+import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
+import { sendCodexUserMessage, type CodexTurnLifecycleContext } from "./codex-turn-lifecycle";
+import { requireModelSelection, type CodexModels } from "./model-catalog";
 
 export const codexGoalsEnabled = async (
   client: CodexAppServerClient,
@@ -31,6 +39,60 @@ export const codexRefusalReason = (cause: unknown): string => {
     if (nativeError.success) return nativeError.data.message;
   }
   return cause instanceof Error ? cause.message : String(cause);
+};
+
+export const startPersistentGoal = async ({
+  client,
+  session,
+  models,
+  objective,
+  lifecycle,
+  onAccepted,
+}: {
+  client: CodexAppServerClient;
+  session: CodexSessionState;
+  models: CodexModels;
+  objective: string;
+  lifecycle: CodexTurnLifecycleContext;
+  onAccepted: () => void;
+}): Promise<AcceptedAgentUserMessage> => {
+  const selected = requireModelSelection(session.model);
+  const model = { ...selected, variant: "persistent" };
+  const { defaultReasoningEffort } = await models.validate(client, session.runtimeId, model);
+  const parts = [{ kind: "text" as const, text: objective }];
+  const message = createCodexAcceptedUserMessage({
+    session,
+    parts,
+    model,
+    resolvedQuestionRequestIds: [],
+  });
+  let accepted: AcceptedAgentUserMessage;
+  let admissionError: CodexMessageAcceptedError | undefined;
+  try {
+    accepted = await sendCodexUserMessage(lifecycle, session.threadId, parts, message, "new_turn");
+  } catch (cause) {
+    if (!(cause instanceof CodexMessageAcceptedError)) throw cause;
+    accepted = cause.acceptedMessage;
+    admissionError = cause;
+  }
+  onAccepted();
+  // turn/start also sets the thread default, even if an admitted turn ends immediately.
+  const effort = selected.variant ?? defaultReasoningEffort;
+  if (effort !== "persistent") {
+    try {
+      await client.threadSettingsUpdate({ threadId: session.threadId, effort });
+    } catch (cause) {
+      throw new CodexMessageAcceptedError(
+        accepted,
+        new Error(
+          `Codex accepted the objective but could not restore the next turn's effort. Select it again. ${codexRefusalReason(cause)}`,
+          { cause },
+        ),
+      );
+    }
+  }
+  if (admissionError) throw admissionError;
+  return accepted;
 };
 
 /**

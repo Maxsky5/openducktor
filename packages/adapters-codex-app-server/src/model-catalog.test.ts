@@ -86,7 +86,10 @@ describe("Codex model catalog mapping", () => {
 
     await expect(
       new CodexModels().validate(client, "runtime", { ...model, speed: "priority" }),
-    ).resolves.toEqual(response);
+    ).resolves.toEqual({
+      catalog: response,
+      defaultReasoningEffort: response.data[0]!.defaultReasoningEffort,
+    });
     await expect(
       new CodexModels().validate(client, "runtime", { ...model, speed: "flex" }),
     ).rejects.toThrow("does not support service tier 'flex'");

@@ -162,6 +162,7 @@ import {
 import { codexSessionRef } from "./codex-session-ref";
 import {
   codexGoalsEnabled,
+  startPersistentGoal,
   codexRefusalReason,
   pauseCodexGoalForStop,
   runCodexGoalCommand,
@@ -623,7 +624,7 @@ export class CodexAppServerAdapter
       "start session",
     );
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    const catalog = await this.models.validate(client, runtimeId, model);
+    const { catalog } = await this.models.validate(client, runtimeId, model);
     const persistentGoals = catalog.data.some(
       (record) =>
         !record.hidden &&
@@ -1227,29 +1228,19 @@ export class CodexAppServerAdapter
     if (!savedGoals) {
       if (input.command.kind !== "set")
         throw new Error("Persistent turns have no saved goal. Use Stop to interrupt the turn.");
-      const model = { ...requireModelSelection(session.model), variant: "persistent" };
-      await this.models.validate(client, session.runtimeId, model);
-      const parts = [{ kind: "text" as const, text: input.command.objective }];
-      const message = createCodexAcceptedUserMessage({
+      const accepted = await startPersistentGoal({
+        client,
         session,
-        parts,
-        model,
-        resolvedQuestionRequestIds: [],
-      });
-      // This objective runs with Persistent effort. Keep the user's selection for later turns.
-      const accepted = await sendCodexUserMessage(
-        {
+        models: this.models,
+        objective: input.command.objective,
+        lifecycle: {
           ...this.turnLifecycleContext(),
           assertCurrent,
           onSent,
           systemPrompt: input.systemPrompt,
         },
-        session.threadId,
-        parts,
-        message,
-        "new_turn",
-      );
-      markAgentWorkAccepted(input);
+        onAccepted: () => markAgentWorkAccepted(input),
+      });
       await this.publishAcceptedEvents(session, accepted, [accepted]);
       return GOAL_COMMAND_ACCEPTED;
     }
@@ -2604,7 +2595,10 @@ export class CodexAppServerAdapter
       snapshot.model = session.model;
     }
     const turn = runningTurnOf(this.activeTurnsBySessionId, session.threadId);
-    if (turn) snapshot.runningTurnModel = turn.model;
+    if (turn) {
+      snapshot.runningTurnModel = turn.model ?? null;
+      snapshot.canUpdateTurnSettings = true;
+    }
     const goal = this.runtimeEvents.goals.goal(session.runtimeId, session.threadId);
     if (goal) {
       snapshot.goal = goal;

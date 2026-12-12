@@ -26,7 +26,7 @@ export const requireModelSelection = (
 const validateModelSelection = (
   catalog: CodexModelListResponse,
   model: AgentModelSelection,
-): void => {
+): string => {
   const record = catalog.data.find(
     (candidate) =>
       !candidate.hidden && (candidate.model === model.modelId || candidate.id === model.modelId),
@@ -47,6 +47,7 @@ const validateModelSelection = (
       `Codex model '${model.providerId}/${model.modelId}' does not support service tier '${model.speed}'.`,
     );
   }
+  return record.defaultReasoningEffort;
 };
 
 export const toTransportModelSelection = (model: AgentModelSelection) => {
@@ -169,9 +170,8 @@ export class CodexModels {
     client: CodexAppServerClient,
     runtimeId: string,
     model: AgentModelSelection,
-  ): Promise<CodexModelListResponse> {
+  ): Promise<{ catalog: CodexModelListResponse; defaultReasoningEffort: string }> {
     const catalog = await this.list(client, runtimeId);
-    validateModelSelection(catalog, model);
-    return catalog;
+    return { catalog, defaultReasoningEffort: validateModelSelection(catalog, model) };
   }
 }

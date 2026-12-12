@@ -81,7 +81,7 @@ type UseAgentChatSendArgs = {
   modelCatalog: AgentModelCatalog | null;
   /** The session transcript. */
   messages: readonly AgentChatMessage[] | undefined;
-  runningTurnSelection?: AgentModelSelection | undefined;
+  runningTurnSelection?: AgentModelSelection | null | undefined;
   isSessionWorking: boolean;
   foregroundTurnActive?: boolean | undefined;
   isWaitingInput: boolean;

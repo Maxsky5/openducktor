@@ -67,8 +67,9 @@ export const findRunningTurnMessage = (
 export const findRunningTurnModelEntry = (
   selectionCatalog: AgentModelCatalog | null,
   messages: readonly AgentChatMessage[],
-  runningTurnModel?: AgentModelSelection,
+  runningTurnModel?: AgentModelSelection | null,
 ): AgentModelCatalog["models"][number] | null => {
+  if (runningTurnModel === null) return null;
   return findCatalogModel(
     selectionCatalog,
     runningTurnModel ?? findRunningTurnMessage(messages)?.meta,

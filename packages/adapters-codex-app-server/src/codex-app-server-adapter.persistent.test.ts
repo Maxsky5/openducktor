@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
+  RUNNING_TOOL_UPDATE_INTERVAL_MS,
   codexAppServerRequestParamsSchemas,
   type CodexAppServerRequestResult,
   parseCodexAppServerRequestResult,
@@ -8,6 +9,7 @@ import { z } from "zod";
 import type { AgentEvent } from "@openducktor/core";
 import {
   codexRpcError,
+  codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexTurnFixture,
@@ -89,7 +91,7 @@ describe("Persistent reasoning", () => {
       systemPrompt: "Updated workflow",
     });
     const turn = codexAppServerRequestParamsSchemas["turn/start"].parse(
-      transport.calls.at(-1)?.params,
+      transport.calls.find((call) => call.method === "turn/start")?.params,
     );
     const context = Object.values(turn.additionalContext ?? {})
       .map((entry) => entry.value)
@@ -98,9 +100,9 @@ describe("Persistent reasoning", () => {
     expect(context).not.toContain("Earlier workflow");
     expect(receipt).toEqual({ type: "command_accepted", commandName: "goal" });
     expect(transport.calls.filter((call) => call.method.startsWith("thread/goal/"))).toEqual([]);
-    expect(transport.calls.at(-1)).toMatchObject({
-      method: "turn/start",
-      params: { effort: "persistent", input: [{ type: "text", text: objective }] },
+    expect(turn).toMatchObject({
+      effort: "persistent",
+      input: [{ type: "text", text: objective }],
     });
     expect(events.find((event) => event.type === "user_message")).toMatchObject({
       model: { variant: "persistent" },
@@ -166,11 +168,102 @@ describe("Persistent reasoning", () => {
       method: "experimentalFeature/list",
       params: { threadId: externalSessionId, cursor: null },
     });
-    expect(transport.calls.at(-1)).toMatchObject({
+    expect(transport.calls.at(-2)).toMatchObject({
       method: "turn/start",
       params: { effort: "persistent" },
     });
+    expect(transport.calls.at(-1)).toMatchObject({
+      method: "thread/settings/update",
+      params: { threadId: externalSessionId, effort: "medium" },
+    });
     expect(transport.calls.some((call) => call.method === "thread/goal/set")).toBe(false);
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test.each(["high", undefined])("restores %s effort across a native reopen", async (variant) => {
+    class ThreadTransport extends PagedTransport {
+      effort = "medium";
+      async request(request: CodexJsonRpcRequest) {
+        const response = await super.request(request);
+        if (request.method === "turn/start" || request.method === "thread/settings/update")
+          this.effort = request.params.effort ?? this.effort;
+        if (request.method !== "thread/resume") return response;
+        return {
+          ...parseCodexAppServerRequestResult("thread/resume", response),
+          model: model.modelId,
+          reasoningEffort: this.effort,
+        };
+      }
+    }
+    const transport = new ThreadTransport("runtime-live", false);
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    await adapter.startSession(codexStartSessionInput({ model: { ...model, variant } }));
+    const ref = codexSessionRef();
+    await adapter.controlGoal({ ...ref, command: { kind: "set", objective } });
+    await adapter.releaseSession(ref);
+    await adapter.resumeSession(ref);
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.model?.variant).toBe(
+      variant ?? "medium",
+    );
+    await adapter.sendUserMessage(
+      codexUserMessageInput({ parts: [{ kind: "text", text: "Next" }] }),
+    );
+    expect(transport.calls.at(-1)).toMatchObject({
+      method: "turn/start",
+      params: { effort: variant ?? "medium" },
+    });
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("keeps the objective accepted if restoring the thread settings fails", async () => {
+    const transport = new PagedTransport("runtime-live", false);
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    await adapter.startSession(codexStartSessionInput({ model }));
+    transport.beforeSettingsAnswer = async () => {
+      throw new Error("settings rejected");
+    };
+    await expect(
+      adapter.controlGoal({ ...codexSessionRef(), command: { kind: "set", objective } }),
+    ).rejects.toMatchObject({
+      name: "CodexMessageAcceptedError",
+      acceptedMessage: { message: objective },
+      message: expect.stringContaining("settings rejected"),
+    });
+    await adapter.releaseRuntime("runtime-live");
+  });
+
+  test("a Stop during catalog validation leaves the session ready for a new turn", async () => {
+    class ReopenedTransport extends PagedTransport {
+      async request(request: CodexJsonRpcRequest) {
+        const response = await super.request(request);
+        if (request.method !== "thread/resume") return response;
+        return {
+          ...parseCodexAppServerRequestResult("thread/resume", response),
+          model: model.modelId,
+        };
+      }
+    }
+    const transport = new ReopenedTransport("runtime-live", false);
+    transport.goalsEnabled = false;
+    const { adapter } = createHarness({ transportFactory: () => transport });
+    const ref = codexSessionRef();
+    await adapter.resumeSession(ref);
+    await expect(
+      adapter.controlGoal(
+        { ...ref, command: { kind: "set", objective } },
+        {
+          assertCurrent: () => {
+            if (transport.calls.some((c) => c.method === "model/list")) throw new Error("Stopped");
+          },
+        },
+      ),
+    ).rejects.toThrow("Stopped");
+    expect(transport.calls.some((c) => c.method === "turn/start")).toBe(false);
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.runningTurnModel).toBeUndefined();
+    await adapter.sendUserMessage(
+      codexUserMessageInput({ parts: [{ kind: "text", text: objective }] }),
+    );
+    expect(transport.calls.at(-1)?.method).toBe("turn/start");
     await adapter.releaseRuntime("runtime-live");
   });
 
@@ -448,6 +541,7 @@ describe("Persistent reasoning", () => {
         });
         return {
           ...parseCodexAppServerRequestResult("thread/resume", response),
+          model: model.modelId,
           initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
         };
       }
@@ -456,6 +550,26 @@ describe("Persistent reasoning", () => {
     const { adapter } = createHarness({ transportFactory: () => transport });
     const ref = { ...codexStartSessionInput(), externalSessionId: "no-items" };
     await adapter.resumeSession(ref);
+    const snapshot = () => adapter.listLiveSessionSnapshots("runtime-live")[0];
+    expect(snapshot()).toMatchObject({
+      model: { modelId: "gpt-5" },
+      runningTurnModel: null,
+      canUpdateTurnSettings: true,
+    });
+    await expect(
+      adapter.sendUserMessage(
+        codexUserMessageInput({
+          externalSessionId: ref.externalSessionId,
+          delivery: "steer",
+          parts: [
+            {
+              kind: "attachment",
+              attachment: { kind: "audio", name: "voice.wav", id: "voice", path: "/tmp/voice.wav" },
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow("running model is unknown");
     await adapter.updateSessionModel({
       ...ref,
       model: { providerId: "codex", modelId: "gpt-5", variant: "high" },
@@ -464,6 +578,7 @@ describe("Persistent reasoning", () => {
       method: "turn/settings/update",
       params: { threadId: "no-items", turnId: "waiting", effort: "high" },
     });
+    expect(snapshot()?.runningTurnModel).toMatchObject({ modelId: "gpt-5", variant: "high" });
     transport.turnSettingsError = codexRpcError("invalid model");
     await expect(
       adapter.updateSessionModel({
@@ -485,45 +600,53 @@ describe("Persistent reasoning", () => {
     });
     const ids = { threadId: "resumed", turnId: "running" };
     await adapter.resumeSession({ ...codexStartSessionInput(), externalSessionId: ids.threadId });
-    stream.emitNotification({
-      method: "item/started",
-      params: {
-        ...ids,
-        startedAtMs: 1000,
-        item: { type: "reasoning", id: "thought", summary: ["Summary"], content: ["Detail"] },
-      },
-    });
-    const part = { ...ids, itemId: "thought" };
-    stream.emitNotification({
-      method: "item/reasoning/summaryTextDelta",
-      params: { ...part, summaryIndex: 0, delta: " updated" },
-    });
-    stream.emitNotification({
-      method: "item/reasoning/textDelta",
-      params: { ...part, contentIndex: 2, delta: "Conclusion" },
-    });
-    stream.emitNotification({
-      method: "item/reasoning/textDelta",
-      params: { ...part, contentIndex: 0, delta: " updated" },
-    });
-    stream.emitNotification({
-      method: "item/reasoning/summaryTextDelta",
-      params: { ...part, summaryIndex: 1, delta: "Next" },
-    });
-    await flushCodexAdapterWork();
-    expect(
-      events.flatMap((event) =>
-        event.type === "assistant_part" && event.part.kind === "reasoning" ? [event.part.text] : [],
-      ),
-    ).toEqual([
-      "Summary\nDetail",
-      "Summary updated\nDetail",
-      "Summary updated\nDetail\nConclusion",
-      "Summary updated\nDetail updated\nConclusion",
-      "Summary updated\nNext\nDetail updated\nConclusion",
-    ]);
-    expect(events.some((event) => event.type === "assistant_delta")).toBe(false);
-    await adapter.releaseRuntime("runtime-live");
+    jest.useFakeTimers();
+    try {
+      stream.emitNotification({
+        method: "item/started",
+        params: {
+          ...ids,
+          startedAtMs: 1000,
+          item: { type: "reasoning", id: "thought", summary: ["Summary"], content: ["Detail"] },
+        },
+      });
+      const part = { ...ids, itemId: "thought" };
+      stream.emitNotification({
+        method: "item/reasoning/summaryTextDelta",
+        params: { ...part, summaryIndex: 0, delta: " updated" },
+      });
+      stream.emitNotification({
+        method: "item/reasoning/textDelta",
+        params: { ...part, contentIndex: 2, delta: "Conclusion" },
+      });
+      stream.emitNotification({
+        method: "item/reasoning/textDelta",
+        params: { ...part, contentIndex: 0, delta: " updated" },
+      });
+      stream.emitNotification({
+        method: "item/reasoning/summaryTextDelta",
+        params: { ...part, summaryIndex: 1, delta: "Next" },
+      });
+      await flushCodexAdapterWork();
+      const texts = () =>
+        events.flatMap((event) =>
+          event.type === "assistant_part" && event.part.kind === "reasoning"
+            ? [event.part.text]
+            : [],
+        );
+      expect(texts()).toEqual(["Summary\nDetail", "Summary updated\nDetail"]);
+      jest.advanceTimersByTime(RUNNING_TOOL_UPDATE_INTERVAL_MS);
+      await flushCodexAdapterWork();
+      expect(texts()).toEqual([
+        "Summary\nDetail",
+        "Summary updated\nDetail",
+        "Summary updated\nNext\nDetail updated\nConclusion",
+      ]);
+      expect(events.some((event) => event.type === "assistant_delta")).toBe(false);
+    } finally {
+      jest.useRealTimers();
+      await adapter.releaseRuntime("runtime-live");
+    }
   });
 
   test("restores unfinished items and steers a sleeping turn by its replayed ID", async () => {
