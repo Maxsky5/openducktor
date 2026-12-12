@@ -96,18 +96,22 @@ const definitions: RuntimeDefinitionsContextValue = {
   loadRepoRuntimeFileSearch: async () => [],
 };
 
-const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <IsolatedQueryWrapper>
-    <RuntimeDefinitionsContext value={definitions}>
-      <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue({ snapshot })}>
-        {children}
-      </HostRuntimeStatusContext>
-    </RuntimeDefinitionsContext>
-  </IsolatedQueryWrapper>
-);
+const createWrapper =
+  (hostSnapshot: HostStatusSnapshot) =>
+  ({ children }: PropsWithChildren): ReactElement => (
+    <IsolatedQueryWrapper>
+      <RuntimeDefinitionsContext value={definitions}>
+        <HostRuntimeStatusContext
+          value={createHostRuntimeStatusContextValue({ snapshot: hostSnapshot })}
+        >
+          {children}
+        </HostRuntimeStatusContext>
+      </RuntimeDefinitionsContext>
+    </IsolatedQueryWrapper>
+  );
 
-test("a handoff model picker lists no disabled runtime", async () => {
-  const harness = createHookHarness(
+const mountHandoffRuntimes = (wrapper: (props: PropsWithChildren) => ReactElement) =>
+  createHookHarness(
     () =>
       useHandoffModelRuntimes({
         checkout: CHECKOUT,
@@ -117,6 +121,27 @@ test("a handoff model picker lists no disabled runtime", async () => {
     undefined,
     { wrapper },
   );
+
+test("a handoff model picker lists no disabled runtime", async () => {
+  const harness = mountHandoffRuntimes(createWrapper(snapshot));
+  try {
+    await harness.mount();
+    expect(harness.getLatest().runtimes.map((runtime) => runtime.descriptor.kind)).toEqual([
+      "codex",
+      "claude",
+    ]);
+  } finally {
+    await harness.unmount();
+  }
+});
+
+test("a handoff model picker keeps available definitions without a host profile", async () => {
+  const snapshotWithoutProfiles: HostStatusSnapshot = {
+    hostInstanceId: "host-1",
+    runtimes: runtimeStatuses,
+    mcpBridge: createHostMcpBridgeStatusFixture(),
+  };
+  const harness = mountHandoffRuntimes(createWrapper(snapshotWithoutProfiles));
   try {
     await harness.mount();
     expect(harness.getLatest().runtimes.map((runtime) => runtime.descriptor.kind)).toEqual([
