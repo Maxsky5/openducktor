@@ -68,7 +68,7 @@ export type WorkspaceSettingsError =
   | HostValidationErrorAggregate
   | SettingsConfigError;
 
-export type UpdateAgentModelFavoritesOptions = {
+type UpdateAgentModelFavoritesOptions = {
   /** Keeps existing named-profile favorites untouched for remote clients without profile favorite support. */
   readonly preserveNamedProfiles?: boolean;
 };
